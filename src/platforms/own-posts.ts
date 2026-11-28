@@ -19,6 +19,7 @@ const ID = /^[^\s]{1,512}$/;
 export interface OwnPost {
   id: string;       // the platform message id of our post
   thread: string;   // the native thread the post was made in ("" = conversation top level)
+  root: boolean;    // the post started its thread (posted at top level), so the thread is a reply to it
   session: string;  // the session key the post continues ("" = the thread's own session)
   owner: string;    // who that session belongs to (a schedule's creator)
   kind: string;     // schedule | reminder | digest | nudge | background | notice
@@ -54,7 +55,7 @@ function read(conversationId: string): OwnPost[] {
   for (const raw of parsed) {
     const id = text(raw?.id);
     if (!id) continue;
-    list.push({ id, thread: text(raw.thread), session: text(raw.session), owner: text(raw.owner),
+    list.push({ id, thread: text(raw.thread), root: raw.root === true, session: text(raw.session), owner: text(raw.owner),
       kind: text(raw.kind, 32) || "notice", at: Number.isSafeInteger(raw.at) ? raw.at : 0 });
   }
   return list;
@@ -62,8 +63,8 @@ function read(conversationId: string): OwnPost[] {
 
 // Remember one post (or refresh what we know about it). A later call can add the session binding
 // to a post an earlier, generic call recorded without one.
-export function rememberOwnPost({ conversationId, messageId, threadKey = "", sessionKey = "", ownerId = "", kind = "notice", now = Date.now() }:
-  { conversationId: string; messageId: string; threadKey?: string; sessionKey?: string; ownerId?: string; kind?: string; now?: number }): boolean {
+export function rememberOwnPost({ conversationId, messageId, threadKey = "", root = false, sessionKey = "", ownerId = "", kind = "notice", now = Date.now() }:
+  { conversationId: string; messageId: string; threadKey?: string; root?: boolean; sessionKey?: string; ownerId?: string; kind?: string; now?: number }): boolean {
   const id = text(messageId);
   if (!id || !ownPostRepliesSupported(conversationId)) return false;
   const db = getDb();
@@ -71,8 +72,9 @@ export function rememberOwnPost({ conversationId, messageId, threadKey = "", ses
   try {
     const list = read(conversationId).filter(item => now - item.at <= OWN_POST_TTL_MS);
     const existing = list.find(item => item.id === id);
-    const entry: OwnPost = existing || { id, thread: "", session: "", owner: "", kind: "notice", at: now };
+    const entry: OwnPost = existing || { id, thread: "", root: false, session: "", owner: "", kind: "notice", at: now };
     entry.thread = text(threadKey) || entry.thread;
+    entry.root = entry.root || root === true;
     if (text(sessionKey)) { entry.session = text(sessionKey); entry.owner = text(ownerId); }
     if (kind && (kind !== "notice" || !existing)) entry.kind = text(kind, 32) || entry.kind;
     entry.at = now;
@@ -87,7 +89,9 @@ export function rememberOwnPost({ conversationId, messageId, threadKey = "", ses
 }
 
 // Remember what a connector just posted ({ messageId, conversationId (native), threadKey }).
-export function rememberPostedOwn(platform: string, posted: unknown, options: { kind?: string; sessionKey?: string; ownerId?: string } = {}): number {
+// `root`: the post was made at the conversation's top level (no thread was asked for), so a thread
+// under it — Teams' reply chain, or the thread Google Chat opened for it — is a reply to it.
+export function rememberPostedOwn(platform: string, posted: unknown, options: { kind?: string; sessionKey?: string; ownerId?: string; root?: boolean } = {}): number {
   let count = 0;
   for (const sent of Array.isArray(posted) ? posted : [posted]) {
     const item = sent as { messageId?: string; conversationId?: string; threadKey?: string; ephemeral?: boolean } | null;
@@ -108,15 +112,17 @@ export function listOwnPosts(conversationId: string): OwnPost[] {
   return read(conversationId);
 }
 
-// The remembered post a message replies under: the post it quotes, the post that is its thread's
-// root, or a post the bot made inside its thread. A post with a session binding wins.
+// The remembered post a message replies under: the post it quotes, or the post that started its
+// thread. A post the bot made inside somebody else's thread (a nudge, a background report there)
+// does not turn that whole thread into a reply to the bot: there, quote it or mention the bot.
+// A post with a session binding wins.
 export function ownPostFor(message: InboundLike, now = Date.now()): OwnPost | null {
   if (!message?.conversationId || !ownPostRepliesSupported(message.conversationId)) return null;
   const quoted = text(message.replyToId);
   const thread = text(message.threadKey);
   if (!quoted && !thread) return null;
   const matches = read(message.conversationId).filter(item => now - item.at <= OWN_POST_TTL_MS
-    && (quoted && item.id === quoted || thread && (item.id === thread || item.thread === thread)));
+    && (quoted && item.id === quoted || thread && (item.id === thread || item.root && item.thread === thread)));
   if (!matches.length) return null;
   return matches.sort((a, b) => Number(Boolean(b.session)) - Number(Boolean(a.session)) || b.at - a.at)[0];
 }

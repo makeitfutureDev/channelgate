@@ -29,7 +29,7 @@ export async function deliverResult(client, { channel, threadKey, result, dir, f
     const posted = await postFormatted(client, { conversationId: channel, threadKey, formatted,
       footer: footer ? footerText(result) : "" });
     if (ownPost && client.capabilities?.ownPostReplies === true) {
-      rememberPostedOwn(client.platform, posted, { kind: ownPost.kind || "result", sessionKey: ownPost.sessionKey || "", ownerId: ownPost.ownerId || "" });
+      rememberPostedOwn(client.platform, posted, { kind: ownPost.kind || "result", sessionKey: ownPost.sessionKey || "", ownerId: ownPost.ownerId || "", root: !threadKey });
     }
     return posted;
   }

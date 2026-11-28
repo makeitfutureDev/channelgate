@@ -157,7 +157,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
     const codeChannel = isCodeChannelMeta(meta);
     // Follow-up tracking is passive, like Slack's channel observer: it records the person's message
     // before access is decided, and grants nothing.
-    if (message.trigger === "message") {
+    if (message.trigger === "message" && !queuedNoticeOnly) {
       try { observePlatformFollowupMessage({ message, slug: entry.slug, channelName: entry.name, addressed: true }); }
       catch (error) { log.warn?.(`[${adapter.id}] follow-up tracking failed: ${error?.message || error}`); }
     }
@@ -204,7 +204,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       await logEvent("sudo_thread_message_rejected", { channel: message.conversationId, author: message.userId, slug: entry.slug, threadKey: sessionKey, platform: adapter.id });
       return { skipped: "sudo-admin-only" };
     }
-    if (message.trigger === "message") {
+    if (message.trigger === "message" && !queuedNoticeOnly) {
       // A person's message answers any pending quiet-thread nudge here, and a reply under a
       // schedule result continues that run's session for the person it ran as.
       noteUserActivity(entry.slug, sessionKey);

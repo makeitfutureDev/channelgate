@@ -179,7 +179,7 @@ test("quiet-thread nudges post through the surface with a native mention, indepe
   const nudge = connector.posts.at(-1);
   assert.equal(nudge.conversationId, nativeId);
   assert.equal(nudge.threadKey, "5000");
-  assert.match(nudge.text, /Just checking in — this thread's been quiet/);
+  assert.match(nudge.text, /Just checking in — this thread's been quiet for a while\. Mention me here/);
   assert.match(nudge.text, /<at>Alice<\/at>/);
   assert.deepEqual(nudge.mentions.map(m => m.mentioned.id), ["29:fu-alice"]);
   assert.doesNotMatch(nudge.text, /<@/);
@@ -202,4 +202,24 @@ test("Google Chat shares the same turn-based tracking", async () => {
   assert.equal(googleChatAdapter.capabilities.followupDigests, "turns");
   assert.equal(pf.followupBotId({ platform: "googlechat" }), "gateway:googlechat");
   assert.equal(pf.followupBotId({ platform: "msteams", botId: BOT }), BOT);
+});
+
+test("in a flat group chat, quoting a nudge is a reply to the bot that continues the same session", async () => {
+  const { sessionKeyForMessage } = await import("../src/platforms/reply-sessions.js");
+  const { admitsOwnPostReply, listOwnPosts } = await import("../src/platforms/own-posts.ts");
+  const connector = teamsConnector();
+  const map = new Map();
+  const groupId = `19:${randomUUID()}@thread.v2`;
+  const conversationId = `teams:${groupId}`;
+  noteBotReply(conversationId, "fu-group", "group:777", "29:fu-alice", { map, nowMs: 1_000, replyThreadKey: "", userName: "Alice" });
+  await sweepNudges({ snapshot: () => ({ connected: false }) }, { map, nowMs: 100_000, thresholdMs: 500, loadUser: async () => ({ nudges: true }), log: async () => {},
+    platformNudge: (rec, ctx) => pf.sendPlatformNudge(rec, { ...ctx, connectorFor: () => connector }) });
+  const nudge = connector.posts.at(-1);
+  assert.equal(nudge.threadKey, "");
+  assert.match(nudge.text, /Reply to this message if you'd like me to keep going/);
+  const nudgeId = listOwnPosts(conversationId).at(-1).id;
+  assert.equal(listOwnPosts(conversationId).at(-1).kind, "nudge");
+  const reply = { platform: "msteams", conversationId, kind: "group", isDM: false, trigger: "message", threadKey: "", messageId: `q-${randomUUID()}`, replyToId: nudgeId, userId: "29:fu-alice" };
+  assert.equal(admitsOwnPostReply(reply), true);
+  assert.equal(sessionKeyForMessage(reply), "group:777");
 });

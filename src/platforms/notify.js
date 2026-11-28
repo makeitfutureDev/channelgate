@@ -53,7 +53,7 @@ export async function postNotice(target, { conversationId, threadKey = "", text,
   const native = richCards === "adaptive-cards" ? card : richCards === "cards-v2" ? chatCard : null;
   const remember = (posted) => {
     if (ownPost !== false && !ephemeralTo && connector.capabilities?.ownPostReplies === true) {
-      rememberPostedOwn(connector.platform, posted, { kind: ownPost?.kind || "notice", sessionKey: ownPost?.sessionKey || "", ownerId: ownPost?.ownerId || "" });
+      rememberPostedOwn(connector.platform, posted, { kind: ownPost?.kind || "notice", sessionKey: ownPost?.sessionKey || "", ownerId: ownPost?.ownerId || "", root: !threadKey });
     }
     return posted;
   };

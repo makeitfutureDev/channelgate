@@ -82,6 +82,9 @@ test("an unmentioned reply in our post's thread is admitted for an approved pers
   assert.equal(runs.at(-1).threadKey, posted.messageId);
   assert.deepEqual(await ingest(channelMessage(nativeId, { threadKey: posted.messageId, userId: "29:op-stranger", userName: "Stranger" })), { skipped: "unauthorized" });
   assert.deepEqual(await ingest(channelMessage(nativeId, { threadKey: posted.messageId, trigger: "edit" })), { skipped: "not-mentioned" }, "only new messages, never edits");
+  // A nudge inside a person's thread: that thread still needs a mention.
+  await postNotice(connector, { conversationId: nativeId, threadKey: "5000", text: "👋 Just checking in", ownPost: { kind: "nudge" } });
+  assert.deepEqual(await ingest(channelMessage(nativeId, { threadKey: "5000", text: "carry on" })), { skipped: "not-mentioned" });
   // A flat group chat: quoting our post is the reply.
   const groupId = `19:${randomUUID()}@thread.v2`;
   await ingest({ ...channelMessage(groupId, { mentionsBot: true }), kind: "group" });
@@ -136,9 +139,12 @@ test("a reply under a Teams schedule result continues that fire's session for it
 
 test("Google Chat matches replies by the thread our post created", async () => {
   const conversationId = "gchat:spaces/OWNPOSTS";
-  ownPosts.rememberOwnPost({ conversationId, messageId: "spaces/OWNPOSTS/messages/a1", threadKey: "spaces/OWNPOSTS/threads/t1", kind: "reminder" });
+  ownPosts.rememberOwnPost({ conversationId, messageId: "spaces/OWNPOSTS/messages/a1", threadKey: "spaces/OWNPOSTS/threads/t1", root: true, kind: "reminder" });
+  // A notice the bot posted inside a person's thread does not make that thread a reply to the bot.
+  ownPosts.rememberOwnPost({ conversationId, messageId: "spaces/OWNPOSTS/messages/n1", threadKey: "spaces/OWNPOSTS/threads/t3", kind: "nudge" });
   const message = { platform: "googlechat", conversationId, isDM: false, trigger: "message", threadKey: "spaces/OWNPOSTS/threads/t1" };
   assert.equal(ownPosts.admitsOwnPostReply(message), true);
+  assert.equal(ownPosts.admitsOwnPostReply({ ...message, threadKey: "spaces/OWNPOSTS/threads/t3" }), false);
   assert.equal(ownPosts.admitsOwnPostReply({ ...message, threadKey: "spaces/OWNPOSTS/threads/t2" }), false);
   assert.equal(ownPosts.admitsOwnPostReply({ ...message, isDM: true }), false);
   assert.equal(googleChatAdapter.capabilities.ownPostReplies, true);

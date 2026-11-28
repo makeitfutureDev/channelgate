@@ -118,7 +118,7 @@ async function deliverScheduledResult(client, sched, result, threadTs, deliver, 
     result: { ...result, content }, trustedPrefix: sched.delivery === "channel" ? notifyPrefix(sched) : "", ownPost });
   // The announcement that roots the result's thread continues the same session.
   if (threadTs && ownPost?.sessionKey) {
-    try { rememberOwnPost({ conversationId: sched.channelId, messageId: threadTs, threadKey: threadTs, ...ownPost }); }
+    try { rememberOwnPost({ conversationId: sched.channelId, messageId: threadTs, threadKey: threadTs, root: true, ...ownPost }); }
     catch { /* best effort: the result itself is delivered */ }
   }
   updateScheduleRun(sched.activeRunId, { deliveryStatus: "delivered", deliveryThread: threadTs || "" });

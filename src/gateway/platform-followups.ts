@@ -22,6 +22,7 @@ import { liveConnector } from "../platforms/live.js";
 import { PLATFORM_IDS, platformOr, platformSupports } from "../platforms/registry.js";
 import { parseConversationId, platformOfConversation, qualifyConversationId } from "../platforms/ids.js";
 import { postNotice as postNoticeJs } from "../platforms/notify.js";
+import { rememberReplySession } from "../platforms/reply-sessions.js";
 import {
   recordActivity, recordGatewayReply, pendingForUser, saveDigestSnapshot as saveDigestSnapshotJs, digestSnapshotsFor, deleteDigestSnapshot,
   pruneDigestSnapshots, dueDigestSlots, nowInTz, fmtWaited, getDigestSnapshot, applyDigestDoneReaction, removeDigestDoneReaction,
@@ -218,12 +219,17 @@ export async function sendPlatformNudge(rec: NudgeRecord, { nowMs, thresholdMs, 
   if (!isCurrent()) return false;
   rec.reminded = true;
   rec.awaitingUser = false;
+  // A channel thread is somebody's thread, so a reply there still mentions the bot; in a flat chat
+  // a reply quoting this nudge continues the same session (it is mapped below), as a DM reply does.
   const flat = !rec.replyThreadKey;
-  const text = `👋 Just checking in — this ${flat ? "conversation" : "thread"}'s been quiet for a while. Reply here if you'd like me to keep going${flat ? "" : " (mention me if your reply gets no answer)"}, or ignore this and I'll stand down.`;
+  const text = flat
+    ? "👋 Just checking in — this conversation's been quiet for a while. Reply to this message if you'd like me to keep going, or ignore this and I'll stand down."
+    : "👋 Just checking in — this thread's been quiet for a while. Mention me here if you'd like me to keep going, or ignore this and I'll stand down.";
   const body = platformOr(platform).formatOutbound(text, { requester: { id: rec.userId, name: rec.userName || (user as { name?: string } | null)?.name || rec.userId } }).chunks[0] || { text, mentions: [] };
   try {
-    await postNotice(connector, { conversationId: parseConversationId(rec.channelId).id, threadKey: rec.replyThreadKey || "",
-      text: body.text, mentions: body.mentions || [], ownPost: { kind: "nudge" } });
+    const posted = await postNotice(connector, { conversationId: parseConversationId(rec.channelId).id, threadKey: rec.replyThreadKey || "",
+      text: body.text, mentions: body.mentions || [], ownPost: { kind: "nudge" } }) as { messageId?: string } | null;
+    if (posted?.messageId) rememberReplySession(rec.channelId, posted.messageId, rec.threadKey);
     await log("nudge_sent", { slug: rec.slug, channel: rec.channelId, author: rec.userId, platform });
   } catch {
     /* couldn't post — leave it reminded so we don't retry-spam */
