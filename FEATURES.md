@@ -1283,6 +1283,9 @@ effort:
   submit it. Every pick is checked against that list where it is written, so a pick outside it is
   answered ("Codex is not an approved harness for this channel. …") and changes nothing — a
   button left on an older wizard card included, which used to answer "check the gateway logs".
+  The Settings Agent page's channel-default harness dropdown does not offer "Inherited default
+  (…)" while the list leaves that inherited harness out and another harness is stored, because
+  clearing the default would be refused on save.
 - **The gateway setting "Who can change the model/runtime in channels" is removed**
   (`modelChangeAccess`, its Settings card "Runtime changes", `canChangeChannelRuntime`). It
   defaulted to "Org admins only", which refused members `/model`, the shortcuts and the Settings

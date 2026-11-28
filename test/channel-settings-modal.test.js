@@ -875,3 +875,32 @@ test("Skills page names each channel skill's preferred model", () => {
   assert.match(text, /Preferred models: `triage` _\(gpt-6\.1-sol\)_/);
   assert.doesNotMatch(text, /`plain` _\(/);
 });
+
+test("the channel default row never offers an inherited harness its Approved harnesses leave out", async () => {
+  const { saveSettings, getSettings } = await import("../src/config/settings.js");
+  const before = getSettings();
+  try {
+    // Gateway default is Claude; the channel stores Codex and approves only the Codex harness.
+    await saveSettings({ ...before, engine: "claude" });
+    const runtime = { ...snapshot.runtime, configuredEngineId: "codex", configuredModel: "", configuredEffort: "", effectiveEngineId: "codex" };
+    const engineOptions = async (meta) => {
+      const scopes = await runtimeScopes("approved-codex-channel", meta, { runtime }, "");
+      const view = buildChannelSettingsView({ ...snapshot, runtime: { ...runtime, scopes } }, state, { tab: "agent", canEditRuntime: true });
+      const row = view.blocks.find((block) => block.block_id === "cg_runtime_channel").elements;
+      return { scopes, select: row.find((element) => element.action_id === CHANNEL_SETTINGS_RUNTIME_ENGINE_ACTION_ID) };
+    };
+    // QA LICENSE-30 (Codex): choosing it would be refused on save, so it is not offered at all.
+    const restricted = await engineOptions({ engine: "codex", approvedEngines: ["harness:codex"] });
+    assert.equal(restricted.scopes.channel.inheritedApproved, false);
+    assert.equal(restricted.select.options.some((item) => item.value === SETTINGS_DEFAULT_VALUE), false);
+    assert.equal(restricted.select.initial_option.value, "codex");
+    // Unrestricted, or a policy that approves the inherited harness: the default stays a choice.
+    for (const approvedEngines of [undefined, ["harness:codex", "harness:claude"]]) {
+      const open = await engineOptions({ engine: "codex", approvedEngines });
+      assert.equal(open.scopes.channel.inheritedApproved, true);
+      assert.equal(open.select.options[0].value, SETTINGS_DEFAULT_VALUE);
+    }
+  } finally {
+    await saveSettings(before);
+  }
+});
