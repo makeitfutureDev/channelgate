@@ -21,6 +21,7 @@ import { createSettingsNavigation, movedSettingsPath } from "./admin-settings-na
 import { api } from "./admin-api.js";
 import { setSystemHealthActive } from "./admin-system-health.js";
 import { setSubscriptionsActive } from "./admin-subscriptions.js";
+import { mountTeamsDoctor } from "./admin-teams-doctor.js";
 import { attachReveal, confirmDialog, escapeHtml, infoDialog, openDialog, revealSecret, tokenValue } from "./admin-view.js";
 import { freshAdminAuth, mountAdminAccess, mountUserDashboardAccess } from "./admin-access.js";
 import { mountOrganizationGrants } from "./admin-organization-grants.js";
@@ -4563,6 +4564,8 @@ function bindSettings() {
   }
   document.getElementById("set-composio-mode").addEventListener("change", syncComposioModeUi);
   document.getElementById("composio-sdk-policy").addEventListener("change", syncComposioModeUi);
+
+  mountTeamsDoctor();
 
   // Connect / disconnect a chat platform without restarting the daemon — the same live-reconnect
   // affordance Slack has had, for the platforms whose credentials live on this page.

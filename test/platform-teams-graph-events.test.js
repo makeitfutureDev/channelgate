@@ -9,7 +9,7 @@ function fixture(options = {}) {
   const service = createTeamsGraphEvents({
     auth: { token: async () => "test-token" }, tenantId: "tenant", sleep: async () => {},
     notificationUrl: "https://example.org/api/teams/graph", now: () => time,
-    intervalMs: options.intervalMs || 60_000,
+    intervalMs: options.intervalMs || 60_000, reconcileIntervalMs: options.reconcileIntervalMs ?? 0,
     enqueueNotifications: options.enqueueNotifications || null,
     getActivationReactions: options.getActivationReactions,
     getActivationVersion: options.getActivationVersion,

@@ -1,5 +1,61 @@
 # ChannelGate — Features
 
+## Teams: membership and install events, onboarding welcome, subscription reconcile and the Teams doctor (0.7.1, 2026-11-28)
+
+Teams had no counterpart of Slack's join/leave handling or App Home, Graph subscriptions could
+drift from what Microsoft held without anyone noticing, and an operator had no way to tell which
+of the bot secret, the public endpoint or the Graph consent was wrong.
+
+- **Membership and install events** (`src/platforms/msteams/membership.ts`, wired in
+  `transport.js`). `conversationUpdate` (the bot or people added/removed, a channel or team renamed,
+  deleted or archived) and `installationUpdate` (add, remove, upgrades) arrive through the same
+  JWKS-verified webhook and durable, fingerprint-deduplicated intake as messages. Each is recorded
+  as `teams_conversation_lifecycle` (kind, scope, counts — never message content). A conversation
+  the gateway ALREADY serves gets its safe metadata refreshed: the name (a channel's
+  `<team>-<channel>` from the event, or the Bot Framework directory lookup; never an id over a
+  resolved name) and its kind only where the stored kind is still unknown (kind stays write-once).
+  An event never registers a conversation. The installer of the app, or the person opening its
+  personal chat, is recorded as a known **unapproved** user so an admin can find them; people added
+  to a team are not recorded. The bot removed or uninstalled retires the conversation's Graph
+  subscription (for a team, every channel of it); a deleted channel retires its own; a deleted or
+  archived team retires all of the team's. Membership never approves, never adds a guest, never
+  changes access.
+- **Onboarding welcome** (`src/platforms/msteams/onboarding.ts`). A personal-scope install sends ONE
+  concise welcome into that personal chat (through `postNotice`). It reads the person's current
+  role: admins and approved people get what to do here, in channels and group chats, and the
+  `/help`, `/settings`, `/model` commands; anyone else is told they are not approved, that
+  installing changed nothing, and to ask an administrator (Users). Exactly once per person per bot:
+  a durable claim in `inbound_events` (namespace `msteams-onboarding:<app>`, keyed by the person),
+  released when the post fails so the next install event retries. Display names are stripped of
+  formatting. No `/home` command: the Teams `/help` card is at its 8,000-character budget.
+- **Graph subscription reconcile** (`src/platforms/msteams/graph-reconcile.ts` plans,
+  `graph-events.js` acts). On connect (first maintenance tick), hourly and on demand the gateway
+  lists Graph's subscriptions for the app (v1.0 and beta, merged by id, Graph nextLinks only) and
+  compares them with `teams_graph_subscriptions`. A local subscription Graph no longer holds is
+  **missing** and is recreated (fresh clientState). A remote one no row names is **orphaned**: it is
+  deleted only when this app created it for this gateway's notification URL and it is a chat or
+  channel message subscription; another URL, another app or another resource kind (a future
+  transcripts subscription) is reported as "not ours" and left. Outcomes are logged as
+  `teams_graph_reconciled`, `teams_graph_subscription_missing` and
+  `teams_graph_subscription_orphaned`; a refused list is a status (`teams_graph_reconcile_failed`),
+  never a throw. Each subscription row now keeps the status Graph last refused it with.
+- **Teams doctor** (`src/platforms/msteams/doctor.ts`, admin routes `GET /api/teams/doctor` and
+  `POST /api/teams/doctor/reconcile` in `src/web/routes/teams-doctor.ts`, page
+  `public/admin-teams-doctor.js` under Settings → Microsoft Teams). Checks: configuration (a tenant
+  ID where Graph features are on), the live connection, a fresh Bot Framework token, the Public URL
+  (HTTPS; an unsigned POST to `/api/teams/messages` must come back 401 from this gateway, 503 means
+  reachable but disconnected, a redirect or another status is named), a fresh Graph token whose
+  `roles` claim is compared with what the ENABLED features need (all-message events: tenant-wide
+  chat/channel message roles or per-conversation RSC — a warning, not a failure; files:
+  `Sites.Selected` or a broader read role; meeting transcripts: `OnlineMeetings.Read.All` +
+  `OnlineMeetingTranscript.Read.All`), the Graph notification endpoint, and the subscriptions with
+  their last refusal and last reconcile. Every failure has a remedy; Entra `AADSTS` codes are
+  translated into the field to fix. No secret, token or clientState is ever in the response.
+- **Installer approval is an explicit admin action.** The doctor lists recent installers with
+  their current approval; **Approve** asks for confirmation and calls the ordinary
+  `PUT /api/users/:id { approved: true }` (source `manual`), exactly as the Users page would.
+  Nothing is approved automatically. → TEST-PLAN: Teams membership, onboarding, reconcile and doctor.
+
 ## Teams: one Graph request path with Retry-After (0.7.1, 2026-11-28)
 
 Teams' Microsoft Graph calls (subscriptions, history reads, file metadata) each had their own

@@ -23,6 +23,9 @@ import { getDb, fromJson, toJson } from "../../db/index.js";
 import { recordPlatformThreadOutcome } from "../../gateway/platform-threads.js";
 import { interruptedCard } from "./recovery-controls.js";
 import { logEvent } from "../../util/logger.js";
+import { postNotice } from "../notify.js";
+import { classifyLifecycle, recordInstaller, recordLifecycle, refreshConversationMetadata, retiresSubscriptions, retiresTeam } from "./membership.ts";
+import { sendWelcome, wantsWelcome } from "./onboarding.ts";
 
 // The bot's own identity in an activity: Bot Framework prefixes the app id with the "28:" channel
 // marker. Mention entities and the bot half of a new 1:1 conversation both use this form.
@@ -285,7 +288,7 @@ export async function startTeams({
       log,
     });
     graph = (deps.createGraphEvents || createTeamsGraphEvents)({
-      auth: graphAuth, notificationUrl: `${publicUrl.replace(/\/$/, "")}/api/teams/notifications`, tenantId,
+      auth: graphAuth, appId, notificationUrl: `${publicUrl.replace(/\/$/, "")}/api/teams/notifications`, tenantId,
       store: eventStore, getActivationReactions, getActivationVersion,
       enqueueNotifications: async accepted => {
         for (const envelope of accepted) {
@@ -306,19 +309,41 @@ export async function startTeams({
     notificationInbox.start();
     graph.start();
   }
+  // Membership and installation events (verified and durably de-duplicated like every activity):
+  // refresh a known conversation's safe metadata, record the event and the installer, and send
+  // the one personal-scope welcome. Never grants access. Failures are logged, never retried as a
+  // turn: the event has no request to run again.
+  async function onLifecycle(activity, event, trustedService) {
+    try {
+      let slug = "";
+      try {
+        slug = (await refreshConversationMetadata(activity, event, {
+          resolveName: view => connector.conversationName?.({ kind: "channel", raw: { activity: view }, rawConversationId: event.targetId, conversationName: "" }) || "",
+        })).slug;
+      } catch (error) { log.warn?.(`[msteams] conversation metadata refresh failed: ${error?.message || error}`); }
+      await recordInstaller(event);
+      await (deps.recordLifecycle || recordLifecycle)(event, slug);
+      if (trustedService && wantsWelcome(event)) {
+        const outcome = await (deps.sendWelcome || sendWelcome)(event, { appId, post: message => postNotice(connector, message) });
+        if (outcome === "failed") log.warn?.("[msteams] welcome message could not be delivered; the next install event retries");
+      }
+    } catch (error) { log.warn?.(`[msteams] membership event handling failed: ${error?.message || error}`); }
+  }
   async function onActivity(activity) {
     const trustedService = validateServiceUrl(activity.serviceUrl);
     const nativeId = splitConversationId(activity.conversation?.id).conversationId;
     if (trustedService && isConversationId(nativeId)) connector.rememberServiceUrl?.(nativeId, trustedService);
+    const lifecycle = classifyLifecycle(activity, botId);
+    if (lifecycle) await onLifecycle(activity, lifecycle, trustedService);
     if (!graph || !["message", "messageUpdate", "conversationUpdate", "installationUpdate"].includes(activity?.type)) return;
     const activityTenant = activity.channelData?.tenant?.id || activity.conversation?.tenantId;
     if (!nativeId || !isConversationId(nativeId) || !trustedService || activityTenant !== tenantId) return;
-    const removed = activity.type === "installationUpdate" && ["remove", "remove-upgrade"].includes(activity.action)
-      || activity.type === "conversationUpdate" && activity.membersRemoved?.some(member => member.id === botId);
-    if (removed) {
+    if (retiresSubscriptions(lifecycle)) {
       const removedTeam = activity.channelData?.team || {};
-      const affected = new Set([`teams:${nativeId}`]);
-      if (activity.conversation?.conversationType === "channel" && (removedTeam.id || removedTeam.aadGroupId)) {
+      // A deleted channel retires only its own subscription; losing the bot retires the
+      // conversation it arrived in and, for a team, every channel of that team.
+      const affected = new Set([lifecycle.kind === "channel-deleted" ? lifecycle.conversationId : `teams:${nativeId}`]);
+      if (retiresTeam(lifecycle) && (removedTeam.id || removedTeam.aadGroupId)) {
         for (const row of await eventStore.list()) {
           const savedTeam = row.context?.channelData?.team;
           if (savedTeam && (removedTeam.id && savedTeam.id === removedTeam.id
@@ -432,6 +457,8 @@ export async function startTeams({
     onActivity,
     botId,
     detail: `bot ${appId}`,
+    // Graph subscription status and on-demand reconcile, for the admin Teams doctor.
+    graphSubscriptions: graph ? { status: graph.status, reconcile: graph.reconcile } : null,
     async stop() { onStop?.(); botInbox.stop(); controlInbox.stop(); noticeInbox.stop(); notificationInbox?.stop(); inbox?.stop(); dispatchInbox?.stop(); graphControlInbox?.stop(); await graph?.stop(); },
   };
 }

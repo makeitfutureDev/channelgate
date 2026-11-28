@@ -2,10 +2,13 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { teamsActivationFingerprint } from "./reactions.js";
 import { createGraphClient } from "./graph-request.ts";
+import { planReconcile, subscriptionResourceKind } from "./graph-reconcile.ts";
 
 const GRAPH = "https://graph.microsoft.com";
 const LIFETIME = 55 * 60_000;
 const RENEW_AFTER = 20 * 60_000;
+const RECONCILE_EVERY = 60 * 60_000;
+const MAX_LIST_PAGES = 20;
 const SAFE_ID = /^[A-Za-z0-9:@._-]+$/;
 const safeId = value => typeof value === "string" && value !== "." && value !== ".." && value.length <= 1024 && SAFE_ID.test(value);
 // Graph's endpoint-validation challenge must be echoed back verbatim as text/plain, which makes the
@@ -57,7 +60,7 @@ function sameSecret(a, b) {
   return aa.length === bb.length && timingSafeEqual(aa, bb);
 }
 
-export function createTeamsGraphEvents({ auth, notificationUrl, tenantId, store, onMessage, enqueueNotifications = null, fetchImpl = fetch, sleep, now = Date.now, log = () => {}, observe = () => {}, intervalMs = 60_000, getActivationReactions = () => undefined, getActivationVersion = () => '' } = {}) {
+export function createTeamsGraphEvents({ auth, notificationUrl, tenantId, store, onMessage, enqueueNotifications = null, fetchImpl = fetch, sleep, now = Date.now, log = () => {}, observe = () => {}, intervalMs = 60_000, reconcileIntervalMs = RECONCILE_EVERY, appId = "", isKnownRemote = () => false, getActivationReactions = () => undefined, getActivationVersion = () => '' } = {}) {
   const endpoint = new URL(notificationUrl);
   if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.hash) throw new Error("Teams Graph notifications need a public HTTPS URL");
   if (!tenantId || !auth?.token || !store?.list || !store?.put || !onMessage) throw new Error("Teams Graph event dependencies are incomplete");
@@ -72,6 +75,13 @@ export function createTeamsGraphEvents({ auth, notificationUrl, tenantId, store,
     try { void Promise.resolve(observe(`teams_graph_callback_${event}`, fields)).catch(() => {}); }
     catch { /* telemetry is best-effort */ }
   }
+  // Subscription maintenance evidence (reconcile outcomes) under its own event names.
+  function audit(event, fields) {
+    try { void Promise.resolve(observe(event, fields)).catch(() => {}); }
+    catch { /* telemetry is best-effort */ }
+  }
+  let lastReconcile = null;
+  let lastReconcileAt = -Infinity;
   let chain = Promise.resolve();
   const serialized = action => {
     const next = chain.then(action);
@@ -154,8 +164,18 @@ export function createTeamsGraphEvents({ auth, notificationUrl, tenantId, store,
     }
     if (!safeId(result?.id)) throw new Error("Teams Graph subscription response has no valid id");
     row = { ...row, resource, apiVersion, subscriptionId: result.id, expiresAt: result.expirationDateTime || expiresAt, renewedAt: current };
+    delete row.lastErrorStatus;
+    delete row.lastErrorAt;
     await store.put(row);
     return row;
+  }
+  // The status Graph last refused this conversation's subscription with, for the admin doctor
+  // (403 = consent missing). Re-read first: maintain() may have stored a newer row (clientState).
+  async function noteFailure(conversationId, error) {
+    try {
+      const current = (await store.list()).find(item => item.conversationId === conversationId);
+      if (current) await store.put({ ...current, lastErrorStatus: Number.isInteger(error?.status) ? error.status : 0, lastErrorAt: new Date(now()).toISOString() });
+    } catch { /* status evidence is best-effort */ }
   }
   async function ensure(contextRow) {
     return serialized(async () => {
@@ -167,7 +187,11 @@ export function createTeamsGraphEvents({ auth, notificationUrl, tenantId, store,
       delete row.parts;
       await store.put(row);
       try { return await maintain(row); }
-      catch (error) { log("Teams Graph subscription unavailable; retrying automatically", { status: error.status || null }); return row; }
+      catch (error) {
+        log("Teams Graph subscription unavailable; retrying automatically", { status: error.status || null });
+        await noteFailure(row.conversationId, error);
+        return row;
+      }
     });
   }
   async function remove(conversationId) {
@@ -183,7 +207,10 @@ export function createTeamsGraphEvents({ auth, notificationUrl, tenantId, store,
     return serialized(async () => {
       for (const row of await store.list()) {
         try { await maintain(row); }
-        catch (error) { log("Teams Graph subscription renewal failed; retrying automatically", { status: error.status || null }); }
+        catch (error) {
+          log("Teams Graph subscription renewal failed; retrying automatically", { status: error.status || null });
+          await noteFailure(row.conversationId, error);
+        }
       }
     });
   }
@@ -192,6 +219,92 @@ export function createTeamsGraphEvents({ auth, notificationUrl, tenantId, store,
       const current = (await store.list()).find(item => item.conversationId === row.conversationId && item.startedAt === row.startedAt);
       return current ? prepareReactionAliases(current) : null;
     });
+  }
+  // Every subscription Graph holds for this application. The list is read on v1.0 and beta and
+  // merged by id, because chat subscriptions are created on beta. nextLinks are followed on Graph
+  // only (the helper refuses any other host), for a bounded number of pages.
+  async function listRemote() {
+    const byId = new Map();
+    for (const version of ["v1.0", "beta"]) {
+      let next = `${GRAPH}/${version}/subscriptions`;
+      for (let page = 0; next && page < MAX_LIST_PAGES; page++) {
+        const body = await graph.json(next);
+        for (const sub of Array.isArray(body?.value) ? body.value : []) if (typeof sub?.id === "string") byId.set(sub.id, sub);
+        const link = body?.["@odata.nextLink"];
+        next = typeof link === "string" && link.startsWith(`${GRAPH}/`) ? link : "";
+      }
+      // An incomplete list would make live subscriptions look missing (and recreated ones orphaned).
+      if (next) throw Object.assign(new Error("Graph subscription list is longer than the reconcile reads"), { incomplete: true });
+    }
+    return [...byId.values()];
+  }
+  // Compare the local rows with Graph's list; with `repair`, recreate missing subscriptions and
+  // delete this app's own orphaned message subscriptions. Never throws: the outcome (or the
+  // failure) is the status the admin doctor shows.
+  async function reconcile({ repair = true } = {}) {
+    return serialized(async () => {
+      const at = new Date(now()).toISOString();
+      lastReconcileAt = now();
+      let remote;
+      try { remote = await listRemote(); }
+      catch (error) {
+        lastReconcile = { at, ok: false, status: Number.isInteger(error?.status) ? error.status : null,
+          error: Number.isInteger(error?.status) ? `Graph refused the subscription list (${error.status})`
+            : error?.incomplete ? "Graph's subscription list was too long to compare; nothing was changed" : "Graph subscription list unavailable" };
+        audit("teams_graph_reconcile_failed", { status: lastReconcile.status });
+        log("Teams Graph subscription reconcile could not list subscriptions", { status: lastReconcile.status });
+        return lastReconcile;
+      }
+      const rows = await store.list();
+      const plan = planReconcile({ rows, remote, notificationUrl: endpoint.href, appId, isKnownRemote });
+      let recreated = 0, deleted = 0, failed = 0;
+      const missing = [];
+      for (const item of plan.missing) {
+        const row = (await store.list()).find(current => current.conversationId === item.conversationId && current.subscriptionId === item.subscriptionId);
+        let outcome = "left";
+        if (repair && row) {
+          try { await maintain({ ...row, subscriptionId: null }); recreated++; outcome = "recreated"; }
+          catch (error) { failed++; outcome = "failed"; await noteFailure(row.conversationId, error); }
+        }
+        missing.push({ conversationId: item.conversationId, outcome });
+        audit("teams_graph_subscription_missing", { channel: item.conversationId, subscriptionId: item.subscriptionId, outcome });
+      }
+      const orphaned = [];
+      for (const item of plan.orphaned) {
+        let outcome = item.deletable ? "left" : "not ours";
+        if (repair && item.deletable) {
+          try { await graph.json(`${GRAPH}/v1.0/subscriptions/${encodeURIComponent(item.subscriptionId)}`, { method: "DELETE" }); deleted++; outcome = "deleted"; }
+          catch (error) {
+            if (error?.status === 404) { deleted++; outcome = "deleted"; }
+            else { failed++; outcome = "failed"; }
+          }
+        }
+        orphaned.push({ subscriptionId: item.subscriptionId, resourceKind: item.resourceKind, ownEndpoint: item.ownEndpoint, outcome });
+        audit("teams_graph_subscription_orphaned", { subscriptionId: item.subscriptionId, resourceKind: item.resourceKind, ownEndpoint: item.ownEndpoint, outcome });
+      }
+      lastReconcile = { at, ok: failed === 0, local: plan.local, remote: plan.remote, matched: plan.matched, pending: plan.pending,
+        foreign: plan.foreign, missing, orphaned, recreated, deleted, failed, repaired: repair };
+      audit("teams_graph_reconciled", { local: plan.local, remote: plan.remote, matched: plan.matched, pending: plan.pending,
+        missing: missing.length, orphaned: orphaned.length, recreated, deleted, failed });
+      return lastReconcile;
+    });
+  }
+  // What the admin doctor shows: one line per conversation (never clientState or a token), and
+  // the last reconcile outcome.
+  async function status() {
+    const rows = await store.list();
+    return {
+      notificationUrl: endpoint.href,
+      subscriptions: rows.map(row => ({
+        conversationId: row.conversationId,
+        kind: subscriptionResourceKind(row.subscriptionResource || row.resource),
+        active: Boolean(row.subscriptionId) && Date.parse(row.expiresAt) > now(),
+        expiresAt: row.expiresAt || "",
+        lastErrorStatus: Number.isInteger(row.lastErrorStatus) ? row.lastErrorStatus : null,
+        lastErrorAt: row.lastErrorAt || "",
+      })),
+      lastReconcile,
+    };
   }
   async function processNotifications(accepted) {
     for (const { event } of accepted) {
@@ -278,8 +391,18 @@ export function createTeamsGraphEvents({ auth, notificationUrl, tenantId, store,
     }
   }
   return {
-    ensure, handle, renew, remove, processNotifications, refresh,
-    start() { if (!timer) { timer = setInterval(() => { void renew().catch(() => {}); }, Math.max(10, intervalMs)); timer.unref?.(); void renew().catch(() => {}); } },
+    ensure, handle, renew, remove, processNotifications, refresh, reconcile, status,
+    start() {
+      if (timer) return;
+      // Renewal every tick; a reconcile against Graph's list on the first tick after start and
+      // then every reconcileIntervalMs (an admin can also run one from the Teams doctor).
+      const tick = () => {
+        void renew().catch(() => {});
+        if (reconcileIntervalMs > 0 && now() - lastReconcileAt >= reconcileIntervalMs) void reconcile().catch(() => {});
+      };
+      timer = setInterval(tick, Math.max(10, intervalMs)); timer.unref?.();
+      void renew().catch(() => {});
+    },
     async stop() { if (timer) clearInterval(timer); timer = null; await chain; },
   };
 }
