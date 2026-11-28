@@ -557,7 +557,12 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
     actions.append(links, state, more);
     const cells = { conversation: titleCell, comment: commentCell, channel: channelCell, status: statusCell, last: timeCell, actions };
     placeCells(tr, cells);
-    const entry = { tr, cells, title, comment, saved: "", channel, channelPin, pill, statusText, elapsed, time, open, call, toggle, delay, hide, pin, since: 0, stamp: 0 };
+    // A channel card's heading is drawn by tr::before; this link lies over it so clicking the
+    // heading opens the channel in Slack, like the channel cell. It stays after the cells.
+    const groupOpen = node("a", "channel-link group-open");
+    groupOpen.hidden = true;
+    tr.append(groupOpen);
+    const entry = { tr, cells, title, comment, saved: "", channel, channelPin, groupOpen, pill, statusText, elapsed, time, open, call, toggle, delay, hide, pin, since: 0, stamp: 0 };
     comment.addEventListener("keydown", (event) => {
       if (event.key === "Enter") { event.preventDefault?.(); comment.blur?.(); }
       else if (event.key === "Escape") { comment.value = entry.saved; delete comment.dataset.state; commentFailed.delete(rowKey); comment.blur?.(); }
@@ -715,6 +720,9 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
       const sectionRows = saved ? pinned : ordinary, sizes = saved ? pinnedGroupSize : groupSize;
       if (currentGrouping !== "none" && (!saved || groupPinned) && (localIndex === 0 || groupKey(sectionRows[localIndex - 1]) !== groupKey(row))) entry.tr.dataset.group = (currentGrouping === "channel" ? channelName(row) : states[row.status]) + " · " + sizes.get(groupKey(row));
       else delete entry.tr.dataset.group;
+      entry.groupOpen.textContent = channelName(row);
+      channelLink(entry.groupOpen, row.channelId);
+      entry.groupOpen.hidden = !(currentGrouping === "channel" && entry.tr.dataset.group !== undefined && entry.groupOpen.dataset.web);
       // Channel groups render as cards: a per-channel hue, and the closing row rounds the card off.
       if (currentGrouping === "channel" && (!saved || groupPinned)) {
         entry.tr.dataset.hue = String(hues.get(saved ? "p" + row.channelId : row.channelId));
@@ -1874,6 +1882,10 @@ tbody[data-cards] tr[data-group]::after{top:calc(var(--head) / 2 + 50% - 5px)}
 tbody[data-cards] tr[data-group-end]{border-bottom-color:var(--line);border-bottom-left-radius:11px;border-bottom-right-radius:11px;background-size:100% 50%;background-repeat:no-repeat}
 tbody[data-cards] tr[data-group][data-group-end]{background-size:100% calc(var(--head) / 2 + 50%)}
 tbody[data-cards] tr[data-group]::before{display:block;height:var(--head);min-height:0;margin:0 calc(-1 * var(--pr)) 0 calc(-1 * var(--indent));padding:0 14px 0 var(--indent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:10px 10px 0 0;border-bottom:1px solid color-mix(in srgb,var(--g) 30%,var(--line));background:radial-gradient(circle at calc(var(--lx) + 1px) 50%,var(--g) 0 6px,transparent 6.5px),color-mix(in srgb,var(--g) 13%,var(--panel));font:600 13px/var(--head) var(--font);letter-spacing:0;text-transform:none;color:var(--ink)}
+tbody tr .group-open{position:absolute;z-index:1;top:0;left:0;right:0;height:var(--head);border-radius:10px 10px 0 0;overflow:hidden;white-space:nowrap;font-size:0;color:transparent}
+tbody:not([data-cards]) tr .group-open{display:none}
+tbody[data-cards] tr:has(> .group-open[href]:hover)::before{text-decoration:underline}
+tbody tr .group-open:focus-visible{outline:2px solid var(--g);outline-offset:-2px}
 tbody[data-cards] tr[data-hue="0"]{--g:hsl(222 70% 56%)}tbody[data-cards] tr[data-hue="1"]{--g:hsl(155 70% 45%)}
 tbody[data-cards] tr[data-hue="2"]{--g:hsl(28 70% 56%)}tbody[data-cards] tr[data-hue="3"]{--g:hsl(275 70% 56%)}
 tbody[data-cards] tr[data-hue="4"]{--g:hsl(345 70% 56%)}tbody[data-cards] tr[data-hue="5"]{--g:hsl(190 70% 56%)}
