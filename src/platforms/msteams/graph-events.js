@@ -1,6 +1,7 @@
 // Microsoft Graph basic notifications. Credentials and subscription state stay daemon-side.
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { teamsActivationFingerprint } from "./reactions.js";
+import { createGraphClient } from "./graph-request.ts";
 
 const GRAPH = "https://graph.microsoft.com";
 const LIFETIME = 55 * 60_000;
@@ -56,7 +57,7 @@ function sameSecret(a, b) {
   return aa.length === bb.length && timingSafeEqual(aa, bb);
 }
 
-export function createTeamsGraphEvents({ auth, notificationUrl, tenantId, store, onMessage, enqueueNotifications = null, fetchImpl = fetch, now = Date.now, log = () => {}, observe = () => {}, intervalMs = 60_000, getActivationReactions = () => undefined, getActivationVersion = () => '' } = {}) {
+export function createTeamsGraphEvents({ auth, notificationUrl, tenantId, store, onMessage, enqueueNotifications = null, fetchImpl = fetch, sleep, now = Date.now, log = () => {}, observe = () => {}, intervalMs = 60_000, getActivationReactions = () => undefined, getActivationVersion = () => '' } = {}) {
   const endpoint = new URL(notificationUrl);
   if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.hash) throw new Error("Teams Graph notifications need a public HTTPS URL");
   if (!tenantId || !auth?.token || !store?.list || !store?.put || !onMessage) throw new Error("Teams Graph event dependencies are incomplete");
@@ -77,20 +78,12 @@ export function createTeamsGraphEvents({ auth, notificationUrl, tenantId, store,
     chain = next.catch(() => {});
     return next;
   };
+  // Retry-After, the single 401 token refresh and the 429/503-only retry rule live in the shared
+  // Graph helper. Subscription creation is a POST and is therefore never retried after a 503.
+  const graph = createGraphClient({ auth, fetchImpl, now, timeoutMs: 8_000, ...(sleep ? { sleep } : {}),
+    onRetry: note => log("Teams Graph request throttled; retrying", { status: note.status, delayMs: note.delayMs }) });
   async function request(version, path, method = "GET", body) {
-    const res = await fetchImpl(`${GRAPH}/${version}${path}`, {
-      method,
-      headers: { authorization: `Bearer ${await auth.token()}`, "content-type": "application/json" },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(8_000),
-      redirect: "error",
-    });
-    if (!res.ok) {
-      const error = new Error(`Teams Graph request failed (${res.status})`);
-      error.status = res.status;
-      throw error;
-    }
-    return res.status === 204 ? null : res.json();
+    return graph.json(`${GRAPH}/${version}${path}`, { method, ...(body ? { body } : {}) });
   }
   // Persist before fetching history or reusing a live subscription. Once set, this survives
   // renewals/restarts; newly recognized aliases must never activate pre-upgrade reactions.

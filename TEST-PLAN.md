@@ -1,5 +1,32 @@
 # ChannelGate — Test Plan
 
+## Teams Graph request helper (0.7.1, 2026-11-28)
+
+Automated:
+
+```sh
+node --test test/teams-graph-request.test.js test/platform-teams.test.js test/platform-teams-graph-events.test.js test/teams-history.test.js test/platform-teams-files.test.js test/teams-routing-timeout.test.js
+```
+
+- `Retry-After` parses delta-seconds and HTTP dates and ignores garbage; only 429 (any method) and
+  503 (idempotent methods or a declared repeat-safe POST) are retryable; a throttled Graph read
+  waits the server's value then succeeds; a 503 subscription POST is sent once while a GET is
+  retried up to three attempts; a `Retry-After` above the cap surfaces as `retryAfterMs` without
+  sleeping; a 401 refreshes the token exactly once; the bearer is never sent off
+  `graph.microsoft.com`. Bot Framework: a 429 send waits `Retry-After`; a 503/500/502/504 send is
+  sent once; a 503 update is retried; a second 401 is final. The existing Graph event, history and
+  file suites pass on the helper.
+
+Live acceptance (engine-independent: no engine runs; Teams test tenant with all-message events on):
+
+1. `TEAMS-GRAPHRETRY-01` — with all-message events on, edit a message in a subscribed group chat
+   ten times quickly while Observability is open. Pass: every edit is processed once; if Graph
+   throttled, the daemon log shows "Teams Graph request throttled; retrying" with a delay and no
+   token, and no `teams_graph_callback_failed` remains for the burst.
+2. `TEAMS-GRAPHRETRY-02` — send a long streamed answer in a busy channel (Claude, then Codex). Pass:
+   exactly one final answer message per turn (no duplicate post), even when Teams answered 429 to an
+   edit during streaming.
+
 ## API runs post into Google Chat spaces (0.7.1, 2026-11-25)
 
 - [x] `test/api-runs-chat-platforms.test.js` (real driver, stub engine, fake container backend,

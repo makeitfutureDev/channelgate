@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Teams: Microsoft Graph calls (event subscriptions, history reads, file lookups) now wait and
+  retry when Microsoft throttles them (429, honouring `Retry-After`) or is briefly unavailable
+  (503, reads and updates only), and refresh an expired token once. Bot messages are no longer
+  re-sent after a server error, so a reply can no longer appear twice.
 - Activity dashboard: grouped by Channel, clicking a channel card's heading opens that channel in
   the Slack app (Ctrl/⌘-click opens it in the browser), like the channel name on each row.
 - Slack: a 🤖 activation reaction on a thread's first message now starts the agent on the first try,
