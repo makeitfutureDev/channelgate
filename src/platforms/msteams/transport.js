@@ -27,6 +27,15 @@ import { postNotice } from "../notify.js";
 import { classifyLifecycle, recordInstaller, recordLifecycle, refreshConversationMetadata, retiresSubscriptions, retiresTeam } from "./membership.ts";
 import { sendWelcome, wantsWelcome } from "./onboarding.ts";
 import { SESSION_CONTROL_COMMAND } from "../session-controls.ts";
+import { createMeetingTranscripts, createTeamsGraphNotificationRouter } from "./meeting-transcripts.ts";
+import { createGraphClient } from "./graph-request.ts";
+import { readMeetingTranscriptSettings } from "./meeting-transcript-settings.ts";
+import { teamsServiceUrl } from "./service-routing.js";
+import { makeInbound } from "../inbound.js";
+import { parseConversationId } from "../ids.js";
+import { formatOutboundFor } from "../registry.js";
+import { getChannelEntry, getChannelMeta, getUser, isAdmin, isApproved } from "../../config/store.js";
+import { isAuthorized } from "../../gateway/modes.js";
 
 // The bot's own identity in an activity: Bot Framework prefixes the app id with the "28:" channel
 // marker. Mention entities and the bot half of a new 1:1 conversation both use this form.
@@ -38,6 +47,8 @@ export async function startTeams({
   tenantId = "",
   serviceUrl = DEFAULT_SERVICE_URL,
   allMessageEvents = false,
+  meetingTranscripts = null,
+  getMeetingTranscriptSettings = null,
   getActivationReactions = () => undefined,
   getActivationVersion = () => '',
   publicUrl = "",
@@ -58,8 +69,15 @@ export async function startTeams({
 
   const api = deps.api || createTeamsApi({ auth, serviceUrl });
   const botId = botIdFor(appId);
-  // One Graph token cache for every Graph consumer of this bot (files, events, history).
-  const graphAuth = filesEnabled === true || allMessageEvents === true
+  // Meeting transcript settings are read live; their stored subscriptions are needed both by the
+  // transcript service and by the message-event reconcile (which must not call them orphans).
+  const readMeetingSettings = typeof getMeetingTranscriptSettings === "function"
+    ? () => readMeetingTranscriptSettings(getMeetingTranscriptSettings())
+    : () => readMeetingTranscriptSettings(meetingTranscripts);
+  const meetingStore = deps.meetingStore || createTeamsEventStore({ appId: `meeting-transcripts:${appId}` });
+  const meetingsWanted = Boolean(publicUrl && tenantId && (readMeetingSettings().enabled || meetingStore.list().length));
+  // One Graph token cache for every Graph consumer of this bot (files, events, history, transcripts).
+  const graphAuth = filesEnabled === true || allMessageEvents === true || meetingsWanted
     ? deps.graphAuth || createTeamsAuth({ clientId: appId, clientSecret: appPassword, tenantId, scope: GRAPH_SCOPE }) : null;
   const resolveFile = filesEnabled === true ? createTeamsFileResolver({
     auth: graphAuth,
@@ -291,6 +309,8 @@ export async function startTeams({
     graph = (deps.createGraphEvents || createTeamsGraphEvents)({
       auth: graphAuth, appId, notificationUrl: `${publicUrl.replace(/\/$/, "")}/api/teams/notifications`, tenantId,
       store: eventStore, getActivationReactions, getActivationVersion,
+      // Transcript subscriptions share the app and callback; they are ours, not orphans.
+      isKnownRemote: sub => meetingStore.list().some(row => sub?.id && (row.subscriptionId === sub.id || row.retiredSubscriptionId === sub.id)),
       enqueueNotifications: async accepted => {
         for (const envelope of accepted) {
           notificationInbox.accept({ id: randomUUID(), conversationId: envelope.row.conversationId,
@@ -468,17 +488,88 @@ export async function startTeams({
   controlInbox.start();
   noticeInbox.start();
 
+  // ── Meeting transcript summaries ─────────────────────────────────────────────────────────────
+  // Wired at connect when the setting is on, or when subscriptions from an earlier connection are
+  // still stored (so turning it off removes them). After that the setting is re-read live on every
+  // maintenance pass and every job; turning it ON takes effect at the next Teams connect.
+  let meetings = null;
+  let meetingInbox = null;
+  if (meetingsWanted) {
+    const meetingNamespace = `msteams-meeting-transcripts:${appId}`;
+    meetings = (deps.createMeetingTranscripts || createMeetingTranscripts)({
+      // The shared Graph client: Retry-After on 429/503, one token refresh on 401, Graph only.
+      graphFetch: deps.meetingGraphFetch || createGraphClient({ auth: graphAuth, fetchImpl: deps.graphFetch || fetch, timeoutMs: 30_000 }).fetch,
+      token: () => graphAuth.token(),
+      notificationUrl: `${publicUrl.replace(/\/$/, "")}/api/teams/notifications`, tenantId,
+      store: meetingStore,
+      getSettings: readMeetingSettings,
+      createInbox: handlers => {
+        meetingInbox = deps.meetingInbox || (deps.createInbox || createDurableInbox)({
+          namespace: meetingNamespace, concurrencyGroup: "msteams-meeting-transcripts", ...handlers, log,
+        });
+        return meetingInbox;
+      },
+      directory: {
+        async destination(qualifiedId) {
+          const { platform, id } = parseConversationId(qualifiedId);
+          if (platform !== "msteams" || !isConversationId(id)) return null;
+          const entry = await getChannelEntry(qualifiedId);
+          const kind = entry?.type === "channel" ? "channel" : entry?.type === "mpim" ? "group" : "";
+          if (!entry || entry.platform !== "msteams" || entry.isDM || !kind) return null;
+          // A remembered service URL is the proof the bot is installed and has been addressed there.
+          const sourceUrl = teamsServiceUrl(botId, id);
+          const meta = sourceUrl ? await getChannelMeta(entry.slug) : null;
+          if (!meta) return null;
+          return { conversationId: qualifiedId, rawConversationId: id, kind, name: entry.name || "", meta, serviceUrl: sourceUrl };
+        },
+        async members(destination) {
+          const rosterApi = deps.apiForServiceUrl?.(destination.serviceUrl) || createTeamsApi({ auth, serviceUrl: destination.serviceUrl });
+          return rosterApi.listMembers(destination.rawConversationId);
+        },
+        async authorized(destination, userId) {
+          const user = await getUser(userId);
+          if (!user) return { ok: false };
+          const ok = isAuthorized(destination.meta, userId, false, { isAdminUser: await isAdmin(userId), isApprovedUser: await isApproved(userId) });
+          return { ok, name: user.name || "" };
+        },
+      },
+      connector,
+      formatHeader: markdown => formatOutboundFor("msteams", markdown, { directory: null }).chunks?.[0]?.text || markdown,
+      makeInbound,
+      runTurn: (inbound, options) => onMessage(inbound, options),
+      markTurn: (eventId, turn) => {
+        const db = getDb();
+        const row = db.prepare("SELECT data FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'running'").get(meetingNamespace, eventId);
+        if (!row) return;
+        db.prepare("UPDATE inbound_events SET data = ? WHERE namespace = ? AND event_id = ? AND status = 'running'")
+          .run(toJson({ ...fromJson(row.data, {}), turn }), meetingNamespace, eventId);
+      },
+      observe: deps.observeGraph || logEvent,
+      log: (message, detail) => log.warn?.(`[msteams] ${message} ${JSON.stringify(detail || {})}`),
+    });
+    meetings.start();
+  }
+  const meetingStatus = () => {
+    if (meetings) return meetings.status();
+    const settings = readMeetingSettings();
+    if (!settings.enabled) return { enabled: false, state: "disabled", reason: "disabled", organizers: [], lastOutcome: null };
+    return { enabled: true, state: "error", reason: publicUrl ? "needs_tenant" : "needs_public_url",
+      message: publicUrl ? "Set the Teams tenant ID: transcript subscriptions need a single-tenant app." : "Set the gateway Public URL: Graph must reach /api/teams/notifications.",
+      organizers: [], lastOutcome: null };
+  };
+
   return {
     platform: "msteams",
     connector,
     handler,
-    graphHandler: graph?.handle || null,
+    graphHandler: meetings ? createTeamsGraphNotificationRouter({ graph, meetings }) : graph?.handle || null,
+    featureStatus: () => ({ meetingTranscripts: meetingStatus() }),
     graphEventsEnabled,
     onActivity,
     botId,
     detail: `bot ${appId}`,
     // Graph subscription status and on-demand reconcile, for the admin Teams doctor.
     graphSubscriptions: graph ? { status: graph.status, reconcile: graph.reconcile } : null,
-    async stop() { onStop?.(); botInbox.stop(); controlInbox.stop(); noticeInbox.stop(); notificationInbox?.stop(); inbox?.stop(); dispatchInbox?.stop(); graphControlInbox?.stop(); await graph?.stop(); },
+    async stop() { onStop?.(); botInbox.stop(); controlInbox.stop(); noticeInbox.stop(); notificationInbox?.stop(); inbox?.stop(); dispatchInbox?.stop(); graphControlInbox?.stop(); await graph?.stop(); await meetings?.stop(); },
   };
 }

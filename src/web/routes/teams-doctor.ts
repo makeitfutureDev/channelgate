@@ -7,7 +7,7 @@
 // PUT /api/users/:id { approved: true } on the admin's explicit click, with that route's own checks
 // and audit. Nothing in this router grants access.
 import { Router, type Request, type Response } from "express";
-import { resolveTeamsConfig, getSettings } from "../../config/settings.js";
+import { resolveTeamsConfig } from "../../config/settings.js";
 import { getUser } from "../../config/store.js";
 import { getDb } from "../../db/index.js";
 import { createTeamsAuth } from "../../platforms/msteams/auth.js";
@@ -42,12 +42,10 @@ export async function recentTeamsInstallers(limit = 20): Promise<DoctorInstaller
   return [...seen.values()];
 }
 
-function doctorConfig(): TeamsDoctorConfig {
-  const config = resolveTeamsConfig() as TeamsDoctorConfig & Record<string, unknown>;
-  const settings = getSettings() as Record<string, unknown>;
-  // Meeting transcripts ship separately; whichever flag that feature stores turns its check on.
-  const transcripts = config.meetingTranscripts === true || settings.teamsMeetingTranscripts === true || settings.teamsTranscriptsEnabled === true;
-  return { ...config, meetingTranscripts: transcripts };
+export function doctorConfig(): TeamsDoctorConfig {
+  const { meetingTranscripts, ...config } = resolveTeamsConfig() as Omit<TeamsDoctorConfig, "meetingTranscripts"> & { meetingTranscripts?: { enabled?: boolean } } & Record<string, unknown>;
+  // The meeting transcript setting (`teamsMeetingTranscripts`, an object) turns its check on.
+  return { ...config, meetingTranscripts: meetingTranscripts?.enabled === true };
 }
 
 export function createTeamsDoctorRouter({ transports = null, run = runTeamsDoctor, installers = recentTeamsInstallers, readConfig = doctorConfig }: {

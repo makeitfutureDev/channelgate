@@ -35,6 +35,11 @@ import { voiceTranscriptReplies } from "../gateway/voice-transcript-replies.js";
 import { createConversationControls, wasSteered } from "./conversation-controls.js";
 import { armSessionLoop, recordSessionContext, sessionControlCommand } from "./session-controls.ts";
 
+// Turns the daemon starts on a person's behalf from a provider event (no typed message): the
+// origin each may carry. Such a turn never runs commands or directives from its text, never
+// registers or auto-approves its author, and runs as an untrusted principal.
+const AUTOMATED_ORIGINS = new Set(["msteams_meeting_transcript"]);
+
 const STORE_TYPE = { dm: "im", group: "mpim", channel: "channel" };
 
 // Register (or refresh) the conversation and make sure its gated folder exists. The platform is
@@ -88,8 +93,11 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
   // `fork` is set only by the daemon's own fork runner (a thread fork's opening request, authored
   // by its requester in the new thread): { sourceSessionId, onSourceForked, fallbackContext }. Its
   // text is a request, never a command, and the turn starts from a native copy of the source session.
-  return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, fork = null } = {}) {
+  // `automation` is set only by daemon-side producers (Teams meeting transcripts): { origin }.
+  return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, fork = null, automation = null } = {}) {
     if (message.platform !== adapter.id) throw new Error(`${adapter.id} ingest received a ${message.platform} message`);
+    if (automation && !AUTOMATED_ORIGINS.has(automation.origin)) throw new Error(`${adapter.id} ingest received an unknown automated origin`);
+    const automated = Boolean(automation);
     if (serviceUrl) connector.rememberServiceUrl?.(message.rawConversationId, serviceUrl);
 
     // Nothing to answer. An empty body with attachments is still a turn (a screenshot with no
@@ -102,11 +110,18 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
     // operator grants Teams RSC or Chat's space-wide events later.
     if (!message.isDM && !message.mentionsBot && !(message.trigger === "reaction" && platformSupports(adapter.id, "reactionTriggers"))) return { skipped: "not-mentioned" };
 
+    // An automated turn acts for a person the gateway already knows; it never creates or approves one.
+    if (automated && !await getUser(message.userId)) {
+      await logEvent("automated_turn_refused", { channel: message.conversationId, author: message.userId, origin: automation.origin, reason: "unknown-author", platform: adapter.id });
+      return { skipped: "unknown-author" };
+    }
     let registered;
     try {
       registered = await ensureConversation(message, connector);
-      await ensureUserKnown(message);
-      await autoApproveUser(message.userId, message.userEmail, message.platform);
+      if (!automated) {
+        await ensureUserKnown(message);
+        await autoApproveUser(message.userId, message.userEmail, message.platform);
+      }
     } catch (error) {
       if (error?.code !== "license_registration_limit") throw error;
       await connector.post({ conversationId: message.rawConversationId, threadKey: message.threadKey, text: error.message });
@@ -119,12 +134,16 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
     const codeChannel = isCodeChannelMeta(meta);
     // Trusted platform identity metadata also lets managers enroll an unapproved space member
     // as a scoped guest. Recording it grants no permission to run or use workspace controls.
-    await connector.recordUser?.(message);
+    if (!automated) await connector.recordUser?.(message);
 
     const authorIsAdmin = await isAdmin(message.userId);
     const authorApproved = await isApproved(message.userId);
     if (!isAuthorized(meta, message.userId, message.isDM, { isAdminUser: authorIsAdmin, isApprovedUser: authorApproved })) {
       log.info?.(`[${adapter.id}] unapproved author ${message.userId} in ${entry.slug} — ignoring`);
+      if (automated) {
+        await logEvent("automated_turn_refused", { channel: message.conversationId, author: message.userId, slug: entry.slug, origin: automation.origin, reason: "unauthorized", platform: adapter.id });
+        return { skipped: "unauthorized" };
+      }
       await connector.post({
         conversationId: message.rawConversationId,
         threadKey: message.threadKey,
@@ -207,16 +226,16 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       pendingForSession: connector.pendingForSession ? scope => connector.pendingForSession({ ...scope, isEligible: pendingAdmission }) : null,
       cancelPendingForSession: connector.cancelPendingForSession ? scope => connector.cancelPendingForSession({ ...scope, isEligible: pendingAdmission }) : null,
     };
-    if (!fork && onCommand && await onCommand({ message, sessionKey, entry, meta, authorIsAdmin, reply, replyCard, controls, ...pendingControls })) return { command: true };
-    if (!fork && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, ...pendingControls })) return { command: true };
+    if (!fork && !automated && onCommand && await onCommand({ message, sessionKey, entry, meta, authorIsAdmin, reply, replyCard, controls, ...pendingControls })) return { command: true };
+    if (!fork && !automated && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, ...pendingControls })) return { command: true };
     // Session controls shared by every non-Slack surface: /tasks, /context, /loop [status|stop]
     // and the /compact refusal on engines that cannot compact (session-controls.ts).
-    if (!fork && await sessionControlCommand({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, lanes: controls, ...pendingControls })) return { command: true };
+    if (!fork && !automated && await sessionControlCommand({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, lanes: controls, ...pendingControls })) return { command: true };
     // Ask directive: "@app ask #space <message>" hands the exact text to THAT conversation's agent
     // (gateway/agent-mail.js), as Slack's typed form does — on a surface that can prove membership
     // of both conversations. The person typed it, so there is no approval card; the daemon re-checks
     // their live access, and the reply comes back into this session as a new turn.
-    if (!fork && !message.attachments.length && message.trigger !== "reaction" && platformSupports(adapter.id, "agentDirectory")) {
+    if (!fork && !automated && !message.attachments.length && message.trigger !== "reaction" && platformSupports(adapter.id, "agentDirectory")) {
       const ask = parseAskDirective(message.text);
       if (ask) {
         const mail = activeAgentMail();
@@ -336,7 +355,9 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         // and it means "a watched, Slack-authenticated turn". These turns are watched and
         // authenticated too, but the escalation question deserves its own decision rather than
         // inheriting one by copying a string.
-        origin: `${adapter.id}_foreground`,
+        origin: automated ? automation.origin : `${adapter.id}_foreground`,
+        // Nobody typed an automated turn's text: its author's rank and personal scope never apply.
+        ...(automated ? { untrustedPrincipal: true } : {}),
       });
     } catch (err) {
       try { recordPlatformThreadOutcome(message.conversationId, sessionKey, { status: signal.aborted ? "idle" : "error" }); } catch { /* Activity cannot replace the answer */ }
@@ -353,7 +374,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       await deliver(connector, message, placeholder, steered ? STEERED_TEXT : "Stopped.", rememberReply, "", replyMenu());
       return { skipped: steered ? "steered" : "cancelled" };
     }
-    await bankUsage({ channelId: message.conversationId, slug: entry.slug, authorId: message.userId, engine: result.engine, taskKind: "interactive", result });
+    await bankUsage({ channelId: message.conversationId, slug: entry.slug, authorId: message.userId, engine: result.engine, taskKind: automated ? "meeting-transcript" : "interactive", result });
 
     let text = String(result.content || "").trim() || "_(no output)_";
     if (prepared.failureNotice) text += `\n\n${prepared.failureNotice}`;

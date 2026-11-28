@@ -294,10 +294,11 @@ short-circuit that.
 
 ## Microsoft Teams (Beta)
 
-**Transport: Bot Framework (public HTTPS endpoint).** Every supported Teams bot path delivers
-messages as inbound POSTs from Azure Bot Service — there is no outbound-only receive path. The
-daemon already terminates public HTTPS for the admin UI and the run API, so the endpoint rides that
-server. Requests are authenticated against the Bot Framework JWKS (`src/platforms/msteams/verify.js`)
+**Transport: Bot Framework (public HTTPS endpoint).** ChannelGate receives Teams messages only
+as inbound POSTs from Azure Bot Service. Teams CLI 3.1.0 adds an experimental *Socket Mode*
+(`--messaging-mode socket`, limited by Microsoft to new bots); ChannelGate does not implement it,
+so keep the app on the HTTP endpoint. The daemon already terminates public HTTPS for the admin UI
+and the run API, so the endpoint rides that server. Requests are authenticated against the Bot Framework JWKS (`src/platforms/msteams/verify.js`)
 before anything else happens; that check is the entire authentication boundary for this surface.
 
 > An **Azure Relay Hybrid Connection** would remove the public-URL requirement (the daemon holds an
@@ -308,8 +309,10 @@ before anything else happens; that check is the entire authentication boundary f
 
 Use Microsoft's [Teams Developer CLI](https://learn.microsoft.com/en-us/microsoftteams/platform/teams-sdk/get-started/quickstart-register)
 to create the bot registration and Teams app together. These commands were checked against CLI
-3.0.3; install the stable package below. The normal Teams-managed bot path does not need an Azure
-subscription or a hand-built manifest.
+3.1.0 (released 2026-11-06), which needs Node.js 22.12 or later; install the stable package below.
+An older install updates with `teams self-update` (or the same `npm install -g` command), and
+`teams status` now says when the CLI is outdated. The normal Teams-managed bot path does not need
+an Azure subscription or a hand-built manifest.
 
 Before starting, identify the target ChannelGate installation and its public HTTPS origin. If
 multiple gateways exist, do not use the current checkout's URL or settings for another bot.
@@ -319,7 +322,7 @@ You need a Microsoft 365 account permitted to register the app and install custo
 
    ```sh
    npm install -g @microsoft/teams.cli
-   teams --version
+   teams --version   # 3.1.0 or later
    teams login --device-code
    teams status
    ```
@@ -357,11 +360,17 @@ You need a Microsoft 365 account permitted to register the app and install custo
      --endpoint "https://<public-url>/api/teams/messages"
    ```
 
+   Passing `--endpoint` selects the HTTP messaging mode. Do not add `--messaging-mode socket`; if
+   you run `teams app create` interactively without flags, answer the new "How should Teams
+   deliver messages" question with **HTTP endpoint**.
+
    Save the emitted `CLIENT_ID`, `CLIENT_SECRET`, and `TENANT_ID`; the secret is shown only once.
    Also retain the emitted Teams app ID for installation; it is distinct from the Application
-   (client) ID. Keep personal, team and groupChat scopes for the conversations you intend to use.
-   For an existing registration, use `teams app list` and `teams app get <teamsAppId>` to inspect
-   it before creating a duplicate.
+   (client) ID. Keep personal, team and groupChat scopes for the conversations you intend to use
+   (`--scopes` accepts comma- or space-separated values). For an existing registration, use
+   `teams app list` and `teams app get <teamsAppId>` to inspect it before creating a duplicate.
+   `teams app get <teamsAppId> --json` reports `"socketMode": false` for an app ChannelGate can
+   serve, and `teams app doctor <teamsAppId>` shows `Messaging mode: HTTP endpoint`.
 4. **Configure ChannelGate** — Settings → Chat connections → *Microsoft Teams*: paste `CLIENT_ID` as the
    Application ID, `CLIENT_SECRET` as the client secret, and `TENANT_ID` as the tenant, Save, then
    **Connect**.
@@ -373,7 +382,10 @@ You need a Microsoft 365 account permitted to register the app and install custo
 
    Open the printed link in a browser or Teams client and install the app. If the public URL later
    changes, update the registered event endpoint with
-   `teams app update <teamsAppId> --endpoint "https://<new-public-url>/api/teams/messages"`.
+   `teams app update <teamsAppId> --messaging-mode http --endpoint "https://<new-public-url>/api/teams/messages"`.
+   Since CLI 3.1.0 `--endpoint` alone no longer switches the messaging mode, so the explicit
+   `--messaging-mode http` also returns an app someone switched to Socket Mode to the endpoint
+   ChannelGate serves.
 
 6. **Verify the connection with a real conversation.** Approve the test user's Teams identity in
    the target ChannelGate installation; a Slack approval does not grant a separate Teams identity.
@@ -437,7 +449,9 @@ For a test installation, extend the CLI setup above:
    ```
 
    Current CLI syntax puts the file before the app ID; verify with `teams app manifest upload --help`
-   when using an older CLI. The [upload command](https://microsoft.github.io/teams-sdk/cli/commands/app/manifest-upload/)
+   when using an older CLI. CLI 3.1.0 writes manifest version 1.30 and lists more chat RSC
+   permissions (including `OnlineMeeting.Read.Chat` and `OnlineMeetingArtifact.Read.Chat`); none
+   is granted by default and ChannelGate needs none of them for this feature. The [upload command](https://microsoft.github.io/teams-sdk/cli/commands/app/manifest-upload/)
    preserves icons and can bump the package version. Alternatively,
    [`teams app manifest update`](https://microsoft.github.io/teams-sdk/cli/commands/app/manifest-update/)
    supports `--set-json` and `--dry-run`; preview the complete merged permission array before upload.
@@ -483,6 +497,86 @@ edit/reaction handling and optional Graph observation have distinct delivery cov
 acceptance has not been performed as part of this branch's local implementation.
 
 See [the full Slack-to-Teams parity audit](TEAMS-PARITY.md) for remaining UI and integration gaps.
+
+### Meeting transcript summaries (opt-in, admin-only)
+
+When a Teams meeting's transcript becomes available, ChannelGate can run one ordinary agent turn
+over it — for example "summarize decisions and action items" — and post the result through the
+bot in the meeting's own chat or in one admin-chosen conversation. It is **off by default** and
+configured only by an organization admin under Settings → Chat connections → Microsoft Teams →
+*Summarize meeting transcripts for selected organizers* (`teamsMeetingTranscripts`).
+
+**What it subscribes to.** One Microsoft Graph change-notification subscription per listed
+organizer on `users/{organizer-object-id}/onlineMeetings/getAllTranscripts` (`changeType`
+`created`, **without** resource data, so no encryption certificate is needed and no transcript text
+travels in the callback). The tenant-wide `communications/onlineMeetings/getAllTranscripts` feed is
+deliberately not used. Subscriptions last two days, renew daily and carry a lifecycle URL;
+`reauthorizationRequired` is answered with a reauthorization, `subscriptionRemoved` recreates the
+subscription, and `missed` is shown in the status (missed transcripts are not recovered). Graph
+announces a transcript only when the subscription existed **before** transcription started, and
+does not support private-channel meetings or ad hoc calls here.
+
+**Tenant setup (Microsoft 365 admin, once):**
+
+1. In Microsoft Entra admin center → App registrations → the bot's app (`CLIENT_ID` from the Teams
+   CLI) → API permissions → Add a permission → Microsoft Graph → **Application permissions**: add
+   `OnlineMeetingTranscript.Read.All` (read the transcript) and `OnlineMeetings.Read.All` (read the
+   meeting's subject and chat), then **Grant admin consent** for the tenant. The gateway reads the
+   roles in its own Graph token and refuses to subscribe while either is missing (status
+   *Admin consent is missing*); the Teams doctor's *Meeting transcripts* check reports the same.
+2. Create a Teams **application access policy** for the app and grant it to each organizer
+   (Microsoft's [application access policy guide](https://learn.microsoft.com/en-us/graph/cloud-communication-online-meeting-application-access-policy)),
+   in Teams PowerShell as a Teams administrator:
+
+   ```powershell
+   Install-Module MicrosoftTeams   # once
+   Connect-MicrosoftTeams
+   New-CsApplicationAccessPolicy -Identity ChannelGate-Meeting-Transcripts -AppIds "<CLIENT_ID>" -Description "ChannelGate meeting transcript summaries"
+   Grant-CsApplicationAccessPolicy -PolicyName ChannelGate-Meeting-Transcripts -Identity "<organizer object id>"
+   ```
+
+   Repeat the grant per organizer (prefer this to `-Global`, which lets the app read every user's
+   meetings). Policy changes can take up to 30 minutes to reach Graph; until then Graph answers
+   403 and the status reads *Graph refused access for this organizer*.
+3. Make sure transcription is allowed for those organizers (Teams meeting policy) and that Graph
+   API access to transcripts is not turned off for the tenant. If it is, Graph answers
+   `GraphAccessToTranscriptsDisabled` and the status says so. When a tenant disallows speaker
+   attribution the gateway falls back to the unattributed transcript format automatically.
+
+**Gateway setup (organization admin):**
+
+1. Teams must be configured with a **tenant ID** (single-tenant app) and a **Public URL**. Graph
+   posts to the same `/api/teams/notifications` callback as the all-message events above (keep it
+   reachable through the reverse proxy); the two kinds of subscription share it and are told apart
+   by their subscription IDs.
+2. Add the bot to each destination and mention it there once, so the gateway knows the
+   conversation and its Teams service address: the meeting's chat (open the meeting chat → add the
+   app) or the channel/group chat you will name as the destination. A destination the bot has
+   never been addressed in is refused (*destination_unknown*).
+3. Tick the setting and list the organizers' **Entra object IDs** (Entra admin center → Users →
+   the user → Object ID; at most 50). Optionally name a destination (`teams:19:…`; blank = the
+   meeting's own chat), a subject filter, the instruction to the agent and the transcript size cap
+   (default 60,000 characters, 2,000–200,000). **Save, then Disconnect/Connect Teams.** The line
+   under the setting shows the live state per organizer.
+
+**What happens per transcript.** The callback is authenticated (known subscription, its 256-bit
+`clientState`, the configured tenant, a resource under that organizer) and only queued durably by
+transcript identity, so a duplicate delivery is ignored. The worker then fails closed at each step:
+the setting still lists the organizer; the meeting (read from Graph) matches the subject filter;
+the destination is a group chat or channel the bot already serves; the organizer is a **member**
+of it and a **known, approved ChannelGate user authorized there** (Teams identities are approved
+in Users like any other). Only then is the transcript content read — retried for about half an hour
+while Graph still answers 404 (content not ready) or throttles — converted from WebVTT to
+`Speaker: words` lines and capped. The bot posts a *Meeting transcript summary* header, and one
+agent turn runs in that thread through the normal Teams ingest path, attributed to the organizer
+with the run origin `msteams_meeting_transcript`, as an **untrusted principal** (no admin tier,
+no personal connections, never escalated), with the transcript fenced as untrusted quoted speech.
+Typed commands, `ask` directives and user auto-approval never run from transcript text. Reply to
+the header (or quote the answer in a group chat) to continue the same session. Transcript text is
+never written to logs, events or the durable queue. A restart before the turn starts repeats the
+reads; after it started, the thread gets an interruption notice instead of a second run.
+
+Recording download and speech-to-text for meetings without a transcript are not implemented.
 
 ### Native cards, workspace files and voice (teams-ms branch)
 

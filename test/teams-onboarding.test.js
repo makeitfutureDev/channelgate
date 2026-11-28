@@ -16,6 +16,13 @@ test("Teams onboarding uses the official CLI and the ChannelGate event endpoint"
   }
 });
 
+test("Teams onboarding keeps the HTTP messaging mode of Teams CLI 3.1", () => {
+  for (const text of [html, docs]) assert.match(text, /teams app update .*--messaging-mode http --endpoint/);
+  assert.match(docs, /checked against CLI\s+3\.1\.0/);
+  assert.match(docs, /"socketMode": false/);
+  assert.doesNotMatch(docs, /checked against CLI\s+3\.0\.3/);
+});
+
 test("the admin UI builds the create command from the configured messaging endpoint", () => {
   assert.match(html, /id="teams-create-command"/);
   assert.match(app, /teams-create-command/);
