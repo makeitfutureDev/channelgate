@@ -18605,3 +18605,24 @@ contract):
 - [ ] As an approved non-admin, open `/secrets`. Pass: organization rows have no buttons, while
   the viewer's personal rows and the channel's rows (with edit rights) do.
 
+
+## Slack native stream: fenced code keeps literal control sequences (2026-11-28)
+
+Regression (PL-02): the native `markdown_text` stream defanged each delta on its own, so a fence
+opened in an earlier delta was forgotten and `console.log("<!channel>")` inside it reached Slack as
+the visible entity `&lt;!channel>`. The stream now tracks fences and code spans across deltas
+(`src/platforms/format/code-regions.ts`): code stays byte-exact only where CommonMark makes it
+certainly code (a column-0 fence; a one-line span with equal backtick runs). Any other fence-like
+line, an HTML block start, an unmatched run or a `<` before a span falls back to defanging. The
+terminal one-shot `markdown_text` (a turn that streamed no deltas) is now defanged too.
+
+Automated: `test/slack-code-control-seq.test.js` checks every two-delta split and one-character
+deltas, fence closers split across deltas, longer openers, list/blockquote/indented/HTML/tab fences,
+CommonMark run lengths, escapes, paragraph scope and the growing-run holdback.
+
+Live acceptance (Claude and Codex):
+
+- [ ] In a private Auto test channel, ask for the PL-02 sample with a fenced JavaScript block that
+  contains `if (count < 3) console.log("<!channel>");` and a prose line containing `<!channel>`.
+  Pass: the code block shows `<!channel>` literally (no `&lt;`), the prose shows the literal text
+  `<!channel>` with no broadcast notification, and no other member is notified.

@@ -2,7 +2,7 @@
 // Phase 2.1): the assistant-status shimmer, the unified tool/progress timeline card, and the
 // streaming answer writer. startProgress() is the one entry point; startStreamingProgress owns
 // the final message (ownsFinal:true) — the caller must call finalize(result) instead of posting.
-import { mdToMrkdwn, chunkMrkdwn, resolveMentions, createMentionStream } from "./format.js";
+import { mdToMrkdwn, chunkMrkdwn, resolveMentions, createMentionStream, defangControlSeqs } from "./format.js";
 import { createTtlSet, isSlackInvalidBlocksError, postChunkedReply, MAX_SLACK_CHARS } from "./util.js";
 import { startRunningReaction } from "./thread-running-reaction.ts";
 import { footerText, footerButtons, footerBlocks } from "./footer.js";
@@ -1346,7 +1346,7 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
             // If nothing was streamed live, send the answer's first part now so the stream never
             // finalizes with no content (which the API rejects). Resolve mentions in it too; the
             // requester tag rides here when there's no overflow to carry it.
-            ...(rawLen === 0 && (oneShot || tag) ? { markdown_text: resolveMentions(oneShot, dir) + (hasOverflow ? "" : tag) } : {}),
+            ...(rawLen === 0 && (oneShot || tag) ? { markdown_text: resolveMentions(defangControlSeqs(oneShot), dir) + (hasOverflow ? "" : tag) } : {}),
             ...(rawLen > 0 && fence ? { markdown_text: `\n${fence.marker}` } : {}),
           };
           // The streamed message IS the reply: seal the toolbox, remove any retired copy and put
