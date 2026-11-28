@@ -1,7 +1,8 @@
 import { assertValidEgressPrivateHosts } from "../../gateway/egress/private-hosts.js";
 import { channelBudgetStatus } from "../../gateway/channel-budget.js";
 import { requireEnterpriseFeature } from "../../ee/feature-entitlements.js";
-import { assertApprovedEnginesUpdate, assertChannelEngineApproved } from "../../gateway/channel-engines.js";
+import { assertApprovedEnginesUpdate, assertChannelEngineApproved, isChannelEngineApproved } from "../../gateway/channel-engines.js";
+import { conversationEngine } from "../../gateway/effective-meta.js";
 import { normalizeLicensePool } from "../../gateway/license-pool.js";
 import { assertSpendingLimitUpdate } from "../../ee/channel-spending.js";
 import { assertEngineSelectable } from "../../engines/selection.js";
@@ -767,7 +768,10 @@ export function createChannelsRouter({
         const patched = await patchChannelMeta(ch.slug, (current) => {
           if (current?.archived) return null;
           const base = current ?? defaultChannelMeta({ channelId: ch.channelId, name: ch.name, type: ch.type, isDM: ch.isDM });
-          return { ...base, engine: "", model: "", effort: "" };
+          const cleared = { ...base, engine: "", model: "", effort: "" };
+          // A channel whose Approved harnesses leave the inherited harness out keeps its own: the
+          // store refuses that clear, and it would refuse every turn there anyway.
+          return isChannelEngineApproved(cleared, conversationEngine(cleared)) ? cleared : { ...cleared, engine: base.engine || "" };
         });
         if (patched) {
           reset++;

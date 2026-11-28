@@ -17,7 +17,9 @@ const {
   MODEL_WIZARD_SCOPE_CHANNEL_ACTION,
   MODEL_PICKER_ACTION,
   EFFORT_PICKER_ACTION,
+  MODEL_WIZARD_ENGINE_RESET_ACTION,
   handleModelWizard,
+  modelWizardEngineBlocks,
 } = await import("../src/slack/model-wizard.js");
 
 const THREAD = "1901000000.000100";
@@ -232,4 +234,32 @@ test("a member who is not an administrator changes the runtime, inside the chann
   await click(client, "C_MW_MEMBER", "cg_mw_engine_claude", threadValue(), STRANGER);
   assert.match(client.ephemerals.at(-1).text, /You're not approved to change runtime settings here\./);
   assert.equal(await getThreadEngine(entry.slug, THREAD), "");
+});
+
+test("\"Use defaults\" never clears a channel onto an inherited harness its Approved harnesses leave out", async () => {
+  // The gateway default is Claude; the channel runs Codex and approves only the Codex harness.
+  saveSettings({ engine: "claude", engineEnabled: { claude: true, codex: true } });
+  await setUser(ADMIN, { name: "Admin", approved: true, isAdmin: true });
+  testLicenseEnv({ tier: "enterprise" });
+  let entry;
+  try { entry = await channel("C_MW_RESET_POLICY", "mw-reset-policy", { engine: "codex", model: "", effort: "", approvedEngines: ["harness:codex"] }); } finally { testLicenseEnv(); }
+  await setThreadModel(entry.slug, THREAD, "gpt-6-sol");
+  const resetIds = (meta, scope = "channel") => JSON.stringify(modelWizardEngineBlocks({ scope, threadTs: THREAD, meta }));
+
+  // Not offered at channel scope while the inherited harness is unapproved…
+  const meta = await getChannelMeta(entry.slug);
+  assert.doesNotMatch(resetIds(meta), new RegExp(MODEL_WIZARD_ENGINE_RESET_ACTION));
+  // …but still offered for a thread (it falls back to the channel's approved harness), for an
+  // unrestricted channel, and where the policy approves the inherited harness.
+  assert.match(resetIds(meta, "thread"), new RegExp(MODEL_WIZARD_ENGINE_RESET_ACTION));
+  for (const approvedEngines of [null, ["harness:codex", "harness:claude"]]) {
+    assert.match(resetIds({ ...meta, approvedEngines }), new RegExp(MODEL_WIZARD_ENGINE_RESET_ACTION));
+  }
+
+  // A button left on an older card is refused in words with nothing written, thread included.
+  const client = fakeClient();
+  await click(client, "C_MW_RESET_POLICY", MODEL_WIZARD_ENGINE_RESET_ACTION, wizardValue());
+  assert.match(client.ephemerals.at(-1).text, /^Claude is not an approved harness for this channel\./);
+  assert.equal((await getChannelMeta(entry.slug)).engine, "codex");
+  assert.equal(await getThreadModel(entry.slug, THREAD), "gpt-6-sol");
 });

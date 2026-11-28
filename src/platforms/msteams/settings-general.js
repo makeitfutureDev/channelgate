@@ -9,6 +9,7 @@ import { assertEngineSelectable } from "../../engines/selection.js";
 import { getEngine, getEnginePool, getDefaultModel } from '../../config/settings.js';
 import { engineLabel, harnessOf, isEngineId, modelBelongsToEngine, effortBelongsToModel, modelsForEngine, effortsForModel } from '../../engines/registry.js';
 import { harnessLabel, isHarnessId, storeLicensePool } from '../../engines/license-state.js';
+import { isChannelEngineApproved } from '../../gateway/channel-engines.js';
 import { LICENSE_POOL_ANY, describeSelectionText, harnessSelection, licensePicker, readLicensePool, resolveLicensePick, selectableHarnesses, selectableLicenses } from '../../gateway/license-pool.js';
 import { licenseListText, readLicenseChoice } from '../license-choice.js';
 import { effectiveMeta } from '../../gateway/run.js';
@@ -70,6 +71,9 @@ export async function generalRuntimeScopes(ctx) {
   const parent = parentSelection(meta);
   const channel = {
     engine, pool, model, inheritedEngine: parent.engine,
+    // Clearing the channel default hands the channel to the parent's harness; the store refuses
+    // that while Approved harnesses leave it out, so the Harness control does not offer it.
+    inheritedApproved: isChannelEngineApproved(meta, parent.engine),
     values: ownChannel(meta),
     inherited: { engine: `Inherited default (${describe(meta, parent.engine, parent.pool)})`, model: inheritedModel ? `Inherited default (${inheritedModel})` : 'Engine default', effort: inheritedEffort && efforts.includes(inheritedEffort) ? `Inherited default (${inheritedEffort})` : 'Engine default' },
     harnesses,
@@ -126,7 +130,10 @@ function runtimeRows(scope, snapshot, locked, ui, meta, { batch = false } = {}) 
   for (const field of RUNTIME_FIELDS) {
     if (field === 'engine') {
       const harness = snapshot.values.engine ? harnessOf(snapshot.values.engine) : '';
-      body.push(ui.choice(`${scope}_engine`, 'Harness', harness || RUNTIME_DEFAULT_VALUE, [defaultChoice(snapshot.inherited.engine), ...snapshot.harnesses]));
+      // An inherited harness the channel's policy does not approve is not a choice while another
+      // harness is stored; with nothing stored it stays, so the control still shows what is in force.
+      const offerDefault = !(snapshot.inheritedApproved === false && harness);
+      body.push(ui.choice(`${scope}_engine`, 'Harness', harness || RUNTIME_DEFAULT_VALUE, [...(offerDefault ? [defaultChoice(snapshot.inherited.engine)] : []), ...snapshot.harnesses]));
       if (harness) body.push(...licenseStepRows(ui, `${scope}_`, licensePicker({ harness, meta, engine: snapshot.values.engine, pool: snapshot.values.licensePool })));
       // Teams ChoiceSets do not send change events. Refresh the dependent lists without saving.
       body.push(ui.buttons([ui.execute(loadLabel(meta), 'settings.runtime.models', { scope })]));
