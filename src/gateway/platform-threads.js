@@ -1,6 +1,6 @@
 // Activity metadata for admitted Google Chat and Teams turns. The starter is the first
 // observed root human; an unseen native root never confers completion authority.
-import { activeNativeTurns, inactiveActivityRecord } from './thread-turn-view.ts';
+import { activeNativeTurns, inactiveActivityRecord, onVisibleTurnStarted } from './thread-turn-view.ts';
 import { getDb } from '../db/index.js';
 import { parseConversationId } from '../platforms/ids.js';
 import { notifyThreadChanged } from './thread-changes.js';
@@ -38,8 +38,10 @@ export function platformThreadRuntime(options = {}) {
 }
 function withRuntime(row, active = runtimeSnapshot()) {
   if (!row) return row;
-  const status = row.done_ms > 0 ? 'done' : row.later_ms > 0 ? 'later'
-    : active.states.get(`${row.channel_id}::${row.thread_ts}`) || (row.status === 'working' ? 'idle' : row.status);
+  // Live work outranks a completion or Later marker (see slackThreadStatus).
+  const live = active.states.get(`${row.channel_id}::${row.thread_ts}`);
+  const status = live || (row.done_ms > 0 ? 'done' : row.later_ms > 0 ? 'later'
+    : row.status === 'working' ? 'idle' : row.status);
   return { ...row, status, working_since_ms: status === 'working' ? active.since.get(`${row.channel_id}::${row.thread_ts}`) || 0 : 0 };
 }
 
@@ -149,8 +151,25 @@ export function setPlatformThreadHidden(channelId, threadKey, userId, hidden, at
   if (result.changes) changed(channelId, threadKey);
   return Boolean(result.changes);
 }
+// A turn that starts in a done Teams/Google Chat thread reopens it (see reopenSlackThreadForWork).
+export function reopenPlatformThreadForWork(channelId, threadKey, at = Date.now()) {
+  const result = getDb().prepare(`UPDATE platform_threads SET done_ms=0,status='idle',updated_ms=MAX(updated_ms,?),
+    completion_reopened_ms=MAX(completion_reopened_ms,?) WHERE channel_id=? AND thread_ts=? AND done_ms>0 AND ?>done_ms`)
+    .run(at, at, channelId, threadKey, at);
+  if (!result.changes) return false;
+  getDb().prepare('UPDATE platform_thread_participants SET dismissed_ms=0 WHERE channel_id=? AND thread_ts=?').run(channelId, threadKey);
+  changed(channelId, threadKey);
+  return true;
+}
+onVisibleTurnStarted(({ channelId, threadTs }, at) => {
+  if (parseConversationId(channelId).platform !== 'slack') reopenPlatformThreadForWork(channelId, threadTs, at);
+});
+export function platformThreadIsLive(channelId, threadKey) {
+  return runtimeSnapshot().states.has(`${channelId}::${threadKey}`);
+}
 export function setPlatformThreadDone(channelId, threadKey, userId, done, at = Date.now()) {
   if (!Number.isSafeInteger(at) || at <= 0) return false;
+  if (done && platformThreadIsLive(channelId, threadKey)) return false;
   const result = getDb().prepare(`UPDATE platform_threads SET done_ms=?,later_ms=0,status=?,updated_ms=MAX(updated_ms,?),
     completion_reopened_ms=CASE WHEN ? THEN completion_reopened_ms ELSE MAX(completion_reopened_ms,?) END
     WHERE channel_id=? AND thread_ts=? AND starter_id=?`).run(done ? at : 0, done ? 'done' : 'idle', at, done ? 1 : 0, at, channelId, threadKey, userId);

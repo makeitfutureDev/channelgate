@@ -67,7 +67,7 @@ test('working status comes from active runs and stale persisted state does not s
   assert.equal(api.getPlatformThread(channel, key).status, 'later');
 });
 
-test('native root discovery sets authority, runtime waiting wins over working, completion stays explicit', () => {
+test('native root discovery sets authority, runtime waiting wins over working, Done waits until the work ends', () => {
   const otherChannel = 'teams:19:discovery';
   const make = (messageId, userId) => ({ platform: 'msteams', conversationId: otherChannel, rawConversationId: '19:discovery',
     messageId, userId, threadKey: 'original-root', kind: 'channel', trigger: 'message', text: messageId,
@@ -80,8 +80,10 @@ test('native root discovery sets authority, runtime waiting wins over working, c
   getDb().prepare('INSERT INTO bg_jobs(id,data) VALUES(?,?)').run('discovery-job', JSON.stringify({ channelId: otherChannel, threadKey: 'original-root' }));
   getDb().prepare('INSERT INTO active_runs(id,data) VALUES(?,?)').run('discovery-wait', JSON.stringify({ channelId: otherChannel, threadKey: 'original-root', awaitingChoice: true }));
   assert.equal(api.getPlatformThread(otherChannel, 'original-root').status, 'waiting');
-  api.setPlatformThreadDone(otherChannel, 'original-root', 'actual-owner', true, 10000);
-  assert.equal(api.getPlatformThread(otherChannel, 'original-root').status, 'done', 'Done never cancels running work');
+  assert.equal(api.setPlatformThreadDone(otherChannel, 'original-root', 'actual-owner', true, 10000), false, 'Done is refused while work is live');
+  assert.equal(api.getPlatformThread(otherChannel, 'original-root').status, 'waiting', 'Done never cancels or hides running work');
   getDb().prepare('DELETE FROM active_runs WHERE id=?').run('discovery-wait');
   getDb().prepare('DELETE FROM bg_jobs WHERE id=?').run('discovery-job');
+  assert.equal(api.setPlatformThreadDone(otherChannel, 'original-root', 'actual-owner', true, 10000), true);
+  assert.equal(api.getPlatformThread(otherChannel, 'original-root').status, 'done');
 });

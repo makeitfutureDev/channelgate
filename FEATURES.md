@@ -1931,9 +1931,13 @@ Historical Slack checkmark completion is reconciled to the person who added it, 
 
 ## Shared Done stays visible until personal dismissal (2026-11-17)
 
-Done is shared across a conversation, while leaving Active is personal. When somebody else completes a thread, its green Done row remains in your Activity until you Hide it. Completing it yourself removes it from Active and retains it in Completed; pins cannot override this. Hide remains separate and affects only your list. Reopen resets automatic completion dismissals while preserving manual Hide, and your next newer original message restores your own visibility. Existing starter-only dashboard and voice completion authority is unchanged. Existing running tasks continue, but shared Done remains the displayed state.
+Done is shared across a conversation, while leaving Active is personal. When somebody else completes a thread, its green Done row remains in your Activity until you Hide it. Completing it yourself removes it from Active and retains it in Completed; pins cannot override this. Hide remains separate and affects only your list. Reopen resets automatic completion dismissals while preserving manual Hide, and your next newer original message restores your own visibility. Existing starter-only dashboard and voice completion authority is unchanged. A running thread is never Done (changed 2026-11-28, see below).
 
 The browser dashboard applies Done, Hide, Later and Pin optimistically: the row moves on click, survives any live snapshot that arrives before the save is confirmed, and is restored with an error message if the save fails. The server answers as soon as the decision is durable and after its usual access rechecks; the Slack ✅/🕒 root reaction follows in the background, serialized per thread, with the existing one-minute retry when Slack fails.
+
+## A running thread is never Done (2026-11-28)
+
+While a thread has live work (an accepted or queued turn, a background job, a pending question or approval), Activity, the Slack Home tab and the Teams/Google Chat thread lists show it as Working or Waiting, even if a Done or Later marker is stored. Marking it Done is refused while that work is live: the dashboard's Done button is disabled with "Still running. Mark it done after it stops.", the API answers 409, and Slack Home, the reply feedback button, Mark all done and voice skip it. Any turn that starts in a done thread reopens it, as a fresh human prompt already did. That includes schedules, loop ticks, API and agent-mail continuations, and the existing ✅ marker is removed through the marker worker. The person marks it Done again after the work stops. A ✅ reaction added during a run is kept and applies once the run ends. Live work also outranks Later while it runs, and the stored Later is kept.
 
 ## Mark threads Done by voice (2026-11-17)
 

@@ -19,6 +19,10 @@
 
 ## 0.7.0 — candidate, pending approval
 
+- A running thread is never shown as Done. Activity, Slack Home and the Teams/Google Chat lists
+  show it as Working (or Waiting) while it runs. Done is refused until the work stops. A new
+  run in a done thread, including a schedule or loop tick, reopens it.
+
 - Admins can switch an organization, conversation or personal variable between secret and
   readable from the admin console's Variables tables (**Make readable**, with confirmation, or
   **Make secret**) without re-entering its value. The same buttons are now in Slack's

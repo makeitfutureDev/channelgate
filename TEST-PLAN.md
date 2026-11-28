@@ -4476,7 +4476,7 @@ Regression: `node --test test/home-threads.test.js test/thread-completion.test.j
  test/nudges-ttl.test.js test/followups.test.js` plus pipeline/recovery/background and digest suites.
 Root attribution, current channel membership/admission/sudo checks and stale/forged actions remain
 required. For open threads, test queued/background Working, question/approval Waiting, Idle and
-Error/retry. Done and ✅/✔️ on roots and older replies must outrank runtime status, disappear from Active
+Error/retry. Done and ✅/✔️ on roots and older replies (when no work is live — live work outranks them, see 2026-11-28) must disappear from Active
 and All open, survive bot messages/outcomes, and suppress both reminder paths until a fresh human prompt to the agent or explicit Reopen. Completed archive
 retains explicit Reopen; removal preserves other reactions and manual Done. Exercise completion
 during permalink lookup and DM opening, missed reaction removal, legacy v44 override migration,
@@ -18644,3 +18644,13 @@ Live acceptance (Claude and Codex):
 - [ ] In a private test channel on each engine, send a fresh tool-free message. Pass: the first
   native status line Slack shows already carries the configured model label (for example
   `claude-opus-5-5`), never only the generic agent label.
+
+## A running thread is never Done (2026-11-28)
+
+Regression: `test/home-threads.test.js` covers ✅/✔️, Activity and feedback completion that yields to live work and returns when it ends, live work shown ahead of a stored Done in Activity and Home, Done refused while live, and an automated run reopening a done thread. `test/activity.test.js` covers the SSE stream (working/waiting over Done, Done again after the run) and Later. `test/platform-threads.test.js` covers Teams/Google Chat refusal, and `test/thread-turn-view.test.ts` covers the projection and the single start announcement.
+
+Live acceptance for Claude and Codex (the engine decides only how long the turn runs):
+- [ ] On cg-qa-auto (Claude) and cg-qa-private-auto (Codex), Apps starts a thread whose task runs about 40 seconds. While it runs, Apps opens Activity. Pass: the row shows Working, its Done button is disabled with the "Still running" hint, and Slack Home → Done leaves it in Active.
+- [ ] Mark the thread Done after it stops, then make a schedule or `/loop` tick run in that thread. Pass: the row goes back to Working, the ✅ root marker is removed, and after the tick ends the row stays open until Apps marks it Done again.
+- [ ] React ✅ on the root while a turn runs. Pass: the row shows Working until the run ends, then Done.
+

@@ -13,6 +13,7 @@ type ViewerTurn = { origin: string; mine: boolean };
 type ActivityFields = {
   status?: "working";
   workingSinceMs?: number;
+  completedMs?: number;
   turnState?: { active: ViewerTurn | null; queued: ViewerTurn[]; label: string; detail: string };
 };
 const address = (channelId: string, threadTs: string) => JSON.stringify([channelId, threadTs]);
@@ -50,7 +51,32 @@ function visitTurns(snapshot: ThreadSnapshot, visit: (item: Item, thread: Thread
 // Broadcast only an invalidation hint. Keep the preceding native addresses so finishing or
 // cancelling the last request also wakes subscribers to the thread it just left.
 const previous = new Map<string, Map<string, Thread>>();
+
+// A turn that starts in a thread makes it live again, so a Done marker no longer applies
+// (Activity's rule: a running thread is never done). Thread stores register here instead of being
+// imported, which would close an import cycle (they already import this module).
+type TurnStartListener = (thread: Thread, startedMs: number) => void;
+const startListeners = new Set<TurnStartListener>();
+export function onVisibleTurnStarted(listener: TurnStartListener) {
+  startListeners.add(listener);
+  return () => startListeners.delete(listener);
+}
+const activeRequest = new Map<string, string>();
+function announceStart(key: string, snapshot: ThreadSnapshot) {
+  const active = snapshot.active;
+  if (!active) { activeRequest.delete(key); return; }
+  if (activeRequest.get(key) === active.requestId) return;
+  activeRequest.set(key, active.requestId);
+  const thread = visibleTurnThread(active);
+  if (!thread) return;
+  const startedMs = Number(active.startedMs) > 0 ? Number(active.startedMs) : Date.now();
+  for (const listener of startListeners) {
+    try { listener(thread, startedMs); } catch { /* display state must never block a turn */ }
+  }
+}
+
 function changed(key: string, snapshot: ThreadSnapshot) {
+  announceStart(key, snapshot);
   const before = previous.get(key);
   const next = new Map<string, Thread>();
   visitTurns(snapshot, (_item, thread) => next.set(address(thread.channelId, thread.threadTs), thread));
@@ -105,7 +131,8 @@ export function activityTurnProjection(pending: PendingTurn[] = []) {
     const label = [active && name(active), queued.length && `${queued.length} queued`].filter(Boolean).join(" · ");
     const detail = queued.map((item, i) => `${i + 1}. ${name(item)}`).join("\n");
     return {
-      ...(view.active && !["done", "later", "waiting"].includes(status) ? { status: "working", workingSinceMs: view.active.startedMs ?? undefined } : {}),
+      // A running turn outranks done/later; a person-waiting state keeps its own label.
+      ...(view.active && status !== "waiting" ? { status: "working", workingSinceMs: view.active.startedMs ?? undefined, completedMs: 0 } : {}),
       turnState: { active, queued, label, detail },
     };
   };

@@ -41,3 +41,21 @@ test("Activity snapshots expose current ownership and queue order only for visib
   assert.equal(changes.length, lastHint);
   assert.equal(changes.at(-1), channel + thread, "releasing the last visible turn wakes this thread");
 });
+
+test("a running turn outranks a stored Done or Later, and a turn that starts reopens the thread", async t => {
+  const { onVisibleTurnStarted } = await import("../src/gateway/thread-turn-view.ts");
+  const channel = "CDONE", thread = "55.001", key = "slug::55.001";
+  const started: string[] = [];
+  const off = onVisibleTurnStarted(({ channelId, threadTs }) => started.push(channelId + "/" + threadTs));
+  t.after(() => { off(); });
+  const run = { authorId: "U_A", runId: "done-run", origin: "loop_tick", channelId: channel, threadKey: thread };
+  await runQueue.acquire(key, run);
+  const read = (status: string) => activityTurnProjection()(channel, thread, "U_A", status);
+  assert.equal(read("done").status, "working", "a running thread is never shown as done");
+  assert.equal(read("done").completedMs, 0);
+  assert.equal(read("later").status, "working");
+  assert.equal(read("waiting").status, undefined);
+  assert.deepEqual(started, [channel + "/" + thread], "the start is announced once per accepted run");
+  runQueue.release(key, run);
+  assert.deepEqual(started, [channel + "/" + thread]);
+});
