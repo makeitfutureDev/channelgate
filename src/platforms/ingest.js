@@ -122,9 +122,10 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
     // (`seesUnmentionedMessages: false`), so this is belt and braces — and it stays correct if an
     // operator grants Teams RSC or Chat's space-wide events later.
     //
-    // One more way in, on surfaces that declare `ownPostReplies`: a reply under one of the bot's
-    // own unattended posts (schedule result, reminder, digest, nudge, background report) is a reply
-    // to the bot. Admission below still decides whether that person may talk here.
+    // One more way in, on surfaces that declare `ownPostReplies`: a new message in a thread one of
+    // the bot's own unattended posts started (a schedule result, a reminder), or quoting one in a
+    // flat chat, is a reply to the bot (own-posts.ts). Admission below still decides whether that
+    // person may talk here.
     const ownPostReply = !message.isDM && !message.mentionsBot && message.trigger === "message" && admitsOwnPostReply(message);
     if (!message.isDM && !message.mentionsBot && !ownPostReply && !(message.trigger === "reaction" && platformSupports(adapter.id, "reactionTriggers"))) {
       // An unaddressed channel message the surface delivered anyway (Teams all-message delivery)
