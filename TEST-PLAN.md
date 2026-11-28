@@ -72,7 +72,11 @@ came back as `line A line B`, while two-space and backslash hard breaks kept the
 how a Chat client draws the table, headings and the zero-width character (the API returns text,
 not pixels) — that is `GCHAT-FORMAT-RENDER-01` below.
 
-Validation (this candidate): VALIDATION_PLACEHOLDER
+Validation (this candidate): the new files `test/googlechat-format.test.js` 6/6,
+`test/googlechat-dm-threads.test.js` 3/3, `test/googlechat-api-pacing.test.js` 6/6; `npm test`
+**5,968 tests, 5,883 passed, 1 failed, 84 skipped** — the one failure is the known pre-existing
+`automation-release-regressions` "API recovery retries delivery checkpoints…" case on this branch;
+`npm run check:types`, `npm run check:static` and `npm run secret-scan` clean.
 
 Live fixtures: a threaded Google Chat space with the app installed, the DM of approved author A
 with the app, both engines configured; the gateway Public URL set.
