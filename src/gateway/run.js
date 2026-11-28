@@ -1159,6 +1159,38 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     }
   }
 
+  // Model/effort precedence: per-thread override (the /model wizard's "just this thread" scope) →
+  // channel/DM-template override → the gateway-wide default for this engine (Settings) → "" (no
+  // --model flag, the CLI's own default). The gateway default keeps runs pinned even when the
+  // admin's interactive terminal `/model` changes the CLI default. An explicit per-run API
+  // override (already merged into meta above) beats the thread override — it's the most specific
+  // ask — so the thread values are skipped when one was passed.
+  const [threadModel, threadEffort, threadSkillModel] = await Promise.all([
+    overrides?.model ? "" : getThreadModel(entry.slug, threadKey),
+    // Optional API fields may be undefined/null; they inherit the thread pin. A queued
+    // shortcut's explicit empty string instead snapshots clearing that pin.
+    overrides?.effort != null ? "" : getThreadEffort(entry.slug, threadKey),
+    // A skill's preferred model that took this thread over earlier (skill-runtime.js): below the
+    // person's pin, above the channel default, and never a pin itself (see modelPinnedByUser).
+    overrides?.model ? "" : getThreadSkillModel(entry.slug, threadKey),
+  ]);
+  // Spawn-time compatibility gate: whichever layer produced a value (thread override, channel
+  // meta, template overlay, a stale legacy write), a model/effort that belongs to the OTHER
+  // harness must never reach the CLI flags — it would break every turn. The first candidate in
+  // precedence order that actually belongs to this engine wins; none → "" (the CLI's own default).
+  const gatewayDefaultModel = getDefaultModel(engine);
+  let model = [threadModel, threadSkillModel, meta.model, gatewayDefaultModel].find((m) => m && modelBelongsToEngine(m, engine)) || "";
+  const gatewayDefaultEffort = getDefaultEffort(engine);
+  const effortForModel = (selectedModel) => [threadEffort, meta.effort, gatewayDefaultEffort]
+    .find((e) => e && effortBelongsToModel(e, engine, selectedModel)) || fallbackEffortFor(engine, selectedModel);
+  // Status/dashboard lifecycle signal: the turn's engine and model are final once the thread's
+  // engine is decided, so announce them NOW, before the Claude relay, the egress grants and the MCP
+  // assembly below (several seconds on a cold container) — the native status line must carry the
+  // configured model from its first write (SLK-205), not a generic label until the spawn. A later
+  // failover, license move or session swap re-labels through its own emission. Best-effort so a
+  // display-layer callback can never prevent an engine run.
+  try { onRuntimeResolved?.({ engine, model, effort: effortForModel(model), ...runtimeSignal }); } catch { /* non-fatal */ }
+
   // A row THIS turn minted carries its harness stamp before anything has run. If the turn dies
   // before its engine process ever starts, the stamp must not outlive it — see dropMintedSession.
   // `engineStarted` flips at the spawn; the two pre-spawn gates (the Claude relay just below, and
@@ -1465,27 +1497,6 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   const homeGuarded = homeGuardRequired({ target, dangerouslySkip, adminUnattended });
   const sharedRunSettingsFile = dangerouslySkip && adminSettingsFile ? adminSettingsFile : settingsFile;
 
-  // Model/effort precedence: per-thread override (the /model wizard's "just this thread" scope) →
-  // channel/DM-template override → the gateway-wide default for this engine (Settings) → "" (no
-  // --model flag, the CLI's own default). The gateway default keeps runs pinned even when the
-  // admin's interactive terminal `/model` changes the CLI default. An explicit per-run API
-  // override (already merged into meta above) beats the thread override — it's the most specific
-  // ask — so the thread values are skipped when one was passed.
-  const [threadModel, threadEffort, threadSkillModel] = await Promise.all([
-    overrides?.model ? "" : getThreadModel(entry.slug, threadKey),
-    // Optional API fields may be undefined/null; they inherit the thread pin. A queued
-    // shortcut's explicit empty string instead snapshots clearing that pin.
-    overrides?.effort != null ? "" : getThreadEffort(entry.slug, threadKey),
-    // A skill's preferred model that took this thread over earlier (skill-runtime.js): below the
-    // person's pin, above the channel default, and never a pin itself (see modelPinnedByUser).
-    overrides?.model ? "" : getThreadSkillModel(entry.slug, threadKey),
-  ]);
-  // Spawn-time compatibility gate: whichever layer produced a value (thread override, channel
-  // meta, template overlay, a stale legacy write), a model/effort that belongs to the OTHER
-  // harness must never reach the CLI flags — it would break every turn. The first candidate in
-  // precedence order that actually belongs to this engine wins; none → "" (the CLI's own default).
-  const gatewayDefaultModel = getDefaultModel(engine);
-  let model = [threadModel, threadSkillModel, meta.model, gatewayDefaultModel].find((m) => m && modelBelongsToEngine(m, engine)) || "";
   // The compatibility gate above DROPS a model of the other harness, which is right for a stored
   // value nobody is waiting on. A run API caller named this model for this one run: answering it
   // with a different model would look like success, so the job fails with the reason instead. The
@@ -1495,12 +1506,6 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     const unserved = unservedModelReason(overrides?.model, engine);
     if (unserved) throw new Error(`${unserved} Name the license that serves it in \`harness\`, or omit \`model\`.`);
   }
-  const gatewayDefaultEffort = getDefaultEffort(engine);
-  const effortForModel = (selectedModel) => [threadEffort, meta.effort, gatewayDefaultEffort]
-    .find((e) => e && effortBelongsToModel(e, engine, selectedModel)) || fallbackEffortFor(engine, selectedModel);
-  // Dashboard-only lifecycle signal: by this point the exact spawn engine/model are known. Keep it
-  // best-effort so a display-layer callback can never prevent an engine run.
-  try { onRuntimeResolved?.({ engine, model, effort: effortForModel(model), ...runtimeSignal }); } catch { /* non-fatal */ }
   const timeoutMs = parseTimeoutMs(process.env.COMMAND_TIMEOUT);
   // How long a turn may stay SILENT in total before we treat it as wedged. COMMAND_TIMEOUT is now
   // only how often a quiet turn REPORTS itself (see engines/watchdog.js); this is the give-up
