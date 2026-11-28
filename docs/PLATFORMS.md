@@ -179,8 +179,44 @@ short-circuit that.
    (`pushCard` / `endNavigation: CLOSE_DIALOG`) for a Workspace add-on. They never enter the
    durable inbox, so a dialog's form (which may hold a credential) is never stored.
 
+10. **Optional — code spaces (`open_code_channel`).** Google Chat has no code-channel product, so
+    a code space is a NEW named space the app creates for one task with **app authentication**
+    ([`spaces.create`](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces/create),
+    [`spaces.members.create`](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces.members/create)).
+    Both need scopes a Google Workspace administrator approves once, so the feature is **off** until
+    you say that approval exists:
+    1. Add `https://www.googleapis.com/auth/chat.app.spaces` and
+       `https://www.googleapis.com/auth/chat.app.memberships` to the app-authentication scopes of
+       the ChannelGate service account (the same Marketplace SDK configuration as step 8), and have
+       a Workspace administrator **approve** them. ChannelGate mints them on a separate token, so a
+       missing approval never affects messaging, reactions or history reads.
+    2. In Settings → Chat connections → *Google Chat*, tick **Code spaces** and **Save** (applies at
+       once, no reconnect; `GOOGLE_CHAT_CODE_SPACES=1` in `.env` does the same when the setting
+       was never saved).
+
+    Off, a request is refused before any approval card with this remedy. On but unapproved, Google
+    refuses the token or the call and the card's outcome names the scopes. Card buttons need step 9
+    (otherwise approve on the admin UI's Approvals page).
+
 ### Notes and limits
 
+- **Code spaces** (with Setup step 10): in a thread of a named space, a requester's explicit ask
+  makes the agent call `open_code_channel`; the requester (or an admin) approves the card. The
+  gateway then creates the space (named after the task unless a name was given; a name already used
+  in the organization gets a numeric suffix), adds the requester — as a space manager when Google
+  accepts the role, else as a member; the app itself is never a manager of a space it creates —
+  registers it as a child of the origin space (same folder, access policy, secrets, skills and mode,
+  re-projected on every message), creates the task branch `code/<slug>` in a worktree when the folder
+  is a git repository, posts an opening message and runs the first turn there as the requester (with
+  the origin thread's earlier messages when the history scope of step 8 is approved). The whole
+  space is one engine session; replies go into the thread of the message answered, and people must
+  @-mention the app there like in any space. There are no artifact tabs or context bar:
+  `update_code_channel` renames the space, posts the pull-request link or a per-file summary of the
+  branch's changes. `archive_code_channel` (a card anyone working there approves) posts the wrap-up
+  in the space and in the origin thread, renames the space `Archived: …` and makes the gateway
+  refuse further work there; the space is never deleted (that would need `chat.app.delete` and
+  destroys history) and the task branch stays. The app cannot add people outside the organization;
+  teammates are added from the space's member list.
 - **Attachments in:** files uploaded directly in Chat are downloaded through `media.download`. A file
   shared from the Drive picker needs a user-OAuth Drive scope ChannelGate deliberately does not
   request — those are reported as skipped rather than silently dropped.
@@ -585,10 +621,14 @@ Native settings dialogs are available; broadcast mentions remain unavailable.
 - Agents use `share_file` to deliver **Open file** in the current Teams conversation. No
   Composio connection or public link is needed; the gateway Public URL is required for its
   authenticated browser downloads. Slack-only tools are not exposed to Teams or Google Chat.
-- **Code channels are Slack-only.** `open_code_channel`, `update_code_channel` and
-  `archive_code_channel` register only where the `codeChannels` capability is declared (Slack). The
-  Slack app needs `features.code_channels.enabled` and the `code_channels:manage` scope from
-  `slack-app-manifest.json`; Slack decides eligibility per workspace and account at creation time.
+- **No code channels on Teams.** `open_code_channel`, `update_code_channel` and
+  `archive_code_channel` register where the `codeChannels` capability is declared: `native` on
+  Slack (the Slack app needs `features.code_channels.enabled` and the `code_channels:manage` scope
+  from `slack-app-manifest.json`; Slack decides eligibility per workspace and account at creation
+  time) and `space` on Google Chat (Setup step 10). Teams declares `none`: creating a channel or a
+  group chat for a task needs Microsoft Graph application permissions (`Channel.Create`,
+  `ChannelMember.ReadWrite.All` or `Chat.Create`) and tenant-wide admin consent the bot does not
+  request.
 - `/settings` → MCPs → **My connections** saves or disconnects personal Composio
   tokens inside the Teams window. Stored values are never prefilled; inputs are masked.
 - Native approvals stay on their source-thread card without supplemental decision-link DMs.
@@ -678,6 +718,7 @@ reference: [Microsoft bot file consent](https://learn.microsoft.com/en-us/micros
 | Reaction controls (start / stop / acknowledge) | ✅ | with Workspace Events (setup step 8) | with event delivery |
 | Composio SDK identities (Enterprise) | ✅ | ✅ | ✅ |
 | Native tables / charts / Lists / canvases | ✅ | ❌ | ❌ |
+| Code channels (`open_code_channel`) | ✅ Slack Code (tabs, context bar) | a new space per task, after admin scope approval (setup step 10) | ❌ |
 | Escalation to full-access in an admin-mode channel | ✅ | ❌ | ❌ |
 
 The last row is not an oversight. Escalation requires an interactive permission prompt the author

@@ -113,7 +113,7 @@ export const slackAdapter = validatePlatformAdapter({
     proactivePost: true,
     proactiveDm: true,
     agentDirectory: true,
-    codeChannels: true,
+    codeChannels: "native",
     threadForks: true,
   },
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities } = {}) {

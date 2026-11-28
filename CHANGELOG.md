@@ -62,6 +62,15 @@
   `platform`, `chatThread` and `threadKey`; Slack's fields are unchanged.
 - `conversationKey` now works for Google Chat spaces and Teams conversations: later API events
   with the same key post into the same thread and continue the same agent session.
+- Google Chat: code channels ("code spaces"). Asked in a thread of a space, the agent can open a
+  new Google Chat space for one task after the requester approves the card: the requester is added,
+  the space works in the same folder with the same access, secrets and skills, on its own branch
+  when the folder is a git repository, and the agent starts working there. `update_code_channel`
+  renames the space, posts the pull request or a summary of the branch's changes;
+  `archive_code_channel` posts the wrap-up here and in the origin thread and stops work in the
+  space (it is never deleted). Off until a Workspace administrator approves the Chat app's
+  `chat.app.spaces` and `chat.app.memberships` scopes and an admin ticks Settings → Google Chat →
+  Code spaces; before that a request is refused with the remedy. Teams has no code channels.
 
 ## 0.7.0 — candidate, pending approval
 

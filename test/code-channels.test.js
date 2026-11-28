@@ -421,12 +421,15 @@ test("update_code_channel works only inside a code channel and publishes tabs, c
 
 // ── declarations: capability, guide, manifest, tool inventory ─────────────────────────────
 
-test("code channels are a declared Slack-only capability with a Slack-only guide, manifest feature and scope", async () => {
-  assert.equal(platformSupports("slack", "codeChannels"), true);
-  for (const id of ["msteams", "googlechat"]) assert.equal(capabilitiesFor(id).codeChannels, false, id);
+test("code channels are a declared capability: Slack native, Google Chat spaces, Teams none; each guide is its own", async () => {
+  assert.equal(platformSupports("slack", "codeChannels"), "native");
+  assert.equal(capabilitiesFor("googlechat").codeChannels, "space");
+  assert.equal(capabilitiesFor("msteams").codeChannels, "none");
   const slackGuide = await resolvedGuideFiles("slack");
   assert.ok(slackGuide.has("references/code-channels.md"));
   assert.match(slackGuide.get("references/code-channels.md").src, /platforms\/slack\//);
+  const chatGuide = await resolvedGuideFiles("googlechat");
+  assert.match(chatGuide.get("references/code-channels.md").src, /platforms\/googlechat\//);
   assert.equal((await resolvedGuideFiles("msteams")).has("references/code-channels.md"), false);
   const skill = readFileSync(new URL("../src/gateway/gateway-usage/SKILL.md", import.meta.url), "utf8");
   assert.match(skill, /code channel.*references\/code-channels\.md.*open_code_channel/s);
@@ -438,4 +441,30 @@ test("code channels are a declared Slack-only capability with a Slack-only guide
   assert.equal(manifest.features.code_channels.enabled, true);
   assert.ok(manifest.oauth_config.scopes.bot.includes("code_channels:manage"));
   for (const name of ["open_code_channel", "update_code_channel", "archive_code_channel"]) assert.ok(GATEWAY_TOOL_NAMES.includes(name), name);
+});
+
+// ── Slack regression pins (before the platform-neutral seams) ───────────────────────────────
+
+test("Slack: the code-channel preamble, tool descriptions and the kickoff IPC stay exactly as shipped", async () => {
+  const meta = {
+    channelId: CODE, name: "#code-task",
+    codeChannel: { originSlug, originChannelId: ORIGIN, createdBy: REQUESTER, task: "Ship it", mode: "worktree", worktree: "/w/.worktrees/t", branch: "code/t", baseRef: "origin/main" },
+  };
+  assert.equal(core.codeChannelPreamble(meta),
+    "[Slack code channel] You are working in the Slack code channel <#C_CC_CODE> (#code-task), opened by <@U_CC_REQ> from <#C_CC_ORIGIN> for ONE task:\n" +
+    "Task: Ship it\n" +
+    "Work ONLY inside the task worktree `/w/.worktrees/t` (branch `code/t`, branched from `origin/main`); use paths under it, commit there, and never edit the checkout root. Its diff against the base is published to the channel's Code tab automatically after each of your turns (commit or leave changes in the tree — both show; new files show once `git add`ed).\n" +
+    "Replies here are posted top-level in the channel (not in a thread) and everyone in it can read and answer you without @-mentioning; keep channel messages for questions, decisions and short progress notes, and put the work itself in the channel's artifact tabs with the gateway tool `update_code_channel` (an HTML preview, a Block Kit view, a pull-request link, extra context-bar items, a session title). " +
+    "When the task is complete, post a wrap-up and ask whether to archive the channel; call `archive_code_channel` only when the requester agrees. Do not open another code channel from here.\n");
+  await withTools({ channelId: ORIGIN, slug: originSlug }, async (client) => {
+    const tools = Object.fromEntries((await client.listTools()).tools.map((t) => [t.name, t]));
+    assert.match(tools.open_code_channel.description, /^Open a Slack CODE CHANNEL for the task in this thread/);
+    assert.match(tools.open_code_channel.description, /Not available from a DM or from inside another code channel/);
+    assert.deepEqual(Object.keys(tools.open_code_channel.inputSchema.properties).sort(), ["mode", "name", "private", "task"]);
+    assert.match(tools.update_code_channel.description, /^Inside a Slack code channel: publish or refresh an artifact tab/);
+    assert.match(tools.archive_code_channel.description, /^Archive this Slack code channel when its task is done/);
+  });
+  const { handleCodeChannelIpc } = await import("../src/slack/code-channel-kickoff.js");
+  await assert.rejects(handleCodeChannelIpc({ action: "nope" }, {}), /unknown code-channel action "nope"/);
+  await assert.rejects(handleCodeChannelIpc({ action: "kickoff", channelId: CODE, requesterId: REQUESTER }, { slack: { snapshot: () => ({ connected: false }) } }), /Slack is not connected/);
 });

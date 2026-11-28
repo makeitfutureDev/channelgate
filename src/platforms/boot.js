@@ -15,6 +15,7 @@ import { startGoogleChat } from "./googlechat/transport.js";
 import { createGoogleChatControls } from "./googlechat/controls.js";
 import { createGoogleChatThreadForks } from "./googlechat/thread-forks.js";
 import { googleChatConnectionCapabilities } from "./googlechat/connection.ts";
+import { createGoogleChatCodeSpaces, createCodeSpaceApi, CODE_SPACE_SCOPES } from "./googlechat/code-spaces.ts";
 import { createTeamsAuth } from "./msteams/auth.js";
 import { createTeamsApi } from "./msteams/api.js";
 import { createTeamsConnector } from "./msteams/connector.js";
@@ -43,6 +44,13 @@ async function startGoogleChatTransport(config, log, { onFatal } = {}) {
   const forks = createGoogleChatThreadForks({ connector, conversation: controls.conversation, log });
   connector.threadForkRefusal = forks.refusal;
   connector.runThreadForks = forks.runApproved;
+  // Code spaces (`codeChannels: "space"`): the app-scope client is minted lazily on its OWN token,
+  // so an unapproved scope fails only this feature; the operator's switch is read live.
+  const { resolveGoogleChatConfig } = await import('../config/settings.js');
+  let codeSpaceApi = null;
+  connector.codeChannels = createGoogleChatCodeSpaces({ connector, log,
+    enabled: () => resolveGoogleChatConfig().codeSpaces === true,
+    appApi: () => (codeSpaceApi ||= createCodeSpaceApi({ auth: createGoogleAuth({ serviceAccount: config.serviceAccountJson, scopes: [...CODE_SPACE_SCOPES] }) })) });
   const onCommand = async (args) => await forks.guard(args) || await forks.command(args) || controls.onCommand(args);
   // One set of live session lanes: the queue card's Steer interrupts the run this ingest owns.
   const ingest = createIngest({ connector, log, onCommand, controls: controls.conversation, queueNotice: controls.queueNotice });
