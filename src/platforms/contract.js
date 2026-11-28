@@ -95,6 +95,9 @@ export const CAPABILITY_SPEC = Object.freeze({
   // (Slack Code). Only a surface with the native API declares it.
   codeChannels: { default: false },
   threadForks: { default: false },
+  // Actions people pick on a message from its own menu (Slack message shortcuts, a Teams
+  // action-based message extension). Google Chat apps have no message menu.
+  messageActions: { default: false },
 });
 
 const CAPABILITY_KEYS = Object.freeze(Object.keys(CAPABILITY_SPEC));

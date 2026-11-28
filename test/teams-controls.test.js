@@ -43,6 +43,17 @@ test('Teams /help returns the practical guide without opening controls or changi
   assert.equal(await f.controls.onCommand(reaction), false);
   assert.equal(f.replies.length, 1);
 });
+test('Teams /help <topic> answers one topic as text and names the topics for an unknown one', async () => {
+  const f = fixture();
+  assert.equal(await f.controls.onCommand(f.args('/help actions')), true);
+  assert.match(f.replies[0], /\*\*Message actions\*\*/);
+  assert.match(f.replies[0], /Ask ChannelGate/);
+  assert.equal(await f.controls.onCommand(f.args('/help loops')), true);
+  assert.match(f.replies[1], /`\/loop stop` ends it/);
+  assert.equal(await f.controls.onCommand(f.args('/help `<b>nope</b>`')), true);
+  assert.match(f.replies[2], /no help topic `bnopeb`.*`files`.*`actions`/);
+  assert.deepEqual(f.sent, []);
+});
 test('Teams ingest delivers help in personal, channel and quoted group sessions before any engine runs', async () => {
   const posted = [];
   const cards = [];

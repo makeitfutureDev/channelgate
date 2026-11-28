@@ -234,11 +234,17 @@ test("four active Teams turns cannot starve durable text commands and reaction c
   await until(() => received.length === 4);
   const controls = [activity(appId, { text: "/stop" }), activity(appId, { text: "/status" }),
     activity(appId, { type: "messageReaction", replyToId: "target-1", reactionsAdded: [{ type: "stop_sign" }] }),
-    activity(appId, { type: "messageReaction", replyToId: "target-1", reactionsAdded: [{ type: "white_check_mark" }] })];
+    activity(appId, { type: "messageReaction", replyToId: "target-1", reactionsAdded: [{ type: "white_check_mark" }] }),
+    activity(appId, { text: "/tasks" }), activity(appId, { text: "/loop stop" })];
   for (const body of controls) await current.handler(request(appId, body), response());
   await until(() => controls.every(body => row(appId, body, true)?.status === "done"));
-  assert.equal(received.length, 8);
-  assert.deepEqual(received.slice(4).map(message => message.reactionAction || message.text), ["/stop", "/status", "stop", "ack"]);
+  assert.equal(received.length, 10);
+  assert.deepEqual(received.slice(4).map(message => message.reactionAction || message.text), ["/stop", "/status", "stop", "ack", "/tasks", "/loop stop"]);
+  // A loop REQUEST is a turn: it waits in the session's ordinary lane, never the control lane.
+  const loopRequest = activity(appId, { text: "/loop 5m check the deploy" });
+  await current.handler(request(appId, loopRequest), response());
+  assert.ok(row(appId, loopRequest), "a /loop request is accepted as ordinary work");
+  assert.equal(row(appId, loopRequest, true), undefined);
   assert.ok(normal.every(body => row(appId, body)?.status === "running"));
   finish();
   await until(() => normal.every(body => row(appId, body)?.status === "done"));
