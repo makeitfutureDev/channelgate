@@ -18,7 +18,8 @@ import { redactLogValue } from "../util/redact.js";
 import { normalizeUsage, createUsageBank } from "./usage.js";
 import { deliverResult, postNoticeWithMenu } from "../slack/deliver.js";
 import { runQueue } from "../slack/message-lifecycle.js";
-import { postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
+import { asConnector, postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
+import { enterConversationLane } from "../platforms/session-controls.ts";
 import { platformSupports } from "../platforms/registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { isSlackTs } from "../slack/thread-keys.js";
@@ -367,7 +368,13 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
     // Every other schedule keeps its synthetic key, which by construction collides with nothing.
     const loopRunKey = loopTick ? `${sched.slug}::${sched.threadTs}` : "";
     const loopHandle = loopTick ? { aborted: false, controller: new AbortController(), authorId: sched.createdBy, loop: true } : null;
-    if (loopTick) await runQueue.acquire(loopRunKey, loopHandle);
+    // A surface whose ingest owns its session lanes (Teams, Google Chat) serializes the tick in that
+    // same lane instead, which is where its people's turns run and where its /stop looks.
+    const sessionLanes = loopTick ? asConnector(client)?.conversationLanes : null;
+    let leaveLane = null;
+    if (loopTick && typeof sessionLanes?.execute === "function") {
+      leaveLane = await enterConversationLane(sessionLanes, { conversationId: sched.channelId, sessionKey: sched.threadTs, authorId: sched.createdBy || "", handle: loopHandle });
+    } else if (loopTick) await runQueue.acquire(loopRunKey, loopHandle);
     let result;
     let stopDetails;
     try {
@@ -405,7 +412,8 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
       if (!loopHandle?.aborted) throw err;
       stopDetails = err.details;
     } finally {
-      if (loopTick) runQueue.release(loopRunKey, loopHandle);
+      if (leaveLane) leaveLane();
+      else if (loopTick) runQueue.release(loopRunKey, loopHandle);
     }
 
     if (loopHandle?.aborted) {

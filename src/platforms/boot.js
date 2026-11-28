@@ -21,6 +21,7 @@ import { createTeamsApi } from "./msteams/api.js";
 import { createTeamsConnector } from "./msteams/connector.js";
 import { createTeamsControls } from "./msteams/controls.js";
 import { startTeams, botIdFor } from "./msteams/transport.js";
+import { LOOP_STOP_HINT } from "./session-controls.ts";
 
 // The connector is built BEFORE the transport starts, on purpose: a Pub/Sub pull can deliver its
 // first event inside start(), and an ingest that does not exist yet would drop that message. Wiring
@@ -40,6 +41,7 @@ async function startGoogleChatTransport(config, log, { onFatal } = {}) {
   // The same lanes serialize the daemon-driven turns of agent mail (gateway/agent-mail.js) with the
   // people writing in that thread, and let /stop reach them.
   connector.conversationLanes = controls.conversation;
+  connector.loopStopHint = LOOP_STOP_HINT;
   // Thread forks share the same session lanes, so a fork waits for (and holds) its source session.
   const forks = createGoogleChatThreadForks({ connector, conversation: controls.conversation, log });
   connector.threadForkRefusal = forks.refusal;
@@ -78,6 +80,10 @@ async function startTeamsTransport(config, log) {
   });
   const controls = createTeamsControls({ connector });
   connector.shareFile = controls.shareFile;
+  // The session lanes also hold scheduled loop ticks (scheduler.js), so a tick waits for a running
+  // request, a request waits for a running tick, and /stop reaches both.
+  connector.conversationLanes = controls.conversation;
+  connector.loopStopHint = LOOP_STOP_HINT;
   // One set of live session lanes: the queue card's Steer interrupts the run this ingest owns.
   const ingest = createIngest({ connector, log, onCommand: controls.onCommand, controls: controls.conversation, queueNotice: controls.queueNotice });
   return startTeams({ ...config, capabilities, getActivationReactions: () => getMentionReactions('msteams'), getActivationVersion: getTeamsMentionReactionsUpdatedAt, onMessage: ingest, onInvoke: controls.onInvoke, onStop: controls.stop, log, deps: { auth, api, connector } });

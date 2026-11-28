@@ -2,6 +2,18 @@
 
 ## 0.7.1 — in development
 
+- Teams: a message's **More actions** menu offers **Ask ChannelGate**, **Browse files** and
+  **Variables** once the tenant adds the `composeExtensions` block to the Teams app manifest and
+  re-uploads the app (docs/PLATFORMS.md). Ask queues your question about the selected message as
+  your request in its thread or chat; the message is passed as quoted content, never as
+  instructions. The windows are private to you.
+- Teams and Google Chat: asking Claude Code to loop (`/loop 5m <task>` or plain words) now creates
+  a durable loop in that session, as on Slack. `/loop` shows it and `/loop stop` ends it; `/stop`
+  and `/clear` end it too. New `/tasks` (the session's running and queued work and its loop),
+  `/context` and `/compact` (refused with the reason on Codex). Only the person who started a loop
+  or an admin can stop it.
+- Teams `/help` keeps every command in one message and moves the topic detail behind
+  `/help <topic>`; the help card still has every topic.
 - Google Chat can run on the HTTP endpoint connection alone: the Pub/Sub subscription is now
   optional and only needed for reaction and edit triggers. Settings → Google Chat has a
   **Connection** choice that must match the Chat app's own Connection settings.

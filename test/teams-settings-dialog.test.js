@@ -158,7 +158,9 @@ test('Teams popup state cannot be submitted through card Execute, legacy Submit 
     ['composeExtension/submitAction', {}],
   ]) {
     const result = await f.invoke(name, mutation, overrides);
-    assert.notEqual(result.body.task?.type, 'continue');
+    // A message-extension transport is answered with a refusal window, never the popup.
+    if (name === 'composeExtension/submitAction') assert.equal(result.body.task?.value?.title, 'Action unavailable');
+    else assert.notEqual(result.body.task?.type, 'continue');
     assert.equal((await getChannelMeta(f.entry.slug)).allowNetwork, false);
   }
   denied(await f.invoke('task/fetch', mutation));

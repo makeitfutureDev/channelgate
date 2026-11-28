@@ -21,7 +21,7 @@ import { acquireKeyedLock } from '../../util/keyed-lock.js';
 import { buildTeamsSettings, createTeamsSettingsContext, handleTeamsSettings, teamsSettingsUi } from './settings.js';
 import { generalRuntimeScopes, hasLicenseStep, licenseStepRows, loadLabel, staleLicenseStep } from './settings-general.js';
 import { effectiveMeta } from '../../gateway/run.js';
-import { teamsHelpText, createTeamsHelpCard } from './help.js';
+import { teamsHelpText, teamsHelpTopicText, createTeamsHelpCard, TEAMS_HELP_TOPICS } from './help.js';
 import { settingsLauncher, filesLauncher, settingsDialogResponse } from './settings-dialog.js';
 import { openConfinedFile } from '../../gateway/confined-file.js';
 import { parseConversationId } from '../ids.js';
@@ -29,6 +29,7 @@ import { teamsRequest } from './request.js';
 import { recordTeamsFileLauncher, inspectTeamsFileLauncher, forgetTeamsFileLauncher } from './file-launchers.js';
 import { verifyMenuAction } from './reply-menu.js';
 import { getChannelEntry, getChannelMeta, isAdmin } from '../../config/store.js';
+import { createTeamsMessageActions, isTeamsMessageActionInvoke, messageActionVerb } from './message-actions.ts';
 
 const card = (title, body = [], actions = []) => ({ type: 'AdaptiveCard', version: '1.4', body: [{ type: 'TextBlock', text: title, weight: 'Bolder', wrap: true }, ...body], actions });
 const text = value => ({ type: 'TextBlock', text: String(value), wrap: true });
@@ -213,6 +214,23 @@ export function createTeamsControls({ connector, conversation = createConversati
     if (sealed.kind === 'files' || sealed.kind === 'file') return openFilesDialog(state, signal);
     return openSettingsDialog({ ...state, authorIsAdmin: await isAdmin(interaction.actorId), tab: sealed.kind === 'secrets' ? 'secrets' : 'general' });
   }
+  // Message actions (the "…" menu on a message, message-actions.ts) open the same private files
+  // and Variables windows as the reply menu, bound to the person who invoked them.
+  const messageActions = createTeamsMessageActions({
+    enqueue: input => {
+      if (typeof connector.enqueueMessageAction !== 'function') throw new Error('Teams intake is not connected.');
+      return connector.enqueueMessageAction(input);
+    },
+    openFiles: async state => {
+      try { return await teamsRequest(signal => openFilesDialog(state, signal), { timeoutMs: fileInvokeTimeoutMs }); }
+      catch {
+        log.warn?.('[msteams] message-action files window failed or exceeded its response deadline');
+        return teamsCardErrorResponse({ type: 'invoke', name: 'task/fetch' }, 504, 'Timeout', 'Files could not be opened. Close this window and try the action again, or send /files in the conversation. No file was changed.');
+      }
+    },
+    openSettings: state => openSettingsDialog(state),
+    now, log,
+  });
   async function deliverCard(state, build) {
     const destination = state.message.rawConversationId;
     prune(); const id = randomUUID();
@@ -246,6 +264,12 @@ export function createTeamsControls({ connector, conversation = createConversati
     const { message, reply } = args;
     if (message.trigger === 'reaction') return false;
     if (await background.command(args)) return true;
+    const topic = /^\/help\s+(\S+)\s*$/i.exec(message.text.trim());
+    if (topic) {
+      await reply(teamsHelpTopicText(topic[1], getMentionReactions('msteams'))
+        || `There is no help topic \`${topic[1].replace(/[^\w-]/g, "").slice(0, 40)}\`. Topics: ${TEAMS_HELP_TOPICS.map(id => `\`${id}\``).join(', ')}. Send \`/help\` for the guide.`);
+      return true;
+    }
     if (message.text.trim().toLowerCase() === '/help') {
       if (args.replyCard) {
         try {
@@ -295,7 +319,7 @@ export function createTeamsControls({ connector, conversation = createConversati
     } catch (error) { await reply(error.message); }
     return true;
   }
-  const dispatchInvoke = createTeamsInteractionHandler({ dispatch: async (interaction, { signal } = {}) => {
+  const dispatchInvoke = createTeamsInteractionHandler({ dispatch: async (interaction, { signal, messageAction = false } = {}) => {
     signal?.throwIfAborted();
     const taskInvoke = ['task/fetch', 'task/submit'].includes(interaction.invokeName);
     if (taskInvoke && !['settings.', 'files.', 'menu.'].some(prefix => interaction.action.startsWith(prefix))) throw new Error('Unsupported dialog action.');
@@ -321,6 +345,9 @@ export function createTeamsControls({ connector, conversation = createConversati
       }
     }
     if (!state || state.message.userId !== interaction.actorId || state.deliveryId !== interaction.nativeConversationId) throw new Error('These controls expired or belong to a different conversation/user. Reopen them.');
+    // A window answers only the transport that opened it: a message action's window its
+    // composeExtension submits, a /files or /settings window its task submits.
+    if (Boolean(state.messageAction) !== messageAction || (messageAction && !state.filesDialog && !state.settingsDialog)) throw new Error('Use the window this action opened.');
     const tenantId = state.message.raw?.tenantId;
     if ((state.settingsLauncher || state.settingsDialog || state.filesLauncher || state.filesDialog) && tenantId && interaction.tenantId !== tenantId) throw new Error('These controls belong to another tenant.');
     if (state.filesLauncher) {
@@ -430,10 +457,22 @@ export function createTeamsControls({ connector, conversation = createConversati
   } });
   async function onInvoke(activity) {
     if (activity.recipient?.id && connector.botId && activity.recipient.id !== connector.botId) {
-      if (['task/fetch', 'task/submit'].includes(activity.name)) return teamsCardErrorResponse(activity, 403, 'Forbidden', 'Reopen settings with the bot installed in this conversation.');
+      if (['task/fetch', 'task/submit'].includes(activity.name) || isTeamsMessageActionInvoke(activity)) return teamsCardErrorResponse(activity, 403, 'Forbidden', 'Reopen settings with the bot installed in this conversation.');
       return response(card('Bot registration mismatch', [text('Reopen settings with the bot installed in this channel. An administrator must check its Teams app registration and messaging endpoint.')]));
     }
     if (activity.type === 'invoke' && activity.name === 'fileConsent/invoke') return consent.handle(activity);
+    // A window a message action opened submits as composeExtension/submitAction rather than
+    // task/submit. Its files/settings steps are the same dialog steps, held to the same dialog
+    // state (actor, conversation, tenant, expiry); the action's own steps belong to its module.
+    let messageActionWindow = false;
+    if (isTeamsMessageActionInvoke(activity)) {
+      if (!/^(files|settings)\./.test(messageActionVerb(activity))) {
+        try { return await messageActions.handle(activity); }
+        catch { return teamsCardErrorResponse(activity, 500, 'InternalServerError', 'Action could not be completed. Open it from the message again.'); }
+      }
+      activity = { ...activity, name: 'task/submit' };
+      messageActionWindow = true;
+    }
     let boundedFileRead = false;
     if (activity.type === 'invoke' && ['task/fetch', 'task/submit'].includes(activity.name)) {
       try { boundedFileRead = ['files.open', 'files.browse', 'files.download', 'menu.files', 'menu.file'].includes(normalizeTeamsInteraction(activity).action); } catch { /* normal parser returns the safe error */ }
@@ -443,17 +482,21 @@ export function createTeamsControls({ connector, conversation = createConversati
       // Only read-only file dialogs have this deadline. Never abandon settings/approval
       // mutations while an external write might still be in progress.
       try {
-        result = await teamsRequest(signal => dispatchInvoke(activity, { signal }), { timeoutMs: fileInvokeTimeoutMs });
+        result = await teamsRequest(signal => dispatchInvoke(activity, { signal, messageAction: messageActionWindow }), { timeoutMs: fileInvokeTimeoutMs });
       } catch {
         log.warn?.('[msteams] read-only file dialog exceeded its response deadline');
         return teamsCardErrorResponse(activity, 504, 'Timeout', 'Files could not be opened in time. Close this window, send /files in the original conversation and try the new Open files button. No file was changed.');
       }
-    } else result = await dispatchInvoke(activity);
+    } else result = await dispatchInvoke(activity, { messageAction: messageActionWindow });
     // Legacy Submit is a message activity: HTTP response cards are ignored by Teams clients.
     // Model cards update inside their authorized dispatcher; file/settings dialogs accept only
     // task invokes and never publish their contents through a legacy message replacement.
     if (activity.type === 'message' && result.body?.type === 'application/vnd.microsoft.card.adaptive') {
       return { status: 200, body: {} };
+    }
+    // A message-extension window answers with another window, never a dialog's plain message.
+    if (messageActionWindow && result.body?.task?.type === 'message') {
+      return teamsCardErrorResponse({ type: 'invoke', name: 'composeExtension/submitAction' }, 400, 'BadRequest', String(result.body.task.value || 'Action could not be completed.'));
     }
     return result;
   }

@@ -104,6 +104,9 @@ export const CAPABILITY_SPEC = Object.freeze({
   //              Chat, behind an operator prerequisite — see platforms/googlechat/code-spaces.ts)
   codeChannels: { default: "none", values: ["none", "native", "space"] },
   threadForks: { default: false },
+  // Actions people pick on a message from its own menu (Slack message shortcuts, a Teams
+  // action-based message extension). Google Chat apps have no message menu.
+  messageActions: { default: false },
 });
 
 const CAPABILITY_KEYS = Object.freeze(Object.keys(CAPABILITY_SPEC));

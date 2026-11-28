@@ -33,6 +33,7 @@ import { CODE_CHANNEL_SESSION_KEY, isCodeChannelMeta, syncCodeChannelMeta } from
 import { prepareVoiceAttachments, hasVoiceAttachments } from "./voice.js";
 import { voiceTranscriptReplies } from "../gateway/voice-transcript-replies.js";
 import { createConversationControls, wasSteered } from "./conversation-controls.js";
+import { armSessionLoop, recordSessionContext, sessionControlCommand } from "./session-controls.ts";
 
 const STORE_TYPE = { dm: "im", group: "mpim", channel: "channel" };
 
@@ -208,6 +209,9 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
     };
     if (!fork && onCommand && await onCommand({ message, sessionKey, entry, meta, authorIsAdmin, reply, replyCard, controls, ...pendingControls })) return { command: true };
     if (!fork && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, ...pendingControls })) return { command: true };
+    // Session controls shared by every non-Slack surface: /tasks, /context, /loop [status|stop]
+    // and the /compact refusal on engines that cannot compact (session-controls.ts).
+    if (!fork && await sessionControlCommand({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, lanes: controls, ...pendingControls })) return { command: true };
     // Ask directive: "@app ask #space <message>" hands the exact text to THAT conversation's agent
     // (gateway/agent-mail.js), as Slack's typed form does — on a surface that can prove membership
     // of both conversations. The person typed it, so there is no approval card; the daemon re-checks
@@ -357,6 +361,11 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       text += `\n\n_Couldn't read ${skipped.length} attachment(s): ${skipped.join(", ")} — this surface only hands the bot files it uploaded directly._`;
     }
     await deliver(connector, message, placeholder, text, rememberReply, footerText(result), replyMenu(result));
+    recordSessionContext(message.conversationId, sessionKey, result);
+    // Native `/loop`: the harness paced itself with ScheduleWakeup/CronCreate, whose timers died
+    // with this turn. Adopt that decision durably for THIS session (or clear its loop when the
+    // model stopped) — only a delivered, non-aborted, non-steered turn reaches this line.
+    if (result.loopWakeup) await armSessionLoop({ connector, message, slug: entry.slug, sessionKey, wakeup: result.loopWakeup, log });
     return { result };
     } });
   };

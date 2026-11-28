@@ -115,6 +115,7 @@ export const slackAdapter = validatePlatformAdapter({
     agentDirectory: true,
     codeChannels: "native",
     threadForks: true,
+    messageActions: true, // message shortcuts: Browse channel files, Channel secrets
   },
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities } = {}) {
     // Slack keeps its existing pipeline byte-for-byte: mdToMrkdwn escapes model-authored control

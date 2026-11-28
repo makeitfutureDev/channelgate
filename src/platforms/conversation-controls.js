@@ -9,6 +9,8 @@ import { getDefaultModel, getEngine, getEnginePool } from '../config/settings.js
 import { describeLicenseSelection, describeSelectionText, harnessSelection, licensePicker, resolveLicensePick, selectableHarnesses, selectableLicenses } from '../gateway/license-pool.js';
 import { licenseListText, readLicenseChoice } from './license-choice.js';
 import { runApprovedHarnessesCommand } from '../gateway/approved-harnesses.js';
+import { loopStopNotice } from '../gateway/loops.js';
+import { forgetSessionContext, loopsStoppableBy, stopSessionLoops } from './session-controls.ts';
 
 // How a saved /model reply starts. The native pickers that drive /model and then /effort read it
 // to tell a saved selection from a refusal, so the wording lives in one place.
@@ -34,10 +36,22 @@ export function createConversationControls() {
     if (lane.clearing) return 'clearing';
     return [...lane.jobs].every(job => job.author === authorId) ? 'own' : 'other-author';
   };
-  return {
+  const controls = {
     // Synchronous on purpose: a caller checks, reorders its durable queue and steers with no await
     // in between, so the run it inspected is the run it interrupts.
     steerState,
+    // What runs in one session right now (author and kind of each job), for the pending-work view.
+    sessionWork(conversationId, sessionKey) {
+      const lane = lanes.get(keyFor({ conversationId }, sessionKey));
+      return { active: lane ? [...lane.jobs].map(job => ({ author: job.author, kind: job.kind })) : [], clearing: Boolean(lane?.clearing) };
+    },
+    // Abort only one kind of work in a session (a loop tick for `/loop stop`), never a person's turn.
+    abortKind(conversationId, sessionKey, kind) {
+      const lane = lanes.get(keyFor({ conversationId }, sessionKey));
+      let aborted = 0;
+      for (const job of lane?.jobs || []) if (job.kind === kind) { job.controller.abort(); aborted += 1; }
+      return aborted;
+    },
     steer({ conversationId, sessionKey, authorId }) {
       const state = steerState(conversationId, sessionKey, authorId);
       if (state !== 'own') return state;
@@ -60,7 +74,7 @@ export function createConversationControls() {
       const pending = await pendingForSession?.({ conversationId: message.conversationId, sessionKey }) || { count: 0, authors: [] };
       const respond = async (text) => { await reply(text); return true; };
       try {
-        if (command === 'help') return await respond('Commands: /help, /status, /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.');
+        if (command === 'help') return await respond('Commands: /help, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.');
         if (command === 'harnesses') {
           // The conversation's Approved harnesses list: shown to anyone allowed here, set only by
           // an organization admin (authorIsAdmin is this message's author, checked now).
@@ -70,15 +84,20 @@ export function createConversationControls() {
           }));
         }
         if (['stop', 'cancel', 'clear'].includes(command)) {
+          // A session's loop is that person's pending work too: its ticks resume this session.
+          const loops = loopsStoppableBy(message.conversationId, sessionKey, message.userId, authorIsAdmin);
           if (!authorIsAdmin && ([...lane.jobs].some(job => job.author !== message.userId)
-            || pending.authors.some(author => author !== message.userId))) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
+            || pending.authors.some(author => author !== message.userId) || loops.refused)) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
           if (lane.clearing) return await respond('This session is already being cleared.');
           const cancelled = await cancelPendingForSession?.({ conversationId: message.conversationId, sessionKey, authorId: message.userId, authorIsAdmin });
           if (cancelled?.changed) return await respond('This session’s queue changed while checking it. Please repeat the command.');
           if (cancelled?.allowed === false) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
           if (!authorIsAdmin && [...lane.jobs].some(job => job.author !== message.userId)) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
+          // Durable first (as Slack's stop does): a tick waiting for the lane finds its row gone.
+          const droppedLoops = loops.rows.length ? stopSessionLoops(message.conversationId, sessionKey) : 0;
+          const loopNote = droppedLoops ? ` ${loopStopNotice(droppedLoops)}` : '';
           for (const job of lane.jobs) job.controller.abort();
-          if (command !== 'clear') return await respond(lane.jobs.size || cancelled?.cancelled ? 'Stop requested for this session’s active and queued work.' : 'No active work in this session.');
+          if (command !== 'clear') return await respond(lane.jobs.size || cancelled?.cancelled ? `Stop requested for this session’s active and queued work.${loopNote}` : droppedLoops ? loopStopNotice(droppedLoops) : 'No active work in this session.');
           lane.clearing = true;
           try {
             await reply('Clearing this session; waiting for its active work to stop…');
@@ -86,7 +105,9 @@ export function createConversationControls() {
             await clearSession(slug, sessionKey);
             await lane.tail;
             await clearSession(slug, sessionKey);
-            return await respond('Session cleared. Your next message in this session starts fresh.');
+            forgetSessionContext(message.conversationId, sessionKey);
+            // A loop resumes this session on every tick; clearing the session ends it (as on Slack).
+            return await respond(`Session cleared. Your next message in this session starts fresh.${droppedLoops ? ' Its loop was stopped too.' : ''}`);
           } finally { lane.clearing = false; }
         }
         const [rawEngine, rawModel, rawEffort, rawPool] = await Promise.all([
@@ -190,12 +211,13 @@ export function createConversationControls() {
         if (!lane.jobs.size && !lane.clearing) lanes.delete(key);
       }
     },
-    async execute({ message, sessionKey, queued, work }) {
+    // `kind` labels the job ('turn' for a person's request, 'loop' for a scheduled loop tick).
+    async execute({ message, sessionKey, queued, work, kind = 'turn' }) {
       const key = keyFor(message, sessionKey);
       const lane = laneFor(key);
       if (lane.clearing) { await queued('This session is being cleared; send the message again after it finishes.'); return { skipped: 'clearing' }; }
       const controller = new AbortController();
-      const job = { author: message.userId, controller };
+      const job = { author: message.userId, controller, kind };
       const predecessor = lane.tail;
       const position = lane.jobs.size;
       lane.jobs.add(job);
@@ -213,4 +235,5 @@ export function createConversationControls() {
       }
     },
   };
+  return controls;
 }

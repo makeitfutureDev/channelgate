@@ -26,6 +26,7 @@ import { logEvent } from "../../util/logger.js";
 import { postNotice } from "../notify.js";
 import { classifyLifecycle, recordInstaller, recordLifecycle, refreshConversationMetadata, retiresSubscriptions, retiresTeam } from "./membership.ts";
 import { sendWelcome, wantsWelcome } from "./onboarding.ts";
+import { SESSION_CONTROL_COMMAND } from "../session-controls.ts";
 
 // The bot's own identity in an activity: Bot Framework prefixes the app id with the "28:" channel
 // marker. Mention entities and the bot half of a new 1:1 conversation both use this form.
@@ -194,7 +195,7 @@ export async function startTeams({
     if (claimed.changes !== 1) return { ok: false, reason: "gone" };
     if (Date.now() - row.created_ms > RETRY_TTL_MS) return { ok: false, reason: "expired" };
     const target = held.lane === "graph" ? dispatchInbox : botInbox;
-    const inbound = held.lane === "graph" ? held.payload?.inbound : normalizeActivity(held.payload?.activity, { botId, activationReactions: getActivationReactions() });
+    const inbound = held.lane === "graph" || held.payload?.inbound ? held.payload?.inbound : normalizeActivity(held.payload?.activity, { botId, activationReactions: getActivationReactions() });
     if (!target || !inbound) return { ok: false, reason: "gone" };
     const accepted = target.accept({ id: `retry:${id}`, conversationId: queueKey(inbound), payload: { ...held.payload, retryId: id } });
     return accepted?.accepted ? { ok: true } : { ok: false, reason: "gone" };
@@ -386,12 +387,15 @@ export async function startTeams({
     // The row's id is the activity's fingerprint, except a "Run again" replay's own id; either way
     // the dispatcher learns it from the row it is running (`eventId`, set below).
     handle: async payload => {
-      const eventId = payload.retryId ? `retry:${payload.retryId}` : activityFingerprint(payload.activity);
+      const eventId = payload.retryId ? `retry:${payload.retryId}` : payload.inbound ? payload.eventId : activityFingerprint(payload.activity);
       connector.queuedEventStarted?.({ kind: "bot", eventId });
+      // A message action's request (message-actions.ts) is accepted already normalized: its
+      // verified invoke is not a message activity, and it never carries attachments.
+      if (payload.inbound) return withWorking(namespace, eventId)(payload.inbound, { serviceUrl: payload.serviceUrl });
       return createTeamsActivityDispatcher({ botId, onMessage: withWorking(namespace, eventId), resolveFile, onActivity, graphEventsEnabled, getActivationReactions })(payload);
     },
     interrupted: async payload => {
-      const message = normalizeActivity(payload.activity, { botId, activationReactions: getActivationReactions() });
+      const message = payload.inbound || normalizeActivity(payload.activity, { botId, activationReactions: getActivationReactions() });
       if (!message) return;
       // Both a failed handler and a restart may leave unknown external effects. Notify in the
       // original verified conversation instead of repeating the request automatically.
@@ -430,7 +434,8 @@ export async function startTeams({
     acceptActivity: ({ activity, serviceUrl: sourceUrl }) => {
       const inbound = normalizeActivity(activity, { botId, activationReactions: getActivationReactions() });
       const isControl = inbound && (inbound.trigger === "reaction" ? ["stop", "ack"].includes(inbound.reactionAction)
-        : /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(inbound.text));
+        : /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(inbound.text)
+          || SESSION_CONTROL_COMMAND.test(inbound.text));
       const selectedInbox = isControl ? controlInbox : botInbox;
       const conversationId = inbound ? queueKey(inbound)
         : splitConversationId(activity.conversation.id).conversationId;
@@ -444,6 +449,21 @@ export async function startTeams({
       return accepted;
     },
   });
+  // A message action ("Ask ChannelGate" on a selected message) becomes an ordinary request of the
+  // person who invoked it, queued in the same durable lane as their typed messages. The row id is
+  // derived from the verified invoke, so a retried invoke cannot queue the request twice.
+  connector.enqueueMessageAction = ({ id, inbound, serviceUrl: sourceUrl = "" }) => {
+    if (!id || !inbound?.conversationId || inbound.platform !== "msteams") throw new Error("Incomplete message action request");
+    const eventId = `action:${id}`;
+    const conversationId = queueKey(inbound);
+    const position = queuePosition(conversationId);
+    const accepted = botInbox.accept({ id: eventId, conversationId, payload: { inbound, eventId, serviceUrl: sourceUrl } });
+    if (position && accepted?.accepted) {
+      try { noticeInbox.accept({ id: eventId, conversationId, payload: { inbound, namespace: botNamespace, eventId, serviceUrl: sourceUrl, position } }); }
+      catch (error) { log.warn?.(`[msteams] queue notice could not be accepted: ${error?.message || error}`); }
+    }
+    return accepted;
+  };
   botInbox.start();
   controlInbox.start();
   noticeInbox.start();
