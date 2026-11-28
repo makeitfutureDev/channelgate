@@ -54,8 +54,11 @@ export async function startTeams({
 
   const api = deps.api || createTeamsApi({ auth, serviceUrl });
   const botId = botIdFor(appId);
+  // One Graph token cache for every Graph consumer of this bot (files, events, history).
+  const graphAuth = filesEnabled === true || allMessageEvents === true
+    ? deps.graphAuth || createTeamsAuth({ clientId: appId, clientSecret: appPassword, tenantId, scope: GRAPH_SCOPE }) : null;
   const resolveFile = filesEnabled === true ? createTeamsFileResolver({
-    auth: deps.graphAuth || createTeamsAuth({ clientId: appId, clientSecret: appPassword, tenantId, scope: GRAPH_SCOPE }),
+    auth: graphAuth,
     allowedDriveIds: fileDriveIds,
   }) : null;
   const connector = deps.connector || createTeamsConnector({ auth, capabilities, api, apiForServiceUrl: deps.apiForServiceUrl, botId, tenantId, serviceUrl, log });
@@ -195,7 +198,6 @@ export async function startTeams({
   };
   if (graphEventsEnabled) {
     if (!publicUrl || !tenantId) throw new Error("Teams all-message events require Public URL and tenant ID");
-    const graphAuth = deps.graphAuth || createTeamsAuth({ clientId: appId, clientSecret: appPassword, tenantId, scope: GRAPH_SCOPE });
     const normalizer = deps.normalizeGraphEvents || normalizeGraphEvents;
     eventStore = deps.eventStore || createTeamsEventStore({ appId });
     // History reads ride the same Graph permissions and per-conversation subscription record as

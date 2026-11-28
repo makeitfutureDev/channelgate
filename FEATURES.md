@@ -1,5 +1,28 @@
 # ChannelGate — Features
 
+## Teams: one Graph request path with Retry-After (0.7.1, 2026-11-28)
+
+Teams' Microsoft Graph calls (subscriptions, history reads, file metadata) each had their own
+fetch with no retry, and the Bot Framework client retried every 5xx — including a message send, so
+a 500/502/504 after Teams had already accepted the post could duplicate it.
+
+- `src/platforms/msteams/graph-request.ts` is the ONE Graph request path (`createGraphClient`):
+  absolute `https://graph.microsoft.com/` URLs only, redirects refused, a per-attempt timeout plus
+  the caller's signal. It retries only **429** (every method: a throttled request was not
+  processed) and **503** (only GET/HEAD/PUT/PATCH/DELETE or a POST its caller marks `retrySafe` —
+  a subscription create is never repeated), up to three attempts, waiting the server's
+  `Retry-After` (seconds or HTTP date) or a jittered backoff. A `Retry-After` beyond 30 s is not
+  slept in a request path: the error carries `retryAfterMs`. A 401 resets the cached token and is
+  retried exactly once. Errors carry the status and Graph's error code, never the token.
+- `graph-events.js` (subscription create/renew/delete and the notification message GET),
+  `history.js` and the Graph metadata reads of `files.js` go through it; the file byte download
+  still goes to the allow-listed download host without the bearer. The transport keeps one Graph
+  token cache for all three.
+- The Bot Framework client (`api.js`) applies the same rule: 429 with `Retry-After`, 503 only for
+  PUT/DELETE/GET and the repeat-safe POSTs (typing, the 1:1 conversation create), one 401 token
+  refresh; 500/502/504 and timeouts are no longer retried, so a send is never duplicated.
+  → TEST-PLAN: Teams Graph request helper.
+
 ## Native session adoption retains shared channel history (2026-11-25)
 
 After `/resume <id>` validates a transcript in the channel's current container history,

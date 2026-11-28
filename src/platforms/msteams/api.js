@@ -12,6 +12,7 @@
 //     set is an attempt to escape /v3/conversations/<id>/activities.
 import { setTimeout as delay } from "node:timers/promises";
 import { teamsRequest } from './request.js';
+import { parseRetryAfter, retryableStatus, retryDelayMs } from './graph-request.ts';
 
 const ALLOWED_SERVICE_HOSTS = new Set([
   "smba.trafficmanager.net",
@@ -42,16 +43,19 @@ export function validateServiceUrl(raw) {
   return value.endsWith("/") ? value : `${value}/`;
 }
 
-const RETRYABLE = new Set([429, 500, 502, 503, 504]);
-
-export function createTeamsApi({ auth, serviceUrl = DEFAULT_SERVICE_URL, fetchImpl = fetch, sleep = delay, attempts = 3, baseDelayMs = 500, timeoutMs = 15_000 } = {}) {
+// Retry policy (shared with the Graph helper): only 429 and 503 are retried — 429 always (a
+// throttled request was not processed), 503 only for a call that cannot duplicate a send (GET, PUT,
+// DELETE, or a POST marked retrySafe such as typing or the idempotent 1:1 conversation create).
+// Retry-After is honoured up to a cap; a 401 resets the token and is retried exactly once. Any
+// other failure — and a timeout, whose outcome is unknown — is thrown, never sent again.
+export function createTeamsApi({ auth, serviceUrl = DEFAULT_SERVICE_URL, fetchImpl = fetch, sleep = delay, attempts = 3, baseDelayMs = 500, maxRetryAfterMs = 30_000, timeoutMs = 15_000, now = Date.now } = {}) {
   if (!auth?.token) throw new TypeError("createTeamsApi requires a Teams auth provider");
   const base = validateServiceUrl(serviceUrl);
   if (!base) throw new Error(`Teams serviceUrl is not a known Bot Framework host: ${serviceUrl}`);
 
-  async function call(path, { method = "POST", body = null, signal } = {}) {
-    let lastErr = null;
-    for (let attempt = 1; attempt <= attempts; attempt++) {
+  async function call(path, { method = "POST", body = null, signal, retrySafe = false } = {}) {
+    let refreshed = false;
+    for (let attempt = 1; ; attempt++) {
       const response = await teamsRequest(async requestSignal => {
         const token = await auth.token();
         requestSignal.throwIfAborted();
@@ -61,18 +65,28 @@ export function createTeamsApi({ auth, serviceUrl = DEFAULT_SERVICE_URL, fetchIm
           ...(body ? { body: JSON.stringify(body) } : {}),
         });
         if (res.ok) return { ok: true, value: await res.json().catch(() => ({})) };
-        return { ok: false, status: res.status, text: await res.text().catch(() => '') };
+        let retryAfter = null;
+        try { retryAfter = res.headers?.get?.("retry-after") ?? null; } catch { /* no headers */ }
+        return { ok: false, status: res.status, retryAfter, text: await res.text().catch(() => '') };
       }, { timeoutMs, signal });
       if (response.ok) return response.value;
       const { status, text } = response;
       const err = new Error(`Teams ${method} ${path} failed (${status}): ${text.slice(0, 300)}`);
       err.status = status;
-      if (status === 401) auth.reset?.();
-      if (!RETRYABLE.has(status) && status !== 401) throw err;
-      lastErr = err;
-      if (attempt < attempts) await sleep(baseDelayMs * 2 ** (attempt - 1), undefined, { signal });
+      if (status === 401) {
+        auth.reset?.();
+        if (refreshed) throw err;
+        refreshed = true;
+        attempt--;
+        continue;
+      }
+      const retryAfterMs = parseRetryAfter(response.retryAfter, now());
+      if (retryAfterMs !== null) err.retryAfterMs = retryAfterMs;
+      if (!retryableStatus(status, method, retrySafe) || attempt >= attempts) throw err;
+      const wait = retryDelayMs(attempt, retryAfterMs, { baseDelayMs, maxRetryAfterMs });
+      if (wait === null) throw err;
+      await sleep(wait, undefined, { signal });
     }
-    throw lastErr;
   }
 
   // A reply inside a Teams CHANNEL thread is addressed by extending the conversation id with the
@@ -107,7 +121,7 @@ export function createTeamsApi({ auth, serviceUrl = DEFAULT_SERVICE_URL, fetchIm
 
     async sendTypingActivity(conversationId, { threadKey = "", signal } = {}) {
       await call(`v3/conversations/${target(conversationId, threadKey)}/activities`, {
-        body: { type: "typing" }, signal,
+        body: { type: "typing" }, signal, retrySafe: true,
       });
     },
 
@@ -137,6 +151,8 @@ export function createTeamsApi({ auth, serviceUrl = DEFAULT_SERVICE_URL, fetchIm
           members: [{ id: userId }],
           ...(tenantId ? { channelData: { tenant: { id: tenantId } } } : {}),
         },
+        // Bot Framework returns the existing 1:1 conversation for the same bot and user.
+        retrySafe: true,
       });
       return res?.id || "";
     },
