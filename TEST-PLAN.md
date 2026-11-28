@@ -18605,3 +18605,21 @@ contract):
 - [ ] As an approved non-admin, open `/secrets`. Pass: organization rows have no buttons, while
   the viewer's personal rows and the channel's rows (with edit rights) do.
 
+
+## Native status names the model from its first write (2026-11-28)
+
+Regression (SLK-205): `run.js` announced the turn's engine/model (`onRuntimeResolved`) only after
+the Claude relay, the egress grants and the MCP assembly, so the native status line showed the
+generic "AI agent" label for about 11 s on a cold Claude turn (about 0.6 s on Codex). The model and
+effort precedence now resolves as soon as the thread's engine is final, and the announcement is made
+there. Failover, license moves and session swaps still re-label through their own announcements.
+
+Automated: `test/run-runtime-label-early.test.js` (announcement order against the relay, egress and
+MCP steps; made once, after the engine decision), plus `model-default-fallback`,
+`engine-licenses-failover` and `platform-run-details` for the unchanged announcement sequence.
+
+Live acceptance (Claude and Codex):
+
+- [ ] In a private test channel on each engine, send a fresh tool-free message. Pass: the first
+  native status line Slack shows already carries the configured model label (for example
+  `claude-opus-5-5`), never only the generic agent label.
