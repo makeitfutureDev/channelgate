@@ -18668,8 +18668,18 @@ Live acceptance (Claude and Codex):
 
 Regression: `test/home-threads.test.js` covers ✅/✔️, Activity and feedback completion that yields to live work and returns when it ends, live work shown ahead of a stored Done in Activity and Home, Done refused while live, and an automated run reopening a done thread. `test/activity.test.js` covers the SSE stream (working/waiting over Done, Done again after the run) and Later. `test/platform-threads.test.js` covers Teams/Google Chat refusal, and `test/thread-turn-view.test.ts` covers the projection and the single start announcement.
 
+Focused automated command (strip deployment settings using the same environment helper as the full test runner):
+
+```sh
+node --input-type=module -e 'import { spawnSync } from "node:child_process"; import { testEnvironment } from "./scripts/test-env.mjs"; const result = spawnSync(process.execPath, ["--test", "test/home-threads.test.js", "test/activity.test.js", "test/home-tabs.test.js"], { env: testEnvironment(process.env), stdio: "inherit" }); process.exit(result.status ?? 1);'
+npm run check:static
+```
+
+Home regressions cover Working and Waiting rows without Done accessories, idle/error rows with primary Done, self-completed rows with Reopen, and stale live Done clicks that republish without writing follow-up completion or syncing a checkmark. A real Home snapshot carries the accepted run's start time into a `started <!date^SECONDS^{ago}|fallback UTC>` label; absent/invalid start times produce no clock. Each row keeps two lines and its separate Last message date.
+
 Live acceptance for Claude and Codex (the engine decides only how long the turn runs):
-- [ ] On cg-qa-auto (Claude) and cg-qa-private-auto (Codex), Apps starts a thread whose task runs about 40 seconds. While it runs, Apps opens Activity. Pass: the row shows Working, its Done button is disabled with the "Still running" hint, and Slack Home → Done leaves it in Active.
+- [ ] HOME-THREADS-13: On cg-qa-auto (Claude) and cg-qa-private-auto (Codex), Apps starts an owned thread whose task runs about 40 seconds. While it runs, open Activity and Slack App Home → Activity → My threads. Pass: Activity shows Working with Done disabled and the "Still running" hint; Home shows Working with no Done accessory and "Mark done after it stops". Repeat with a pending required question/approval to observe Waiting with no Done accessory. A Done click from an older Home view while work is live leaves completion, reminders and the root checkmark unchanged and republishes Home. After work stops, idle/error rows offer Done; completing an owned row and opening Completed retains Reopen.
+- [ ] HOME-THREADS-12: On the same Claude and Codex fixtures, leave the optional Steer/Cancel card for an accepted queued follow-up untouched. Pass: Activity and Home stay Working with the running clock. Home's two-line row includes a client-relative "started … ago" label from the accepted start time and a separate Last message date. Verify the queued follow-up executes once in FIFO order; after work ends, the row becomes Idle with no started label. A row without an accepted start timestamp must not invent one.
 - [ ] Mark the thread Done after it stops, then make a schedule or `/loop` tick run in that thread. Pass: the row goes back to Working, the ✅ root marker is removed, and after the tick ends the row stays open until Apps marks it Done again.
 - [ ] React ✅ on the root while a turn runs. Pass: the row shows Working until the run ends, then Done.
 

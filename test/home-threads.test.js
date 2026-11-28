@@ -441,6 +441,76 @@ test("compact linked rows with primary Done and genuine last-message dates survi
   assert.equal(view.rows[0].last_message_ms, 200000, "complete scan corrects a deleted last message; Done/outcome time never becomes the date");
 });
 
+for (const status of ["working", "waiting", "idle", "error", "done"]) {
+  test(`Home ${status} rows offer completion only after live work stops`, () => {
+    const live = ["working", "waiting"].includes(status);
+    const blocks = homeThreadBlocks({ rows: [{ channel_id: "C_THREADS", thread_ts: "100.000001",
+      title: "Task", channelName: "Threads", url: "https://example.slack.com/thread", last_message_ms: 100000,
+      status, dismissed_ms: status === "done" ? 200000 : 0, canComplete: true }] });
+    const row = blocks.find((block) => block.text?.text.startsWith("<https://example.slack.com/thread|"));
+    assert.equal(row.text.text.split("\n").length, 2);
+    assert.match(row.text.text, /Last message <!date\^100\^/);
+    if (live) {
+      assert.equal(row.accessory, undefined, "Slack cannot disable a Done button, so omit it");
+      assert.match(row.text.text, /Mark done after it stops/);
+    } else {
+      assert.equal(row.accessory.action_id, status === "done" ? "cg_home_threads_reopen" : "cg_home_threads_done");
+      assert.equal(row.accessory.text.text, status === "done" ? "Reopen" : "✓ Done");
+      assert.equal(row.accessory.style, status === "done" ? undefined : "primary");
+    }
+  });
+}
+
+test("Home Working rows show a client-relative start time alongside the last message", () => {
+  const blocks = homeThreadBlocks({ rows: [{ title: "Task", channelName: "Threads", url: "https://example.slack.com/thread",
+    status: "working", working_since_ms: 1795900576503, last_message_ms: 1795900609317 }] });
+  const row = blocks.find((block) => block.text?.text.startsWith("<https://example.slack.com/thread|"));
+  assert.match(row.text.text, /🟢 Working · started <!date\^1795900576\^\{ago\}\|2026-11-28 21:16 UTC>/);
+  assert.match(row.text.text, /Last message <!date\^1795900609\^/);
+  assert.equal(row.text.text.split("\n").length, 2);
+});
+
+test("Home never invents a working clock without a valid live start time", () => {
+  for (const status of ["working", "waiting", "idle"]) {
+    for (const working_since_ms of [undefined, 0, -1000, NaN, Infinity]) {
+      const blocks = homeThreadBlocks({ rows: [{ status, working_since_ms, url: "https://example.slack.com/thread" }] });
+      const row = blocks.find((block) => block.text?.text.startsWith("<https://example.slack.com/thread|"));
+      assert.doesNotMatch(row.text.text, /started|\{ago\}/);
+    }
+  }
+});
+
+test("Home snapshots carry the accepted run start through to the Working row", async () => {
+  const c = await channel(); root(c, "100.000001");
+  const startedAt = 1795900576503;
+  getDb().prepare("INSERT INTO active_runs(id,data) VALUES(?,?)")
+    .run("home-clock", toJson({ channelId: c.channelId, threadKey: "100.000001", startedAt }));
+  const snapshot = await homeThreadsSnapshot(client, "U_MINE");
+  assert.equal(snapshot.rows[0].status, "working");
+  assert.equal(snapshot.rows[0].working_since_ms, startedAt);
+  assert.ok(homeThreadBlocks(snapshot).some((block) => block.text?.text.includes("started <!date^1795900576^{ago}|")));
+});
+
+for (const status of ["working", "waiting"]) {
+  test(`a stale Home Done click on a ${status} thread only republishes Home`, async () => {
+    const c = await channel(); root(c, "100.000001");
+    getDb().prepare("INSERT INTO active_runs(id,data) VALUES(?,?)")
+      .run("home-live-click", toJson({ channelId: c.channelId, threadKey: "100.000001", awaitingChoice: status === "waiting" }));
+    assert.equal(slackThreadStatus(getSlackThread(c.channelId, "100.000001"), slackThreadRuntime()), status);
+    let handler;
+    const published = [];
+    registerHomeThreadActions({ action: (_pattern, fn) => { handler = fn; } }, {
+      publishHome: async (_client, userId, view) => published.push({ userId, view }),
+    });
+    await handler({ ack: async () => {}, body: { user: { id: "U_MINE" } }, client,
+      action: { action_id: "cg_home_threads_done", value: JSON.stringify({ channelId: c.channelId, threadTs: "100.000001", filter: "working", page: 2 }) } });
+    assert.deepEqual(published, [{ userId: "U_MINE", view: { filter: "working", page: 2 } }]);
+    assert.equal(getSlackThread(c.channelId, "100.000001").done_ms, 0);
+    assert.deepEqual(getDb().prepare("SELECT * FROM followup_done").all(), [], "refused Done must not call markDone and suppress reminders");
+    assert.deepEqual(markerCalls, [], "refused Done must not sync a completion marker");
+  });
+}
+
 test("last-message date follows a fully paginated Slack transcript", async () => {
   const c = await channel(); root(c, "100.000001");
   client.conversations.replies = async ({ cursor }) => cursor

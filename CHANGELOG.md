@@ -1085,6 +1085,7 @@ release gates. Stable promotion and publication require approval of the exact te
 
 ### Beta development notes
 
+- Slack Home hides Done while a thread is Working or Waiting, keeps reminders unchanged after a refused stale click, and shows when running work started.
 - Ignore Slack App Home navigation callbacks whose actor or tab value is not a string, so a
   malformed `["activity"]` tab or a numeric/object actor no longer loads and publishes a Home view;
   the other Home controls refuse a non-string actor before writing a user record.

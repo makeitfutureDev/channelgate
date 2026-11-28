@@ -1947,6 +1947,8 @@ The browser dashboard applies Done, Hide, Later and Pin optimistically: the row 
 
 While a thread has live work (an accepted or queued turn, a background job, a pending question or approval), Activity, the Slack Home tab and the Teams/Google Chat thread lists show it as Working or Waiting, even if a Done or Later marker is stored. Marking it Done is refused while that work is live: the dashboard's Done button is disabled with "Still running. Mark it done after it stops.", the API answers 409, and Slack Home, the reply feedback button, Mark all done and voice skip it. Any turn that starts in a done thread reopens it, as a fresh human prompt already did. That includes schedules, loop ticks, API and agent-mail continuations, and the existing ✅ marker is removed through the marker worker. The person marks it Done again after the work stops. A ✅ reaction added during a run is kept and applies once the run ends. Live work also outranks Later while it runs, and the stored Later is kept.
 
+Slack Home omits the Done button on Working and Waiting rows and says "Mark done after it stops". A stale Done click that is refused only refreshes Home; it does not suppress follow-up reminders or change the root checkmark. Working rows show when work started using Slack's relative-time date token when the accepted run has a start time. The compact two-line layout and separate Last message date remain, and self-completed rows retain Reopen.
+
 ## Mark threads Done by voice (2026-11-17)
 
 During a voice call, “mark this thread done” or “close this conversation” invokes a direct
