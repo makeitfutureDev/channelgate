@@ -1,5 +1,70 @@
 # ChannelGate — Test Plan
 
+## Teams membership, onboarding, reconcile and doctor (0.7.1, 2026-11-28)
+
+Automated:
+
+```sh
+node --test test/teams-membership-events.test.js test/teams-graph-reconcile.test.js test/teams-doctor.test.js test/platform-teams-event-transport.test.js test/platform-teams-graph-events.test.js test/help-text.test.js
+```
+
+- Classification: install/uninstall/upgrade, bot added/removed (the bot never counted as a person),
+  people added with counts, channel rename/delete target the named channel, team removal retires
+  the team; malformed conversation ids and ordinary messages are not lifecycle events.
+- A personal install sends exactly one welcome across installationUpdate + conversationUpdate +
+  a repeated install, into the personal chat; the unapproved text says not approved; the installer
+  is recorded unapproved with the Teams name; the lifecycle and welcome events are logged. An
+  approved person's welcome names mention use and `/help`. A failed post releases the claim and the
+  next event delivers. Display-name markup never reaches the text.
+- Team membership never creates a user or a conversation; a known channel's rename keeps its slug
+  and updates entry + meta names; access lists unchanged; a team-scope install records the
+  installer and sends nothing there. Channel deletion retires only that channel; bot removal
+  retires the team's subscriptions; a wrong tenant retires nothing.
+- Reconcile: resource kinds in path and OData form; the plan flags missing rows, pending rows,
+  retiring ids as known, foreign apps, and only own-URL message orphans as deletable; the service
+  recreates the missing subscription, deletes only its own orphan, lists v1.0 and beta, logs
+  outcomes without tokens or clientState; a dry run changes nothing; a refused list is a status; a
+  refused create is kept as the row's last error.
+- Doctor: roles decoded from the token only; permission rows per enabled feature (RSC warn,
+  missing fail, off skip); AADSTS remedies; a healthy deployment passes and the report carries no
+  secret or token, probes carry no Authorization header and refuse redirects; bad secret,
+  unreachable/redirecting/HTTP Public URL, missing tenant, missing secret and refused subscriptions
+  each fail or warn with a remedy; installers list current approval and exclude ordinary members;
+  `/api/teams/doctor` is 401 without an admin session, the reconcile POST needs the request guard;
+  the page renders server text only as text and approves only through the Users API on a click.
+- Browser check (2026-11-28, headless Chromium over the admin router with fixture transport and a
+  real Entra round trip for fake credentials): the report rendered with AADSTS90002 translated to
+  the tenant remedy, Approve opened the confirmation and approved the installer (`approvalSource:
+  manual`), Reconcile showed its summary, no page errors.
+
+Live acceptance (Teams test tenant; the welcome/membership cases are engine-independent — no
+engine runs — except `TEAMS-WELCOME-03`, run once on a Claude and once on a Codex conversation):
+
+1. `TEAMS-MEMBER-01` — rename a test channel the gateway already serves. Pass: the conversation's
+   name in Activity/admin Channels changes to `<team>-<new name>` without a new message; Events
+   show `teams_conversation_lifecycle` kind `renamed`.
+2. `TEAMS-MEMBER-02` — add a colleague who is not approved to a team with the app, then have them
+   message the bot with a mention. Pass: a `members-added` event; their message is still refused
+   as unapproved; no channel access setting changed.
+3. `TEAMS-MEMBER-03` — with all-message events on, remove the app from a test team. Pass: the
+   team's channel subscriptions disappear from the Teams doctor's subscription count, and Graph's
+   list (Reconcile) shows no orphan for them.
+4. `TEAMS-WELCOME-01` — a not-approved test user installs the app in personal scope. Pass: one
+   welcome saying they are not approved and how to get approved; reinstalling sends none; the user
+   appears unapproved in Users and in the doctor's installer list.
+5. `TEAMS-WELCOME-02` — an approved user installs the app personally. Pass: one welcome describing
+   personal chat, channel @mentions and `/help`.
+6. `TEAMS-WELCOME-03` — after `TEAMS-WELCOME-01`, the admin selects Approve for that installer in
+   the doctor, then the user sends "Reply with WELCOME_OK" in the personal chat (Claude channel
+   default, then Codex). Pass: the answer arrives; Users shows the person approved (manual).
+7. `TEAMS-RECONCILE-01` — delete one conversation's subscription directly in Graph (Graph Explorer,
+   `DELETE /subscriptions/{id}`), then select Reconcile Graph subscriptions. Pass: "1 missing (1
+   recreated)", a new subscription id, and an edit in that conversation is processed again.
+8. `TEAMS-DOCTOR-01` — run the doctor on the configured tenant. Pass: tokens, endpoint and the
+   permission rows match the tenant's real consent; then paste a wrong client secret (do not save
+   the real one elsewhere), run again: Bot Framework token fails with "client secret is wrong";
+   restore the secret.
+
 ## Teams Graph request helper (0.7.1, 2026-11-28)
 
 Automated:

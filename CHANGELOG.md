@@ -2,6 +2,14 @@
 
 ## 0.7.1 — in development
 
+- Teams: installing the app in a personal chat now sends one welcome message — what you can do
+  if you are approved, how to get approved if not (installing never approves anyone). Renamed
+  channels and chats update their name in ChannelGate, and removing the app or deleting a channel
+  stops its message subscriptions.
+- Teams: Settings → Microsoft Teams has a **Teams doctor** for admins: it checks the bot
+  credentials, the public endpoint, the Microsoft Graph permissions your enabled features need and
+  the message subscriptions, with a fix for each problem, and lists who installed the app so you
+  can approve them explicitly. Subscriptions are also reconciled with Microsoft's list hourly.
 - Teams: Microsoft Graph calls (event subscriptions, history reads, file lookups) now wait and
   retry when Microsoft throttles them (429, honouring `Retry-After`) or is briefly unavailable
   (503, reads and updates only), and refresh an expired token once. Bot messages are no longer

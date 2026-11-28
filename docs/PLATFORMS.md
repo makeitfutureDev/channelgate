@@ -319,6 +319,28 @@ You need a Microsoft 365 account permitted to register the app and install custo
    team/channel. Confirm a real answer in the personal chat and a threaded channel reply. A
    "Connected" badge alone does not prove inbound delivery. See the live acceptance case in
    `TEST-PLAN.md`; Teams remains beta until tenant verification is completed.
+7. **Run the Teams doctor** (same card → *Run Teams doctor*, admins only). It requests a fresh Bot
+   Framework token and a fresh Graph token (with a tenant ID), posts an unsigned request to
+   `<Public URL>/api/teams/messages` (and `/api/teams/notifications` with all-message events) and
+   expects this gateway's own refusal back, decodes the Graph token's granted application roles and
+   compares them with what the enabled features need — all-message events
+   (`ChatMessage.Read.All`/`Chat.Read.All` and `ChannelMessage.Read.All`, or the per-conversation
+   RSC grants below), files (`Sites.Selected` or a broader `Sites`/`Files` read role), meeting
+   transcripts (`OnlineMeetings.Read.All` + `OnlineMeetingTranscript.Read.All`) — and shows the
+   Graph subscriptions and their last reconcile. Each failure carries its remedy (an `AADSTS` code is
+   translated into which field is wrong). No secret or token is ever in the result. A probe that
+   cannot reach its own public address can be hairpin NAT: test the URL from outside.
+   The doctor also lists people who **installed the app**, with their current approval. Installing
+   grants nothing; **Approve** next to a person is the same explicit approval as Users.
+
+**Install, membership and onboarding events.** Teams delivers `installationUpdate` and
+`conversationUpdate` activities to the same verified endpoint and durable intake as messages. The
+gateway records each (`teams_conversation_lifecycle`), refreshes the name of a conversation it
+already serves (a channel rename, a group chat's new topic; a conversation is never registered by
+an event), records the installer as a known — unapproved — user, and retires Graph subscriptions
+when the bot is removed or uninstalled or a channel or team is deleted. A personal-scope install
+gets **one welcome message** per person (approved: what to do here and in channels; not approved:
+how to get approved). Membership never approves anyone or changes a conversation's access.
 
 ### Optional all-message edit and reaction events (experimental)
 
@@ -371,7 +393,14 @@ For a test installation, extend the CLI setup above:
    known conversation before automatic subscription creation. Existing messages from unknown chats
    are not swept or retroactively subscribed across the tenant. Subscriptions renew while enabled;
    inspect event logs for consent, renewal or delivery failures. A Connected banner verifies neither
-   Graph consent nor subscription coverage.
+   Graph consent nor subscription coverage. The gateway also **reconciles** its subscriptions with
+   Graph's own list on connect and hourly (and on *Reconcile Graph subscriptions* in the Teams
+   doctor): a subscription Graph no longer holds is recreated, and an orphaned one is deleted only
+   when this app created it for this gateway's notification URL and it is a chat/channel message
+   subscription; anything else is reported and left alone (`teams_graph_reconciled`,
+   `teams_graph_subscription_missing`, `teams_graph_subscription_orphaned` events). Graph calls
+   wait out throttling (429 with `Retry-After`) and retry a 503 only where a repeat cannot create a
+   second effect; a subscription create is never repeated.
 6. Perform the event tests in `TEST-PLAN.md`: add a real mention by editing an existing user message,
    react with 🤖 to a user message, and react to a bot reply to continue its session. Confirm actor,
    target and session attribution with both Claude and Codex. Include an external-member group and
