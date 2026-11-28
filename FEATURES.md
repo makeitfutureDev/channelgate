@@ -3609,11 +3609,45 @@ Task progress remain visible; older agent streams without optional task-type met
   Slack command; the gateway registers the same status report under `/status-cg` as well, so a
   shipped manifest registers `/status-cg` and supplies explicit HTTPS placeholder URLs
   for Socket Mode imports. `/model` replaces the retired `/engine` and `/effort` commands.
-- **Surfaces and declarations.** `codeChannels` is a Slack-only platform capability; the tools do
-  not register on other surfaces. The `gateway-usage` guide gains a Slack-only
+- **Surfaces and declarations.** `codeChannels` is declared `native` on Slack (Google Chat's
+  `space` kind is below; Teams declares `none` and the tools do not register there). The `gateway-usage` guide gains a Slack-only
   `references/code-channels.md` and a routing row. Memory review runs for threaded code-channel
   turns only; channel-level status writes skip the legacy thread bridge.
   → TEST-PLAN: Slack code channels.
+
+## Google Chat code spaces (0.7.1)
+
+- **The same three tools on Google Chat, over the closest Chat primitive.** Google Chat has no
+  code-channel product, so the platform declares `codeChannels: "space"` (Slack `native`, Teams
+  `none`): `open_code_channel`, asked for explicitly in a thread of a named space and approved by
+  the requester (or an admin) on the owner-tier card, creates a NEW named space with app
+  authentication (`spaces.create`, `customers/my_customer`, the task as description, a deterministic
+  request id so a retried approval returns the same space, a numeric suffix when the name is taken),
+  adds the requester (`spaces.members.create`, as space manager when Google accepts the role, else
+  as a member) and registers it as a child of the origin space through the shared core — the
+  origin's folder, access policy, guest list, secrets, skills and mode re-projected on every message
+  and spawn, a task branch `code/<slug>` in a worktree when the folder is a git repository. It posts
+  an opening message and starts the first turn there as the requester (with the origin thread's
+  earlier messages when the history scope is approved). DMs, group chats, synthetic session keys
+  and code spaces themselves cannot open one.
+- **One session per space.** Every message in a code space runs in the space's one session
+  (`code-channel`); each reply goes into the thread the person wrote in, and people mention the app
+  as in any space (Chat delivers apps only mentions). `/stop` stops the space's running work.
+- **No tabs on Chat.** `update_code_channel` renames the space (`title`), posts the pull request
+  (`pr_url`) or a per-file +/− summary of the task branch against its base (`refresh_diff`).
+- **Archive without deleting.** `archive_code_channel` (an open-tier card) posts the wrap-up in the
+  space and in the origin thread, records `archivedAt`, renames the space `Archived: …` and the
+  gateway refuses further work there with a pointer to the origin. The space, its history and the
+  task branch stay; deleting would need `chat.app.delete` and is not requested.
+- **Admin-approved scopes, off until declared.** The calls use `chat.app.spaces` and
+  `chat.app.memberships`, minted on their own token so an unapproved scope never touches
+  messaging. The operator switch (Settings → Google Chat → Code spaces, `googleChatCodeSpaces`;
+  `GOOGLE_CHAT_CODE_SPACES` when never saved) is off by default; off or disconnected, the request is
+  refused with the remedy before any card. An unapproved or revoked scope is reported with the
+  scopes to approve.
+- **Teams** declares `none`: a channel or chat per task needs Graph application permissions and
+  tenant consent the bot does not request; the tools do not register there.
+  → TEST-PLAN: Google Chat code spaces.
 
 ## Admin access to Slack controls
 

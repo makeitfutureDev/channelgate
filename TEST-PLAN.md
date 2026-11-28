@@ -18532,3 +18532,55 @@ Composio project key in the channel inventory:
   delivery and silent startup. Have the task delegate a harmless marker to a background agent.
   Verify each job notice and the final marker have the original root as their Slack `thread_ts`
   and appear once. Confirm the next schedule fire still starts a fresh engine session.
+
+## Google Chat code spaces (`open_code_channel` on Google Chat)
+
+- [x] Automated: `node --test test/googlechat-code-spaces.test.js test/code-channels.test.js
+  test/platforms.test.js test/platform-ingest.test.js test/mcp-control-plane-approval.test.js` —
+  the declared capability (`codeChannels`: Slack `native`, Google Chat `space`, Teams `none`);
+  the operator switch off by default, read live, a saved setting beating `GOOGLE_CHAT_CODE_SPACES`;
+  off or disconnected refuses before any approval card and creates nothing; `spaces.create` with
+  `SPACE`, `customers/my_customer`, the task as description and a deterministic per-attempt request
+  id, a numeric name suffix on `ALREADY_EXISTS`; the requester added by `users/<email>` as
+  `ROLE_MANAGER`, falling back to a member, and a refused membership naming the created space and
+  registering nothing; an origin outside the space refused; the qualified `gchat:spaces/…` child
+  registration inheriting the origin's folder, secrets and policy with a task worktree; the opening
+  message top-level and the first turn as the requester in its thread (no session copied, the origin
+  thread as context); the Google Chat preamble (mention-gated, no tabs); the app-scope client's
+  exact URLs, bodies, path validation, and an unapproved scope (token mint or insufficient-scope
+  403) answered with the remedy; the owner-tier card with Google Chat wording and the applied
+  outcome; refusals from a synthetic session key and inside a code space; `update_code_channel`
+  rename, PR link, invalid PR URL, change summary; `archive_code_channel` as an open-tier card that
+  posts here and in the origin thread, marks `archivedAt`, renames `Archived: …`; ingest running a
+  code space as ONE session (`code-channel`) with replies in each person's thread, refusing an
+  archived one, ordinary spaces unchanged. Slack pins: the exact Slack preamble, tool descriptions
+  and kickoff IPC are unchanged.
+- [ ] Live acceptance — prerequisite (engine-independent): in the Google Workspace test tenant add
+  `https://www.googleapis.com/auth/chat.app.spaces` and
+  `https://www.googleapis.com/auth/chat.app.memberships` to the ChannelGate service account's
+  app-authentication scopes, have a Workspace administrator approve them, tick Settings → Google
+  Chat → Code spaces, Save. Setup step 9 (HTTP endpoint) must be active for the card buttons.
+- [ ] Live acceptance — refusal while off (engine-independent): untick Code spaces. In the Google
+  Chat test space whose work folder is a git repository, as an approved member, in a thread:
+  "@app open a code channel to add a CHANGELOG line for X". Expected: the agent reports that code
+  spaces are off and names both scopes and the setting; no card is posted; no space appears. Pass:
+  no `code_channel_opened` event and no new space.
+- [ ] Live acceptance — Claude, then Codex (repeat with the space's harness set to each): tick Code
+  spaces. In a fresh thread of the same test space: "@app open a code channel to add a CHANGELOG
+  line for X". Expected: an owner-tier card "Open a Google Chat code space for: …" in the thread;
+  no space exists before the click. Approve as the requester. Expected within the turn budget: a
+  new space "Code: …" lists the requester (as space manager, or member if Google refused the role)
+  and the app; its first message names the task and the branch `code/<slug>`; the agent's first
+  reply follows in that thread (run log preamble `[Google Chat code space]`, threadKey
+  `code-channel`); `.worktrees/<slug>` exists in the folder on branch `code/<slug>`. In another
+  thread of the new space: "@app what are you working on?" — it answers there with the same task
+  context (same session). "@app post a summary of your changes" — a `📝 Changes on code/<slug>`
+  message lists the edited file. "@app archive this space" after it asks — an open-tier card;
+  approve; the wrap-up appears in the space and in the origin thread, the space is renamed
+  `Archived: …`, and "@app hello" there answers only "This code space is archived…". The space and
+  the worktree still exist. Pass: every expectation observed for both engines; a refusal of the
+  create or the membership is recorded with Google's message, not retried.
+- [ ] Live acceptance — unapproved scope (engine-independent): with Code spaces ticked but the
+  scopes not approved (or approval revoked), request and approve a code space. Expected: the card
+  outcome is "Couldn't open the code space: Google refused the app-authentication call … approve
+  the Chat app's scopes …"; messaging, reactions and history keep working. Pending live execution.

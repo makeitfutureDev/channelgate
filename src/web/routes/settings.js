@@ -368,6 +368,10 @@ export function createSettingsRouter({
         }
         patch.googleChatAppServiceAccount = value;
       }
+      if (Object.hasOwn(body, "googleChatCodeSpaces")) {
+        if (typeof body.googleChatCodeSpaces !== "boolean") return res.status(400).json({ error: "googleChatCodeSpaces must be a boolean" });
+        patch.googleChatCodeSpaces = body.googleChatCodeSpaces;
+      }
       if (typeof body.googleChatProjectNumber === "string") {
         const value = body.googleChatProjectNumber.trim();
         if (value && !/^\d{6,20}$/.test(value)) return res.status(400).json({ error: "the Google Cloud project number must be numeric" });
