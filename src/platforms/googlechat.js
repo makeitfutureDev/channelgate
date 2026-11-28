@@ -1,13 +1,16 @@
 // Google Chat platform adapter.
 //
-// Connectivity model (why this is the cheaper second surface): a Chat app configured with a Cloud
-// Pub/Sub connection has Google publish interaction events to our topic, and the daemon consumes
-// them through a PULL subscription — outbound-only, explicitly documented for apps behind a
-// firewall. That matches our Socket Mode posture exactly, so no inbound endpoint and no tunnel.
-// Replies go out through the Chat REST API.
-//
-// Documented losses in Pub/Sub mode, encoded in the capabilities below: NO dialogs (modals) and no
-// synchronous card updates. Card BUTTON clicks do arrive on the topic, so `buttons` stays true.
+// Connectivity model: a Chat app has ONE connection setting, and the gateway supports both.
+//   • Cloud Pub/Sub — Google publishes interaction events to a topic we own and the daemon PULLS
+//     them: outbound-only, no inbound endpoint, the same posture as Slack's Socket Mode. Google
+//     delivers no card clicks there and documents no dialogs, so `buttons` and `modals` are off:
+//     every control degrades to typed commands and private browser links.
+//   • HTTP endpoint — Google POSTs every event, clicks included, to `<publicUrl>/api/googlechat/
+//     events` and waits for a synchronous answer, which is what opens and updates dialogs. A
+//     Pub/Sub subscription stays optional here, for reaction and edit triggers (Workspace Events).
+// Replies go out through the Chat REST API in both modes. Which mode is running is a fact of the
+// CONNECTION, so `buttons` and `modals` are live capabilities: the running transport's connector
+// confirms them (platforms/googlechat/connection.ts), and a disconnected surface has neither.
 //
 // Streaming: there is no streaming API. Progress rendering must be the edit-polling streamer,
 // coalesced to the `spaces.messages.patch` quota of 1 write/sec per space (shared with every other
@@ -57,8 +60,9 @@ export const googleChatAdapter = validatePlatformAdapter({
     markdownLists: true,
     blockQuotes: true,
     richCards: "cards-v2",
+    // Ceilings: live only over the HTTP endpoint connection (liveCapabilityKeys below).
     buttons: true,
-    modals: false, // explicitly unavailable in the Pub/Sub connection mode
+    modals: true, // native Cards v2 dialogs (actionResponse DIALOG / add-on pushCard)
     nativeTables: false,
     nativeCharts: false,
     lists: false,
@@ -86,6 +90,13 @@ export const googleChatAdapter = validatePlatformAdapter({
   // Reference files that describe capabilities this surface does not have. Shipping them would
   // teach the agent to reach for tools that are not registered here.
   guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
+  // Clicks and dialogs exist only while the transport runs on the HTTP endpoint connection. The
+  // running connector carries its connection's capability set; no connector = neither.
+  liveCapabilityKeys: ["buttons", "modals"],
+  liveCapabilities: () => {
+    const live = liveConnector("googlechat")?.capabilities;
+    return { buttons: live?.buttons === true, modals: live?.modals === true };
+  },
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities, requester = null } = {}) {
     return formatChatOutbound(markdown, { capabilities: capabilities || googleChatAdapter.capabilities, directory, normalizeName, requester });
   },
@@ -96,7 +107,7 @@ export const googleChatAdapter = validatePlatformAdapter({
     return liveConnector("googlechat") || createNullConnector(
       "googlechat",
       googleChatAdapter.capabilities,
-      "the Google Chat transport is not connected (service-account key + Pub/Sub subscription in Settings)",
+      "the Google Chat transport is not connected (service-account key plus a Pub/Sub subscription or the HTTP endpoint, in Settings)",
     );
   },
   validDeliveryThread: (key, conversationId) => {

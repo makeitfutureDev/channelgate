@@ -174,7 +174,7 @@ test("a clicked button and a message POSTed by Google reach the transport's card
   const cards = [];
   const reconciles = [];
   const transport = await startGoogleChat({
-    subscription: "projects/cg-test/subscriptions/http-lane", endpointUrl: `${ENDPOINT}/`, appServiceAccount: APP_SA,
+    subscription: "projects/cg-test/subscriptions/http-lane", connection: "http", endpointUrl: `${ENDPOINT}/`, appServiceAccount: APP_SA,
     capabilities: googleChatAdapter.capabilities,
     onMessage: async message => { delivered.push(message); },
     onCard: async card => { cards.push(card); },
@@ -188,7 +188,7 @@ test("a clicked button and a message POSTed by Google reach the transport's card
   const post = (body, token = mint()) => fetch(base, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
   try {
     assert.equal(transport.endpointUrl, ENDPOINT);
-    assert.match(transport.detail, /endpoint https:\/\/gateway\.example\/api\/googlechat\/events/);
+    assert.match(transport.detail, /HTTP endpoint connection \(https:\/\/gateway\.example\/api\/googlechat\/events; buttons and dialogs\); Pub\/Sub projects\/cg-test\/subscriptions\/http-lane for reaction and edit events/);
     const click = { chat: { user: { name: "users/1", email: "ana@example.com", type: "HUMAN" }, eventTime: "2026-10-14T10:00:00Z",
       buttonClickedPayload: { space: SPACE, message: { ...MESSAGE, name: "spaces/AAA/messages/card", sender: { name: "users/bot", type: "BOT" } } } },
       commonEventObject: { parameters: { cgAction: "settings.page", stateId: "state", page: "\"general\"" } } };
@@ -230,7 +230,7 @@ test("without a Public URL or project number the endpoint reports the remedy ins
     onMessage: async () => {}, log: {}, deps: { auth: { token: async () => "tok", reset() {} }, api: {}, connector: { platform: "googlechat" }, puller: { start() {}, async stop() {} }, oidcKeys, chatKeys },
   });
   try {
-    assert.match(transport.detail, /endpoint off \(set Public URL\)/);
+    assert.match(transport.detail, /^Pub\/Sub connection \(pulling projects\/cg-test\/subscriptions\/no-endpoint; buttons and dialogs unavailable/);
     const res = fakeRes();
     await transport.handler(req({ chat: {} }, `Bearer ${mint()}`), res);
     assert.equal(res.statusCode, 503);

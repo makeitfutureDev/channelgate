@@ -11,12 +11,15 @@ export function approvalDeliveryFor(conversationId) {
   if (adapter.capabilities.richCards === "block-kit") return null;
   const connector = liveConnector(adapter.id);
   if (!connector || connector.ready?.() === false) return null;
-  const nativeCards = ['adaptive-cards', 'cards-v2'].includes(adapter.capabilities.richCards);
+  // The connector carries its CONNECTION's capabilities: a Google Chat app on the Pub/Sub
+  // connection renders cards but never receives their clicks, so it decides through private links.
+  const capabilities = connector.capabilities || adapter.capabilities;
+  const nativeCards = ['adaptive-cards', 'cards-v2'].includes(adapter.capabilities.richCards) && capabilities.buttons === true;
   const render = card => adapter.capabilities.richCards === 'cards-v2' ? adaptiveSettingsToChat(card) : card;
   const delivery = {
     requiresLinks: false,
     supportsPrivateLinks: adapter.id !== "msteams" && !(nativeCards && connector.postCard),
-    capabilities: adapter.capabilities,
+    capabilities,
     async post({ threadKey, id, title, target, scopes, authorId, approvalType, approveText = "", denyText = "" }) {
       const text = `Approval requested: ${title}`;
       // Cards v2 buttons carry the request's own labels ("Create 3 forks" / "Cancel"); the Teams

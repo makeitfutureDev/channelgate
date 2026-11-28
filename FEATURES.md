@@ -1,5 +1,52 @@
 # ChannelGate — Features
 
+## Google Chat: HTTP endpoint connection, settings dialogs and honest buttons (0.7.1, 2026-11-28)
+
+A Chat app has ONE connection setting, and the gateway now supports both as first-class modes
+(Settings → Google Chat → **Connection**, `googleChatConnection`; `src/platforms/googlechat/connection.ts`).
+
+- **HTTP endpoint only.** Google POSTs every event, clicks included, to
+  `<Public URL>/api/googlechat/events`. The Pub/Sub subscription is OPTIONAL there and used only for
+  reaction and edit events (Workspace Events); without one there is no puller and no reaction
+  subscription, and a reaction topic without a subscription is reported and ignored. Configured =
+  the key plus a subscription (Pub/Sub) or an endpoint address — the Public URL, or a standalone
+  app's project number (HTTP). A saved configuration with a subscription and no stated connection
+  stays Pub/Sub. Boot, live Connect, the Settings banner and health all read the same rule; the
+  connection status names the mode and what it carries.
+- **Buttons only when clicks can arrive.** `buttons` and `modals` are LIVE capabilities
+  (`liveCapabilityKeys` in `src/platforms/contract.js`): the descriptor declares the ceiling, the
+  running transport's connector confirms it, and a disconnected surface or a Pub/Sub connection has
+  neither (fail closed — a throwing hook, a missing key or a non-`true` value is "unavailable";
+  `capabilitiesFor()` / `platformSupports()` read the effective set). Over Pub/Sub every surface
+  degrades: the reply menu lists `/files`, `/secrets`, `/settings` and `/sendfile <path>`;
+  `/settings` and `/secrets` answer privately with the typed commands plus private browser links for
+  variables and connections; `/files` lists the folder as text with an Upload link; the queue card is
+  replaced by the text notice; approvals and fork/agent-mail confirmations are decided through
+  private signed links; and the connector removes every action button from any card it sends (link
+  buttons stay) and sends no card when nothing is left.
+- **Synchronous answers.** The endpoint still verifies the Google token before anything else, then
+  lets the handler supply the response body (`metadata.respond`); everything else is still `{}`.
+  Dialog events are handled inside the request with a 25 s deadline and never enter the durable
+  inbox, so a dialog's form (which may hold a credential) is never stored.
+- **Native dialogs.** Over the HTTP endpoint, `/settings` and `/secrets` post a private launcher
+  whose **Open settings** / **Open variables** button opens a Google Chat dialog
+  (`interaction: OPEN_DIALOG`), and the reply menu's **Variables** and **Settings** open it directly.
+  The dialog is the private settings window (as Teams' task module): personal and organization
+  variables, the person's own connections and email accounts, and write-only credential inputs
+  that are never prefilled; a submitted value is never echoed (errors are redacted). Answers use the
+  documented shapes — `actionResponse.type DIALOG` for a standalone app, `navigations[pushCard]` /
+  `endNavigation CLOSE_DIALOG` for a Workspace add-on. The opening button is a sealed reply-menu
+  action bound to space, session and requester; each later click names an opaque dialog state only
+  its opener may use, and the shared settings policy re-authorizes every action.
+  `src/platforms/googlechat/dialogs.ts`.
+- **Long button labels.** When a button row holds a label wider than 48 columns (emoji and wide
+  characters count two), the row's options are listed as numbered text and its buttons become the
+  numbers; other labels are capped at Google's 80 characters. Applies to every card the connector
+  sends (file names in the reply menu and file browser included) and to text option lists.
+  `src/platforms/googlechat/card-controls.ts`.
+
+→ TEST-PLAN: Google Chat HTTP endpoint connection and dialogs (2026-11-28).
+
 ## Native session adoption retains shared channel history (2026-11-25)
 
 After `/resume <id>` validates a transcript in the channel's current container history,

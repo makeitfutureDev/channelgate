@@ -11,14 +11,16 @@ live Claude/Codex acceptance lives in `TEST-PLAN.md`. Paths are relative to `src
 | DM, group chat and space conversations, mention gating | Supported; DMs need no mention, spaces need the app mentioned (annotation, not `argumentText`) | `platforms/googlechat/events.js`, `platforms/ingest.js` |
 | Authorization, access policy, guest grants | Shared `isAuthorized()`; the Chat identity is the email/`users/…` id | `platforms/ingest.js`, `gateway/modes.js` |
 | Engines, models, licenses, failover | Shared runner; `/model`, `/license`, `/effort` answer in Chat | `gateway/run.js`, `platforms/googlechat/events.js` |
-| Containers, modes, network, secrets | Shared runtime; secrets via the private browser form | `runtimes/`, `platforms/googlechat/settings.js` |
+| Containers, modes, network, secrets | Shared runtime; secrets in the private settings dialog (HTTP endpoint) or the private browser form (Pub/Sub), write-only either way | `runtimes/`, `platforms/googlechat/settings.js`, `platforms/googlechat/dialogs.ts` |
 | Reply formatting | Standard Markdown, sent with `markupSyntax: MARKUP_SYNTAX_MARKDOWN` on every text write (older apps default to Chat syntax); tables and headings degraded | `platforms/format/gchat.js`, `platforms/googlechat/api.js` |
 | Mentions and broadcast defang | `@Name` → `<chat-user data-user="users/…">`; model-written `<users/…>` and every `<chat-*>` tag defanged in any case | `platforms/format/gchat.js` |
 | Long-run progress | One working placeholder, edited into a ticking heartbeat (1 edit/s/space) | `platforms/conversation-progress.js` |
 | Stop, status, queue position | `/stop`, `/cancel`, `/status`; queued requests are told their position | `platforms/googlechat/controls.js`, `platforms/ingest.js` |
 | Busy-thread Steer / Cancel choice | A request queued behind busy work gets a shared Cards v2 card with Steer conversation and Cancel request (sender or admitted admin; refusals private; restart-safe from the durable row; never passes another person's work) | `platforms/googlechat/queue-controls.js`, `platforms/queue-choice.js`, `platforms/queued-events.js` |
 | Background job status button | The started notice carries Check status (answered privately, Refresh in place); `/jobs` lists the conversation's running jobs privately | `platforms/googlechat/background-controls.js`, `gateway/background-status.js` |
-| Settings, files, secrets, help | Cards v2 (requester-only private messages) and private browser forms | `platforms/googlechat/controls.js`, `platforms/googlechat/help.js` |
+| Settings, files, secrets, help | Cards v2 (requester-only private messages) and private browser forms; over the Pub/Sub connection typed commands and link-only cards, never dead buttons | `platforms/googlechat/controls.js`, `platforms/googlechat/help.js`, `platforms/googlechat/card-controls.ts` |
+| Modals (Settings, Variables) | Native Cards v2 dialogs over the HTTP endpoint connection: `/settings`, `/secrets` and the reply menu open the private settings window (synchronous `actionResponse` DIALOG / add-on `pushCard`); `modals` and `buttons` are live capabilities confirmed by the running connection | `platforms/googlechat/dialogs.ts`, `platforms/googlechat/connection.ts`, `platforms/contract.js` |
+| Socket-Mode-like connection without a public endpoint | Pub/Sub pull; or the HTTP endpoint alone, with Pub/Sub optional for reactions and edits | `platforms/googlechat/transport.js`, `platforms/googlechat/connection.ts` |
 | Approvals | Native cards in the source conversation; signed browser links | `platforms/approval-delivery.js` |
 | Reactions (🤖 start, 🛑 stop, ✅ acknowledge) | Through Workspace Events with the admin-approved app scope | `platforms/googlechat/reactions.js` |
 | Edited-message trigger | An edit that adds a mention of this app runs the message once as its sender, through Workspace Events `message.v1.updated` on the reaction subscriptions; already-handled messages, removed mentions, other apps' mentions, app and DM edits do nothing | `platforms/googlechat/edits.js`, `platforms/googlechat/transport.js` |
@@ -41,7 +43,8 @@ live Claude/Codex acceptance lives in `TEST-PLAN.md`. Paths are relative to `src
 | Tables and headings | Degraded although Google now documents both for Markdown mode | Flip `markdownTables` / `markdownHeadings` after the live probe below shows they render |
 | Code channels | Slack-only | Out of scope until the shared seams accept non-Slack conversations |
 | `/fork :model-shortcut` (a fork onto another license or harness) | Refused; a Google Chat fork keeps the source license, and `/model` changes the new thread | Replay the source thread from `conversation_history` into a fresh session, as Slack does |
-| Dialogs | Unavailable in the Pub/Sub connection mode | Requires the HTTP endpoint mode for every interaction |
+| Dialogs and buttons on the Pub/Sub connection | Google delivers no clicks and documents no dialogs there; controls degrade to typed commands, browser forms and private approval links | Use the HTTP endpoint connection |
+| Files and model picker as dialogs | `/files` and `/model` stay requester-only cards (their clicks work over the HTTP endpoint) | Move them into dialogs if the private card proves awkward |
 
 ## Platform boundaries
 

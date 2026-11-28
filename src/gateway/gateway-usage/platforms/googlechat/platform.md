@@ -18,8 +18,9 @@ knowing what degrades keeps you from writing a reply that arrives looking broken
   the final answer. Google Chat permits **one edit per second per space**; do not add extra
   progress posts. Completed space/group answers mention their requester.
 - Answers have **Files**, **Variables**, **Settings** and referenced-file buttons. `/help` opens
-  an expandable guide; `/settings`, `/model`, `/secrets` and `/files` open requester-only cards
-  in this conversation. Credential entry uses private browser forms, never a space message.
+  an expandable guide; `/model` and `/files` open requester-only cards in this conversation;
+  `/settings` and `/secrets` open a settings window (a dialog only the requester sees) that also
+  takes new variable values. Never ask for a credential in a space message.
 - A message sent while its session is busy is queued and runs on its own; its card offers
   **Steer conversation** (interrupt the sender's own running request and answer this one next) and
   **Cancel request** (drop only this message). Only the sender or an admitted admin can use them.
@@ -36,8 +37,12 @@ There are no native data tables, no native charts, no Lists, and no canvases on 
 tools for them are not registered, so do not offer them. Produce a file (CSV, HTML, PNG) in the
 working folder and share it instead.
 
-Dialogs (modal forms) are unavailable in this connection mode. Card **buttons** do work.
-Approval decisions use native cards in their source conversation and recheck current authority.
+Buttons and dialogs depend on how the Chat app is connected. Over the **HTTP endpoint** connection
+they work as described above. Over the **Pub/Sub** connection Google delivers no clicks: answers
+list the typed commands instead (`/files`, `/secrets`, `/settings <option> <value>`, `/stop`,
+`/jobs`), settings and variables open in private browser pages, and approvals arrive as private
+links. If someone says a button does nothing, point them at the typed command. Approval decisions
+always recheck current authority.
 
 ## Mentions and broadcasts
 Write `@Name` as usual and the gateway resolves it to a real Chat mention. `@all` is the space-wide

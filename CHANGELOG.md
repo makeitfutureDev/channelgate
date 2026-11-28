@@ -2,6 +2,16 @@
 
 ## 0.7.1 — in development
 
+- Google Chat can run on the HTTP endpoint connection alone: the Pub/Sub subscription is now
+  optional and only needed for reaction and edit triggers. Settings → Google Chat has a
+  **Connection** choice that must match the Chat app's own Connection settings.
+- Google Chat on the HTTP endpoint: **Settings** and **Variables** open as a native dialog only you
+  can see, where new variable values can be entered (never shown or prefilled).
+- Google Chat on the Pub/Sub connection no longer shows buttons that do nothing: answers list the
+  typed commands, settings and variables open in private browser pages, and approvals arrive as
+  private links.
+- Google Chat buttons with long labels (a long file name, for example) are listed as numbered
+  options with numbered buttons instead of being cut off.
 - Activity dashboard: grouped by Channel, clicking a channel card's heading opens that channel in
   the Slack app (Ctrl/⌘-click opens it in the browser), like the channel name on each row.
 - Slack: a 🤖 activation reaction on a thread's first message now starts the agent on the first try,

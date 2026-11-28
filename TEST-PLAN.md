@@ -1,5 +1,79 @@
 # ChannelGate — Test Plan
 
+## Google Chat HTTP endpoint connection and dialogs (2026-11-28)
+
+Automated:
+
+```sh
+node --test test/googlechat-http-connection.test.js test/googlechat-webhook.test.js \
+  test/googlechat-controls.test.js test/googlechat-settings-commands.test.js test/platforms.test.js
+```
+
+- [x] `googlechat-http-connection`: live capabilities are validated ceilings (unknown, non-boolean
+  or undeclared keys rejected; a key without a hook rejected) and fail closed (throw, missing,
+  non-`true`; dialogs never without buttons); Google Chat's `buttons`/`modals` follow the running
+  connector — HTTP yes, Pub/Sub no, disconnected no — while static facts stay; connection rules
+  (stored subscription ⇒ Pub/Sub, endpoint-only needs a Public URL or project number, a Public URL
+  alone never enables buttons); Settings accept an endpoint-only configuration and still require
+  the subscription for Pub/Sub; the webhook returns a handler-supplied body only after the token
+  verified, `{}` otherwise; the documented dialog answer shapes for standalone apps and add-ons;
+  dialog events parsed in both payload shapes, a missing source message allowed only for a dialog;
+  an endpoint-only transport starts with no puller and no reaction subscriptions; a dialog event is
+  answered inside the request, its credential never reaches `inbound_events`, and over Pub/Sub it is
+  dropped; `/secrets` posts a private launcher whose OPEN_DIALOG button opens the variables dialog
+  with an empty value input and no browser-form detour; a saved dialog variable is stored and never
+  echoed; add-on answers are `pushCard`; a stranger, a closed window and an expired state are
+  refused inside the dialog; the reply menu opens Variables/Settings as dialogs over HTTP and lists
+  typed commands over Pub/Sub; over Pub/Sub `/settings` and `/files` carry only link buttons, typed
+  commands and a text listing; the connector strips action buttons (keeps links, drops an empty
+  card); the queue card is not posted and approvals go to private links over Pub/Sub; long labels are
+  numbered across the card (escaped, emoji width two, short rows untouched, actions unchanged) and
+  long reply-menu file names and text option lists are numbered.
+- [x] Updated fixtures: `googlechat-webhook` (an HTTP-connection transport reports
+  `HTTP endpoint connection (…; buttons and dialogs); Pub/Sub … for reaction and edit events`; a
+  Pub/Sub one names its mode), `googlechat-controls` and `googlechat-settings-commands` connectors
+  declare click delivery, `platforms` (disconnected Google Chat has no buttons or dialogs).
+
+Live acceptance (fixtures: the QA Google Workspace Chat app as a **Workspace add-on** and, where
+noted, a **standalone** app; a named threaded QA space where the app is a member; approved member
+A and unapproved member U; gateway Public URL reachable by Google). None of these were executed in
+this slice.
+
+1. **GCHAT-HTTP-ONLY-01 (engine-independent) — endpoint-only connection.** Setup: Settings →
+   Google Chat → Connection *HTTP endpoint URL*, clear the Pub/Sub subscription and reaction topic,
+   Save, Connect; the Chat app's Connection settings point at the displayed endpoint. Pass: status
+   reads `Connected — HTTP endpoint connection (https://…/api/googlechat/events; buttons and
+   dialogs)`; A's DM "hello" gets an answer; no Pub/Sub pull errors in the log.
+2. **GCHAT-HTTP-ONLY-CLAUDE-01 / GCHAT-HTTP-ONLY-CODEX-01 — a turn on the endpoint.** Same setup,
+   channel on Claude then Codex. A in the space: "@app reply with exactly HTTP-ONLY-OK". Pass: the
+   working line then `HTTP-ONLY-OK` in the thread, with the Files / Variables / Settings menu.
+3. **GCHAT-DIALOG-01 (engine-independent) — settings dialog.** A sends "@app /settings" and presses
+   **Open settings**. Pass: a dialog opens (no new message in the space); switching Section to MCP
+   updates the dialog in place and shows *My connections*; turning Auto on from the Agent page says
+   saved and the next `/status` shows Auto on; U pressing A's launcher sees "belong to the original
+   requester". Repeat once on the standalone app.
+4. **GCHAT-DIALOG-SECRETS-01 (engine-independent) — write-only variable.** A presses **🔑 Variables**
+   under an answer, enters scope channel, name `QA_DIALOG_TOKEN`, value `qa-dialog-value-1`, Save.
+   Pass: the dialog lists `QA_DIALOG_TOKEN · ••••ue-1` and the value input is empty; the value
+   appears in no Chat message, no gateway log line and no `inbound_events` row.
+5. **GCHAT-DIALOG-SECRETS-CLAUDE-01 / -CODEX-01 — the variable reaches a run.** After case 4, on
+   Claude then Codex: "@app print the length of $QA_DIALOG_TOKEN, never its value". Pass: the answer
+   says 17 and never contains the value.
+6. **GCHAT-PUBSUB-DEGRADE-01 (engine-independent) — no dead buttons.** Setup: Connection *Cloud
+   Pub/Sub* with the subscription, the Chat app on the topic. A asks "@app hi". Pass: the answer's
+   footer lists `/files · /secrets · /settings` and has no buttons; "@app /settings" privately shows
+   the typed commands with **Open variables** / **Open connections** links that open the browser
+   form; "@app /settings auto on" saves; a second message while a turn runs gets "Queued in this
+   session (position 1)" with no Steer/Cancel card.
+7. **GCHAT-PUBSUB-APPROVAL-CLAUDE-01 / -CODEX-01 — approvals by link.** Pub/Sub setup, a Worker
+   channel without Auto, Claude then Codex: "@app create the file qa-approval.txt containing ok".
+   Pass: the space shows "Approval requested … Check your private chat for decision links"; A's DM
+   holds the signed links; Approve once creates the file.
+8. **GCHAT-LONG-LABEL-01 (Claude) / -02 (Codex) — numbered options.** "@app create
+   `quarterly-financial-results-and-forecast-for-the-board-meeting-final-v7.md` and mention its
+   path". Pass: under the answer the file appears as `1. 📄 quarterly-…-v7.md` in full text with a
+   button labelled `1` that opens its preview.
+
 ## API runs post into Google Chat spaces (0.7.1, 2026-11-25)
 
 - [x] `test/api-runs-chat-platforms.test.js` (real driver, stub engine, fake container backend,

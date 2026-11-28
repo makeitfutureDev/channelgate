@@ -50,9 +50,13 @@ export const CAPABILITY_SPEC = Object.freeze({
   // The platform's rich-layout primitive, for surfaces we re-author per platform (approvals, the
   // file explorer, the model wizard). "none" means those degrade to plain text replies.
   richCards: { default: "none", values: ["none", "block-kit", "cards-v2", "adaptive-cards"] },
+  // Interactive buttons whose CLICKS reach the gateway. A link-only button (open a URL) is part of
+  // `richCards`, not this: it works wherever the card renders.
   buttons: { default: false },
-  // Modal dialogs. Google Chat's Pub/Sub connection mode explicitly cannot open dialogs, which is
-  // why this is separate from `buttons` (card clicks DO arrive on the topic).
+  // Modal dialogs, separate from `buttons` because a surface can deliver clicks without being able
+  // to answer them with a dialog. Google Chat has neither in its Pub/Sub connection mode (Google
+  // delivers no clicks there and documents no dialogs) and both with its HTTP endpoint — a fact of
+  // the running connection, declared through `liveCapabilityKeys` below.
   modals: { default: false },
 
   // ── Native artifacts (these gate MCP tool registration) ───────────────────
@@ -173,7 +177,52 @@ export function validatePlatformAdapter(adapter) {
     throw new TypeError(`PlatformAdapter ${adapter.id}: mixedThreading only makes sense with native threading`);
   }
 
-  return Object.freeze({ ...adapter, capabilities, guideDrop: Object.freeze([...(adapter.guideDrop || [])]) });
+  // Capabilities that depend on how the surface is CONNECTED (Google Chat: buttons and dialogs only
+  // over the HTTP endpoint). The descriptor's static value is the CEILING; `liveCapabilities()`
+  // may only confirm a key, never widen one, and anything it does not confirm — including a throw —
+  // resolves to the least capable value. Only boolean keys declared true can be live.
+  const liveKeys = adapter.liveCapabilityKeys ?? [];
+  if (!Array.isArray(liveKeys)) throw new TypeError(`PlatformAdapter ${adapter.id} liveCapabilityKeys must be an array`);
+  for (const key of liveKeys) {
+    if (!Object.hasOwn(CAPABILITY_SPEC, key)) throw new TypeError(`PlatformAdapter ${adapter.id} declares unknown live capability "${key}"`);
+    const spec = CAPABILITY_SPEC[key];
+    if (spec.values || spec.type || capabilities[key] !== true) {
+      throw new TypeError(`PlatformAdapter ${adapter.id} live capability "${key}" must be a boolean declared true (the ceiling)`);
+    }
+  }
+  if (liveKeys.length && typeof adapter.liveCapabilities !== "function") {
+    throw new TypeError(`PlatformAdapter ${adapter.id} declares liveCapabilityKeys without liveCapabilities()`);
+  }
+
+  return Object.freeze({ ...adapter, capabilities, liveCapabilityKeys: Object.freeze([...liveKeys]),
+    guideDrop: Object.freeze([...(adapter.guideDrop || [])]) });
+}
+
+// The capabilities an adapter has RIGHT NOW: the static descriptor with every live key confirmed by
+// `liveCapabilities()` or dropped to its least capable default. Fail closed: a throwing hook, a
+// missing key and any value other than `true` all read as "not available".
+export function effectiveCapabilities(adapter) {
+  const keys = adapter?.liveCapabilityKeys || [];
+  if (!keys.length) return adapter.capabilities;
+  let live = null;
+  try { live = adapter.liveCapabilities(); } catch { live = null; }
+  const out = { ...adapter.capabilities };
+  for (const key of keys) out[key] = live?.[key] === true ? true : CAPABILITY_SPEC[key].default;
+  // The same consistency rules as the descriptor: no dialogs without buttons.
+  if (out.modals && !out.buttons) out.modals = false;
+  return Object.freeze(out);
+}
+
+// A connection-scoped copy of a static capability set: the transport computes it from its own
+// configuration, hands it to its connector, and `liveCapabilities()` reads it back from there.
+export function narrowCapabilities(capabilities, confirmed = {}, keys = []) {
+  const out = { ...capabilities };
+  for (const key of keys) {
+    if (!Object.hasOwn(CAPABILITY_SPEC, key)) throw new TypeError(`Unknown platform capability "${key}"`);
+    out[key] = capabilities[key] === true && confirmed[key] === true ? true : CAPABILITY_SPEC[key].default;
+  }
+  if (out.modals && !out.buttons) out.modals = false;
+  return Object.freeze(out);
 }
 
 export function createPlatformRegistry(adapters) {

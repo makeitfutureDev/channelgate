@@ -14,6 +14,7 @@ import { createGoogleChatConnector } from "./googlechat/connector.js";
 import { startGoogleChat } from "./googlechat/transport.js";
 import { createGoogleChatControls } from "./googlechat/controls.js";
 import { createGoogleChatThreadForks } from "./googlechat/thread-forks.js";
+import { googleChatConnectionCapabilities } from "./googlechat/connection.ts";
 import { createTeamsAuth } from "./msteams/auth.js";
 import { createTeamsApi } from "./msteams/api.js";
 import { createTeamsConnector } from "./msteams/connector.js";
@@ -25,7 +26,9 @@ import { startTeams, botIdFor } from "./msteams/transport.js";
 // it up front means the very first message is answerable.
 async function startGoogleChatTransport(config, log, { onFatal } = {}) {
   const { getMentionReactions, googleChatEventsEndpoint } = await import('../config/settings.js');
-  const capabilities = requirePlatform("googlechat").capabilities;
+  // This connection's capabilities: buttons and dialogs only over the HTTP endpoint. The connector
+  // carries them, and the adapter's live capabilities read them back from it.
+  const capabilities = googleChatConnectionCapabilities(requirePlatform("googlechat").capabilities, config);
   const auth = createGoogleAuth({ serviceAccount: config.serviceAccountJson });
   const api = createChatApi({ auth });
   const connector = createGoogleChatConnector({ auth, capabilities, api, botUserId: config.botUserId,
@@ -49,6 +52,7 @@ async function startGoogleChatTransport(config, log, { onFatal } = {}) {
     onMessage: (message, options) => options?.fork ? forks.runChild(ingest, message, options) : ingest(message, options),
     getActivationReactions: () => getMentionReactions('googlechat'),
     onCard: controls.onCard,
+    onDialog: controls.onDialog,
     onStop: controls.stop,
     onFatal,
     log,
