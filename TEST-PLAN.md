@@ -5844,6 +5844,12 @@ inbox). Record the address and the servers; never the password.
 
 ## Channel-to-channel agent mail (2026-11-06)
 
+- Continued-hop access regression (2026-11-28, D65-MAIL-03): `test/agent-mail.test.js` removes
+  the requester from the target while the origin's agent answers and calls
+  `continue_agent_conversation`. **Pass:** the conversation is refused ("continuation withheld"),
+  the answer is not copied into the target thread, no second target turn runs, and the asking
+  thread is told; a normal two-hop conversation now reads the rosters five times (send, delivery,
+  two replies home, the continued hop). Fake runner only; not live acceptance.
 - Message ceiling regression (2026-11-10): `test/agent-mail.test.js` counts the actual stored
   messages in both directions: five origin messages (including the opener) and five target
   replies, with no eleventh message. It covers final-summary closure without another continue

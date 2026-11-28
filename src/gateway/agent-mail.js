@@ -711,7 +711,19 @@ export class AgentMail {
       await this._notice(client, record.fromChannelId, record.fromThreadKey, `⚠️ The ${toRef} agent answered, but I could not continue with it: ${err?.message || err}. Read its reply in its thread in ${toRef}.`);
     }
     });
-    if (next) await this._continue(record, facts, next);
+    if (!next) return;
+    // The check above ran before the origin's whole turn: re-check right before this answer is
+    // copied into the target thread and the target's agent takes another turn.
+    let current;
+    try {
+      current = await this.authorize({ fromChannelId: record.fromChannelId, requestedBy: record.requestedBy, toChannelId: record.toChannelId });
+    } catch (err) {
+      update(record, { status: "refused", continueRequested: false, error: `continuation withheld: ${err.message}` });
+      await logEvent("agent_message_refused", { id: record.id, stage: "continue", reason: err.message }).catch(() => {});
+      await this._notice(client, record.fromChannelId, record.fromThreadKey, `⚠️ This answer was not delivered to the ${toRef} agent: ${err.message}`);
+      return;
+    }
+    await this._continue(record, current, next);
   }
 
   // The origin side's next message: shown in the target thread under the origin's persona, then

@@ -3594,8 +3594,9 @@ Task progress remain visible; older agent streams without optional task-type met
   the asking thread are the requester's responsibility, as for anything they paste. The check reads
   live Slack or Google Chat rosters through the agent directory's membership interface (both
   conversations on the same platform) and fails closed when it
-  cannot read them; it runs when the tool is called, right before the target turn spawns, and
-  before the reply is re-injected, and a lapsed check withholds the reply and says so. Targets must
+  cannot read them; it runs when the tool is called, right before the target turn spawns
+  (again before each continued hop is copied to the target), and before the reply is re-injected;
+  a lapsed check withholds the reply or the continued answer and says so. Targets must
   be live channels (not DMs, not disabled or archived).
 - Reachability is never authority. The delivered turn runs as the fixed `agent:<source slug>`
   principal: no personal Composio/secret/skill scope, no admin or manager rank, never the API
