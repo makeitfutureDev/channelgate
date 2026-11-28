@@ -1,4 +1,4 @@
-import { assertApprovedEnginesUpdate, assertChannelEngineApproved, engineAvailableForChannel, harnessPolicyEntry, licenseFitsConversation } from "../gateway/channel-engines.js";
+import { assertApprovedEnginesUpdate, assertChannelEngineApproved, engineAvailableForChannel, harnessPolicyEntry, isChannelEngineApproved, licenseFitsConversation } from "../gateway/channel-engines.js";
 import { getLicenseStatus } from "../ee/license.js";
 import { assertEngineSelectable } from "../engines/selection.js";
 import { randomUUID } from "node:crypto";
@@ -1446,6 +1446,11 @@ export async function runtimeScopes(slug, meta, snapshot, threadKey) {
       model: parentModel ? `Inherited default (${parentModel})` : "Engine default",
       effort: parentEffort ? `Inherited default (${parentEffort})` : "Engine default",
     },
+    // Clearing the channel default hands the channel to what it inherits. When Approved harnesses
+    // leaves that out, the save is refused (assertChannelEngineApproved), so the row must not
+    // offer it as a choice either (QA LICENSE-30: "Inherited default (Claude Code)" offered under
+    // a Codex-only policy).
+    inheritedApproved: isChannelEngineApproved(meta, parent.engine),
     options: { engines: engines, models: modelsForEngine(channelEngine), efforts: effortChoices(channelEngine, channelModel) },
   };
   if (!slug || !threadKey) return { channel, thread: null };

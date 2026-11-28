@@ -1801,6 +1801,11 @@ Code, because the proof that a member's pick took effect is the engine that answ
 - [x] `test/channel-settings-modal.test.js` and `test/slack-fork.test.js` (always run): the
       default Agent page carries the pickers with no policy line; a member's `/fork :shortcut`
       is accepted.
+- [x] `test/channel-settings-modal.test.js` "the channel default row never offers an inherited
+      harness its Approved harnesses leave out" (always run): with the gateway default on Claude,
+      a channel storing Codex under Approved harnesses `harness:codex` gets no "Inherited default"
+      option in its channel-default harness dropdown; unrestricted, or approving both harnesses,
+      it keeps it (QA `LICENSE-30` Codex, 2026-11-28).
 - [ ] Live `LICENSE-30` a member changes the runtime inside the allow list (run once from a
       Claude-default channel to Codex and once from a Codex-default channel to Claude Code).
       Fixture: an Enterprise license; both harnesses switched on; channel `C` with Approved

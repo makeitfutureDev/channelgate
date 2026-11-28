@@ -2,6 +2,8 @@
 
 ## 0.7.1 — in development
 
+- Slack Settings no longer offers "Inherited default" for a channel's harness when the channel's
+  Approved harnesses leave that harness out; picking it was refused on save.
 - Activity shows which request is running and which requests are queued in each visible thread.
   Send `stop active` in the thread to stop the current turn and keep the queue. Slack keeps ▶️
   on the root through a handoff and removes it when the thread becomes idle.
