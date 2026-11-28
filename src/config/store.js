@@ -17,6 +17,7 @@ import {
 } from "./paths.js";
 import { getDb, toJson, fromJson } from "../db/index.js";
 import { assertApprovedEnginesUpdate, assertChannelEngineApproved } from "../gateway/channel-engines.js";
+import { conversationEngine } from "../gateway/effective-meta.js";
 import { assertRegistrationCapacity } from "../ee/registration-limits.js";
 import { adminUserAuthorityChanged } from "./admin-accounts.js";
 import { isApiPrincipal } from "./api-principal.js";
@@ -388,6 +389,15 @@ function validateChannelPolicy(current, next) {
     next.approvedEngines = assertApprovedEnginesUpdate(current, next.approvedEngines);
   }
   if (next.engine && next.engine !== current?.engine) assertChannelEngineApproved(next, next.engine);
+  // Clearing the channel default is a harness change too: the channel then runs what it inherits
+  // (a DM template's harness, else the gateway default). Refuse it when Approved harnesses leave
+  // that out, from every surface (Slack Settings, the /model wizard's "Use defaults", Teams
+  // Settings, typed commands). Only a clear that actually moves the channel is asked: a stored
+  // default that already resolved to the inherited harness (say, a deleted license) changes nothing.
+  if (current?.engine && !next.engine) {
+    const inherited = conversationEngine({ ...next, engine: "", licensePool: "" });
+    if (inherited !== conversationEngine(current)) assertChannelEngineApproved(next, inherited);
+  }
   // The license pool belongs to the license it was chosen beside: no license, no pool, and never a
   // license of the other harness or one that no longer exists.
   if (Object.hasOwn(next, "licensePool") || Object.hasOwn(current || {}, "licensePool")) {

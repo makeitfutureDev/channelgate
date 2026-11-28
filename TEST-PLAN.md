@@ -1806,6 +1806,14 @@ Code, because the proof that a member's pick took effect is the engine that answ
       a channel storing Codex under Approved harnesses `harness:codex` gets no "Inherited default"
       option in its channel-default harness dropdown; unrestricted, or approving both harnesses,
       it keeps it (QA `LICENSE-30` Codex, 2026-11-28).
+- [x] Clearing to an unapproved inherited harness (always run): `test/channel-engines.test.js`
+      "clearing a channel default never hands the channel to an inherited harness its policy leaves
+      out" (store refuses `engine: ""` under `harness:codex` with a Claude gateway default; allowed
+      for an "all" or wider list; an already-cleared channel still saves), plus the Teams
+      (`test/teams-settings-general.test.js`), `/model` "Use defaults"
+      (`test/model-wizard-channel-scope-thread.test.js`) and bulk reset
+      (`test/channel-runtime-reset.test.js`) cases: the control is not offered and a stale card is
+      refused with nothing written.
 - [ ] Live `LICENSE-30` a member changes the runtime inside the allow list (run once from a
       Claude-default channel to Codex and once from a Codex-default channel to Claude Code).
       Fixture: an Enterprise license; both harnesses switched on; channel `C` with Approved

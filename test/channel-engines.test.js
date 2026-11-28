@@ -163,6 +163,29 @@ test("metadata writes cannot bypass entitlement, remove a saved restriction, or 
 });
 
 
+test("clearing a channel default never hands the channel to an inherited harness its policy leaves out", async () => {
+  // channel() makes Claude the gateway default, so a cleared default inherits Claude.
+  const f = await channel("codex", ["harness:codex"]);
+  for (const clear of [{ engine: "" }, { engine: "", licensePool: "", model: "", effort: "" }]) {
+    await assert.rejects(patchChannelMeta(f.entry.slug, clear), /Claude is not an approved harness/);
+  }
+  const meta = await getChannelMeta(f.entry.slug);
+  await assert.rejects(saveChannelMeta(f.entry.slug, { ...meta, engine: "" }), /not an approved harness/);
+  assert.equal((await getChannelMeta(f.entry.slug)).engine, "codex");
+  // A policy that approves the inherited harness, or no policy at all ("all"), lets it clear.
+  await patchChannelMeta(f.entry.slug, { approvedEngines: ["harness:codex", "harness:claude"] });
+  await patchChannelMeta(f.entry.slug, { engine: "" });
+  assert.equal((await getChannelMeta(f.entry.slug)).engine, "");
+  const open = await channel("codex", null);
+  await patchChannelMeta(open.entry.slug, { engine: "" });
+  assert.equal((await getChannelMeta(open.entry.slug)).engine, "");
+  // A channel ALREADY on an unapproved inherited harness keeps saving its other settings; its
+  // turns stay refused by run.js until someone picks an approved harness.
+  const stuck = await channel("", ["harness:codex"]);
+  await patchChannelMeta(stuck.entry.slug, { name: "still-saves" });
+  assert.equal((await run(stuck)).channelEngineRefused, true);
+});
+
 test("a cooldown fallback that starts and fails is not treated as a turn with no engine launch", async () => {
   const f = await channel("claude", ["claude", "codex"]);
   const first = await run(f, { text: "CLAUDE_STUB_LIMIT_FAIL_SAFE" });

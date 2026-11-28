@@ -1286,6 +1286,11 @@ effort:
   The Settings Agent page's channel-default harness dropdown does not offer "Inherited default
   (…)" while the list leaves that inherited harness out and another harness is stored, because
   clearing the default would be refused on save.
+  The store refuses that clear from every surface, so Teams Settings leaves the inherited
+  Harness choice out and the `/model` wizard leaves out channel-scope "Use defaults" in the same
+  case, and the admin bulk runtime reset keeps such a channel's harness (clearing only its model
+  and effort). A channel already without a default on an unapproved inherited harness still saves
+  other settings; its turns stay refused until an approved harness is picked.
 - **The gateway setting "Who can change the model/runtime in channels" is removed**
   (`modelChangeAccess`, its Settings card "Runtime changes", `canChangeChannelRuntime`). It
   defaulted to "Org admins only", which refused members `/model`, the shortcuts and the Settings

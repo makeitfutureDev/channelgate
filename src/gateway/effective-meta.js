@@ -54,3 +54,8 @@ export function effectiveMeta(meta) {
   }
   return normalizeModeMeta(withoutDeletedLicense(meta));
 }
+
+// The harness a conversation's new turns start on (before any thread pin): its own default, else a
+// DM template's, else the gateway default. Asked with `engine` blank, it is what clearing the
+// channel default hands the conversation to.
+export const conversationEngine = (meta) => effectiveMeta(meta).engine || getEngine();

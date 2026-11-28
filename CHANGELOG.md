@@ -4,6 +4,9 @@
 
 - Slack Settings no longer offers "Inherited default" for a channel's harness when the channel's
   Approved harnesses leave that harness out; picking it was refused on save.
+- Clearing a channel's default harness is now refused everywhere (Teams Settings, the `/model`
+  wizard's "Use defaults", typed commands, the API) when Approved harnesses leave the inherited
+  harness out, and those controls are not offered; the bulk runtime reset keeps such a channel's harness.
 - Activity shows which request is running and which requests are queued in each visible thread.
   Send `stop active` in the thread to stop the current turn and keep the queue. Slack keeps ▶️
   on the root through a handoff and removes it when the thread becomes idle.
