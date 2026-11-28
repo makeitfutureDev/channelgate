@@ -421,7 +421,9 @@ how to get approved). Membership never approves anyone or changes a conversation
 The `teams-ms` branch adds an opt-in **Observe edits and robot reactions on all messages**
 setting under Settings → Chat connections → Microsoft Teams (`teamsAllMessageEvents`, default `false`).
 It requests Graph subscriptions for known installed conversations, not a tenant-wide message feed.
-Normal group/channel messages still need a real bot mention. A robot reaction is an explicit
+Normal group/channel messages still need a real bot mention, except a reply in a thread started by
+the bot's own unattended post (a schedule result, a reminder) or a group-chat reply quoting one,
+which Teams delivers to the bot under these grants (see `docs/TEAMS-PARITY.md`). A robot reaction is an explicit
 activation by the reacting user and is checked against that user's current ChannelGate access.
 
 For a test installation, extend the CLI setup above:

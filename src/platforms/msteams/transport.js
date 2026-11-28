@@ -256,7 +256,7 @@ export async function startTeams({
     };
     dispatchInbox = deps.graphDispatchInbox || (deps.createInbox || createDurableInbox)({
       ...graphDispatchOptions, namespace: graphNamespace,
-      queuedNamespace: ({ inbound }) => ["stop", "ack"].includes(inbound?.reactionAction) ? `msteams-graph-controls:${appId}` : null,
+      queuedNamespace: ({ inbound }) => ["stop", "ack", "reopen"].includes(inbound?.reactionAction) ? `msteams-graph-controls:${appId}` : null,
     });
     graphControlInbox = deps.graphControlInbox || (deps.createInbox || createDurableInbox)({
       ...graphDispatchOptions, namespace: `msteams-graph-controls:${appId}`, concurrencyGroup: "platform-controls",
@@ -278,7 +278,7 @@ export async function startTeams({
         };
         for (const inbound of await normalizer(message, row, { botId, resolveMember, activationReactions: getActivationReactions(), activationVersion: getActivationVersion() })) {
           if (!inbound.raw?.eventId) throw new Error("Teams Graph event requires stable identity");
-          const selectedInbox = ["stop", "ack"].includes(inbound.reactionAction) ? graphControlInbox : dispatchInbox;
+          const selectedInbox = ["stop", "ack", "reopen"].includes(inbound.reactionAction) ? graphControlInbox : dispatchInbox;
           const conversationId = queueKey(inbound);
           const position = selectedInbox === dispatchInbox ? queuePosition(conversationId) : 0;
           const accepted = selectedInbox.accept({ id: inbound.raw.eventId, conversationId,
@@ -453,7 +453,7 @@ export async function startTeams({
   const handler = createTeamsWebhook({ appId, botId, onMessage, onInvoke, resolveFile, onActivity, graphEventsEnabled, jwks, log, getActivationReactions,
     acceptActivity: ({ activity, serviceUrl: sourceUrl }) => {
       const inbound = normalizeActivity(activity, { botId, activationReactions: getActivationReactions() });
-      const isControl = inbound && (inbound.trigger === "reaction" ? ["stop", "ack"].includes(inbound.reactionAction)
+      const isControl = inbound && (inbound.trigger === "reaction" ? ["stop", "ack", "reopen"].includes(inbound.reactionAction)
         : /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(inbound.text)
           || SESSION_CONTROL_COMMAND.test(inbound.text));
       const selectedInbox = isControl ? controlInbox : botInbox;

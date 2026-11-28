@@ -25,6 +25,7 @@ import { handlePlatformApproval } from '../../slack/approvals.js';
 import { createConversationControls } from '../conversation-controls.js';
 import { createGoogleChatQueueControls } from './queue-controls.js';
 import { createGoogleChatBackgroundControls } from './background-controls.js';
+import { createGoogleChatReminderAckControls } from './reminder-ack-controls.ts';
 
 const FORMS = /^(?:(?:channel|thread)_(?:engine|license|also|model|effort)|access_(?:mode|access|manageAccess|autoMode|cleanMode|allowNetwork|skillRuntimeSwap|allowedUsers|managers)|skillTemplate|resumeCommand|scope|comment|settingsPage)$/;
 // The private settings DIALOG (dialogs.ts) also takes the credential forms a posted card never may:
@@ -78,6 +79,7 @@ export function createGoogleChatControls({ connector, conversation = createConve
   // What this CONNECTION delivers (connection.ts): clicks and dialogs over the HTTP endpoint only.
   const interactive = () => connector.capabilities?.buttons === true;
   const dialogsOpen = () => interactive() && connector.capabilities?.modals === true;
+  const reminderAck = createGoogleChatReminderAckControls({ connector, log });
   const prune = () => { for (const [id, state] of states) if (state.expires <= now()) states.delete(id); while (states.size >= 500) states.delete(states.keys().next().value); };
   const grant = state => ({ channelId: state.message.conversationId, slug: state.entry.slug, ownerId: state.message.userId, threadTs: state.sessionKey });
   const ownerResource = state => state.message.raw?.senderName || state.message.userId;
@@ -250,6 +252,7 @@ export function createGoogleChatControls({ connector, conversation = createConve
       // clicker against the verified conversation, so they need no opened-controls state.
       if (queue.isAction(action)) return await queue.onAction(event, { action, data });
       if (background.isAction(action)) return await background.onAction(event, { action, data });
+      if (reminderAck.isAction(action)) return await reminderAck.onAction(event, { data });
       if (action.startsWith('menu.')) {
         const sealed = verifyMenuAction(action, data);
         if (!sealed || sealed.conversationId !== event.rawConversationId || sealed.authorId && sealed.authorId !== event.userId) throw controlError('These buttons belong to the original requester and conversation.');

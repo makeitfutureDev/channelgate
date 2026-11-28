@@ -82,11 +82,13 @@ export const googleChatAdapter = validatePlatformAdapter({
     attachmentsIn: "partial",
     // Outside DMs a Chat app only receives messages it is @-mentioned in.
     seesUnmentionedMessages: false,
+    ownPostReplies: true,
     mentionSyntax: "gchat",
     mentionByEmail: true, // <chat-user data-email="…"> in Markdown mode
     broadcast: true, // <users/all>
     proactivePost: true,
     proactiveDm: true, // spaces.findDirectMessage / spaces.setup
+    followupDigests: "turns",
     // spaces.get + the complete spaces.members.list roster (platforms/googlechat/agent-directory.js):
     // spaces join the agent directory and agent mail; DMs and group chats never do.
     agentDirectory: true,

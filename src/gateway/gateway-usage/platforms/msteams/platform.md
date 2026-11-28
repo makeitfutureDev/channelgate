@@ -129,10 +129,16 @@ can stop it. React to the original message or a bot reply to select the session.
 A message sent while its session is busy is queued and runs on its own; its queue card offers
 **Steer conversation** (interrupt the sender's own running request and answer this one next) and
 **Cancel request** (drop only this message). Only the sender or an admitted admin can use them. **Tick button**
-(`2705_whiteheavycheckmark`) acknowledges a tracked reminder, including its second notice.
-Removing the tick does not reopen that reminder. A tick on any other message of a session is the
-reactor's personal "done": the person who started the session marks its Activity entry done, any
-other participant dismisses it from their own Activity list; a new message brings it back.
+(`2705_whiteheavycheckmark`) acknowledges a tracked reminder, including its second notice; the
+reminder card's **Acknowledge** button does the same without reaction events. Removing the tick
+does not reopen that reminder. A tick on a follow-up digest dismisses every thread it lists. A tick
+on any other message of a session is the reactor's personal "done" (also in their digest): the
+person who started the session marks its Activity entry done, any other participant dismisses it
+from their own list; a new message, or removing the tick, brings it back.
+
+A reply in a channel thread started by one of your own unattended posts (a schedule result, a
+reminder), or a group-chat reply quoting one, reaches you without a mention when Teams delivers
+it; a reply under a schedule result continues that run's session for the person it ran as.
 
 Group/channel reaction delivery requires the configured all-message Graph events and Microsoft
 permissions. In personal chat, delivered Bot Framework reaction activities use the same controls.

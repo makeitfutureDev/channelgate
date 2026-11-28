@@ -51,6 +51,7 @@ import { startThreadDoneMarkerSync } from "./slack/thread-done-marker.js";
 import { startNudgeSweep } from "./gateway/nudges.js";
 import { startClaudeLoginWatch } from "./gateway/login-watch.js";
 import { startFollowupDigest } from "./gateway/followups.js";
+import { startPlatformFollowupDigest } from "./gateway/platform-followups.ts";
 import { startExternalUsageScan } from "./gateway/external-usage.js";
 import { startDriveSync, handleDriveSyncIpc } from "./gateway/drivesync.js";
 import { configDir } from "./config/paths.js";
@@ -534,6 +535,8 @@ async function main() {
 
   // Personal pending-response follow-up digests (DM each approved user at 08:00 & 14:00).
   startFollowupDigest({ slack });
+  // Teams and Google Chat digests run on their own transports' readiness (platform-followups.ts).
+  startPlatformFollowupDigest();
 
   // Scheduled two-way Google Drive ↔ channel-folder sync (dormant unless enabled + configured).
   startDriveSync({ slack }); // DMs admins when a channel's sync is wedged

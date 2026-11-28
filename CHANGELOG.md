@@ -2,6 +2,16 @@
 
 ## 0.7.1 — in development
 
+- Teams and Google Chat: the twice-daily "I'm waiting on your decision" digest and the quiet-thread
+  nudge now work there too, in your personal chat with the app. React ✅ on a digest to dismiss
+  every thread it lists (remove the ✅ to bring them back); a newer digest replaces the previous
+  one. Removing a ✅ you added in a conversation now brings it back to your Activity.
+- Teams and Google Chat: reminders that need an acknowledgement have an **Acknowledge** button;
+  only people allowed to talk in that conversation can use it, and every notice of the reminder
+  then shows who acknowledged it. ✅ keeps working where reactions arrive.
+- Teams and Google Chat: replying in the thread of the bot's own scheduled result or reminder, or
+  quoting it in a group chat, reaches the bot without a mention when the chat delivers it, and the
+  person the schedule ran as continues that result's session.
 - Teams meeting transcript summaries (opt-in, admin-only, off by default): when a listed
   organizer's meeting transcript is ready, the bot posts a summary thread in the meeting chat (or
   a chosen conversation) by running one normal agent turn as that organizer — only when the

@@ -93,6 +93,7 @@ export function saveDigestSnapshot({
   threads,
   createdMs = Date.now(),
   dismissedMs = null,
+  text = "",
 } = {}) {
   channelId = String(channelId || "").trim();
   messageTs = String(messageTs || "").trim();
@@ -109,6 +110,8 @@ export function saveDigestSnapshot({
     createdMs: Number.isFinite(created) ? created : Date.now(),
     dismissedMs: Number.isFinite(dismissed) ? dismissed : null,
   };
+  // Surfaces that edit their digest in place keep its posted text to restore on a reopen.
+  if (text) rec.text = String(text);
   getDb()
     .prepare(
       "INSERT INTO followup_digest_messages(message_key, created_ms, data) VALUES(?, ?, ?) " +
@@ -120,6 +123,17 @@ export function saveDigestSnapshot({
 
 export function getDigestSnapshot(channelId, messageTs) {
   return readDigestSnapshot(getDb(), digestKey(channelId, messageTs));
+}
+
+// The recipient's digests in one 1:1 conversation, newest first (the digest a new one replaces).
+export function digestSnapshotsFor(userId, channelId) {
+  return getDb().prepare("SELECT data FROM followup_digest_messages ORDER BY created_ms DESC").all()
+    .map((row) => fromJson(row.data, null))
+    .filter((rec) => rec && rec.userId === userId && rec.channelId === channelId);
+}
+
+export function deleteDigestSnapshot(channelId, messageTs) {
+  return Number(getDb().prepare("DELETE FROM followup_digest_messages WHERE message_key = ?").run(digestKey(channelId, messageTs)).changes || 0) > 0;
 }
 
 export function pruneDigestSnapshots(nowMs = Date.now()) {
@@ -299,7 +313,7 @@ export function pendingForUser(userId, botUserId) {
 
 // Current wall-clock {dateKey, hour, minute} in the configured IANA timezone (so 08:00/14:00 mean
 // Europe/Bucharest regardless of the host's TZ).
-function nowInTz(tz) {
+export function nowInTz(tz) {
   try {
     const parts = new Intl.DateTimeFormat("en-CA", {
       timeZone: tz,
@@ -320,7 +334,7 @@ function nowInTz(tz) {
   }
 }
 
-function fmtWaited(ms) {
+export function fmtWaited(ms) {
   const h = ms / 3_600_000;
   if (h < 1) return `${Math.max(1, Math.round(ms / 60_000))}m`;
   if (h < 24) return `${Math.round(h)}h`;

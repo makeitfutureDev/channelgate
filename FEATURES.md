@@ -1,5 +1,65 @@
 # ChannelGate — Features
 
+## Teams and Google Chat: follow-up digests, done/reopen, nudges, reminder acknowledgements and replies to the bot's own posts (0.7.1, 2026-11-29)
+
+Slack's pending-response digest, ✅ done/reopen, quiet-thread nudge and reminder acknowledgement
+were driven by Slack's channel stream, Slack history and Slack reactions, and nothing equivalent
+ran on Teams or Google Chat. A reply under the bot's own schedule result there also needed a
+mention and started a blind session.
+
+- **Follow-up source per surface** (`followupDigests` capability, `src/platforms/contract.js`):
+  Slack `"history"` (unchanged `followups.js`/`nudges.js` path), Teams and Google Chat `"turns"`
+  (`src/gateway/platform-followups.ts`). Tracking reuses Slack's `followup_threads` /
+  `followup_done` / `followup_digest_messages` rows (qualified conversation id + native thread
+  root; no schema change): every admitted human message in a channel/space thread records a
+  participant and "who spoke last" (`ingest.js`, before access is decided, like Slack's passive
+  observer), every delivered answer records the gateway (Teams: its Bot Framework id; Google Chat:
+  `gateway:googlechat`), and an unaddressed channel message the surface delivers anyway (Teams
+  all-message delivery) still records that a person replied. DMs and flat group chats are never
+  tracked, as on Slack.
+- **Digest**: the same 08:00/14:00 slots and time zone, with a per-surface slot marker
+  (`followup_digest_last:<platform>:<hour>`) so each surface fires on its own transport's
+  readiness and catches up after an outage; Slack's markers are untouched. Approved/admin people
+  of that surface get one 1:1 message through `postNotice` (Markdown links built from the
+  Activity entry's source URL, bounded to the surface's message cap), listing only threads where
+  the gateway spoke last, the person took part, the Activity entry is not Done and the person has
+  not ✅-dismissed it since. A newer digest edits the previous one into "replaced" (one live list
+  per person).
+- **Done/reopen**: ✅ (Teams `2705_whiteheavycheckmark`/✅, Google Chat ✅) on a digest dismisses every
+  listed thread for its recipient and edits the digest to say so; removing it reopens exactly those
+  and restores the list. ✅ in a source thread keeps its Activity meaning (starter: Done for
+  everyone; participant: hidden for them) and now also dismisses it from that person's digest and
+  nudges; **removing the ✅ reopens it** (previously nothing). Removal arrives as the new
+  `reopen` reaction intent: Bot Framework `reactionsRemoved`, Graph history (a pure
+  `reactionRemoved` only, never an ambiguous flag or a ✅ still shown) and Workspace Events
+  `reaction.deleted`. Robot/activation reactions never count as an acknowledgement or dismissal.
+- **Nudges**: the in-memory nudge map now routes `"turns"` threads to the surface's live connector
+  (`sendPlatformNudge`), independent of Slack's connection; Activity Done or a ✅ since the last
+  answer suppresses it. The nudge names the requester with a native mention entity
+  (`postNotice` gained `mentions`); in a channel thread it asks for a mention, in a flat chat a
+  reply quoting it continues the same session (`conversation_reply_sessions`).
+- **Reminder acknowledgements** (`src/gateway/reminder-acks.ts`): on surfaces with native buttons
+  (`richCards` adaptive-cards/cards-v2 + `buttons`) a reminder with `ack` and its 2nd notice are one
+  card with an **Acknowledge** button carrying only the pre-minted ack id
+  (`addAck({ id })`). Teams (`msteams/reminder-ack-controls.ts`, verified `adaptiveCard/action`
+  invoke) and Google Chat (`googlechat/reminder-ack-controls.ts`) check the clicker with
+  `isAuthorized` for that conversation, refuse a click from another conversation or from a message
+  that is not one of the reminder's notices, delete the row (which ends the unchanged escalation
+  chain), log `ack_resolved` with `via: button`, and edit every notice to "Acknowledged by …".
+  ✅ keeps working where reactions arrive and edits the cards too. As on Slack, any admitted
+  participant may acknowledge.
+- **Replies to the bot's own posts** (`ownPostReplies` capability, `src/platforms/own-posts.ts`):
+  the ids of the bot's unattended posts on Teams/Google Chat (every `postNotice` except 1:1s,
+  schedule results and background reports through `deliverResult`) are kept per conversation in
+  `_meta` (`own_posts:<conversation>`; at most 200, 30 days). An ordinary new message that replies
+  under one — in a thread that post started, or quoting it in a flat chat — passes the mention gate;
+  `isAuthorized`, the sudo gate and everything else still apply. A post inside somebody else's
+  thread (a nudge, a report there) does not open that thread. A schedule result and its
+  announcement carry the fire's session key; the schedule's creator replying under it continues
+  that engine session (the thread adopts the row once, only when it has none), anyone else gets
+  the thread's own session. Slack keeps its mention gate and records nothing.
+  → TEST-PLAN: Teams and Google Chat follow-ups, reminder acknowledgements and own-post replies.
+
 ## Teams: message actions — Ask ChannelGate, Browse files, Variables (0.7.1, 2026-11-28)
 
 Slack has message shortcuts (Browse channel files, Channel secrets); Teams had nothing on a
@@ -924,7 +984,7 @@ tracked reminder, and anywhere else answered "No pending Tick button reminder" �
   (`setPlatformThreadDone`), any other participant **dismisses it from their own list**
   (`setPlatformThreadHidden`), and a reactor with no entry is told there is nothing to mark. A new
   message in the session brings it back (the existing Activity rules); removing the reaction
-  reopens nothing.
+  reopens nothing (since 0.7.1 removing it reopens — see "follow-up digests, done/reopen …").
 - Runs after the ordinary reaction gates (conversation admission, reactor authorization, sudo
   thread). Audited as `platform_thread_done_reaction` (`scope`: `starter` or `participant`).
 - Teams and Google Chat share the path. Engine-independent: no engine runs.

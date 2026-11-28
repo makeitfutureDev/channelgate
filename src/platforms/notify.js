@@ -14,6 +14,7 @@
 import { createSlackConnector, slackAdapter } from "./slack.js";
 import { liveConnector } from "./live.js";
 import { platformOfConversation } from "./ids.js";
+import { rememberPostedOwn } from "./own-posts.ts";
 
 const wrapped = new WeakMap();
 
@@ -40,18 +41,30 @@ export function asConnector(clientOrConnector) {
 // `card` is an Adaptive Card and `chatCard` a Google Chat Cards v2 card, each sent only where that
 // format renders natively; `text` is still the message's fallback, and the whole notice on every
 // other surface.
-export async function postNotice(target, { conversationId, threadKey = "", text, blocks = null, card = null, chatCard = null, ephemeralTo = "", clientMessageId = "" } = {}) {
+//
+// `mentions` are native mention entities that already match `text` (a surface formatter's output);
+// `ownPost` describes the post for surfaces that let a reply under the bot's own unattended post
+// continue it without a mention (`ownPostReplies`, src/platforms/own-posts.ts): `{ kind,
+// sessionKey, ownerId }`, or `false` for a post nobody replies under. Slack ignores both.
+export async function postNotice(target, { conversationId, threadKey = "", text, blocks = null, card = null, chatCard = null, ephemeralTo = "", clientMessageId = "", mentions = null, ownPost = {} } = {}) {
   const connector = asConnector(target);
   if (!connector) return null;
   const richCards = connector.capabilities?.richCards;
   const native = richCards === "adaptive-cards" ? card : richCards === "cards-v2" ? chatCard : null;
+  const remember = (posted) => {
+    if (ownPost !== false && !ephemeralTo && connector.capabilities?.ownPostReplies === true) {
+      rememberPostedOwn(connector.platform, posted, { kind: ownPost?.kind || "notice", sessionKey: ownPost?.sessionKey || "", ownerId: ownPost?.ownerId || "", root: !threadKey });
+    }
+    return posted;
+  };
   if (native && !ephemeralTo && typeof connector.postCard === "function") {
-    return connector.postCard({ conversationId, threadKey, card: native, text });
+    return remember(await connector.postCard({ conversationId, threadKey, card: native, text }));
   }
   const payload = { conversationId, threadKey, text, ephemeralTo };
   if (clientMessageId) payload.clientMessageId = clientMessageId;
   if (blocks && connector.capabilities?.richCards === "block-kit") payload.blocks = blocks;
-  return connector.post(payload);
+  if (Array.isArray(mentions) && mentions.length && connector.capabilities?.mentionSyntax !== "slack") payload.mentions = mentions;
+  return remember(await connector.post(payload));
 }
 
 // Post something that must reach ONE person and nobody else — an approval link is a bearer
@@ -76,12 +89,13 @@ export async function postPrivately(target, { conversationId, threadKey = "", us
 
 // Open (or find) the 1:1 conversation with a user and post into it. The scheduler's acknowledgement
 // DMs and the follow-up digest both need this, and "open a DM" is a different API on every surface.
+// A 1:1 needs no mention, so its posts are never remembered as own-post reply targets.
 export async function postDirectMessage(target, { userId, text, blocks = null, clientMessageId = "" } = {}) {
   const connector = asConnector(target);
   if (!connector) return null;
   const conversationId = await connector.openDm(userId);
   if (!conversationId) return null;
-  return postNotice(connector, { conversationId, text, blocks, clientMessageId });
+  return postNotice(connector, { conversationId, text, blocks, clientMessageId, ownPost: false });
 }
 
 // Resolve readiness for the destination surface. An unrelated Slack outage must never hold a
