@@ -171,6 +171,31 @@ test("the channel name opens the conversation in Slack; Ctrl/⌘-click opens it 
   assert.doesNotMatch(noTeam.page.html, /T1\\?"><script>/);
 });
 
+test("a channel card's heading opens the channel in Slack; Ctrl/⌘-click opens it in the browser", () => {
+  const { elements, stream, opened, page } = browser(() => new Promise(() => {}));
+  stream.snapshot([row(), { ...row("idle", "Second"), threadTs: "1.2", lastMessageMs: 1_700_000_000_000 }]);
+  const heading = (index) => elements.threads.children[index].children.at(-1);
+  assert.equal(elements.threads.children[0].dataset.group, "Engineering · 2");
+  assert.equal(heading(0).className, "channel-link group-open");
+  assert.equal(heading(0).hidden, false, "the first row's heading link is live");
+  assert.equal(heading(0).href, "slack://channel?team=TWORK&id=C1");
+  assert.equal(heading(0).target, "_self");
+  assert.equal(heading(0).attrs["aria-label"], "Open Engineering in Slack");
+  assert.equal(heading(1).hidden, true, "rows under the heading carry no heading link");
+  assert.equal(elements.threads.fire("click", { target: heading(0) }), false, "a plain click opens the Slack app");
+  assert.equal(elements.threads.fire("click", { target: heading(0), ctrlKey: true }), true);
+  assert.deepEqual(opened.at(-1), ["https://app.slack.com/client/TWORK/C1", "_blank", "noopener,noreferrer"]);
+  assert.match(page.html, /tbody\[data-cards\] tr:has\(> \.group-open\[href\]:hover\)::before\{text-decoration:underline\}/);
+  // Status headings name a status, not a channel; an unlinkable channel id links nothing.
+  stream.snapshot([row()], { groupBy: "status", groupByVersion: 1 });
+  assert.equal(elements.threads.children[0].dataset.group, "Working · 1");
+  assert.equal(heading(0).hidden, true);
+  stream.snapshot([{ ...row(), channelId: "googlechat:spaces/AAA" }], { groupBy: "channel", groupByVersion: 2 });
+  assert.equal(elements.threads.children[0].dataset.group, "Engineering · 1");
+  assert.equal(heading(0).hidden, true);
+  assert.equal(heading(0).href, undefined);
+});
+
 test("status groups are labelled on their first row, and running work shows a live clock", () => {
   const { elements, stream, timers } = browser(() => new Promise(() => {}));
   const now = Date.now();
@@ -765,7 +790,11 @@ test("failed grouping save restores the view, serializes writes and safely label
   const name = '<img src=x onerror="alert(1)">';
   stream.snapshot([{ ...row(), channelName: name }], { groupBy: "channel", groupByVersion: 1 });
   assert.equal(elements.threads.children[0].dataset.group, name + " · 1");
-  assert.equal(elements.threads.children[0].children.length, 6);
+  assert.equal(elements.threads.children[0].children.length, 7, "six cells and the heading link");
+  const heading = elements.threads.children[0].children.at(-1);
+  assert.equal(heading.className, "channel-link group-open");
+  assert.equal(heading.children.length, 0, "a hostile name stays text in the heading link");
+  assert.equal(heading.textContent, name);
 });
 
 test("pins move rows to a matching top table, survive status tabs, filter by search and clear on access loss", () => {
@@ -1012,14 +1041,14 @@ test("Activity renders personal conversation labels in channel groups and pinned
 });
 
 
-const cellsByClass = (tr) => Object.fromEntries(tr.children.map((cell) => [cell.className, cell]));
+const cellsByClass = (tr) => Object.fromEntries(tr.children.filter((cell) => cell.tag === "td").map((cell) => [cell.className, cell]));
 
 test("Comment column shows the saved note, saves an edit once with CSRF and is searchable", async () => {
   const save = deferred();
   const { elements, stream, requests } = browser((url) => url.endsWith("/api/comment") ? save.promise : new Promise(() => {}));
   stream.snapshot([{ ...row(), comment: "Ask Ana about pricing" }, { ...row("idle", "Second"), threadTs: "2.2" }]);
   const [first, second] = elements.threads.children;
-  assert.deepEqual(first.children.map((cell) => cell.className), ["thread-cell", "comment-cell", "channel-cell", "status-cell", "time-cell", "actions"]);
+  assert.deepEqual(first.children.filter((cell) => cell.tag === "td").map((cell) => cell.className), ["thread-cell", "comment-cell", "channel-cell", "status-cell", "time-cell", "actions"]);
   const input = cellsByClass(first)["comment-cell"].children[0];
   assert.equal(input.value, "Ask Ana about pricing");
   assert.equal(input.attrs.maxlength, "500");
@@ -1165,7 +1194,7 @@ test("saved column order reorders every row, and the Columns dialog saves a stag
   const { elements, stream, requests } = browser((url) => url.endsWith("/api/columns") ? save.promise : new Promise(() => {}));
   const order = ["status", "conversation", "actions", "last", "comment", "channel"];
   stream.snapshot([row()], { columns: { order, widths: { conversation: 300, actions: 999, comment: 10 } }, columnsVersion: 3 });
-  const classes = () => elements.threads.children[0].children.map((cell) => cell.className);
+  const classes = () => elements.threads.children[0].children.filter((cell) => cell.tag === "td").map((cell) => cell.className);
   assert.deepEqual(classes(), ["status-cell", "thread-cell", "actions", "time-cell", "comment-cell", "channel-cell"]);
   stream.snapshot([{ ...row("idle", "Other"), threadTs: "2.2" }, row()], { columns: { order: ["conversation"], widths: {} }, columnsVersion: 4 });
   assert.deepEqual(elements.threads.children.map((tr) => tr.children[0].className), ["status-cell", "status-cell"], "a malformed layout is ignored");
@@ -1200,8 +1229,8 @@ test("a touch screen keeps its own column layout, hides columns and saves them f
   const save = deferred();
   const { elements, stream, requests } = browser((url) => url.endsWith("/api/columns") ? save.promise : new Promise(() => {}), "fixture-csrf", false, { touch: true, responsive: true });
   const desktop = { order: ["status", "conversation", "comment", "channel", "last", "actions"], widths: {}, hidden: [] };
-  const classes = () => elements.threads.children[0].children.map((cell) => cell.className);
-  const hidden = () => elements.threads.children[0].children.filter((cell) => cell.hidden).map((cell) => cell.className);
+  const classes = () => elements.threads.children[0].children.filter((cell) => cell.tag === "td").map((cell) => cell.className);
+  const hidden = () => elements.threads.children[0].children.filter((cell) => cell.tag === "td").filter((cell) => cell.hidden).map((cell) => cell.className);
   stream.snapshot([row()], { columns: desktop, columnsVersion: 5, columnsTouch: null, columnsTouchVersion: 0 });
   assert.equal(classes()[0], "status-cell", "without its own layout a touch screen starts from the computer layout");
   const touch = { order: ["conversation", "status", "last", "actions", "comment", "channel"], widths: {}, hidden: ["comment"] };
@@ -1247,7 +1276,7 @@ test("narrow screens pick the status from a menu and unfold a row's extra action
 test("a failed Columns save restores the previous layout and Reset stages the defaults", async () => {
   const { elements, stream } = browser((url) => url.endsWith("/api/columns") ? Promise.resolve(response({}, 500)) : new Promise(() => {}));
   stream.snapshot([row()], { columns: { order: ["channel", "conversation", "comment", "status", "last", "actions"], widths: {} }, columnsVersion: 1 });
-  const classes = () => elements.threads.children[0].children.map((cell) => cell.className);
+  const classes = () => elements.threads.children[0].children.filter((cell) => cell.tag === "td").map((cell) => cell.className);
   elements["columns-button"].fire("click");
   elements["columns-reset"].fire("click");
   assert.deepEqual(elements["columns-list"].children.map((li) => li.children[0].textContent), ["Conversation", "Comment", "Channel", "Status", "Last", "Actions"]);

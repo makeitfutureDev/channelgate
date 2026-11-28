@@ -2554,6 +2554,9 @@ Geist Mono, self-hosted under `public/fonts/`), built to stay readable in a corn
   date), with the full date on hover. The channel name links to the conversation in the Slack app
   (`slack://channel?team=…&id=…`; Ctrl/⌘-click opens `app.slack.com/client/…` in a new tab). Only a
   validated workspace id and a bare Slack conversation id are linked; Slack enforces access.
+  In Channel grouping, clicking a channel card's heading opens that channel the same way (the
+  heading underlines on hover and is keyboard-focusable); a heading whose conversation cannot be
+  linked, and a Status heading, stay plain text.
 - **Actions.** Three icon buttons with accessible names: the Slack logo opens the thread in the
   Slack app (Ctrl/⌘-click opens the same thread in the browser instead, replacing the separate ↗
   button), ✓ marks it done (↺ reopens), ⏸ moves it to Later (▶ resumes). They appear on hover or

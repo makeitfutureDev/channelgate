@@ -3749,6 +3749,12 @@ in a thread pinned to that engine (`/model claude` or `/model codex`).
     sits close to Status.
   - Clicking a channel name opens that channel in the Slack app; Ctrl/⌘-click opens it in the
     browser. A malformed id or workspace links nothing (automated in `test/activity-page.test.js`).
+  - Grouped by Channel, clicking a card's heading (the channel name and count) opens that channel
+    in the Slack app; Ctrl/⌘-click opens it in the browser; hovering underlines the name. Clicking
+    the first conversation below the heading still opens that conversation, and Status headings
+    open nothing. Automated in `test/activity-page.test.js` ("a channel card's heading opens the
+    channel…") and, in Chromium at desktop, narrow and phone widths, in
+    `test/activity-cards-layout-browser.test.js`. Engine-independent (dashboard UI only).
   - Each action icon is centred in its button (automated: the browser test compares the icon's
     margins with the button size at 320–1920 px).
   - Hovering a row shows exactly three icon buttons; on touch devices they are always visible.
