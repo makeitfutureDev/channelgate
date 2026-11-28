@@ -1,5 +1,55 @@
 # ChannelGate — Features
 
+## Google Chat HTTP endpoint (working card buttons)
+
+- A Chat app has one connection setting, and Google delivers card and button clicks only to an
+  **HTTP endpoint URL** connection — never to a Pub/Sub topic, and the Workspace Events API has no
+  click event type. With the topic connection every card button ends in Chat's "unable to process
+  your request". ChannelGate therefore serves `POST /api/googlechat/events` on its HTTPS listener,
+  mounted ahead of admin auth and the Host/Origin guard like the Teams webhook: it reads no cookie
+  and authenticates every request itself (`src/platforms/googlechat/verify.js`).
+- Verification fails closed: RS256 by a key in Google's published set (cached a day, one refresh
+  per minute for an unknown `kid`), issuer `accounts.google.com`, audience equal to the configured
+  endpoint URL (`<Public URL>/api/googlechat/events`), `email_verified`, and the sender exactly the
+  configured **Chat app service account** (an add-on's `service-<project-number>@gcp-sa-gsuiteaddons…`)
+  or Google's `chat@system.gserviceaccount.com`; a standalone app with the project-number audience
+  presents a JWT issued by that account, verified against its own key set with the configured
+  **project number** as audience. Anything else answers `401` with no detail (the reason is logged);
+  an endpoint without a Public URL or project number answers `503` naming the remedy; a connected
+  transport is required (`503` otherwise).
+- **Typed settings commands.** `/settings <option> <value>` changes General settings without a card
+  click: `mode read|worker|admin`, `auto|lean|network on|off`, `access approved|admins|none`,
+  `managers admins|members|custom`, `vpn on|off`, and `[thread|channel] engine|model|effort
+  <value|default>` (thread by default). Each maps onto the same `settings.access` /
+  `settings.vpn` / `settings.runtime` action the card buttons call (`settings-commands.js`), so
+  authorization, manager checks, mode policy and audit are unchanged; the reply is the policy's
+  own outcome. Named guests/managers, credentials and destructive actions stay on cards or the
+  private browser form. The `/settings` card ends with this command list, folded under
+  **Typed commands** (one visible line, the list behind *Show more*). This is what works
+  on a Pub/Sub-connected app, where Chat delivers no card clicks to the gateway.
+- **Click and ignored-event logging.** Every card click logs `card click received via
+  pubsub|http: <action>`; a click whose shape is not recognized logs `card click dropped`, and any
+  other unhandled event logs `event ignored`, each with a value-free shape (CloudEvent type,
+  legacy type and key names only — never text, names or ids; `eventShape` in `events.js`).
+- An add-on Chat app dispatches a click to the URL in the button's `action.function`, so the
+  connector rewrites every card action's function to the endpoint URL as it posts or edits a card
+  (`routeCardActions`, following the live Public URL); the action name rides the `cgAction`
+  parameter, which the click parser prefers. A short name there made Chat answer "unable to
+  process your request" before the click reached the gateway.
+- Accepted events feed the same transport handler the Pub/Sub puller feeds — messages, membership
+  (`addedToSpacePayload`/`removedFromSpacePayload` and the legacy `ADDED_TO_SPACE` types now parse
+  without CloudEvent attributes), app commands and `buttonClickedPayload` clicks — so gating,
+  authorization, dedupe (body hash for clicks, message name for messages), the durable inboxes
+  and the private control cards are unchanged. The endpoint acknowledges with an empty JSON
+  object as soon as the event is durably queued, inside Google's 30-second window; every reply,
+  card edit and private card still goes through the Chat REST API. The Pub/Sub subscription stays
+  connected and keeps delivering Workspace Events reactions.
+- Settings → Google Chat shows the endpoint URL once a Public URL exists and gains **Chat app
+  service account** (validated as a `…gserviceaccount.com` address, lower-cased) and **Google
+  Cloud project number** (numeric). Both are listed back; neither is a secret. The transport's
+  status line reports `endpoint <url>` or `endpoint off (set Public URL)`.
+- Automated coverage and the live gate: → TEST-PLAN: Google Chat HTTP endpoint.
+
 ## Teams: membership and install events, onboarding welcome, subscription reconcile and the Teams doctor (0.7.1, 2026-11-28)
 
 Teams had no counterpart of Slack's join/leave handling or App Home, Graph subscriptions could

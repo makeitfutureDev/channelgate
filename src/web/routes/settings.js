@@ -55,6 +55,7 @@ import {
   DRIVE_SYNC_CONFLICTS,
   COMPOSIO_MODES,
   hasGoogleChatConfig,
+  googleChatConfigMissing,
   resolveGoogleChatConfig,
   hasTeamsConfig,
   resolveTeamsConfig,
@@ -347,6 +348,12 @@ export function createSettingsRouter({
         patch.googleChatServiceAccountJson = raw;
       }
       if (body.clearGoogleChatServiceAccountJson === true) patch.googleChatServiceAccountJson = "";
+      // Which connection the Chat app's own Connection settings use (connection.ts): it decides
+      // whether buttons and dialogs exist, so it is stated, never guessed from a Public URL.
+      if (Object.hasOwn(body, "googleChatConnection")) {
+        if (!["pubsub", "http"].includes(body.googleChatConnection)) return res.status(400).json({ error: 'googleChatConnection must be "pubsub" or "http"' });
+        patch.googleChatConnection = body.googleChatConnection;
+      }
       if (typeof body.googleChatSubscription === "string") {
         const value = body.googleChatSubscription.trim();
         if (value && !isSubscriptionName(value)) {
@@ -988,7 +995,7 @@ export function createSettingsRouter({
   // credentials should not need a daemon restart. Resolved through the registry rather than an
   // if/else per platform — an unknown id is a 404, never a silent no-op.
   const PLATFORM_CONFIG = {
-    googlechat: { has: hasGoogleChatConfig, resolve: resolveGoogleChatConfig, missing: "Google Chat is not configured (service-account key + Pub/Sub subscription)" },
+    googlechat: { has: hasGoogleChatConfig, resolve: resolveGoogleChatConfig, missing: () => googleChatConfigMissing() || "Google Chat is not configured" },
     msteams: { has: hasTeamsConfig, resolve: resolveTeamsConfig, missing: "Teams is not configured (Azure app id + client secret)" },
   };
 
@@ -998,7 +1005,7 @@ export function createSettingsRouter({
       const manager = transports?.[id];
       const config = PLATFORM_CONFIG[id];
       if (!manager || !config) return res.status(404).json({ error: `unknown platform "${id}"` });
-      if (!config.has()) return res.status(400).json({ error: config.missing });
+      if (!config.has()) return res.status(400).json({ error: typeof config.missing === "function" ? config.missing() : config.missing });
       const snapshot = await manager.connect(config.resolve());
       await logEvent("platform_connect", { platform: id, status: snapshot.status });
       res.json({ ok: snapshot.connected, connection: snapshot });

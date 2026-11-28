@@ -506,10 +506,10 @@
                   <p class="desc">Used only by the in-thread <code>/delete</code> command (org-admin gated): a bot token can only delete the bot's own messages — a workspace admin's user token lets <code>/delete</code> remove everyone's (where workspace preferences allow admins to delete messages). Never passed to runs or MCP servers.</p>
                   <div class="row-actions"><button id="reconnect-slack" class="ghost">Reconnect Slack</button><button type="button" id="disconnect-slack" class="dz-btn">Disconnect Slack</button></div>
                 </details>
-                <details class="setcard" data-setkey="gchat google workspace cloud pubsub service account">
+                <details class="setcard" data-setkey="gchat google workspace cloud pubsub service account http endpoint connection dialogs buttons">
                   <summary><h4>Google Chat (Beta)</h4><span class="setcard-hint">Pub/Sub and HTTP endpoint</span><span class="setcard-state"></span></summary>
                   <div id="gchat-status" class="status-banner">Not configured</div>
-                  <p class="desc">Google publishes the app's events to your Pub/Sub topic and the daemon pulls them (grant the service account <code>roles/pubsub.subscriber</code> on the subscription). For <strong>working card buttons</strong> set the Chat app's connection to the <strong>HTTP endpoint URL</strong> below instead of the topic — Google never delivers button clicks over Pub/Sub — and keep the subscription for reaction events.</p>
+                  <p class="desc">A Chat app has one connection setting. <strong>Cloud Pub/Sub</strong>: Google publishes the app's events to your topic and the daemon pulls them (grant the service account <code>roles/pubsub.subscriber</code> on the subscription) — no inbound endpoint, but Google delivers no button clicks and no dialogs, so controls are typed commands and private browser links. <strong>HTTP endpoint URL</strong>: Google posts every event, clicks included, to the endpoint below — buttons work and Settings / Variables open as native dialogs; a Pub/Sub subscription is then optional and used only for reaction and edit events. Pick the same connection here as in the Chat app's Connection settings.</p>
                   <details class="gchat-guide" id="gchat-setup-guide">
                     <summary>Google Chat setup guide — start here</summary>
                     <div class="gchat-guide-body">
@@ -630,7 +630,7 @@
                         </div>
                       </details>
                       <details class="gchat-guide-step" id="gchat-step-10">
-                        <summary>10. Enable working Files / Settings buttons with HTTPS</summary>
+                        <summary>10. Enable working buttons and settings dialogs with HTTPS</summary>
                         <div>
                           <p>Use two tabs: this dashboard and Google Cloud. The gateway already provides the receiving endpoint; no new application code is needed.</p>
                           <ol>
@@ -638,10 +638,10 @@
                             <li><strong>Set Public URL.</strong> In this page's <a href="#set-public-url">Public URL field</a>, enter that base address without <code>/settings</code> or <code>/api/googlechat/events</code>, then click <strong>Save</strong>. Filling this field records an existing address; it does not create a website, domain or tunnel.</li>
                             <li><strong>Copy the HTTP endpoint URL.</strong> In the Google Chat section below this guide, copy the complete displayed endpoint. The gateway automatically adds <code>/api/googlechat/events</code>; for the example it is <code>https://gateway.example.com/api/googlechat/events</code>.</li>
                             <li><strong>Check Chat app service account.</strong> In <a href="https://console.cloud.google.com/apis/api/chat.googleapis.com/hangouts-chat" target="_blank" rel="noopener noreferrer">Google Chat API → Configuration</a>, select the correct project and copy <strong>Service account email</strong> from Connection settings. Paste that Google-generated step 7 email into this dashboard's <strong>Chat app service account</strong> field. It is separate from the JSON-key account.</li>
-                            <li><strong>Activate it here.</strong> Click <strong>Save</strong>, then <strong>Connect</strong> in the Google Chat section. The status should include <code>endpoint https://…/api/googlechat/events</code>.</li>
+                            <li><strong>Activate it here.</strong> Set <strong>Connection</strong> to <strong>HTTP endpoint URL</strong>, click <strong>Save</strong>, then <strong>Connect</strong> in the Google Chat section. The status should read <code>HTTP endpoint connection (https://…/api/googlechat/events; buttons and dialogs)</code>.</li>
                             <li><strong>Tell Google where to send events.</strong> Back in Google Cloud's <strong>Connection settings</strong>, change <strong>Cloud Pub/Sub</strong> to <strong>HTTP endpoint URL</strong>. Select <strong>Use a common HTTP endpoint URL for all triggers</strong> if shown and paste the exact endpoint copied from this dashboard. If separate trigger URLs are shown instead, use the same endpoint for message, membership, app command and app home triggers as applicable. Click <strong>Save</strong>.</li>
-                            <li><strong>Keep the Pub/Sub topic and subscription.</strong> Optional reactions in step 11 still use them.</li>
-                            <li><strong>Test the button.</strong> Send another message in Google Chat, then press <strong>Files</strong> under the reply. The conversation file card should open without a red error.</li>
+                            <li><strong>Keep the Pub/Sub topic and subscription</strong> if you want the optional reactions in step 11; they still use them. Without reactions, the subscription field may be left empty.</li>
+                            <li><strong>Test the buttons.</strong> Send another message in Google Chat, then press <strong>Files</strong> under the reply: the conversation file card should open without a red error. Press <strong>Settings</strong>: a settings window (dialog) only you can see should open.</li>
                           </ol>
                           <p>For a standalone Chat app, choose the <strong>HTTP endpoint URL</strong> authentication audience. If you instead use the project-number audience, enter that numeric value in this dashboard's <strong>Google Cloud project number</strong> field. Standalone requests are signed as <code>chat@system.gserviceaccount.com</code>; the Workspace add-on email above is required only for add-ons.</p>
                           <p><a href="https://developers.google.com/workspace/chat/configure-chat-api" target="_blank" rel="noopener noreferrer">Google's connection settings</a> · <a href="https://developers.google.com/workspace/chat/verify-requests-from-chat" target="_blank" rel="noopener noreferrer">Google's request verification guide</a></p>
@@ -669,6 +669,13 @@
                   </details>
                   <p class="desc">HTTP endpoint URL: <code id="gchat-endpoint">set the Public URL first</code></p>
                   <label class="field">
+                    <span>Connection — must match the Chat app's <em>Connection settings</em> in Google Cloud</span>
+                    <select id="set-gchat-connection">
+                      <option value="pubsub">Cloud Pub/Sub — the daemon pulls events; no buttons or dialogs (typed commands and browser links)</option>
+                      <option value="http">HTTP endpoint URL — buttons and native dialogs; Pub/Sub optional, for reactions and edits only</option>
+                    </select>
+                  </label>
+                  <label class="field">
                     <span>Service-account key (JSON)</span>
                     <textarea id="set-gchat-key" rows="3" placeholder="leave blank to keep current"></textarea>
                     <em class="state" id="state-gchat-key"></em>
@@ -676,7 +683,7 @@
                   </label>
                   <div class="setfield-grid">
                     <label class="field">
-                      <span>Pub/Sub subscription <code>projects/&lt;project&gt;/subscriptions/&lt;name&gt;</code></span>
+                      <span>Pub/Sub subscription <code>projects/&lt;project&gt;/subscriptions/&lt;name&gt;</code> (required for the Pub/Sub connection; with the HTTP endpoint only for reaction and edit events)</span>
                       <input id="set-gchat-sub" type="text" placeholder="projects/my-project/subscriptions/chat-events" />
                     </label>
                     <label class="field">

@@ -34,7 +34,8 @@ async function fixture({ admin = true, mode = 'worker' } = {}) {
     if (!authorized) throw new Error('Revoked');
     return { root, entry, meta: await getChannelMeta(entry.slug), userIsAdmin: admin, userId: owner, members: [{ id: owner, name: 'Owner' }] };
   };
-  const connector = { botUserId: 'users/bot', api: { listMembers: async () => [{ id: `users/owner${i}`, name: 'Owner' }] },
+  // The posted-card controls: clicks arrive (HTTP endpoint), dialogs are exercised separately.
+  const connector = { botUserId: 'users/bot', capabilities: { buttons: true, modals: false }, api: { listMembers: async () => [{ id: `users/owner${i}`, name: 'Owner' }] },
     postCard: async payload => { const result = { ...payload, messageId: `${raw}/messages/p${posts.length}` }; posts.push(result); return result; },
     updateCard: async payload => updates.push(payload) };
   const controls = createGoogleChatControls({ connector, authorize, now: () => now, publicUrl: () => 'https://gateway.example', log: { warn() {} } });

@@ -4039,6 +4039,7 @@ function readSettingsForm() {
     aiTestingUsers: aiTestingPicker?.getValues() || [],
     ...(document.getElementById("set-gchat-key").value.trim() ? { googleChatServiceAccountJson: document.getElementById("set-gchat-key").value } : {}),
     ...(document.getElementById("clear-gchat-key").classList.contains("armed") ? { clearGoogleChatServiceAccountJson: true } : {}),
+    googleChatConnection: document.getElementById("set-gchat-connection").value,
     googleChatSubscription: document.getElementById("set-gchat-sub").value,
     googleChatBotUserId: document.getElementById("set-gchat-bot").value,
     googleChatReactionTopic: document.getElementById("set-gchat-reaction-topic").value,
@@ -4224,6 +4225,7 @@ function paintSettings(s) {
   document.getElementById("state-gchat-key").textContent = s.googleChat?.hasServiceAccount
     ? `set${s.googleChat.serviceAccountEmail ? ` · ${s.googleChat.serviceAccountEmail}` : ""}`
     : "not set";
+  document.getElementById("set-gchat-connection").value = s.googleChat?.connection === "http" ? "http" : "pubsub";
   document.getElementById("set-gchat-sub").value = s.googleChat?.subscription || "";
   document.getElementById("set-gchat-bot").value = s.googleChat?.botUserId || "";
   document.getElementById("set-gchat-reaction-topic").value = s.googleChat?.reactionTopic || "";

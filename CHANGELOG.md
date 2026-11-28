@@ -2,6 +2,16 @@
 
 ## 0.7.1 — in development
 
+- Google Chat can run on the HTTP endpoint connection alone: the Pub/Sub subscription is now
+  optional and only needed for reaction and edit triggers. Settings → Google Chat has a
+  **Connection** choice that must match the Chat app's own Connection settings.
+- Google Chat on the HTTP endpoint: **Settings** and **Variables** open as a native dialog only you
+  can see, where new variable values can be entered (never shown or prefilled).
+- Google Chat on the Pub/Sub connection no longer shows buttons that do nothing: answers list the
+  typed commands, settings and variables open in private browser pages, and approvals arrive as
+  private links.
+- Google Chat buttons with long labels (a long file name, for example) are listed as numbered
+  options with numbered buttons instead of being cut off.
 - Teams: installing the app in a personal chat now sends one welcome message — what you can do
   if you are approved, how to get approved if not (installing never approves anyone). Renamed
   channels and chats update their name in ChannelGate, and removing the app or deleting a channel

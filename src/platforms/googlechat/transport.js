@@ -19,10 +19,16 @@ import { createWorkspaceEventsClient, createReactionSubscriptions } from "./work
 import { isMessageUpdateEventType, parseMessageUpdateEvent, editIsFresh, mentionsApp, editedArgumentText, appUserNameFromInteraction } from "./edits.js";
 import { createGoogleJwks, verifyGoogleChatRequest, GOOGLE_OIDC_CERTS_URL, CHAT_SYSTEM_JWKS_URL } from "./verify.js";
 import { createGoogleChatWebhook } from "./webhook.js";
+import { closeDialogResponse } from "./dialogs.ts";
+import { googleChatConnection, googleChatConnectionSummary } from "./connection.ts";
 
 export async function startGoogleChat({
   serviceAccountJson,
-  subscription,
+  // Optional over the HTTP endpoint connection (then only reaction and edit events use it).
+  subscription = "",
+  // "pubsub" | "http" (connection.ts). Only says what the Chat app is configured to use; both
+  // intakes stay open, because a verified event is real whichever path carried it.
+  connection = "",
   botUserId = "",
   // A Pub/Sub topic enables reaction controls and the edit trigger: Workspace Events subscriptions
   // publish each space's reaction and message-update events there. It must be the topic the pulled
@@ -39,6 +45,9 @@ export async function startGoogleChat({
   capabilities,
   onMessage,
   onCard = null,
+  // Dialog events are answered synchronously (HTTP endpoint only) and never enter the durable
+  // inbox: a dialog's form can carry a write-only credential.
+  onDialog = null,
   onStop = null,
   onBotUserId = null,
   onFatal = null,
@@ -51,13 +60,17 @@ export async function startGoogleChat({
   // pull loop that never delivers anything, which is the least debuggable failure available.
   await auth.token();
 
+  const mode = googleChatConnection({ connection, subscription });
+  // The durable lanes, the learned bot id and the DM thread memory are keyed by the subscription;
+  // an endpoint-only connection has none, so it gets one fixed key of its own.
+  const laneKey = String(subscription || "").trim() || "http-endpoint";
   // Every wait the REST client takes is bounded (write-pacer.ts); the long ones are logged so a
   // slow answer has a visible cause. The working message stays on screen meanwhile.
   const onWait = ({ reason, ms, method, space, status }) => {
     if (reason === "retry" || ms >= 5000) log.warn?.(`[googlechat] ${reason === "retry" ? `retrying ${method} after ${status || "a network error"}` : `pacing ${method}`} in ${space || "the API"}: waiting ${Math.round(ms / 100) / 10}s`);
   };
   // DM threads we have seen — including the one each of OUR posts opens (seen-threads.ts).
-  const seenThreads = createPersistentSeenThreads({ key: `googlechat_dm_threads:${subscription}`, load: metaGet, save: metaSet, log });
+  const seenThreads = createPersistentSeenThreads({ key: `googlechat_dm_threads:${laneKey}`, load: metaGet, save: metaSet, log });
   const rawApi = deps.api || createChatApi({ auth, onWait });
   const api = typeof rawApi.createMessage === "function"
     ? { ...rawApi, async createMessage(space, options) {
@@ -68,7 +81,7 @@ export async function startGoogleChat({
     : rawApi;
   // The app's own users/NNN id: the configured value, else the one learned earlier (kept across
   // restarts, because the edit trigger needs it exactly and membership events are rare).
-  const selfKey = `googlechat_bot_user_id:${subscription}`;
+  const selfKey = `googlechat_bot_user_id:${laneKey}`;
   let selfId = String(botUserId || metaGet(selfKey) || "");
   const learnSelf = (name, how) => {
     if (!/^users\/[A-Za-z0-9_-]+$/.test(String(name || "")) || name === selfId) return;
@@ -85,8 +98,8 @@ export async function startGoogleChat({
   let historyApiCache = deps.historyApi || null;
   const historyApi = () => (historyApiCache ||= createChatApi({ auth: eventsAuth() }));
   const connector = deps.connector || createGoogleChatConnector({ auth, capabilities, api, botUserId: selfId, historyApi, log });
-  const namespace = `googlechat:${subscription}`;
-  const controlNamespace = `googlechat-controls:${subscription}`;
+  const namespace = `googlechat:${laneKey}`;
+  const controlNamespace = `googlechat-controls:${laneKey}`;
   const isControl = event => {
     // Stop and Tick bypass the session queue like /stop, so they reach a turn while it runs.
     if (event.type === 'card' || (event.type === 'reaction' && event.action !== 'engage')) return true;
@@ -185,7 +198,7 @@ export async function startGoogleChat({
     ...inboxOptions, namespace: controlNamespace, concurrencyGroup: "platform-controls",
   });
   const noticeInbox = deps.noticeInbox || (deps.createInbox || createDurableInbox)({
-    namespace: `googlechat-queue-notices:${subscription}`, concurrencyGroup: 'platform-events',
+    namespace: `googlechat-queue-notices:${laneKey}`, concurrencyGroup: 'platform-events',
     handle: async ({ payload, eventId, position }) => {
       const isQueued = () => getDb().prepare("SELECT 1 FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'queued'").get(namespace, eventId);
       const message = payload.event.type === 'reaction' ? await resolvedReaction(payload, { quiet: true }) : inboundFor(payload);
@@ -229,7 +242,10 @@ export async function startGoogleChat({
     authorOf: row => inboundFor(fromJson(row.data, {})).userId || '' });
 
   // ── Reactions (Google Workspace Events) ───────────────────────────────────────────────────
-  const reactionsEnabled = Boolean(reactionTopic);
+  // Workspace Events publish to a topic; the daemon reads it through the subscription. Without a
+  // subscription (an endpoint-only connection) nothing could ever arrive, so nothing subscribes.
+  const reactionsEnabled = Boolean(reactionTopic && subscription);
+  if (reactionTopic && !subscription) log.warn?.("[googlechat] reaction events topic is set but there is no Pub/Sub subscription to read it; reactions and the edit trigger are off");
   const eventsApi = reactionsEnabled ? deps.eventsApi || createChatApi({ auth: eventsAuth() }) : null;
   const subscriptions = reactionsEnabled ? deps.reactionSubscriptions || createReactionSubscriptions({
     client: deps.eventsClient || createWorkspaceEventsClient({ auth: eventsAuth() }),
@@ -432,6 +448,7 @@ export async function startGoogleChat({
       return;
     }
     if (event.type === "membership.removed") { subscriptions?.reconcile(); return; }
+    if (event.type === 'card' && event.isDialogEvent) return handleDialog(event, envelope, attributes, metadata);
     if (event.type === 'card') {
       const card = normalizeCardEvent(event);
       // Clicks are the event class most likely to arrive in an unexpected shape or over an
@@ -465,6 +482,25 @@ export async function startGoogleChat({
     return acceptMessage({ event, id, threadKey: message.threadKey });
   }
 
+  // A dialog is opened, updated and closed ONLY by the synchronous answer to its own event, so it is
+  // handled here, inside the HTTP request, and never queued: the durable inbox would both miss
+  // Google's answer window and store the dialog's form (which may hold a credential) in SQLite.
+  async function handleDialog(event, envelope, attributes, metadata) {
+    const type = event.dialogEventType || 'SUBMIT_DIALOG';
+    if (typeof metadata.respond !== 'function') {
+      log.warn?.(`[googlechat] dialog event dropped: it arrived via ${metadata.source || 'pubsub'}, which cannot answer synchronously: ${eventShape(envelope, attributes)}`);
+      return;
+    }
+    const card = normalizeCardEvent(event, { dialog: true });
+    if (!card || typeof onDialog !== 'function') {
+      log.warn?.(`[googlechat] dialog event refused (${card ? 'no handler' : 'unrecognized shape'}): ${eventShape(envelope, attributes)}`);
+      metadata.respond(closeDialogResponse({ addOn: event.addOn, text: 'This window is unavailable. Reopen it from the conversation.', ok: false }));
+      return;
+    }
+    log.info?.(`[googlechat] dialog ${type.toLowerCase()} received via ${metadata.source}: ${card.action.function || 'no action'}`);
+    metadata.respond(await onDialog(card, { type, addOn: event.addOn }));
+  }
+
   // One intake for every message that may start work — delivered mentions and edit triggers —
   // so both get the same control lane, session queue and queue-position notice.
   function acceptMessage({ event, id, threadKey }) {
@@ -490,7 +526,8 @@ export async function startGoogleChat({
     onEvent, log,
   });
 
-  const puller = deps.puller || createPubSubPuller({ auth, subscription, onEvent, log, fetchImpl: deps.fetchImpl,
+  // An endpoint-only connection has no subscription and therefore nothing to pull.
+  const puller = deps.puller || (!subscription ? null : createPubSubPuller({ auth, subscription, onEvent, log, fetchImpl: deps.fetchImpl,
     onFatal: (err) => {
       subscriptions?.stop();
       inbox.stop();
@@ -500,11 +537,11 @@ export async function startGoogleChat({
       onStop?.();
       log.error?.(`[googlechat] transport stopped: ${err?.message || err}`);
       onFatal?.(err);
-    } });
+    } }));
   inbox.start();
   controlInbox.start();
   noticeInbox.start();
-  try { puller.start(); } catch (error) { inbox.stop(); controlInbox.stop(); noticeInbox.stop(); seenThreads.stop(); onStop?.(); throw error; }
+  try { puller?.start(); } catch (error) { inbox.stop(); controlInbox.stop(); noticeInbox.stop(); seenThreads.stop(); onStop?.(); throw error; }
   // Reaction subscriptions never gate the messaging transport: a missing admin approval or API
   // shows up as degraded reaction status while messages, commands and cards keep working.
   subscriptions?.start();
@@ -522,14 +559,15 @@ export async function startGoogleChat({
     endpointUrl: endpoint,
     get botUserId() { return selfId; },
     reactionSubscriptions: subscriptions,
+    connection: mode,
     get detail() {
-      const parts = [`pulling ${subscription}`, endpoint ? `endpoint ${endpoint}` : projectNumber ? `endpoint (project ${projectNumber})` : "endpoint off (set Public URL)"];
+      const parts = [googleChatConnectionSummary({ connection: mode, subscription, endpointUrl: endpoint, projectNumber })];
       if (subscriptions) {
         const s = subscriptions.status;
         parts.push(`reactions ${s.error ? `${s.state}: ${s.error}` : s.state === 'starting' ? 'starting' : `${s.active}/${s.spaces} spaces`}`);
       }
       return parts.join("; ");
     },
-    async stop() { subscriptions?.stop(); inbox.stop(); controlInbox.stop(); noticeInbox.stop(); seenThreads.stop(); onStop?.(); await puller.stop(); },
+    async stop() { subscriptions?.stop(); inbox.stop(); controlInbox.stop(); noticeInbox.stop(); seenThreads.stop(); onStop?.(); await puller?.stop(); },
   };
 }
