@@ -233,6 +233,8 @@ export function createTeamsGraphEvents({ auth, notificationUrl, tenantId, store,
         const link = body?.["@odata.nextLink"];
         next = typeof link === "string" && link.startsWith(`${GRAPH}/`) ? link : "";
       }
+      // An incomplete list would make live subscriptions look missing (and recreated ones orphaned).
+      if (next) throw Object.assign(new Error("Graph subscription list is longer than the reconcile reads"), { incomplete: true });
     }
     return [...byId.values()];
   }
@@ -246,7 +248,9 @@ export function createTeamsGraphEvents({ auth, notificationUrl, tenantId, store,
       let remote;
       try { remote = await listRemote(); }
       catch (error) {
-        lastReconcile = { at, ok: false, error: Number.isInteger(error?.status) ? `Graph refused the subscription list (${error.status})` : "Graph subscription list unavailable", status: Number.isInteger(error?.status) ? error.status : null };
+        lastReconcile = { at, ok: false, status: Number.isInteger(error?.status) ? error.status : null,
+          error: Number.isInteger(error?.status) ? `Graph refused the subscription list (${error.status})`
+            : error?.incomplete ? "Graph's subscription list was too long to compare; nothing was changed" : "Graph subscription list unavailable" };
         audit("teams_graph_reconcile_failed", { status: lastReconcile.status });
         log("Teams Graph subscription reconcile could not list subscriptions", { status: lastReconcile.status });
         return lastReconcile;

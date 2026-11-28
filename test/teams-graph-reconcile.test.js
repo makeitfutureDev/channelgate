@@ -126,3 +126,21 @@ test("a refused subscription create is kept as the conversation's last error for
   assert.equal(status.subscriptions[0].active, false);
   assert.match(rows.get("teams:19:c@thread.v2").clientState, /^[a-f0-9]{64}$/);
 });
+
+test("an endless subscription list is never treated as complete", async () => {
+  const requests = [];
+  const service = createTeamsGraphEvents({
+    auth: { token: async () => "t" }, tenantId: "tenant", notificationUrl: URL_OURS, sleep: async () => {}, reconcileIntervalMs: 0,
+    store: { list: async () => [{ conversationId: "teams:a", resource: "/chats/a/messages", subscriptionId: "s-live" }], put: async () => {}, remove: async () => {} },
+    onMessage: async () => {},
+    fetchImpl: async (url, init) => {
+      requests.push(init.method);
+      return { ok: true, status: 200, headers: new Headers(), json: async () => ({ value: [{ id: `s-${requests.length}`, resource: "/chats/z/messages", notificationUrl: URL_OURS }], "@odata.nextLink": "https://graph.microsoft.com/v1.0/subscriptions?$skiptoken=x" }) };
+    },
+  });
+  const result = await service.reconcile();
+  assert.equal(result.ok, false);
+  assert.match(result.error, /too long/);
+  assert.ok(requests.every(method => method === "GET"));
+  assert.equal(requests.length, 20);
+});
