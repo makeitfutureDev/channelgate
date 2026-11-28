@@ -1,5 +1,82 @@
 # ChannelGate — Test Plan
 
+## Teams and Google Chat follow-ups, reminder acknowledgements and own-post replies (0.7.1, 2026-11-29)
+
+Automated:
+
+```sh
+node --test test/slack-followup-ack-regression.test.js test/platform-followups.test.js test/teams-reminder-ack.test.js test/own-post-replies.test.js test/platform-reopen-reactions.test.js test/teams-reaction-actions.test.js test/platform-teams-events.test.js test/platform-tick-dismissal.test.js test/googlechat-reactions.test.js test/nudges-ttl.test.js test/followups-store.test.js test/scheduler-ack-retry.test.js test/scheduler-ack-timing.test.js
+```
+
+- Slack regression (written first): a Slack reminder with ack keeps its exact text, no card and
+  tracks the posted ts; the 2nd notice keeps wording and thread; a Slack nudge keeps its `<@U…>`
+  text and waits while Slack is disconnected; the Slack digest keeps its mrkdwn permalinks and
+  footer; Slack never records own-post bindings.
+- Follow-ups: a Teams channel turn the bot answered is pending only for its participants; an
+  unaddressed delivered reply clears it; DMs and group chats are never tracked; the digest is one
+  Markdown message with Teams links (no Slack link syntax), a newer digest edits the older one to
+  "replaced" (one snapshot left); a robot reaction on the digest runs a turn and dismisses
+  nothing, ✅ dismisses and edits it, removing ✅ reopens and restores the text; a participant's ✅
+  in the thread dismisses only for them, the starter's closes it for all, removal reopens; the
+  digest slot is per surface, waits while the transport is down and never touches Slack's
+  markers; nudges post through the surface with a native mention while Slack is down, are
+  suppressed by a ✅ since, and in a group chat a quote of the nudge maps to the same session.
+- Reminder acks: a Teams reminder with ack is one card whose Acknowledge names the saved row
+  (Execute + Submit fallback), no Slack markup; the 2nd notice is a card in the reminder's thread
+  with the same row; the button refuses an unapproved clicker, another conversation and a
+  message that is not one of the reminder's notices, then closes the row and edits both notices;
+  a second click says it is no longer waiting; ✅ closes and edits the card, a robot reaction does
+  not; Google Chat's button closes it and answers a refusal privately.
+- Own-post replies: capability true on Teams/Google Chat, false on Slack; the registry is capped
+  at 200 per conversation, ages out at 30 days and keeps a later session binding; an unmentioned
+  reply in a thread our post started runs for an approved person, is refused to an unapproved one,
+  never for edits, and a nudge inside a person's thread does not open it; a group-chat quote of
+  our post runs; 1:1 notices are never remembered; a Teams schedule result and its announcement
+  carry the fire's session, its creator's reply adopts the fire's engine session and someone
+  else's does not; Google Chat matches by the thread our post created.
+- Reopen: Graph emits reopen only for a pure ✅ removal (not Stop, not an ambiguous flag, not a ✅
+  still shown) with its own event identity; Google Chat `reaction.deleted` for ✅ reaches ingest as
+  reopen and reopens the Activity entry while a removed 🛑 does nothing.
+
+Live acceptance (Teams test tenant with reaction/all-message events per docs/PLATFORMS.md, and a
+Google Chat test space with reaction events). Engine-dependent cases run once on a Claude channel
+and once on a Codex channel; the rest are engine-independent (no engine runs):
+
+1. `TEAMS-FOLLOWUP-01` (Claude, Codex) — in a test channel, user A: "@bot Should we ship Friday or
+   Monday? Ask me to decide." Wait for the answer; set the digest hours (Settings → Follow-ups) to
+   the current hour. Pass: within a minute A's personal chat gets "I'm waiting on your decision in
+   1 thread" with a working link to that thread; B (not a participant) gets nothing.
+2. `TEAMS-FOLLOWUP-02` (engine-independent) — next slot (change the hour again): pass when the new
+   digest arrives and the previous one now reads "replaced by a newer one". React ✅ on the new
+   digest: it edits to "Dismissed 1 thread"; the next slot sends nothing. Remove the ✅: the list is
+   restored and the following slot lists the thread again.
+3. `TEAMS-FOLLOWUP-03` (engine-independent) — in the thread, A reacts 🤖 (robot) on the digest
+   instead: a normal turn runs and the thread stays listed (robot is never an acknowledgement).
+   A reacts ✅ on the bot's answer in the channel thread: "Marked done"; removing it answers
+   "Reopened in your Activity".
+4. `TEAMS-NUDGE-01` (Claude, Codex) — with A's nudges on and the reminder delay set to its minimum,
+   leave A's answered thread quiet. Pass: one "Just checking in … Mention me here" in the thread
+   that pings A; none after A reacts ✅ beforehand on a second thread.
+5. `TEAMS-ACK-01` (engine-independent) — "@bot remind this channel in 2 minutes to rotate the
+   keys, acknowledgement required, escalate after 1 minute." Pass: one card "⏰ Reminder" with
+   Acknowledge; after 1 minute a 2nd-notice card in its thread; an unapproved member's click says
+   "not authorized"; an approved member's click edits both cards to "Acknowledged by <name>" and
+   no DM reaches the creator.
+6. `TEAMS-ACK-02` (engine-independent) — same reminder, nobody acknowledges: the 2nd notice and then
+   the creator's DM arrive on Slack's timings; a click afterwards answers "no longer waiting".
+   Repeat with ✅ on the reminder instead of the button: "Acknowledged — reminder closed".
+7. `TEAMS-OWNPOST-01` (Claude, Codex) — with all-message events on, schedule "@bot in 2 minutes
+   give me three numbers". After the result, the creator replies in its thread WITHOUT a mention:
+   "add them up". Pass: the answer uses the three numbers (same session); another approved member's
+   unmentioned reply in that thread is answered too (fresh thread session); an unapproved member's
+   is refused; an unmentioned message in an ordinary thread is ignored.
+8. `GCHAT-FOLLOWUP-01` (Claude, Codex) — repeat 1–3 in a Google Chat space with reaction events
+   (the digest lands in the person's DM with the app).
+9. `GCHAT-ACK-01` (engine-independent) — repeat 5 in a Google Chat space; the refusal for an
+   unapproved clicker is a private message.
+10. `GCHAT-OWNPOST-01` (Claude, Codex) — after a scheduled result in a Google Chat space, the
+    creator replies in the result's thread with a mention: the reply continues the run's session.
+
 ## Teams message actions (0.7.1, 2026-11-28)
 
 Automated:
