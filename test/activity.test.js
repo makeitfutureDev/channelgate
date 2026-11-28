@@ -756,7 +756,7 @@ test("SSE publishes local status and completion changes, bounds connections, and
 });
 
 for (const engine of ["claude", "codex"]) {
-  test(`${engine} durable run events preserve shared Done until explicit Reopen without polling`, async (t) => {
+  test(`${engine} durable run events show live work over a stored Done and restore it after, without polling`, async (t) => {
     const f = await fixture(t, { pollMs: 60_000, accessRefreshMs: 60_000 });
     const entry = await f.root();
     setSlackThreadDone("C_WORK", "100.000001", "U_MINE", true);
@@ -768,9 +768,9 @@ for (const engine of ["claude", "codex"]) {
     const run = { channelId: "C_WORK", slug: entry.slug, authorId: "U_OTHER", engine,
       threadKey: "100.000001", slackThreadTs: "100.000001" };
     recordActiveRun("activity-live", run);
-    assert.equal((await nextEvent(reader)).rows[0].status, "done");
+    assert.equal((await nextEvent(reader)).rows[0].status, "working", "a running thread is never shown as done");
     recordActiveRun("activity-live", { ...run, awaitingChoice: true });
-    assert.equal((await nextEvent(reader)).rows[0].status, "done");
+    assert.equal((await nextEvent(reader)).rows[0].status, "waiting");
     clearActiveRun("activity-live");
     assert.equal((await nextEvent(reader)).rows[0].status, "done");
     assert.equal(getSlackThread("C_WORK", "100.000001").done_ms, doneAt);
@@ -1074,9 +1074,9 @@ test("Later saves only owned authorized threads with CSRF; history and runtime p
   recordActiveRun(run.id, run);
   await f.root();
   let data = await (await f.request(user.url + "/api/threads", { headers: user.headers })).json();
-  assert.equal(data.rows[0].status, "later");
-  assert.equal((await activityThreadSnapshot(f.client, "U_MINE", { filter: "active" })).rows.length, 0);
+  assert.equal(data.rows[0].status, "working", "live work outranks Later while it runs");
   assert.equal((await activityThreadSnapshot(f.client, "U_MINE", { filter: "all" })).rows.length, 1);
+  assert.ok(getSlackThread("C_WORK", "100.000001").later_ms > 0, "the stored Later is kept");
   assert.equal((await f.request(path, { method: "POST", headers: user.post, body: body(false) })).status, 200);
   data = await (await f.request(user.url + "/api/threads", { headers: user.headers })).json();
   assert.equal(data.rows[0].status, "working");

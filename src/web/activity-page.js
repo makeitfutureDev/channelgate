@@ -759,11 +759,12 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
       entry.delay.dataset.state = busy ? "busy" : row.status === "later" ? "resume" : "later";
       entry.delay.title = row.status === "later" ? "Resume" : "Later";
       entry.delay.setAttribute("aria-label", (row.status === "later" ? "Resume: " : "Delay for later: ") + title);
-      entry.toggle.disabled = busy || completingAll || ended;
       const selfDone = row.status === "done" && row.dismissed;
+      const running = row.status === "working" || row.status === "waiting";
+      entry.toggle.disabled = busy || completingAll || ended || (running && !selfDone);
       entry.toggle.textContent = busy ? "Saving…" : selfDone ? "Reopen" : "Done";
       entry.toggle.dataset.state = busy ? "busy" : selfDone ? "reopen" : "done";
-      entry.toggle.title = selfDone ? "Reopen" : "Mark done and remove from my Active view";
+      entry.toggle.title = selfDone ? "Reopen" : running ? "Still running. Mark it done after it stops." : "Mark done and remove from my Active view";
       entry.toggle.setAttribute("aria-label", (selfDone ? "Reopen: " : "Mark done: ") + title);
       entry.pin.disabled = busy || completingAll || ended;
       entry.pin.textContent = row.pinned ? "Unpin" : "Pin";
@@ -987,12 +988,13 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
         body: JSON.stringify({ channelId: row.channelId, threadTs: row.threadTs, [field]: value }),
       });
       if (response.status === 401 || response.status === 403) { endAccess(); return; }
+      if (response.status === 409) throw new Error("running");
       if (!response.ok) throw new Error("unavailable");
       optimistic.delete(rowKey); // Saved: the server's snapshot is authoritative from here on.
       await refresh();
-    } catch {
+    } catch (error) {
       if (!ended) {
-        actionMessage = "That change couldn’t be saved. Please try again.";
+        actionMessage = error?.message === "running" ? "This conversation is still running. Mark it done after it stops." : "That change couldn’t be saved. Please try again.";
         if (patch) { const current = rows.find((item) => key(item) === rowKey); if (current) Object.assign(current, previous); }
       }
     } finally {

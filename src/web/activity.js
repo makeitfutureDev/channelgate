@@ -9,7 +9,7 @@ import express from "express";
 import { getPublicUrl, getLogoColor } from "../config/settings.js";
 import { getChannelEntry, getUser, setUser } from "../config/store.js";
 import { onConfigChange } from "../config/change-events.js";
-import { getSlackThread, slackThreadRootOwner, isSlackThreadEligible, isSlackThreadParticipant, setSlackThreadHidden, setSlackThreadLater, setSlackThreadDone } from "../gateway/slack-threads.js";
+import { getSlackThread, slackThreadRootOwner, isSlackThreadEligible, isSlackThreadParticipant, setSlackThreadHidden, setSlackThreadLater, setSlackThreadDone, slackThreadIsLive } from "../gateway/slack-threads.js";
 import { pendingActivityTurns } from "../platforms/pending-activity.ts";
 import { activityTurnProjection } from "../gateway/thread-turn-view.ts";
 import { onThreadChanged } from "../gateway/thread-changes.js";
@@ -47,7 +47,7 @@ import { voiceCallsAvailable } from "../config/settings.js";
 import { platformOfConversation } from '../platforms/ids.js';
 import { activityIdentityIds } from '../config/activity-identities.js';
 import { platformActivityAccess, platformActivityThread, platformActivitySnapshot } from './activity-platforms.js';
-import { listPlatformThreadsForUser, isPlatformThreadParticipant, setPlatformThreadHidden, setPlatformThreadDone, setPlatformThreadLater, platformThreadUrl } from '../gateway/platform-threads.js';
+import { listPlatformThreadsForUser, isPlatformThreadParticipant, setPlatformThreadHidden, setPlatformThreadDone, setPlatformThreadLater, platformThreadUrl, platformThreadIsLive } from '../gateway/platform-threads.js';
 
 export const ACTIVITY_GRANT_TTL_MS = 10 * 60_000;
 export { ACTIVITY_SESSION_TTL_MS, ACTIVITY_PASSKEY_SESSION_TTL_MS } from "./activity-sessions.js";
@@ -1131,6 +1131,10 @@ export function createActivityRouter({
       const value = req.body?.[operation === "later" ? "later" : "done"];
       if (typeof channelId !== "string" || typeof threadTs !== "string" || typeof value !== "boolean") return unavailable(res, 400);
       const row = await participatingThread(client, session, channelId, threadTs);
+      // A running thread cannot be done; the person marks it done after the work stops.
+      if (operation === "completion" && value && (platformOfConversation(channelId) === "slack" ? slackThreadIsLive(channelId, threadTs) : platformThreadIsLive(channelId, threadTs))) {
+        return res.status(409).json({ error: "still running", running: true });
+      }
       if (platformOfConversation(channelId) !== 'slack') {
         if (!row.canComplete) return unavailable(res, 403);
         const checked = await recheckParticipant(req, client, session, channelId, threadTs);
