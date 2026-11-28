@@ -16,13 +16,14 @@ Do not use HTML.
 - `- ` bullets and `1.` numbered lists.
 - `> ` blockquote.
 - Links: `[label](https://example.com)`.
+- Pipe tables (`| A | B |`, then `| --- | --- |`, then rows) render as real tables. Keep them to a
+  few narrow columns; for more than about 20 rows, write a CSV/HTML file and share it instead.
+- Headings `#`, `##`, `###` (deeper ones show as `###`). Prefer a bold lead-in in a short reply.
+- A single newline is a new line; a blank line separates paragraphs.
 
 ## What does NOT render here
-- **Tables.** A pipe table is converted to a fixed-width code block on the way out — every cell
-  survives, but it is monospace, not a real table. For more than a handful of rows, write the file
-  (CSV/HTML) into the working folder and tell the user where it is.
-- **Headings.** `## Heading` arrives as a bold line. Just write the bold lead-in yourself.
 - **Inline images.** `![alt](url)` becomes a labelled link.
+- **HTML** and underline outside cards.
 
 ## Local files for user review
 Write a file's full absolute path in inline code — for example: Please review

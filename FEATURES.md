@@ -1,51 +1,133 @@
 # ChannelGate — Features
 
-## Google Chat: HTTP endpoint connection, settings dialogs and honest buttons (0.7.1, 2026-11-28)
+## Google Chat HTTP endpoint (working card buttons)
 
-A Chat app has ONE connection setting, and the gateway now supports both as first-class modes
-(Settings → Google Chat → **Connection**, `googleChatConnection`; `src/platforms/googlechat/connection.ts`).
+- A Chat app has one connection setting, and Google delivers card and button clicks only to an
+  **HTTP endpoint URL** connection — never to a Pub/Sub topic, and the Workspace Events API has no
+  click event type. With the topic connection every card button ends in Chat's "unable to process
+  your request". ChannelGate therefore serves `POST /api/googlechat/events` on its HTTPS listener,
+  mounted ahead of admin auth and the Host/Origin guard like the Teams webhook: it reads no cookie
+  and authenticates every request itself (`src/platforms/googlechat/verify.js`).
+- Verification fails closed: RS256 by a key in Google's published set (cached a day, one refresh
+  per minute for an unknown `kid`), issuer `accounts.google.com`, audience equal to the configured
+  endpoint URL (`<Public URL>/api/googlechat/events`), `email_verified`, and the sender exactly the
+  configured **Chat app service account** (an add-on's `service-<project-number>@gcp-sa-gsuiteaddons…`)
+  or Google's `chat@system.gserviceaccount.com`; a standalone app with the project-number audience
+  presents a JWT issued by that account, verified against its own key set with the configured
+  **project number** as audience. Anything else answers `401` with no detail (the reason is logged);
+  an endpoint without a Public URL or project number answers `503` naming the remedy; a connected
+  transport is required (`503` otherwise).
+- **Typed settings commands.** `/settings <option> <value>` changes General settings without a card
+  click: `mode read|worker|admin`, `auto|lean|network on|off`, `access approved|admins|none`,
+  `managers admins|members|custom`, `vpn on|off`, and `[thread|channel] engine|model|effort
+  <value|default>` (thread by default). Each maps onto the same `settings.access` /
+  `settings.vpn` / `settings.runtime` action the card buttons call (`settings-commands.js`), so
+  authorization, manager checks, mode policy and audit are unchanged; the reply is the policy's
+  own outcome. Named guests/managers, credentials and destructive actions stay on cards or the
+  private browser form. The `/settings` card ends with this command list, folded under
+  **Typed commands** (one visible line, the list behind *Show more*). This is what works
+  on a Pub/Sub-connected app, where Chat delivers no card clicks to the gateway.
+- **Click and ignored-event logging.** Every card click logs `card click received via
+  pubsub|http: <action>`; a click whose shape is not recognized logs `card click dropped`, and any
+  other unhandled event logs `event ignored`, each with a value-free shape (CloudEvent type,
+  legacy type and key names only — never text, names or ids; `eventShape` in `events.js`).
+- An add-on Chat app dispatches a click to the URL in the button's `action.function`, so the
+  connector rewrites every card action's function to the endpoint URL as it posts or edits a card
+  (`routeCardActions`, following the live Public URL); the action name rides the `cgAction`
+  parameter, which the click parser prefers. A short name there made Chat answer "unable to
+  process your request" before the click reached the gateway.
+- Accepted events feed the same transport handler the Pub/Sub puller feeds — messages, membership
+  (`addedToSpacePayload`/`removedFromSpacePayload` and the legacy `ADDED_TO_SPACE` types now parse
+  without CloudEvent attributes), app commands and `buttonClickedPayload` clicks — so gating,
+  authorization, dedupe (body hash for clicks, message name for messages), the durable inboxes
+  and the private control cards are unchanged. The endpoint acknowledges with an empty JSON
+  object as soon as the event is durably queued, inside Google's 30-second window; every reply,
+  card edit and private card still goes through the Chat REST API. The Pub/Sub subscription stays
+  connected and keeps delivering Workspace Events reactions.
+- Settings → Google Chat shows the endpoint URL once a Public URL exists and gains **Chat app
+  service account** (validated as a `…gserviceaccount.com` address, lower-cased) and **Google
+  Cloud project number** (numeric). Both are listed back; neither is a secret. The transport's
+  status line reports `endpoint <url>` or `endpoint off (set Public URL)`.
+- Automated coverage and the live gate: → TEST-PLAN: Google Chat HTTP endpoint.
 
-- **HTTP endpoint only.** Google POSTs every event, clicks included, to
-  `<Public URL>/api/googlechat/events`. The Pub/Sub subscription is OPTIONAL there and used only for
-  reaction and edit events (Workspace Events); without one there is no puller and no reaction
-  subscription, and a reaction topic without a subscription is reported and ignored. Configured =
-  the key plus a subscription (Pub/Sub) or an endpoint address — the Public URL, or a standalone
-  app's project number (HTTP). A saved configuration with a subscription and no stated connection
-  stays Pub/Sub. Boot, live Connect, the Settings banner and health all read the same rule; the
-  connection status names the mode and what it carries.
-- **Buttons only when clicks can arrive.** `buttons` and `modals` are LIVE capabilities
-  (`liveCapabilityKeys` in `src/platforms/contract.js`): the descriptor declares the ceiling, the
-  running transport's connector confirms it, and a disconnected surface or a Pub/Sub connection has
-  neither (fail closed — a throwing hook, a missing key or a non-`true` value is "unavailable";
-  `capabilitiesFor()` / `platformSupports()` read the effective set). Over Pub/Sub every surface
-  degrades: the reply menu lists `/files`, `/secrets`, `/settings` and `/sendfile <path>`;
-  `/settings` and `/secrets` answer privately with the typed commands plus private browser links for
-  variables and connections; `/files` lists the folder as text with an Upload link; the queue card is
-  replaced by the text notice; approvals and fork/agent-mail confirmations are decided through
-  private signed links; and the connector removes every action button from any card it sends (link
-  buttons stay) and sends no card when nothing is left.
-- **Synchronous answers.** The endpoint still verifies the Google token before anything else, then
-  lets the handler supply the response body (`metadata.respond`); everything else is still `{}`.
-  Dialog events are handled inside the request with a 25 s deadline and never enter the durable
-  inbox, so a dialog's form (which may hold a credential) is never stored.
-- **Native dialogs.** Over the HTTP endpoint, `/settings` and `/secrets` post a private launcher
-  whose **Open settings** / **Open variables** button opens a Google Chat dialog
-  (`interaction: OPEN_DIALOG`), and the reply menu's **Variables** and **Settings** open it directly.
-  The dialog is the private settings window (as Teams' task module): personal and organization
-  variables, the person's own connections and email accounts, and write-only credential inputs
-  that are never prefilled; a submitted value is never echoed (errors are redacted). Answers use the
-  documented shapes — `actionResponse.type DIALOG` for a standalone app, `navigations[pushCard]` /
-  `endNavigation CLOSE_DIALOG` for a Workspace add-on. The opening button is a sealed reply-menu
-  action bound to space, session and requester; each later click names an opaque dialog state only
-  its opener may use, and the shared settings policy re-authorizes every action.
-  `src/platforms/googlechat/dialogs.ts`.
-- **Long button labels.** When a button row holds a label wider than 48 columns (emoji and wide
-  characters count two), the row's options are listed as numbered text and its buttons become the
-  numbers; other labels are capped at Google's 80 characters. Applies to every card the connector
-  sends (file names in the reply menu and file browser included) and to text option lists.
-  `src/platforms/googlechat/card-controls.ts`.
+## Teams: membership and install events, onboarding welcome, subscription reconcile and the Teams doctor (0.7.1, 2026-11-28)
 
-→ TEST-PLAN: Google Chat HTTP endpoint connection and dialogs (2026-11-28).
+Teams had no counterpart of Slack's join/leave handling or App Home, Graph subscriptions could
+drift from what Microsoft held without anyone noticing, and an operator had no way to tell which
+of the bot secret, the public endpoint or the Graph consent was wrong.
+
+- **Membership and install events** (`src/platforms/msteams/membership.ts`, wired in
+  `transport.js`). `conversationUpdate` (the bot or people added/removed, a channel or team renamed,
+  deleted or archived) and `installationUpdate` (add, remove, upgrades) arrive through the same
+  JWKS-verified webhook and durable, fingerprint-deduplicated intake as messages. Each is recorded
+  as `teams_conversation_lifecycle` (kind, scope, counts — never message content). A conversation
+  the gateway ALREADY serves gets its safe metadata refreshed: the name (a channel's
+  `<team>-<channel>` from the event, or the Bot Framework directory lookup; never an id over a
+  resolved name) and its kind only where the stored kind is still unknown (kind stays write-once).
+  An event never registers a conversation. The installer of the app, or the person opening its
+  personal chat, is recorded as a known **unapproved** user so an admin can find them; people added
+  to a team are not recorded. The bot removed or uninstalled retires the conversation's Graph
+  subscription (for a team, every channel of it); a deleted channel retires its own; a deleted or
+  archived team retires all of the team's. Membership never approves, never adds a guest, never
+  changes access.
+- **Onboarding welcome** (`src/platforms/msteams/onboarding.ts`). A personal-scope install sends ONE
+  concise welcome into that personal chat (through `postNotice`). It reads the person's current
+  role: admins and approved people get what to do here, in channels and group chats, and the
+  `/help`, `/settings`, `/model` commands; anyone else is told they are not approved, that
+  installing changed nothing, and to ask an administrator (Users). Exactly once per person per bot:
+  a durable claim in `inbound_events` (namespace `msteams-onboarding:<app>`, keyed by the person),
+  released when the post fails so the next install event retries. Display names are stripped of
+  formatting. No `/home` command: the Teams `/help` card is at its 8,000-character budget.
+- **Graph subscription reconcile** (`src/platforms/msteams/graph-reconcile.ts` plans,
+  `graph-events.js` acts). On connect (first maintenance tick), hourly and on demand the gateway
+  lists Graph's subscriptions for the app (v1.0 and beta, merged by id, Graph nextLinks only) and
+  compares them with `teams_graph_subscriptions`. A local subscription Graph no longer holds is
+  **missing** and is recreated (fresh clientState). A remote one no row names is **orphaned**: it is
+  deleted only when this app created it for this gateway's notification URL and it is a chat or
+  channel message subscription; another URL, another app or another resource kind (a future
+  transcripts subscription) is reported as "not ours" and left. Outcomes are logged as
+  `teams_graph_reconciled`, `teams_graph_subscription_missing` and
+  `teams_graph_subscription_orphaned`; a refused list is a status (`teams_graph_reconcile_failed`),
+  never a throw. Each subscription row now keeps the status Graph last refused it with.
+- **Teams doctor** (`src/platforms/msteams/doctor.ts`, admin routes `GET /api/teams/doctor` and
+  `POST /api/teams/doctor/reconcile` in `src/web/routes/teams-doctor.ts`, page
+  `public/admin-teams-doctor.js` under Settings → Microsoft Teams). Checks: configuration (a tenant
+  ID where Graph features are on), the live connection, a fresh Bot Framework token, the Public URL
+  (HTTPS; an unsigned POST to `/api/teams/messages` must come back 401 from this gateway, 503 means
+  reachable but disconnected, a redirect or another status is named), a fresh Graph token whose
+  `roles` claim is compared with what the ENABLED features need (all-message events: tenant-wide
+  chat/channel message roles or per-conversation RSC — a warning, not a failure; files:
+  `Sites.Selected` or a broader read role; meeting transcripts: `OnlineMeetings.Read.All` +
+  `OnlineMeetingTranscript.Read.All`), the Graph notification endpoint, and the subscriptions with
+  their last refusal and last reconcile. Every failure has a remedy; Entra `AADSTS` codes are
+  translated into the field to fix. No secret, token or clientState is ever in the response.
+- **Installer approval is an explicit admin action.** The doctor lists recent installers with
+  their current approval; **Approve** asks for confirmation and calls the ordinary
+  `PUT /api/users/:id { approved: true }` (source `manual`), exactly as the Users page would.
+  Nothing is approved automatically. → TEST-PLAN: Teams membership, onboarding, reconcile and doctor.
+
+## Teams: one Graph request path with Retry-After (0.7.1, 2026-11-28)
+
+Teams' Microsoft Graph calls (subscriptions, history reads, file metadata) each had their own
+fetch with no retry, and the Bot Framework client retried every 5xx — including a message send, so
+a 500/502/504 after Teams had already accepted the post could duplicate it.
+
+- `src/platforms/msteams/graph-request.ts` is the ONE Graph request path (`createGraphClient`):
+  absolute `https://graph.microsoft.com/` URLs only, redirects refused, a per-attempt timeout plus
+  the caller's signal. It retries only **429** (every method: a throttled request was not
+  processed) and **503** (only GET/HEAD/PUT/PATCH/DELETE or a POST its caller marks `retrySafe` —
+  a subscription create is never repeated), up to three attempts, waiting the server's
+  `Retry-After` (seconds or HTTP date) or a jittered backoff. A `Retry-After` beyond 30 s is not
+  slept in a request path: the error carries `retryAfterMs`. A 401 resets the cached token and is
+  retried exactly once. Errors carry the status and Graph's error code, never the token.
+- `graph-events.js` (subscription create/renew/delete and the notification message GET),
+  `history.js` and the Graph metadata reads of `files.js` go through it; the file byte download
+  still goes to the allow-listed download host without the bearer. The transport keeps one Graph
+  token cache for all three.
+- The Bot Framework client (`api.js`) applies the same rule: 429 with `Retry-After`, 503 only for
+  PUT/DELETE/GET and the repeat-safe POSTs (typing, the 1:1 conversation create), one 401 token
+  refresh; 500/502/504 and timeouts are no longer retried, so a send is never duplicated.
+  → TEST-PLAN: Teams Graph request helper.
 
 ## Native session adoption retains shared channel history (2026-11-25)
 
@@ -266,6 +348,61 @@ Not possible yet: "Retry delivery" of a saved answer after a PERMANENT delivery 
 gateway discards it when the conversation can never accept it, so the fix is re-invite, then Run now.
 
 → TEST-PLAN: Automations health board (2026-11-24).
+
+## Google Chat delivery fixes (0.7.1, 2026-11-28)
+
+Six Google Chat delivery defects closed (`docs/GOOGLE-CHAT-PARITY.md`). A live probe on
+2026-11-28 posted Markdown into a threaded test space with the gateway's own REST client and read
+each message back (`text`, `formattedText`, `annotations`).
+
+- **Tables and headings render natively.** Google's *Format messages* reference (updated
+  2026-11-20) documents pipe tables and one to three `#` heading levels for
+  `MARKUP_SYNTAX_MARKDOWN`, and the probe showed Chat parsing both (pipes, separator and `#`
+  consumed, not shown as text). `markdownTables` and `markdownHeadings` are now true for Google
+  Chat with the new `markdownHeadingLevels: 3` capability: `degrade.js` clamps `####`–`######` to
+  `###` (`clampHeadings`), and a validator refuses `markdownHeadings` without a level count.
+  `chunkText` repeats a table's header and separator at the top of the next message when a long
+  table is split, so its remaining rows still render as a table. The `googlechat` guide overlay now
+  says tables and three heading levels render.
+- **Line breaks are kept.** The probe showed Chat's Markdown follows CommonMark: a single newline
+  inside a paragraph rendered as a space ("line A line B"), while a two-space hard break kept the
+  line. `formatChatOutbound` now turns every prose newline that is not a paragraph break into a
+  hard break (`hardLineBreaks`; fenced code, blank lines and existing hard breaks untouched).
+- **Visible mention defang.** A model-written `<users/…>` or `<chat-…>` sequence is now defanged
+  with a full-width `＜` (U+FF1C) instead of a zero-width space after `<`. The probe confirmed the
+  raw `<chat-user …>` and `<users/…>` forms create a real mention in Markdown mode and the
+  full-width form creates none; it reads as `＜users/…>` instead of an invisible character a client
+  may draw as a box. A backslash escape was rejected: it works only in Markdown mode, and a client
+  whose `markupSyntax` is refused falls back to Chat syntax.
+- **"Reply in thread" under the app's own DM answer is a side thread.** Every top-level DM message
+  opens its own Chat thread; the transport treats an unseen DM thread as main flow. Our own answers
+  never fed their thread back, so replying in thread under an answer was merged into the DM's flat
+  session. The transport now learns the thread of every message it creates (post, card, chunk,
+  private notice) through a wrapper on the REST client's `createMessage`, skips threads of
+  ordinary spaces (`spaceType` from the create response), and keeps the most recent 1,000 DM thread
+  names in `_meta` (`googlechat_dm_threads:<subscription>`, coalesced writes, flushed on stop), so
+  it survives a restart (`src/platforms/googlechat/seen-threads.ts`).
+- **Paced writes and safe retries.** `src/platforms/googlechat/write-pacer.ts`: every write
+  (`messages.create`/`patch`/`delete`) to a space reserves a slot one second after the previous one
+  (Google's per-space quota is 1 write/s, shared with every app in the space), in call order; a
+  backlog deeper than two minutes is refused with an error rather than waited on. 429 and 5xx are
+  retried (three attempts) with equal-jitter exponential backoff that honors `Retry-After`; a 429
+  slows every write to that space; a `Retry-After` above 30 s is not slept through — the error
+  names the wait. A create carries Google's `requestId` (random UUID, reused on every retry of the
+  same create), so a 5xx or a dropped connection is retried without posting twice; the corrected
+  create after a refused `markupSyntax` gets a fresh id. Every retry and every pacing wait of 5 s
+  or more is logged with its cause.
+- **No "Message deleted" tombstone.** When the final edit of the working message fails and the
+  answer is posted as a new message, the leftover working line is edited into
+  `_Finished — the answer is below._` instead of being deleted, on surfaces declaring the new
+  `deleteTombstone` capability (Google Chat). Only if that edit fails too is it deleted.
+- **File sending is declared truthfully.** Google's `media.upload` accepts user authentication
+  only (`chat.messages.create` / `chat.messages`), so the app's service account cannot attach a
+  file. Google Chat now declares `fileUpload: false`; `share_file` and `/sendfile` keep posting
+  private download controls, and the guide tells the agent not to claim the file was attached.
+  Native upload needs a per-user OAuth grant (open decision in `docs/GOOGLE-CHAT-PARITY.md`).
+
+→ TEST-PLAN: Google Chat delivery fixes.
 
 ## API runs post into Google Chat spaces (0.7.1, 2026-11-25)
 

@@ -46,16 +46,21 @@ export const googleChatAdapter = validatePlatformAdapter({
     mixedThreading: true,
     ephemeral: false,
     deleteMessage: true,
+    // Chat shows "Message deleted by its author" where a deleted message was.
+    deleteTombstone: true,
     reactions: true,
     // Reactions arrive through Google Workspace Events subscriptions (optional reaction topic).
     // Only the transport produces reaction triggers, and only for the configured emojis.
     reactionTriggers: true,
     maxMessageChars: MAX_CHAT_MESSAGE_CHARS,
     markdown: "standard",
-    // Standard Markdown went GA 2026-08-07 (`markup_syntax`), but tables and headings still do not
-    // render in a plain message — only in Cards v2. Both are degraded by the formatter.
-    markdownTables: false,
-    markdownHeadings: false,
+    // Standard Markdown (`markupSyntax: MARKUP_SYNTAX_MARKDOWN`, sent on every text write) renders
+    // pipe tables and one to three `#` heading levels in a plain message (Google's "Format
+    // messages" reference, updated 2026-11-20; a live probe on 2026-11-28 showed Chat parsing both).
+    // Deeper headings are clamped to `###`. Card text still renders neither.
+    markdownTables: true,
+    markdownHeadings: true,
+    markdownHeadingLevels: 3,
     markdownImages: false,
     markdownLists: true,
     blockQuotes: true,
@@ -67,7 +72,10 @@ export const googleChatAdapter = validatePlatformAdapter({
     nativeCharts: false,
     lists: false,
     canvases: false,
-    fileUpload: true,
+    // media.upload accepts USER authentication only (chat.messages.create / chat.messages); the
+    // app's service account cannot attach a file. `share_file` / `/sendfile` post private
+    // download controls instead, so the surface does not claim native upload.
+    fileUpload: false,
     snippets: false,
     // media.download covers app-uploaded attachments; Drive-SHARED files need a Drive grant the bot
     // may not have, so ingest degrades gracefully rather than claiming full coverage.

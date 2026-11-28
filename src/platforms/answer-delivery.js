@@ -55,9 +55,19 @@ export async function deliverConversationAnswer(connector, message, placeholder,
     onPosted: rememberReply,
   });
   // A failed edit can leave the working activity visible beside a freshly posted answer.
-  // Remove it only after successful delivery, so a post failure never erases the only message.
-  if ((adapter.id === "msteams" || connector.progressStyle === "working") && placeholder?.messageId && typeof connector.remove === "function") {
-    await connector.remove({ conversationId: placeholder.conversationId || message.rawConversationId,
-      messageId: placeholder.messageId }).catch(err => console.warn(`[${adapter.id}] working message cleanup failed: ${err?.message || err}`));
+  // Retire it only after successful delivery, so a post failure never erases the only message.
+  // Where a delete leaves a "message deleted" marker (`deleteTombstone`), the leftover is edited
+  // into a short closing line instead — the same footprint, without the tombstone. If that edit
+  // fails too, a tombstone still beats a "working" line that sits beside the answer forever.
+  if ((adapter.id === "msteams" || connector.progressStyle === "working") && placeholder?.messageId) {
+    const where = { conversationId: placeholder.conversationId || message.rawConversationId, messageId: placeholder.messageId };
+    const remove = () => typeof connector.remove === "function" ? connector.remove(where) : null;
+    const cleanup = adapter.capabilities.deleteTombstone && adapter.capabilities.messageEdit
+      ? Promise.resolve().then(() => connector.edit({ ...where, text: WORKING_RETIRED_TEXT, mentions: [] })).catch(remove)
+      : remove();
+    await cleanup?.catch(err => console.warn(`[${adapter.id}] working message cleanup failed: ${err?.message || err}`));
   }
 }
+
+// What a leftover working message says once the answer was posted beside it.
+export const WORKING_RETIRED_TEXT = "_Finished — the answer is below._";

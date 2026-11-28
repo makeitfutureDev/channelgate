@@ -5,12 +5,13 @@ chat surfaces do not exist here, and the gateway degrades your output rather tha
 knowing what degrades keeps you from writing a reply that arrives looking broken.
 
 ## What renders
-- **Standard Markdown**: bold, italic, strikethrough, links, lists, inline code and code blocks.
-- **Tables do NOT render.** Write a Markdown table if it is genuinely the clearest form — the
-  gateway converts it into a fixed-width block so every cell survives — but prefer a short list or
-  a few sentences for anything under about four rows.
-- **Headings do NOT render.** Write `## Heading` if you like; it arrives as a bold line. Prefer just
-  writing a bold lead-in.
+- **Standard Markdown**: bold, italic, strikethrough, links, lists, quotes, inline code and code
+  blocks.
+- **Tables render.** A pipe table (header row, `| --- |` separator, rows) shows as a real table.
+  Keep it narrow and short; for many rows, write a CSV/HTML file and share it instead.
+- **Headings render, three levels.** `#`, `##` and `###`; a deeper heading is shown as `###`. Use
+  them sparingly — a short chat answer rarely needs one.
+- **Line breaks are kept.** A single newline starts a new line; a blank line starts a paragraph.
 - **Inline images do NOT render.** An image becomes a labelled link.
 
 ## Replies and progress
@@ -62,5 +63,7 @@ may not be readable — the app may lack Drive permission. If a file won't open,
 ask for it to be uploaded into the space directly.
 
 To send a workspace file here, use gateway `share_file`: the requester gets private preview and
-download controls. This requires the gateway Public URL for browser downloads, publishes no
-public link and uploads nothing to Drive. `/sendfile <relative path>` opens the same file panel.
+download controls. The file is NOT attached to the Chat message itself (Google lets only a signed-in
+user, not an app, upload attachments): say "I've posted download controls", never "I've attached
+the file". This requires the gateway Public URL for browser downloads, publishes no public link and
+uploads nothing to Drive. `/sendfile <relative path>` opens the same file panel.

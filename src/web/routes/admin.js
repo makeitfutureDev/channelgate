@@ -24,6 +24,7 @@ import { createSystemHealthRouter } from "./system-health.js";
 import { createApiTokensRouter } from "./api-tokens.js";
 import { createSubscriptionsRouter } from "./subscriptions.js";
 import { createLicensesRouter } from "./licenses.js";
+import { createTeamsDoctorRouter } from "./teams-doctor.ts";
 
 export function createAdminRouter({
   slack,
@@ -46,6 +47,7 @@ export function createAdminRouter({
   router.use(createSkillsRouter());
   router.use(createApiTokensRouter());
   router.use(createLicensesRouter());
+  router.use(createTeamsDoctorRouter({ transports }));
 
   return router;
 }

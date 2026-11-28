@@ -4,7 +4,8 @@ import { createDurableInbox } from "../durable-inbox.js";
 import { createGoogleAuth, CHAT_REACTION_EVENT_SCOPES } from "./auth.js";
 import { createChatApi, isSpaceName, isMessageName, isThreadName } from "./api.js";
 import { createPubSubPuller } from "./pubsub.js";
-import { parseChatEvent, normalizeMessage, normalizeCardEvent, eventShape, createSeenThreads, messageCommandText, resolveThreadKey, GOOGLE_CHAT_CONTROL_COMMAND, GOOGLE_CHAT_QUEUED_COMMAND } from "./events.js";
+import { createPersistentSeenThreads } from "./seen-threads.ts";
+import { parseChatEvent, normalizeMessage, normalizeCardEvent, eventShape, messageCommandText, resolveThreadKey, GOOGLE_CHAT_CONTROL_COMMAND, GOOGLE_CHAT_QUEUED_COMMAND } from "./events.js";
 import { createGoogleChatConnector } from "./connector.js";
 import { sessionKeyForMessage } from "../reply-sessions.js";
 import { makeInbound } from "../inbound.js";
@@ -59,11 +60,25 @@ export async function startGoogleChat({
   // pull loop that never delivers anything, which is the least debuggable failure available.
   await auth.token();
 
-  const api = deps.api || createChatApi({ auth });
   const mode = googleChatConnection({ connection, subscription });
-  // The durable lanes and the learned bot id are keyed by the subscription; an endpoint-only
-  // connection has none, so it gets one fixed key of its own.
+  // The durable lanes, the learned bot id and the DM thread memory are keyed by the subscription;
+  // an endpoint-only connection has none, so it gets one fixed key of its own.
   const laneKey = String(subscription || "").trim() || "http-endpoint";
+  // Every wait the REST client takes is bounded (write-pacer.ts); the long ones are logged so a
+  // slow answer has a visible cause. The working message stays on screen meanwhile.
+  const onWait = ({ reason, ms, method, space, status }) => {
+    if (reason === "retry" || ms >= 5000) log.warn?.(`[googlechat] ${reason === "retry" ? `retrying ${method} after ${status || "a network error"}` : `pacing ${method}`} in ${space || "the API"}: waiting ${Math.round(ms / 100) / 10}s`);
+  };
+  // DM threads we have seen — including the one each of OUR posts opens (seen-threads.ts).
+  const seenThreads = createPersistentSeenThreads({ key: `googlechat_dm_threads:${laneKey}`, load: metaGet, save: metaSet, log });
+  const rawApi = deps.api || createChatApi({ auth, onWait });
+  const api = typeof rawApi.createMessage === "function"
+    ? { ...rawApi, async createMessage(space, options) {
+      const posted = await rawApi.createMessage(space, options);
+      seenThreads.learnPosted(space, posted);
+      return posted;
+    } }
+    : rawApi;
   // The app's own users/NNN id: the configured value, else the one learned earlier (kept across
   // restarts, because the edit trigger needs it exactly and membership events are rare).
   const selfKey = `googlechat_bot_user_id:${laneKey}`;
@@ -83,7 +98,6 @@ export async function startGoogleChat({
   let historyApiCache = deps.historyApi || null;
   const historyApi = () => (historyApiCache ||= createChatApi({ auth: eventsAuth() }));
   const connector = deps.connector || createGoogleChatConnector({ auth, capabilities, api, botUserId: selfId, historyApi, log });
-  const seenThreads = createSeenThreads();
   const namespace = `googlechat:${laneKey}`;
   const controlNamespace = `googlechat-controls:${laneKey}`;
   const isControl = event => {
@@ -519,6 +533,7 @@ export async function startGoogleChat({
       inbox.stop();
       controlInbox.stop();
       noticeInbox.stop();
+      seenThreads.stop();
       onStop?.();
       log.error?.(`[googlechat] transport stopped: ${err?.message || err}`);
       onFatal?.(err);
@@ -526,7 +541,7 @@ export async function startGoogleChat({
   inbox.start();
   controlInbox.start();
   noticeInbox.start();
-  try { puller?.start(); } catch (error) { inbox.stop(); controlInbox.stop(); noticeInbox.stop(); onStop?.(); throw error; }
+  try { puller?.start(); } catch (error) { inbox.stop(); controlInbox.stop(); noticeInbox.stop(); seenThreads.stop(); onStop?.(); throw error; }
   // Reaction subscriptions never gate the messaging transport: a missing admin approval or API
   // shows up as degraded reaction status while messages, commands and cards keep working.
   subscriptions?.start();
@@ -553,6 +568,6 @@ export async function startGoogleChat({
       }
       return parts.join("; ");
     },
-    async stop() { subscriptions?.stop(); inbox.stop(); controlInbox.stop(); noticeInbox.stop(); onStop?.(); await puller?.stop(); },
+    async stop() { subscriptions?.stop(); inbox.stop(); controlInbox.stop(); noticeInbox.stop(); seenThreads.stop(); onStop?.(); await puller?.stop(); },
   };
 }

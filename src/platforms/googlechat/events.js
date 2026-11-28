@@ -129,15 +129,15 @@ export function mentionsBot(message, botUserId = "") {
 // those at face value would mint a new session per message and reply inside a collapsed thread under
 // each one. So: a thread we have never seen before in a DM is "main flow" — flat session, reply at
 // top level. A thread we HAVE seen (the user clicked "Reply in thread") is a real side thread.
-// In a named space threads are genuine containers and are always honoured.
+// In a named space threads are genuine containers and are always honoured (and never stored: only
+// DM threads need remembering, and a busy space must not evict them).
 //
-// `seen` is the caller's memory of thread names (a Set-like with has/add). It is per-process and
-// intentionally so: after a restart a DM side-thread reads as main flow once, which merges one turn
-// into the DM's main session — recoverable and invisible. The alternative, persisting a counter for
-// every thread ever seen, buys very little for a table that only grows.
+// `seen` is the caller's memory of DM thread names (has/add). The transport's memory
+// (seen-threads.ts) also learns the thread every one of OUR posts opens — otherwise "Reply in
+// thread" under our own DM answer would read as main flow — and survives a restart, bounded.
 export function resolveThreadKey({ kind, threadName, seen }) {
   if (!threadName) return "";
-  if (kind !== "dm") { seen?.add?.(threadName); return threadName; }
+  if (kind !== "dm") return threadName;
   const known = Boolean(seen?.has?.(threadName));
   seen?.add?.(threadName);
   return known ? threadName : "";

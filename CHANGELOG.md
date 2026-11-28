@@ -12,6 +12,33 @@
   private links.
 - Google Chat buttons with long labels (a long file name, for example) are listed as numbered
   options with numbered buttons instead of being cut off.
+- Teams: installing the app in a personal chat now sends one welcome message — what you can do
+  if you are approved, how to get approved if not (installing never approves anyone). Renamed
+  channels and chats update their name in ChannelGate, and removing the app or deleting a channel
+  stops its message subscriptions.
+- Teams: Settings → Microsoft Teams has a **Teams doctor** for admins: it checks the bot
+  credentials, the public endpoint, the Microsoft Graph permissions your enabled features need and
+  the message subscriptions, with a fix for each problem, and lists who installed the app so you
+  can approve them explicitly. Subscriptions are also reconciled with Microsoft's list hourly.
+- Teams: Microsoft Graph calls (event subscriptions, history reads, file lookups) now wait and
+  retry when Microsoft throttles them (429, honouring `Retry-After`) or is briefly unavailable
+  (503, reads and updates only), and refresh an expired token once. Bot messages are no longer
+  re-sent after a server error, so a reply can no longer appear twice.
+- Google Chat: Markdown tables and `#`–`###` headings now render as real tables and headings
+  (deeper headings show as `###`); a long table split over several messages repeats its header.
+- Google Chat: line breaks in answers are kept. Before, Chat joined consecutive lines into one
+  paragraph.
+- Google Chat: a defanged `<users/…>` or `<chat-…>` sequence written by the agent now shows a
+  visible full-width `＜` instead of hiding a zero-width character after `<`.
+- Google Chat: "Reply in thread" under the app's own answer in a DM now continues a side
+  conversation, also after a restart. Before, it was merged into the DM's main conversation.
+- Google Chat: writes to a space are paced to Google's one-per-second quota, rate limits and
+  server errors are retried with jitter and `Retry-After`, and a retried message is never posted
+  twice.
+- Google Chat: a leftover working message is edited into "Finished — the answer is below" instead
+  of leaving a "Message deleted" marker.
+- Google Chat no longer claims native file upload: `share_file` and `/sendfile` post private
+  download controls (Google allows attachments only from signed-in users, not apps).
 - Activity dashboard: grouped by Channel, clicking a channel card's heading opens that channel in
   the Slack app (Ctrl/⌘-click opens it in the browser), like the channel name on each row.
 - Slack: a 🤖 activation reaction on a thread's first message now starts the agent on the first try,
