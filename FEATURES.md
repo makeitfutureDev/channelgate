@@ -69,6 +69,55 @@ Slack adopts, and their `/stop` and `/clear` left a loop's pending tick armed. T
   so its one-message guide (now ~2,600 characters) lists every command; the card still holds every
   topic. Google Chat help lists the new commands. Loops need Claude Code; `/tasks`, `/context`,
   `/compact` behave per engine. → TEST-PLAN: Teams and Google Chat in-session loops and controls.
+## Google Chat HTTP endpoint (working card buttons)
+
+- A Chat app has one connection setting, and Google delivers card and button clicks only to an
+  **HTTP endpoint URL** connection — never to a Pub/Sub topic, and the Workspace Events API has no
+  click event type. With the topic connection every card button ends in Chat's "unable to process
+  your request". ChannelGate therefore serves `POST /api/googlechat/events` on its HTTPS listener,
+  mounted ahead of admin auth and the Host/Origin guard like the Teams webhook: it reads no cookie
+  and authenticates every request itself (`src/platforms/googlechat/verify.js`).
+- Verification fails closed: RS256 by a key in Google's published set (cached a day, one refresh
+  per minute for an unknown `kid`), issuer `accounts.google.com`, audience equal to the configured
+  endpoint URL (`<Public URL>/api/googlechat/events`), `email_verified`, and the sender exactly the
+  configured **Chat app service account** (an add-on's `service-<project-number>@gcp-sa-gsuiteaddons…`)
+  or Google's `chat@system.gserviceaccount.com`; a standalone app with the project-number audience
+  presents a JWT issued by that account, verified against its own key set with the configured
+  **project number** as audience. Anything else answers `401` with no detail (the reason is logged);
+  an endpoint without a Public URL or project number answers `503` naming the remedy; a connected
+  transport is required (`503` otherwise).
+- **Typed settings commands.** `/settings <option> <value>` changes General settings without a card
+  click: `mode read|worker|admin`, `auto|lean|network on|off`, `access approved|admins|none`,
+  `managers admins|members|custom`, `vpn on|off`, and `[thread|channel] engine|model|effort
+  <value|default>` (thread by default). Each maps onto the same `settings.access` /
+  `settings.vpn` / `settings.runtime` action the card buttons call (`settings-commands.js`), so
+  authorization, manager checks, mode policy and audit are unchanged; the reply is the policy's
+  own outcome. Named guests/managers, credentials and destructive actions stay on cards or the
+  private browser form. The `/settings` card ends with this command list, folded under
+  **Typed commands** (one visible line, the list behind *Show more*). This is what works
+  on a Pub/Sub-connected app, where Chat delivers no card clicks to the gateway.
+- **Click and ignored-event logging.** Every card click logs `card click received via
+  pubsub|http: <action>`; a click whose shape is not recognized logs `card click dropped`, and any
+  other unhandled event logs `event ignored`, each with a value-free shape (CloudEvent type,
+  legacy type and key names only — never text, names or ids; `eventShape` in `events.js`).
+- An add-on Chat app dispatches a click to the URL in the button's `action.function`, so the
+  connector rewrites every card action's function to the endpoint URL as it posts or edits a card
+  (`routeCardActions`, following the live Public URL); the action name rides the `cgAction`
+  parameter, which the click parser prefers. A short name there made Chat answer "unable to
+  process your request" before the click reached the gateway.
+- Accepted events feed the same transport handler the Pub/Sub puller feeds — messages, membership
+  (`addedToSpacePayload`/`removedFromSpacePayload` and the legacy `ADDED_TO_SPACE` types now parse
+  without CloudEvent attributes), app commands and `buttonClickedPayload` clicks — so gating,
+  authorization, dedupe (body hash for clicks, message name for messages), the durable inboxes
+  and the private control cards are unchanged. The endpoint acknowledges with an empty JSON
+  object as soon as the event is durably queued, inside Google's 30-second window; every reply,
+  card edit and private card still goes through the Chat REST API. The Pub/Sub subscription stays
+  connected and keeps delivering Workspace Events reactions.
+- Settings → Google Chat shows the endpoint URL once a Public URL exists and gains **Chat app
+  service account** (validated as a `…gserviceaccount.com` address, lower-cased) and **Google
+  Cloud project number** (numeric). Both are listed back; neither is a secret. The transport's
+  status line reports `endpoint <url>` or `endpoint off (set Public URL)`.
+- Automated coverage and the live gate: → TEST-PLAN: Google Chat HTTP endpoint.
 
 ## Teams: membership and install events, onboarding welcome, subscription reconcile and the Teams doctor (0.7.1, 2026-11-28)
 
@@ -3679,11 +3728,45 @@ Task progress remain visible; older agent streams without optional task-type met
   Slack command; the gateway registers the same status report under `/status-cg` as well, so a
   shipped manifest registers `/status-cg` and supplies explicit HTTPS placeholder URLs
   for Socket Mode imports. `/model` replaces the retired `/engine` and `/effort` commands.
-- **Surfaces and declarations.** `codeChannels` is a Slack-only platform capability; the tools do
-  not register on other surfaces. The `gateway-usage` guide gains a Slack-only
+- **Surfaces and declarations.** `codeChannels` is declared `native` on Slack (Google Chat's
+  `space` kind is below; Teams declares `none` and the tools do not register there). The `gateway-usage` guide gains a Slack-only
   `references/code-channels.md` and a routing row. Memory review runs for threaded code-channel
   turns only; channel-level status writes skip the legacy thread bridge.
   → TEST-PLAN: Slack code channels.
+
+## Google Chat code spaces (0.7.1)
+
+- **The same three tools on Google Chat, over the closest Chat primitive.** Google Chat has no
+  code-channel product, so the platform declares `codeChannels: "space"` (Slack `native`, Teams
+  `none`): `open_code_channel`, asked for explicitly in a thread of a named space and approved by
+  the requester (or an admin) on the owner-tier card, creates a NEW named space with app
+  authentication (`spaces.create`, `customers/my_customer`, the task as description, a deterministic
+  request id so a retried approval returns the same space, a numeric suffix when the name is taken),
+  adds the requester (`spaces.members.create`, as space manager when Google accepts the role, else
+  as a member) and registers it as a child of the origin space through the shared core — the
+  origin's folder, access policy, guest list, secrets, skills and mode re-projected on every message
+  and spawn, a task branch `code/<slug>` in a worktree when the folder is a git repository. It posts
+  an opening message and starts the first turn there as the requester (with the origin thread's
+  earlier messages when the history scope is approved). DMs, group chats, synthetic session keys
+  and code spaces themselves cannot open one.
+- **One session per space.** Every message in a code space runs in the space's one session
+  (`code-channel`); each reply goes into the thread the person wrote in, and people mention the app
+  as in any space (Chat delivers apps only mentions). `/stop` stops the space's running work.
+- **No tabs on Chat.** `update_code_channel` renames the space (`title`), posts the pull request
+  (`pr_url`) or a per-file +/− summary of the task branch against its base (`refresh_diff`).
+- **Archive without deleting.** `archive_code_channel` (an open-tier card) posts the wrap-up in the
+  space and in the origin thread, records `archivedAt`, renames the space `Archived: …` and the
+  gateway refuses further work there with a pointer to the origin. The space, its history and the
+  task branch stay; deleting would need `chat.app.delete` and is not requested.
+- **Admin-approved scopes, off until declared.** The calls use `chat.app.spaces` and
+  `chat.app.memberships`, minted on their own token so an unapproved scope never touches
+  messaging. The operator switch (Settings → Google Chat → Code spaces, `googleChatCodeSpaces`;
+  `GOOGLE_CHAT_CODE_SPACES` when never saved) is off by default; off or disconnected, the request is
+  refused with the remedy before any card. An unapproved or revoked scope is reported with the
+  scopes to approve.
+- **Teams** declares `none`: a channel or chat per task needs Graph application permissions and
+  tenant consent the bot does not request; the tools do not register there.
+  → TEST-PLAN: Google Chat code spaces.
 
 ## Admin access to Slack controls
 

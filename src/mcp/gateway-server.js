@@ -50,6 +50,10 @@ import { sshRequestTarget } from "../gateway/ssh-access.js";
 import { register as registerFileSharing, describeDuration } from "./tools/file-sharing.js";
 import { register as registerEmail } from "./tools/email.js";
 import { register as registerCodeChannels } from "./tools/code-channels.js";
+import { register as registerCodeSpaces, codeSpaceOpenProblem } from "./tools/code-spaces.ts";
+import { codeChannelKindOf } from "../gateway/code-channels.js";
+import { platformOfConversation } from "../platforms/ids.js";
+import { platformOr } from "../platforms/registry.js";
 import { register as registerThreadForks } from "./tools/thread-forks.js";
 import { prepareThreadForkApproval, describeThreadForks } from "../gateway/thread-fork-approvals.js";
 import { prepareInstructionApproval } from "../gateway/instruction-approvals.js";
@@ -337,7 +341,7 @@ function channelDecided(id) {
   }
 }
 
-export function buildControlPlane({ loadMeta, createdBy, principalTrusted, channelId, threadKey, apiPrincipal, agentPrincipal }) {
+export function buildControlPlane({ loadMeta, createdBy, principalTrusted, channelId, threadKey, apiPrincipal, agentPrincipal, codeSpaces: codeSpacesOverride }) {
   const ownSsh = ({ user }) => principalTrusted === true && Boolean(createdBy) && sshRequestTarget(user, createdBy) === createdBy;
   const sudoEdit = (args = {}) => args.sudo === true || (args.sudo !== false && listForChannel(channelId).some((s) => s.id === args.id && s.sudo === true));
   return new Map([
@@ -457,10 +461,14 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
     // relay the request). Archiving is reversible in Slack and open to anyone working in the
     // channel; the in-channel artifact/context updates are open (they land visibly in that channel).
     ["propose_thread_forks", { authz: "any", tier: "owner", details: () => "" }],
-    ["open_code_channel", { authz: "any", tier: "owner", details: ({ task, name, mode }) => {
+    // A "space" surface (Google Chat) refuses before the card when it cannot open one at all.
+    ["open_code_channel", { authz: "any", tier: "owner", precheck: () => codeSpaceOpenProblem({ channelId, codeSpaces: codeSpacesOverride }), details: ({ task, name, mode }) => {
       const files = mode === "in_place" ? "this channel's own files"
         : mode === "worktree" ? "a new task branch in a git worktree inside this channel's folder"
           : "a task branch in a git worktree when the folder is a repository, else this channel's own files";
+      if (codeChannelKindOf(channelId) === "space") {
+        return `Open a ${platformOr(platformOfConversation(channelId)).label} code space${name ? ` "${summarize(name)}"` : ""} for: ${summarize(task)}\nFiles: ${files}. A new space is created and you are added to it; the agent starts working there once approved.`;
+      }
       return `Open a Slack code channel${name ? ` "${summarize(name)}"` : ""} for: ${summarize(task)}\nFiles: ${files}. Members of this channel may join it; the agent starts working there once approved.`;
     } }],
     // Agent mail (gateway/agent-mail.js): the message lands in ANOTHER channel, attributed to the
@@ -684,6 +692,7 @@ export function createGatewayMcpServer(ctx) {
     registerFileSharing(server, ctx);
     registerEmail(server, ctx);
     registerCodeChannels(server, ctx);
+    registerCodeSpaces(server, ctx);
     registerThreadForks(server, ctx);
   } else if (ctx.toolset === AGENT_MESSAGE_TOOLSET) {
     registerWorkspaceRead(server, ctx);

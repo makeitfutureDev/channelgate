@@ -33,17 +33,26 @@ per-platform, and none of it is relaxed to make a surface work.
 
 ## Google Chat (Beta)
 
-**Transport: Pub/Sub pull, plus an optional HTTPS endpoint.** Google publishes your Chat app's
-events to a topic you own, and the daemon pulls them over an outbound HTTPS connection. No inbound
-endpoint, no tunnel, no firewall rule — the same posture as Slack's Socket Mode. A Chat app has
-exactly **one** connection setting, and Google never delivers card or button clicks to a Pub/Sub
-topic: with the topic connection, the Files / Variables / Settings buttons and every other card
-button fail with Chat's "unable to process your request". To make them work, point the app's
-connection at ChannelGate's **HTTP endpoint URL** instead (step 9): Google then POSTs every
-interaction event — messages, membership, commands and clicks — to `<Public URL>/api/googlechat/events`,
-each request signed with a Google ID token that the endpoint verifies before anything else happens.
-The Pub/Sub subscription stays connected either way: it is also where Workspace Events deliver
-reactions (step 8).
+**Transport: Pub/Sub pull or the HTTP endpoint — one of them, as the Chat app is configured.** A
+Chat app has exactly **one** connection setting, and ChannelGate's Settings → Google Chat →
+**Connection** must name the same one:
+
+- **Cloud Pub/Sub.** Google publishes your Chat app's events to a topic you own, and the daemon
+  pulls them over an outbound HTTPS connection: no inbound endpoint, no tunnel, no firewall rule —
+  the same posture as Slack's Socket Mode. Google delivers **no card clicks** and documents **no
+  dialogs** on this connection, so ChannelGate shows no action buttons there: answers list the typed
+  commands (`/files`, `/secrets`, `/settings <option> <value>`, `/sendfile <path>`, `/stop`,
+  `/jobs`), settings and variables open in private browser pages, and approvals arrive as private
+  signed links.
+- **HTTP endpoint URL** (step 9). Google POSTs every interaction event — messages, membership,
+  commands and clicks — to `<Public URL>/api/googlechat/events`, each request signed with a Google
+  ID token that the endpoint verifies before anything else happens, and waits for a synchronous
+  answer. Buttons work, and **Settings** and **Variables** open as native dialogs. The Pub/Sub topic
+  and subscription become **optional**: they are needed only for reaction and edit events
+  (Workspace Events, step 8).
+
+`buttons` and `modals` are therefore live capabilities: only a transport running on the HTTP
+endpoint connection confirms them (`src/platforms/googlechat/connection.ts`).
 
 ### Setup
 
@@ -74,9 +83,10 @@ reactions (step 8).
      add-on* when configuring a new standalone app. This publisher is **not** the one to use for
      an add-on.
 6. **ChannelGate:** in Settings → Chat connections → *Google Chat*, paste the JSON key from step 3,
-   enter `projects/<project>/subscriptions/<subscription>`, **Save**, then **Connect**. A
-   *Connected — pulling …* status confirms the subscription can be polled; it does not establish
-   that Google Chat can publish to the topic.
+   choose **Connection → Cloud Pub/Sub**, enter `projects/<project>/subscriptions/<subscription>`,
+   **Save**, then **Connect**. A *Connected — Pub/Sub connection (pulling …)* status confirms the
+   subscription can be polled; it does not establish that Google Chat can publish to the topic.
+   (For an endpoint-only setup skip steps 2, 3's subscription grant and 5, and follow step 9.)
 7. **Test:** add the Chat app to a space or open a direct message, then send a **new** message
    mentioning it in a space. Check for an actual ChannelGate reply. The sender must also be an
    approved user in ChannelGate's **Users** settings; otherwise the app responds that the user
@@ -112,7 +122,9 @@ short-circuit that.
       standalone app), so the step 5 grant on the topic already covers it. Events then arrive
       through the subscription ChannelGate already pulls.
    4. In Settings → Chat connections → *Google Chat*, enter **Reaction events topic**
-      `projects/<project>/topics/<topic>` (the same topic), **Save** and **Connect**. The status
+      `projects/<project>/topics/<topic>` (the same topic), **Save** and **Connect**. With the HTTP
+      endpoint connection, also save the **Pub/Sub subscription** on that topic (steps 2–3): it is
+      then used only for these events, and without it the topic is ignored with a warning. The status
       line reads `reactions N/M spaces` once subscriptions are active, or names the error.
 
    Subscriptions carry the reaction data, which Google caps at four hours, so ChannelGate renews
@@ -127,7 +139,7 @@ short-circuit that.
    acts only within an hour, on a message under six days old that the app has not already
    handled, and only once the app's own `users/…` id is known (above).
 
-9. **Optional — working card buttons (HTTP endpoint connection).** Card and button clicks reach a
+9. **HTTP endpoint connection — buttons and dialogs.** Card and button clicks reach a
    Chat app only through an HTTP endpoint connection
    ([Google's connection settings](https://developers.google.com/workspace/chat/configure-chat-api);
    the Workspace Events API has no click event type). ChannelGate serves that endpoint on the same
@@ -142,27 +154,69 @@ short-circuit that.
       `chat@system.gserviceaccount.com`, which is always accepted; if the app's *Authentication
       Audience* is set to the project number rather than the URL, also enter the **Google Cloud
       project number**.
-   3. **Save**, then **Connect** (the endpoint is armed at connect time; the status line reads
-      `endpoint https://…/api/googlechat/events`).
+   3. Choose **Connection → HTTP endpoint URL**, **Save**, then **Connect** (the endpoint is armed
+      at connect time; the status line reads `HTTP endpoint connection (https://…/api/googlechat/events;
+      buttons and dialogs)`). The Pub/Sub subscription may be left empty; keep it (and the topic)
+      only for reaction and edit events (step 8).
    4. On the Chat API Configuration page set **Connection settings → HTTP endpoint URL** to that
       exact URL (for a standalone app choose the *HTTP endpoint URL* authentication audience unless
-      you entered the project number) and **Save**. Keep the Pub/Sub subscription and topic:
-      reaction events (step 8) still arrive through them.
-   5. **Test:** mention the app, then press **Files** under its answer. A private "Conversation
-      files" card must open with no red error line. Switching the connection back to the topic
-      restores the previous behaviour; the endpoint keeps answering `401` to anything Google did
-      not sign for this app.
+      you entered the project number) and **Save**.
+   5. **Test:** mention the app, then press **Files** under its answer: a private "Conversation
+      files" card must open with no red error line. Press **Settings**: a settings dialog only you
+      can see must open. Switching both settings back to the topic restores the Pub/Sub behaviour;
+      the endpoint keeps answering `401` to anything Google did not sign for this app.
 
    Every request is verified before it is read: RS256 against Google's published keys, issuer
    `accounts.google.com`, audience equal to the configured endpoint URL (or the project number for
    the standalone JWT form), `email_verified`, and the sender exactly as configured. Requests that
    fail answer `401` with no detail; an endpoint with no Public URL answers `503` naming the remedy.
-   Google waits at most 30 seconds for a synchronous reply, so the endpoint acknowledges with an
-   empty object as soon as the event is durably queued and everything ChannelGate says back goes
-   through the Chat REST API, exactly as for a pulled event. Dialogs are still not used.
+   Google waits at most 30 seconds for a synchronous reply. Ordinary events are acknowledged with an
+   empty object as soon as they are durably queued, and everything ChannelGate says back goes
+   through the Chat REST API, exactly as for a pulled event. **Dialog** events are the exception:
+   only the synchronous answer can open, update or close a dialog, so they are handled inside the
+   request (a 25-second budget) and answered with Google's documented shapes —
+   `actionResponse { type: DIALOG, dialogAction }` for a standalone app, `action.navigations`
+   (`pushCard` / `endNavigation: CLOSE_DIALOG`) for a Workspace add-on. They never enter the
+   durable inbox, so a dialog's form (which may hold a credential) is never stored.
+
+10. **Optional — code spaces (`open_code_channel`).** Google Chat has no code-channel product, so
+    a code space is a NEW named space the app creates for one task with **app authentication**
+    ([`spaces.create`](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces/create),
+    [`spaces.members.create`](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces.members/create)).
+    Both need scopes a Google Workspace administrator approves once, so the feature is **off** until
+    you say that approval exists:
+    1. Add `https://www.googleapis.com/auth/chat.app.spaces` and
+       `https://www.googleapis.com/auth/chat.app.memberships` to the app-authentication scopes of
+       the ChannelGate service account (the same Marketplace SDK configuration as step 8), and have
+       a Workspace administrator **approve** them. ChannelGate mints them on a separate token, so a
+       missing approval never affects messaging, reactions or history reads.
+    2. In Settings → Chat connections → *Google Chat*, tick **Code spaces** and **Save** (applies at
+       once, no reconnect; `GOOGLE_CHAT_CODE_SPACES=1` in `.env` does the same when the setting
+       was never saved).
+
+    Off, a request is refused before any approval card with this remedy. On but unapproved, Google
+    refuses the token or the call and the card's outcome names the scopes. Card buttons need step 9
+    (otherwise approve on the admin UI's Approvals page).
 
 ### Notes and limits
 
+- **Code spaces** (with Setup step 10): in a thread of a named space, a requester's explicit ask
+  makes the agent call `open_code_channel`; the requester (or an admin) approves the card. The
+  gateway then creates the space (named after the task unless a name was given; a name already used
+  in the organization gets a numeric suffix), adds the requester — as a space manager when Google
+  accepts the role, else as a member; the app itself is never a manager of a space it creates —
+  registers it as a child of the origin space (same folder, access policy, secrets, skills and mode,
+  re-projected on every message), creates the task branch `code/<slug>` in a worktree when the folder
+  is a git repository, posts an opening message and runs the first turn there as the requester (with
+  the origin thread's earlier messages when the history scope of step 8 is approved). The whole
+  space is one engine session; replies go into the thread of the message answered, and people must
+  @-mention the app there like in any space. There are no artifact tabs or context bar:
+  `update_code_channel` renames the space, posts the pull-request link or a per-file summary of the
+  branch's changes. `archive_code_channel` (a card anyone working there approves) posts the wrap-up
+  in the space and in the origin thread, renames the space `Archived: …` and makes the gateway
+  refuse further work there; the space is never deleted (that would need `chat.app.delete` and
+  destroys history) and the task branch stays. The app cannot add people outside the organization;
+  teammates are added from the space's member list.
 - **Attachments in:** files uploaded directly in Chat are downloaded through `media.download`. A file
   shared from the Drive picker needs a user-OAuth Drive scope ChannelGate deliberately does not
   request — those are reported as skipped rather than silently dropped.
@@ -181,8 +235,8 @@ short-circuit that.
   requester from a copy of the source thread's engine session; the source thread gets the links.
   The copy waits for the source's running turn, and later messages to the source wait until every
   child has its copy. DMs, group chats and spaces without threads are refused with the reason.
-  The card's buttons need the HTTP endpoint connection like every card; otherwise decide it on
-  the admin UI's Approvals page.
+  Over the HTTP endpoint the card's buttons decide it; over Pub/Sub the requester gets private
+  signed decision links (or decides on the admin UI's Approvals page).
 - **Editing and pacing:** 1 write/sec per space, shared with every other app in it. ChannelGate
   paces its own writes to each space one second apart, retries rate limits and server errors with
   jitter (honoring `Retry-After` up to 30 s; longer waits fail with the wait named in the log) and
@@ -190,20 +244,28 @@ short-circuit that.
   edits rather than deletes; a leftover working message becomes "Finished — the answer is below".
 - **Formatting:** Markdown tables and `#`–`###` headings render; a deeper heading is sent as `###`.
   Single newlines are sent as hard line breaks.
-- **Private controls:** app-authenticated `privateMessageViewer` keeps settings, files and browser
-  credential-entry links visible only to their requester in the original space. Opened drafts
-  expire after 15 minutes; reply menu buttons are sealed and remain usable after restarts.
+- **Private controls:** app-authenticated `privateMessageViewer` keeps settings launchers, files
+  and browser credential-entry links visible only to their requester in the original space. The
+  settings dialog is visible only to whoever opened it and is the private settings window: personal
+  and organization variables, the person's own connections and email accounts, and new credential
+  values (never shown or prefilled; Google Chat cannot mask the field while typing). Opened
+  controls and dialogs expire after 15 minutes of inactivity; reply menu buttons are sealed and
+  remain usable after restarts.
+- **Long button labels:** a button row with a label wider than 48 columns is shown as numbered
+  text with numbered buttons, so nothing is silently cut at Google's 80-character limit.
 - **Commands:** `/help` shows compact expandable Cards v2 with a full-text fallback. `/settings`,
   `/secrets` and `/model` open settings tabs and separate channel/session runtime scopes. The
   runtime tab and the typed `/model` and `/license` commands select harness, engine license, model
   and effort as described for `/model` under Microsoft Teams below. In spaces
   mention the bot before a typed command; configured registered slash-command events also work.
-  Credential entry uses private browser forms; no value is shown or prefilled. Cards render on
-  both connections, but their **buttons act only with the HTTP endpoint connection** (Setup step
-  9); dialogs are never used. Stop/status use a separate durable control queue. A request queued
-  behind busy work gets a **Steer conversation** / **Cancel request** card (its sender or an
-  admitted admin); a background job's started notice carries **Check status**, answered privately,
-  and `/jobs` lists the conversation's running jobs privately.
+  Over the HTTP endpoint, `/settings` and `/secrets` post a private **Open settings** / **Open
+  variables** launcher and the reply menu's **Variables** / **Settings** open the dialog directly;
+  over Pub/Sub they answer with the typed commands and private browser links. No credential value is
+  ever shown or prefilled. Stop/status use a separate durable control queue. Over the HTTP endpoint
+  a request queued behind busy work gets a **Steer conversation** / **Cancel request** card (its
+  sender or an admitted admin) and a background job's started notice carries **Check status**,
+  answered privately; over Pub/Sub the queue notice is text and `/jobs` lists the conversation's
+  running jobs privately on both.
 - **Reactions** (with Setup step 8): the configured start emoji on a person's message runs its text
   as the **reactor**, and on the app's answer continues that task; 🛑 on the request or the working
   message stops that session's active and queued work, including a turn already running (its
@@ -561,10 +623,14 @@ Native settings dialogs are available; broadcast mentions remain unavailable.
 - Agents use `share_file` to deliver **Open file** in the current Teams conversation. No
   Composio connection or public link is needed; the gateway Public URL is required for its
   authenticated browser downloads. Slack-only tools are not exposed to Teams or Google Chat.
-- **Code channels are Slack-only.** `open_code_channel`, `update_code_channel` and
-  `archive_code_channel` register only where the `codeChannels` capability is declared (Slack). The
-  Slack app needs `features.code_channels.enabled` and the `code_channels:manage` scope from
-  `slack-app-manifest.json`; Slack decides eligibility per workspace and account at creation time.
+- **No code channels on Teams.** `open_code_channel`, `update_code_channel` and
+  `archive_code_channel` register where the `codeChannels` capability is declared: `native` on
+  Slack (the Slack app needs `features.code_channels.enabled` and the `code_channels:manage` scope
+  from `slack-app-manifest.json`; Slack decides eligibility per workspace and account at creation
+  time) and `space` on Google Chat (Setup step 10). Teams declares `none`: creating a channel or a
+  group chat for a task needs Microsoft Graph application permissions (`Channel.Create`,
+  `ChannelMember.ReadWrite.All` or `Chat.Create`) and tenant-wide admin consent the bot does not
+  request.
 - `/settings` → MCPs → **My connections** saves or disconnects personal Composio
   tokens inside the Teams window. Stored values are never prefilled; inputs are masked.
 - Native approvals stay on their source-thread card without supplemental decision-link DMs.
@@ -718,13 +784,15 @@ request's thread or quote it):
 | Attachments in | ✅ | partial | partial |
 | Threads | ✅ | spaces only | channels only |
 | Live progress rendering | ✅ | working placeholder → answer | working placeholder → answer (branch) |
-| Interactive approval buttons | ✅ | native Cards v2 | native cards (branch) |
-| Approvals by signed link | ✅ (in addition to the buttons) | native cards; legacy connector fallback | native thread cards; no supplemental links |
+| Interactive approval buttons | ✅ | native Cards v2 (HTTP endpoint connection) | native cards (branch) |
+| Approvals by signed link | ✅ (in addition to the buttons) | Pub/Sub connection: private links instead of buttons | native thread cards; no supplemental links |
+| Settings / variables in a dialog | ✅ modal | ✅ native dialog (HTTP endpoint connection) | ✅ task module |
 | Session commands | full Slack controls | native help/settings/files + text controls, `/tasks`, `/context`, `/compact`, `/loop` | text subset + `/tasks`, `/context`, `/compact`, `/loop` + native settings/files (branch) |
 | Message actions (a message's own menu) | message shortcuts | ❌ (no message menu for Chat apps) | message extension: Ask, Browse files, Variables (manifest block) |
 | Reaction controls (start / stop / acknowledge) | ✅ | with Workspace Events (setup step 8) | with event delivery |
 | Composio SDK identities (Enterprise) | ✅ | ✅ | ✅ |
 | Native tables / charts / Lists / canvases | ✅ | ❌ | ❌ |
+| Code channels (`open_code_channel`) | ✅ Slack Code (tabs, context bar) | a new space per task, after admin scope approval (setup step 10) | ❌ |
 | Escalation to full-access in an admin-mode channel | ✅ | ❌ | ❌ |
 
 The last row is not an oversight. Escalation requires an interactive permission prompt the author
@@ -735,9 +803,10 @@ every other run — which fails closed.
 are unchanged. Alongside them, each approval card and each busy-thread card is also minted as
 short-lived, single-use, HMAC-signed URLs — one per action the recipient may take — delivered
 **privately to the person who raised the request**: an ephemeral where the platform has one
-(Slack). Google Chat and Teams use their original conversation's native approval card and
-does not mint or send supplemental links; failed card delivery refuses the action with retry
-guidance there. Opening a link shows a confirmation
+(Slack). Teams, and Google Chat on the HTTP endpoint connection, use their original conversation's
+native approval card and do not mint supplemental links; failed card delivery refuses the action
+with retry guidance there. Google Chat on the Pub/Sub connection cannot receive a click, so its
+approvals are decided only through these private links (delivered as a direct message). Opening a link shows a confirmation
 page and decides nothing; the page's Confirm button performs the decision through exactly the code
 a button click runs. The gateway needs a **Public URL** for a link to be reachable from outside the
 host, and the behaviour is Settings → Chat connections → **Approval links** (`auto` / `always` / `off`).
@@ -745,8 +814,9 @@ See `FEATURES.md` → Modes & approvals for the security properties.
 
 On `teams-ms`, native Teams approval cards call the shared actor-checked decision path. Inline
 cards do not automatically widen the engine permission policy: escalation remains separately
-gated, and its live acceptance must pass before release. Google Chat uses requester-only Cards v2
-settings panels; Teams native settings dialogs are implemented. Slack's full busy-thread
+gated, and its live acceptance must pass before release. Google Chat opens native settings dialogs
+on the HTTP endpoint connection and requester-only cards or browser forms otherwise; Teams native
+settings dialogs are implemented. Slack's full busy-thread
 interaction flow remains unavailable in Teams.
 
 ---

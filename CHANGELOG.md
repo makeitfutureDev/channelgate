@@ -14,6 +14,16 @@
   or an admin can stop it.
 - Teams `/help` keeps every command in one message and moves the topic detail behind
   `/help <topic>`; the help card still has every topic.
+- Google Chat can run on the HTTP endpoint connection alone: the Pub/Sub subscription is now
+  optional and only needed for reaction and edit triggers. Settings → Google Chat has a
+  **Connection** choice that must match the Chat app's own Connection settings.
+- Google Chat on the HTTP endpoint: **Settings** and **Variables** open as a native dialog only you
+  can see, where new variable values can be entered (never shown or prefilled).
+- Google Chat on the Pub/Sub connection no longer shows buttons that do nothing: answers list the
+  typed commands, settings and variables open in private browser pages, and approvals arrive as
+  private links.
+- Google Chat buttons with long labels (a long file name, for example) are listed as numbered
+  options with numbered buttons instead of being cut off.
 - Teams: installing the app in a personal chat now sends one welcome message — what you can do
   if you are approved, how to get approved if not (installing never approves anyone). Renamed
   channels and chats update their name in ChannelGate, and removing the app or deleting a channel
@@ -64,6 +74,15 @@
   `platform`, `chatThread` and `threadKey`; Slack's fields are unchanged.
 - `conversationKey` now works for Google Chat spaces and Teams conversations: later API events
   with the same key post into the same thread and continue the same agent session.
+- Google Chat: code channels ("code spaces"). Asked in a thread of a space, the agent can open a
+  new Google Chat space for one task after the requester approves the card: the requester is added,
+  the space works in the same folder with the same access, secrets and skills, on its own branch
+  when the folder is a git repository, and the agent starts working there. `update_code_channel`
+  renames the space, posts the pull request or a summary of the branch's changes;
+  `archive_code_channel` posts the wrap-up here and in the origin thread and stops work in the
+  space (it is never deleted). Off until a Workspace administrator approves the Chat app's
+  `chat.app.spaces` and `chat.app.memberships` scopes and an admin ticks Settings → Google Chat →
+  Code spaces; before that a request is refused with the remedy. Teams has no code channels.
 
 ## 0.7.0 — candidate, pending approval
 

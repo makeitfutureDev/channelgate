@@ -14,19 +14,23 @@ import { createConversationSettingsGrantUrl } from '../../web/conversation-setti
 import { rememberReplySession } from '../reply-sessions.js';
 import { googleChatWorkspaceContext } from './workspace-access.js';
 import { isSpaceName, isMessageName, isThreadName } from './api.js';
-import { chatText, chatButtons, chatAction, chatLink, chatCard, validateChatCard, controlError, GoogleChatControlError } from './cards.js';
+import { chatText, chatButtons, chatAction, chatDialogAction, chatLink, chatCard, validateChatCard, controlError, GoogleChatControlError } from './cards.js';
 import { googleChatHelpText, createGoogleChatHelpCard } from './help.js';
 import { buildGoogleChatSettings, handleGoogleChatSettings, createGoogleChatSettingsContext } from './settings.js';
 import { parseSettingsCommand, GOOGLE_CHAT_SETTINGS_USAGE } from './settings-commands.js';
 import { handleGeneral } from '../msteams/settings-general.js';
-import { verifyMenuAction } from './reply-menu.js';
+import { verifyMenuAction, menuActionData } from './reply-menu.js';
+import { createGoogleChatDialogs } from './dialogs.ts';
 import { handlePlatformApproval } from '../../slack/approvals.js';
 import { createConversationControls } from '../conversation-controls.js';
 import { createGoogleChatQueueControls } from './queue-controls.js';
 import { createGoogleChatBackgroundControls } from './background-controls.js';
 
 const FORMS = /^(?:(?:channel|thread)_(?:engine|license|also|model|effort)|access_(?:mode|access|manageAccess|autoMode|cleanMode|allowNetwork|skillRuntimeSwap|allowedUsers|managers)|skillTemplate|resumeCommand|scope|comment|settingsPage)$/;
-export function googleChatActionData(event) {
+// The private settings DIALOG (dialogs.ts) also takes the credential forms a posted card never may:
+// variables, connections and email accounts. Their values are used once and never stored here.
+const DIALOG_FORMS = /^(?:variable(?:Scope|Name|Value|HostsMode|Hosts)|composioToken(?:Label)?|makeToolbox(?:Url|Key)|personalComposioToken|emailScope|name|address|displayName|(?:imap|smtp)(?:Host|Port|User|Password))$/;
+export function googleChatActionData(event, { dialog = false } = {}) {
   const fn = event.action?.function;
   if (typeof fn !== 'string' || !/^[a-z][a-z0-9_.-]{0,79}$/.test(fn)) throw new Error('Invalid card action.');
   const supplied = event.action?.parameters || {};
@@ -45,7 +49,7 @@ export function googleChatActionData(event) {
   const ignoreInputs = data.cgInputs === 'none';
   delete data.cgInputs;
   for (const [key, input] of Object.entries(ignoreInputs ? {} : event.formInputs || event.commonEventObject?.formInputs || {})) {
-    if (!FORMS.test(key)) continue;
+    if (!FORMS.test(key) && !(dialog && DIALOG_FORMS.test(key))) continue;
     const values = input?.stringInputs?.value;
     if (!Array.isArray(values) || values.length > 100 || values.some(value => typeof value !== 'string' || value.length > 8000)) throw new Error('Invalid card form.');
     data[key] = values.join(',');
@@ -70,6 +74,10 @@ export function createGoogleChatControls({ connector, conversation = createConve
   const states = new Map();
   const queue = createGoogleChatQueueControls({ connector, conversation, log });
   const background = createGoogleChatBackgroundControls({ connector, log });
+  const dialogs = createGoogleChatDialogs({ connector, authorize, actionData: googleChatActionData, controlMessage: googleChatControlMessage, now, log });
+  // What this CONNECTION delivers (connection.ts): clicks and dialogs over the HTTP endpoint only.
+  const interactive = () => connector.capabilities?.buttons === true;
+  const dialogsOpen = () => interactive() && connector.capabilities?.modals === true;
   const prune = () => { for (const [id, state] of states) if (state.expires <= now()) states.delete(id); while (states.size >= 500) states.delete(states.keys().next().value); };
   const grant = state => ({ channelId: state.message.conversationId, slug: state.entry.slug, ownerId: state.message.userId, threadTs: state.sessionKey });
   const ownerResource = state => state.message.raw?.senderName || state.message.userId;
@@ -131,11 +139,12 @@ export function createGoogleChatControls({ connector, conversation = createConve
     await rememberIdentity(state.message.userId, state.message.raw?.senderName);
     const context = await authorize(grant(state), { connector });
     state.meta = context.meta;
-    let card = kind === 'file' ? await preview(state, id, context) : kind === 'files' ? await files(state, id, context)
-      : await buildGoogleChatSettings(state, id, { connector, authorize });
+    let card = kind === 'file' ? await preview(state, id, context)
+      : kind === 'files' ? (interactive() ? await files(state, id, context) : await typedFiles(state, context))
+        : interactive() ? await buildGoogleChatSettings(state, id, { connector, authorize }) : typedSettings(state);
     // Typed commands work even where Chat cannot deliver this card's clicks (a Pub/Sub connection).
     // They sit folded under the settings themselves: one visible line, the list behind "Show more".
-    if (kind === 'settings') card = validateChatCard({ ...card, sections: [...card.sections, { header: 'Typed commands', collapsible: true, uncollapsibleWidgetsCount: 1,
+    if (kind === 'settings' && interactive()) card = validateChatCard({ ...card, sections: [...card.sections, { header: 'Typed commands', collapsible: true, uncollapsibleWidgetsCount: 1,
       widgets: [chatText('Buttons not responding? Type a setting instead.'), chatText(GOOGLE_CHAT_SETTINGS_USAGE)] }] });
     states.set(id, state);
     try {
@@ -145,6 +154,46 @@ export function createGoogleChatControls({ connector, conversation = createConve
       rememberReplySession(state.message.conversationId, state.messageId, state.sessionKey);
       return sent;
     } catch (error) { states.delete(id); throw error; }
+  }
+  // Pub/Sub connection: Google delivers no clicks, so the controls are what can be TYPED, plus the
+  // private browser pages a link button opens (a link needs no click delivery).
+  function typedSettings(state) {
+    const widgets = [chatText('Buttons are unavailable on this Google Chat connection, so settings are typed.'), chatText(GOOGLE_CHAT_SETTINGS_USAGE)];
+    const base = publicUrl();
+    const links = base ? ['secrets', 'mcp'].map(tab => [tab, createConversationSettingsGrantUrl({ ...grant(state), baseUrl: base, tab })]).filter(([, url]) => url) : [];
+    if (links.length) widgets.push(chatText('Variables, connections and email accounts open in your private browser settings.'),
+      chatButtons(links.map(([tab, url]) => chatLink(tab === 'secrets' ? 'Open variables' : 'Open connections', url))));
+    else widgets.push(chatText('An administrator must set the gateway Public URL to manage variables and connections from a browser.'));
+    return chatCard(state.tab === 'secrets' ? 'Conversation variables' : 'Conversation settings', widgets);
+  }
+  async function typedFiles(state, context) {
+    const listing = await listVisibleDirectory(context.root, normalizeRelativePath(state.relative || ''), { page: 0, pageSize: 30 });
+    const rows = listing.entries.filter(item => item.accessible !== false)
+      .map(item => `${item.type === 'directory' ? '📁' : '📄'} ${item.relative}${item.type === 'directory' ? '/' : ''}`);
+    const widgets = [chatText(`Folder: /${listing.relative}${listing.totalPages > 1 ? ` — first ${rows.length} entries` : ''}`), chatText(rows.join('\n') || 'This folder is empty.'),
+      chatText('Type /files <folder> to list a folder, or /sendfile <path> to preview and download a file.')];
+    const base = publicUrl();
+    if (base && canEditChannelFiles(effectiveMeta(context.meta), { isAdminUser: context.userIsAdmin })) {
+      widgets.push(chatButtons([chatLink('Upload files', createFileUploadGrantUrl({ ...grant(state), baseUrl: base, relative: listing.relative }))]));
+    }
+    return chatCard('Conversation files', widgets);
+  }
+  // HTTP endpoint connection: /settings and /secrets post a private launcher whose button opens the
+  // settings DIALOG. The button is a sealed reply-menu action: it carries no state and survives a
+  // restart, and the dialog re-authorizes whoever opens it.
+  async function launcher(args, kind) {
+    await rememberIdentity(args.message.userId, args.message.raw?.senderName);
+    const button = chatDialogAction(kind === 'secrets' ? 'Open variables' : 'Open settings', `menu.${kind}`, '', menuActionData({ kind,
+      conversationId: args.message.rawConversationId, sessionKey: args.sessionKey, authorId: args.message.userId }));
+    const opened = chatCard(kind === 'secrets' ? 'Conversation variables' : 'Conversation settings', [
+      chatText('Opens a settings window only you can see. Variable values are write-only: they are never shown or prefilled.'),
+      chatButtons([button])]);
+    const card = validateChatCard({ ...opened, sections: [...opened.sections,
+      { header: 'Typed commands', collapsible: true, uncollapsibleWidgetsCount: 0, widgets: [chatText(GOOGLE_CHAT_SETTINGS_USAGE)] }] });
+    const sent = await connector.postCard({ conversationId: args.message.rawConversationId, threadKey: args.message.threadKey,
+      card, text: kind === 'secrets' ? 'Conversation variables' : 'Conversation settings', privateTo: args.message.raw?.senderName || args.message.userId });
+    rememberReplySession(args.message.conversationId, sent?.messageId, args.sessionKey);
+    return sent;
   }
   async function applySettingsCommand(args, text) {
     const parsed = parseSettingsCommand(text);
@@ -174,6 +223,7 @@ export function createGoogleChatControls({ connector, conversation = createConve
     }
     try {
       if (name === 'sendfile' && !command[2]?.trim()) throw controlError('Use /sendfile followed by a workspace-relative file path.');
+      if ((name === 'settings' || name === 'secrets') && dialogsOpen()) { await launcher(args, name); return true; }
       await open({ ...args, tab: name === 'secrets' ? 'secrets' : 'general', relative: normalizeRelativePath(command[2]?.trim() || '') },
         name === 'sendfile' ? 'file' : name === 'files' ? 'files' : 'settings');
     } catch (error) { await args.reply(googleChatControlMessage(error)); }
@@ -249,6 +299,6 @@ export function createGoogleChatControls({ connector, conversation = createConve
     return open({ message: { conversationId: channelId, rawConversationId: channelId.slice(6), userId: authorId,
       threadKey: isThreadName(threadKey) ? threadKey : '', isDM: Boolean(meta.isDM), raw: { senderName: user?.googleChatUserName || '' } }, entry, meta, sessionKey: threadKey, relative: normalizeRelativePath(relative) }, 'file');
   }
-  return { onCommand, onCard, shareFile, queueNotice: queue.notice, conversation,
-    recordUser: message => rememberIdentity(message.userId, message.raw?.senderName), stop() { states.clear(); } };
+  return { onCommand, onCard, onDialog: dialogs.onDialog, shareFile, queueNotice: queue.notice, conversation,
+    recordUser: message => rememberIdentity(message.userId, message.raw?.senderName), stop() { states.clear(); dialogs.stop(); } };
 }

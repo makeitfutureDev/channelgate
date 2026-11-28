@@ -85,6 +85,80 @@ the other controls on both engines):
    request runs shows it running (and C's queued message as another person's); "@bot /compact"
    compacts on Claude and is refused with "/clear" guidance on Codex.
 
+## Google Chat HTTP endpoint connection and dialogs (2026-11-28)
+
+Automated:
+
+```sh
+node --test test/googlechat-http-connection.test.js test/googlechat-webhook.test.js \
+  test/googlechat-controls.test.js test/googlechat-settings-commands.test.js test/platforms.test.js
+```
+
+- [x] `googlechat-http-connection`: live capabilities are validated ceilings (unknown, non-boolean
+  or undeclared keys rejected; a key without a hook rejected) and fail closed (throw, missing,
+  non-`true`; dialogs never without buttons); Google Chat's `buttons`/`modals` follow the running
+  connector — HTTP yes, Pub/Sub no, disconnected no — while static facts stay; connection rules
+  (stored subscription ⇒ Pub/Sub, endpoint-only needs a Public URL or project number, a Public URL
+  alone never enables buttons); Settings accept an endpoint-only configuration and still require
+  the subscription for Pub/Sub; the webhook returns a handler-supplied body only after the token
+  verified, `{}` otherwise; the documented dialog answer shapes for standalone apps and add-ons;
+  dialog events parsed in both payload shapes, a missing source message allowed only for a dialog;
+  an endpoint-only transport starts with no puller and no reaction subscriptions; a dialog event is
+  answered inside the request, its credential never reaches `inbound_events`, and over Pub/Sub it is
+  dropped; `/secrets` posts a private launcher whose OPEN_DIALOG button opens the variables dialog
+  with an empty value input and no browser-form detour; a saved dialog variable is stored and never
+  echoed; add-on answers are `pushCard`; a stranger, a closed window and an expired state are
+  refused inside the dialog; the reply menu opens Variables/Settings as dialogs over HTTP and lists
+  typed commands over Pub/Sub; over Pub/Sub `/settings` and `/files` carry only link buttons, typed
+  commands and a text listing; the connector strips action buttons (keeps links, drops an empty
+  card); the queue card is not posted and approvals go to private links over Pub/Sub; long labels are
+  numbered across the card (escaped, emoji width two, short rows untouched, actions unchanged) and
+  long reply-menu file names and text option lists are numbered.
+- [x] Updated fixtures: `googlechat-webhook` (an HTTP-connection transport reports
+  `HTTP endpoint connection (…; buttons and dialogs); Pub/Sub … for reaction and edit events`; a
+  Pub/Sub one names its mode), `googlechat-controls` and `googlechat-settings-commands` connectors
+  declare click delivery, `platforms` (disconnected Google Chat has no buttons or dialogs).
+
+Live acceptance (fixtures: the QA Google Workspace Chat app as a **Workspace add-on** and, where
+noted, a **standalone** app; a named threaded QA space where the app is a member; approved member
+A and unapproved member U; gateway Public URL reachable by Google). None of these were executed in
+this slice.
+
+1. **GCHAT-HTTP-ONLY-01 (engine-independent) — endpoint-only connection.** Setup: Settings →
+   Google Chat → Connection *HTTP endpoint URL*, clear the Pub/Sub subscription and reaction topic,
+   Save, Connect; the Chat app's Connection settings point at the displayed endpoint. Pass: status
+   reads `Connected — HTTP endpoint connection (https://…/api/googlechat/events; buttons and
+   dialogs)`; A's DM "hello" gets an answer; no Pub/Sub pull errors in the log.
+2. **GCHAT-HTTP-ONLY-CLAUDE-01 / GCHAT-HTTP-ONLY-CODEX-01 — a turn on the endpoint.** Same setup,
+   channel on Claude then Codex. A in the space: "@app reply with exactly HTTP-ONLY-OK". Pass: the
+   working line then `HTTP-ONLY-OK` in the thread, with the Files / Variables / Settings menu.
+3. **GCHAT-DIALOG-01 (engine-independent) — settings dialog.** A sends "@app /settings" and presses
+   **Open settings**. Pass: a dialog opens (no new message in the space); switching Section to MCP
+   updates the dialog in place and shows *My connections*; turning Auto on from the Agent page says
+   saved and the next `/status` shows Auto on; U pressing A's launcher sees "belong to the original
+   requester". Repeat once on the standalone app.
+4. **GCHAT-DIALOG-SECRETS-01 (engine-independent) — write-only variable.** A presses **🔑 Variables**
+   under an answer, enters scope channel, name `QA_DIALOG_TOKEN`, value `qa-dialog-value-1`, Save.
+   Pass: the dialog lists `QA_DIALOG_TOKEN · ••••ue-1` and the value input is empty; the value
+   appears in no Chat message, no gateway log line and no `inbound_events` row.
+5. **GCHAT-DIALOG-SECRETS-CLAUDE-01 / -CODEX-01 — the variable reaches a run.** After case 4, on
+   Claude then Codex: "@app print the length of $QA_DIALOG_TOKEN, never its value". Pass: the answer
+   says 17 and never contains the value.
+6. **GCHAT-PUBSUB-DEGRADE-01 (engine-independent) — no dead buttons.** Setup: Connection *Cloud
+   Pub/Sub* with the subscription, the Chat app on the topic. A asks "@app hi". Pass: the answer's
+   footer lists `/files · /secrets · /settings` and has no buttons; "@app /settings" privately shows
+   the typed commands with **Open variables** / **Open connections** links that open the browser
+   form; "@app /settings auto on" saves; a second message while a turn runs gets "Queued in this
+   session (position 1)" with no Steer/Cancel card.
+7. **GCHAT-PUBSUB-APPROVAL-CLAUDE-01 / -CODEX-01 — approvals by link.** Pub/Sub setup, a Worker
+   channel without Auto, Claude then Codex: "@app create the file qa-approval.txt containing ok".
+   Pass: the space shows "Approval requested … Check your private chat for decision links"; A's DM
+   holds the signed links; Approve once creates the file.
+8. **GCHAT-LONG-LABEL-01 (Claude) / -02 (Codex) — numbered options.** "@app create
+   `quarterly-financial-results-and-forecast-for-the-board-meeting-final-v7.md` and mention its
+   path". Pass: under the answer the file appears as `1. 📄 quarterly-…-v7.md` in full text with a
+   button labelled `1` that opens its preview.
+
 ## Teams membership, onboarding, reconcile and doctor (0.7.1, 2026-11-28)
 
 Automated:
@@ -18617,3 +18691,55 @@ Composio project key in the channel inventory:
   delivery and silent startup. Have the task delegate a harmless marker to a background agent.
   Verify each job notice and the final marker have the original root as their Slack `thread_ts`
   and appear once. Confirm the next schedule fire still starts a fresh engine session.
+
+## Google Chat code spaces (`open_code_channel` on Google Chat)
+
+- [x] Automated: `node --test test/googlechat-code-spaces.test.js test/code-channels.test.js
+  test/platforms.test.js test/platform-ingest.test.js test/mcp-control-plane-approval.test.js` —
+  the declared capability (`codeChannels`: Slack `native`, Google Chat `space`, Teams `none`);
+  the operator switch off by default, read live, a saved setting beating `GOOGLE_CHAT_CODE_SPACES`;
+  off or disconnected refuses before any approval card and creates nothing; `spaces.create` with
+  `SPACE`, `customers/my_customer`, the task as description and a deterministic per-attempt request
+  id, a numeric name suffix on `ALREADY_EXISTS`; the requester added by `users/<email>` as
+  `ROLE_MANAGER`, falling back to a member, and a refused membership naming the created space and
+  registering nothing; an origin outside the space refused; the qualified `gchat:spaces/…` child
+  registration inheriting the origin's folder, secrets and policy with a task worktree; the opening
+  message top-level and the first turn as the requester in its thread (no session copied, the origin
+  thread as context); the Google Chat preamble (mention-gated, no tabs); the app-scope client's
+  exact URLs, bodies, path validation, and an unapproved scope (token mint or insufficient-scope
+  403) answered with the remedy; the owner-tier card with Google Chat wording and the applied
+  outcome; refusals from a synthetic session key and inside a code space; `update_code_channel`
+  rename, PR link, invalid PR URL, change summary; `archive_code_channel` as an open-tier card that
+  posts here and in the origin thread, marks `archivedAt`, renames `Archived: …`; ingest running a
+  code space as ONE session (`code-channel`) with replies in each person's thread, refusing an
+  archived one, ordinary spaces unchanged. Slack pins: the exact Slack preamble, tool descriptions
+  and kickoff IPC are unchanged.
+- [ ] Live acceptance — prerequisite (engine-independent): in the Google Workspace test tenant add
+  `https://www.googleapis.com/auth/chat.app.spaces` and
+  `https://www.googleapis.com/auth/chat.app.memberships` to the ChannelGate service account's
+  app-authentication scopes, have a Workspace administrator approve them, tick Settings → Google
+  Chat → Code spaces, Save. Setup step 9 (HTTP endpoint) must be active for the card buttons.
+- [ ] Live acceptance — refusal while off (engine-independent): untick Code spaces. In the Google
+  Chat test space whose work folder is a git repository, as an approved member, in a thread:
+  "@app open a code channel to add a CHANGELOG line for X". Expected: the agent reports that code
+  spaces are off and names both scopes and the setting; no card is posted; no space appears. Pass:
+  no `code_channel_opened` event and no new space.
+- [ ] Live acceptance — Claude, then Codex (repeat with the space's harness set to each): tick Code
+  spaces. In a fresh thread of the same test space: "@app open a code channel to add a CHANGELOG
+  line for X". Expected: an owner-tier card "Open a Google Chat code space for: …" in the thread;
+  no space exists before the click. Approve as the requester. Expected within the turn budget: a
+  new space "Code: …" lists the requester (as space manager, or member if Google refused the role)
+  and the app; its first message names the task and the branch `code/<slug>`; the agent's first
+  reply follows in that thread (run log preamble `[Google Chat code space]`, threadKey
+  `code-channel`); `.worktrees/<slug>` exists in the folder on branch `code/<slug>`. In another
+  thread of the new space: "@app what are you working on?" — it answers there with the same task
+  context (same session). "@app post a summary of your changes" — a `📝 Changes on code/<slug>`
+  message lists the edited file. "@app archive this space" after it asks — an open-tier card;
+  approve; the wrap-up appears in the space and in the origin thread, the space is renamed
+  `Archived: …`, and "@app hello" there answers only "This code space is archived…". The space and
+  the worktree still exist. Pass: every expectation observed for both engines; a refusal of the
+  create or the membership is recorded with Google's message, not retried.
+- [ ] Live acceptance — unapproved scope (engine-independent): with Code spaces ticked but the
+  scopes not approved (or approval revoked), request and approve a code space. Expected: the card
+  outcome is "Couldn't open the code space: Google refused the app-authentication call … approve
+  the Chat app's scopes …"; messaging, reactions and history keep working. Pending live execution.

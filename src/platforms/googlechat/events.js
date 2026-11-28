@@ -40,7 +40,13 @@ export function parseChatEvent(envelope, attributes = {}) {
   if (chat.buttonClickedPayload || chat.action || envelope?.type === "CARD_CLICKED"
     || ceType.includes("widget") || ceType.includes("card") || ceType.includes("button")) {
     const payload = chat.buttonClickedPayload || chat;
+    // A dialog interaction (opening one from an OPEN_DIALOG button, a click inside one, closing it)
+    // is answered only by the synchronous HTTP response. A Workspace add-on names it under
+    // `buttonClickedPayload`, a standalone app at the top level of the event.
+    const dialogEventType = String(payload.dialogEventType || envelope?.dialogEventType || "").toUpperCase();
     return { type: "card", space: payload.space || chat.space || envelope?.space || {},
+      isDialogEvent: payload.isDialogEvent === true || envelope?.isDialogEvent === true || /^(REQUEST|SUBMIT|CANCEL)_DIALOG$/.test(dialogEventType),
+      dialogEventType, addOn: Boolean(envelope?.chat && typeof envelope.chat === "object"),
       message: payload.message || chat.message || envelope?.message || {},
       user: chat.user || envelope?.user || {},
       action: payload.action || chat.action || envelope?.action || {},
@@ -53,11 +59,14 @@ export function parseChatEvent(envelope, attributes = {}) {
   return { type: "message", ...extracted };
 }
 
-export function normalizeCardEvent(event) {
+// `dialog`: a dialog event may carry no source message (Google documents the message only for a
+// click on a message); its opaque dialog state then binds the conversation instead.
+export function normalizeCardEvent(event, { dialog = false } = {}) {
   const { message = {}, space = {}, user = {}, action = {}, commonEventObject = {} } = event;
   const spaceName = String(space.name || message.space?.name || "");
   const messageId = String(message.name || "");
-  if (!isSpaceName(spaceName) || !isMessageName(messageId) || !messageId.startsWith(`${spaceName}/messages/`)
+  const messageOk = isMessageName(messageId) && messageId.startsWith(`${spaceName}/messages/`);
+  if (!isSpaceName(spaceName) || !(messageOk || (dialog && !messageId))
     || user.type === "BOT" || !(user.email || user.name)) return null;
   const thread = String(message.thread?.name || "");
   if (thread && (!isThreadName(thread) || !thread.startsWith(`${spaceName}/threads/`))) return null;

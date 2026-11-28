@@ -25,6 +25,7 @@ import { acknowledgeReaction } from "./reaction-controls.js";
 import { getThreadSudo } from "../gateway/thread-engine.js";
 import { hydrateFreshThread, threadContextFetcher } from "./thread-hydration.js";
 import { activeAgentMail, AgentMailError, parseAskDirective } from "../gateway/agent-mail.js";
+import { CODE_CHANNEL_SESSION_KEY, isCodeChannelMeta, syncCodeChannelMeta } from "../gateway/code-channels.js";
 
 // Conversation kinds as the channel store spells them. The store's vocabulary is Slack's, and it is
 // a SECURITY value there (it decides whether a private channel's name may appear in App Home), so
@@ -111,7 +112,11 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       await connector.post({ conversationId: message.rawConversationId, threadKey: message.threadKey, text: error.message });
       return { skipped: error.code };
     }
-    const { entry, meta } = registered;
+    const { entry } = registered;
+    // A code space (gateway/code-channels.js) is a child of the space it was opened from: its
+    // policy, secrets and skills are re-projected from the origin before anything is decided here.
+    const meta = isCodeChannelMeta(registered.meta) ? await syncCodeChannelMeta(entry.slug, registered.meta) : registered.meta;
+    const codeChannel = isCodeChannelMeta(meta);
     // Trusted platform identity metadata also lets managers enroll an unapproved space member
     // as a scoped guest. Recording it grants no permission to run or use workspace controls.
     await connector.recordUser?.(message);
@@ -129,8 +134,19 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       return { skipped: "unauthorized" };
     }
 
-    const sessionKey = sessionKeyForMessage(message);
-    if (message.trigger === "reaction" && message.threadKey) message = { ...message, threadKey: sessionKey };
+    // An archived code space keeps its history, but the gateway no longer works there.
+    if (codeChannel && meta.codeChannel.archivedAt) {
+      if (!queuedNoticeOnly) await connector.post({
+        conversationId: message.rawConversationId,
+        threadKey: message.threadKey,
+        text: "This code space is archived, so the agent no longer works here. Continue in the space it was opened from, or ask there for a new code space.",
+      }).catch(() => {});
+      return { skipped: "code-channel-archived" };
+    }
+    // A code space is ONE session for the whole space; each reply still goes into the thread the
+    // person wrote in (message.threadKey), as Slack's code channels do.
+    const sessionKey = codeChannel ? CODE_CHANNEL_SESSION_KEY : sessionKeyForMessage(message);
+    if (!codeChannel && message.trigger === "reaction" && message.threadKey) message = { ...message, threadKey: sessionKey };
     if (await getThreadSudo(entry.slug, sessionKey) && !authorIsAdmin) {
       await connector.post({
         conversationId: message.rawConversationId,

@@ -28,6 +28,7 @@ import { normalizeComposioSdkPolicy } from "./composio-sdk-policy.js";
 import { enterpriseFeatureEnabled, requireEnterpriseFeature } from "../ee/feature-entitlements.js";
 // Dependency-free reaction normalization keeps reserved Teams controls out of activation lists.
 import { teamsReactionKey, teamsActivationFingerprint, DEFAULT_TEAMS_ACTIVATION_REACTIONS } from "../platforms/msteams/reactions.js";
+import { googleChatConnection, googleChatConfigured, googleChatConfigProblem, googleChatInteractive, googleChatConnectionSummary } from "../platforms/googlechat/connection.ts";
 
 // settings.json key → environment variable it feeds.
 const ENV_MAP = {
@@ -239,17 +240,20 @@ export function hasSlackConfig() {
 }
 
 // ── Google Chat ─────────────────────────────────────────────────────────────
-// A Chat app with a Cloud Pub/Sub connection: Google publishes the app's events to a topic we own
-// and the daemon PULLS them, so there is no inbound endpoint and no tunnel — the same outbound-only
-// posture as Slack's Socket Mode. Three values are needed: the service-account key (auth for both
-// the Chat REST calls and the pull), the subscription to pull from, and — only for mention
-// detection before the app has ever been mentioned — the app's own users/NNN id, which the
-// transport learns by itself from the first membership event.
+// A Chat app's ONE connection setting is either a Cloud Pub/Sub topic (the daemon PULLS events
+// through a subscription — no inbound endpoint, no buttons, no dialogs) or the HTTP endpoint URL
+// (Google POSTs every event, clicks included, to `<publicUrl>/api/googlechat/events`; buttons and
+// dialogs work, and a subscription stays optional for reaction and edit events). The operator
+// states which (`googleChatConnection`; src/platforms/googlechat/connection.ts). Always needed: the
+// service-account key (the Chat REST calls, and the pull when there is one). Optional: the app's
+// own users/NNN id, which the transport learns by itself.
 export function resolveGoogleChatConfig() {
   const s = getSettings();
+  const subscription = String(s.googleChatSubscription || process.env.GOOGLE_CHAT_SUBSCRIPTION || "").trim();
   return {
+    connection: googleChatConnection({ connection: String(s.googleChatConnection || process.env.GOOGLE_CHAT_CONNECTION || "").trim().toLowerCase(), subscription }),
     serviceAccountJson: s.googleChatServiceAccountJson || process.env.GOOGLE_CHAT_SERVICE_ACCOUNT_JSON || "",
-    subscription: String(s.googleChatSubscription || process.env.GOOGLE_CHAT_SUBSCRIPTION || "").trim(),
+    subscription,
     botUserId: String(s.googleChatBotUserId || process.env.GOOGLE_CHAT_BOT_USER_ID || "").trim(),
     // Optional. Reaction controls need Google Workspace Events subscriptions publishing to this
     // topic — the one the subscription above is attached to. Empty = no reaction controls.
@@ -260,6 +264,10 @@ export function resolveGoogleChatConfig() {
     appServiceAccount: String(s.googleChatAppServiceAccount || process.env.GOOGLE_CHAT_APP_SERVICE_ACCOUNT || "").trim().toLowerCase(),
     projectNumber: String(s.googleChatProjectNumber || process.env.GOOGLE_CHAT_PROJECT_NUMBER || "").trim(),
     endpointUrl: googleChatEventsEndpoint(),
+    // Code spaces (`open_code_channel` on Google Chat) create spaces with app authentication, which
+    // needs a Workspace administrator's approval of extra scopes. Off until the operator says that
+    // approval exists; off refuses the request with the remedy (platforms/googlechat/code-spaces.ts).
+    codeSpaces: typeof s.googleChatCodeSpaces === "boolean" ? s.googleChatCodeSpaces : /^(1|true|yes|on)$/i.test(String(process.env.GOOGLE_CHAT_CODE_SPACES || "").trim()),
   };
 }
 
@@ -299,9 +307,13 @@ export function googleChatProjectId() {
   }
 }
 
+// Configured = the key plus what the chosen connection needs: the subscription for Pub/Sub, an
+// endpoint address (Public URL or project number) for the HTTP endpoint.
 export function hasGoogleChatConfig() {
-  const c = resolveGoogleChatConfig();
-  return Boolean(c.serviceAccountJson && c.subscription);
+  return googleChatConfigured(resolveGoogleChatConfig());
+}
+export function googleChatConfigMissing() {
+  return googleChatConfigProblem(resolveGoogleChatConfig());
 }
 
 // ── Microsoft Teams ─────────────────────────────────────────────────────────
@@ -1399,8 +1411,13 @@ export function settingsForApi() {
       reactionTopic: resolveGoogleChatConfig().reactionTopic,
       appServiceAccount: resolveGoogleChatConfig().appServiceAccount,
       projectNumber: resolveGoogleChatConfig().projectNumber,
+      codeSpaces: resolveGoogleChatConfig().codeSpaces,
       eventsEndpoint: googleChatEventsEndpoint(),
+      connection: resolveGoogleChatConfig().connection,
+      interactive: googleChatInteractive(resolveGoogleChatConfig()),
+      connectionSummary: googleChatConnectionSummary(resolveGoogleChatConfig()),
       configured: hasGoogleChatConfig(),
+      missing: googleChatConfigMissing(),
     },
     teams: {
       appId: resolveTeamsConfig().appId,

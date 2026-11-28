@@ -113,7 +113,7 @@ export const slackAdapter = validatePlatformAdapter({
     proactivePost: true,
     proactiveDm: true,
     agentDirectory: true,
-    codeChannels: true,
+    codeChannels: "native",
     threadForks: true,
     messageActions: true, // message shortcuts: Browse channel files, Channel secrets
   },

@@ -147,8 +147,9 @@ test("platformSupports throws on an unknown capability key rather than answering
 });
 
 test("the descriptors encode the documented platform limits", () => {
-  assert.equal(capabilitiesFor("googlechat").modals, false); // Pub/Sub mode has no dialogs
-  assert.equal(capabilitiesFor("googlechat").buttons, true); // card clicks DO arrive on the topic
+  // Not connected: no clicks and no dialogs (both depend on the HTTP endpoint connection).
+  assert.equal(capabilitiesFor("googlechat").modals, false);
+  assert.equal(capabilitiesFor("googlechat").buttons, false);
   assert.equal(capabilitiesFor("googlechat").editsPerSecond, 1); // 1 write/sec per space
   assert.equal(capabilitiesFor("msteams").ephemeral, false);
   assert.equal(capabilitiesFor("msteams").markdownLists, false); // desktop-only rendering

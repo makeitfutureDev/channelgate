@@ -112,6 +112,7 @@ independent API compatibility certification.
 | Slack assistant shimmering status/App Home/Block Kit modal stack | Teams-specific presentation work; edit-based status, text commands and authenticated browser flows are useful initial substitutes |
 | Slack broadcasts (`@here`, `@channel`, `@everyone`) | Do not promise broad Teams mentions from plain text. No broadcast entity construction exists in the current formatter |
 | Delete entire Slack thread | Teams connector can delete bot activities; do not generalize to deleting arbitrary users' messages |
+| Code channels (`open_code_channel`) | Not available: Teams declares `codeChannels: "none"`, so the three tools do not register. A Teams equivalent (a channel or group chat per task, as Google Chat's code spaces do) needs Graph application permissions (`Channel.Create` + `ChannelMember.ReadWrite.All`, or `Chat.Create`) and tenant-wide admin consent the bot does not request; adding them is a tenant decision. The shared seams (`gateway/code-channels.js`, the capability, `platforms/ingest.js` one-session handling) would carry it |
 
 ## Capability descriptor accuracy checks
 
