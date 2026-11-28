@@ -891,7 +891,7 @@ export class BackgroundJobs {
       if (isAgent && resolvedOutcome.kind === "blocked") {
         // Persisted outcome + report suffice after restart; never retry the refused work or
         // spend another engine turn interpreting a gateway admission notice.
-        await this.deliver(client, {
+        await this.deliver(client, { ownPost: { kind: "background" },
           channel: rec.channelId, threadKey: deliveryThread,
           result: { content: report || backgroundCompletionNotice({ what, label: rec.label, outcome: resolvedOutcome }), engine: rec.result?.engine || "" },
         });
@@ -902,13 +902,13 @@ export class BackgroundJobs {
         // reports when a pinned model hit its usage limit: the durable row survived, but nothing
         // retried it until the daemon restarted. `deliverResult` still applies the full unattended
         // sanitization, mention resolution, and chunking pipeline.
-        await this.deliver(client, {
+        await this.deliver(client, { ownPost: { kind: "background" },
           channel: rec.channelId,
           threadKey: deliveryThread,
           result: { content: report, engine: rec.result?.engine || "" },
         });
       } else if (pending.continuationResult) {
-        await this.deliver(client, { channel: rec.channelId, threadKey: deliveryThread, result: pending.continuationResult });
+        await this.deliver(client, { ownPost: { kind: "background" }, channel: rec.channelId, threadKey: deliveryThread, result: pending.continuationResult });
       } else if (pending.continuationStarted) {
         await postNotice(client, { conversationId: rec.channelId, threadKey: deliveryThread,
           text: `⚠️ ${what} *${rec.label}* finished, but its continuation was interrupted. Its external actions are unknown. Check the result before explicitly continuing; it was not run again.` });
@@ -943,7 +943,7 @@ export class BackgroundJobs {
             await bankUsage({ channelId: rec.channelId, slug: rec.slug, authorId: rec.authorId, engine: result.engine, taskKind: "background", result });
             // Same sanitize/chunk pipeline as every unattended reply (deliverResult) — background
             // continuations are prompt-injection bait.
-            await this.deliver(client, { channel: rec.channelId, threadKey: deliveryThread, result: pending.continuationResult });
+            await this.deliver(client, { ownPost: { kind: "background" }, channel: rec.channelId, threadKey: deliveryThread, result: pending.continuationResult });
           }
         } finally {
           runQueue.release(runKey, handle);

@@ -59,8 +59,8 @@ export function makeInbound({
     // Whether the bot was explicitly addressed. Outside a DM this is the gate: no mention, no run.
     mentionsBot: Boolean(mentionsBot),
     trigger: ["message", "edit", "reaction"].includes(trigger) ? trigger : "message",
-    // Explicit reaction intent is separate from the reacted message text.
-    reactionAction: trigger === "reaction" && ["engage", "stop", "ack"].includes(reactionAction) ? reactionAction : "",
+    // Explicit reaction intent is separate from the reacted message text. `reopen` is a removed ✅.
+    reactionAction: trigger === "reaction" && ["engage", "stop", "ack", "reopen"].includes(reactionAction) ? reactionAction : "",
     // [{ name, contentType, size, download() -> Promise<Buffer> }] — lazy, because most inbound
     // messages carry none and a download is a network call we should not make until the message has
     // passed authorization.

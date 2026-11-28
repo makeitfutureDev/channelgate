@@ -275,7 +275,7 @@ export async function startGoogleChat({
   // so the mapping is the person's latest recorded one. null = withdrawn or unattributable.
   async function resolvedReaction(payload, { quiet = false } = {}) {
     const { reaction } = payload.event;
-    if (removedReactions.has(reaction.name) && Date.parse(removedReactions.get(reaction.name)) >= Date.parse(reaction.eventTime)) return null;
+    if (payload.event.action !== 'reopen' && removedReactions.has(reaction.name) && Date.parse(removedReactions.get(reaction.name)) >= Date.parse(reaction.eventTime)) return null;
     const users = await getUsers();
     const userId = resolveReactor(reaction.userName, users);
     if (!userId) {
@@ -323,15 +323,19 @@ export async function startGoogleChat({
     if (!reactionsEnabled) return;
     const activation = getActivationReactions();
     for (const item of parseReactionEvent(envelope, attributes)) {
-      if (item.transition === 'removed') { forgetRemoved(item); continue; }
+      // A removed ✅ reopens what that ✅ dismissed (a digest's threads, an Activity entry); any
+      // other removal only withdraws its own queued action.
+      const removed = item.transition === 'removed';
+      if (removed) forgetRemoved(item);
+      if (removed && googleChatReactionAction(item.emoji, activation) !== 'ack') continue;
       if (item.userType === 'BOT' || !item.userName) continue;
-      const action = googleChatReactionAction(item.emoji, activation);
+      const action = removed ? 'reopen' : googleChatReactionAction(item.emoji, activation);
       if (!action) continue;
-      if (!reactionIsFresh(item, action)) {
+      if (!reactionIsFresh(item, removed ? 'ack' : action)) {
         log.info?.(`[googlechat] stale ${action} reaction on ${item.messageName} ignored`);
         continue;
       }
-      if (removedReactions.has(item.name) && Date.parse(removedReactions.get(item.name)) >= Date.parse(item.eventTime)) continue;
+      if (!removed && removedReactions.has(item.name) && Date.parse(removedReactions.get(item.name)) >= Date.parse(item.eventTime)) continue;
       // Resolved here so queued work names its author (stop/queue ownership checks read it), and
       // again when it acts. An unattributable reactor never reaches the inbox.
       const users = await getUsers();

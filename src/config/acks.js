@@ -1,6 +1,6 @@
 // Pending-acknowledgment store — one entry per fired reminder that still awaits a ✅. Backed by
 // SQLite (see ../db). Written by the daemon scheduler (creates on fire, escalates, deletes on
-// timeout) and by the Slack reaction handler (deletes when someone acknowledges); SQLite locking
+// timeout) and by the reaction/button handlers (deletes when someone acknowledges); SQLite locking
 // keeps those safe. Full record stored as a JSON blob; channel_id is mirrored to a column.
 // Shape: { id, scheduleId, channelId, slug, messageTs, messageTsList, threadTs, text, title,
 //          createdBy, notifyUserId, notify, ackEmoji, stage, nextAt, escalateAfterMin,
@@ -14,7 +14,9 @@ export function getAcks() {
 
 export function addAck(entry) {
   const ack = {
-    id: randomUUID().slice(0, 8),
+    // A caller that must name the ack inside the message it is about to post (a Teams/Google Chat
+    // Acknowledge button) pre-mints the id; anything else gets a fresh one.
+    id: /^[0-9a-f]{8}$/.test(String(entry.id || "")) ? entry.id : randomUUID().slice(0, 8),
     scheduleId: entry.scheduleId || "",
     channelId: entry.channelId,
     slug: entry.slug || "",
@@ -36,6 +38,11 @@ export function addAck(entry) {
   };
   getDb().prepare("INSERT INTO acks(id, channel_id, data) VALUES(?, ?, ?)").run(ack.id, ack.channelId || "", toJson(ack));
   return ack;
+}
+
+export function getAck(id) {
+  const row = getDb().prepare("SELECT data FROM acks WHERE id = ?").get(String(id || ""));
+  return row ? fromJson(row.data, null) : null;
 }
 
 export function updateAck(id, patch) {

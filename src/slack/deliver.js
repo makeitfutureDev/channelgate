@@ -16,15 +16,22 @@ import { isSlackInvalidBlocksError, postChunkedReply } from "./util.js";
 import { footerBlocks, footerButtons, footerText, menuBlocks, noticeWithMenuBlocks } from "./footer.js";
 import { asConnector, postNotice } from "../platforms/notify.js";
 import { slackThreadFor } from "./thread-keys.js";
+import { rememberPostedOwn } from "../platforms/own-posts.ts";
 
-export async function deliverResult(client, { channel, threadKey, result, dir, footer = false, trustedPrefix = "", uploadFile } = {}) {
+// `ownPost` ({ kind, sessionKey, ownerId }) marks an unattended report people may answer under
+// without a mention on surfaces that declare `ownPostReplies` (src/platforms/own-posts.ts).
+export async function deliverResult(client, { channel, threadKey, result, dir, footer = false, trustedPrefix = "", uploadFile, ownPost = null } = {}) {
   if (client?.platform && typeof client.post === "function") {
     const directory = dir !== undefined ? dir : await client.directory(channel).catch(() => null);
     const formatted = formatOutboundFor(client.platform, result?.content || "", { directory });
     // The prefix is renderer-specific trusted markup; do not carry Slack controls onto other
     // platforms. Scheduling on those platforms currently delivers without a broadcast mention.
-    return postFormatted(client, { conversationId: channel, threadKey, formatted,
+    const posted = await postFormatted(client, { conversationId: channel, threadKey, formatted,
       footer: footer ? footerText(result) : "" });
+    if (ownPost && client.capabilities?.ownPostReplies === true) {
+      rememberPostedOwn(client.platform, posted, { kind: ownPost.kind || "result", sessionKey: ownPost.sessionKey || "", ownerId: ownPost.ownerId || "" });
+    }
+    return posted;
   }
   // Callers that already resolved the workspace directory pass it; otherwise fetch (best-effort —
   // mentions simply stay plain text without it).

@@ -4,7 +4,7 @@ import { autoApproveUser } from "../gateway/user-auto-approval.js";
 // From a normalized inbound message to an answered turn, for platforms that are not Slack.
 // Text controls, per-session serialization and conservative progress edits use the same gateway
 // policy/stores as Slack. Interactive approval escalation remains deliberately unavailable here.
-import { upsertChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUser, setUser, isAdmin, isApproved } from "../config/store.js";
+import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUser, setUser, isAdmin, isApproved } from "../config/store.js";
 import { getDefaultChannelAccess, applyChannelTemplate, getDefaultNudges } from "../config/settings.js";
 import { effectiveWorkDir, ensureChannelFolder } from "../gateway/folders.js";
 import { isAuthorized } from "../gateway/modes.js";
@@ -21,7 +21,10 @@ import { sessionKeyForMessage, rememberReplySession } from "./reply-sessions.js"
 import { saveInboundAttachments } from "./attachments.js";
 import path from "node:path";
 import { removeRegularFileWithin } from "../gateway/safe-fs.js";
-import { acknowledgeReaction } from "./reaction-controls.js";
+import { acknowledgeReaction, reopenReaction } from "./reaction-controls.js";
+import { admitsOwnPostReply, adoptOwnPostSession } from "./own-posts.ts";
+import { observePlatformFollowupMessage, recordPlatformFollowupAnswer } from "../gateway/platform-followups.ts";
+import { noteBotReply, noteUserActivity } from "../gateway/nudges.js";
 import { getThreadSudo } from "../gateway/thread-engine.js";
 import { hydrateFreshThread, threadContextFetcher } from "./thread-hydration.js";
 import { activeAgentMail, AgentMailError, parseAskDirective } from "../gateway/agent-mail.js";
@@ -41,6 +44,16 @@ import { armSessionLoop, recordSessionContext, sessionControlCommand } from "./s
 const AUTOMATED_ORIGINS = new Set(["msteams_meeting_transcript"]);
 
 const STORE_TYPE = { dm: "im", group: "mpim", channel: "channel" };
+
+// A delivered message the gateway was not addressed in: only for a conversation it already
+// manages, and only as follow-up evidence (a person answered in this thread).
+async function observeUnaddressed(message) {
+  if (message.trigger !== "message" || message.kind !== "channel" || !message.threadKey || !message.userId) return;
+  const entry = await getChannelEntry(message.conversationId);
+  if (!entry) return;
+  observePlatformFollowupMessage({ message, slug: entry.slug, channelName: entry.name, addressed: false });
+  noteUserActivity(entry.slug, message.threadKey);
+}
 
 // Register (or refresh) the conversation and make sure its gated folder exists. The platform is
 // stamped explicitly: reading a missing platform falls back to Slack, and a Google Chat space that
@@ -108,7 +121,17 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
     // else must say so. Both surfaces additionally only DELIVER mentioned messages by default
     // (`seesUnmentionedMessages: false`), so this is belt and braces — and it stays correct if an
     // operator grants Teams RSC or Chat's space-wide events later.
-    if (!message.isDM && !message.mentionsBot && !(message.trigger === "reaction" && platformSupports(adapter.id, "reactionTriggers"))) return { skipped: "not-mentioned" };
+    //
+    // One more way in, on surfaces that declare `ownPostReplies`: a reply under one of the bot's
+    // own unattended posts (schedule result, reminder, digest, nudge, background report) is a reply
+    // to the bot. Admission below still decides whether that person may talk here.
+    const ownPostReply = !message.isDM && !message.mentionsBot && message.trigger === "message" && admitsOwnPostReply(message);
+    if (!message.isDM && !message.mentionsBot && !ownPostReply && !(message.trigger === "reaction" && platformSupports(adapter.id, "reactionTriggers"))) {
+      // An unaddressed channel message the surface delivered anyway (Teams all-message delivery)
+      // still tells the follow-up digest and the quiet-thread nudge that a person replied.
+      await observeUnaddressed(message).catch(() => {});
+      return { skipped: "not-mentioned" };
+    }
 
     // An automated turn acts for a person the gateway already knows; it never creates or approves one.
     if (automated && !await getUser(message.userId)) {
@@ -132,6 +155,12 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
     // policy, secrets and skills are re-projected from the origin before anything is decided here.
     const meta = isCodeChannelMeta(registered.meta) ? await syncCodeChannelMeta(entry.slug, registered.meta) : registered.meta;
     const codeChannel = isCodeChannelMeta(meta);
+    // Follow-up tracking is passive, like Slack's channel observer: it records the person's message
+    // before access is decided, and grants nothing.
+    if (message.trigger === "message") {
+      try { observePlatformFollowupMessage({ message, slug: entry.slug, channelName: entry.name, addressed: true }); }
+      catch (error) { log.warn?.(`[${adapter.id}] follow-up tracking failed: ${error?.message || error}`); }
+    }
     // Trusted platform identity metadata also lets managers enroll an unapproved space member
     // as a scoped guest. Recording it grants no permission to run or use workspace controls.
     if (!automated) await connector.recordUser?.(message);
@@ -175,6 +204,13 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       await logEvent("sudo_thread_message_rejected", { channel: message.conversationId, author: message.userId, slug: entry.slug, threadKey: sessionKey, platform: adapter.id });
       return { skipped: "sudo-admin-only" };
     }
+    if (message.trigger === "message") {
+      // A person's message answers any pending quiet-thread nudge here, and a reply under a
+      // schedule result continues that run's session for the person it ran as.
+      noteUserActivity(entry.slug, sessionKey);
+      try { adoptOwnPostSession({ slug: entry.slug, message, sessionKey }); }
+      catch (error) { log.warn?.(`[${adapter.id}] own-post session not adopted: ${error?.message || error}`); }
+    }
     const rememberReply = (sent) => {
       if (message.kind !== "dm" && sent?.messageId) {
         rememberReplySession(message.conversationId, sent.messageId, sessionKey);
@@ -209,12 +245,17 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       return sent;
     } : null;
     if (message.trigger === "reaction" && message.reactionAction === "ack") {
-      await acknowledgeReaction({ message, reply, sessionKey });
+      await acknowledgeReaction({ message, reply, sessionKey, connector });
+      return { command: true };
+    }
+    if (message.trigger === "reaction" && message.reactionAction === "reopen") {
+      await reopenReaction({ message, reply, sessionKey, connector });
       return { command: true };
     }
     const pendingAdmission = async pending => {
       if (!pending || !pending.text && !pending.attachments?.length) return false;
-      if (!pending.isDM && !pending.mentionsBot && !(pending.trigger === 'reaction' && platformSupports(adapter.id, 'reactionTriggers'))) return false;
+      if (!pending.isDM && !pending.mentionsBot && !(pending.trigger === 'message' && admitsOwnPostReply(pending))
+        && !(pending.trigger === 'reaction' && platformSupports(adapter.id, 'reactionTriggers'))) return false;
       const pendingAdmin = await isAdmin(pending.userId);
       const pendingApproved = await isApproved(pending.userId);
       const currentMeta = await getChannelMeta(entry.slug);
@@ -387,6 +428,11 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
     // with this turn. Adopt that decision durably for THIS session (or clear its loop when the
     // model stopped) — only a delivered, non-aborted, non-steered turn reaches this line.
     if (result.loopWakeup) await armSessionLoop({ connector, message, slug: entry.slug, sessionKey, wakeup: result.loopWakeup, log });
+    // The gateway spoke last: the follow-up digest and the requester's quiet-thread nudge start here.
+    try {
+      recordPlatformFollowupAnswer({ connector, message, slug: entry.slug, channelName: entry.name });
+      noteBotReply(message.conversationId, entry.slug, sessionKey, message.userId, { replyThreadKey: message.threadKey, userName: message.userName });
+    } catch (error) { log.warn?.(`[${adapter.id}] follow-up tracking failed: ${error?.message || error}`); }
     return { result };
     } });
   };

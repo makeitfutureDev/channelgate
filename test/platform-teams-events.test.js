@@ -35,7 +35,10 @@ test('supported reaction additions carry explicit action, reactor identity and t
   for (const [type, action] of [['stopsign', 'stop'], ['🛑', 'stop'], ['2705_whiteheavycheckmark', 'ack'], ['✅', 'ack']]) {
     const event = normalize({ type: 'messageReaction', replyToId: 'target', reactionsAdded: [{ type }] });
     assert.equal(event.reactionAction, action); assert.equal(event.replyToId, 'target');
-    assert.equal(normalize({ type: 'messageReaction', replyToId: 'target', reactionsRemoved: [{ type }] }), null);
+    // A removed Stop means nothing; a removed ✅ reopens what that ✅ dismissed.
+    const removed = normalize({ type: 'messageReaction', replyToId: 'target', reactionsRemoved: [{ type }] });
+    if (action === 'stop') assert.equal(removed, null);
+    else { assert.equal(removed.reactionAction, 'reopen'); assert.equal(removed.replyToId, 'target'); }
   }
   assert.equal(normalize({ type: 'messageReaction', replyToId: 'target', reactionsAdded: [{ type: 'stopsign' }, { type: 'hearteyesrobot' }] }), null);
   assert.equal(normalize({ type: 'messageReaction', reactionsAdded: [{ type: 'robot' }] }), null, 'no target cannot run');

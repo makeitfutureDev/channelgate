@@ -82,6 +82,11 @@ export const CAPABILITY_SPEC = Object.freeze({
   // RSC `ChannelMessage.Read.Group` grant, Chat only delivers what the app is @-mentioned in
   // (outside DMs). Gating logic must not assume it can see everything.
   seesUnmentionedMessages: { default: false },
+  // A reply under one of the bot's own unattended posts (a schedule result, a reminder, a digest,
+  // a nudge, a background report) — in that post's thread, or quoting it in a flat chat — is
+  // admitted without a mention and continues the post's session (src/platforms/own-posts.ts). The
+  // daemon remembers those post ids (bounded, per conversation). Slack keeps its mention gate.
+  ownPostReplies: { default: false },
 
   // ── Mentions ──────────────────────────────────────────────────────────────
   mentionSyntax: { default: "none", values: ["none", "slack", "gchat", "teams"] },
@@ -93,6 +98,12 @@ export const CAPABILITY_SPEC = Object.freeze({
   // ── Proactive (scheduler, follow-ups, nudges, background continuations) ────
   proactivePost: { default: false },
   proactiveDm: { default: false },
+  // What drives the pending-response digest and the quiet-thread nudge on this surface:
+  //   "history" — the whole channel stream plus native history/reaction reads (Slack, followups.js)
+  //   "turns"   — the gateway's own admitted turns and answers, Activity completion, unmentioned
+  //               messages only where the surface delivers them (src/gateway/platform-followups.ts)
+  //   "none"    — no digests or nudges
+  followupDigests: { default: "none", values: ["none", "history", "turns"] },
   // Live metadata and complete membership proof for audience-scoped specialist discovery.
   agentDirectory: { default: false },
   // Dedicated one-task conversations opened from a channel thread (`open_code_channel`):
