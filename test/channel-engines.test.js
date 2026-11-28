@@ -184,6 +184,13 @@ test("clearing a channel default never hands the channel to an inherited harness
   const stuck = await channel("", ["harness:codex"]);
   await patchChannelMeta(stuck.entry.slug, { name: "still-saves" });
   assert.equal((await run(stuck)).channelEngineRefused, true);
+  // A stored retired harness id (opencode) already runs the gateway default, so saving the
+  // channel (which strips the retired id) changes nothing and is not refused.
+  const retired = await channel("codex", ["harness:codex", "harness:claude"]);
+  const row = getDb().prepare("SELECT data FROM channel_meta WHERE slug = ?").get(retired.entry.slug);
+  getDb().prepare("UPDATE channel_meta SET data = ? WHERE slug = ?").run(JSON.stringify({ ...JSON.parse(row.data), engine: "opencode", approvedEngines: ["harness:codex"] }), retired.entry.slug);
+  await saveChannelMeta(retired.entry.slug, { ...(await getChannelMeta(retired.entry.slug)), name: "retired-saves" });
+  assert.equal((await getChannelMeta(retired.entry.slug)).name, "retired-saves");
 });
 
 test("a cooldown fallback that starts and fails is not treated as a turn with no engine launch", async () => {
