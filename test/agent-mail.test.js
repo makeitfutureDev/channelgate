@@ -569,10 +569,29 @@ test("a conversation: the target asks back, the origin answers and continues, un
   assert.equal(inTarget[1].result.content, "Q4, EMEA only.");
   const atHome = f.delivered.filter((d) => d.channel === SOURCE);
   assert.deepEqual(atHome.map((d) => d.trustedPrefix || ""), ["💬 *#sales agent:* ", "💬 *#marketing agent:* ", "💬 *#sales agent:* ", "💬 *#marketing agent:* "]);
-  // The gate ran at every hop: send, delivery, each reply home, each continue.
-  assert.equal(f.verifierCalls.length, 4);
+  // The gate ran at every hop: send, delivery, each reply home, the continued hop to the target.
+  assert.equal(f.verifierCalls.length, 5);
   const events = (await readEvents({ limit: 60 })).map((e) => e.event);
   assert.ok(events.includes("agent_message_continued"));
+});
+
+test("a continued hop re-checks the gate: access lost during the origin's answer sends nothing to the target", async () => {
+  const f = fixture();
+  f.setReply("Which quarter do you mean?");
+  f.setOriginScript((hop) => {
+    if (hop !== 1) return null;
+    f.members.get(TARGET).delete(REQUESTER); // removed from #sales while the origin's agent answered
+    return "Q4, EMEA only.";
+  });
+  const sent = await f.send();
+  await f.settle();
+  const record = getAgentMessage(sent.id);
+  assert.equal(record.status, "refused");
+  assert.match(record.error, /continuation withheld/);
+  assert.equal(f.runs.filter((r) => r.origin === "agent_message").length, 1, "no second target turn ran");
+  assert.ok(!f.delivered.some((d) => d.channel === TARGET && d.result?.content === "Q4, EMEA only."), "the origin's answer was not copied into the target thread");
+  assert.ok(!record.messages.some((m) => m.text === "Q4, EMEA only."));
+  assert.ok(f.posts.some((p) => p.conversationId === SOURCE && /was not delivered/.test(p.text)));
 });
 
 test("a conversation closes at the message limit, telling both threads", async () => {

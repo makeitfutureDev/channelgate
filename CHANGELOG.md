@@ -2,6 +2,8 @@
 
 ## 0.7.1 — in development
 
+- Agent conversations re-check the requester's access before each continued message reaches the
+  other channel. If access lapsed during the answer, nothing is sent and the asking thread is told.
 - Slack Settings no longer offers "Inherited default" for a channel's harness when the channel's
   Approved harnesses leave that harness out; picking it was refused on save.
 - Activity shows which request is running and which requests are queued in each visible thread.
