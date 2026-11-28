@@ -229,6 +229,9 @@ export function createTeamsMessageActions({ enqueue, openFiles, openSettings, no
       message: { conversationId: envelope.conversationId, rawConversationId: envelope.nativeConversationId, userId: envelope.actorId,
         threadKey, isDM: Boolean(meta.isDM), raw: { tenantId: envelope.tenantId } },
       entry, meta, sessionKey, deliveryId: envelope.nativeConversationId, relative: "", selectedFile: false,
+      // Its later steps arrive as composeExtension/submitAction; a /files or /settings window's
+      // never do, and controls.js holds each window to the transport that opened it.
+      messageAction: true,
     };
   }
 

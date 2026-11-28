@@ -319,7 +319,7 @@ export function createTeamsControls({ connector, conversation = createConversati
     } catch (error) { await reply(error.message); }
     return true;
   }
-  const dispatchInvoke = createTeamsInteractionHandler({ dispatch: async (interaction, { signal } = {}) => {
+  const dispatchInvoke = createTeamsInteractionHandler({ dispatch: async (interaction, { signal, messageAction = false } = {}) => {
     signal?.throwIfAborted();
     const taskInvoke = ['task/fetch', 'task/submit'].includes(interaction.invokeName);
     if (taskInvoke && !['settings.', 'files.', 'menu.'].some(prefix => interaction.action.startsWith(prefix))) throw new Error('Unsupported dialog action.');
@@ -345,6 +345,9 @@ export function createTeamsControls({ connector, conversation = createConversati
       }
     }
     if (!state || state.message.userId !== interaction.actorId || state.deliveryId !== interaction.nativeConversationId) throw new Error('These controls expired or belong to a different conversation/user. Reopen them.');
+    // A window answers only the transport that opened it: a message action's window its
+    // composeExtension submits, a /files or /settings window its task submits.
+    if (Boolean(state.messageAction) !== messageAction || (messageAction && !state.filesDialog && !state.settingsDialog)) throw new Error('Use the window this action opened.');
     const tenantId = state.message.raw?.tenantId;
     if ((state.settingsLauncher || state.settingsDialog || state.filesLauncher || state.filesDialog) && tenantId && interaction.tenantId !== tenantId) throw new Error('These controls belong to another tenant.');
     if (state.filesLauncher) {
@@ -479,12 +482,12 @@ export function createTeamsControls({ connector, conversation = createConversati
       // Only read-only file dialogs have this deadline. Never abandon settings/approval
       // mutations while an external write might still be in progress.
       try {
-        result = await teamsRequest(signal => dispatchInvoke(activity, { signal }), { timeoutMs: fileInvokeTimeoutMs });
+        result = await teamsRequest(signal => dispatchInvoke(activity, { signal, messageAction: messageActionWindow }), { timeoutMs: fileInvokeTimeoutMs });
       } catch {
         log.warn?.('[msteams] read-only file dialog exceeded its response deadline');
         return teamsCardErrorResponse(activity, 504, 'Timeout', 'Files could not be opened in time. Close this window, send /files in the original conversation and try the new Open files button. No file was changed.');
       }
-    } else result = await dispatchInvoke(activity);
+    } else result = await dispatchInvoke(activity, { messageAction: messageActionWindow });
     // Legacy Submit is a message activity: HTTP response cards are ignored by Teams clients.
     // Model cards update inside their authorized dispatcher; file/settings dialogs accept only
     // task invokes and never publish their contents through a legacy message replacement.

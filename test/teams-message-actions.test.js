@@ -216,6 +216,9 @@ test("controls route message-action invokes: the files window keeps working thro
   // Bound to the invoker: another person's submit is a refusal window, never a plain message.
   const foreign = await controls.onInvoke(invoke({ name: "composeExtension/submitAction", actor: "29:other", data: open }));
   assert.equal(windowCard(foreign).title, "Action unavailable");
+  // A window answers only the transport that opened it: task/submit cannot drive this one.
+  const viaTask = await controls.onInvoke({ ...invoke({ data: open }), name: "task/submit" });
+  assert.equal(viaTask.body.task.type, "message");
   // Ask through controls reaches the transport's durable intake.
   const ask = windowCard(await controls.onInvoke(invoke()));
   await controls.onInvoke(invoke({ name: "composeExtension/submitAction", data: { ...ask.card.content.actions[0].data, question: "What changed?" } }));
