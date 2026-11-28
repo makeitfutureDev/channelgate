@@ -29,6 +29,7 @@ import { enterpriseFeatureEnabled, requireEnterpriseFeature } from "../ee/featur
 // Dependency-free reaction normalization keeps reserved Teams controls out of activation lists.
 import { teamsReactionKey, teamsActivationFingerprint, DEFAULT_TEAMS_ACTIVATION_REACTIONS } from "../platforms/msteams/reactions.js";
 import { googleChatConnection, googleChatConfigured, googleChatConfigProblem, googleChatInteractive, googleChatConnectionSummary } from "../platforms/googlechat/connection.ts";
+import { readMeetingTranscriptSettings } from "../platforms/msteams/meeting-transcript-settings.ts";
 
 // settings.json key → environment variable it feeds.
 const ENV_MAP = {
@@ -332,6 +333,7 @@ export function resolveTeamsConfig() {
     appPassword: s.teamsAppPassword || process.env.TEAMS_APP_PASSWORD || "",
     tenantId: String(s.teamsTenantId || process.env.TEAMS_TENANT_ID || "").trim(),
     allMessageEvents: s.teamsAllMessageEvents === true,
+    meetingTranscripts: readMeetingTranscriptSettings(s.teamsMeetingTranscripts),
     filesEnabled: s.teamsFilesEnabled === true,
     fileDriveIds: (() => { try { return validateTeamsFileDriveIds(s.teamsFileDriveIds || []); } catch { return []; } })(),
     publicUrl: getPublicUrl(),
@@ -1425,6 +1427,7 @@ export function settingsForApi() {
       appPasswordLast4: last4(resolveTeamsConfig().appPassword),
       tenantId: resolveTeamsConfig().tenantId,
       allMessageEvents: resolveTeamsConfig().allMessageEvents,
+      meetingTranscripts: resolveTeamsConfig().meetingTranscripts,
       filesEnabled: resolveTeamsConfig().filesEnabled,
       fileDriveIds: resolveTeamsConfig().fileDriveIds,
       configured: hasTeamsConfig(),

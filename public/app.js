@@ -4053,6 +4053,14 @@ function readSettingsForm() {
     teamsFilesEnabled: document.getElementById("set-teams-files-enabled").checked,
     teamsFileDriveIds: document.getElementById("set-teams-file-drives").value.split(/[\s,]+/).filter(Boolean),
     teamsAllMessageEvents: document.getElementById("set-teams-all-message-events").checked,
+    teamsMeetingTranscripts: {
+      enabled: document.getElementById("set-teams-meeting-transcripts").checked,
+      organizers: document.getElementById("set-teams-meeting-organizers").value.split(/[\s,]+/).filter(Boolean),
+      destination: document.getElementById("set-teams-meeting-destination").value.trim(),
+      subjectFilter: document.getElementById("set-teams-meeting-subject").value.trim(),
+      prompt: document.getElementById("set-teams-meeting-prompt").value.trim(),
+      maxChars: Number(document.getElementById("set-teams-meeting-max").value) || 60000,
+    },
     ...(tokenValue(document.getElementById("set-license-key")) ? { licenseKey: tokenValue(document.getElementById("set-license-key")) } : {}),
     ...(document.getElementById("clear-license-key").classList.contains("armed") ? { clearLicenseKey: true } : {}),
     platformUrl: document.getElementById("set-platform-url").value,
@@ -4241,6 +4249,18 @@ function paintSettings(s) {
   document.getElementById("set-teams-files-enabled").checked = Boolean(s.teams?.filesEnabled);
   document.getElementById("set-teams-file-drives").value = (s.teams?.fileDriveIds || []).join("\n");
   document.getElementById("set-teams-all-message-events").checked = s.teams?.allMessageEvents === true;
+  const meetingTranscripts = s.teams?.meetingTranscripts || {};
+  document.getElementById("set-teams-meeting-transcripts").checked = meetingTranscripts.enabled === true;
+  document.getElementById("set-teams-meeting-organizers").value = (meetingTranscripts.organizers || []).join("\n");
+  document.getElementById("set-teams-meeting-destination").value = meetingTranscripts.destination || "";
+  document.getElementById("set-teams-meeting-subject").value = meetingTranscripts.subjectFilter || "";
+  document.getElementById("set-teams-meeting-prompt").value = meetingTranscripts.prompt || "";
+  document.getElementById("set-teams-meeting-max").value = meetingTranscripts.maxChars || 60000;
+  // The live subscription state the transport reports (consent, access policy, tenant control).
+  const meetingState = platformById.msteams?.connection?.features?.meetingTranscripts;
+  document.getElementById("teams-meeting-status").textContent = meetingState?.enabled
+    ? `Status: ${[meetingState.message, ...(meetingState.organizers || []).filter((o) => o.state === "error").map((o) => `${o.organizerId}: ${o.message || o.reason}`)].filter(Boolean).join(" ")}`
+    : "";
   document.getElementById("state-teams-secret").textContent = tokenState(s.teams?.hasAppPassword, s.teams?.appPasswordLast4);
   attachReveal(document.getElementById("set-teams-secret"), { has: Boolean(s.teams?.hasAppPassword), last4: s.teams?.appPasswordLast4 || "", fetch: revealSecret("settings", "teamsAppPassword") });
   const teamsEndpoint = s.teams?.messagingEndpoint || "set a Public URL first";

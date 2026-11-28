@@ -1,3 +1,4 @@
+import { normalizeMeetingTranscriptSettings } from "../../platforms/msteams/meeting-transcript-settings.ts";
 import { normalizePrivateMcpHosts } from "../../config/private-mcp-hosts.js";
 import { parsePushKey } from "../../gateway/voice/apns.ts";
 import { CHATGPT_VOICE_MODELS, DEFAULT_CHATGPT_VOICE_LOGIN, VOICE_PROVIDERS, isChatgptVoiceLogin, isVoiceProvider } from "../../gateway/voice/providers.ts";
@@ -401,6 +402,11 @@ export function createSettingsRouter({
       if (body.clearTeamsAppPassword === true) patch.teamsAppPassword = "";
       if (typeof body.teamsTenantId === "string") patch.teamsTenantId = body.teamsTenantId.trim();
       if (typeof body.teamsAllMessageEvents === "boolean") patch.teamsAllMessageEvents = body.teamsAllMessageEvents;
+      // Meeting transcript summaries: admin-only like every setting here, validated as a whole.
+      if (Object.hasOwn(body, "teamsMeetingTranscripts")) {
+        try { patch.teamsMeetingTranscripts = normalizeMeetingTranscriptSettings(body.teamsMeetingTranscripts); }
+        catch (error) { return res.status(400).json({ error: error.message }); }
+      }
       if (Object.hasOwn(body, "teamsFilesEnabled")) {
         if (typeof body.teamsFilesEnabled !== "boolean") return res.status(400).json({ error: "teamsFilesEnabled must be a boolean" });
         patch.teamsFilesEnabled = body.teamsFilesEnabled;

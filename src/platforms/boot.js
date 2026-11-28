@@ -71,7 +71,7 @@ async function startGoogleChatTransport(config, log, { onFatal } = {}) {
 }
 
 async function startTeamsTransport(config, log) {
-  const { getMentionReactions, getTeamsMentionReactionsUpdatedAt } = await import('../config/settings.js');
+  const { getMentionReactions, getTeamsMentionReactionsUpdatedAt, resolveTeamsConfig } = await import('../config/settings.js');
   const capabilities = requirePlatform("msteams").capabilities;
   const auth = createTeamsAuth({ clientId: config.appId, clientSecret: config.appPassword, tenantId: config.tenantId });
   const api = createTeamsApi({ auth });
@@ -86,7 +86,7 @@ async function startTeamsTransport(config, log) {
   connector.loopStopHint = LOOP_STOP_HINT;
   // One set of live session lanes: the queue card's Steer interrupts the run this ingest owns.
   const ingest = createIngest({ connector, log, onCommand: controls.onCommand, controls: controls.conversation, queueNotice: controls.queueNotice });
-  return startTeams({ ...config, capabilities, getActivationReactions: () => getMentionReactions('msteams'), getActivationVersion: getTeamsMentionReactionsUpdatedAt, onMessage: ingest, onInvoke: controls.onInvoke, onStop: controls.stop, log, deps: { auth, api, connector } });
+  return startTeams({ ...config, capabilities, getActivationReactions: () => getMentionReactions('msteams'), getActivationVersion: getTeamsMentionReactionsUpdatedAt, getMeetingTranscriptSettings: () => resolveTeamsConfig().meetingTranscripts, onMessage: ingest, onInvoke: controls.onInvoke, onStop: controls.stop, log, deps: { auth, api, connector } });
 }
 
 export function createPlatformTransports({ slack, log = console } = {}) {

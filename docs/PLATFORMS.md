@@ -498,6 +498,86 @@ acceptance has not been performed as part of this branch's local implementation.
 
 See [the full Slack-to-Teams parity audit](TEAMS-PARITY.md) for remaining UI and integration gaps.
 
+### Meeting transcript summaries (opt-in, admin-only)
+
+When a Teams meeting's transcript becomes available, ChannelGate can run one ordinary agent turn
+over it — for example "summarize decisions and action items" — and post the result through the
+bot in the meeting's own chat or in one admin-chosen conversation. It is **off by default** and
+configured only by an organization admin under Settings → Chat connections → Microsoft Teams →
+*Summarize meeting transcripts for selected organizers* (`teamsMeetingTranscripts`).
+
+**What it subscribes to.** One Microsoft Graph change-notification subscription per listed
+organizer on `users/{organizer-object-id}/onlineMeetings/getAllTranscripts` (`changeType`
+`created`, **without** resource data, so no encryption certificate is needed and no transcript text
+travels in the callback). The tenant-wide `communications/onlineMeetings/getAllTranscripts` feed is
+deliberately not used. Subscriptions last two days, renew daily and carry a lifecycle URL;
+`reauthorizationRequired` is answered with a reauthorization, `subscriptionRemoved` recreates the
+subscription, and `missed` is shown in the status (missed transcripts are not recovered). Graph
+announces a transcript only when the subscription existed **before** transcription started, and
+does not support private-channel meetings or ad hoc calls here.
+
+**Tenant setup (Microsoft 365 admin, once):**
+
+1. In Microsoft Entra admin center → App registrations → the bot's app (`CLIENT_ID` from the Teams
+   CLI) → API permissions → Add a permission → Microsoft Graph → **Application permissions**: add
+   `OnlineMeetingTranscript.Read.All` (read the transcript) and `OnlineMeetings.Read.All` (read the
+   meeting's subject and chat), then **Grant admin consent** for the tenant. The gateway reads the
+   roles in its own Graph token and refuses to subscribe while either is missing (status
+   *Admin consent is missing*); the Teams doctor's *Meeting transcripts* check reports the same.
+2. Create a Teams **application access policy** for the app and grant it to each organizer
+   (Microsoft's [application access policy guide](https://learn.microsoft.com/en-us/graph/cloud-communication-online-meeting-application-access-policy)),
+   in Teams PowerShell as a Teams administrator:
+
+   ```powershell
+   Install-Module MicrosoftTeams   # once
+   Connect-MicrosoftTeams
+   New-CsApplicationAccessPolicy -Identity ChannelGate-Meeting-Transcripts -AppIds "<CLIENT_ID>" -Description "ChannelGate meeting transcript summaries"
+   Grant-CsApplicationAccessPolicy -PolicyName ChannelGate-Meeting-Transcripts -Identity "<organizer object id>"
+   ```
+
+   Repeat the grant per organizer (prefer this to `-Global`, which lets the app read every user's
+   meetings). Policy changes can take up to 30 minutes to reach Graph; until then Graph answers
+   403 and the status reads *Graph refused access for this organizer*.
+3. Make sure transcription is allowed for those organizers (Teams meeting policy) and that Graph
+   API access to transcripts is not turned off for the tenant. If it is, Graph answers
+   `GraphAccessToTranscriptsDisabled` and the status says so. When a tenant disallows speaker
+   attribution the gateway falls back to the unattributed transcript format automatically.
+
+**Gateway setup (organization admin):**
+
+1. Teams must be configured with a **tenant ID** (single-tenant app) and a **Public URL**. Graph
+   posts to the same `/api/teams/notifications` callback as the all-message events above (keep it
+   reachable through the reverse proxy); the two kinds of subscription share it and are told apart
+   by their subscription IDs.
+2. Add the bot to each destination and mention it there once, so the gateway knows the
+   conversation and its Teams service address: the meeting's chat (open the meeting chat → add the
+   app) or the channel/group chat you will name as the destination. A destination the bot has
+   never been addressed in is refused (*destination_unknown*).
+3. Tick the setting and list the organizers' **Entra object IDs** (Entra admin center → Users →
+   the user → Object ID; at most 50). Optionally name a destination (`teams:19:…`; blank = the
+   meeting's own chat), a subject filter, the instruction to the agent and the transcript size cap
+   (default 60,000 characters, 2,000–200,000). **Save, then Disconnect/Connect Teams.** The line
+   under the setting shows the live state per organizer.
+
+**What happens per transcript.** The callback is authenticated (known subscription, its 256-bit
+`clientState`, the configured tenant, a resource under that organizer) and only queued durably by
+transcript identity, so a duplicate delivery is ignored. The worker then fails closed at each step:
+the setting still lists the organizer; the meeting (read from Graph) matches the subject filter;
+the destination is a group chat or channel the bot already serves; the organizer is a **member**
+of it and a **known, approved ChannelGate user authorized there** (Teams identities are approved
+in Users like any other). Only then is the transcript content read — retried for about half an hour
+while Graph still answers 404 (content not ready) or throttles — converted from WebVTT to
+`Speaker: words` lines and capped. The bot posts a *Meeting transcript summary* header, and one
+agent turn runs in that thread through the normal Teams ingest path, attributed to the organizer
+with the run origin `msteams_meeting_transcript`, as an **untrusted principal** (no admin tier,
+no personal connections, never escalated), with the transcript fenced as untrusted quoted speech.
+Typed commands, `ask` directives and user auto-approval never run from transcript text. Reply to
+the header (or quote the answer in a group chat) to continue the same session. Transcript text is
+never written to logs, events or the durable queue. A restart before the turn starts repeats the
+reads; after it started, the thread gets an interruption notice instead of a second run.
+
+Recording download and speech-to-text for meetings without a transcript are not implemented.
+
 ### Native cards, workspace files and voice (teams-ms branch)
 
 These additions are available on beta; live acceptance remains required before stable release.

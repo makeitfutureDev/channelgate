@@ -2,6 +2,12 @@
 
 ## 0.7.1 — in development
 
+- Teams meeting transcript summaries (opt-in, admin-only, off by default): when a listed
+  organizer's meeting transcript is ready, the bot posts a summary thread in the meeting chat (or
+  a chosen conversation) by running one normal agent turn as that organizer — only when the
+  organizer is an approved ChannelGate user there. Needs `OnlineMeetingTranscript.Read.All` and
+  `OnlineMeetings.Read.All` admin consent plus a Teams application access policy; the Teams
+  settings show what is missing. Setup: `docs/PLATFORMS.md`.
 - Teams setup docs and the admin UI are re-checked against Microsoft's Teams CLI 3.1.0 (Node.js
   22.12+): keep the app on the HTTP messaging mode (ChannelGate does not use the CLI's new
   experimental Socket Mode), update a changed endpoint with `teams app update <id>

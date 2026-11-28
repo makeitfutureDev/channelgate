@@ -5551,6 +5551,23 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   mode (ChannelGate does not implement the CLI's experimental Socket Mode) and update a changed
   endpoint with `teams app update <id> --messaging-mode http --endpoint …`.
   → TEST-PLAN: Google Chat and Teams transports. Setup: `docs/PLATFORMS.md`.
+- **Teams meeting transcript summaries (opt-in, admin-only, off by default).** An admin lists
+  meeting organizers (Entra object IDs), an optional destination conversation (default: the
+  meeting's chat), a subject filter, the agent instruction and a transcript size cap. The gateway
+  holds one Graph subscription per organizer on `users/{id}/onlineMeetings/getAllTranscripts`
+  (no resource data; two-day lifetime with daily renewal; lifecycle `reauthorizationRequired`,
+  `subscriptionRemoved` and `missed` handled) on the shared `/api/teams/notifications` callback,
+  authenticates each notification (subscription, `clientState`, tenant, organizer resource) and
+  queues it durably by transcript identity (duplicates ignored). The worker fails closed — no
+  admin consent for `OnlineMeetingTranscript.Read.All`/`OnlineMeetings.Read.All`, a missing
+  application access policy, transcripts disabled by the tenant, an unknown destination, an
+  organizer who is not a member and an authorized gateway user there — before reading the
+  transcript, which it fetches with backoff while Graph reports it not ready, converts from WebVTT,
+  caps and never logs. It then posts a header through the bot and runs one normal agent turn via
+  the shared Teams ingest path as the organizer, with run origin `msteams_meeting_transcript`, as an
+  untrusted principal (no admin tier, no personal scope, no commands or directives from the text).
+  The admin settings show the live per-organizer state. Recording/speech-to-text fallback is not
+  implemented. → TEST-PLAN: Teams meeting transcript summaries. Setup: `docs/PLATFORMS.md`.
 
 - The operating guide covers host container-storage housekeeping: reading free space and per-image
   container counts, distinguishing a live runtime root from test leftovers, and the tag-versus-image-ID
