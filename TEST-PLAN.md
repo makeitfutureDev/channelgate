@@ -11466,7 +11466,10 @@ Google Workspace / Azure tenant and are unchecked until that drill runs.
 - [x] Teams setup in the Admin UI and operator guide names the official Teams CLI install/login
       flow, the exact `/api/teams/messages` event endpoint, the app-creation command, emitted
       credential mapping, and the generated Teams install link. Documentation checked against CLI
-      3.0.3: `login --device-code`, `status` (no `--verbose`), and positional app ID for `app update`.
+      3.1.0 (npm `latest`, published 2026-11-06; Node.js 22.12+): `login --device-code`, `status`
+      (no `--verbose`), positional app ID for `app update`, HTTP messaging mode kept explicit
+      (`app update <id> --messaging-mode http --endpoint …`, because `--endpoint` alone no longer
+      switches mode) and `app get --json` / `app doctor` as the messaging-mode check.
 - [ ] MANUAL (Teams CLI onboarding; Claude AND Codex): use a tenant with custom-app upload enabled,
       a target gateway with public HTTPS, one approved Teams test user, a personal chat and a test
       team/channel. Follow `docs/PLATFORMS.md`: device login completes in the same live process,
@@ -11474,7 +11477,8 @@ Google Workspace / Azure tenant and are unchecked until that drill runs.
       in the target gateway's Settings. Select Claude for the test conversations and send
       `Reply with TEAMS_OK` in the personal chat and `@<bot-name> Reply with TEAMS_OK` in the channel;
       repeat with Codex selected in admin Settings. Pass only if both engines return `TEAMS_OK`,
-      channel answers thread correctly, and no client secret appears in chat. Record CLI version,
+      channel answers thread correctly, `teams app get <id> --json` reports `"socketMode": false`,
+      and no client secret appears in chat. Record CLI version,
       target endpoint, engine and observed replies privately. This live case remains unexecuted.
 - [x] The shared name directory drops a name two people answer to, and a single-word key that is
       several people's first name, while keeping the full names — on every platform.

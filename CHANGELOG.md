@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Teams setup docs and the admin UI are re-checked against Microsoft's Teams CLI 3.1.0 (Node.js
+  22.12+): keep the app on the HTTP messaging mode (ChannelGate does not use the CLI's new
+  experimental Socket Mode), update a changed endpoint with `teams app update <id>
+  --messaging-mode http --endpoint …`, and confirm the mode with `teams app get <id> --json`.
 - Teams: a message's **More actions** menu offers **Ask ChannelGate**, **Browse files** and
   **Variables** once the tenant adds the `composeExtensions` block to the Teams app manifest and
   re-uploads the app (docs/PLATFORMS.md). Ask queues your question about the selected message as
