@@ -1,10 +1,14 @@
 // Outbound formatter for Google Chat.
 //
 // Every text write is sent with `markupSyntax: MARKUP_SYNTAX_MARKDOWN` (googlechat/api.js), so a
-// reply renders as standard Markdown — bold, italic, strikethrough, code, links, lists, quotes —
-// whatever syntax the operator's Chat app defaults to. Tables and headings are still degraded here
-// (fixed-width blocks, bold lines) until a live space proves they render in a plain message; tables
-// that genuinely need to be tabular go out as Cards v2 or a file, a connector decision.
+// reply renders as standard Markdown — bold, italic, strikethrough, code, links, lists, quotes,
+// pipe tables and `#`–`###` headings — whatever syntax the operator's Chat app defaults to. The
+// capability descriptor decides what degrades (googlechat.js); deeper headings are clamped.
+//
+// Line breaks: Chat's Markdown follows CommonMark, where a single newline inside a paragraph is a
+// SOFT break rendered as a space — a live probe (2026-11-28) showed "line A\nline B" arrive as
+// "line A line B". A model (and the gateway's own notices) writes a newline meaning a new line, so
+// prose newlines become hard breaks (two trailing spaces, also invisible in Chat syntax).
 //
 // SECURITY: in Markdown mode `<chat-user data-user="users/{id}">` creates a REAL mention and
 // `users/all` pings the whole space; the Chat-syntax form `<users/{id}>` does the same in older
@@ -12,21 +16,38 @@
 // the Markdown form is an HTML tag — before any sanctioned mention is inserted, exactly the contract
 // slack/format.js enforces for `<!channel>`. The other `chat-*` tags (emoji, citations) are
 // defanged too: only the gateway decides what the app's message annotates.
-import { degradeMarkdown, chunkText } from "./degrade.js";
+import { degradeMarkdown, chunkText, mapProse } from "./degrade.js";
 import { createMentionResolver } from "./mentions.js";
 
-// Chat documents no escape for a literal `<`, so the sequence is broken with a zero-width space:
-// visually identical for a reader, unparseable as a tag or annotation in either syntax. Inline code
-// spans are left verbatim (a code span is literal text in both syntaxes).
-const ZWSP = "​";
+// The `<` that opens such a sequence becomes a FULL-WIDTH less-than sign (U+FF1C): visible and
+// readable, and no tag or annotation in either syntax. A live probe (2026-11-28) confirmed it
+// creates no mention where the raw tag did. It replaced a zero-width space after `<`, which also
+// parsed as nothing but is an invisible character some clients draw as a box; a backslash escape
+// works only in Markdown mode, and a client whose markupSyntax was refused falls back to Chat
+// syntax. Inline code spans are left verbatim (a code span is literal text in both syntaxes).
+export const DEFANGED_LT = "\uFF1C";
 const DANGEROUS = /<(?=\s*\/?\s*(?:users\/|chat-[a-z]))/gi;
 
 export function defangChatControlSeqs(text) {
   if (!text) return text || "";
   return text
     .split(/(`[^`]*`)/)
-    .map((s) => (s.startsWith("`") && s.endsWith("`") ? s : s.replace(DANGEROUS, `<${ZWSP}`)))
+    .map((s) => (s.startsWith("`") && s.endsWith("`") ? s : s.replace(DANGEROUS, DEFANGED_LT)))
     .join("");
+}
+
+// Prose newlines → CommonMark hard breaks (see the header). Blank lines, fenced code and lines
+// that already end in a hard break are left alone; a break at the end of a block is ignored by
+// CommonMark, so tables, headings and list items are unaffected.
+export function hardLineBreaks(markdown) {
+  return mapProse(markdown, (prose) => {
+    const lines = prose.split("\n");
+    return lines.map((line, i) => {
+      const next = lines[i + 1];
+      if (next == null || !line.trim() || !next.trim() || / {2,}$|\\$/.test(line)) return line;
+      return `${line.replace(/[ \t]+$/, "")}  `;
+    }).join("\n");
+  });
 }
 
 // The sanctioned mention markup, for an id the gateway itself resolved (never model text).
@@ -57,7 +78,7 @@ export function formatChatOutbound(markdown, { capabilities = {}, directory = nu
     bold: (t) => `**${t}**`,
     link: (label, url) => `[${label}](${url})`,
   });
-  const defanged = defangChatControlSeqs(degraded);
+  const defanged = defangChatControlSeqs(hardLineBreaks(degraded));
   const resolved = normalizeName && directory?.map?.size
     ? createChatMentionResolver(normalizeName).resolve(defanged, directory)
     : defanged;

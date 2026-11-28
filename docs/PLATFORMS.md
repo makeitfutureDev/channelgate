@@ -169,9 +169,12 @@ short-circuit that.
 - **Workspace files out:** `/files`, `/sendfile <path>` and agent `share_file` provide private
   source-space file controls with text/Word previews and browser download/edit/upload links.
   Browser links require Public URL; this does not upload files to Drive or publish public links.
+  The file is not attached to the Chat message: Google's `media.upload` accepts only user
+  authentication, never the app's service account.
 - **Threads:** in a space, threads are honoured. In a DM, Google mints a *new* thread for every
   top-level message, so a thread seen for the first time is treated as the main flow (one continuous
-  DM session) and a thread you explicitly reply into becomes a real side thread.
+  DM session) and a thread you explicitly reply into — under your own message or under the app's
+  answer — becomes a real side thread. The app remembers the last 1,000 DM threads across restarts.
 - **Thread forks:** in a named space that uses threads, `/fork <new message>` and an approved
   `propose_thread_forks` card (**Create N forks**, requester or admin, Auto mode included) post
   each fork as a new top-level message — a new thread — and run its opening request there as the
@@ -180,8 +183,13 @@ short-circuit that.
   child has its copy. DMs, group chats and spaces without threads are refused with the reason.
   The card's buttons need the HTTP endpoint connection like every card; otherwise decide it on
   the admin UI's Approvals page.
-- **Editing:** 1 write/sec per space, shared with every other app in it. Deleting leaves a tombstone,
-  so ChannelGate edits rather than deletes.
+- **Editing and pacing:** 1 write/sec per space, shared with every other app in it. ChannelGate
+  paces its own writes to each space one second apart, retries rate limits and server errors with
+  jitter (honoring `Retry-After` up to 30 s; longer waits fail with the wait named in the log) and
+  never posts a retried message twice (`requestId`). Deleting leaves a tombstone, so ChannelGate
+  edits rather than deletes; a leftover working message becomes "Finished — the answer is below".
+- **Formatting:** Markdown tables and `#`–`###` headings render; a deeper heading is sent as `###`.
+  Single newlines are sent as hard line breaks.
 - **Private controls:** app-authenticated `privateMessageViewer` keeps settings, files and browser
   credential-entry links visible only to their requester in the original space. Opened drafts
   expire after 15 minutes; reply menu buttons are sealed and remain usable after restarts.

@@ -223,19 +223,19 @@ test("Teams typing failure disables refresh while keeping the ordinary answer pa
 });
 
 const { createGoogleChatConnector } = await import("../src/platforms/googlechat/connector.js");
-function googleWire({ failPatch = false } = {}) {
-  const visible = new Map(), calls = []; let sequence = 0;
+function googleWire({ failPatch = false, failPatches = 0 } = {}) {
+  const visible = new Map(), calls = []; let sequence = 0, failed = 0;
   const api = {
     listMembers: async () => [],
     createMessage: async (space, body) => { const messageId = `${space}/messages/m${++sequence}`; visible.set(messageId, body); calls.push(`post:${messageId}`); return { messageId, threadName: body.threadName }; },
-    patchMessage: async (messageId, body) => { if (failPatch) throw new Error("edit budget exhausted"); calls.push(`edit:${messageId}`); visible.set(messageId, { ...visible.get(messageId), ...body }); return { messageId }; },
+    patchMessage: async (messageId, body) => { if (failPatch || failed++ < failPatches) throw new Error("edit budget exhausted"); calls.push(`edit:${messageId}`); visible.set(messageId, { ...visible.get(messageId), ...body }); return { messageId }; },
     deleteMessage: async messageId => { calls.push(`delete:${messageId}`); visible.delete(messageId); },
   };
   return { visible, calls, connector: createGoogleChatConnector({ capabilities: platformOr("googlechat").capabilities, api, log: { warn() {} } }) };
 }
 
 for (const engine of ["claude", "codex"]) {
-  test(`Google Chat ${engine} removes the working line when the final edit fails`, async () => {
+  test(`Google Chat ${engine} removes the working line when every edit fails`, async () => {
     const userId = `clean-${engine}@example.com`;
     await setUser(userId, { approved: true, replyMentions: true });
     const wire = googleWire({ failPatch: true });
@@ -247,6 +247,25 @@ for (const engine of ["claude", "codex"]) {
     assert.equal(wire.visible.size, 1, "only the answer remains");
     assert.match([...wire.visible.values()][0].text, /Answer\./);
     assert.ok(wire.calls.at(-1).startsWith("delete:"));
+  });
+}
+
+for (const engine of ["claude", "codex"]) {
+  test(`Google Chat ${engine} retires a leftover working line by editing it, never leaving a deleted-message tombstone`, async () => {
+    const userId = `retire-${engine}@example.com`;
+    await setUser(userId, { approved: true, replyMentions: true });
+    // Only the final-answer edit fails (a transient refusal); the cleanup edit succeeds.
+    const wire = googleWire({ failPatches: 1 });
+    await createIngest({ connector: wire.connector, log: { error() {} }, run: async () => ({ content: "Answer.", engine, model: engine === "claude" ? "opus" : "gpt-6.1-sol" }) })(
+      makeInbound({ platform: "googlechat", kind: "dm", conversationId: `spaces/retire-${engine}`, messageId: `spaces/retire-${engine}/messages/q`,
+        userId, userName: "Developer", text: "hello" }));
+    assert.ok(platformOr("googlechat").capabilities.deleteTombstone, "the capability, not a platform literal, drives this");
+    assert.equal(wire.calls.some(call => call.startsWith("delete:")), false, "nothing is deleted");
+    const texts = [...wire.visible.values()].map(body => body.text);
+    assert.equal(texts.length, 2);
+    assert.ok(texts.some(text => /Answer\./.test(text)));
+    assert.ok(texts.some(text => /^_Finished — the answer is below\._$/.test(text)), "the working line became a closing line");
+    assert.ok(texts.every(text => !/Agent is working/.test(text)));
   });
 }
 
