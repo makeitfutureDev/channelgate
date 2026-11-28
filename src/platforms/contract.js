@@ -91,9 +91,14 @@ export const CAPABILITY_SPEC = Object.freeze({
   proactiveDm: { default: false },
   // Live metadata and complete membership proof for audience-scoped specialist discovery.
   agentDirectory: { default: false },
-  // Dedicated one-task agent channels with a channel-wide session, artifact tabs and a context bar
-  // (Slack Code). Only a surface with the native API declares it.
-  codeChannels: { default: false },
+  // Dedicated one-task conversations opened from a channel thread (`open_code_channel`):
+  //   "none"   — not available (the tools do not register)
+  //   "native" — the platform's own code-channel API: a channel-wide session that answers without
+  //              a mention, artifact tabs, a context bar, archive (Slack Code)
+  //   "space"  — the app creates an ordinary new conversation for the task, adds the requester and
+  //              runs one session there; replies stay mention-gated and there are no tabs (Google
+  //              Chat, behind an operator prerequisite — see platforms/googlechat/code-spaces.ts)
+  codeChannels: { default: "none", values: ["none", "native", "space"] },
   threadForks: { default: false },
 });
 

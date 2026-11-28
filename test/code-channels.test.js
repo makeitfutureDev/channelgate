@@ -421,12 +421,15 @@ test("update_code_channel works only inside a code channel and publishes tabs, c
 
 // ── declarations: capability, guide, manifest, tool inventory ─────────────────────────────
 
-test("code channels are a declared Slack-only capability with a Slack-only guide, manifest feature and scope", async () => {
-  assert.equal(platformSupports("slack", "codeChannels"), true);
-  for (const id of ["msteams", "googlechat"]) assert.equal(capabilitiesFor(id).codeChannels, false, id);
+test("code channels are a declared capability: Slack native, Google Chat spaces, Teams none; each guide is its own", async () => {
+  assert.equal(platformSupports("slack", "codeChannels"), "native");
+  assert.equal(capabilitiesFor("googlechat").codeChannels, "space");
+  assert.equal(capabilitiesFor("msteams").codeChannels, "none");
   const slackGuide = await resolvedGuideFiles("slack");
   assert.ok(slackGuide.has("references/code-channels.md"));
   assert.match(slackGuide.get("references/code-channels.md").src, /platforms\/slack\//);
+  const chatGuide = await resolvedGuideFiles("googlechat");
+  assert.match(chatGuide.get("references/code-channels.md").src, /platforms\/googlechat\//);
   assert.equal((await resolvedGuideFiles("msteams")).has("references/code-channels.md"), false);
   const skill = readFileSync(new URL("../src/gateway/gateway-usage/SKILL.md", import.meta.url), "utf8");
   assert.match(skill, /code channel.*references\/code-channels\.md.*open_code_channel/s);

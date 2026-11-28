@@ -4044,6 +4044,7 @@ function readSettingsForm() {
     googleChatReactionTopic: document.getElementById("set-gchat-reaction-topic").value,
     googleChatAppServiceAccount: document.getElementById("set-gchat-app-sa").value,
     googleChatProjectNumber: document.getElementById("set-gchat-project-number").value,
+    googleChatCodeSpaces: document.getElementById("set-gchat-code-spaces").checked,
     teamsAppId: document.getElementById("set-teams-app").value,
     ...(tokenValue(document.getElementById("set-teams-secret")) ? { teamsAppPassword: tokenValue(document.getElementById("set-teams-secret")) } : {}),
     ...(document.getElementById("clear-teams-secret").classList.contains("armed") ? { clearTeamsAppPassword: true } : {}),
@@ -4228,6 +4229,7 @@ function paintSettings(s) {
   document.getElementById("set-gchat-reaction-topic").value = s.googleChat?.reactionTopic || "";
   document.getElementById("set-gchat-app-sa").value = s.googleChat?.appServiceAccount || "";
   document.getElementById("set-gchat-project-number").value = s.googleChat?.projectNumber || "";
+  document.getElementById("set-gchat-code-spaces").checked = Boolean(s.googleChat?.codeSpaces);
   document.getElementById("gchat-endpoint").textContent = s.googleChat?.eventsEndpoint || "set the Public URL first";
   // No eye toggle on the key: attachReveal drives an <input type=password>, and this is a textarea
   // (a service-account key is multi-line JSON) — the same shape the Drive-sync key field uses. The

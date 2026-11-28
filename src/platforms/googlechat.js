@@ -90,6 +90,12 @@ export const googleChatAdapter = validatePlatformAdapter({
     // new thread (src/platforms/googlechat/thread-forks.js). DMs, group chats and unthreaded
     // spaces are refused per conversation — `mixedThreading` above.
     threadForks: true,
+    // `open_code_channel` creates a NEW named space with app authentication (spaces.create +
+    // spaces.members.create), adds the requester and runs the task's one session there. Needs the
+    // Workspace administrator's approval of extra app scopes, so it also stays off until the
+    // operator declares that approval (Settings → Google Chat → Code spaces); off = refused with
+    // the remedy, before any card (src/platforms/googlechat/code-spaces.ts).
+    codeChannels: "space",
   },
   // Reference files that describe capabilities this surface does not have. Shipping them would
   // teach the agent to reach for tools that are not registered here.
