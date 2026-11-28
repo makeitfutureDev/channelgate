@@ -128,7 +128,7 @@ test("a resource name from the wire can never escape the API URL path", async ()
 
 test("a threaded reply MUST carry messageReplyOption, or Chat silently starts a new thread", async () => {
   const seen = [];
-  const api = createChatApi({
+  const api = createChatApi({ paceMs: 0,
     auth: fakeAuth(),
     fetchImpl: async (url, init) => { seen.push({ url: String(url), body: JSON.parse(init.body) }); return ok({ name: "spaces/AAA/messages/1", thread: { name: "spaces/AAA/threads/T" } }); },
   });
@@ -494,7 +494,7 @@ test("a live Google pull permission failure reaches manager health and stops inb
 
 test('Cards v2 create and patch retain controls, private viewer and the original thread', async () => {
   const calls = [];
-  const api = createChatApi({ auth: fakeAuth(), fetchImpl: async (url, init) => {
+  const api = createChatApi({ auth: fakeAuth(), paceMs: 0, fetchImpl: async (url, init) => {
     calls.push({ url: new URL(url), method: init.method, body: JSON.parse(init.body) });
     return ok({ name: 'spaces/AAA/messages/native', thread: { name: 'spaces/AAA/threads/T' } });
   } });
@@ -524,7 +524,7 @@ test('Cards v2 create and patch retain controls, private viewer and the original
 test('every text write names Markdown syntax, never as an update-mask path, and a refusal of the field falls back once', async () => {
   const calls = [];
   let refuse = false;
-  const api = createChatApi({ auth: fakeAuth(), fetchImpl: async (url, init) => {
+  const api = createChatApi({ auth: fakeAuth(), paceMs: 0, fetchImpl: async (url, init) => {
     const body = JSON.parse(init.body);
     calls.push({ url: new URL(url), method: init.method, body });
     if (refuse && body.markupSyntax) {

@@ -1,8 +1,8 @@
 // Capability-driven Markdown degradation — the pure core of "reply modes depend on the platform".
 //
 // The model writes one thing: standard Markdown. What survives differs per surface. Slack renders
-// small pipe tables and headings; Google Chat's standard-Markdown mode renders neither in a plain
-// message; Teams' bot subset renders neither plus no inline images, and lists only on desktop.
+// small pipe tables; Google Chat's standard-Markdown mode renders tables and three heading levels;
+// Teams' bot subset renders neither plus no inline images, and lists only on desktop.
 // Rather than teach the model three dialects (it would get it wrong, and an admin-overridden guide
 // would drift), we degrade on the way OUT, driven by the capability descriptor.
 //
@@ -107,6 +107,20 @@ export function headingsToEmphasis(markdown, bold = (t) => `**${t}**`) {
       .join("\n"));
 }
 
+// ATX headings deeper than `maxLevel` → `maxLevel` (Google Chat renders `#` to `###`; a `####`
+// line would otherwise depend on undocumented behaviour).
+export function clampHeadings(markdown, maxLevel) {
+  const max = Math.max(1, Math.min(6, Math.floor(Number(maxLevel) || 6)));
+  return mapProse(markdown, (prose) =>
+    prose
+      .split("\n")
+      .map((line) => {
+        const m = /^(\s{0,3})(#{1,6})(\s+.*)$/.exec(line);
+        return m && m[2].length > max ? `${m[1]}${"#".repeat(max)}${m[3]}` : line;
+      })
+      .join("\n"));
+}
+
 // `![alt](url)` → a labelled link. On a surface with no inline images the alt text alone would
 // leave the reader with no way to reach the asset.
 export function imagesToLinks(markdown, link = (label, url) => `[${label}](${url})`) {
@@ -140,6 +154,7 @@ export function degradeMarkdown(markdown, capabilities = {}, { bold, link } = {}
   let text = String(markdown ?? "");
   if (!capabilities.markdownTables) text = tablesToFixedWidth(text);
   if (!capabilities.markdownHeadings) text = headingsToEmphasis(text, bold);
+  else if (capabilities.markdownHeadingLevels < 6) text = clampHeadings(text, capabilities.markdownHeadingLevels);
   if (!capabilities.markdownImages) text = imagesToLinks(text, link);
   if (!capabilities.markdownLists) text = listsToPlainLines(text);
   if (!capabilities.blockQuotes) text = blockQuotesToPlain(text);
@@ -147,25 +162,46 @@ export function degradeMarkdown(markdown, capabilities = {}, { bold, link } = {}
 }
 
 // Split a finished message at the platform's hard character cap. Never splits inside a fence: a
-// half-open ``` renders the rest of the answer as code on every client. Mirrors the intent of
+// half-open ``` renders the rest of the answer as code on every client. A Markdown table split
+// across two messages repeats its header row and separator at the top of the next one, so the rows
+// after the cut still render as a table instead of a run of pipes. Mirrors the intent of
 // slack/format.js `chunkMrkdwn`, generalized over the cap.
 export function chunkText(text, max = 4_000) {
   const limit = Math.max(200, Number(max) || 4_000);
   const body = String(text ?? "");
   if (body.length <= limit) return body ? [body] : [];
+  const lines = body.split("\n");
+  // The header (row + separator) of the pipe table each prose line belongs to, if any.
+  const tableHeader = new Array(lines.length).fill(null);
+  {
+    let fence = "";
+    for (let i = 0; i < lines.length; i += 1) {
+      if (!fence && FENCE_RE.test(lines[i])) { fence = lines[i].trim().slice(0, 3); continue; }
+      if (fence) { if (lines[i].trim().startsWith(fence)) fence = ""; continue; }
+      if (isTableRow(lines[i]) && i + 1 < lines.length && isSeparator(lines[i + 1])) {
+        const header = `${lines[i]}\n${lines[i + 1]}`;
+        // A header longer than a fifth of the cap is not repeated: it would crowd out the rows.
+        if (header.length > limit / 5) continue;
+        let j = i + 2;
+        for (; j < lines.length && isTableRow(lines[j]); j += 1) tableHeader[j] = header;
+        i = j - 1;
+      }
+    }
+  }
   const chunks = [];
   let current = [];
   let size = 0;
   let openFence = "";
-  const flush = () => {
+  const flush = (index) => {
     if (!current.length) return;
     const closing = openFence ? `\n${openFence}` : "";
     chunks.push(current.join("\n") + closing);
-    current = openFence ? [openFence] : [];
-    size = openFence ? openFence.length + 1 : 0;
+    const carry = openFence || (index != null && tableHeader[index]) || "";
+    current = carry ? [carry] : [];
+    size = carry ? carry.length + 1 : 0;
   };
-  for (const line of body.split("\n")) {
-    if (size + line.length + 1 > limit) flush();
+  for (const [index, line] of lines.entries()) {
+    if (size + line.length + 1 > limit) flush(index);
     current.push(line);
     size += line.length + 1;
     if (!openFence && FENCE_RE.test(line)) openFence = line.trim().slice(0, 3);

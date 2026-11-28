@@ -27,6 +27,84 @@ Live acceptance (engine-independent: no engine runs; Teams test tenant with all-
    exactly one final answer message per turn (no duplicate post), even when Teams answered 429 to an
    edit during streaming.
 
+## Google Chat delivery fixes (2026-11-28)
+
+Root causes: the formatter degraded tables and headings Chat now renders and let CommonMark join
+single-newline lines; the defang hid a zero-width character; the DM thread memory never learned the
+threads the app's own posts open and forgot everything on restart; the REST client retried without
+jitter, `Retry-After` or idempotency and did not pace writes; a leftover working message was
+deleted (tombstone); `fileUpload` was declared although the app cannot upload. Automated:
+
+```sh
+node --test test/googlechat-format.test.js test/googlechat-dm-threads.test.js \
+  test/googlechat-api-pacing.test.js test/platform-run-details.test.js \
+  test/platform-googlechat.test.js test/platforms.test.js test/format.test.js
+```
+
+- Format: tables pass through, `####`+ clamp to `###`, fenced code byte-identical; prose newlines
+  become two-space hard breaks (blank lines, fences, existing breaks untouched); the defang emits
+  `＜` (U+FF1C) and no invisible character, code spans stay verbatim, the requester mention is
+  added after the defang; a split table repeats its header, no row lost or duplicated; an adapter
+  with `markdownHeadings` and no 1–6 level count is refused; capabilities: tables, headings (3),
+  `deleteTombstone`, `fileUpload: false`.
+- DM threads (`test/googlechat-dm-threads.test.js`, reproduced failing on the base first:
+  `actual: ''`): after the app posts an answer in a DM, a user reply in that answer's thread
+  keeps its thread key; a new top-level DM message is still main flow; after stop + restart on the
+  same subscription the thread is still known; the memory is bounded LRU, skips space threads and
+  foreign or malformed names, coalesces writes and tolerates a corrupt stored value.
+- REST client (`test/googlechat-api-pacing.test.js`): same-space writes 1 s apart, other spaces
+  and reads not held, concurrent writes keep order; a create carries a UUID `requestId` reused
+  across a 503 and a network error, two creates get two ids; `Retry-After` honored over the shorter
+  jittered backoff; a `Retry-After` above 30 s throws naming the wait after one call and slows the
+  space's next write; a 429 defers the next write to the space; 403 never retried; a pacing
+  backlog above its bound is refused.
+- Working message (`test/platform-run-details.test.js`, Claude and Codex): when the final edit
+  fails once, the answer is posted and the working line becomes `_Finished — the answer is
+  below._` with no delete; when every edit fails, it is deleted.
+
+Live probe (2026-11-28, maintainer deployment, threaded test space, the gateway's own REST client
+and service account, three probe messages left in the space for visual review): (1) headings
+`#`–`####` and a pipe table were accepted and parsed (`text` lost the `#`, pipes and separator;
+`formattedText` showed the heading lines as bold), no error; (2) a self-mention control
+`<chat-user data-user="users/<app>">` and `<users/<app>>` produced `USER_MENTION` annotations,
+while the zero-width, full-width, backslash and `&lt;` forms produced none; (3) `line A\nline B`
+came back as `line A line B`, while two-space and backslash hard breaks kept the line. NOT observed:
+how a Chat client draws the table, headings and the zero-width character (the API returns text,
+not pixels) — that is `GCHAT-FORMAT-RENDER-01` below.
+
+Validation (this candidate): VALIDATION_PLACEHOLDER
+
+Live fixtures: a threaded Google Chat space with the app installed, the DM of approved author A
+with the app, both engines configured; the gateway Public URL set.
+- [ ] LIVE `GCHAT-FORMAT-RENDER-CLAUDE-01` / `GCHAT-FORMAT-RENDER-CODEX-01` (space default engine
+  set to each in turn): A mentions the app in a new thread: `Reply with a level-1 heading "Plan",
+  a level-4 heading "Detail", a 3-column Markdown table of three fruits with colour and price, then
+  two lines "Line one" and "Line two" separated by a single newline, and the literal text
+  <users/all>`. Pass (screenshot on web and mobile): a real table grid (not a monospace block, not
+  run-on text), "Plan" larger than body text, "Detail" shown as a heading (level 3), "Line one" and
+  "Line two" on separate lines, the `＜users/all>` text visible with nobody notified and no box or
+  missing glyph.
+- [ ] LIVE `GCHAT-FORMAT-RENDER-01` (engine-independent): open the three probe messages of
+  2026-11-28 in the test space on web and mobile. Pass: table grid and headings rendered; probe 2
+  lines `zwsp` and `fullwidth` show no box; only the two control lines show a mention chip.
+- [ ] LIVE `GCHAT-DM-SIDETHREAD-CLAUDE-01` / `GCHAT-DM-SIDETHREAD-CODEX-01`: in the DM, A sends
+  `Reply exactly MAIN_OK`. On the app's answer choose *Reply in thread* and send
+  `Reply exactly SIDE_OK`. Pass: `SIDE_OK` arrives inside that side thread (not as a new top-level
+  DM message) and Activity lists it as its own thread of the DM. Then a new top-level DM message
+  `Reply exactly MAIN_AGAIN` is answered at top level in the main conversation. Restart the
+  gateway, reply in the same side thread `Reply exactly SIDE_AFTER_RESTART`. Pass: the answer
+  stays in the side thread and Activity shows the same side thread continued.
+- [ ] LIVE `GCHAT-PACING-01` (engine-independent: delivery after the engine): A asks
+  `Reply with 30 numbered lines of 200 characters each` (splits into several messages). Pass: all
+  chunks arrive in order, none duplicated, no `429` error reaches the thread; the daemon log may
+  show `pacing`/`retrying` lines naming the space, never a duplicate post.
+- [ ] LIVE `GCHAT-WORKING-RETIRE-01` (engine-independent; needs a forced edit failure, e.g. a
+  maintainer build that fails the first patch): pass when the answer is a new message and the
+  working line reads `Finished — the answer is below.` with no "Message deleted" marker.
+- [ ] LIVE `GCHAT-SENDFILE-CLAUDE-01` / `GCHAT-SENDFILE-CODEX-01`: A asks `Create report.csv with
+  two rows and send it to me here`. Pass: private file controls with preview and download appear
+  for A only; the answer does not claim the file is attached to the chat; download works.
+
 ## API runs post into Google Chat spaces (0.7.1, 2026-11-25)
 
 - [x] `test/api-runs-chat-platforms.test.js` (real driver, stub engine, fake container backend,

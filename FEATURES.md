@@ -243,6 +243,61 @@ gateway discards it when the conversation can never accept it, so the fix is re-
 
 → TEST-PLAN: Automations health board (2026-11-24).
 
+## Google Chat delivery fixes (0.7.1, 2026-11-28)
+
+Six Google Chat delivery defects closed (`docs/GOOGLE-CHAT-PARITY.md`). A live probe on
+2026-11-28 posted Markdown into a threaded test space with the gateway's own REST client and read
+each message back (`text`, `formattedText`, `annotations`).
+
+- **Tables and headings render natively.** Google's *Format messages* reference (updated
+  2026-11-20) documents pipe tables and one to three `#` heading levels for
+  `MARKUP_SYNTAX_MARKDOWN`, and the probe showed Chat parsing both (pipes, separator and `#`
+  consumed, not shown as text). `markdownTables` and `markdownHeadings` are now true for Google
+  Chat with the new `markdownHeadingLevels: 3` capability: `degrade.js` clamps `####`–`######` to
+  `###` (`clampHeadings`), and a validator refuses `markdownHeadings` without a level count.
+  `chunkText` repeats a table's header and separator at the top of the next message when a long
+  table is split, so its remaining rows still render as a table. The `googlechat` guide overlay now
+  says tables and three heading levels render.
+- **Line breaks are kept.** The probe showed Chat's Markdown follows CommonMark: a single newline
+  inside a paragraph rendered as a space ("line A line B"), while a two-space hard break kept the
+  line. `formatChatOutbound` now turns every prose newline that is not a paragraph break into a
+  hard break (`hardLineBreaks`; fenced code, blank lines and existing hard breaks untouched).
+- **Visible mention defang.** A model-written `<users/…>` or `<chat-…>` sequence is now defanged
+  with a full-width `＜` (U+FF1C) instead of a zero-width space after `<`. The probe confirmed the
+  raw `<chat-user …>` and `<users/…>` forms create a real mention in Markdown mode and the
+  full-width form creates none; it reads as `＜users/…>` instead of an invisible character a client
+  may draw as a box. A backslash escape was rejected: it works only in Markdown mode, and a client
+  whose `markupSyntax` is refused falls back to Chat syntax.
+- **"Reply in thread" under the app's own DM answer is a side thread.** Every top-level DM message
+  opens its own Chat thread; the transport treats an unseen DM thread as main flow. Our own answers
+  never fed their thread back, so replying in thread under an answer was merged into the DM's flat
+  session. The transport now learns the thread of every message it creates (post, card, chunk,
+  private notice) through a wrapper on the REST client's `createMessage`, skips threads of
+  ordinary spaces (`spaceType` from the create response), and keeps the most recent 1,000 DM thread
+  names in `_meta` (`googlechat_dm_threads:<subscription>`, coalesced writes, flushed on stop), so
+  it survives a restart (`src/platforms/googlechat/seen-threads.ts`).
+- **Paced writes and safe retries.** `src/platforms/googlechat/write-pacer.ts`: every write
+  (`messages.create`/`patch`/`delete`) to a space reserves a slot one second after the previous one
+  (Google's per-space quota is 1 write/s, shared with every app in the space), in call order; a
+  backlog deeper than two minutes is refused with an error rather than waited on. 429 and 5xx are
+  retried (three attempts) with equal-jitter exponential backoff that honors `Retry-After`; a 429
+  slows every write to that space; a `Retry-After` above 30 s is not slept through — the error
+  names the wait. A create carries Google's `requestId` (random UUID, reused on every retry of the
+  same create), so a 5xx or a dropped connection is retried without posting twice; the corrected
+  create after a refused `markupSyntax` gets a fresh id. Every retry and every pacing wait of 5 s
+  or more is logged with its cause.
+- **No "Message deleted" tombstone.** When the final edit of the working message fails and the
+  answer is posted as a new message, the leftover working line is edited into
+  `_Finished — the answer is below._` instead of being deleted, on surfaces declaring the new
+  `deleteTombstone` capability (Google Chat). Only if that edit fails too is it deleted.
+- **File sending is declared truthfully.** Google's `media.upload` accepts user authentication
+  only (`chat.messages.create` / `chat.messages`), so the app's service account cannot attach a
+  file. Google Chat now declares `fileUpload: false`; `share_file` and `/sendfile` keep posting
+  private download controls, and the guide tells the agent not to claim the file was attached.
+  Native upload needs a per-user OAuth grant (open decision in `docs/GOOGLE-CHAT-PARITY.md`).
+
+→ TEST-PLAN: Google Chat delivery fixes.
+
 ## API runs post into Google Chat spaces (0.7.1, 2026-11-25)
 
 `POST /api/runs` into a Google Chat space (or a Teams conversation) now behaves like a Slack

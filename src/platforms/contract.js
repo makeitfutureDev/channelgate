@@ -33,6 +33,9 @@ export const CAPABILITY_SPEC = Object.freeze({
   mixedThreading: { default: false },
   ephemeral: { default: false },
   deleteMessage: { default: false },
+  // Deleting a message leaves a visible "message deleted" marker behind (Google Chat). Cleanup of a
+  // leftover working message then edits it into a short closing line instead of deleting it.
+  deleteTombstone: { default: false },
   reactions: { default: false },
   reactionTriggers: { default: false },
   maxMessageChars: { default: 4_000, type: "number" },
@@ -43,6 +46,9 @@ export const CAPABILITY_SPEC = Object.freeze({
   markdown: { default: "subset", values: ["mrkdwn", "standard", "subset"] },
   markdownTables: { default: false },
   markdownHeadings: { default: false },
+  // The deepest ATX heading level that renders when `markdownHeadings` is true (Google Chat: 3).
+  // Deeper headings are clamped to it; 0 means no level renders.
+  markdownHeadingLevels: { default: 0, type: "number" },
   markdownImages: { default: false },
   // Teams renders lists on desktop only — true here means "renders everywhere we care about".
   markdownLists: { default: false },
@@ -168,6 +174,10 @@ export function validatePlatformAdapter(adapter) {
   }
   if ((capabilities.buttons || capabilities.modals) && capabilities.richCards === "none") {
     throw new TypeError(`PlatformAdapter ${adapter.id}: interactive surfaces require a richCards primitive`);
+  }
+  if (capabilities.markdownHeadings && !(Number.isInteger(capabilities.markdownHeadingLevels)
+    && capabilities.markdownHeadingLevels >= 1 && capabilities.markdownHeadingLevels <= 6)) {
+    throw new TypeError(`PlatformAdapter ${adapter.id}: markdownHeadings requires markdownHeadingLevels between 1 and 6`);
   }
   if (capabilities.mixedThreading && capabilities.threading !== "native") {
     throw new TypeError(`PlatformAdapter ${adapter.id}: mixedThreading only makes sense with native threading`);

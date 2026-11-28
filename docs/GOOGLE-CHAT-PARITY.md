@@ -12,9 +12,11 @@ live Claude/Codex acceptance lives in `TEST-PLAN.md`. Paths are relative to `src
 | Authorization, access policy, guest grants | Shared `isAuthorized()`; the Chat identity is the email/`users/…` id | `platforms/ingest.js`, `gateway/modes.js` |
 | Engines, models, licenses, failover | Shared runner; `/model`, `/license`, `/effort` answer in Chat | `gateway/run.js`, `platforms/googlechat/events.js` |
 | Containers, modes, network, secrets | Shared runtime; secrets via the private browser form | `runtimes/`, `platforms/googlechat/settings.js` |
-| Reply formatting | Standard Markdown, sent with `markupSyntax: MARKUP_SYNTAX_MARKDOWN` on every text write (older apps default to Chat syntax); tables and headings degraded | `platforms/format/gchat.js`, `platforms/googlechat/api.js` |
-| Mentions and broadcast defang | `@Name` → `<chat-user data-user="users/…">`; model-written `<users/…>` and every `<chat-*>` tag defanged in any case | `platforms/format/gchat.js` |
-| Long-run progress | One working placeholder, edited into a ticking heartbeat (1 edit/s/space) | `platforms/conversation-progress.js` |
+| Reply formatting | Standard Markdown, sent with `markupSyntax: MARKUP_SYNTAX_MARKDOWN` on every text write (older apps default to Chat syntax); pipe tables and `#`–`###` headings native (deeper clamped, a split table repeats its header); prose newlines sent as hard breaks because CommonMark joins them (live probe 2026-11-28) | `platforms/format/gchat.js`, `platforms/format/degrade.js`, `platforms/googlechat/api.js` |
+| Delivery pacing and retries | Writes paced to 1/s per space (the shared per-space quota), 429/5xx retried with jitter and `Retry-After` (above 30 s refused, naming the wait), creates idempotent through `requestId` | `platforms/googlechat/api.js`, `platforms/googlechat/write-pacer.ts` |
+| DM side threads | "Reply in thread" under a person's message or under the app's own answer is a side thread; the app learns the thread each of its posts opens and remembers the last 1,000 DM threads across restarts | `platforms/googlechat/seen-threads.ts`, `platforms/googlechat/events.js` |
+| Mentions and broadcast defang | `@Name` → `<chat-user data-user="users/…">`; model-written `<users/…>` and every `<chat-*>` tag defanged in any case with a visible full-width `＜` (probe: no mention created) | `platforms/format/gchat.js` |
+| Long-run progress | One working placeholder, edited into a ticking heartbeat (1 edit/s/space); a leftover one is edited into a closing line (`deleteTombstone`), never deleted unless that edit fails | `platforms/conversation-progress.js`, `platforms/answer-delivery.js` |
 | Stop, status, queue position | `/stop`, `/cancel`, `/status`; queued requests are told their position | `platforms/googlechat/controls.js`, `platforms/ingest.js` |
 | Busy-thread Steer / Cancel choice | A request queued behind busy work gets a shared Cards v2 card with Steer conversation and Cancel request (sender or admitted admin; refusals private; restart-safe from the durable row; never passes another person's work) | `platforms/googlechat/queue-controls.js`, `platforms/queue-choice.js`, `platforms/queued-events.js` |
 | Background job status button | The started notice carries Check status (answered privately, Refresh in place); `/jobs` lists the conversation's running jobs privately | `platforms/googlechat/background-controls.js`, `gateway/background-status.js` |
@@ -23,7 +25,7 @@ live Claude/Codex acceptance lives in `TEST-PLAN.md`. Paths are relative to `src
 | Reactions (🤖 start, 🛑 stop, ✅ acknowledge) | Through Workspace Events with the admin-approved app scope | `platforms/googlechat/reactions.js` |
 | Edited-message trigger | An edit that adds a mention of this app runs the message once as its sender, through Workspace Events `message.v1.updated` on the reaction subscriptions; already-handled messages, removed mentions, other apps' mentions, app and DM edits do nothing | `platforms/googlechat/edits.js`, `platforms/googlechat/transport.js` |
 | Attachments in, voice notes | Direct uploads download; Drive-picker shares are named as unreadable; Whisper transcription | `platforms/googlechat/events.js`, `platforms/ingest.js` |
-| File sending | `share_file` / `/sendfile` private controls | `mcp/tools/teams-native.js` |
+| File sending | `share_file` / `/sendfile` private preview and download controls; not a Chat attachment (`fileUpload: false`, see the gap below) | `mcp/tools/teams-native.js` |
 | Schedules, background results, notices | Shared `postNotice` / `postDirectMessage` | `platforms/notify.js` |
 | Conversation history reads | `conversation_history` (current thread or whole space, public messages only) on the admin-approved `chat.app.messages.readonly` app scope | `mcp/tools/conversation-history.js`, `platforms/googlechat/connector.js` |
 | Re-download a historical file | `conversation_download_file`: the named message of this space (bot client, then the app scope), its upload fetched by `attachmentDataRef.resourceName` through `media.download` into this thread's `uploads/` under the intake cap; Drive-picker shares refused | `mcp/tools/conversation-history.js`, `platforms/googlechat/connector.js` |
@@ -38,7 +40,7 @@ live Claude/Codex acceptance lives in `TEST-PLAN.md`. Paths are relative to `src
 
 | Slack feature | Google Chat gap | Next slice |
 | --- | --- | --- |
-| Tables and headings | Degraded although Google now documents both for Markdown mode | Flip `markdownTables` / `markdownHeadings` after the live probe below shows they render |
+| Native file attachment | `media.upload` accepts user authentication only; the app's service account cannot attach a file, so files go out as private download controls | Open decision: a per-user OAuth grant (below) |
 | Code channels | Slack-only | Out of scope until the shared seams accept non-Slack conversations |
 | `/fork :model-shortcut` (a fork onto another license or harness) | Refused; a Google Chat fork keeps the source license, and `/model` changes the new thread | Replay the source thread from `conversation_history` into a fresh session, as Slack does |
 | Dialogs | Unavailable in the Pub/Sub connection mode | Requires the HTTP endpoint mode for every interaction |
@@ -47,6 +49,30 @@ live Claude/Codex acceptance lives in `TEST-PLAN.md`. Paths are relative to `src
 
 - An app sees only messages addressed to it; the history read needs Workspace administrator
   approval of the app scope and never returns private messages.
-- Google documents no escape for a literal `<`; the defang inserts a zero-width space, which is
-  invisible and unparseable in both syntaxes.
+- Google documents no escape for a literal `<`. In Markdown mode a backslash or `&lt;` does
+  prevent a mention (probe 2026-11-28) but would not in Chat syntax, the fallback when a client
+  refuses `markupSyntax`; the defang therefore uses the full-width `＜`, inert in both.
+- How a client draws a table, a heading or an invisible character is not observable through the
+  API; the visual check is the live case `GCHAT-FORMAT-RENDER-01` in `TEST-PLAN.md`.
+
+## Open decision: native file upload
+
+Google's `media.upload` (`POST /upload/v1/{parent=spaces/*}/attachments:upload`, then
+`messages.create` with the returned `attachmentDataRef`) requires USER authentication with
+`chat.messages.create` or `chat.messages`; app authentication is not listed (reference updated
+2025-05-07, upload guide 2026-11-02). A native attachment therefore needs, per person, an OAuth
+consent the gateway does not have today. A design to decide before building:
+
+- A Google OAuth client (web application) in the same Cloud project, redirect
+  `<publicUrl>/oauth/google/callback`, scope `chat.messages.create` only, offline access.
+- The person starts consent from a private settings card (`/settings` → *Connect Google Chat
+  uploads*), never from model text; the state parameter is a signed single-use grant bound to the
+  person and conversation, like the existing browser grants.
+- The refresh token is a per-user write-only secret (never listed, revocable from `/settings` and
+  the admin UI); access tokens are minted in the daemon only.
+- `share_file` then uploads as that person (the message shows the person as sender with the app
+  attributed) with a size cap and the existing no-follow workspace read; without a grant it keeps
+  the private download controls. `fileUpload` would stay false for the surface and become a
+  per-person fact, or a new capability value.
+- Workspace administrators may need to allow the OAuth client; the gateway cannot do that.
 - Drive-picker shares need a Drive scope the app deliberately does not request.
