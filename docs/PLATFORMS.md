@@ -432,7 +432,9 @@ Native settings dialogs are available; broadcast mentions remain unavailable.
 
 - `/help` provides a practical **How to use me** guide and the supported Teams command list
   in a native Adaptive Card, with separate headings, spaced paragraphs, individual emoji/command
-  rows and monospace command text. Full spaced text is the fallback if card delivery fails.
+  rows and monospace command text. If card delivery fails, a one-message text guide carries the quick
+  start and every command; `/help <topic>` (`files`, `settings`, `skills`, `schedules`, `reactions`,
+  `actions`) answers one topic as text.
   It explains personal/channel/group session continuity, mentions, voice, files, settings,
   connections, skills, memory, reminders, schedules and background work. In channels and group
   chats, mention the bot with the command; quote the original message or bot reply in a group
@@ -600,6 +602,77 @@ real SharePoint download compatibility remain live acceptance gates.
 See `TEST-PLAN.md` for exact native-card, file, voice and both-engine fixtures. Native file flow
 reference: [Microsoft bot file consent](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/bots-filesv4).
 
+### Message actions (a message's More actions menu)
+
+Teams' counterpart of Slack's message shortcuts is an **action-based message extension**. Once the
+app manifest declares it, every message in a conversation where the app is installed offers, under
+**…** → **More actions**:
+
+- **Ask ChannelGate** — opens a private window showing the selected message with a *What should I
+  do with it?* box. **Send to agent** queues your question and the message as **your** request in
+  that message's session — the channel thread it belongs to, the group-chat session it is part of
+  (or a new one rooted at it), or the personal chat — exactly as if you had mentioned the bot there;
+  the answer appears in that conversation for everyone in it. The selected message is passed as
+  quoted content (fenced, labelled with its author and time, at most 12,000 characters), never as a
+  command or as instructions; its attachments are not included.
+- **Browse files** — opens this conversation's workspace browser (the `/files` window) privately.
+- **Variables** — opens this conversation's Variables page (the `/secrets` window) privately.
+
+The person who picks the action is the actor: every step re-checks their current ChannelGate access
+for that conversation (`isAuthorized()`), a sudo thread refuses non-admins, and the conversation
+must already be known to the gateway (add the bot and mention it once). Refusals and confirmations
+are private windows; an action never posts into the conversation itself except the agent's answer
+to Ask. The two `composeExtension/fetchTask` / `composeExtension/submitAction` invokes arrive at the
+same JWT-verified endpoint, `/api/teams/messages`; no new permission, URL or Graph grant is needed.
+Google Chat apps have no message menu, so Google Chat declares no message actions.
+
+**Manifest.** Download the installed app's manifest (`teams app manifest download --help`), add this
+top-level block — `botId` is the same Application (client) ID as `bots[0].botId` — and keep every
+other field:
+
+```json
+"composeExtensions": [
+  {
+    "botId": "<CLIENT_ID>",
+    "commands": [
+      { "id": "cgAskAboutMessage", "type": "action", "context": ["message"], "fetchTask": true,
+        "title": "Ask ChannelGate", "description": "Ask the agent about this message; it answers in this conversation" },
+      { "id": "cgBrowseFiles", "type": "action", "context": ["message"], "fetchTask": true,
+        "title": "Browse files", "description": "Browse this conversation's workspace files privately" },
+      { "id": "cgVariables", "type": "action", "context": ["message"], "fetchTask": true,
+        "title": "Variables", "description": "See and set this conversation's variables privately" }
+    ]
+  }
+]
+```
+
+The command ids must stay exactly as shown (`teamsMessageActionsManifest()` in
+`src/platforms/msteams/message-actions.ts` is the source); the titles may be renamed. Upload it with
+`teams app manifest upload ./manifest.json <teamsAppId>` (bump the version when prompted). **Each
+tenant must re-upload or update the app package** — and users may need to reopen Teams — before the
+actions appear; a gateway update alone does not add them. Without the block the rest of the bot
+works unchanged and the actions are simply absent.
+
+### Session controls and loops (Teams and Google Chat)
+
+Teams and Google Chat share these typed session controls (mention the bot outside a personal chat;
+in a Teams group chat quote a message of the session, in a Google Chat space send them in the
+request's thread or quote it):
+
+- `/tasks` — this session's pending work: the running request (yours or another person's), the
+  queued requests, and the session's loop (next tick, ticks left, who started it).
+- `/context` — the last delivered turn's context use against the harness-reported window (held in
+  memory per session until the gateway restarts, as on Slack).
+- `/compact` — runs Claude Code's native compaction as a turn; on Codex it is answered with the
+  reason and `/clear`.
+- `/loop` (or `/loop status`) shows the session's loop; `/loop stop` ends it. A loop is created by
+  asking Claude Code to repeat a task (`keep checking the deploy every 5 minutes until it finishes`,
+  or `/loop 5m <task>`, which runs as an ordinary turn): after the answer the gateway adopts the
+  harness's pacing as a durable, tick-budgeted schedule bound to this session and announces it.
+  Each tick resumes the session in the same lane as people's turns — a tick waits for a running
+  request and the reverse — and `/stop` or `/clear` end the loop too. Only the person who started
+  the loop (or an organization admin) may stop it; `/settings` → Automations also lists it.
+
 ### Notes and limits
 
 - **No public URL ⇒ no inbound.** The bot will connect and can send, but Azure has nowhere to
@@ -647,7 +720,8 @@ reference: [Microsoft bot file consent](https://learn.microsoft.com/en-us/micros
 | Live progress rendering | ✅ | working placeholder → answer | working placeholder → answer (branch) |
 | Interactive approval buttons | ✅ | native Cards v2 | native cards (branch) |
 | Approvals by signed link | ✅ (in addition to the buttons) | native cards; legacy connector fallback | native thread cards; no supplemental links |
-| Session commands | full Slack controls | native help/settings/files + text controls | text subset + native settings/files (branch) |
+| Session commands | full Slack controls | native help/settings/files + text controls, `/tasks`, `/context`, `/compact`, `/loop` | text subset + `/tasks`, `/context`, `/compact`, `/loop` + native settings/files (branch) |
+| Message actions (a message's own menu) | message shortcuts | ❌ (no message menu for Chat apps) | message extension: Ask, Browse files, Variables (manifest block) |
 | Reaction controls (start / stop / acknowledge) | ✅ | with Workspace Events (setup step 8) | with event delivery |
 | Composio SDK identities (Enterprise) | ✅ | ✅ | ✅ |
 | Native tables / charts / Lists / canvases | ✅ | ❌ | ❌ |

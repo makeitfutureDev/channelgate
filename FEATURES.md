@@ -1,5 +1,75 @@
 # ChannelGate — Features
 
+## Teams: message actions — Ask ChannelGate, Browse files, Variables (0.7.1, 2026-11-28)
+
+Slack has message shortcuts (Browse channel files, Channel secrets); Teams had nothing on a
+message's own menu. Teams now has an action-based message extension
+(`src/platforms/msteams/message-actions.ts`), declared by the tenant in the app manifest's
+`composeExtensions` block (`teamsMessageActionsManifest()`, docs/PLATFORMS.md → Message actions),
+behind the new `messageActions` capability (Slack and Teams true; Google Chat false — Chat apps
+have no message menu).
+
+- **Ask ChannelGate** (`cgAskAboutMessage`): `composeExtension/fetchTask` answers with a private
+  window that previews the selected message (literal text runs, never card Markdown) and asks *What
+  should I do with it?*. **Send to agent** (`composeExtension/submitAction`) queues the invoker's
+  question as **their own** request in the selected message's session — a channel thread under its
+  root (the conversation's `;messageid=` suffix, else the message's parent, else the message), the
+  group-chat session the message already belongs to (else `group:<message id>`), or the personal
+  chat — through the bot's durable intake lane (`connector.enqueueMessageAction`, row id derived
+  from the verified invoke so a retry never queues twice; restart recovery, queue cards and Run
+  again work as for typed messages). The request text starts with the asker's words ("Question
+  about a selected Teams message: …", so it can never parse as a command or ask directive) and
+  fences the message as `<selected_message>` content labelled with its author and time, bounded to
+  12,000 characters, with a closing tag inside it neutralized and attachments left out.
+- **Browse files** (`cgBrowseFiles`) and **Variables** (`cgVariables`) open the existing `/files`
+  and `/secrets` windows privately, bound to the invoker and the selected message's session; their
+  later steps arrive as `composeExtension/submitAction` and run through the same dialog state checks
+  (actor, conversation, tenant, expiry, current access) as `task/submit`; a refusal is always a
+  window, never a plain message.
+- **Authority:** the JWT-verified webhook envelope is the only identity. The invoker must pass
+  `isAuthorized()` for that conversation when the window opens and again on submit; a sudo thread
+  refuses non-admins; an unknown conversation (the bot was never mentioned there) is refused with
+  the remedy. The Ask window is single-use, expires after 15 minutes and cannot be submitted by
+  anyone else. Only the agent's answer to Ask is posted in the conversation.
+- Teams `/help` gained a **Message actions** topic; the agent's Teams guide explains the request
+  shape. Engine-independent mechanism; the Ask request runs on whatever engine the session uses, so
+  live acceptance covers Claude and Codex. → TEST-PLAN: Teams message actions.
+
+## Teams and Google Chat: in-session loops, `/tasks`, `/context`, `/compact` (0.7.1, 2026-11-28)
+
+Teams and Google Chat already showed and paused loops in Settings → Automations, but a loop could
+not start there: their ingest dropped the harness's `/loop` pacing (`result.loopWakeup`) that
+Slack adopts, and their `/stop` and `/clear` left a loop's pending tick armed. The shared module
+`src/platforms/session-controls.ts` closes that gap for both surfaces.
+
+- **Loop creation:** after a delivered, non-aborted turn, ingest arms the turn's
+  ScheduleWakeup/CronCreate decision with `applyLoopWakeup` for that session (its native thread, a
+  group chat's synthetic `group:<root>` key or the personal chat's conversation key) and the loop
+  announces itself with the surface's stop control (`connector.loopStopHint`: "End it with
+  `/loop stop` …"; Slack keeps "Say `stop` …"). Codex emits no pacing and arms nothing.
+- **Ticks share the session lane:** a loop tick on a surface whose connector exposes
+  `conversationLanes` (Teams now too, besides Google Chat) waits in that lane
+  (`enterConversationLane`, `src/gateway/scheduler.js`) instead of Slack's run queue, so a tick and
+  a person's request never resume one session at once, and `/stop` reaches a running tick.
+- **`/loop`** (or `/loop status`) shows the session's loop — cadence, next tick, ticks left, who
+  started it; **`/loop stop`** ends it (and aborts a running tick). `/loop <interval> <task>` is a
+  request for the harness's own `/loop` and runs as a turn.
+- **`/stop`, `/cancel`, `/clear`** also drop the session's loop ticks (durably, before aborting
+  work) and say so; `/clear` forgets the session's context figure.
+- **`/tasks`** — the session's pending work: running request(s) and whose, queued requests and
+  whose, its loop, and the controls. **`/context`** — the last delivered turn's input tokens against
+  the harness-reported window (in memory per session, as Slack's `/context`). **`/compact`** — a
+  turn on engines that compact natively (Claude Code); otherwise answered with the harness's name
+  and `/clear`.
+- **Author rule:** only the person who started a loop (or an organization admin) may stop it; a
+  `/stop` that would drop another person's loop is refused like another person's running work.
+- Routing: `/tasks`, `/context`, `/loop`, `/loop status|stop` take the Teams control lane and
+  Google Chat's control lane (`GOOGLE_CHAT_CONTROL_COMMAND`); in unthreaded Google Chat spaces a
+  quoted one reaches the quoted session. Teams `/help` moved topic detail behind `/help <topic>`
+  so its one-message guide (now ~2,600 characters) lists every command; the card still holds every
+  topic. Google Chat help lists the new commands. Loops need Claude Code; `/tasks`, `/context`,
+  `/compact` behave per engine. → TEST-PLAN: Teams and Google Chat in-session loops and controls.
+
 ## Teams: membership and install events, onboarding welcome, subscription reconcile and the Teams doctor (0.7.1, 2026-11-28)
 
 Teams had no counterpart of Slack's join/leave handling or App Home, Graph subscriptions could
