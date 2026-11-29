@@ -2,6 +2,8 @@
 
 ## 0.7.1 — in development
 
+- Choosing Read-only in Slack Settings on a channel with Auto on now saves Read-only with Auto
+  cleared; it previously saved Worker with Auto still on.
 - Stopping a Slack thread or channel now marks discarded queue cards cancelled and removes their controls.
 - Explicit reply mentions followed by a sentence-ending period now resolve while preserving punctuation.
 - Slack thread history now counts the parent within its message limit and returns the earliest replies that fit.
