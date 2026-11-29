@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
-const { renameAgentSession, resetAgentSessionsMode } = await import("../src/slack/agent-sessions.js");
+const { renameAgentSession, resetAgentSessionsMode, slackSafeSessionTitle } = await import("../src/slack/agent-sessions.js");
 const { createForkThread } = await import("../src/slack/fork-thread.js");
 const { pendingForkThreads } = await import("../src/slack/fork-state.js");
 const { readEvents } = await import("../src/util/logger.js");
@@ -83,4 +83,55 @@ test("fork audit records initialization before its title write and opening reque
     assert.equal(atRequest[0].threadKey, forkKey);
     assert.ok(!JSON.stringify(atRequest).includes(title));
   } finally { pendingForkThreads.delete(`${slug}::${forkKey}`); }
+});
+
+test("title audit keeps any Slack-shaped error code verbatim so a refusal explains itself", async () => {
+  const channel = "C_TITLE_AUDIT_SLACK_CODE";
+  const client = { apiCall: async () => { throw Object.assign(new Error(title), { code: "slack_webapi_platform_error", data: { error: "some_new_refusal" } }); } };
+  assert.equal(await renameAgentSession(client, { channel, threadTs: "6.1", title }), false);
+  assert.deepEqual(records(channel).map(row => row.error), ["some_new_refusal"]);
+  const sdk = "C_TITLE_AUDIT_SDK_CODE";
+  await renameAgentSession({ apiCall: async () => { throw Object.assign(new Error(title), { code: "slack_webapi_request_error", data: { error: "Not A Code" } }); } }, { channel: sdk, threadTs: "6.2", title });
+  assert.equal(records(sdk)[0]?.error, "slack_webapi_request_error");
+  const node = "C_TITLE_AUDIT_NODE_CODE";
+  await renameAgentSession({ apiCall: async () => { throw Object.assign(new Error(title), { code: "ECONNRESET" }); } }, { channel: node, threadTs: "6.3", title });
+  assert.equal(records(node)[0]?.error, "request_failed");
+  assert.ok(!JSON.stringify([...records(channel), ...records(sdk), ...records(node)]).includes(title));
+});
+
+test("an invalid_name title is retried once in Slack's accepted form and both attempts are recorded", async () => {
+  const channel = "C_TITLE_AUDIT_INVALID_NAME";
+  const sent = [];
+  const client = { apiCall: async (method, payload) => {
+    sent.push(payload.title);
+    if (/[:#<>&/?']/.test(payload.title)) throw Object.assign(new Error("invalid_name"), { data: { error: "invalid_name" } });
+    return { ok: true, title: payload.title };
+  } };
+  const raw = "Fix #12: don't break <prod> & docs/api?";
+  assert.equal(await renameAgentSession(client, { channel, threadTs: "7.1", title: raw }), true);
+  assert.deepEqual(sent, [raw, "Fix 12 - dont break prod docs api"]);
+  const rows = records(channel);
+  assert.deepEqual(rows.map(row => [row.method, row.accepted, row.error, row.sanitized]), [
+    ["agents.sessions.rename", false, "invalid_name", undefined],
+    ["agents.sessions.rename", true, undefined, true],
+  ]);
+  assert.equal(rows[1].returnedTitleMatches, true);
+  assert.ok(!JSON.stringify(rows).includes("dont"));
+});
+
+test("an invalid_name refusal of an already-safe title is not retried", async () => {
+  const channel = "C_TITLE_AUDIT_INVALID_SAFE";
+  let calls = 0;
+  const client = { apiCall: async () => { calls++; throw Object.assign(new Error("invalid_name"), { data: { error: "invalid_name" } }); } };
+  assert.equal(await renameAgentSession(client, { channel, threadTs: "7.2", title: "Plain title" }), false);
+  assert.equal(calls, 1);
+  assert.deepEqual(records(channel).map(row => row.error), ["invalid_name"]);
+});
+
+test("the accepted session-title form keeps letters, digits, emoji and . , - ( )", () => {
+  assert.equal(slackSafeSessionTitle("↪️ Ana Fork: Summarize the token in one sentence."), "↪️ Ana Fork - Summarize the token in one sentence.");
+  assert.equal(slackSafeSessionTitle("Déployer v2.1 (staging), étape-3"), "Déployer v2.1 (staging), étape-3");
+  assert.equal(slackSafeSessionTitle("Long request text…"), "Long request text...");
+  assert.equal(slackSafeSessionTitle("a; b = c* _d_ ~e~ `f` [g] {h} | i \\ j % k $ l ^ m + n @o \"p\""), "a b c d e f g h i j k l m n o p");
+  assert.equal(slackSafeSessionTitle("::: ///"), "", "nothing meaningful is left to send");
 });

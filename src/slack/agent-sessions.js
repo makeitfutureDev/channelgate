@@ -211,18 +211,31 @@ export function nativeSessionStatus(channel, threadTs) {
 }
 
 // Keep title-write diagnostics useful without retaining request text, tokens, raw exceptions or
-// whole Slack responses. Unexpected errors are deliberately reduced to one generic code.
-const TITLE_ERROR_CODES = new Set([
-  ...LEGACY_FALLBACK_CODES, ...THREAD_REFUSAL_CODES,
-  "session_not_found", "internal_error", "fatal_error", "ratelimited", "request_timeout",
-  "service_unavailable", "missing_argument", "invalid_auth", "not_authed", "token_expired",
-  "token_revoked", "account_inactive", "access_denied", "no_permission",
-  "slack_webapi_platform_error", "slack_webapi_http_error", "slack_webapi_request_error",
-  "slack_webapi_rate_limited_error",
-]);
+// whole Slack responses: a Slack-shaped error code (lowercase snake_case, as every Web API error
+// is) is kept verbatim so a refusal explains itself; anything else is one generic code.
+const SLACK_ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 function titleWriteError(error) {
-  const code = String(error?.data?.error || error?.code || "");
-  return TITLE_ERROR_CODES.has(code) ? code : "request_failed";
+  for (const code of [error?.data?.error, error?.code]) {
+    if (typeof code === "string" && SLACK_ERROR_CODE.test(code)) return code;
+  }
+  return "request_failed";
+}
+
+// Slack's session-title validator refuses (`invalid_name`) a title carrying most ASCII
+// punctuation — observed live: `:` `;` `#` `<` `&` `/` `?` `=` `*` `|` and others — while
+// letters, digits, spaces, `. , - ( )` and emoji are accepted. This is that conservative form:
+// a colon becomes " - " (so "Fork: task" stays readable), apostrophes are dropped, an ellipsis
+// becomes three periods and any other character outside the accepted set becomes a space. A
+// result left with no letter, digit or emoji is "" (nothing worth sending).
+export function slackSafeSessionTitle(value) {
+  const safe = String(value || "")
+    .replace(/\s*:\s*/g, " - ")
+    .replace(/['\u2018\u2019]/g, "")
+    .replace(/\u2026/g, "...")
+    .replace(/[^\p{L}\p{N}\p{M}\p{Extended_Pictographic}\u200d\ufe0f\s.,()-]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(safe) ? safe : "";
 }
 
 // Name a thread's session. Resolves true when Slack accepted the title. Record each actual API
@@ -231,9 +244,9 @@ function titleWriteError(error) {
 export async function renameAgentSession(client, { channel, threadTs, title, channelSession = false } = {}) {
   const clean = String(title || "").trim().slice(0, 200);
   if ((!threadTs && !channelSession) || !clean) return false;
-  const write = async (method, value) => {
+  const send = async (method, value, sanitized = false) => {
     const started = Date.now();
-    const fields = { channel, threadKey: threadTs || "", method };
+    const fields = { channel, threadKey: threadTs || "", method, ...(sanitized ? { sanitized: true } : {}) };
     try {
       const response = await client.apiCall(method, { channel_id: channel, ...(channelSession ? {} : { thread_ts: threadTs }), title: value });
       await logEvent("slack_session_title_write", {
@@ -247,9 +260,21 @@ export async function renameAgentSession(client, { channel, threadTs, title, cha
       throw error;
     }
   };
+  // A title Slack refuses for its characters is retried ONCE in the conservative form; a title
+  // accepted as written is never altered.
+  const write = async (method, limit) => {
+    const value = clean.slice(0, limit);
+    try {
+      await send(method, value);
+    } catch (error) {
+      const safe = slackSafeSessionTitle(clean).slice(0, limit).trim();
+      if (error?.data?.error !== "invalid_name" || !safe || safe === value) throw error;
+      await send(method, safe, true);
+    }
+  };
   if (modes.rename === "native" || channelSession) {
     try {
-      await write("agents.sessions.rename", clean);
+      await write("agents.sessions.rename", 200);
       return true;
     } catch (error) {
       if (channelSession || !fallsBackToLegacy(error)) return false;
@@ -257,7 +282,7 @@ export async function renameAgentSession(client, { channel, threadTs, title, cha
     }
   }
   try {
-    await write("assistant.threads.setTitle", clean.slice(0, 120));
+    await write("assistant.threads.setTitle", 120);
     return true;
   } catch {
     return false;

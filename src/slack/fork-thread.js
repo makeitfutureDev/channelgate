@@ -1,6 +1,6 @@
 import { indexSlackFork } from "../gateway/slack-threads.js";
 import { setThreadRuntimeOverrides } from "../gateway/thread-engine.js";
-import { renameAgentSession, setAgentSessionStatus, nativeSessionStatus } from "./agent-sessions.js";
+import { renameAgentSession, setAgentSessionStatus, nativeSessionStatus, slackSafeSessionTitle } from "./agent-sessions.js";
 import { pendingForkThreads } from "./fork-state.js";
 import { logEvent } from "../util/logger.js";
 
@@ -33,7 +33,9 @@ export async function createForkThread(client, { channelId, slug, sourceThreadTs
       channel: channelId, slug, threadKey: forkKey, statusAccepted,
       nativeStatus: nativeSessionStatus(channelId, forkKey),
     });
-    await renameAgentSession(client, { channel: channelId, threadTs: forkKey, title: activityTitle });
+    // The Activity label keeps its "Fork:" form; Slack's session title refuses `:` and most other
+    // ASCII punctuation (invalid_name), so the native title is sent in the accepted form directly.
+    await renameAgentSession(client, { channel: channelId, threadTs: forkKey, title: slackSafeSessionTitle(activityTitle) || activityTitle });
     setThreadRuntimeOverrides(slug, forkKey, { engine, licensePool, model, effort, clean });
     const request = await client.chat.postMessage({ channel: channelId, thread_ts: forkKey, text: `↪️ Fork of <${sourceUrl}|this thread>${handoffNote}`, unfurl_links: false, unfurl_media: false });
     if (!request?.ts) throw new Error("Slack did not return a message timestamp for the fork request.");

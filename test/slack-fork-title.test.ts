@@ -17,6 +17,7 @@ function fixture(mode: "native" | "legacy" | "refused" = "native") {
   const n = ++serial;
   const channelId = `C_TITLE_${n}`, slug = `fork-title-${n}`, forkKey = `2000.${n}`;
   const title = "↪️ Fork User Fork: Explore another approach";
+  const nativeTitleSent = "↪️ Fork User Fork - Explore another approach";
   let exists = false, nativeTitle = "", titleAtRequest = "", engineAtRequest = "";
   const calls: Array<{ method: string; payload: Payload; guarded: boolean }> = [];
   const posted: Payload[] = [];
@@ -42,6 +43,8 @@ function fixture(mode: "native" | "legacy" | "refused" = "native") {
       }
       if (method === "agents.sessions.rename" || method === "assistant.threads.setTitle") {
         if (mode === "native" && !exists) throw error("session_not_found");
+        // Live Slack refuses a session title carrying ":" (and most other ASCII punctuation).
+        if (method === "agents.sessions.rename" && /[:;#<>&/?=*|]/.test(String(payload.title))) throw error("invalid_name");
         await new Promise(resolve => setImmediate(resolve));
         nativeTitle = String(payload.title);
       }
@@ -53,7 +56,7 @@ function fixture(mode: "native" | "legacy" | "refused" = "native") {
     title: "Explore another approach", activityTitle: title, sourceUrl: "https://slack.test/source",
     engine, model: "", effort: "", clean: false,
   });
-  return { create, calls, posted, channelId, slug, forkKey, title, titleAtRequest: () => titleAtRequest, engineAtRequest: () => engineAtRequest };
+  return { create, calls, posted, channelId, slug, forkKey, title, nativeTitleSent, titleAtRequest: () => titleAtRequest, engineAtRequest: () => engineAtRequest };
 }
 
 for (const engine of ["claude", "codex"]) {
@@ -62,7 +65,7 @@ for (const engine of ["claude", "codex"]) {
     try {
       const result = await f.create(engine);
       assert.equal(result.forkKey, f.forkKey);
-      assert.equal(f.titleAtRequest(), f.title, "the remote title is accepted before posting the opening request");
+      assert.equal(f.titleAtRequest(), f.nativeTitleSent, "the remote title is accepted before posting the opening request");
       assert.equal(f.engineAtRequest(), engine, "inherited settings are ready before posting the opening request");
       assert.ok(f.calls.every(call => call.guarded), "human follow-ups stay guarded throughout Slack initialization");
       assert.equal(getSlackThread(f.channelId, f.forkKey)?.title, f.title);
@@ -72,6 +75,7 @@ for (const engine of ["claude", "codex"]) {
       assert.equal(f.calls[created].payload.status, "active", "an idle new root must not display a running Stop button");
       assert.equal(f.calls[created].payload.thread_ts, f.forkKey);
       assert.equal(f.calls[renamed].payload.channel_id, f.channelId);
+      assert.equal(f.calls.filter(call => call.method === "agents.sessions.rename").length, 1, "the accepted form is sent first, never a doomed colon title");
     } finally {
       pendingForkThreads.delete(`${f.slug}::${f.forkKey}`);
     }
@@ -82,7 +86,7 @@ test("fork naming retains the legacy bridge when native sessions are unavailable
   const f = fixture("legacy");
   try {
     await f.create("claude");
-    assert.equal(f.titleAtRequest(), f.title);
+    assert.equal(f.titleAtRequest(), f.nativeTitleSent);
     assert.ok(f.calls.some(call => call.method === "assistant.threads.setTitle"));
   } finally {
     pendingForkThreads.delete(`${f.slug}::${f.forkKey}`);
