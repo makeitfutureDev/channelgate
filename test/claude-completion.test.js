@@ -19,7 +19,7 @@ const usage = { input_tokens: 900, output_tokens: 120 };
 function terminal(overrides = {}) {
   return { type: "result", subtype: "error_during_execution", is_error: true, session_id: "partial-session", usage, total_cost_usd: 0.02, ...overrides };
 }
-async function cold(events) {
+async function cold(events, callbacks = {}) {
   const child = new EventEmitter();
   child.stdout = new PassThrough();
   child.stderr = new PassThrough();
@@ -32,14 +32,14 @@ async function cold(events) {
     });
     return child;
   } } };
-  return runClaude({ cwd: process.cwd(), prompt: "Apply and verify the update.", target, timeoutMs: 1000 });
+  return runClaude({ cwd: process.cwd(), prompt: "Apply and verify the update.", target, timeoutMs: 1000, ...callbacks });
 }
-async function warm(events, steer = false) {
+async function warm(events, steer = false, callbacks = {}) {
   const session = new PersistentClaudeSession({ cwd: process.cwd(), args: [] });
   session.child = { stdin: { write() { return true; } } };
   session.state = "ready";
   session.stderr = "";
-  const turn = session.send("Apply and verify the update.", { timeoutMs: 1000 });
+  const turn = session.send("Apply and verify the update.", { timeoutMs: 1000, ...callbacks });
   session.stderr = "Execution interrupted before verification";
   if (steer) assert.equal(session.interrupt(), true);
   for (const event of events) session._handleLine(JSON.stringify(event));
@@ -47,6 +47,25 @@ async function warm(events, steer = false) {
   session._clearIdle();
   assert.equal(session.alive, true, "terminal harness results keep the resumable warm session");
   return result;
+}
+
+for (const [mode, run] of [["cold", cold], ["warm", (events, callbacks) => warm(events, false, callbacks)]]) {
+  test(`${mode}: Stop-blocked finals never stream or enter the accepted joined answer`, async () => {
+    const chunks = [], events = [];
+    const result = await run([
+      { type: "assistant", message: { content: [{ type: "tool_use", id: "agent", name: "Agent", input: { run_in_background: true } }] } },
+      { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Result unavailable when I finished." } } },
+      { type: "system", subtype: "task_notification", task_id: "agent", status: "completed" },
+      { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "The child returned JOIN-OK." } } },
+      terminal({ subtype: "success", is_error: false, result: "The child returned JOIN-OK." }),
+    ], { onDelta: text => chunks.push(text), onEvent: event => events.push(event) });
+    assert.deepEqual(chunks, ["The child returned JOIN-OK."]);
+    assert.equal(result.content, chunks.join(""));
+    assert.equal(result.completed, true);
+    assert.deepEqual(result.usage, usage, "joining preserves full provider accounting");
+    assert.equal(result.costUSD, 0.02);
+    assert.ok(events.some(event => event.kind === "agent_activity" && event.status === "completed"));
+  });
 }
 
 for (const [mode, run] of [["cold", cold], ["warm", warm]]) {

@@ -33,6 +33,9 @@
 
 ## 0.7.0 — candidate, pending approval
 
+- Claude background subagent joins now keep attempted final answers out of the streamed reply
+  until the harness accepts the final answer; progress remains visible while children run.
+
 - Same-session skill model swaps now open the Slack reply with the switch note and remove the
   abandoned attempt's partial answer, while preserving the tool timeline and both usage records.
 

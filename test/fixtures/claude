@@ -44,6 +44,16 @@ done
 # prompt that carries this sentinel ALONGSIDE another one (a rejection to stream the retry of)
 # would otherwise silence the other.
 case "$*" in *CLAUDE_STUB_STREAM_TEXT*) stream_text=yes ;; esac
+# Native subagent join delivery/redaction regression. The first narration ends in a possible
+# secret prefix; resetting the answer must discard that holdback before publishing JOIN-OK.
+case "$*" in *CLAUDE_STUB_BACKGROUND_JOIN*)
+  printf '%s\n' '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Launching child )"}}}'
+  printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"agent","name":"Agent","input":{"run_in_background":true}}]}}'
+  printf '%s\n' '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Result unavailable when I finished."}}}'
+  printf '%s\n' '{"type":"system","subtype":"task_notification","task_id":"agent","status":"completed"}'
+  printf '%s\n' '{"type":"result","subtype":"success","result":"JOIN-OK","session_id":"stub-session","usage":{"input_tokens":30,"output_tokens":8},"total_cost_usd":0.0004}'
+  exit 0 ;;
+esac
 if [ "$cancel" = "yes" ]; then
   exec sleep 30
 fi
