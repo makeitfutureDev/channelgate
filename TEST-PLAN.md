@@ -546,11 +546,39 @@ has one audit record for the requesting actor. Replies stay in the addressed con
 thread. `test/googlechat-agent-mail.test.js` covers exact question text and destination, source
 thread, usage hints and refusals on the shared agent-mail directive.
 
+## 0.7.1 conversation service
+
+Engine-independent: the service admits, posts and queues before any engine starts, and the
+engine receives the same turn a typed message would.
+
+Automated: `node scripts/run-tests.mjs test/conversation-service.test.ts`, then
+`node --test test/voice-calls.test.js test/thread-voice-handoff.test.ts test/slack-voice-ownership.test.js test/turn-answer-recovery.test.ts test/activity.test.js`.
+Pass: every file passes. Covered in the first file: the list is the person's own Activity list
+(open excludes done, an unknown status falls back to open, at most 20 rows); an unregistered
+conversation is refused with 404 and one outside the person's access, or another thread of an
+allowed channel, with 403; reading admits first and never shows a raw person id; a request is
+posted under the person's name in the thread's own markup, recorded as theirs, run as them and
+answered in the thread, and its durable row is removed afterwards; access lost while the request
+waited runs nothing and says so in the thread; an engine failure is reported, never thrown; a
+chat system without a registered surface is refused with "not available on … yet"; an origin
+that is not a delegated one cannot reserve a turn; no file under `src/gateway/voice/`, nor the
+service, imports a Slack module.
+
+Live, once with Claude and once with Codex as the channel's engine, in a private Slack fixture
+(Worker, Auto off). Pending live execution.
+- [ ] Start a voice call from a thread, say "run the tests and tell me the result". Pass: the
+  request appears in the thread as `🎙️ <name> (voice call): …`, the answer is posted in the
+  thread, and the voice reads the result.
+- [ ] During the call say "what are my open conversations", then "switch to the second one and
+  read me the last messages". Pass: only conversations from your own Activity list are offered,
+  and the thread read matches Slack.
+- [ ] Say "mark this thread done". Pass: the thread moves to Completed on the Activity page.
+
 ## 0.7.1 Teams and Google Chat features on the shared message flow
 
 Engine-independent (the dispatcher decides before any engine starts), except the last live case.
 
-Automated: `node scripts/run-tests.mjs test/session-controls.test.js test/own-post-replies.test.js test/platform-followups.test.js test/teams-reminder-ack.test.js test/googlechat-code-spaces.test.js test/teams-meeting-transcripts.test.js test/googlechat-agent-mail.test.js test/help-text.test.js test/api-runs-recovery.test.js test/automation-release-regressions.test.js test/whisper-transcribe.test.js test/voice-delegation-router.test.ts`.
+Automated: `node --test test/session-controls.test.js test/own-post-replies.test.js test/platform-followups.test.js test/teams-reminder-ack.test.js test/googlechat-code-spaces.test.js test/teams-meeting-transcripts.test.js test/googlechat-agent-mail.test.js test/help-text.test.js test/api-runs-recovery.test.js test/automation-release-regressions.test.js test/whisper-transcribe.test.js test/voice-delegation-router.test.ts`.
 Pass: every file passes on the merged tree. Covered there: a reply to the app's own post runs
 without a mention; an unaddressed message only updates follow-up state; `/tasks` lists the
 session's running turn and loop from the shared queue; `/stop` aborts a running loop tick and
