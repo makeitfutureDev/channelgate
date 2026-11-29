@@ -2,6 +2,11 @@
 
 ## 0.7.1 — in development
 
+- The Settings, Files and Variables buttons on Slack replies and the `/menu` card open their modal
+  again while the gateway is being rate-limited on background Slack reads. A rate-limited thread
+  read paused every Slack call for up to 10 seconds, so the button's trigger expired and nothing
+  opened (`expired_trigger_id`). If Slack rate-limits the opening itself, the clicker now gets an
+  ephemeral notice instead of silence.
 - Slack fork threads get their native session title again (`↪️ {User} Fork - {request}`); Slack
   refuses session titles containing `:` and most other punctuation. Other thread titles Slack
   refuses for their characters are retried once without them, and title-write diagnostics now keep

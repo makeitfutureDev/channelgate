@@ -9,7 +9,8 @@ await useFakeRuntime();
 const store = await import("../src/config/store.js");
 const { patchUserEnv } = await import("../src/config/scoped-env.js");
 const { effectiveWorkDir } = await import("../src/gateway/folders.js");
-const { openChannelMenuControl, handleSecretsAction, handleMenuResumeAction } = await import("../src/slack/app.js");
+const { openChannelMenuControl, handleSecretsAction, handleMenuResumeAction, createInteractiveSlackClient } = await import("../src/slack/app.js");
+const { webApi } = (await import("@slack/bolt")).default;
 let sequence = 0;
 async function fixture() {
   const channel = `CADMINMENU${++sequence}`;
@@ -97,4 +98,47 @@ test("admin can open a legacy Resume menu owned by another requester", async () 
   await handleMenuResumeAction({ ...f, ack: async () => {}, action: { value: JSON.stringify(f.command) } });
   assert.equal(f.opened.length, 1);
   assert.match(JSON.stringify(f.opened[0].view), /No session/);
+});
+
+// A 429 on any background read (App Home thread inspection, run streaming) pauses the shared Bolt
+// listener client's whole queue for its retry-after. A menu button must not wait behind it: its
+// membership check and views.open run on the dedicated interactive client.
+for (const kind of ["files", "variables", "settings"]) {
+  test(`${kind} button opens through the interactive client while the listener queue is paused`, async () => {
+    const f = await fixture();
+    const parked = [];
+    const paused = () => new Promise(() => { parked.push(true); });
+    const listener = {
+      conversations: { members: paused, info: paused },
+      users: { info: paused },
+      views: { open: paused, update: paused, push: paused },
+      chat: { postEphemeral: paused },
+    };
+    await openChannelMenuControl({ body: f.body, command: f.command, client: listener, kind, interactive: f.client });
+    assert.equal(f.opened.length, 1);
+    assert.equal(f.opened[0].trigger_id, "trigger");
+    assert.equal(parked.length, 0);
+  });
+}
+test("menu controls fall back to the listener client before Slack starts", async () => {
+  const f = await fixture();
+  await openChannelMenuControl({ ...f, kind: "settings", interactive: null });
+  assert.equal(f.opened.length, 1);
+});
+test("the interactive client fails a 429 at once and never pauses or retries", async () => {
+  const client = createInteractiveSlackClient("xoxb-interactive-test");
+  assert.ok(client instanceof webApi.WebClient);
+  assert.equal(client.rejectRateLimitedCalls, true);
+  assert.equal(client.retryConfig.retries, 0);
+  let calls = 0;
+  const limited = createInteractiveSlackClient("xoxb-interactive-test", { WebClient: class extends webApi.WebClient {
+    constructor(token, options) {
+      super(token, { ...options, fetch: async () => { calls++; return new Response("{}", { status: 429, headers: { "retry-after": "10" } }); } });
+    }
+  } });
+  const started = Date.now();
+  await assert.rejects(() => limited.views.open({ trigger_id: "t", view: { type: "modal" } }), (error) => error.code === "slack_webapi_rate_limited_error");
+  assert.equal(calls, 1);
+  assert.ok(Date.now() - started < 2000);
+  assert.equal(limited.requestQueue.isPaused, false);
 });
