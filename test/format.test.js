@@ -233,6 +233,15 @@ test("explicit names retain sentence punctuation in final replies and every stre
     "@Apps.dev @Apps-other user@Apps. `@Apps.`", "do not resolve prefixes, emails or code");
   const dottedAlias = { map: new Map([["a", "U_SHORT"], ["a.", "U_EXACT"]]), maxWords: 1 };
   assert.equal(resolveMentions("@A.", dottedAlias), "<@U_EXACT>", "exact directory spelling wins");
+  for (const punctuation of [".", "..."]) {
+    const input = `@A.${punctuation}`;
+    const expected = `<@U_EXACT>${punctuation}`;
+    assert.equal(resolveMentions(input, dottedAlias), expected, "prefer the longest exact dotted alias before punctuation");
+    for (let split = 0; split <= input.length; split++) {
+      const stream = createMentionStream(dottedAlias);
+      assert.equal(stream.push(input.slice(0, split)) + stream.push(input.slice(split)) + stream.flush(), expected);
+    }
+  }
 });
 
 test("resolveMentions leaves @channel alone", () => {
