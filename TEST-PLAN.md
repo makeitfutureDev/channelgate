@@ -1,5 +1,11 @@
 # ChannelGate — Test Plan
 
+## Slack thread history limits include the parent
+
+Automated: `node --test test/slack-read.test.js test/slack-inbound-tables.test.js test/slack-attachment-recovery.test.js`. Simulated Slack pages include one parent beyond the reply limit; verify output sizes 1, 2, 3, default 50 and maximum 200, chronological parent-first ordering and no profile lookups for omitted messages.
+
+Live, separately with Claude and Codex in a private Slack Worker fixture: create a parent and at least three distinguishable replies. Ask the engine to call `slack_thread_replies` for that exact parent with `limit: 2` and report the tool output. Pass: the raw result contains exactly the parent and earliest reply, no third message; `limit: 1` returns only the parent. Live retests pending coordinator deployment.
+
 ## SSH sessions repair a group-readable channel host key (2026-11-27)
 
 Automated:
