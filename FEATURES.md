@@ -6334,9 +6334,10 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   engine continues the conversation instead of starting blind.
 - Slack `@agent /fork <new message>` branches a completed Claude or Codex container session using
   the engine's native fork command. The bot posts a compact top-level `↪️ {User} Fork: {new message}` root.
-  The child's native Slack session title is the same label with `:` written as ` - `
-  (`↪️ {User} Fork - {new message}`), because Slack refuses session titles carrying `:` and most
-  other ASCII punctuation; the Activity/Home label keeps the colon.
+  The child's native Slack session title is the same label in the form Slack accepts
+  (`↪️ {User} Fork - {new message}`: `:` becomes ` - `, other punctuation outside `. , - ( )` is
+  removed), because Slack refuses session titles carrying `:` and most other ASCII punctuation;
+  the Activity/Home label keeps the original text.
   Its first thread reply is `↪️ Fork of this thread` with the source link and any engine-handoff
   note. Both posts disable link/media previews; the request is not duplicated in a reply.
   It links back from the source and runs the request in the

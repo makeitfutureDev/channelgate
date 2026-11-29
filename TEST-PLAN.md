@@ -3208,7 +3208,9 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
   manual rename. An accepted API write alone cannot close the rendering gate.
 - Live retest pending for both Claude and Codex: create a fresh `/fork` in a regular channel;
   before any manual rename, verify the child native session title is its Activity/Home label with
-  `:` written as ` - ` in both requester and second-member clients, and that the child's
+  `:` written as ` - ` (and any other punctuation outside `. , - ( )` removed; use a request
+  without such punctuation for an exact comparison) in both requester and second-member clients,
+  and that the child's
   `slack_session_title_write` event is `accepted: true` on the first attempt. Preserve the source title and keep the existing
   ownership/access gates. API/unit evidence alone does not prove native client rendering.
 

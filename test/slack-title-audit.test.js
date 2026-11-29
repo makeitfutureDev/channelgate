@@ -134,4 +134,18 @@ test("the accepted session-title form keeps letters, digits, emoji and . , - ( )
   assert.equal(slackSafeSessionTitle("Long request text…"), "Long request text...");
   assert.equal(slackSafeSessionTitle("a; b = c* _d_ ~e~ `f` [g] {h} | i \\ j % k $ l ^ m + n @o \"p\""), "a b c d e f g h i j k l m n o p");
   assert.equal(slackSafeSessionTitle("::: ///"), "", "nothing meaningful is left to send");
+  assert.equal(slackSafeSessionTitle("Trip: 🇷🇴 👍🏽 plan"), "Trip - 🇷🇴 👍🏽 plan", "flags and skin tones are emoji too");
+});
+
+test("the invalid_name retry is cut by code point and never ends in half an emoji", async () => {
+  const sent = [];
+  const client = { apiCall: async (method, payload) => {
+    sent.push(payload.title);
+    if (payload.title.includes(":")) throw Object.assign(new Error("invalid_name"), { data: { error: "invalid_name" } });
+    return { ok: true };
+  } };
+  assert.equal(await renameAgentSession(client, { channel: "C_TITLE_AUDIT_CUT", threadTs: "8.1", title: `A: ${"x".repeat(195)}😀😀` }), true);
+  assert.equal([...sent[1]].length, 200);
+  assert.ok(sent[1].endsWith("x😀"), "the retry keeps whole emoji only");
+  assert.ok(!/[\ud800-\udfff]/u.test(sent[1]), "no lone surrogate reaches Slack");
 });

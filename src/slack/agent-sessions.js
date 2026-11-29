@@ -232,10 +232,10 @@ export function slackSafeSessionTitle(value) {
     .replace(/\s*:\s*/g, " - ")
     .replace(/['\u2018\u2019]/g, "")
     .replace(/\u2026/g, "...")
-    .replace(/[^\p{L}\p{N}\p{M}\p{Extended_Pictographic}\u200d\ufe0f\s.,()-]/gu, " ")
+    .replace(/[^\p{L}\p{N}\p{M}\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u{E0020}-\u{E007F}\u200d\ufe0f\s.,()-]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(safe) ? safe : "";
+  return /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(safe) ? safe : "";
 }
 
 // Name a thread's session. Resolves true when Slack accepted the title. Record each actual API
@@ -267,8 +267,9 @@ export async function renameAgentSession(client, { channel, threadTs, title, cha
     try {
       await send(method, value);
     } catch (error) {
-      const safe = slackSafeSessionTitle(clean).slice(0, limit).trim();
-      if (error?.data?.error !== "invalid_name" || !safe || safe === value) throw error;
+      // Cut by code point so the retry never ends in half an emoji.
+      const safe = [...slackSafeSessionTitle(clean)].slice(0, limit).join("").trim();
+      if (error?.data?.error !== "invalid_name" || !safe || safe === value.trim()) throw error;
       await send(method, safe, true);
     }
   };
