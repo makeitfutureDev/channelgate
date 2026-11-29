@@ -7,6 +7,7 @@ import { startProgress } from "./progress.js";
 import { deliverResult } from "./deliver.js";
 import { getDirectory } from "./directory.js";
 import { mdToMrkdwn } from "./format.js";
+import { forkPermalink } from "./fork-thread.js";
 import { completeThreadForCaller, recordVoiceThreadRequest } from "./thread-done-action.js";
 import { indexSlackVoiceThread } from "../gateway/slack-threads.js";
 import { slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
@@ -60,6 +61,7 @@ export const slackConversationSurface = {
   indexOpenedThread,
   markDone: (client: unknown, { channelId, threadKey, userId, assertCurrent }: { channelId: string; threadKey: string; userId: string; assertCurrent?: () => void }) =>
     completeThreadForCaller(client, { channelId, threadTs: threadKey, userId, assertCurrent }),
+  link: (client: unknown, channelId: string, threadKey: string) => forkPermalink(client, channelId, threadKey) as Promise<string>,
   answer: ({ access, channelId, threadKey, authorId, slug, isDM, workspaceId, botUserId, preview, text, footer }: { access: "voice" | "delegated"; channelId: string; threadKey: string; authorId: string; slug: string; isDM: boolean; workspaceId?: string; botUserId?: string; preview?: boolean; text: string; footer?: string }) =>
     slackAnswer({ access, channelId, threadKey, sessionKey: threadKey, authorId, slug, isDM, identity: slackDeliveryIdentity(workspaceId, botUserId), preview, text, footer }),
 };

@@ -180,6 +180,7 @@ invite the bot. See `references/messages.md`.
 | Reply in this thread                           | `references/writing-replies.md`   | (just output text) |
 | Find a specialist agent or list channel agents and their active skills | `references/agent-directory.md` | `gateway` → `search_agents`; managers describe this agent with `set_channel_agent_profile` |
 | Talk to another channel's agent (ask, answer its questions, get the result) | `references/agent-mail.md` | `gateway` → `send_agent_message` to open (requester confirms on a card), `continue_agent_conversation` while answering it; a person can also type `ask #channel <text>` |
+| In the person's OWN direct message: see their conversations in other channels, read one, send their request into one, mark one Done | `references/my-conversations.md` | `gateway` → `list_my_conversations`, `read_my_conversation`, `send_to_my_conversation` (the person confirms on a card), `mark_my_conversation_done` |
 | Point the user at a file you wrote or changed   | `references/writing-replies.md`   | Write its folder-relative path in inline code → `📄 name` footer button |
 | Send a file into this thread because they asked for it ("share it here", "attach it", "send the PDF") | `references/writing-replies.md` | `gateway` → `slack_share_file` (any file type in the working folder, ≤ 25 MB, posted by the bot) |
 | @-mention / ping someone                       | `references/mentions.md`          | (write `@Name`) |

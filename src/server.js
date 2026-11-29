@@ -30,6 +30,7 @@ import { createPlatformTransports, connectConfiguredPlatforms } from "./platform
 import { startScheduler } from "./gateway/scheduler.js";
 import { searchAgentDirectory } from "./gateway/agent-directory.js";
 import { AgentMail, AgentMailError, setActiveAgentMail } from "./gateway/agent-mail.js";
+import { createDmConversations } from "./gateway/dm-conversations.ts";
 import { startAgentDirectoryRefresh } from "./gateway/agent-directory-refresh.js";
 import { handleCodeChannelIpc } from "./slack/code-channel-kickoff.js";
 import { requestSkillSwap } from "./gateway/skill-runtime.js";
@@ -430,6 +431,16 @@ async function main() {
       throw error;
     }
   };
+  // The agent in a person's own direct message works with that person's conversations
+  // (gateway/dm-conversations.ts): the daemon owns the identity check, the Activity page's access
+  // rule, the visible request and the report back into the direct message.
+  const dmConversations = createDmConversations({
+    connection: () => {
+      const state = slack.snapshot?.();
+      return state?.connected ? { client: slack.getClient?.(), workspaceId: state.teamId || "", botUserId: state.botUserId || "" } : null;
+    },
+  });
+  const handleDmConversations = (body) => dmConversations.handle(body);
   Object.assign(daemonHandlers, {
     background: (body) => backgroundJobs.start(body),
     approval: (body) => requestApproval(slack, body),
@@ -439,8 +450,9 @@ async function main() {
     "agent-mail": sendAgentMail,
     "code-channel": (body) => handleCodeChannelIpc(body, { slack }),
     "skill-swap": (body) => requestSkillSwap(body),
+    conversations: handleDmConversations,
   });
-  const app = createWebApp({ slack, transports, backgroundJobs, restartCoordinator, containerRuntimeStatus: containerRuntimeHealth, sendAgentMail });
+  const app = createWebApp({ slack, transports, backgroundJobs, restartCoordinator, containerRuntimeStatus: containerRuntimeHealth, sendAgentMail, dmConversations: handleDmConversations });
   const server = app.listen(PORT, HOST);
   await new Promise((resolve, reject) => {
     server.once("listening", resolve);

@@ -46,11 +46,13 @@ export interface ConversationSurface {
   indexOpenedThread(client: SurfaceClient, args: { channelId: string; slug: string; threadKey: string; creatorId: string; botUserId?: string; title: string }): Promise<void>;
   /** Mark a thread Done for its starter, with every access check re-run. */
   markDone(client: SurfaceClient, args: { channelId: string; threadKey: string; userId: string; assertCurrent?: () => void }): Promise<DoneResult>;
+  /** A link a person can open to reach the thread; "" when the surface has none. */
+  link(client: SurfaceClient, channelId: string, threadKey: string): Promise<string>;
   /** The saved-answer record for a turn's final reply (see gateway/turn-answer.ts). */
   answer(args: { access: "voice" | "delegated"; channelId: string; threadKey: string; authorId: string; slug: string; isDM: boolean; workspaceId?: string; botUserId?: string; preview?: boolean; text: string; footer?: string }): any;
 }
 
-const REQUIRED = ["access", "snapshot", "readThread", "format", "parseId", "progress", "deliver", "directory", "recordRequest", "indexOpenedThread", "markDone", "answer"] as const;
+const REQUIRED = ["access", "snapshot", "readThread", "format", "parseId", "progress", "deliver", "directory", "recordRequest", "indexOpenedThread", "markDone", "link", "answer"] as const;
 const surfaces = new Map<string, ConversationSurface>();
 
 export function registerConversationSurface(platform: string, surface: ConversationSurface) {

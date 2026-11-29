@@ -2,6 +2,13 @@
 
 ## 0.7.1 — in development
 
+- Slack: in your own direct message with the agent you can now ask about your conversations in
+  other channels without connecting a personal Slack account: what is open, what a thread
+  concluded, "tell that thread to …", "ask #channel for …", "mark it done". Only your own
+  conversations are reachable, by the same rule as your Activity page. A request shows a card in
+  your direct message with the exact text first; after you approve it, it is posted in that
+  thread under your name ("via direct message"), the channel's agent answers there, and a short
+  note with the outcome and a link comes back to your direct message.
 - Teams and Google Chat: the twice-daily "I'm waiting on your decision" digest and the quiet-thread
   nudge now work there too, in your personal chat with the app. React ✅ on a digest to dismiss
   every thread it lists (remove the ✅ to bring them back); a newer digest replaces the previous

@@ -9,10 +9,31 @@ import { getDb } from "../db/index.js";
 import { getChannelEntry } from "../config/store.js";
 import { conversationSurface } from "../platforms/conversation-surface.ts";
 import { platformOfConversation } from "../platforms/ids.js";
+import { postNotice } from "../platforms/notify.js";
 
 export const VOICE_CALL_ORIGIN = "voice_call";
-export const DELEGATED_ORIGINS = Object.freeze([VOICE_CALL_ORIGIN]);
+export const DM_REQUEST_ORIGIN = "dm_request";
+
+// Everything that differs between the intermediaries, in one table: how the work is accounted,
+// which access a saved answer is re-checked under, and what the thread is told after a restart.
+const KINDS = Object.freeze({
+  [VOICE_CALL_ORIGIN]: Object.freeze({
+    taskKind: "voice-task", answerAccess: "voice" as const,
+    unknownOutcome: "The gateway restarted after this voice task began. Its outcome is unknown. Check the thread before requesting it again.",
+    accessLost: "The queued voice task could not resume under the caller's current access.",
+  }),
+  [DM_REQUEST_ORIGIN]: Object.freeze({
+    taskKind: "dm-request", answerAccess: "delegated" as const,
+    unknownOutcome: "The gateway restarted after this request from a direct message began. Its outcome is unknown. Check the thread before requesting it again.",
+    accessLost: "The queued request from a direct message could not resume under the requester's current access.",
+  }),
+});
+export type DelegatedKind = (typeof KINDS)[keyof typeof KINDS];
+export const DELEGATED_ORIGINS = Object.freeze(Object.keys(KINDS));
 export const isDelegatedOrigin = (origin: unknown) => DELEGATED_ORIGINS.includes(String(origin || ""));
+/** The facts of one delegated origin, or null for any other origin. */
+export const delegatedKind = (origin: unknown): DelegatedKind | null =>
+  isDelegatedOrigin(origin) ? KINDS[String(origin) as keyof typeof KINDS] : null;
 
 export type DelegatedRequest = {
   id: string; channelId: string; threadKey: string; authorId: string; slug: string;
@@ -70,4 +91,27 @@ export function reserveDelegatedTurn(queue: typeof runQueue, request: DelegatedR
     return { accepted: false as const, acquired };
   }
   return { accepted: true as const, handle, key, acquired };
+}
+
+const REPORT_CHARS = 1_500;
+type Post = (client: unknown, message: { conversationId: string; threadKey?: string; text: string }) => Promise<unknown>;
+
+// A request asked from somewhere with a thread of its own (a direct message) says there how it
+// ended: the answer itself stays in the thread it was asked for, this is the pointer back.
+// Best-effort and never thrown: the work is already done and delivered where it belongs.
+export async function reportDelegatedResult(client: unknown, rec: Pick<DelegatedRequest, "channelId" | "threadKey" | "reportTo">,
+  outcome: { result?: { content?: string } | null; failure?: string }, { post = postNotice as Post }: { post?: Post } = {}) {
+  const to = rec.reportTo;
+  if (!to?.channelId || !to.threadKey) return false;
+  try {
+    const where = String(to.label || "that conversation");
+    const link = await conversationSurface(platformOfConversation(rec.channelId)).link(client, rec.channelId, rec.threadKey).catch(() => "");
+    const open = link ? ` ([open the thread](${link}))` : "";
+    const content = String(outcome.result?.content || "").trim();
+    const markdown = outcome.failure || !content
+      ? `↩️ **The request in ${where} did not finish**${open}: ${String(outcome.failure || "it returned no answer").slice(0, 500)}`
+      : `↩️ **Finished in ${where}**${open}\n\n${content.slice(0, REPORT_CHARS)}${content.length > REPORT_CHARS ? "…\n\n_The full answer is in the thread._" : ""}`;
+    await post(client, { conversationId: to.channelId, threadKey: to.threadKey, text: conversationSurface(platformOfConversation(to.channelId)).format(markdown) });
+    return true;
+  } catch { return false; }
 }
