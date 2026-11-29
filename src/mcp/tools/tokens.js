@@ -12,6 +12,7 @@ import { listOrgEnv, listUserEnv, patchOrgEnv, patchSecretEntry, patchUserEnv } 
 import { engineHostsFor } from "../../gateway/egress/engine-hosts.js";
 import { hostMatches } from "../../gateway/egress/rules.js";
 import { listChannelEnv } from "../../config/channel-env.js";
+import { setterMention } from "../../config/setter-identity.ts";
 import { getContainerRuntime } from "../../config/settings.js";
 
 // Masked, never valued — the same write-only shape every other secret surface returns.
@@ -52,7 +53,7 @@ export function unruledFinding(names = [], { bridge = false, strict = true, expl
 function renderVars(vars, empty, runtime = {}) {
   if (!vars.length) return empty;
   return vars
-    .map((v) => `• \`${v.name}\`${v.last4 ? ` (…${v.last4})` : ""}${v.provider && v.provider !== "local" ? ` via ${v.provider}` : ""}${v.setBy ? ` — set by <@${v.setBy}>` : ""}${egressNote(v, runtime)}${v.resolvable === false ? " ⚠️ unresolvable provider" : ""}`)
+    .map((v) => `• \`${v.name}\`${v.last4 ? ` (…${v.last4})` : ""}${v.provider && v.provider !== "local" ? ` via ${v.provider}` : ""}${setterMention(v.setBy) ? ` — set by ${setterMention(v.setBy)}` : ""}${egressNote(v, runtime)}${v.resolvable === false ? " ⚠️ unresolvable provider" : ""}`)
     .join("\n");
 }
 

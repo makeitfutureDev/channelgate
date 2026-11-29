@@ -20,6 +20,7 @@
 import { createHash } from "node:crypto";
 import { PASSTHROUGH_ENV_NAMES } from "../engines/child-env.js";
 import { EGRESS_ENV_NAMES } from "../runtimes/container/egress-env.js";
+import { setterId } from "./setter-identity.ts";
 import { EXPOSURES, MAX_APPROVED_HOSTS, approvedHostsOf, exposureReasonText, secretExposure, assertValidSwapRuleFields, isValidRuleHost, normalizeRuleHost, normalizeSwapRuleFields, rulesFor } from "../gateway/egress/catalog-rules.js";
 
 export const MAX_CHANNEL_ENV_VARS = 32;
@@ -158,7 +159,8 @@ export function normalizeChannelEnv(raw) {
       // explicit hidden/readable choice (catalog-rules.js secretExposure). Both optional.
       ...(approvedHostsOf(entry).length ? { approvedHosts: approvedHostsOf(entry) } : {}),
       ...(EXPOSURES.includes(entry.exposure) ? { exposure: entry.exposure } : {}),
-      setBy: String(entry.setBy || ""),
+      // The bare actor id: a legacy Slack-form row stored `<@U…>` (setter-identity.ts).
+      setBy: setterId(entry.setBy),
       setAt: Number.isFinite(entry.setAt) ? entry.setAt : 0,
     };
     count += 1;
@@ -240,7 +242,7 @@ export function setChannelEnvVar(env, { name, value, provider = "local", ref = "
     ...(current[key]?.approvedHosts ? { approvedHosts: current[key].approvedHosts } : {}),
     ...(chosen ? { exposure: chosen } : {}),
   };
-  return { ...current, [key]: { provider, ...stored, ...rules, ...kept, setBy: String(actor || ""), setAt: now } };
+  return { ...current, [key]: { provider, ...stored, ...rules, ...kept, setBy: setterId(actor), setAt: now } };
 }
 
 // Pure: the NEW env map with one entry's approval metadata changed and its value untouched.

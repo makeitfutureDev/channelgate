@@ -62,6 +62,30 @@ test("list_secrets: one call, every scope, names only; filterable; the organizat
   assert.ok(chan.includes("`CHAN_TOKEN`") && !chan.includes("**Organization**"));
 });
 
+// Regression (fire 70): the Slack Variables form stored the setter as `<@U…>` and list_secrets
+// wrapped it again, rendering "<@<@U…>>". A legacy wrapped row and a bare-id row both read as
+// exactly one mention; a label never becomes one.
+test("list_secrets names a channel secret's setter as exactly one mention, legacy or bare", async () => {
+  const before = (await store.getChannelMeta(SLUG)).env;
+  await store.patchChannelMeta(SLUG, (existing) => ({ env: {
+    ...existing.env,
+    LEGACY_FORM_TOKEN: { provider: "local", value: "legacy-form-value-1234", setBy: `<@${ADMIN}>`, setAt: 1 },
+    BARE_TOOL_TOKEN: { provider: "local", value: "bare-tool-value-5678", setBy: DEV, setAt: 1 },
+    WEB_UI_TOKEN: { provider: "local", value: "web-ui-value-9012", setBy: "admin UI", setAt: 1 },
+  } }));
+  try {
+    const listed = await reply(toolsFor(DEV), "list_secrets", { scope: "channel" });
+    assert.doesNotMatch(listed, /<@<@|>>/, "never a double-wrapped mention");
+    assert.match(listed, new RegExp(`\`LEGACY_FORM_TOKEN\`[^\\n]* — set by <@${ADMIN}>(?!>)`));
+    assert.match(listed, new RegExp(`\`BARE_TOOL_TOKEN\`[^\\n]* — set by <@${DEV}>(?!>)`));
+    assert.match(listed, /`WEB_UI_TOKEN`[^\n]* — set by admin UI/);
+    assert.doesNotMatch(listed, /<@admin UI>/);
+    assert.doesNotMatch(listed, /legacy-form-value|bare-tool-value|web-ui-value/, "still write-only");
+  } finally {
+    await store.patchChannelMeta(SLUG, { env: before });
+  }
+});
+
 test("set_secret / remove_secret: the scope argument picks the store and the tier; a conversation's own are not written here", async () => {
   const dev = toolsFor(DEV);
   const admin = toolsFor(ADMIN);

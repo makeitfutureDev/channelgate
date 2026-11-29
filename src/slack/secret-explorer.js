@@ -12,6 +12,7 @@
 // never echoed BACK: an un-echoed secret is exposed once, at entry; an echoed one is exposed on
 // every render, to everyone who can screenshot the modal.
 import { MIN_MASKABLE_LENGTH } from "../config/channel-env.js";
+import { setterMention } from "../config/setter-identity.ts";
 
 // The three scopes, in PRECEDENCE order — organization is the broadest and the most easily
 // overridden, the conversation's own is the most specific and wins. The view renders them in this
@@ -123,7 +124,8 @@ function whenLabel(setAt) {
 }
 
 export function describeSecret(entry = {}) {
-  const who = entry.setBy ? `by ${entry.setBy}` : "";
+  const setter = setterMention(entry.setBy);
+  const who = setter ? `by ${setter}` : "";
   const when = whenLabel(entry.setAt);
   const trail = [who, when].filter(Boolean).join(" · ");
   // An entry whose provider this build has no resolver for is SHOWN, not hidden — it is why runs

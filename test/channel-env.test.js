@@ -13,7 +13,7 @@ const { buildClaudeEnv } = await import("../src/engines/claude.js");
 const { buildCodexEnv } = await import("../src/engines/codex.js");
 const { CONTAINER_HOME } = await import("../src/engines/runtime-target.js");
 const { createFakeRuntime } = await import("./fixtures/fake-runtime-backend.js");
-const { buildSecretFormView, buildSecretsView, readSecretForm } = await import("../src/slack/secret-explorer.js");
+const { buildSecretFormView, buildSecretsView, describeSecret, readSecretForm } = await import("../src/slack/secret-explorer.js");
 
 const metaWith = (vars) => ({ env: vars });
 const localVar = (value, extra = {}) => ({ provider: "local", value, setBy: "<@U1>", setAt: 1_700_000_000_000, ...extra });
@@ -204,7 +204,18 @@ test("the listing shape carries no value, and no tail for a short one", () => {
   assert.deepEqual(listed.map((v) => v.name), ["LONG", "SHORT"], "sorted by name");
   assert.equal(listed[0].last4, "mask");
   assert.equal(listed[1].last4, "", "four characters of a six-character secret is a third of it");
-  assert.equal(listed[0].setBy, "<@U1>");
+  assert.equal(listed[0].setBy, "U1", "a legacy `<@U1>` row lists as the bare id (setter-identity.ts)");
+});
+
+test("every write stores the setter as the bare id, and a legacy wrapped row reads back bare", () => {
+  const wrapped = patchChannelEnv({}, { set: { name: "FROM_FORM", value: "fixture-form-value-1111" }, actor: "<@U_FORM>" });
+  assert.equal(wrapped.FROM_FORM.setBy, "U_FORM", "a caller that still passes a mention is stored bare");
+  const bare = patchChannelEnv(wrapped, { set: { name: "FROM_TOOL", value: "fixture-tool-value-2222" }, actor: "U_TOOL" });
+  assert.equal(bare.FROM_TOOL.setBy, "U_TOOL");
+  const label = patchChannelEnv(bare, { set: { name: "FROM_WEB", value: "fixture-web-value-3333" }, actor: "admin UI" });
+  assert.equal(label.FROM_WEB.setBy, "admin UI", "a plain label is kept as is");
+  const listed = listChannelEnv(metaWith({ OLD: localVar("fixture-old-value-4444", { setBy: "<@U_OLD>" }) }));
+  assert.equal(listed[0].setBy, "U_OLD");
 });
 
 test("no Slack view ever renders a value", () => {
@@ -322,6 +333,19 @@ test("a masked channel meta carries names and tails, never values", () => {
     // The egress rule is a fact about the NAME (the built-in Supabase rule), never a value.
     protected: true, hosts: ["api.supabase.com", "supabase.com"],
     exposure: "hidden", approval: false, exposureChoice: "auto", exposureReason: "known or declared destination",
-    setBy: "<@U1>", setAt: 1_700_000_000_000,
+    setBy: "U1", setAt: 1_700_000_000_000,
   }]);
+});
+
+test("the Slack Variables explorer names the setter as exactly one mention, legacy or bare", () => {
+  const listed = listChannelEnv(metaWith({
+    LEGACY: localVar("fixture-legacy-value-1111", { setBy: "<@U_LEGACY>" }),
+    BARE: localVar("fixture-bare-value-2222", { setBy: "U_BARE" }),
+    WEB: localVar("fixture-web-value-3333", { setBy: "admin UI" }),
+  }));
+  const line = (name) => describeSecret(listed.find((v) => v.name === name));
+  assert.match(line("LEGACY"), /set by <@U_LEGACY> ·/);
+  assert.match(line("BARE"), /set by <@U_BARE> ·/);
+  assert.match(line("WEB"), /set by admin UI ·/);
+  for (const name of ["LEGACY", "BARE", "WEB"]) assert.doesNotMatch(line(name), /<@<@|>>|fixture-/);
 });
