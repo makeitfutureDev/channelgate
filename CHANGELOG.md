@@ -33,6 +33,9 @@
 
 ## 0.7.0 — candidate, pending approval
 
+- Same-session skill model swaps now open the Slack reply with the switch note and remove the
+  abandoned attempt's partial answer, while preserving the tool timeline and both usage records.
+
 - A running thread is never shown as Done. Activity, Slack Home and the Teams/Google Chat lists
   show it as Working (or Waiting) while it runs. Done is refused until the work stops. A new
   run in a done thread, including a schedule or loop tick, reopens it.

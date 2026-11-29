@@ -1382,9 +1382,9 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // the engine that will answer is spawned (the note describes a decision already taken), so it
   // lands at the head of the answer; a surface with no stream ignores the event and renders the
   // same sentence from `content`.
-  const announceAnswerNote = (text) => {
+  const announceAnswerNote = (text, { replace = false } = {}) => {
     try {
-      onEvent?.({ kind: "answer_note", scope: "gateway", text: redactSecretValues(text, outputSecrets) });
+      onEvent?.({ kind: "answer_note", scope: "gateway", text: redactSecretValues(text, outputSecrets), ...(replace ? { replace: true } : {}) });
     } catch {
       /* a status callback must never block a run */
     }
@@ -2598,7 +2598,10 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       await setThreadSkillModel(entry.slug, threadKey, swap.model);
       try { onEvent?.({ kind: "notice", scope: "gateway", text: `Switching to ${swap.model} for the ${swap.slug} skill — resuming the same session` }); } catch { /* status only */ }
       try { onRuntimeResolved?.({ engine, model: swap.model, effort: effortForModel(swap.model), ...runtimeSignal }); } catch { /* display only */ }
-      announceAnswerNote(note);
+      // This attempt's answer is superseded. Drop its redaction holdback as well, or the old
+      // tail would leak into the continuation's first delta (or flush at the end of the turn).
+      deltaRedactor = undefined;
+      announceAnswerNote(note, { replace: true });
       try {
         result = await withTransientRetry(engine, () => runOnce(resumeId, false, SKILL_SWAP_CONTINUATION_PROMPT, swap.model));
       } catch (swapError) {
