@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
-const { ACCESS_FIELD_PREFIX, accessFieldTarget, accessSettingsPatch, accessSettingsSnapshot, readAccessFieldValue } = await import("../src/slack/access-settings.js");
+const { ACCESS_FIELD_PREFIX, accessFieldForm, accessFieldTarget, accessSettingsPatch, accessSettingsSnapshot, readAccessFieldValue } = await import("../src/slack/access-settings.js");
 const { buildChannelSettingsView, editorMetadata } = await import("../src/slack/channel-settings.js");
 const { channelSettingsContext, channelSettingsEditOptions, saveAccessSettings, handleAccessSettingsSubmission } = await import("../src/slack/app.js");
 const store = await import("../src/config/store.js");
@@ -255,8 +255,8 @@ test("one inline control changes one field and leaves the rest of the policy alo
 test("choosing Read-only on an Auto channel saves Read-only with Auto cleared, not Worker + Auto", async () => {
   const { client, state, entry } = await fixture();
   // The handler's dispatch: the picked control from the payload, the rest from the stored record.
-  const save = async (field, action) => (await saveAccessSettings(client, state, state.ownerId,
-    { ...accessSettingsSnapshot(await store.getChannelMeta(entry.slug)), ...readAccessFieldValue(field, action) })).saved;
+  const save = async (field, action, meta) => (await saveAccessSettings(client, state, state.ownerId,
+    accessFieldForm(meta || await store.getChannelMeta(entry.slug), field, action))).saved;
   for (const auto of [{ ...PROFILE_FLAGS.auto, profile: "auto" }, { ...PROFILE_FLAGS.worker, autoMode: true, profile: "worker" }]) {
     await store.patchChannelMeta(entry.slug, { ...auto, allowNetwork: true });
     const saved = await save("mode", { selected_option: { value: "read" } });
@@ -274,6 +274,13 @@ test("choosing Read-only on an Auto channel saves Read-only with Auto cleared, n
   assert.equal(promoted.profile, "worker");
   assert.equal(promoted.autoMode, true);
   assert.equal(promoted.allowBash, true);
+  // A view read while Auto was on still saves Read-only after Auto was turned off meanwhile.
+  const stale = await store.getChannelMeta(entry.slug);
+  await store.patchChannelMeta(entry.slug, { autoMode: false });
+  const fromStale = await save("mode", { selected_option: { value: "read" } }, stale);
+  assert.equal(fromStale.profile, "read");
+  assert.equal(fromStale.autoMode, false);
+  assert.equal(accessFieldForm(stale, "flags", { selected_options: [{ value: "autoMode" }] }).autoMode, true, "only the mode pick drops the snapshot's Auto");
 });
 
 test("save rejects departed users, bots, outsiders and a revocation during user lookup", async () => {
