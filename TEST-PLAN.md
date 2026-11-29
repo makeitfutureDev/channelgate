@@ -13535,7 +13535,8 @@ none` for its cases and live gates. Kept as history.
       request that still succeeds is not read as permission — clean mode included
       (`test/folders-generator-paths.test.js`).
 - [x] Unit (retest 2026-09-06): the same managed block carries the **hard rules**, because one
-      engine never opened the `gateway-usage` skill body — the block names both Composio identities
+      engine never opened the `gateway-usage` skill body — the block requires `@Name` instead of
+      raw `<@U…>` ids (which get escaped and ping no one), names both Composio identities
       and makes an unnamed request that either could serve a question rather than a tool call, says
       `COMPOSIO_MANAGE_CONNECTIONS` INITIATES connections for any action including `list`, and names
       the harness's own backgrounding as unable to report back with `run_in_background` /

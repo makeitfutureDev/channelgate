@@ -8365,7 +8365,8 @@ are retired, bullet by bullet; everything else stands.
   the rest of the operating manual lives in the `gateway-usage` skill, not this block), refreshed
   in place only when its content
   changes and self-repairing if a marker is damaged; everything below the end marker is
-  user/agent-owned forever. The **hard rules** are the handful a run must never get wrong — the two
+  user/agent-owned forever. The **hard rules** are the handful a run must never get wrong — the
+  mention rule (write `@Name`, never a raw `<@U…>` id, which gets escaped and pings no one); the two
   Composio identities and the "ask, don't guess" stop when a request names neither; that a request
   phrased for the requester's own accounts ("my inbox", their own name) is served ONLY by
   `composio-user` and, when that identity is absent or lacks the app, is answered by saying so
