@@ -1,5 +1,11 @@
 # ChannelGate — Test Plan
 
+## Stopping retires discarded Slack queue cards
+
+Automated: `node --test test/busy-thread-choice.test.js test/slack-stop-progress.test.js test/stop-card-engine.test.js`. Regressions cover thread and channel stops, two cancelled waiters, empty card blocks, invalid old choices and preservation outside the stop scope.
+
+Live, separately with Claude and Codex in private Worker fixtures (Auto off): start a foreground command that waits 30 seconds; send two unique follow-ups while it runs; wait for both queue cards, then send `stop`. Pass: the command and both waiters stop, neither follow-up executes, and both cards say cancelled with no Queue/Steer/Cancel controls. Repeat using channel `/stop`; for thread stop, verify a card in another thread stays usable. Live retests pending coordinator deployment.
+
 ## SSH sessions repair a group-readable channel host key (2026-11-27)
 
 Automated:
