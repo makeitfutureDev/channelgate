@@ -18,6 +18,8 @@
 // A status write therefore asserts the lifecycle natively (once per transition, re-asserted
 // every few minutes so a long turn never hits the hour expiry) and then writes the phrase through
 // the legacy method. Either surface refusing a thread is remembered for that thread alone.
+import { logEvent } from "../util/logger.js";
+
 export const SESSION_STATUS = Object.freeze({ processing: "processing", active: "active", suspended: "suspended", closed: "closed" });
 
 // How often a still-processing session is re-asserted natively. Far inside the hour expiry, far
@@ -208,13 +210,46 @@ export function nativeSessionStatus(channel, threadTs) {
   return threads.get(`${channel}:${threadTs || ""}`)?.native || "";
 }
 
-// Name a thread's session. Resolves true when Slack accepted the title.
+// Keep title-write diagnostics useful without retaining request text, tokens, raw exceptions or
+// whole Slack responses. Unexpected errors are deliberately reduced to one generic code.
+const TITLE_ERROR_CODES = new Set([
+  ...LEGACY_FALLBACK_CODES, ...THREAD_REFUSAL_CODES,
+  "session_not_found", "internal_error", "fatal_error", "ratelimited", "request_timeout",
+  "service_unavailable", "missing_argument", "invalid_auth", "not_authed", "token_expired",
+  "token_revoked", "account_inactive", "access_denied", "no_permission",
+  "slack_webapi_platform_error", "slack_webapi_http_error", "slack_webapi_request_error",
+  "slack_webapi_rate_limited_error",
+]);
+function titleWriteError(error) {
+  const code = String(error?.data?.error || error?.code || "");
+  return TITLE_ERROR_CODES.has(code) ? code : "request_failed";
+}
+
+// Name a thread's session. Resolves true when Slack accepted the title. Record each actual API
+// attempt, including a native refusal before a legacy fallback. Echo agreement is evidence of
+// the API response only; it never claims that a native client displayed the title.
 export async function renameAgentSession(client, { channel, threadTs, title, channelSession = false } = {}) {
   const clean = String(title || "").trim().slice(0, 200);
   if ((!threadTs && !channelSession) || !clean) return false;
+  const write = async (method, value) => {
+    const started = Date.now();
+    const fields = { channel, threadKey: threadTs || "", method };
+    try {
+      const response = await client.apiCall(method, { channel_id: channel, ...(channelSession ? {} : { thread_ts: threadTs }), title: value });
+      await logEvent("slack_session_title_write", {
+        ...fields, accepted: true, durationMs: Date.now() - started,
+        ...(typeof response?.title === "string" ? { returnedTitleMatches: response.title === value } : {}),
+      });
+    } catch (error) {
+      await logEvent("slack_session_title_write", {
+        ...fields, accepted: false, durationMs: Date.now() - started, error: titleWriteError(error),
+      });
+      throw error;
+    }
+  };
   if (modes.rename === "native" || channelSession) {
     try {
-      await client.apiCall("agents.sessions.rename", { channel_id: channel, ...(channelSession ? {} : { thread_ts: threadTs }), title: clean });
+      await write("agents.sessions.rename", clean);
       return true;
     } catch (error) {
       if (channelSession || !fallsBackToLegacy(error)) return false;
@@ -222,7 +257,7 @@ export async function renameAgentSession(client, { channel, threadTs, title, cha
     }
   }
   try {
-    await client.apiCall("assistant.threads.setTitle", { channel_id: channel, thread_ts: threadTs, title: clean.slice(0, 120) });
+    await write("assistant.threads.setTitle", clean.slice(0, 120));
     return true;
   } catch {
     return false;

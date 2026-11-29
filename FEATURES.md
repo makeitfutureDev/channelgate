@@ -2173,6 +2173,10 @@ another login or engine.
 New `/fork` conversations use their own child-thread label (creator name plus new request),
 never the source title. The gateway creates the child's idle Slack agent session before naming
 it, including in regular channels, and waits for naming before starting the child request.
+The audit records each title API attempt's method, exact channel/thread, acceptance, safe error
+code and echoed-title agreement when available, plus the fork's initial status acceptance.
+These diagnostics omit title text and raw responses; API acceptance does not prove native
+client rendering.
 The same label initializes the Slack session; passive history refreshes
 preserve it, while an explicit child rename updates Activity and search independently.
 New `/fork` conversations appear as their own rows in the creator's Activity dashboard and
