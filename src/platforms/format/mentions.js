@@ -82,10 +82,14 @@ export function createMentionResolver({ normalizeName, render, defang = (t) => t
     const words = leadingWords(rest, dir.maxWords);
     for (let k = words.length; k >= 1; k--) {
       const phrase = words.slice(0, k).map((w) => w.text).join(" ");
-      const key = normalizeName(phrase);
-      if (reserved.has(key)) continue;
-      const id = dir.map.get(key);
-      if (id) return { id, phrase, len: words[k - 1].end };
+      // A dot can belong to a name (Dr. Smith, a.b) or end a sentence. Try the
+      // exact spelling, then remove terminal dots one at a time, longest alias first.
+      for (let candidate = phrase; candidate; candidate = candidate.endsWith(".") ? candidate.slice(0, -1) : "") {
+        const key = normalizeName(candidate);
+        if (!key || reserved.has(key)) continue;
+        const id = dir.map.get(key);
+        if (id) return { id, phrase: candidate, len: words[k - 1].end - (phrase.length - candidate.length) };
+      }
     }
     return null;
   }

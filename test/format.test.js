@@ -213,6 +213,37 @@ test("agent-written @Name still resolves to a live mention after escaping", () =
   assert.equal(resolveMentions(md, dir), "cc <@U777> please");
 });
 
+test("explicit names retain sentence punctuation in final replies and every stream split", () => {
+  const directory = { map: new Map([["apps", "U_APPS"], ["jane doe", "U_JANE"], ["dr. smith", "U_SMITH"],
+    ["a.b", "U_DOTTED"], ["o'brien", "U_OBRIEN"]]), maxWords: 2 };
+  for (const [name, id] of [["Apps", "U_APPS"], ["Jane Doe", "U_JANE"], ["Dr. Smith", "U_SMITH"],
+    ["A.B", "U_DOTTED"], ["O'Brien", "U_OBRIEN"]]) {
+    for (const punctuation of [".", ",", "!", "?", ";", ":", ")", "..."]) {
+      const input = `Hello, @${name}${punctuation}`;
+      const expected = `Hello, <@${id}>${punctuation}`;
+      assert.equal(resolveMentions(input, directory), expected, input);
+      for (let split = 0; split <= input.length; split++) {
+        const stream = createMentionStream(directory);
+        assert.equal(stream.push(input.slice(0, split)) + stream.push(input.slice(split)) + stream.flush(), expected,
+          `${input} split at ${split}`);
+      }
+    }
+  }
+  assert.equal(resolveMentions("@Apps.dev @Apps-other user@Apps. `@Apps.`", directory),
+    "@Apps.dev @Apps-other user@Apps. `@Apps.`", "do not resolve prefixes, emails or code");
+  const dottedAlias = { map: new Map([["a", "U_SHORT"], ["a.", "U_EXACT"]]), maxWords: 1 };
+  assert.equal(resolveMentions("@A.", dottedAlias), "<@U_EXACT>", "exact directory spelling wins");
+  for (const punctuation of [".", "..."]) {
+    const input = `@A.${punctuation}`;
+    const expected = `<@U_EXACT>${punctuation}`;
+    assert.equal(resolveMentions(input, dottedAlias), expected, "prefer the longest exact dotted alias before punctuation");
+    for (let split = 0; split <= input.length; split++) {
+      const stream = createMentionStream(dottedAlias);
+      assert.equal(stream.push(input.slice(0, split)) + stream.push(input.slice(split)) + stream.flush(), expected);
+    }
+  }
+});
+
 test("resolveMentions leaves @channel alone", () => {
   assert.equal(resolveMentions("hey @channel", dir), "hey @channel");
 });

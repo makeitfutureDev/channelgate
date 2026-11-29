@@ -5,6 +5,11 @@
 Automated: `node --test test/busy-thread-choice.test.js test/slack-stop-progress.test.js test/stop-card-engine.test.js`. Regressions cover thread and channel stops, two cancelled waiters, empty card blocks, invalid old choices and preservation outside the stop scope.
 
 Live, separately with Claude and Codex in private Worker fixtures (Auto off): start a foreground command that waits 30 seconds; send two unique follow-ups while it runs; wait for both queue cards, then send `stop`. Pass: the command and both waiters stop, neither follow-up executes, and both cards say cancelled with no Queue/Steer/Cancel controls. Repeat using channel `/stop`; for thread stop, verify a card in another thread stays usable. Live retests pending coordinator deployment.
+## Explicit reply mentions preserve sentence punctuation
+
+Automated: `node --test test/format.test.js test/platform-format.test.js test/slack-reply-mentions-pipeline.test.js`. Check `. , ! ? ; : )` and ellipses, multiple-word and dotted names, every streaming split, exact dotted aliases, and unresolved prefixes/emails/code.
+
+Live, separately with Claude and Codex in a private Slack Worker fixture: with automatic requester tags off and one unambiguous member named Sample Member, request the exact sentence `Hello, @Sample Member.`; repeat with each punctuation mark. Pass: raw Slack has the correct user mention, punctuation immediately follows it, and the native client renders a member link. Verify ambiguous names, emails and inline code stay plain. Live retests pending coordinator deployment.
 
 ## SSH sessions repair a group-readable channel host key (2026-11-27)
 

@@ -3,6 +3,7 @@
 ## 0.7.1 — in development
 
 - Stopping a Slack thread or channel now marks discarded queue cards cancelled and removes their controls.
+- Explicit reply mentions followed by a sentence-ending period now resolve while preserving punctuation.
 
 - Slack retries identify previously delivered root attachments whose local copies are gone,
   guiding the agent to fetch them with `slack_download_file` instead of asking for a re-upload.

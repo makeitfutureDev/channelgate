@@ -3,6 +3,9 @@
 ## Stopping retires discarded Slack queue cards
 
 Stopping a Slack thread or channel cancels its active and queued requests and changes every discarded busy-thread card to a plain cancelled message without Queue, Steer or Cancel controls. Durable cancellation completes before Slack cleanup; unrelated threads remain untouched by a thread stop.
+## Explicit reply mentions preserve sentence punctuation
+
+An explicit `@Name` followed by sentence punctuation resolves to the same directory member as the bare name and keeps the punctuation after the mention. Final and streamed replies share this behavior across platforms. Exact dotted names take precedence; internal name punctuation, ambiguity checks, email and code exclusions still apply.
 
 ## SSH sessions repair a group-readable channel host key (2026-11-27)
 
