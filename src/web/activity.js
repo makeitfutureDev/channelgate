@@ -16,7 +16,8 @@ import { onThreadChanged } from "../gateway/thread-changes.js";
 import { onActiveRunsChanged } from "../gateway/active-runs.js";
 import { syncThreadDoneMarker } from "../slack/thread-done-marker.js";
 import { clearDone, markDone } from "../gateway/followups.js";
-import { accessContext, activityChannelName, activityThreadSnapshot, discoverSlackThreadHistory, homeThreadsRefreshKey, markAllSlackThreadsDone } from "../slack/home-threads.js";
+import { activityChannelName, discoverSlackThreadHistory, homeThreadsRefreshKey, markAllSlackThreadsDone } from "../slack/home-threads.js";
+import { conversationSurface } from "../platforms/conversation-surface.ts";
 import { createHomeThreadReader } from "../slack/home-thread-reader.js";
 import { isSlackTs } from "../slack/thread-keys.js";
 import { isLoopbackHost, timingSafeEqualStr } from "./security.js";
@@ -48,6 +49,12 @@ import { platformOfConversation } from '../platforms/ids.js';
 import { activityIdentityIds } from '../config/activity-identities.js';
 import { platformActivityAccess, platformActivityThread, platformActivitySnapshot } from './activity-platforms.js';
 import { listPlatformThreadsForUser, isPlatformThreadParticipant, setPlatformThreadHidden, setPlatformThreadDone, setPlatformThreadLater, platformThreadUrl, platformThreadIsLive } from '../gateway/platform-threads.js';
+
+// The access rule and the list of a person's own conversations are the ones a voice call and the
+// direct-message conversation tools use (src/gateway/conversations.ts): one registered surface.
+// Resolved per call: this module is loaded while the surface registry is still being built.
+const accessContext = (client, userId) => conversationSurface("slack").access(client, userId);
+const activityThreadSnapshot = (...args) => conversationSurface("slack").snapshot(...args);
 
 export const ACTIVITY_GRANT_TTL_MS = 10 * 60_000;
 export { ACTIVITY_SESSION_TTL_MS, ACTIVITY_PASSKEY_SESSION_TTL_MS } from "./activity-sessions.js";

@@ -436,6 +436,27 @@ test("a failed task is reported in the thread and to the voice without an answer
   await f.manager.end(call.id, "U_MINE");
 });
 
+test("hanging up stops the call's running task and its queued one, and leaves no durable request behind", async () => {
+  await channel();
+  getDb().exec("DELETE FROM active_runs");
+  const signals = [];
+  const f = fixture({ runner: async (args) => { signals.push(args.signal); await new Promise((resolve) => args.signal.addEventListener("abort", resolve, { once: true })); throw new Error("aborted"); } });
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client });
+  const session = FakeSession.instances[0]; session.live();
+  session.emit("tool_call", { id: "c1", name: "run_task", args: { request: "Long job" } });
+  await tick(30);
+  session.emit("tool_call", { id: "c2", name: "run_task", args: { request: "Second job" } });
+  await tick(30);
+  assert.equal(signals.length, 1, "the second request waits behind the first");
+  assert.equal(getDb().prepare("SELECT COUNT(*) AS n FROM active_runs").get().n, 2);
+  await f.manager.end(call.id, "U_MINE", "hung up");
+  await tick(40);
+  assert.equal(signals[0].aborted, true, "the running task was stopped");
+  assert.equal(signals.length, 1, "the queued task never started");
+  assert.equal(getDb().prepare("SELECT COUNT(*) AS n FROM active_runs").get().n, 0);
+  assert.equal(f.delivered.length, 0);
+});
+
 test("transcript, audio, hang-up summary and accounting", async () => {
   await channel();
   const f = fixture();

@@ -17,7 +17,7 @@ type Posted = { messageId: string; conversationId?: string; threadKey?: string }
 export type SavedAnswer = {
   platform: string; channelId: string; rawChannelId: string; threadKey: string; sessionKey: string;
   authorId: string; slug: string; isDM: boolean; text: string; footer: string;
-  identity?: string; preview?: boolean; access?: "voice" | "question"; placeholder?: Posted | null; menu?: object | null;
+  identity?: string; preview?: boolean; access?: "voice" | "delegated" | "question"; placeholder?: Posted | null; menu?: object | null;
 };
 // Workspace, bot and destination must continue to identify the same sending account on reconnect.
 export function slackDeliveryIdentity(team?: string | null, bot?: string | null) {
@@ -25,7 +25,7 @@ export function slackDeliveryIdentity(team?: string | null, bot?: string | null)
 }
 export function slackAnswer({ channelId, threadKey, sessionKey, authorId, slug, isDM, identity, text, footer, access, preview }: {
   channelId: string; threadKey: string; sessionKey: string; authorId: string; slug: string;
-  isDM?: boolean; identity?: string; text: string; footer?: string; preview?: boolean; access?: "voice" | "question";
+  isDM?: boolean; identity?: string; text: string; footer?: string; preview?: boolean; access?: "voice" | "delegated" | "question";
 }): SavedAnswer {
   return { platform: "slack", rawChannelId: channelId, channelId, threadKey, sessionKey, authorId, slug,
     isDM: Boolean(isDM), text, identity, access, preview, footer: footer || "" };

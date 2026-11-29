@@ -170,6 +170,13 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   idempotency window, in-flight cap, `api_jobs`; the key is an admin credential and every run acts
   as the fixed admin `api` principal with no personal scope — the caller-supplied author is
   attribution only, never trusted for personal tokens or admin state).
+- `src/gateway/conversations.ts` + `delegated-turn.ts` + `src/platforms/conversation-surface.ts` —
+  one person's own conversations, worked from somewhere else (a voice call, the Activity page):
+  list, search, read, send a request into a thread, mark Done. The service is the only
+  implementation and imports no chat system; each chat system registers a conversation surface
+  (Slack's is `src/slack/conversation-surface.ts`), and one without a surface is refused in words.
+  `delegated-turn.ts` is the durable admission of a request asked through an intermediary. A new
+  consumer calls the service; it never re-implements the access rule or imports `src/slack/`.
 - `src/gateway/voice/` + `src/web/call-overlay.js` + `src/slack/call-button.js` — voice calls
   (`docs/VOICE-CALLS.md`): `gemini-live.js` is the Gemini Live WebSocket client (setup, binary
   PCM frames, transcription, function calls, usage deltas, resumption on `goAway`); `calls.js`

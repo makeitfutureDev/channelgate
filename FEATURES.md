@@ -301,6 +301,28 @@ the nudge timer) runs only when the answer was actually delivered: a stopped, st
 or duplicate answer starts none of it.
 → TEST-PLAN: 0.7.1 Teams and Google Chat features on the shared message flow.
 
+### One conversation service for voice, Activity and the direct message (0.7.1, 2026-11-29)
+
+Working with one person's own conversations from somewhere else has one implementation,
+`src/gateway/conversations.ts`: list, search, read, send a request into a thread and mark a
+thread Done. A voice call runs on it, and the Activity page takes its access rule and its list
+from the same place. Nothing about a call changes for the caller.
+
+The service knows no chat system. What differs per system (who may open what, reading a thread,
+message markup, the progress card, the final delivery) is the conversation surface that chat
+system registers in `src/platforms/conversation-surface.ts`. Slack registers one. Teams and
+Google Chat register none yet: a request to work with one of their threads from a call is
+refused in words ("not available on … yet"), never routed through Slack. Their threads still
+appear on the Activity page as before.
+
+Every operation is admitted by the Activity page's rule for that person, asked again when a
+conversation is opened, when a request leaves the thread's queue, and before an answer saved
+across a restart is delivered. A request is posted in the target thread under the person's name
+before anything runs, and its turn is authored by that person, in that channel's own container,
+mode, secrets and queue. The durable admission that lets a request survive a restart is
+`src/gateway/delegated-turn.ts`.
+→ TEST-PLAN: 0.7.1 conversation service.
+
 ### Thread ownership, stopping and recovery
 
 Chat, voice and foreground API work share one owner per thread. Activity shows the source
