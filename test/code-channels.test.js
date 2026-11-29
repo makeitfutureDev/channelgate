@@ -468,6 +468,10 @@ test("a code-channel title Slack still refuses never costs the session its statu
     { channel_id: CODE, status: "active", username: "Opus" },
   ]);
   await assert.rejects(slackCc.renameCodeChannel(CODE, "Plain title", { api: slack.api }), (error) => error.code === "invalid_name");
+  const bare = titleRefusingSlack();
+  await slackCc.setCodeChannelStatus(CODE, "active", { title: ":: // ??" }, { api: bare.api });
+  assert.deepEqual(bare.of("agents.sessions.setStatus"), [{ channel_id: CODE, status: "active", title: ":: // ??" }, { channel_id: CODE, status: "active" }],
+    "nothing meaningful survives, so the status is written without a title");
   const denied = fakeSlack({ refuse: { "agents.sessions.setStatus": "not_authorized" } });
   await assert.rejects(slackCc.setCodeChannelStatus(CODE, "active", { title: "Fix: x" }, { api: denied.api }), (error) => error.code === "not_authorized");
   assert.equal(denied.of("agents.sessions.setStatus").length, 1, "only invalid_name earns a retry");
