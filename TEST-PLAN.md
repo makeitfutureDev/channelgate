@@ -5697,6 +5697,21 @@ Engine-independent: none of this is reachable from an engine turn.
   engines. Repeat replay-safe failover with different source/destination defaults and verify the
   destination uses its own effort. Pending live execution; automated stubs are not live engine PASS.
 
+## Slack menu modals open under background rate limits (2026-11-29)
+
+- [x] Automated: `node --test test/admin-menu-controls.test.js`. The Settings, Files and Variables
+  opens run on the dedicated interactive client while every listener-client call hangs (a paused
+  queue); a 429 on the interactive client rejects at once without pausing or retrying; a transient
+  503 is retried once within the trigger lifetime; before Slack starts the open falls back to the
+  listener client.
+- [ ] Live (engine-independent: the modal opens before any engine runs): with App Home Activity open
+  for both QA users and agent threads streaming until `systemd.err` shows `A rate limit was exceeded
+  (url: https://slack.com/api/conversations.replies` lines, Contact clicks Settings, Files and
+  Variables on its own bot reply in cg-qa-auto (C0BTFTRU33Q), and Apps (admin) clicks Settings on
+  Contact's reply. PASS: every modal opens within about 2 s and no new `channel settings error` /
+  `file explorer error` line with `expired_trigger_id` appears for those clicks; a rate-limited
+  open shows the clicker an ephemeral notice, never silence.
+
 ## Admin access to Slack buttons and forms (2026-10-23)
 
 - [x] Automated: `node --test test/admin-menu-controls.test.js test/file-button-actions.test.js

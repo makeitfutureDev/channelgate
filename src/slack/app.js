@@ -10,7 +10,7 @@ import { assertNewMcpSelections } from "../gateway/mcp-selection.js";
 import { hasComposioSdkEntitlement } from "../ee/composio-entitlement.js";
 import { createFileFormNavigation } from "./file-form-navigation.js";
 import pkg from "@slack/bolt";
-const { App, LogLevel } = pkg;
+const { App, LogLevel, webApi } = pkg;
 
 import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUsers, getUser, setUser, isAdmin, isApproved, listChannels, getComposioToken } from "../config/store.js";
 import { ensureChannelFolder, effectiveWorkDir } from "../gateway/folders.js";
@@ -825,6 +825,22 @@ export async function handleCustomMcpFormSubmission({ ack, body, view, client },
 // admitted the clicker, who must also own the modal; each mutation then asserts its own scope's
 // authority, because the pages mix scopes with different rules on one screen.
 let settingsClient = null;
+// Trigger-bound opens get their own Web API client. @slack/web-api pauses a client's WHOLE request
+// queue for a 429's retry-after (10 s for conversations.replies), and every Bolt listener shares one
+// pooled client with App Home thread inspection and run streaming — so one rate-limited background
+// read parked a menu button's membership check and views.open past Slack's 3-second trigger
+// lifetime (expired_trigger_id, no modal). This client's queue is never paused by that traffic, and
+// a 429 of its own fails at once instead of waiting out a trigger that can't be retried anyway.
+// Transient 5xx/network failures still get two quick retries (well inside the trigger's lifetime),
+// so the post-open repaints that also run here are no less reliable than on the listener client.
+let interactiveClient = null;
+export function createInteractiveSlackClient(botToken, { WebClient = webApi.WebClient } = {}) {
+  return new WebClient(botToken, {
+    logLevel: LogLevel.INFO,
+    rejectRateLimitedCalls: true,
+    retryConfig: { retries: 2, factor: 1, minTimeout: 250, maxTimeout: 500 },
+  });
+}
 
 const withTimeout = (promise, ms, fallback) => Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(fallback), ms).unref?.())]);
 
@@ -2032,6 +2048,7 @@ export async function startSlack({ botToken, appToken, signingSecret } = {}) {
   });
 
   settingsClient = app.client;
+  interactiveClient = createInteractiveSlackClient(botToken);
   // Swallow async Bolt/socket errors into a log line instead of an unhandled rejection.
   app.error(async (err) => {
     console.error("[slack] app error:", err?.message || err);
@@ -2107,7 +2124,7 @@ export function canOpenMenuButton({ ownerId = "", clickerId = "", clickerIsAdmin
 
 // Always open a new view as the actual clicker. Admin access to someone else's shared button
 // must never turn its original requester into the owner of personal settings or credentials.
-export async function openChannelMenuControl({ body, command, client, kind }) {
+export async function openChannelMenuControl({ body, command, client, kind, interactive = interactiveClient }) {
   const clicker = body?.user?.id;
   const channelId = body?.channel?.id || body?.container?.channel_id;
   const open = { files: openFileExplorer, variables: openSecretsManager, settings: openChannelSettings }[kind];
@@ -2116,8 +2133,9 @@ export async function openChannelMenuControl({ body, command, client, kind }) {
     || !canOpenMenuButton({ ownerId: command.u, clickerId: clicker, clickerIsAdmin })) {
     throw new Error("This menu button isn't for you. Open your own with `/menu`.");
   }
-  // Recheck membership on every shared message button, just as on later modal interactions.
-  await open(client, body.trigger_id, { channelId: command.c, userId: clicker, threadTs: command.t || "",
+  // Recheck membership on every shared message button, just as on later modal interactions. The
+  // check and the open both run on the interactive client (see createInteractiveSlackClient).
+  await open(interactive || client, body.trigger_id, { channelId: command.c, userId: clicker, threadTs: command.t || "",
     file: command.o === "open_file" ? command.p || "" : "", verifyMembership: true });
 }
 
