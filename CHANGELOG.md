@@ -6,6 +6,9 @@
   refuses session titles containing `:` and most other punctuation. Other thread titles Slack
   refuses for their characters are retried once without them, and title-write diagnostics now keep
   Slack's own error code.
+- `list_secrets` now names who set a conversation secret saved from the Slack Variables form as
+  one mention; it previously showed a double-wrapped `<@<@U…>>`. The admin secrets editor also
+  shows the person's name for secrets set from chat tools.
 - Slack code-channel session titles containing `:` or other punctuation that Slack refuses are
   retried once without it, at opening and on rename; the opening status is set either way.
 - Choosing Read-only in Slack Settings on a channel with Auto on now saves Read-only with Auto

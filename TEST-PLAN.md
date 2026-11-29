@@ -1,5 +1,11 @@
 # ChannelGate — Test Plan
 
+## Secret setters render as one mention (2026-11-29)
+
+Automated: `node --test test/setter-identity.test.ts test/channel-env.test.js test/secrets-tool.test.js test/slack-secret-actions.test.js`. Regressions cover a legacy stored `<@U…>` row, a bare-id row and an "admin UI" label: `list_secrets` and the Slack Variables view render `set by <@U…>` exactly once (never `<@<@`), the label stays plain, the listing carries no value, and the Slack channel, organization and Settings-form writes store the bare user id.
+
+Live, engine-independent (rendering only; the tool output is the evidence, not the engine's wording), in the private Bash-pair Worker fixture: as the Contact actor, add a disposable conversation secret `QA_SEC03_<nonce>` through the Slack `/secrets` Variables form; as the Apps actor, ask a turn to call `list_secrets` with `scope: "channel"` and paste the raw tool output. Pass: the row reads `— set by <@CONTACT_ID>` with one `<@` and renders as Contact's name in Slack; no value appears. Repeat once against a secret saved before this fix (legacy `<@U…>` row): same single mention. Remove the secret through the modal afterwards. Live retest pending coordinator deployment.
+
 ## Stopping retires discarded Slack queue cards
 
 Automated: `node --test test/busy-thread-choice.test.js test/slack-stop-progress.test.js test/stop-card-engine.test.js`. Regressions cover thread and channel stops, two cancelled waiters, empty card blocks, invalid old choices and preservation outside the stop scope.
