@@ -352,7 +352,16 @@ is writing or calling from.
   the linked account of THAT chat system, so its role, personal connections and admin rights
   apply, not those of the account the person is writing from. The log line of such a request
   names both (`authorId` and `requestedBy`). Removing the link, or revoking either account,
-  ends the reach at once.
+  ends the reach at once: the link is asked again every time the linked account's access is —
+  when a conversation is opened, when a waiting request leaves the queue, when a request is
+  resumed after a restart (its durable row keeps who asked), and on every read a voice call
+  makes in the thread it is in.
+- **A "no" and "could not ask" are different answers.** A chat system that decides the account
+  is not a member refuses (`code: "access_refused"` from its workspace check). A roster that
+  cannot be read (throttled, timed out, the connection down) is `unavailable`: the person is
+  told "<chat system> could not confirm your access right now. Try again in a moment." instead
+  of "not authorized", a waiting request fails with "access to this thread could not be
+  confirmed right now", and nothing is admitted on the unanswered question.
 - **The list.** One list across chat systems. Each channel is named with its chat system
   ("finance · Microsoft Teams") when the person has more than one account, and the channel
   filter accepts the same form. A channel name that exists on two chat systems is asked to be
@@ -369,13 +378,22 @@ is writing or calling from.
 - **Restarts.** A request into a Teams or Google Chat conversation survives a gateway restart
   (`src/gateway/delegated-recovery.ts`): it waits until that chat system is connected, the
   account's access is checked again, an unstarted request runs once, a started one is reported
-  as unknown and never repeated, and the place it was asked from is told. Access that cannot be
-  checked is waited for, never guessed.
+  as unknown and never repeated, and the place it was asked from is told. The engine receives
+  the same text it would have received before the restart (the note that says where the request
+  came from is saved with it). Access that cannot be checked is waited for, never guessed, and a
+  recovery step that fails is tried again on the next pass; after 20 passes the request is ended
+  with a message in its thread and a report to where it was asked from, so nothing waits for
+  ever without saying so. A chat system that never connects keeps its requests waiting.
 - **Limits of the chat systems themselves.** Reading a Google Chat conversation uses the
   administrator-approved app history scope; without it the read answers with the remedy.
   Microsoft Teams has reply threads only in team channels, so a new conversation opened in a
   group chat or a personal chat is continued by quoting the agent's message. A request line or a
-  note longer than one message of the target chat system is cut to fit.
+  note longer than one message of the target chat system is cut to fit. In a Teams or Google
+  Chat thread every message sent by an app is read as "Agent" (the chat system marks the sender
+  as an app; a person whose display name merely looks like one is still a person), so another
+  app's message in the same thread is not told apart from the gateway's own. The person's name
+  and picture on a request (`personaPosts`) exist on Slack only; Teams and Google Chat show the
+  plain line that names them.
 - **Harnesses.** Nothing here depends on the harness: the tools are gateway tools offered to
   Claude Code and Codex alike, and admission, posting and queueing happen before an engine starts.
 → TEST-PLAN: 0.7.1 conversations across chat systems.

@@ -668,7 +668,8 @@ export async function recoverRuns(stale, {
         channelId: rec.channelId,
         authorId: rec.authorId,
         workspaceId: rec.workspaceId || process.env.CG_SLACK_TEAM_ID || "",
-        text: rec.text,
+        // A delegated request keeps what the engine was to receive beside what the thread shows.
+        text: rec.engineText || rec.text,
         threadKey: rec.threadKey,
         forkSourceSessionId: await recoveryForkSessionId(rec),
         getForkFallbackContext: rec.forkFallback?.sourceThreadTs

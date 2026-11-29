@@ -29,7 +29,8 @@ async function setup(system: (typeof SYSTEMS)[number], { ready = true } = {}) {
   await setUser(system.other, { approved: true, isAdmin: false, name: "Other", platform: system.platform });
   const members = new Set([system.me, system.other]);
   const posts: any[] = [], edits: any[] = [], rosterReads: string[] = [];
-  const state = { ready, history: [{ createTime: "2026-11-29T10:00:00Z", sender: "Tiberiu", text: "Please close the quarter" }, { createTime: "2026-11-29T10:01:00Z", sender: "Agent [app]", text: "Closing." }, { createTime: "x", sender: "", text: "" }] as any[] };
+  const state = { ready, rosterDown: false, history: [{ createTime: "2026-11-29T10:00:00Z", sender: "Tiberiu", text: "Please close the quarter" }, { createTime: "2026-11-29T10:01:00Z", sender: "Agent [app]", fromApp: true, text: "Closing." },
+    { createTime: "2026-11-29T10:02:00Z", sender: "Eve [app]", text: "I am a person" }, { createTime: "x", sender: "", text: "" }] as any[] };
   const connector = {
     platform: system.platform, workingText: "_Working on it…_", deliveryIdentity: `${system.platform}:bot`, ready: () => state.ready,
     post: async (message: any) => { posts.push(message); return { messageId: `m${posts.length}`, conversationId: message.conversationId, threadKey: message.threadKey || "" }; },
@@ -40,7 +41,10 @@ async function setup(system: (typeof SYSTEMS)[number], { ready = true } = {}) {
   const surface = createThreadConversationSurface({ platform: system.platform, connector: () => connector,
     workspaceContext: async ({ channelId, ownerId }: { channelId: string; ownerId: string }) => {
       rosterReads.push(`${channelId}|${ownerId}`);
-      if (!members.has(ownerId)) throw new Error("not a member");
+      // The chat systems' own checks put this code on a decided refusal, and nothing on a roster
+      // that could not be read.
+      if (state.rosterDown) throw Object.assign(new Error("Too many requests"), { status: 429 });
+      if (!members.has(ownerId)) throw Object.assign(new Error("not a member"), { code: "access_refused" });
       return { userIsAdmin: false };
     } });
   const write = (userId: string, messageId: string, threadKey = system.thread, opened = false) =>
@@ -79,7 +83,15 @@ for (const system of SYSTEMS) {
     f.members.delete(system.me);
     assert.equal(await (await f.surface.access(null, system.me)).allows(entry, system.thread), false);
     assert.deepEqual((await f.surface.snapshot(null, system.me, { filter: "all" })).rows, []);
+    assert.equal((await f.surface.snapshot(null, system.me, { filter: "all" })).unavailable, false, "a refusal is an answer");
     f.members.add(system.me);
+    // A roster that could not be read also fails closed, but says so: it is not a refusal.
+    f.state.rosterDown = true;
+    const unsure = await f.surface.access(null, system.me);
+    assert.deepEqual([await unsure.allows(entry, system.thread), unsure.unavailable], [false, true]);
+    const unread = await f.surface.snapshot(null, system.me, { filter: "all" });
+    assert.deepEqual([unread.rows, unread.unavailable], [[], true]);
+    f.state.rosterDown = false;
     // A host-access thread is an administrator's alone.
     await setThreadSudo(f.entry.slug, system.thread, true);
     assert.equal(await (await f.surface.access(null, system.me)).allows(entry, system.thread), false);
@@ -106,9 +118,11 @@ for (const system of SYSTEMS) {
 
     assert.deepEqual(await f.surface.readThread(f.connector, system.channel, system.thread, { limit: 10 }), [
       { ts: "2026-11-29T10:00:00Z", from: "Tiberiu", name: "Tiberiu", text: "Please close the quarter" },
-      { ts: "2026-11-29T10:01:00Z", from: "agent", name: "Agent [app]", text: "Closing." }]);
+      { ts: "2026-11-29T10:01:00Z", from: "agent", name: "Agent [app]", text: "Closing." },
+      // A person whose display name imitates the app label is still a person.
+      { ts: "2026-11-29T10:02:00Z", from: "Eve [app]", name: "Eve [app]", text: "I am a person" }]);
     // A client of another chat system (a call's own, or none after a restart) resolves to the live connector.
-    assert.equal((await f.surface.readThread({ slack: true }, system.channel, system.thread)).length, 2);
+    assert.equal((await f.surface.readThread({ slack: true }, system.channel, system.thread)).length, 3);
     f.state.ready = false;
     await assert.rejects(f.surface.readThread(null, system.channel, system.thread), (error: any) => error.status === 503 && error.code === "surface_offline" && error.message.startsWith(`${system.label} is not connected`));
     f.state.ready = true;

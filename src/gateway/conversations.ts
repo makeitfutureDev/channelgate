@@ -47,7 +47,10 @@ export const CONVERSATION_STATUS_FILTERS = Object.freeze(["open", "working", "wa
 
 /** One account of a person, with the gateway's connection to that account's chat system. A
  *  person without a client (a request recovered after a restart) acts through the live one. */
-export type Person = { client?: unknown; userId: string; name?: string; workspaceId?: string; botUserId?: string };
+export type Person = { client?: unknown; userId: string; name?: string; workspaceId?: string; botUserId?: string;
+  /** Set when this is a linked account the person acts through: the account they asked from.
+   *  The link is asked again whenever this account's access is. */
+  requestedBy?: string };
 export type ListedConversation = { id: string; title: string; channel: string; status: string; lastActivity: string };
 export type NamedMessage = { from: string; text: string };
 
@@ -139,7 +142,8 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
   function actorFor(person: Person, identity: PersonIdentity): Person | null {
     if (identity.userId === person.userId && person.client) return person;
     const live = deps.connection(identity.platform);
-    return live?.client ? { client: live.client, userId: identity.userId, name: person.name, workspaceId: live.workspaceId || "", botUserId: live.botUserId || "" } : null;
+    return live?.client ? { client: live.client, userId: identity.userId, name: person.name, workspaceId: live.workspaceId || "", botUserId: live.botUserId || "",
+      ...(identity.userId !== person.userId ? { requestedBy: person.requestedBy || person.userId } : {}) } : null;
   }
 
   /** The account the person opens this conversation with: the one they hold on its chat system
@@ -147,14 +151,18 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
   async function actorIn(person: Person, entry: any, channelId: string, threadKey = "") {
     const platform = platformOfConversation(channelId);
     conversationSurface(platform);
-    let down = false;
+    let down = false, unsure = false;
     for (const identity of await deps.identities(person.userId)) {
       if (identity.platform !== platform) continue;
       const actor = actorFor(person, identity);
       if (!actor) { down = true; continue; }
-      if (await allowed(actor, entry, channelId, threadKey)) return actor;
+      const checked = await check(actor, entry, channelId, threadKey);
+      if (checked.ok) return actor;
+      if (checked.unavailable) unsure = true;
     }
     if (down) throw offline(platform);
+    // Access that could not be checked is not a refusal: say so instead of "not yours".
+    if (unsure) throw httpError(503, `${platformLabel(platform)} could not confirm your access right now. Try again in a moment.`);
     return null;
   }
 
@@ -214,11 +222,25 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     return { conversations, total: rows.length, more: rows.length > size, unavailable };
   }
 
+  /** True while the account the person acts through is still linked to the one they asked from.
+   *  An administrator who removes a link (or unapproves either account) ends it at once. */
+  async function linked(person: Person) {
+    if (!person.requestedBy || person.requestedBy === person.userId) return true;
+    return (await deps.identities(person.requestedBy)).some((identity) => identity.userId === person.userId);
+  }
+
+  /** THIS account's access to the conversation (and thread) right now. `unavailable`: the chat
+   *  system could not be asked, so a "no" is not an answer. */
+  async function check(person: Person, entry: any, channelId: string, threadKey = "") {
+    if (!entry || !await linked(person)) return { ok: false, unavailable: false };
+    const ctx = await access(person, channelId);
+    const ok = Boolean((ctx.user.approved || ctx.user.isAdmin) && await ctx.allows({ ...entry, channelId }, threadKey));
+    return { ok, unavailable: !ok && Boolean(ctx.unavailable) };
+  }
+
   /** True when THIS account may open the conversation (and thread) right now. */
   async function allowed(person: Person, entry: any, channelId: string, threadKey = "") {
-    if (!entry) return false;
-    const ctx = await access(person, channelId);
-    return Boolean((ctx.user.approved || ctx.user.isAdmin) && await ctx.allows({ ...entry, channelId }, threadKey));
+    return (await check(person, entry, channelId, threadKey)).ok;
   }
 
   /** Admit the person to a conversation, or throw 404 (unknown) / 403 (not theirs to open).
@@ -256,6 +278,8 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
 
   /** The most recent messages of an already admitted thread, oldest first, with people named. */
   async function messages(person: Person, channelId: string, threadKey: string, { limit }: { limit?: number } = {}) {
+    // A long call keeps the account it was admitted with; the link behind it is asked every time.
+    if (!await linked(person)) throw httpError(403, "You are not authorized to work in that conversation.");
     const rows = await (deps.readThread || surfaceOf(channelId).readThread)(person.client, channelId, threadKey, { ...(limit ? { limit } : {}), botUserId: person.botUserId });
     const names = new Map<string, string>();
     for (const row of rows) {
@@ -303,10 +327,15 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
   }
 
   /** Accept a request durably and claim its place in the thread's queue. `person` is the admitted account. */
-  function reserve(person: Person, request: Pick<ConversationRequest, "runId" | "origin" | "channelId" | "slug" | "isDM" | "threadKey" | "shown"> & { reportTo?: DelegatedRequest["reportTo"] }) {
+  function reserve(person: Person, request: Pick<ConversationRequest, "runId" | "origin" | "channelId" | "slug" | "isDM" | "threadKey" | "shown"> & { text?: ConversationRequest["text"]; reportTo?: DelegatedRequest["reportTo"] }) {
+    // Kept for a restart: who asked (when it was through a linked account) and what the engine
+    // was to receive, when that is fixed text rather than built when the request leaves the queue.
+    const engineText = typeof request.text === "string" && request.text !== request.shown ? request.text : "";
     return reserveDelegatedTurn(deps.queue, { id: request.runId, origin: request.origin, slug: request.slug, channelId: request.channelId,
       threadKey: request.threadKey, authorId: person.userId, isDM: request.isDM, workspaceId: person.workspaceId || "", botUserId: person.botUserId,
-      text: request.shown, ...(request.reportTo ? { reportTo: request.reportTo } : {}) });
+      text: request.shown, ...(engineText ? { engineText } : {}),
+      ...(person.requestedBy && person.requestedBy !== person.userId ? { requestedBy: person.requestedBy } : {}),
+      ...(request.reportTo ? { reportTo: request.reportTo } : {}) });
   }
 
   /** Release a reservation after run() settled, however it settled. */
@@ -346,7 +375,8 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
         });
       } catch { status = null; }
       try {
-        if (!await allowed(person, await deps.loadEntry(channelId), channelId, threadKey)) throw new Error(`The ${words.who} no longer has access to this thread.`);
+        const access = await check(person, await deps.loadEntry(channelId), channelId, threadKey);
+        if (!access.ok) throw new Error(access.unavailable ? `The ${words.who}'s access to this thread could not be confirmed right now.` : `The ${words.who} no longer has access to this thread.`);
         controller.signal.throwIfAborted();
         if (preserved()) return { preserved: true };
         if (!beginDelegatedExecution(request.runId)) throw new Error(`The ${words.queued} is no longer queued.`);

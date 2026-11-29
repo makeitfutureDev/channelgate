@@ -113,6 +113,8 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
       createTime: m.createTime || "",
       sender: m.sender?.type === "BOT" ? `${m.sender?.displayName || "an app"} [app]`
         : (m.sender?.displayName || names.get(m.sender?.name) || m.sender?.name || "unknown"),
+      // A structured fact beside the "[app]" label, so no reader has to trust a display name.
+      ...(m.sender?.type === "BOT" ? { fromApp: true } : {}),
       text: String(m.text ?? m.argumentText ?? ""),
       attachments: (m.attachment || []).map((a) => ({ name: a.contentName || "", type: a.contentType || "" })),
     }));

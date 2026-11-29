@@ -11,6 +11,7 @@ import { conversationSurface } from "../platforms/conversation-surface.ts";
 import { platformOfConversation } from "../platforms/ids.js";
 import { postNotice } from "../platforms/notify.js";
 import { DEFAULT_PLATFORM, platformLabel } from "../platforms/registry.js";
+import { personIdentities } from "./person-identities.ts";
 
 export const VOICE_CALL_ORIGIN = "voice_call";
 export const DM_REQUEST_ORIGIN = "dm_request";
@@ -50,6 +51,10 @@ export const delegatedKind = (origin: unknown): DelegatedKind | null =>
 export type DelegatedRequest = {
   id: string; channelId: string; threadKey: string; authorId: string; slug: string;
   workspaceId: string; botUserId?: string; isDM: boolean; text: string; origin?: string;
+  /** What the engine receives when it is more than `text` (the request as the thread shows it). */
+  engineText?: string;
+  /** The account the person asked from, when `authorId` is a linked account they act through. */
+  requestedBy?: string;
   /** Where a finished request is reported besides its own thread (the person's DM thread). */
   reportTo?: { channelId: string; threadKey: string; label: string } | null;
 };
@@ -91,7 +96,9 @@ function clientFor(given: unknown, channelId: string) {
 
 // The acting account's access to the thread, asked again: at the start of a run, on recovery,
 // and before a saved answer is delivered late. `rec.threadKey` is the thread's session key.
-export async function canResumeDelegated(client: unknown, rec: Pick<DelegatedRequest, "channelId" | "authorId" | "slug" | "threadKey">) {
+export async function canResumeDelegated(client: unknown, rec: Pick<DelegatedRequest, "channelId" | "authorId" | "slug" | "threadKey" | "requestedBy">) {
+  // Asked through a linked account: the link must still stand (an administrator can remove it).
+  if (rec.requestedBy && rec.requestedBy !== rec.authorId && !(await personIdentities(rec.requestedBy)).some((identity) => identity.userId === rec.authorId)) return false;
   const entry = await getChannelEntry(rec.channelId);
   const platform = platformOfConversation(rec.channelId);
   const access = await conversationSurface(platform).access(clientFor(client, rec.channelId), rec.authorId);

@@ -12,7 +12,9 @@
 //  - a request that had already started is never run twice: the thread is told the outcome is
 //    unknown;
 //  - an answer that was already saved is delivered by the saved-answer recovery, not here;
-//  - a chat system that is not connected yet is waited for, never skipped.
+//  - a chat system that is not connected yet is waited for, never skipped;
+//  - access that cannot be checked, or a recovery step that fails, is tried again a bounded
+//    number of times and then ended with a message, never left without a word.
 import { getUser } from "../config/store.js";
 import { getDb } from "../db/index.js";
 import { conversationSurface, type SurfaceConnection } from "../platforms/conversation-surface.ts";
@@ -28,6 +30,9 @@ import { runQueue } from "./thread-turn-owner.ts";
 import { hasSavedTurnAnswer } from "./turn-answer.ts";
 
 type Stale = DelegatedRequest & { voiceExecutionStarted?: boolean; replySaved?: boolean };
+// How often one request is tried again after its chat system connected: with the default 30 s
+// between passes, about ten minutes of a roster that cannot be read.
+const MAX_ATTEMPTS = 20;
 const clean = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, max);
 
 /** True for a delegated request whose conversation is not on the default chat system. */
@@ -72,6 +77,7 @@ export function createDelegatedRecovery(stale: Stale[], overrides: Partial<Deps>
   const { service } = deps;
   const waiting = new Map(stale.map((rec) => [rec.id, rec]));
   const running = new Set<Promise<void>>();
+  const attempts = new Map<string, number>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let everyMs = 0; // 0 until start(): a test drives tick() itself
 
@@ -100,7 +106,8 @@ export function createDelegatedRecovery(stale: Stale[], overrides: Partial<Deps>
     if (!admitted) { await end(live, rec, kind.accessLost); return true; }
     const user = await deps.loadUser(rec.authorId).catch(() => null);
     const actor: Person = { client: live.client, userId: rec.authorId, name: clean(user?.name, 60) || "Someone",
-      workspaceId: rec.workspaceId || live.workspaceId || "", botUserId: rec.botUserId || live.botUserId || "" };
+      workspaceId: rec.workspaceId || live.workspaceId || "", botUserId: rec.botUserId || live.botUserId || "",
+      ...(rec.requestedBy ? { requestedBy: rec.requestedBy } : {}) };
     getDb().prepare("UPDATE active_runs SET data=json_remove(data,'$.recoveryPending') WHERE id=?").run(rec.id);
     await deps.log("run_recover", { slug: rec.slug, channel: rec.channelId, threadKey: rec.threadKey, origin: rec.origin }).catch(() => {});
     const reservation = resumeDelegatedTurn(deps.queue, rec);
@@ -108,7 +115,7 @@ export function createDelegatedRecovery(stale: Stale[], overrides: Partial<Deps>
     try {
       // `posted`: the request line was written in the thread when the request was accepted.
       const outcome = await service.run(actor, { runId: rec.id, origin: String(rec.origin), channelId: rec.channelId, slug: rec.slug, isDM: rec.isDM,
-        threadKey: rec.threadKey, shown: rec.text, text: rec.text, posted: true, taskKind: kind.taskKind, answerAccess: kind.answerAccess, words: kind.words }, reservation);
+        threadKey: rec.threadKey, shown: rec.text, text: rec.engineText || rec.text, posted: true, taskKind: kind.taskKind, answerAccess: kind.answerAccess, words: kind.words }, reservation);
       if (outcome.preserved) { preserved = true; return true; }
       await deps.report(null, rec, { result: outcome.result, failure: outcome.failure === "stopped" ? "it was stopped" : outcome.failure });
     } finally {
@@ -126,7 +133,21 @@ export function createDelegatedRecovery(stale: Stale[], overrides: Partial<Deps>
       catch { waiting.delete(rec.id); finishActiveRun(rec.id); continue; } // a chat system this build no longer has
       if (!live?.client) continue;
       waiting.delete(rec.id);
-      const work = recover(rec, live).then((done) => { if (!done) { waiting.set(rec.id, rec); schedule(everyMs); } })
+      const connection = live;
+      // Asked again later: access could not be checked (false), or a step failed (a throw). Every
+      // step starts from the row, so a request that began is reported, never run a second time.
+      const again = async (error?: any) => {
+        if (error) await deps.log("run_recover_failed", { slug: rec.slug, channel: rec.channelId, threadKey: rec.threadKey, error: clean(error?.message || error, 300) }).catch(() => {});
+        const tried = (attempts.get(rec.id) || 0) + 1;
+        attempts.set(rec.id, tried);
+        if (tried < MAX_ATTEMPTS) { waiting.set(rec.id, rec); schedule(everyMs); return; }
+        attempts.delete(rec.id);
+        const kind = delegatedKind(rec.origin)!;
+        // Out of tries. A request that began has an unknown outcome; one that did not could not
+        // be resumed. If even this cannot be said, the row stays for the next start.
+        if (row(rec.id)) await end(connection, rec, row(rec.id)?.voiceExecutionStarted ? kind.unknownOutcome : kind.accessLost);
+      };
+      const work = recover(rec, connection).then((done) => (done ? void attempts.delete(rec.id) : again()), again)
         .catch((error) => deps.log("run_recover_failed", { slug: rec.slug, channel: rec.channelId, threadKey: rec.threadKey, error: clean(error?.message || error, 300) }).then(() => {}, () => {}))
         .finally(() => { running.delete(work); });
       running.add(work);

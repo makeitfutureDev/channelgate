@@ -81,6 +81,8 @@ export function createTeamsHistory({ auth, store, resolveFile = null, fetchImpl 
     thread,
     createTime: message.createdDateTime || "",
     sender: senderOf(message.from),
+    // A structured fact beside the "[app]" label, so no reader has to trust a display name.
+    ...(!message.from?.user?.displayName && message.from?.application?.displayName ? { fromApp: true } : {}),
     text: teamsHtmlToText(message.body?.contentType === "text" ? escapeText(message.body.content) : message.body?.content),
     attachments: (message.attachments || []).map(fileOf).filter(Boolean),
   });

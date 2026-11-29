@@ -662,11 +662,22 @@ Pass: every file passes. Covered there:
   account; a person without a linked account there gets 403; a linked account whose chat system
   is not connected gets 503; a channel name that exists on two chat systems is refused with
   "Name the chat system too.".
+- Link asked again: the acting account remembers who asked through it and the durable row keeps
+  it (`requestedBy`) with the engine's text (`engineText`); with the link removed, a read through
+  the admitted account is refused 403, a waiting request ends with "no longer has access" and
+  runs nothing, a new admission is refused, and a recovered request does not resume; the
+  person's own account is unaffected. In a call, `read_thread` is refused and a spoken task
+  runs nothing once the link is gone.
+- Unanswered access: a roster that cannot be read is `unavailable`, never a refusal — admission
+  and read answer 503 "could not confirm your access right now", a waiting request ends with
+  "could not be confirmed right now", nothing runs, and the same person is admitted again once
+  the roster answers; a decided non-membership (`access_refused`) stays a plain refusal.
 - Teams and Google Chat surface (both, same assertions): a thread is the account's when it wrote
   in it and is a member right now; a lost membership, an unapproved account, another chat
   system's conversation and a `/sudo` thread are refused; one roster read per conversation per
   pass; a disconnected chat system reports `unavailable`; ids whose two halves contain colons
-  are split on the indexed thread; history rows are mapped with the agent named; a request
+  are split on the indexed thread; history rows are mapped with the agent named from the chat
+  system's own app marker, never from a display name; a request
   posted for a person makes them a participant without taking the thread over; a thread opened
   for a person is theirs and only theirs to mark Done; a session without a native thread is a
   `group:` session; the working message is posted in the thread and becomes the answer; a turn
@@ -676,8 +687,12 @@ Pass: every file passes. Covered there:
   once as the account it was accepted for, without posting the request line again, and reports
   to the direct message on the other chat system; a started request (direct message or voice)
   and one whose account lost access are told in the thread and never run; access that cannot be
-  checked puts the request back to wait; an answer already saved is left to the saved-answer
-  delivery; the timer stops when nothing waits.
+  checked puts the request back to wait; a recovery step that throws is logged and tried again,
+  and a request that began meanwhile is reported, never run twice; after 20 passes a request
+  whose access can never be checked is ended with a thread message and a report; a request
+  asked through a linked account resumes only while the link stands and replays the text the
+  engine was to receive; an answer already saved is left to the saved-answer delivery; the
+  timer stops when nothing waits.
 - Voice: a call bound to a thread acts through the admitted account, and its segment and
   transcript posts go through the thread's own markup.
 
@@ -708,6 +723,11 @@ execution on Microsoft Teams and on Google Chat.
   Completed on your Activity page.
 - [ ] Remove the link under Users, then ask the list question again in Slack. Pass: no Teams
   thread is listed, and reading the earlier Teams id is refused as not authorized.
+- [ ] Restore the link. Send a request into the Teams thread while that thread is busy with an
+  earlier turn, approve it, and remove the link before the earlier turn ends. Pass: the Teams
+  thread shows "⚠️ The request from a direct message could not run: The requester no longer has
+  access to this thread.", no answer follows, and the Slack direct message is told it did not
+  run.
 - [ ] Restore the link. Send a request into the Teams thread, approve it, and restart the gateway
   while that thread is still busy with an earlier turn (so the request is waiting). Pass: after
   the restart the request runs once, the answer is in the Teams thread and the note arrives in

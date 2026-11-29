@@ -35,7 +35,7 @@ const connector = {
 registerConversationSurface("msteams", createThreadConversationSurface({ platform: "msteams", connector: () => connector,
   workspaceContext: async ({ ownerId }: { ownerId: string }) => {
     if (!state.roster) throw Object.assign(new Error("Graph is down"), { status: 503 });
-    if (!members.has(ownerId)) throw new Error("not a member");
+    if (!members.has(ownerId)) throw Object.assign(new Error("not a member"), { code: "access_refused" });
     return { userIsAdmin: false };
   } }));
 const slackClient = { chat: { postMessage: async (post: any) => { slackPosts.push(post); return { ok: true, ts: "91.1" }; }, getPermalink: async () => ({ permalink: "" }) } };
@@ -140,18 +140,78 @@ test("a request that had started is never run again, and one whose account lost 
 
 test("access that cannot be checked is waited for, never guessed", async () => {
   saveDelegatedRequest(request("unsure"));
-  state.teams = true;
-  let fail = true;
-  const { recover, runs } = recovery(takeStaleDelegatedRuns(), {
-    canResume: async (client: unknown, rec: any) => { if (fail) throw new Error("membership verification is temporarily unavailable"); return canResumeDelegated(client, rec); } });
+  // The roster of the conversation cannot be read (throttled, a 5xx): that is not a refusal.
+  Object.assign(state, { teams: true, roster: false });
+  const { recover, runs } = recovery(takeStaleDelegatedRuns());
   assert.equal(await recover.tick(), 0);
   await recover.settled();
   assert.deepEqual([runs.length, recover.pending(), teamsPosts.length, rowOf("unsure")?.recoveryPending], [0, 1, 0, true], "put back to wait, the thread is told nothing yet");
-  fail = false;
+  state.roster = true;
   await recover.tick();
   await recover.settled();
   assert.equal(runs.length, 1);
   assert.equal(recover.pending(), 0);
+});
+
+test("a request whose access can never be checked, or whose recovery keeps failing, ends with a message instead of waiting for ever", async () => {
+  saveDelegatedRequest(request("stuck"));
+  saveDelegatedRequest(request("failing", { threadKey: "1700000000002" }));
+  threads.recordPlatformThreadRequest({ channelId: TEAMS, slug, threadKey: "1700000000002", messageId: "root2", userId: ME, title: "Second", opened: true, threaded: true, at: 1_000 });
+  Object.assign(state, { teams: true, roster: false });
+  let throws = 0;
+  const { recover, runs, logs } = recovery(takeStaleDelegatedRuns(), {
+    canResume: async (client: unknown, rec: any) => { if (rec.id === "failing") { throws += 1; throw new TypeError("database is locked"); } return canResumeDelegated(client, rec); } });
+  for (let pass = 0; pass < 19; pass++) { await recover.tick(); await recover.settled(); }
+  assert.deepEqual([runs.length, recover.pending(), teamsPosts.length], [0, 2, 0], "still waiting, still silent");
+  await recover.tick();
+  await recover.settled();
+  assert.deepEqual([runs.length, recover.pending(), rowOf("stuck"), rowOf("failing")], [0, 0, null, null]);
+  assert.deepEqual(teamsPosts.map((post) => [post.threadKey, post.text]).sort(), [
+    ["1700000000001", "The queued request from a direct message could not resume under the requester's current access."],
+    ["1700000000002", "The queued request from a direct message could not resume under the requester's current access."]]);
+  assert.equal(slackPosts.length, 2, "and each is reported to where it was asked");
+  assert.equal(throws, 20);
+  assert.equal(await recover.tick(), 0, "nothing is tried again after its end");
+});
+
+test("a recovery step that fails is tried again, and a request that began meanwhile is reported, never run twice", async () => {
+  saveDelegatedRequest(request("flaky"));
+  saveDelegatedRequest(request("began", { threadKey: "1700000000002" }));
+  threads.recordPlatformThreadRequest({ channelId: TEAMS, slug, threadKey: "1700000000002", messageId: "root2", userId: ME, title: "Second", opened: true, threaded: true, at: 1_000 });
+  state.teams = true;
+  let fail = true;
+  // The step fails after access was confirmed, where nothing inside it expects a failure.
+  const queue = Object.assign(Object.create(runQueue), { acquire: (key: string, handle: unknown) => { if (fail) throw new TypeError("database is locked"); return runQueue.acquire(key, handle as never); } });
+  const { recover, runs, logs } = recovery(takeStaleDelegatedRuns(), { queue });
+  await recover.tick();
+  await recover.settled();
+  assert.deepEqual([runs.length, recover.pending(), teamsPosts.length], [0, 2, 0]);
+  assert.equal(logs.filter((entry) => entry.kind === "run_recover_failed").length, 2);
+  fail = false;
+  assert.equal(beginDelegatedExecution("began"), true);
+  await recover.tick();
+  await recover.settled();
+  assert.deepEqual(runs.map((run) => run.threadKey), [THREAD]);
+  assert.deepEqual(teamsPosts.filter((post) => post.threadKey === "1700000000002").map((post) => post.text),
+    ["The gateway restarted after this request from a direct message began. Its outcome is unknown. Check the thread before requesting it again."]);
+  assert.deepEqual([recover.pending(), rowOf("flaky"), rowOf("began")], [0, null, null]);
+});
+
+test("a request asked through a linked account resumes only while the link still stands, and replays what the engine was to receive", async () => {
+  await setUser("U_OWNER", { approved: true, isAdmin: false, name: "Tiberiu", activityIdentities: [ME] });
+  saveDelegatedRequest(request("linked", { requestedBy: "U_OWNER", engineText: "close the quarter\n\n[Direct message note]" }));
+  saveDelegatedRequest(request("unlinked", { threadKey: "1700000000002", requestedBy: "U_STRANGER" }));
+  threads.recordPlatformThreadRequest({ channelId: TEAMS, slug, threadKey: "1700000000002", messageId: "root2", userId: ME, title: "Second", opened: true, threaded: true, at: 1_000 });
+  state.teams = true;
+  assert.equal(await canResumeDelegated(null, rowOf("linked")), true);
+  assert.equal(await canResumeDelegated(null, rowOf("unlinked")), false, "the acting account is fine; the link behind the request is not there");
+  const { recover, runs } = recovery(takeStaleDelegatedRuns());
+  await recover.tick();
+  await recover.settled();
+  assert.deepEqual(runs.map((run) => [run.threadKey, run.authorId, run.text]), [[THREAD, ME, "close the quarter\n\n[Direct message note]"]]);
+  assert.deepEqual(teamsPosts.filter((post) => post.threadKey === "1700000000002").map((post) => post.text),
+    ["The queued request from a direct message could not resume under the requester's current access."]);
+  assert.equal(rowOf("unlinked"), null);
 });
 
 test("an answer saved before the restart is left to the saved-answer delivery, and a chat system this build no longer has ends the request", async () => {
@@ -198,7 +258,7 @@ test("a resumed request takes its place in the thread's queue without writing a 
   assert.equal(await canResumeDelegated(slackClient, rec), false);
   members.add(ME);
   state.roster = false;
-  assert.equal(await canResumeDelegated(null, rec), false, "a roster that cannot be read admits nobody");
+  await assert.rejects(canResumeDelegated(null, rec), /Microsoft Teams membership verification is temporarily unavailable/, "a roster that cannot be read admits nobody and is not a refusal either");
   state.roster = true;
   // A Teams request reported to a Slack direct message, and a Slack request reported to a Teams one.
   assert.equal(await reportDelegatedResult(connector, rec, { result: { content: "Done." } }), true);

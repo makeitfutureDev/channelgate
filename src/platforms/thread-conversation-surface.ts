@@ -31,7 +31,7 @@ type Connector = {
   platform?: string; workingText?: string; deliveryIdentity?: string; ready?: () => boolean;
   post: (message: Record<string, unknown>) => Promise<{ messageId?: string; threadKey?: string; conversationId?: string } | null>;
   edit?: (message: Record<string, unknown>) => Promise<unknown>;
-  readHistory?: (args: { conversationId: string; threadKey?: string; limit?: number }) => Promise<Array<{ createTime?: string; sender?: string; text?: string }>>;
+  readHistory?: (args: { conversationId: string; threadKey?: string; limit?: number }) => Promise<Array<{ createTime?: string; sender?: string; fromApp?: boolean; text?: string }>>;
   threadFor?: (key: string) => string | null;
   supportsThreads?: (conversationId: string) => boolean;
 };
@@ -39,6 +39,8 @@ type Connector = {
 const MESSAGE_CHARS = 600;
 const clean = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, max);
 const refuse = (status: number, message: string, code = "") => Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
+// The code a chat system's access check puts on a decided refusal (see its workspace-access.js).
+const ACCESS_REFUSED = "access_refused";
 const isDirect = (entry: any) => Boolean(entry?.isDM || entry?.type === "im");
 const failed = (result: any) => Boolean(result?.engineError || result?.isError || result?.error);
 
@@ -67,8 +69,11 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
       if (!rosters.has(entry.channelId)) rosters.set(entry.channelId, (async () => {
         const connector = live();
         if (!connector) { unavailable = true; return null; }
-        // A missing membership and a failed roster read both fail closed.
-        try { return await workspaceContext({ channelId: entry.channelId, ownerId: userId, slug: entry.slug }, { connector }); } catch { return null; }
+        // Both a refusal and a roster that could not be read fail closed here. Only the refusal is
+        // an answer: a failed read is reported as `unavailable`, so a caller that would otherwise
+        // discard a waiting request or a saved answer waits instead.
+        try { return await workspaceContext({ channelId: entry.channelId, ownerId: userId, slug: entry.slug }, { connector }); }
+        catch (error) { if ((error as { code?: unknown })?.code !== ACCESS_REFUSED) unavailable = true; return null; }
       })());
       return rosters.get(entry.channelId)!;
     };
@@ -121,7 +126,7 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
       .catch((error: any) => { throw refuse(Number(error?.status) || 502, clean(error?.message || `${label} could not read that conversation.`, 400)); });
     return rows.slice(-limit).map((row) => {
       const sender = clean(row.sender, 80) || "Member";
-      return { ts: String(row.createTime || ""), from: /\[app\]$/.test(sender) ? "agent" : sender, name: sender, text: clean(row.text, MESSAGE_CHARS) };
+      return { ts: String(row.createTime || ""), from: row.fromApp === true ? "agent" : sender, name: sender, text: clean(row.text, MESSAGE_CHARS) };
     }).filter((row) => row.text);
   }
 

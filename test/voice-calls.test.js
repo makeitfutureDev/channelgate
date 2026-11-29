@@ -1353,8 +1353,9 @@ test("a call started on one chat system works in a conversation on another throu
   await setUser("29:me", { approved: true, isAdmin: false, name: "Tiberiu", platform: "msteams" });
   recordPlatformThreadRequest({ channelId: TEAMS, slug: teams.slug, threadKey: THREAD, messageId: "root", userId: "29:me", title: "Quarter close", opened: true, threaded: true, at: 1_000 });
   const teamsClient = { via: "msteams" }, posts = [], asked = [];
+  let stands = true;
   const f = fixture({
-    identities: async (userId) => userId === "U_MINE" ? [{ userId: "U_MINE", platform: "slack" }, { userId: "29:me", platform: "msteams" }] : [{ userId, platform: "slack" }],
+    identities: async (userId) => userId === "U_MINE" && stands ? [{ userId: "U_MINE", platform: "slack" }, { userId: "29:me", platform: "msteams" }] : [{ userId, platform: "slack" }],
     connection: (platform) => platform === "msteams" ? { client: teamsClient } : null,
     access: async (client, userId) => {
       asked.push([client === teamsClient ? "msteams" : "slack", userId]);
@@ -1389,6 +1390,21 @@ test("a call started on one chat system works in a conversation on another throu
   const request = posts.find((post) => /voice call\)/.test(String(post.text)));
   assert.deepEqual([request.via, request.conversationId, request.threadKey], ["msteams", TEAMS, THREAD]);
   assert.ok(posts.some((post) => post.delivered && post.via === "msteams" && post.channel === TEAMS));
+
+  // The link is asked again for as long as the call lasts: once an administrator removes it, the
+  // call can no longer read the thread or run anything in it as the account it was admitted with.
+  session.emit("tool_call", { id: "x4", name: "read_thread", args: {} });
+  await tick(20);
+  assert.deepEqual(session.responses.at(-1).response.messages, [{ from: "Tiberiu", text: "Please close the quarter" }]);
+  stands = false;
+  session.emit("tool_call", { id: "x5", name: "read_thread", args: {} });
+  await tick(20);
+  assert.match(session.responses.at(-1).response.error, /not authorized/);
+  assert.equal(session.responses.at(-1).response.messages, undefined);
+  session.emit("tool_call", { id: "x6", name: "run_task", args: { request: "Reopen the quarter" } });
+  await tick(40);
+  assert.equal(f.runs.length, 1, "nothing more runs through a removed link");
+  assert.ok(posts.some((post) => /could not run: The caller no longer has access to this thread/.test(String(post.text))));
   await f.manager.end(call.id, "U_MINE");
   const summary = posts.find((post) => /Voice call ended/.test(String(post.text)));
   assert.deepEqual([summary.via, summary.conversationId, summary.threadKey], ["msteams", TEAMS, THREAD]);

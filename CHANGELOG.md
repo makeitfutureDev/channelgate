@@ -20,7 +20,9 @@
   sent and answered as your account there, with that account's own approval, role and access.
   **Changed meaning for administrators:** a linked account used to combine the Activity page
   only; it now also lets the person act through that account from a direct message or a call.
-  Review existing links under Users.
+  Review existing links under Users. Removing a link takes effect at once, also for a request
+  that is still waiting and for a call that is still open. When a chat system cannot confirm
+  your access for a moment, you are told to try again instead of "not authorized".
 - Teams and Google Chat: the twice-daily "I'm waiting on your decision" digest and the quiet-thread
   nudge now work there too, in your personal chat with the app. React ✅ on a digest to dismiss
   every thread it lists (remove the ✅ to bring them back); a newer digest replaces the previous

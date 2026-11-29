@@ -311,6 +311,60 @@ test("a conversation on another chat system is opened as the account the person 
   await assert.rejects(fixture().service.admit(fixture().me, TEAMS, "1700000000001"), (error: any) => error.status === 403);
 });
 
+test("a link is asked again at every step: removed, the linked account stops reading and running at once", async () => {
+  const entry = await channel();
+  let stands = true;
+  const f = linked({ identities: async (userId: string) => userId === "29:me" && stands ? [{ userId: "29:me", platform: "msteams" }, { userId: "U_MINE", platform: "slack" }]
+    : [{ userId, platform: userId === "29:me" ? "msteams" : "slack" }] });
+  const asker = { client: { via: "msteams" }, userId: "29:me", name: "Tiberiu" };
+  const { actor } = await f.service.admit(asker, "C_WORK", "55.000001");
+  assert.deepEqual([actor.userId, actor.requestedBy], ["U_MINE", "29:me"], "the acting account remembers who asked through it");
+
+  // What a restart needs is saved with the request: who asked, and what the engine was to receive.
+  const request = { runId: "run-l1", origin: VOICE_CALL_ORIGIN, channelId: "C_WORK", slug: entry.slug, isDM: false, threadKey: "55.000001",
+    shown: "Ship it", text: "Ship it\n\n[note for the engine]", taskKind: "voice-task", answerAccess: "voice" as const, words: WORDS };
+  const reservation = f.service.reserve(actor, request);
+  assert.equal(reservation.accepted, true);
+  const saved = JSON.parse(getDb().prepare("SELECT data FROM active_runs WHERE id=?").get("run-l1").data);
+  assert.deepEqual([saved.authorId, saved.requestedBy, saved.text, saved.engineText], ["U_MINE", "29:me", "Ship it", "Ship it\n\n[note for the engine]"]);
+  assert.equal((await f.service.messages(actor, "C_WORK", "55.000001")).messages.length, 3);
+
+  // An administrator removes the link while the request waits and a call is still open.
+  stands = false;
+  await assert.rejects(f.service.messages(actor, "C_WORK", "55.000001"), (error: any) => error.status === 403);
+  assert.equal(await f.service.allowed(actor, entry, "C_WORK", "55.000001"), false);
+  const outcome: any = await f.service.run(actor, request, reservation as any);
+  await f.service.release(reservation as any, "run-l1");
+  assert.equal(outcome.result, null); assert.match(outcome.failure, /caller no longer has access to this thread/);
+  assert.equal(f.runs.length, 0, "nothing runs as an account the person is no longer linked to");
+  await assert.rejects(f.service.admit(asker, "C_WORK", "55.000001"), (error: any) => error.status === 403);
+  // The person's own account is untouched by a link they do not act through.
+  assert.equal((await f.service.admit(f.me, "C_WORK", "55.000001")).actor.requestedBy, undefined);
+  const own = f.service.reserve(f.me, { ...request, runId: "run-l2", text: () => "built later" });
+  const plain = JSON.parse(getDb().prepare("SELECT data FROM active_runs WHERE id=?").get("run-l2").data);
+  assert.deepEqual([plain.requestedBy, plain.engineText], [undefined, undefined]);
+  await f.service.release(own as any, "run-l2");
+});
+
+test("access that cannot be checked is neither a yes nor a refusal: the person is told to try again and a waiting request says why", async () => {
+  const entry = await channel();
+  let readable = false;
+  const f = fixture({ access: async (_client: unknown, userId: string) => ({ user: { approved: userId === "U_MINE", isAdmin: false },
+    allows: () => readable, unavailable: !readable }) });
+  await assert.rejects(f.service.admit(f.me, "C_WORK", "55.000001"), (error: any) => error.status === 503 && /Slack could not confirm your access right now\. Try again in a moment\./.test(error.message));
+  await assert.rejects(f.service.read(f.me, "C_WORK", "55.000001"), (error: any) => error.status === 503);
+  assert.equal(await f.service.allowed(f.me, entry, "C_WORK", "55.000001"), false, "never admitted on an unanswered question");
+  const request = { runId: "run-u1", origin: VOICE_CALL_ORIGIN, channelId: "C_WORK", slug: entry.slug, isDM: false, threadKey: "55.000001",
+    shown: "Deploy", text: "Deploy", taskKind: "voice-task", answerAccess: "voice" as const, words: WORDS };
+  const reservation = reserve(f, request);
+  const outcome: any = await f.service.run(f.me, request, reservation);
+  await f.service.release(reservation, "run-u1");
+  assert.match(outcome.failure, /caller's access to this thread could not be confirmed right now/);
+  assert.equal(f.runs.length, 0);
+  readable = true;
+  assert.equal((await f.service.admit(f.me, "C_WORK", "55.000001")).actor, f.me);
+});
+
 test("a channel is searched only on the person's chat systems, and the same name on two of them asks which", async () => {
   await channel("C_GENERAL"); await upsertChannelEntry("teams:19:gen@thread.tacv2", { name: "c_general", type: "channel" });
   await upsertChannelEntry("gchat:spaces/AAA", { name: "launch", type: "channel" });
