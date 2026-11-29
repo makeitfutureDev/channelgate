@@ -22,6 +22,12 @@
 // same line on stderr) naming the tasks whose work is being abandoned, because an invisible drop
 // looks exactly like a clean finish to everyone reading the thread.
 //
+// The Claude CLI enforces its own, lower bound: after CLAUDE_CODE_STOP_HOOK_BLOCK_CAP consecutive
+// Stop-hook blocks (9 by default in 2.1.318) it overrides the hook and ends the turn itself, with
+// no systemMessage — the parent's attempted finals are already discarded, so the thread got only a
+// generic "finished without writing a reply" while the child kept running unseen. The valve must
+// therefore release one attempt BEFORE the CLI cap, or the never-silent release can't happen.
+//
 // No dependencies, no gateway imports — this runs inside the sandboxed engine context, spawned by
 // the Claude CLI itself. Exit 0 always; stdout carries the decision (no `decision` field = allow).
 import { readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -29,12 +35,21 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 const MAX_BLOCKS = 30;
+const CLI_DEFAULT_BLOCK_CAP = 9;
+
+// Blocks allowed before the valve releases: at most MAX_BLOCKS, and always fewer than the CLI's own
+// consecutive-block cap (the hook inherits the CLI's environment, so a raised cap is honoured).
+export function blockLimit(env = process.env) {
+  const configured = Number.parseInt(String(env?.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP ?? ""), 10);
+  const cliCap = Number.isFinite(configured) && configured > 0 ? configured : CLI_DEFAULT_BLOCK_CAP;
+  return Math.min(MAX_BLOCKS, cliCap - 1);
+}
 // Model-owned in-engine work that dies with the turn. A background `Agent` reports as "subagent",
 // a background `Workflow` as "workflow"; a background `Bash` reports as "shell" and is excluded.
 const BLOCKING_TYPES = new Set(["subagent", "workflow"]);
 const RUNNING_STATUSES = new Set(["running", "pending", "in_progress"]);
 
-export function decide(input, { counterDir = tmpdir() } = {}) {
+export function decide(input, { counterDir = tmpdir(), limit = blockLimit() } = {}) {
   const tasks = Array.isArray(input?.background_tasks) ? input.background_tasks : [];
   const running = tasks.filter(
     (t) => t && BLOCKING_TYPES.has(String(t.type || "").toLowerCase()) && RUNNING_STATUSES.has(String(t.status || "").toLowerCase())
@@ -56,12 +71,12 @@ export function decide(input, { counterDir = tmpdir() } = {}) {
     }
   }
   const names = running.map((t) => `"${t.description || t.id}"`).join(", ");
-  if (blocks >= MAX_BLOCKS) {
+  if (blocks >= limit) {
     // Safety valve: a hung subagent must not wedge the thread. Allow the stop, but SAY SO — the
     // abandoned tasks are about to be killed with the engine process and their work is lost.
     return {
       systemMessage:
-        `Stop hook safety valve: releasing this turn after ${MAX_BLOCKS} blocked stops while ${running.length} background ` +
+        `Stop hook safety valve: releasing this turn after ${limit} blocked stops while ${running.length} background ` +
         `task(s) are still running (${names}). Their results are being abandoned — say so in your answer and re-launch ` +
         `anything that still matters as a durable background job.`,
     };

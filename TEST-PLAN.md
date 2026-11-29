@@ -11800,6 +11800,11 @@ structural invariants are automated; rendered navigation and feature claims also
       (Claude remembers prior context).
 - [x] Unit: runner resolves the author's token only as `composio-user` and independently resolves
       the agent's own `composio-agent` from channel → organization; clean mode removes both.
+- [x] Unit (`test/subagent-completion.test.js`): the Stop hook's safety valve releases one attempt
+      before the Claude CLI's consecutive-block cap (8 blocks under the default cap of 9; a
+      `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` in the hook's environment moves it, never above 30), so the
+      release carries its abandonment notice instead of the CLI overriding the hook silently
+      (live CAP-SUBAGENT-JOIN-01, fire72: 9 blocks, CLI override, generic answerless notice).
 - [ ] Subagent completion is enforced by the Stop hook in every generated settings variant
       (default/clean/auto + admin clone): a headless Claude run that launches a background
       Agent/Task subagent and tries to end its turn is blocked, waits, and its final answer

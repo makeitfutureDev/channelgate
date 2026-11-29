@@ -5425,7 +5425,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
 - Subagent completion contract (mechanical) — every generated channel settings file installs a
   Stop hook (`src/gateway/hooks/stop-subagents.mjs`): the Claude CLI refuses to end a turn while
   background Agent/Task subagents are still running, forcing the parent to wait and incorporate
-  their results (bounded at 30 blocks so a hung subagent can't wedge a thread; background shell
+  their results (bounded so a hung subagent can't wedge a thread: at most 30 blocks and always one
+  fewer than the Claude CLI's own consecutive-block cap — `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`, 9 by
+  default — so the hook's visible safety-valve notice fires before the CLI ends the turn silently; background shell
   tasks are exempt on purpose). Codex needs no hook — its orchestrator natively joins subagents
   before a turn completes. The old injected instruction rule is removed. → TEST-PLAN: Foundation.
 - Background AGENTS (`run_agent_in_background`) — the durable subagent: the daemon runs a separate

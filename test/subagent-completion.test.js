@@ -15,7 +15,7 @@ import { ensureTestEnv, tempDir } from "./helpers.js";
 
 ensureTestEnv();
 
-const [{ decide }, { buildSettings, STOP_SUBAGENTS_HOOK }, { IMAGE_HELPERS }] = await Promise.all([
+const [{ decide, blockLimit }, { buildSettings, STOP_SUBAGENTS_HOOK }, { IMAGE_HELPERS }] = await Promise.all([
   import("../src/gateway/hooks/stop-subagents.mjs"),
   import("../src/gateway/folders.js"),
   import("../src/runtimes/container/image-paths.js"),
@@ -85,7 +85,7 @@ test("stop hook block count is bounded and resets on a clean allow", () => {
   const input = { session_id: "s3", background_tasks: [runningTask] };
   let blocks = 0;
   for (let i = 0; i < 40; i++) if (decide(input, { counterDir })?.decision === "block") blocks++;
-  assert.equal(blocks, 30); // MAX_BLOCKS — a hung subagent must not wedge the thread forever
+  assert.equal(blocks, blockLimit()); // a hung subagent must not wedge the thread forever
   // A clean allow (no running tasks) clears the counter, so the next stall blocks again.
   decide({ session_id: "s3", background_tasks: [] }, { counterDir });
   assert.equal(decide(input, { counterDir })?.decision, "block");
@@ -94,7 +94,7 @@ test("stop hook block count is bounded and resets on a clean allow", () => {
 test("the safety valve never releases silently — it names the abandoned tasks", () => {
   const counterDir = tempDir("cg-hook-");
   const input = { session_id: "s4", background_tasks: [runningTask, { id: "w1", type: "workflow", status: "running", description: "long workflow" }] };
-  for (let i = 0; i < 30; i++) assert.equal(decide(input, { counterDir }).decision, "block");
+  for (let i = 0; i < blockLimit(); i++) assert.equal(decide(input, { counterDir }).decision, "block");
   const released = decide(input, { counterDir });
   assert.equal(released?.decision, undefined); // the stop goes through…
   assert.match(released.systemMessage, /2 background/); // …but says how much work it just dropped
@@ -125,6 +125,33 @@ test("the hook entry point emits the decision on stdout and the valve release on
   assert.match(released.stdout, /safety valve/); // …loudly, on both channels
   assert.match(released.stderr, /safety valve/);
   assert.match(released.stderr, /1 background/);
+});
+
+test("the valve releases before the Claude CLI's own consecutive-block cap", (t) => {
+  // Live CAP-SUBAGENT-JOIN-01 (fire72): Claude CLI 2.1.318 blocked 9 times and then ended the turn
+  // itself ("overriding and ending turn") — the hook's 30-block valve and its systemMessage never
+  // ran, so the thread got a generic answerless notice while the child was still sleeping.
+  assert.equal(blockLimit({}), 8); // the CLI's default cap is 9: release on the 9th attempt
+  assert.equal(blockLimit({ CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: "3" }), 2);
+  assert.equal(blockLimit({ CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: "100" }), 30); // our own bound still holds
+  for (const bad of ["", "0", "-4", "nope"]) assert.equal(blockLimit({ CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: bad }), 8, bad);
+
+  const counterDir = tempDir("cg-hook-");
+  const input = { session_id: "s5", background_tasks: [runningTask] };
+  for (let i = 0; i < 8; i++) assert.equal(decide(input, { counterDir, limit: blockLimit({}) }).decision, "block");
+  assert.match(decide(input, { counterDir, limit: blockLimit({}) }).systemMessage, /after 8 blocked stops/);
+
+  // The entry point reads the cap from the environment the CLI hands it.
+  const hook = fileURLToPath(new URL("../src/gateway/hooks/stop-subagents.mjs", import.meta.url));
+  const session = `cli-cap-${randomUUID()}`;
+  t.after(() => rmSync(path.join(os.tmpdir(), `cg-stop-subagents-${session}`), { force: true }));
+  const env = { ...process.env, CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: "3" };
+  const run = () => spawnSync(process.execPath, [hook], { input: JSON.stringify({ session_id: session, background_tasks: [runningTask] }), encoding: "utf8", env });
+  assert.equal(JSON.parse(run().stdout).decision, "block");
+  assert.equal(JSON.parse(run().stdout).decision, "block");
+  const released = run();
+  assert.equal(JSON.parse(released.stdout).decision, undefined);
+  assert.match(released.stderr, /safety valve: releasing this turn after 2 blocked stops/);
 });
 
 test("stop hook is malformed-input safe", () => {
