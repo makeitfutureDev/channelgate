@@ -12,23 +12,56 @@ import { completeThreadForCaller, recordVoiceThreadRequest } from "./thread-done
 import { indexSlackVoiceThread } from "../gateway/slack-threads.js";
 import { transportManager } from "../platforms/live.js";
 import { slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
+import { slackPersonRequestAuthor } from "./person-requests.ts";
 
 const MESSAGE_CHARS = 600;
 const clean = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, max);
 
 type SlackClient = {
-  conversations?: { replies?: (args: Record<string, unknown>) => Promise<{ ok?: boolean; messages?: Array<Record<string, string>> }> };
+  conversations?: { replies?: (args: Record<string, unknown>) => Promise<{ ok?: boolean; messages?: Array<Record<string, any>> }> };
   auth?: { test?: () => Promise<{ ok?: boolean; user_id?: string }> };
+  users?: { info?: (args: { user: string }) => Promise<{ ok?: boolean; user?: { real_name?: string; name?: string; deleted?: boolean; is_bot?: boolean; profile?: Record<string, string> } }> };
 };
+
+// Name and picture per person for requests posted under their name. Bounded and short-lived, so a
+// renamed person or a new photo shows up within the hour.
+const PERSONA_TTL_MS = 60 * 60 * 1000;
+const personas = new Map<string, { at: number; value: { username: string; iconUrl?: string } | null }>();
+
+async function persona(client: unknown, userId: string, name = "") {
+  if (!/^[UW][A-Z0-9]{2,30}$/.test(String(userId || ""))) return null;
+  const cached = personas.get(userId);
+  if (cached && Date.now() - cached.at < PERSONA_TTL_MS) return cached.value;
+  let value: { username: string; iconUrl?: string } | null = null;
+  const slack = client as SlackClient;
+  try {
+    const info = typeof slack?.users?.info === "function" ? await slack.users.info({ user: userId }) : null;
+    const user = info?.ok === false ? null : info?.user;
+    if (user && !user.deleted && !user.is_bot) {
+      const profile = user.profile || {};
+      const username = clean(profile.display_name || profile.real_name || user.real_name || name || user.name, 80);
+      const iconUrl = [profile.image_192, profile.image_72, profile.image_48].find((url) => /^https:\/\//.test(String(url || ""))) || "";
+      if (username) value = { username, ...(iconUrl ? { iconUrl } : {}) };
+    }
+  } catch { value = null; }
+  // Without a confirmed Slack profile the request keeps the plain line that names the person: a
+  // bare name under the app's own picture would read as the agent renaming itself.
+  void name;
+  if (personas.size > 2000) personas.clear();
+  personas.set(userId, { at: Date.now(), value });
+  return value;
+}
 
 async function readThread(client: unknown, channelId: string, threadKey: string, { limit = 40, botUserId = "" }: { limit?: number; botUserId?: string } = {}) {
   const slack = client as SlackClient;
   if (typeof slack?.conversations?.replies !== "function") return [];
-  const page = await slack.conversations.replies({ channel: channelId, ts: threadKey, limit: Math.min(Math.max(limit, 1), 100) });
+  const page = await slack.conversations.replies({ channel: channelId, ts: threadKey, limit: Math.min(Math.max(limit, 1), 100), include_all_metadata: true });
   if (page?.ok === false || !Array.isArray(page?.messages)) return [];
   return page.messages.slice(-limit).map((message) => ({
     ts: String(message.ts || ""),
-    from: message.bot_id || (botUserId && message.user === botUserId) ? "agent" : String(message.user || "someone"),
+    // A request the gateway posted under a person's name is that person's, not the agent's.
+    from: slackPersonRequestAuthor(message, botUserId)
+      || (message.bot_id || (botUserId && message.user === botUserId) ? "agent" : String(message.user || "someone")),
     text: clean(message.text, MESSAGE_CHARS),
   })).filter((row) => row.text);
 }
@@ -69,6 +102,7 @@ export const slackConversationSurface = {
   recordRequest: (client: unknown, { channelId, threadKey, messageId, userId, assertCurrent }: { channelId: string; threadKey: string; messageId: string; userId: string; assertCurrent?: () => void }) =>
     recordVoiceThreadRequest(client, { channelId, threadTs: threadKey, messageTs: messageId, userId, assertCurrent }),
   indexOpenedThread,
+  persona,
   markDone: (client: unknown, { channelId, threadKey, userId, assertCurrent }: { channelId: string; threadKey: string; userId: string; assertCurrent?: () => void }) =>
     completeThreadForCaller(client, { channelId, threadTs: threadKey, userId, assertCurrent }),
   link: (client: unknown, channelId: string, threadKey: string) => forkPermalink(client, channelId, threadKey) as Promise<string>,

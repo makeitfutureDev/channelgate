@@ -398,6 +398,39 @@ test("run_task posts the spoken request, runs a turn as the caller in the bound 
   await f.manager.end(call.id, "U_MINE", "test over");
 });
 
+test("where the chat system allows it, the spoken request is posted under the caller's own name and picture", async () => {
+  await channel();
+  const looked = [];
+  const f = fixture({ persona: async (_client, userId, name) => { looked.push([userId, name]); return { username: "Tiberiu Socaci", iconUrl: "https://avatars.example/t_192.png" }; } });
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client });
+  const session = FakeSession.instances[0]; session.live();
+  session.emit("tool_call", { id: "c1", name: "run_task", args: { request: "What did the deploy say?" } });
+  await tick(40);
+  const request = f.posted.find((p) => p.persona);
+  assert.ok(request, "the request carries the caller's persona");
+  assert.equal(request.threadKey, "55.000001");
+  assert.equal(request.text, "🎙️ What did the deploy say?", "the message reads as the caller's own words, the icon shows it was spoken");
+  assert.deepEqual(request.persona, { username: "Tiberiu Socaci", iconUrl: "https://avatars.example/t_192.png", userId: "U_MINE",
+    fallbackText: "🎙️ *Tiberiu (voice call):* What did the deploy say?" });
+  assert.deepEqual(looked, [["U_MINE", "Tiberiu"]]);
+  assert.equal(f.runs[0].authorId, "U_MINE", "the turn is still authored by the caller");
+  assert.equal(f.delivered.length, 1, "the agent's answer is the bot's own reply below it");
+  await f.manager.end(call.id, "U_MINE", "test over");
+});
+
+test("without a confirmed profile the request keeps the plain line that names the caller", async () => {
+  await channel();
+  const f = fixture({ persona: async () => null });
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client });
+  const session = FakeSession.instances[0]; session.live();
+  session.emit("tool_call", { id: "c1", name: "run_task", args: { request: "Status?" } });
+  await tick(40);
+  const request = f.posted.find((p) => /Status\?/.test(p.text));
+  assert.equal(request.text, "🎙️ *Tiberiu (voice call):* Status?");
+  assert.equal(request.persona, undefined);
+  await f.manager.end(call.id, "U_MINE", "test over");
+});
+
 test("a task finishing after the call moved elsewhere is announced without its result, which check_tasks still returns", async () => {
   await channel(); await channel("C_SALES");
   const f = fixture({ runner: async (args) => { await tick(30); return { content: "Pipeline summarized: revenue up 12%.", engine: "claude" }; } });

@@ -65,6 +65,9 @@ export interface ConversationSurface {
   markDone(client: SurfaceClient, args: { channelId: string; threadKey: string; userId: string; assertCurrent?: () => void }): Promise<DoneResult>;
   /** A link a person can open to reach the thread; "" when the surface has none. */
   link(client: SurfaceClient, channelId: string, threadKey: string): Promise<string>;
+  /** Optional: the name and picture a request posted for this person is shown under, or null
+   *  when the chat system cannot post under a person's name (then the plain line names them). */
+  persona?(client: SurfaceClient, userId: string, name: string): Promise<{ username: string; iconUrl?: string } | null>;
   /** The saved-answer record for a turn's final reply (see gateway/turn-answer.ts). */
   answer(args: { access: "voice" | "delegated"; client?: SurfaceClient; channelId: string; threadKey: string; authorId: string; slug: string; isDM: boolean; workspaceId?: string; botUserId?: string; preview?: boolean; placeholder?: unknown; text: string; footer?: string }): any;
 }

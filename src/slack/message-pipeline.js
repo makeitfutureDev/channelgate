@@ -495,7 +495,10 @@ export async function fetchThreadContext(client, { channelId, threadTs, currentT
     const lines = [];
     for (const m of prior) {
       let who;
-      if (m.user === botUserId) who = nameFor(botUserId) || "Claude";
+      // A request the gateway posted under a person's name (voice call, direct message, Activity)
+      // is theirs: the bot sets a custom username only on those posts.
+      if (m.user === botUserId && m.username && m.bot_id) who = `${m.username} (via ${nameFor(botUserId) || "the agent"})`;
+      else if (m.user === botUserId) who = nameFor(botUserId) || "Claude";
       else if (m.bot_id) who = m.username || (m.user ? nameFor(m.user) : "app");
       else who = nameFor(m.user);
       let text = renderMentions(appendSlackTables(m.text || "", m)).replace(/\s+/g, " ").trim();

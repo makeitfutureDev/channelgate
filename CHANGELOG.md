@@ -2,6 +2,11 @@
 
 ## 0.7.1 — in development
 
+- Slack: a request you make by voice call, from your direct message with the agent or from the
+  Activity page now appears in the thread under your own name and profile picture ("🎙️ …"), so
+  the thread reads as a normal conversation between you and the agent. Slack adds its small "APP"
+  tag. Apps installed without the `chat:write.customize` permission keep the previous
+  "🎙️ *Name (voice call):* …" line.
 - Slack, Teams and Google Chat: in your own direct message with the agent you can now ask about
   your conversations in other channels without connecting a personal chat account: what is open,
   what a thread concluded, "tell that thread to …", "ask #channel for …", "mark it done". Only

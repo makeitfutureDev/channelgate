@@ -565,11 +565,25 @@ system is refused with "not available on … yet", and a surface missing `connec
 registered; an origin that is not a delegated one cannot reserve a turn; no file under
 `src/gateway/voice/`, nor the service, imports a Slack module.
 
+Requests under the person's own name (0.7.1, 2026-11-29): `node --test
+test/person-request-persona.test.js test/voice-calls.test.js`. Pass: only Slack declares
+`personaPosts`; the Slack post carries `username`, an https `icon_url` and the
+`channelgate_person_request` metadata; a refused customization posts the plain line exactly once
+and any other failure is not retried; Teams/Google Chat get the plain line; `readThread` and the
+fresh-session replay attribute the request to the person (another app imitating the marker is
+not); the persona comes only from a confirmed, non-bot Slack profile; a voice `run_task` posts
+"🎙️ <request>" with the persona and the plain line as fallback, and the turn stays authored by
+the caller.
+
 Live, once with Claude and once with Codex as the channel's engine, in a private Slack fixture
 (Worker, Auto off). Pending live execution.
 - [ ] Start a voice call from a thread, say "run the tests and tell me the result". Pass: the
-  request appears in the thread as `🎙️ <name> (voice call): …`, the answer is posted in the
-  thread, and the voice reads the result.
+  request appears in the thread under the caller's own Slack name and profile picture as
+  `🎙️ run the tests…` (with Slack's "APP" tag), the agent's answer follows as the bot, so the
+  thread reads as a conversation between the two; the voice reads the result. Then say "read me
+  the last messages": the voice attributes the request to the caller, not to the agent.
+- [ ] Same with an app installed WITHOUT `chat:write.customize` (or a revoked scope). Pass: the
+  request is posted once as `🎙️ *<name> (voice call):* …` from the bot; no error, no duplicate.
 - [ ] During the call say "what are my open conversations", then "switch to the second one and
   read me the last messages". Pass: only conversations from your own Activity list are offered,
   and the thread read matches Slack.
