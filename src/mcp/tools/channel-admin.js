@@ -7,10 +7,10 @@ import { assertNewMcpSelections } from "../../gateway/mcp-selection.js";
 import { z } from "zod";
 import { getChannelVpnStatus, setChannelVpnEnabled } from "../../gateway/channel-vpn-control.js";
 import { statSync } from "node:fs";
-import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { getChannelMeta, patchChannelMeta } from "../../config/store.js";
 import { effectiveWorkDir, updateChannelInstructions } from "../../gateway/folders.js";
+import { authorModeMeta } from "../../gateway/modes.js";
 import { memoryEnabled, applyMemoryOperations, MEMORY_SECTIONS } from "../../gateway/channel-memory.js";
 import { searchChannelMemory, readChannelMemorySource } from "../../gateway/memory-search.js";
 import { logEvent } from "../../util/logger.js";
@@ -36,7 +36,7 @@ function describeDriveSyncStatus(status) {
     ? `✔️ Last sync succeeded at ${when(last.at)}${first}.`
     : `⚠️ Last sync failed at ${when(last.at)}${first}: ${last.summary || "unknown error"}`;
 }
-import { allowedFsRoots, allowedRootFor, resolveWithinRoots } from "../../web/security.js";
+import { allowedFsRoots, allowedRootFor, listSubfolderNames, resolveWithinRoots } from "../../web/security.js";
 import { forbiddenWorkDirReason } from "../../gateway/workdir-boundary.js";
 import { EXTRA_FOLDER_MODES, MAX_EXTRA_FOLDERS, normalizeExtraFolders, validateExtraFolder } from "../../gateway/extra-folders.js";
 import { formatUpdateResult, startUpdate } from "../../gateway/updater.js";
@@ -216,28 +216,32 @@ export function register(server, ctx) {
     "set_channel_network",
     {
       description:
-        "ADMIN ONLY. Set this channel's allowed network policy. For ordinary proxy-mode containers, " +
+        "ADMIN ONLY. Set this channel's allowed network policy. This tool can change only the current channel. " +
+        "For another channel, tell the user to open /settings or send the request in that channel, or ask an admin. " +
+        "For ordinary proxy-mode containers, " +
         "on permits internet use (any public host, " +
         "no domain allowlist); off limits the channel to the engine endpoints and its selected connectors. " +
         "The gateway's egress proxy enforces this policy; the container has no network of its own. " +
-        "Legacy open-bridge egress or raw sockets make the policy advisory. In /sudo direct-host threads " +
+        "Legacy open-bridge egress or rawNetwork (the open bridge beside the proxy) makes the policy advisory. In /sudo direct-host threads " +
         "it is advisory, with no OS-level egress cutoff. " +
-        "Private, loopback and cloud-metadata addresses are never reachable through the proxy. It grants no " +
+        "Raw protocols tunnelled through the proxy remain subject to this policy. " +
+        "Private and loopback addresses are refused unless an organization admin approved that exact host and port for this channel. " +
+        "Cloud-metadata addresses are always refused. It grants no " +
         "host credential files or mounts. Takes effect on the next request.",
       inputSchema: { enabled: z.boolean() },
     },
     async ({ enabled }) => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's network access.");
+      if (!(await requireAdmin())) return text("Only admins can change this channel's network access. Ask an admin to change Allow network in this channel's /settings.");
       if (!(await patchAuditedMeta((meta) => (meta ? { allowNetwork: Boolean(enabled) } : null)))) {
         return text("Channel isn't set up yet — send a normal message first.");
       }
       const enforced = networkEnforcedFor({ meta: (await loadMeta()) || {} });
       return text(
         enabled
-          ? `✅ Network ON — public internet allowed, with no domain allowlist${enforced ? " (through the egress proxy: private and metadata addresses stay blocked)" : ""}. Effective on the next request.`
+          ? `✅ Network ON — public internet allowed, with no domain allowlist${enforced ? " (through the egress proxy: private and loopback destinations require organization-admin approval for the exact host and port; cloud-metadata addresses stay blocked)" : ""}. Effective on the next request.`
           : enforced
             ? "✅ Network OFF — enforced by the egress proxy: only the engine endpoints and this channel's selected connectors are reachable. Effective on the next request."
-            : "✅ Network OFF — policy instructs the engine not to use the network; for this channel it is advisory, not an egress cutoff (legacy bridge egress or raw sockets). Effective next message."
+            : "✅ Network OFF — policy instructs the engine not to use the network; for this channel it is advisory, not an egress cutoff (legacy bridge egress or rawNetwork). Effective next message."
       );
     }
   );
@@ -489,11 +493,7 @@ export function register(server, ctx) {
       if (!target) return text(`That path doesn't exist or is outside the allowed root${roots.length > 1 ? "s" : ""} (${roots.join(", ")}).`);
       const root = allowedRootFor(target, roots);
       try {
-        const entries = await readdir(target, { withFileTypes: true });
-        const folders = entries
-          .filter((e) => e.isDirectory() || e.isSymbolicLink())
-          .map((e) => e.name)
-          .sort((a, b) => a.localeCompare(b));
+        const folders = await listSubfolderNames(target);
         const parent = path.dirname(target);
         const parentOk = parent !== target && Boolean(allowedRootFor(parent, roots));
         const head = `📂 ${target}\n${parentOk ? `↑ up: ${parent}` : "(top of an allowed root)"}`;
@@ -821,6 +821,15 @@ export function register(server, ctx) {
   );
 }
 
+// The run derives its Lean exception from the authenticated author's current rank. Use
+// the same decision at each tool call: saved cleanMode alone can differ from the run's
+// effective context. requireAdmin is built from verified capability claims, handles the
+// fixed API admin principal, and refuses agent principals; arguments cannot confer rank.
+async function memoryToolMeta(ctx) {
+  const meta = (await getChannelMeta(ctx.slug)) || {};
+  return authorModeMeta(meta, { isAdminAuthor: await ctx.requireAdmin() });
+}
+
 export function registerMemoryReadTools(server, ctx) {
   const { slug, text } = ctx;
   server.registerTool(
@@ -831,7 +840,7 @@ export function registerMemoryReadTools(server, ctx) {
     },
     async ({ query, limit }) => {
       if (!slug) return text("No channel context — can't search memory here.");
-      const meta = (await getChannelMeta(slug)) || {};
+      const meta = await memoryToolMeta(ctx);
       if (!memoryEnabled(meta)) return text("Channel memory is disabled here.");
       try {
         const hits = await searchChannelMemory(effectiveWorkDir(slug, meta), slug, query, limit);
@@ -850,7 +859,7 @@ export function registerMemoryReadTools(server, ctx) {
     },
     async ({ source }) => {
       if (!slug) return text("No channel context — can't read memory here.");
-      const meta = (await getChannelMeta(slug)) || {};
+      const meta = await memoryToolMeta(ctx);
       if (!memoryEnabled(meta)) return text("Channel memory is disabled here.");
       try {
         const body = await readChannelMemorySource(effectiveWorkDir(slug, meta), source);
@@ -925,7 +934,7 @@ export function registerMemoryTool(server, ctx) {
           : [];
       if (!ops.length) return text("Memory not saved: pass an action (add, replace, remove, write_topic) or an `operations` array.");
       try {
-        const meta = (await getChannelMeta(slug)) || {};
+        const meta = await memoryToolMeta(ctx);
         if (!memoryEnabled(meta)) return text("Channel memory is disabled for this channel (enable it in the admin UI).");
         const r = await applyMemoryOperations(effectiveWorkDir(slug, meta), meta, ops);
         memoryFailures = 0;

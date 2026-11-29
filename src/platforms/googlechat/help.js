@@ -12,7 +12,7 @@ const SHORTCUTS = [
   '`/model` — Choose the harness, model and effort.',
   '`/settings` — Open private controls for this conversation.',
   '`/files` — Browse this workspace from the current conversation.',
-  '`/stop` — Stop this session’s active and queued work.',
+  '`/stop` — Stop this session’s active and queued work. Send `stop active` to keep queued requests.',
 ];
 const COMMAND_HINT = 'In spaces and groups, mention me before a typed command: `@agent /help`. Registered slash commands selected from the Chat menu address me directly.';
 const ALL_TOPICS = [
@@ -34,7 +34,7 @@ const ALL_TOPICS = [
     '`/context` — See how much of the context window the last turn used.',
     '`/compact` — Compact this session on Claude Code; on Codex use `/clear`.',
     '`/loop [stop]` — Show or stop this session’s loop.',
-    '`/stop` or `/cancel` — Stop this session’s active and queued work and its loop.',
+    '`/stop` or `/cancel` — Stop this session’s active and queued work and its loop. Send `stop active` to keep queued requests.',
     '`/clear` — Stop and clear this session. Your next request starts fresh.',
     '`/fork <new message>` — In a threaded space, start a new thread from a copy of this thread’s session and send it that message. It waits for this thread’s current work first. Ask me to “split these topics into forks” to get one approval card for several at once.',
     'Only the run author or an administrator may stop a request. New requests for the same session queue while I work, with Steer and Cancel buttons.',

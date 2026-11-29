@@ -14,6 +14,9 @@ import { repairClaudeCumulativeCost } from "./claude-session-usage.js";
 
 import { ensureMemoryFtsTable } from "./fts.js";
 
+import { threadTurnMigration } from "./thread-turn-migration.ts";
+import { turnAnswerMigration } from "./turn-answer-migration.ts";
+
 export const migrations = [
   {
     version: 1,
@@ -1572,6 +1575,26 @@ export const migrations = [
           PRIMARY KEY (kind, channel_id, ref)
         );
       `);
+    },
+  },
+  {
+    version: 66,
+    up(db) {
+      db.exec(`
+        CREATE TABLE slack_running_reactions (
+          channel_id TEXT NOT NULL,
+          thread_ts TEXT NOT NULL,
+          retry_ms INTEGER,
+          PRIMARY KEY (channel_id, thread_ts)
+        );
+      `);
+    },
+  },
+  {
+    version: 67,
+    up(db) {
+      db.exec(threadTurnMigration);
+      db.exec(turnAnswerMigration);
     },
   },
 ];

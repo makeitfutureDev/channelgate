@@ -50,7 +50,7 @@ import { deliverResult } from "../slack/deliver.js";
 import { startProgress, setAssistantStatus } from "../slack/progress.js";
 import { getDirectory } from "../slack/directory.js";
 import { getProgressView } from "../config/settings.js";
-import { runQueue } from "../slack/message-lifecycle.js";
+import { runQueue } from "./thread-turn-owner.ts";
 import { slackThreadFor } from "../slack/thread-keys.js";
 import { defangControlSeqs, mdToMrkdwn } from "../slack/format.js";
 import { postNotice, automationTarget } from "../platforms/notify.js";
@@ -177,7 +177,9 @@ export function resolveTargetChannel(channels, to) {
   const lower = wanted.toLowerCase();
   const byId = channels.find((c) => c.channelId === wanted);
   if (byId) return byId;
-  const matches = channels.filter((c) => c.slug === lower || String(c.name || "").toLowerCase() === lower);
+  // The channel index stores Slack names WITH their leading "#" ("#sales"); the typed name has had
+  // its own "#" removed above, so both sides are compared without it.
+  const matches = channels.filter((c) => c.slug === lower || String(c.name || "").trim().replace(/^#/, "").toLowerCase() === lower);
   return matches.length === 1 ? matches[0] : null;
 }
 
@@ -327,13 +329,13 @@ export class AgentMail {
   // its session: Slack's per-thread run queue, or — on a surface whose ingest owns its lanes
   // (`conversationLanes`) — that very lane, which also lets /stop there reach this turn. `fn`
   // runs inside it; nothing runs (undefined) when the lane refused or was stopped first.
-  async _withLane(client, { channelId, slug, threadKey, authorId, controller = new AbortController() }, fn) {
+  async _withLane(client, { channelId, slug, threadKey, authorId, requestId, controller = new AbortController() }, fn) {
     const lanes = this._native(channelId) ? null : client?.conversationLanes;
     if (typeof lanes?.execute === "function") {
       let out;
       await lanes.execute({
         message: { conversationId: channelId, userId: authorId },
-        sessionKey: threadKey,
+        sessionKey: threadKey, requestId, origin: AGENT_MESSAGE_ORIGIN, durable: false,
         queued: (notice) => this._notice(client, channelId, threadKey, notice),
         work: async (signal) => {
           const relay = () => controller.abort(signal.reason);
@@ -346,9 +348,10 @@ export class AgentMail {
       return out;
     }
     const runKey = `${slug || channelId}::${threadKey}`;
-    const handle = { aborted: false, controller, authorId, background: true };
+    const handle = { aborted: false, controller, authorId, runId: requestId, channelId, threadKey: slackThreadFor(threadKey), origin: AGENT_MESSAGE_ORIGIN, background: true };
     await runQueue.acquire(runKey, handle);
     try {
+      if (handle.aborted || controller.signal.aborted) return;
       return await fn({ stopped: () => handle.aborted || controller.signal.aborted });
     } finally {
       runQueue.release(runKey, handle);
@@ -541,7 +544,7 @@ export class AgentMail {
     let result = null;
     let failure = "";
     try {
-      await this._withLane(client, { channelId: record.toChannelId, slug: record.toSlug, threadKey: record.toThreadKey, authorId: record.requestedBy, controller }, async ({ stopped }) => {
+      await this._withLane(client, { channelId: record.toChannelId, slug: record.toSlug, threadKey: record.toThreadKey, authorId: record.requestedBy, requestId: `mail:${record.id}:${record.turns || 1}:receive`, controller }, async ({ stopped }) => {
         const timer = setTimeout(() => { record.timedOut = true; controller.abort(); }, this.turnMaxMs);
         timer.unref?.();
         try { status = await this.progress({ client, channelId: record.toChannelId, threadKey: record.toThreadKey, authorId: record.requestedBy, menuOwnerId: "" }); } catch { status = null; }
@@ -631,7 +634,7 @@ export class AgentMail {
     const controller = new AbortController();
     const homeThread = this._thread(record.fromChannelId, record.fromThreadKey);
     let next = "";
-    await this._withLane(client, { channelId: record.fromChannelId, slug: record.fromSlug, threadKey: record.fromThreadKey, authorId: record.requestedBy, controller }, async ({ stopped }) => {
+    await this._withLane(client, { channelId: record.fromChannelId, slug: record.fromSlug, threadKey: record.fromThreadKey, authorId: record.requestedBy, requestId: `mail:${record.id}:${record.turns || 1}:reply`, controller }, async ({ stopped }) => {
     try {
       if (stopped()) return;
       // The other agent's words, verbatim, under its persona — then this side answers as itself.
@@ -708,7 +711,19 @@ export class AgentMail {
       await this._notice(client, record.fromChannelId, record.fromThreadKey, `⚠️ The ${toRef} agent answered, but I could not continue with it: ${err?.message || err}. Read its reply in its thread in ${toRef}.`);
     }
     });
-    if (next) await this._continue(record, facts, next);
+    if (!next) return;
+    // The check above ran before the origin's whole turn: re-check right before this answer is
+    // copied into the target thread and the target's agent takes another turn.
+    let current;
+    try {
+      current = await this.authorize({ fromChannelId: record.fromChannelId, requestedBy: record.requestedBy, toChannelId: record.toChannelId });
+    } catch (err) {
+      update(record, { status: "refused", continueRequested: false, error: `continuation withheld: ${err.message}` });
+      await logEvent("agent_message_refused", { id: record.id, stage: "continue", reason: err.message }).catch(() => {});
+      await this._notice(client, record.fromChannelId, record.fromThreadKey, `⚠️ This answer was not delivered to the ${toRef} agent: ${err.message}`);
+      return;
+    }
+    await this._continue(record, current, next);
   }
 
   // The origin side's next message: shown in the target thread under the origin's persona, then

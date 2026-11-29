@@ -20,7 +20,7 @@ import { memorySnapshotPrefix } from "./channel-memory.js";
 import { recordUsage } from "./usage.js";
 import { createSkillUsageRecorder } from "./skills/usage.js";
 import { withTemplateSkills } from "./skills/templates.js";
-import { resolveSession, resetSession, getSession, getSessionEngine, saveSession, promoteFallbackSession, discardFallbackSessions, sessionGeneration, dropMintedSession } from "./sessions.js";
+import { resolveSession, resetSession, getSession, getSessionEngine, getSessionRuntime, saveSession, promoteFallbackSession, discardFallbackSessions, sessionGeneration, dropMintedSession } from "./sessions.js";
 import { carrySession } from "./session-carry.js";
 import { buildEngineMcpRuntime } from "./run-engine-mcp.js";
 import { releaseRemoteMcps } from "../mcp/remote-mcp-registry.js";
@@ -286,7 +286,7 @@ export function replaySafeFallbackKind(error, engine = "") {
     : "";
 }
 
-// A provider may reject a syntactically valid thread/channel/per-run model before generation
+// A provider may reject a syntactically valid default model before generation
 // starts (for example, a model unavailable to the authenticated Codex account). Retry once with
 // the gateway default only when the runner positively classified that pre-work rejection. The
 // requested model must match the failed spawn, and the default must be distinct and engine-valid;
@@ -752,6 +752,8 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // joins subagents before a turn completes. Work meant to OUTLIVE the turn goes through the
   // daemon's run_in_background / run_agent_in_background tools, which re-invoke the thread.
   const turnText = String(text ?? "");
+  // Native commands must remain the entire prompt, including after durable boot recovery.
+  const nativeCompact = /^\/compact(?:\s|$)/.test(turnText);
 
   // The channel tier is the assigned skill template's CURRENT skills plus the conversation's own
   // additions (skills/templates.js) — resolved live, so a template edit reaches every follower.
@@ -866,6 +868,32 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       costUSD: 0,
       durationMs: 0,
     };
+  }
+
+  // /compact operates only on the existing native history and exact login. Do this before
+  // disabled-engine substitution, provisioning or resolveSession (which can mint a new row).
+  let compactSession = null;
+  if (nativeCompact) {
+    const id = await getSession(entry.slug, threadKey);
+    const owner = await getSessionEngine(entry.slug, threadKey);
+    const effectiveEngine = engineExplicit ? engine : owner || engine;
+    const compactSupported = engineSupports(effectiveEngine, "compact");
+    const hasCompactSession = Boolean(id && !presetSessionId && !forkSourceSessionId && (!owner || owner === effectiveEngine));
+    const engineDisabled = compactSupported && hasCompactSession && !isEngineEnabled(effectiveEngine);
+    const refusal = !compactSupported
+      ? `${engineLabel(effectiveEngine)} doesn't support \`/compact\` — use \`/clear\` to start fresh, or open a new thread.`
+      : !hasCompactSession
+        ? "There is no existing session to compact for this thread. Send a normal message first, then use `/compact`."
+        : engineDisabled
+          ? `${engineLabel(effectiveEngine)} is disabled. Enable this session's license before using /compact.` : "";
+    if (refusal) return {
+      slug: entry.slug, cwd: "", model: "", engine: effectiveEngine, content: refusal,
+      engineRefused: engineDisabled,
+      sessionId: id || null, isNew: false, usage: {}, costUSD: 0, durationMs: 0,
+    };
+    compactSession = { sessionId: id, isNew: false, engine: owner || effectiveEngine,
+      runtime: JSON.stringify(await getSessionRuntime(entry.slug, threadKey)) };
+    engine = effectiveEngine;
   }
 
   // An admin turned this harness OFF in Settings. Every stored pointer to it — the global default,
@@ -1067,7 +1095,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // Adopt successful fallback sessions written by older gateway versions. Those versions kept
   // the answer under a suffixed key and retried the limited engine on the next message. A user's
   // explicit thread/runtime choice still wins, including a thread-scoped model selection.
-  if (!presetSessionId && !engineExplicit) {
+  if (!nativeCompact && !presetSessionId && !engineExplicit) {
     const previousEngine = await getSessionEngine(entry.slug, threadKey);
     const legacyFallback = fallbackTargets(previousEngine).find(id => isEngineEnabled(id) && isChannelEngineApproved(channelMeta, id));
     const pinnedModel = await getThreadModel(entry.slug, threadKey);
@@ -1080,7 +1108,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     sessionId = presetSessionId;
     isNew = true;
   } else {
-    ({ sessionId, isNew, engine: sessionEngine, runtime: sessionRuntime } = await resolveSession(entry.slug, threadKey, engine, runtimeStampFor(engine)));
+    ({ sessionId, isNew, engine: sessionEngine, runtime: sessionRuntime } = compactSession || await resolveSession(entry.slug, threadKey, engine, runtimeStampFor(engine)));
     if (!isNew && target.backend === "container" && target.runtimeScope) {
       let prior = null;
       try { prior = JSON.parse(sessionRuntime); } catch { /* legacy unclassified state */ }
@@ -1097,6 +1125,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
         abortPooled(`${entry.slug}::${threadKey}`);
       }
       if ((previousScope !== target.runtimeScope || historyChanged) && !sharedSource) {
+        if (nativeCompact) throw new Error("This thread has no session in the current runtime. Send a normal message first, then use /compact.");
         if (!engineExplicit && sessionEngine && isEngineEnabled(sessionEngine)) engine = sessionEngine;
         sessionId = await resetSession(entry.slug, threadKey, engine, sessionGen, runtimeStampFor(engine));
         isNew = true;
@@ -1116,6 +1145,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     // a match and left to the resume-not-found safety net below (then back-filled on success).
     const picked = decideThreadEngine({ requested: engine, sessionEngine, isNew, explicit: engineExplicit });
     if (picked.switch) {
+      if (nativeCompact) throw new Error("Compaction cannot switch this thread to a different session. Send a normal message first, then use /compact.");
       // Evict any warm process still bound to the old session id first, so the new --session-id
       // actually takes effect (the pool fingerprints on config, not the session id).
       console.warn(`[gateway] ${entry.slug}/${threadKey}: harness switched ${sessionEngine}→${engine} — starting a fresh ${engine} session`);
@@ -1128,6 +1158,38 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       engine = picked.engine;
     }
   }
+
+  // Model/effort precedence: per-thread override (the /model wizard's "just this thread" scope) →
+  // channel/DM-template override → the gateway-wide default for this engine (Settings) → "" (no
+  // --model flag, the CLI's own default). The gateway default keeps runs pinned even when the
+  // admin's interactive terminal `/model` changes the CLI default. An explicit per-run API
+  // override (already merged into meta above) beats the thread override — it's the most specific
+  // ask — so the thread values are skipped when one was passed.
+  const [threadModel, threadEffort, threadSkillModel] = await Promise.all([
+    overrides?.model ? "" : getThreadModel(entry.slug, threadKey),
+    // Optional API fields may be undefined/null; they inherit the thread pin. A queued
+    // shortcut's explicit empty string instead snapshots clearing that pin.
+    overrides?.effort != null ? "" : getThreadEffort(entry.slug, threadKey),
+    // A skill's preferred model that took this thread over earlier (skill-runtime.js): below the
+    // person's pin, above the channel default, and never a pin itself (see modelPinnedByUser).
+    overrides?.model ? "" : getThreadSkillModel(entry.slug, threadKey),
+  ]);
+  // Spawn-time compatibility gate: whichever layer produced a value (thread override, channel
+  // meta, template overlay, a stale legacy write), a model/effort that belongs to the OTHER
+  // harness must never reach the CLI flags — it would break every turn. The first candidate in
+  // precedence order that actually belongs to this engine wins; none → "" (the CLI's own default).
+  const gatewayDefaultModel = getDefaultModel(engine);
+  let model = [threadModel, threadSkillModel, meta.model, gatewayDefaultModel].find((m) => m && modelBelongsToEngine(m, engine)) || "";
+  const gatewayDefaultEffort = getDefaultEffort(engine);
+  const effortForModel = (selectedModel) => [threadEffort, meta.effort, gatewayDefaultEffort]
+    .find((e) => e && effortBelongsToModel(e, engine, selectedModel)) || fallbackEffortFor(engine, selectedModel);
+  // Status/dashboard lifecycle signal: the turn's engine and model are final once the thread's
+  // engine is decided, so announce them NOW, before the Claude relay, the egress grants and the MCP
+  // assembly below (several seconds on a cold container) — the native status line must carry the
+  // configured model from its first write (SLK-205), not a generic label until the spawn. A later
+  // failover, license move or session swap re-labels through its own emission. Best-effort so a
+  // display-layer callback can never prevent an engine run.
+  try { onRuntimeResolved?.({ engine, model, effort: effortForModel(model), ...runtimeSignal }); } catch { /* non-fatal */ }
 
   // A row THIS turn minted carries its harness stamp before anything has run. If the turn dies
   // before its engine process ever starts, the stamp must not outlive it — see dropMintedSession.
@@ -1163,7 +1225,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       if (enginePinnedByUser || pinnedModel) {
         error.details = { ...error.details, runtimePinned: true, pinnedEngine: engine, pinnedModel };
       }
-      const poolWaiting = licensePoolCandidates({ engine, pool: harnessOf(engine) === selectionHarness ? licensePool : "", meta: channelMeta, model: pinnedModel });
+      const poolWaiting = nativeCompact ? [] : licensePoolCandidates({ engine, pool: harnessOf(engine) === selectionHarness ? licensePool : "", meta: channelMeta, model: pinnedModel });
       if (poolWaiting.length) heldCredentialError = error;
     }
     if (!heldCredentialError) {
@@ -1300,7 +1362,9 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     runId: randomUUID(),
     origin,
   });
+  let nativeCompacted = false;
   const scopedOnEvent = createScopedRunEventHandler((event) => {
+    if (nativeCompact && event?.kind === "compaction" && event.trigger === "manual") nativeCompacted = true;
     if (event?.kind === "loop_wakeup") {
       loopWakeup = redactSecretFields(event, outputSecrets);
       return undefined;
@@ -1318,9 +1382,9 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // the engine that will answer is spawned (the note describes a decision already taken), so it
   // lands at the head of the answer; a surface with no stream ignores the event and renders the
   // same sentence from `content`.
-  const announceAnswerNote = (text) => {
+  const announceAnswerNote = (text, { replace = false } = {}) => {
     try {
-      onEvent?.({ kind: "answer_note", scope: "gateway", text: redactSecretValues(text, outputSecrets) });
+      onEvent?.({ kind: "answer_note", scope: "gateway", text: redactSecretValues(text, outputSecrets), ...(replace ? { replace: true } : {}) });
     } catch {
       /* a status callback must never block a run */
     }
@@ -1433,27 +1497,6 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   const homeGuarded = homeGuardRequired({ target, dangerouslySkip, adminUnattended });
   const sharedRunSettingsFile = dangerouslySkip && adminSettingsFile ? adminSettingsFile : settingsFile;
 
-  // Model/effort precedence: per-thread override (the /model wizard's "just this thread" scope) →
-  // channel/DM-template override → the gateway-wide default for this engine (Settings) → "" (no
-  // --model flag, the CLI's own default). The gateway default keeps runs pinned even when the
-  // admin's interactive terminal `/model` changes the CLI default. An explicit per-run API
-  // override (already merged into meta above) beats the thread override — it's the most specific
-  // ask — so the thread values are skipped when one was passed.
-  const [threadModel, threadEffort, threadSkillModel] = await Promise.all([
-    overrides?.model ? "" : getThreadModel(entry.slug, threadKey),
-    // Optional API fields may be undefined/null; they inherit the thread pin. A queued
-    // shortcut's explicit empty string instead snapshots clearing that pin.
-    overrides?.effort != null ? "" : getThreadEffort(entry.slug, threadKey),
-    // A skill's preferred model that took this thread over earlier (skill-runtime.js): below the
-    // person's pin, above the channel default, and never a pin itself (see modelPinnedByUser).
-    overrides?.model ? "" : getThreadSkillModel(entry.slug, threadKey),
-  ]);
-  // Spawn-time compatibility gate: whichever layer produced a value (thread override, channel
-  // meta, template overlay, a stale legacy write), a model/effort that belongs to the OTHER
-  // harness must never reach the CLI flags — it would break every turn. The first candidate in
-  // precedence order that actually belongs to this engine wins; none → "" (the CLI's own default).
-  const gatewayDefaultModel = getDefaultModel(engine);
-  let model = [threadModel, threadSkillModel, meta.model, gatewayDefaultModel].find((m) => m && modelBelongsToEngine(m, engine)) || "";
   // The compatibility gate above DROPS a model of the other harness, which is right for a stored
   // value nobody is waiting on. A run API caller named this model for this one run: answering it
   // with a different model would look like success, so the job fails with the reason instead. The
@@ -1463,12 +1506,6 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     const unserved = unservedModelReason(overrides?.model, engine);
     if (unserved) throw new Error(`${unserved} Name the license that serves it in \`harness\`, or omit \`model\`.`);
   }
-  const gatewayDefaultEffort = getDefaultEffort(engine);
-  const effortForModel = (selectedModel) => [threadEffort, meta.effort, gatewayDefaultEffort]
-    .find((e) => e && effortBelongsToModel(e, engine, selectedModel)) || fallbackEffortFor(engine, selectedModel);
-  // Dashboard-only lifecycle signal: by this point the exact spawn engine/model are known. Keep it
-  // best-effort so a display-layer callback can never prevent an engine run.
-  try { onRuntimeResolved?.({ engine, model, effort: effortForModel(model), ...runtimeSignal }); } catch { /* non-fatal */ }
   const timeoutMs = parseTimeoutMs(process.env.COMMAND_TIMEOUT);
   // How long a turn may stay SILENT in total before we treat it as wedged. COMMAND_TIMEOUT is now
   // only how often a quiet turn REPORTS itself (see engines/watchdog.js); this is the give-up
@@ -1670,18 +1707,22 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     assertChannelEngineApproved((await getChannelMeta(entry.slug)) ?? channelMeta, engine);
     // The runtime facts belong to THIS attempt, including a model retry or session heal. Keep
     // them per-prompt even in clean mode: they expose no memory, optional skills or connectors.
-    const prompt = (fresh && !forkSourceSessionId ? memoryPrefix : "") + composioIdentityPrefix + (clean ? "" : await composioScriptPrefix()) + channelCredentialsPrefix + linkedGuidePrefix
+    const prompt = nativeCompact ? turnText : (fresh && !forkSourceSessionId ? memoryPrefix : "") + composioIdentityPrefix + (clean ? "" : await composioScriptPrefix()) + channelCredentialsPrefix + linkedGuidePrefix
       + threadLoopPreamble(channelId, threadKey)
       + runtimeIdentityPreamble({ engine, model: modelOverride, effort, fresh })
       + runtimeAccessPreamble(target, { clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip })
       + perplexityResearchPreamble(target, { clean })
       + codeChannelPreamble(meta)
       + (promptOverride ?? turnText);
+    if (nativeCompact && (fresh || await getSession(entry.slug, threadKey) !== sid || !isEngineEnabled(engine))) {
+      throw new Error("The existing session is no longer available to compact. Send a normal message first, then use /compact.");
+    }
     await assertChannelBudget(channelId, entry.slug);
     engineStarted = true;
     // A death the container's process limit caused says so (process-limit.js): from outside, a
     // thread that could not be started is only "crashed after aborting itself".
-    const attemptResult = await adapter.run(validateRunContext({
+    nativeCompacted = false;
+    let attemptResult = await adapter.run(validateRunContext({
       principal: { kind: untrustedPrincipal ? "daemon" : PRINCIPAL_KIND_BY_ORIGIN[origin] || "daemon", id: authorId },
       origin, cwd, prompt, session: { id: sid, fresh }, policy: confinement,
       // WHERE the runner spawns: it calls target.runtime.spawn/probe/signal instead of
@@ -1713,6 +1754,12 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
         attachments,
       },
     })).catch(async (error) => { throw await annotateProcessLimit(error, target); });
+    if (nativeCompact && nativeCompacted && !attemptResult.engineError && attemptResult.completed !== false && !attemptResult.content?.trim()) {
+      // Only the native boundary proves compaction; a blank successful result alone does not.
+      const content = "Conversation compacted.";
+      scopedOnDelta?.(content);
+      attemptResult = { ...attemptResult, content };
+    }
     return { ...attemptResult, effort };
   };
 
@@ -1762,7 +1809,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
         const out = await attempt();
         return retries && out && typeof out === "object" ? { ...out, transientRetries: retries } : out;
       } catch (err) {
-        if (err.code === "channel_spending_limit") throw err;
+        if (nativeCompact || err.code === "channel_spending_limit") throw err;
         const kind = transientProviderFailure(err, engineName);
         if (!kind || retries >= maxAttempts || signal?.aborted) {
           if (retries) {
@@ -1850,7 +1897,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // Only a model that actually applies to this engine counts — a stale override left behind for
   // the other harness never reaches the CLI, so it must not silently disable failover either.
   const modelPinnedByUser = [threadModel, overrides?.model].some((m) => m && modelBelongsToEngine(m, engine));
-  const runtimePinned = enginePinnedByUser || modelPinnedByUser;
+  const runtimePinned = nativeCompact || enginePinnedByUser || modelPinnedByUser;
   // Two kinds of "somewhere else to answer", tried in this order:
   //   1. the OTHER LICENSES of this selection (license-pool.js) — same harness, chosen by the same
   //      person who chose this license, so moving between them is automatic and applies to a
@@ -1858,7 +1905,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   //   2. the other HARNESS (cross-engine failover) — only for an unpinned turn, and only when the
   //      gateway setting allows it.
   const pickedModel = [threadModel, overrides?.model, meta.model].find((m) => m && modelBelongsToEngine(m, engine)) || "";
-  const poolEngines = licensePoolCandidates({ engine, pool: harnessOf(engine) === selectionHarness ? licensePool : "", meta: channelMeta, model: pickedModel });
+  const poolEngines = nativeCompact ? [] : licensePoolCandidates({ engine, pool: harnessOf(engine) === selectionHarness ? licensePool : "", meta: channelMeta, model: pickedModel });
   // The other harness, license by license: its own default sign-in first, then every other license
   // of it this conversation may use, in registry order (the runner tries limited ones last).
   const crossEngines = getEngineFallback() && !runtimePinned
@@ -2058,7 +2105,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     try {
       cx = await execWithSessionHeal(fallbackModel);
     } catch (err) {
-      const defaultModel = replaySafeGatewayDefaultModel(err, {
+      const defaultModel = sameHarnessMove && modelPinnedByUser ? "" : replaySafeGatewayDefaultModel(err, {
         engine: fallbackEngine,
         model: fallbackModel,
         defaultModel: fallbackGatewayDefaultModel,
@@ -2345,9 +2392,11 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       // An explicit engine switch starts a fresh session that can't carry the old conversation —
       // replay the thread transcript into it (same treatment as a session heal) so the new engine
       // continues the conversation instead of starting amnesiac.
-      result = await withTransientRetry(engine, () => runOnce(sid, fresh, initialPromptOverride), { beforeRetry: remintFreshSession });
+      result = nativeCompact
+        ? await runOnce(sid, false)
+        : await withTransientRetry(engine, () => runOnce(sid, fresh, initialPromptOverride), { beforeRetry: remintFreshSession });
     } catch (err) {
-      if (err.code === "channel_spending_limit") throw err;
+      if (nativeCompact || err.code === "channel_spending_limit") throw err;
       if (codexCapacityContinuation(err) && !signal?.aborted) {
         // This is a new turn in the SAME Codex session, not a replay of the user message. Its
         // transcript contains the completed tools, so the model can continue from their results.
@@ -2389,7 +2438,9 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
         model = continuationModel;
         capacityContinuationNote = note;
       } else {
-        const defaultModel = replaySafeGatewayDefaultModel(err, { engine, model, defaultModel: gatewayDefaultModel });
+        // A thread/per-run model is an explicit choice. Preserve its provider error and let the
+        // normal pinned-runtime path below attach the manual-switch hint instead of substituting it.
+        const defaultModel = modelPinnedByUser ? "" : replaySafeGatewayDefaultModel(err, { engine, model, defaultModel: gatewayDefaultModel });
         if (defaultModel) {
           const rejectedModel = model;
           console.warn(`[gateway] ${engine} rejected model ${rejectedModel} before execution in ${entry.slug} — retrying with gateway default ${defaultModel}`);
@@ -2547,7 +2598,10 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       await setThreadSkillModel(entry.slug, threadKey, swap.model);
       try { onEvent?.({ kind: "notice", scope: "gateway", text: `Switching to ${swap.model} for the ${swap.slug} skill — resuming the same session` }); } catch { /* status only */ }
       try { onRuntimeResolved?.({ engine, model: swap.model, effort: effortForModel(swap.model), ...runtimeSignal }); } catch { /* display only */ }
-      announceAnswerNote(note);
+      // This attempt's answer is superseded. Drop its redaction holdback as well, or the old
+      // tail would leak into the continuation's first delta (or flush at the end of the turn).
+      deltaRedactor = undefined;
+      announceAnswerNote(note, { replace: true });
       try {
         result = await withTransientRetry(engine, () => runOnce(resumeId, false, SKILL_SWAP_CONTINUATION_PROMPT, swap.model));
       } catch (swapError) {
@@ -2575,6 +2629,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     // the session is healthy, and a newer message is already queued to resume it with this turn's
     // context. Healing it would needlessly evict the warm session and re-run the abandoned message.
     if (!fresh && !result.interrupted && isEmptyResult(result)) {
+      if (nativeCompact) throw new Error("Compaction returned no output; the existing session was preserved. Try /compact again or send a normal message.");
       if (skillSwapNote) {
         // Same posture as the capacity continuation: the first attempt's work is in the session,
         // and a fresh-session heal would replay the request from scratch on top of it.
@@ -2723,10 +2778,9 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       model: model || resolveCurrentModel(finalResult),
     };
   } catch (error) {
-    // Backend credential gates fail before the provider catch. Add only diagnostic pin facts;
-    // keep the runtimeCredential classification, and never treat it as a reason to cross to the
-    // other harness (the selection's own other licenses were already tried at the gate).
-    if (error?.details?.runtimeCredential && runtimePinned) {
+    // Credential gates and license-pool failures can bypass the primary provider catch. Preserve
+    // diagnostic pin facts for their terminal error too, without authorizing any new replay.
+    if (runtimePinned && (error?.details?.runtimeCredential || error?.details?.providerError === true)) {
       error.details = { ...error.details, runtimePinned: true, pinnedEngine: engine, pinnedModel: model || "" };
     }
     // A retry/fallback can hit a newly exhausted cap after a primary attempt. Preserve that

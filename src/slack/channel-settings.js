@@ -724,7 +724,10 @@ function runtimeRow(scope, data = {}, state, { reset = false } = {}) {
   // so the row still shows what is stored instead of silently reading as the default.
   const shown = { ...values, engine: values.engine ? harnessOf(values.engine) || values.engine : "" };
   const select = (field) => {
-    const options = [{ label: inherited[field] ? `${inherited[field]} (default)` : "Default", value: SETTINGS_DEFAULT_VALUE }, ...lists[field]];
+    // An inherited harness the channel's policy does not approve is not a choice while another
+    // harness is stored; with nothing stored it stays, so the row still shows what is in force.
+    const offerDefault = !(field === "engine" && data.inheritedApproved === false && shown.engine);
+    const options = [...(offerDefault ? [{ label: inherited[field] ? `${inherited[field]} (default)` : "Default", value: SETTINGS_DEFAULT_VALUE }] : []), ...lists[field]];
     const known = options.some((entry) => entry.value === shown[field]);
     const unknown = { label: field === "engine" ? harnessLabel(shown[field]) || String(shown[field]) : String(shown[field]), value: shown[field] };
     const list = (known || !shown[field] ? options : [...options, unknown]).slice(0, 100).map((entry) => option(entry.label, entry.value));

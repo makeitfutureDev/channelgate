@@ -3,9 +3,14 @@
 // Note the asymmetry with Google Chat: there is nothing to "start" on the inbound side. Teams pushes
 // to us, so the transport's job is to hold a verified handler that the Express app can route to and
 // to prove the outbound credentials work before reporting itself connected.
+import { pendingActivityReader } from "../pending-activity.ts";
+import { notifyThreadChanged } from "../../gateway/thread-changes.js";
+import { isStopActiveCommand } from "../stop-active-command.ts";
 import { createTeamsFileResolver } from "./files.js";
 import { createTeamsHistory } from "./history.js";
 import { createHash, randomUUID } from "node:crypto";
+import { forkSessionHolds } from "../fork-session-holds.ts";
+import { teamsForkInbound } from "./thread-forks.ts";
 import { createDurableInbox } from "../durable-inbox.js";
 import { createTeamsGraphEvents } from "./graph-events.js";
 import { createTeamsEventStore } from "./event-store.js";
@@ -84,6 +89,7 @@ export async function startTeams({
     allowedDriveIds: fileDriveIds,
   }) : null;
   const connector = deps.connector || createTeamsConnector({ auth, capabilities, api, apiForServiceUrl: deps.apiForServiceUrl, botId, tenantId, serviceUrl, log });
+  connector.deliveryIdentity = appId ? JSON.stringify([appId, tenantId || ""]) : "";
   const jwks = deps.jwks || createJwksCache();
   let graph = null;
   let eventStore = null;
@@ -93,6 +99,8 @@ export async function startTeams({
   let graphControlInbox = null;
   let noticeInbox = null;
   const graphEventsEnabled = allMessageEvents === true;
+  const sourceHolds = forkSessionHolds(() => { botInbox.wake?.(); dispatchInbox?.wake?.(); });
+  connector.holdSession = sourceHolds.acquire;
   const queueKey = inbound => JSON.stringify([inbound.conversationId, sessionKeyForMessage(inbound)]);
   const botNamespace = `msteams-bot:${appId}`;
   const graphNamespace = `msteams-graph-dispatch:${appId}`;
@@ -114,6 +122,7 @@ export async function startTeams({
     const payload = fromJson(row.data, {});
     return payload.inbound || normalizeActivity(payload.activity, { botId, activationReactions: getActivationReactions() });
   };
+  connector.pendingForActivity = pendingActivityReader([botNamespace, graphNamespace], pendingInbound);
   connector.pendingForSession = async ({ conversationId, sessionKey, isEligible = async () => true }) => {
     const rows = pendingRows(conversationId, sessionKey);
     const eligible = [];
@@ -143,6 +152,11 @@ export async function startTeams({
       let cancelled = 0;
       for (const row of rows) cancelled += Number(cancel.run(row.namespace, row.event_id).changes);
       db.exec("COMMIT");
+      for (const row of rows) {
+        const fork = fromJson(row.data, {}).fork;
+        if (fork) connector.settleFork?.(fork.id);
+      }
+      if (cancelled) notifyThreadChanged({ channelId: conversationId, threadTs: sessionKey });
       return { allowed: true, cancelled };
     } catch (error) { db.exec("ROLLBACK"); throw error; }
   };
@@ -255,7 +269,7 @@ export async function startTeams({
       log,
     };
     dispatchInbox = deps.graphDispatchInbox || (deps.createInbox || createDurableInbox)({
-      ...graphDispatchOptions, namespace: graphNamespace,
+      ...graphDispatchOptions, namespace: graphNamespace, isReady: sourceHolds.isReady,
       queuedNamespace: ({ inbound }) => ["stop", "ack", "reopen"].includes(inbound?.reactionAction) ? `msteams-graph-controls:${appId}` : null,
     });
     graphControlInbox = deps.graphControlInbox || (deps.createInbox || createDurableInbox)({
@@ -407,6 +421,12 @@ export async function startTeams({
     // The row's id is the activity's fingerprint, except a "Run again" replay's own id; either way
     // the dispatcher learns it from the row it is running (`eventId`, set below).
     handle: async payload => {
+      // Only the daemon's enqueue below can set fork beside inbound. Webhook payloads wrap
+      // the verified activity under a separate key, even when a wire activity has extra fields.
+      if (payload.fork) {
+        const eventId = payload.retryId ? `retry:${payload.retryId}` : `fork:${payload.fork.id}`;
+        return withWorking(namespace, eventId)(payload.inbound, { fork: payload.fork });
+      }
       const eventId = payload.retryId ? `retry:${payload.retryId}` : payload.inbound ? payload.eventId : activityFingerprint(payload.activity);
       connector.queuedEventStarted?.({ kind: "bot", eventId });
       // A message action's request (message-actions.ts) is accepted already normalized: its
@@ -426,8 +446,13 @@ export async function startTeams({
     log,
   });
   const botInbox = deps.botInbox || (deps.createInbox || createDurableInbox)({
-    ...botInboxOptions(botNamespace), namespace: botNamespace,
+    ...botInboxOptions(botNamespace), namespace: botNamespace, isReady: sourceHolds.isReady,
   });
+  connector.startForkTurn = turn => {
+    const inbound = teamsForkInbound(turn);
+    const accepted = botInbox.accept({ id: `fork:${turn.fork.id}`, conversationId: queueKey(inbound), payload: { inbound, fork: turn.fork } });
+    if (!accepted?.accepted) throw new Error("The Teams fork opening request could not be queued.");
+  };
   const controlInbox = deps.botControlInbox || (deps.createInbox || createDurableInbox)({
     ...botInboxOptions(`msteams-bot-controls:${appId}`), namespace: `msteams-bot-controls:${appId}`, concurrencyGroup: "platform-controls",
   });
@@ -454,7 +479,7 @@ export async function startTeams({
     acceptActivity: ({ activity, serviceUrl: sourceUrl }) => {
       const inbound = normalizeActivity(activity, { botId, activationReactions: getActivationReactions() });
       const isControl = inbound && (inbound.trigger === "reaction" ? ["stop", "ack", "reopen"].includes(inbound.reactionAction)
-        : /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(inbound.text)
+        : isStopActiveCommand(inbound.text) || /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(inbound.text)
           || SESSION_CONTROL_COMMAND.test(inbound.text));
       const selectedInbox = isControl ? controlInbox : botInbox;
       const conversationId = inbound ? queueKey(inbound)

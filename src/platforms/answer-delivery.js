@@ -8,6 +8,13 @@ import { postFormatted } from "./connector.js";
 // One answer, formatted for the surface, replacing the placeholder where the surface allows it.
 // A long answer is split at the platform's cap; the FIRST chunk edits the placeholder and the rest
 // are posted after it, so the "Working on it…" line never survives next to the real answer.
+/** @param {object} connector
+ * @param {object} message
+ * @param {{messageId: string, conversationId?: string, threadKey?: string} | null} placeholder
+ * @param {string} text
+ * @param {(sent: {messageId: string, conversationId?: string, threadKey?: string}) => void} rememberReply
+ * @param {string} footer
+ * @param {object | null} menu */
 export async function deliverConversationAnswer(connector, message, placeholder, text, rememberReply = () => {}, footer = "", menu = null, { resolveNames = true } = {}) {
   const adapter = platformOr(connector.platform);
   const directory = resolveNames ? await connector.directory?.(message.rawConversationId).catch(() => null) : null;
@@ -21,6 +28,7 @@ export async function deliverConversationAnswer(connector, message, placeholder,
   const chunks = formatted.chunks.length ? formatted.chunks : [{ text, mentions: [] }];
 
   if (placeholder?.messageId && adapter.capabilities.messageEdit) {
+    let edited = false;
     try {
       await connector.edit({
         conversationId: placeholder.conversationId || message.rawConversationId,
@@ -30,6 +38,11 @@ export async function deliverConversationAnswer(connector, message, placeholder,
         ...(chunks.length === 1 && footer ? { footer } : {}),
         ...(chunks.length === 1 && menu ? { menu } : {}),
       });
+      edited = true;
+    } catch {
+      // A missing placeholder can be replaced by a fresh post.
+    }
+    if (edited) {
       for (const [index, chunk] of chunks.slice(1).entries()) {
         rememberReply(await connector.post({
           conversationId: message.rawConversationId,
@@ -41,9 +54,6 @@ export async function deliverConversationAnswer(connector, message, placeholder,
         }));
       }
       return;
-    } catch (err) {
-      // The placeholder may have been deleted, or the edit budget exhausted. Falling through to a
-      // fresh post is the difference between a visible answer and a silent one.
     }
   }
   await postFormatted(connector, {

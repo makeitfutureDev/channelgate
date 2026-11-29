@@ -20,6 +20,7 @@
 
 import { normalizeName } from "./directory.js";
 import { createMentionResolver } from "../platforms/format/mentions.js";
+import { splitCode } from "../platforms/format/code-regions.ts";
 
 const MAX_CELL = 80; // cap very long table cells so a code-block grid stays readable
 
@@ -223,6 +224,7 @@ const slackMentions = createMentionResolver({
   normalizeName,
   render: (id) => `<@${id}>`,
   defang: (text) => defangControlSeqs(text),
+  defangProse: (text) => escapeControlSeqs(text),
   broadcastNames: ["here", "channel", "everyone", "group"], // Slack broadcasts, not people
 });
 
@@ -244,13 +246,16 @@ export function createMentionStream(dir) {
 // model-authored Slack control sequences (<!channel>, <@U…>, <#C…>) would render LIVE — a
 // prompt-injected broadcast in the highest-traffic path. Defang just the opening "<" of those
 // shapes in non-code text; the stream's own sanctioned mentions are inserted AFTERWARDS by
-// resolveMentions, so they stay live. Code spans are left byte-exact.
+// resolveMentions, so they stay live. Fenced blocks and code spans are left byte-exact — a renderer
+// shows an entity inside code literally — but only where code-regions.ts is CERTAIN the region is
+// code; anything doubtful is treated as prose.
 export function defangControlSeqs(text) {
   if (!text) return text || "";
-  return text
-    .split(/(`[^`]*`)/)
-    .map((s) => (s.startsWith("`") && s.endsWith("`") ? s : s.replace(/<(?=[!@#])/g, "&lt;")))
-    .join("");
+  return splitCode(text).map((p) => (p.code ? p.text : escapeControlSeqs(p.text))).join("");
+}
+
+function escapeControlSeqs(text) {
+  return text.replace(/<(?=[!@#])/g, "&lt;");
 }
 
 

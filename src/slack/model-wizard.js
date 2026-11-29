@@ -26,7 +26,8 @@ import { getChannelEntry, getChannelMeta, patchChannelMeta, isAdmin, isApproved 
 // admin UI's save and the `/mode` command (config/channel-audit.js). Thread-scope picks are not:
 // they live in the thread override store, never in the channel's meta.
 import { logChannelPolicyChange } from "../config/channel-audit.js";
-import { assertChannelEngineApproved } from "../gateway/channel-engines.js";
+import { assertChannelEngineApproved, isChannelEngineApproved } from "../gateway/channel-engines.js";
+import { conversationEngine } from "../gateway/effective-meta.js";
 import { getEngine, getEnginePool } from "../config/settings.js";
 import { effectiveMeta } from "../gateway/run.js";
 import { isAuthorized } from "../gateway/modes.js";
@@ -210,17 +211,21 @@ export function modelWizardEngineBlocks({ scope, threadTs, meta, threadEngine = 
   const current = scope === "thread"
     ? (threadEngine ? selectionLabel({ engine: threadEngine, pool: threadPool, meta }) : "channel default")
     : (meta.engine ? selectionLabel({ engine: meta.engine, pool: meta.licensePool, meta }) : "gateway default");
+  // A channel-scope "Use defaults" clears the channel's harness, handing it to what it inherits.
+  // While a harness is stored and Approved harnesses leave the inherited one out, that clear is
+  // refused (store.js), so it is not offered — as the Settings channel-default row does not.
+  const offerReset = scope === "thread" || !meta.engine || isChannelEngineApproved(meta, conversationEngine({ ...meta, engine: "", licensePool: "" }));
   return [
     { type: "section", text: { type: "mrkdwn", text: `*Which harness?* — for ${wizardScopeLabel(scope, meta.isDM)}\nCurrent: \`${current}\`` } },
     {
       type: "actions",
       elements: [
         ...OFFERED_HARNESSES(meta).map((choice) => button(`cg_mw_engine_${choice.value}`, choice.label)),
-        button(MODEL_WIZARD_ENGINE_RESET_ACTION, "Use defaults"),
+        ...(offerReset ? [button(MODEL_WIZARD_ENGINE_RESET_ACTION, "Use defaults")] : []),
         backButton(MODEL_WIZARD_BACK_SCOPE_ACTION, { scope, threadTs }),
       ],
     },
-    { type: "context", elements: [{ type: "mrkdwn", text: "Step 2 of 4 — model and effort next. *Use defaults* instead clears the harness/model/effort overrides for this scope. *← Back* returns to the scope step." }] },
+    { type: "context", elements: [{ type: "mrkdwn", text: `Step 2 of 4 — model and effort next.${offerReset ? " *Use defaults* instead clears the harness/model/effort overrides for this scope." : ""} *← Back* returns to the scope step.` }] },
   ];
 }
 

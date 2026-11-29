@@ -4,13 +4,15 @@
 // to the agent as if someone said it starts a turn nobody asked for. The check is strict: the
 // ENTIRE transcript must be phantom material; a real sentence that happens to contain "thank you"
 // is kept untouched, and so is a short real reply ("okay", "thanks", "bye"), which can be an answer
-// to the agent. (List adapted from Hermes Agent's voice-mode filter, MIT.)
+// to the agent. Silence itself is measured before the model runs (transcribe.js), so a bare word
+// such as "you" is never on this list: from audible audio it is what the person said.
+// (List adapted from Hermes Agent's voice-mode filter, MIT.)
 
 export const WHISPER_TAG = /\[[^\]]{0,40}\]|\((?:[^)]{0,40})\)|♪+|\*[^*]{0,30}\*/g;
 const PHANTOMS = [
   "thanks for watching", "thank you for watching", "thank you so much for watching",
   "thanks for listening", "thank you for listening", "please subscribe", "subscribe", "like and subscribe", "please like and subscribe",
-  "don't forget to subscribe", "see you next time", "see you in the next video", "you",
+  "don't forget to subscribe", "see you next time", "see you in the next video",
   "subtitles by the amara org community", "subtitles by", "transcription by castingwords", "captions by", "translated by",
   "silence", "music", "applause", "laughter",
   "untertitel der amara org community", "untertitel im auftrag des zdf", "sous titres réalisés par la communauté d'amara org",

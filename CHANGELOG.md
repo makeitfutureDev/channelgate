@@ -103,8 +103,94 @@
   space (it is never deleted). Off until a Workspace administrator approves the Chat app's
   `chat.app.spaces` and `chat.app.memberships` scopes and an admin ticks Settings → Google Chat →
   Code spaces; before that a request is refused with the remedy. Teams has no code channels.
+- Teams and Google Chat: loops, `/tasks`, follow-ups, replies to the app's own posts, code spaces
+  and meeting-transcript turns now run on the same message handling as Slack. A loop tick, a typed
+  request and an API run in one session share one queue, so `/stop` reaches all of them.
+- Voice notes: silence is measured before transcription, an audible "you" is kept, and credits
+  Whisper invents from noise are still dropped.
+- Stopping a Slack thread or channel now marks discarded queue cards cancelled and removes their controls.
+- Explicit reply mentions followed by a sentence-ending period now resolve while preserving punctuation.
+- Slack thread history now counts the parent within its message limit and returns the earliest replies that fit.
+- Network-change refusals now guide requests to the target channel’s own controls or an admin.
+
+- Slack retries identify previously delivered root attachments whose local copies are gone,
+  guiding the agent to fetch them with `slack_download_file` instead of asking for a re-upload.
+- Agent conversations re-check the requester's access before each continued message reaches the
+  other channel. If access lapsed during the answer, nothing is sent and the asking thread is told.
+- Slack Settings no longer offers "Inherited default" for a channel's harness when the channel's
+  Approved harnesses leave that harness out; picking it was refused on save.
+- Clearing a channel's default harness is now refused everywhere (Teams Settings, the `/model`
+  wizard's "Use defaults", typed commands, the API) when Approved harnesses leave the inherited
+  harness out, and those controls are not offered; the bulk runtime reset keeps such a channel's harness.
+- Activity shows which request is running and which requests are queued in each visible thread.
+  Send `stop active` in the thread to stop the current turn and keep the queue. Slack keeps ▶️
+  on the root through a handoff and removes it when the thread becomes idle.
+- Voice requests keep the caller's identity and queue position across restart. When execution
+  has already started and its outcome is unknown, the gateway tells the thread.
+- Completed chat replies can be delivered after reconnect without another engine run.
+  A recovered reply is labeled when an earlier copy may already have reached the thread.
+- Teams and Google Chat now record interactive usage for consecutive turns on the same connector.
+- Slack marks running threads with ▶️ on the root message and clears its reaction when the last turn ends.
+- Fork a Teams channel discussion into separate threads with `/fork` or an approved batch.
+  Each child starts from a copy of the source agent session and is owned by the requester.
+  Slack, Google Chat and Teams share fork settings and batch execution.
+- Eligible admin dashboard, Activity layout and Calls updates can be verified and rolled back while the
+  same gateway instance continues running agent turns. Open tabs retain their prior assets.
 
 ## 0.7.0 — candidate, pending approval
+
+- Same-session skill model swaps now open the Slack reply with the switch note and remove the
+  abandoned attempt's partial answer, while preserving the tool timeline and both usage records.
+
+- A running thread is never shown as Done. Activity, Slack Home and the Teams/Google Chat lists
+  show it as Working (or Waiting) while it runs. Done is refused until the work stops. A new
+  run in a done thread, including a schedule or loop tick, reopens it.
+
+- Admins can switch an organization, conversation or personal variable between secret and
+  readable from the admin console's Variables tables (**Make readable**, with confirmation, or
+  **Make secret**) without re-entering its value. The same buttons are now in Slack's
+  🔑 Variables / `/secrets` modal. Before, only Slack Settings → Variables and `set_secret_mode`
+  could switch a variable, so a private key that a program needed raw had to be pasted again.
+- Scheduled answers and API answers that requested outcome reporting strip invalid or unfinished
+  automation outcome blocks while preserving other code fences. Scheduled output with a missing
+  or invalid report now includes an explicit outcome-not-reported notice when delivery is enabled,
+  including saved delivery retries. Thread loop ticks receive no missing-report notice; API runs
+  without outcome reporting preserve their response content.
+- Silent voice clips now report **No speech detected** before local Whisper can invent a word
+  and start an agent turn. Audible short words and completed Slack transcript fallback still work.
+
+- Folder browsing (`list_folders` and the working-folder picker) no longer lists a link to a file,
+  such as a channel's `AGENTS.md`, as a folder. Links to folders are still listed.
+
+- Slack: a 🤖 activation reaction on a thread's first message now starts the agent on the first try,
+  even when the message already has replies. Previously it was ignored until the agent had been
+  `@mentioned` once in that thread. Reactions on replies in threads the agent does not manage are
+  still ignored.
+
+- Slack to-do Lists now accept Assignee, Due Date and Completed values when adding or updating
+  items, instead of failing with `invalid_input_type`. Assignees and due dates can be cleared,
+  and completed items can be reopened.
+
+- SSH access: a channel whose SSH host key had become group-readable (`0640`, for example after
+  a copy or a restore) refused every SSH and VS Code session before the handshake, because
+  OpenSSH rejects an unprotected private key. The gateway now resets the key to `0600` before
+  each session; restart the gateway once after updating.
+- Pass Claude `/compact` and its optional focus instructions as a bare native command through cold,
+  warm, queued and recovered turns; normalize mixed-case Slack command names. Require an existing
+  session, preserve it on failure and prevent fallback or fresh-session healing. Ignore attachments
+  with a notice for fresh uploads and prevent stopped-command replay. Missing/mismatched session
+  notices no longer classify as disabled engines; unsupported-engine notices name the effective
+  engine. Codex keeps its daemon-side refusal.
+
+- App Home → Activity → My threads: Next now moves past page 1. Previous and Next on a middle
+  page shared one action id, so Slack rejected that page and the view stayed on page 1.
+
+- The network-control tool and administration guide now explain the exact administrator-approved
+  private/loopback route exception and that raw tunnels still obey the network switch.
+
+- Codex recognizes statusless ChatGPT unsupported-model refusals and retries rejected channel
+  defaults with the compatible gateway default. Explicit thread and per-run model pins retain
+  the provider error and manual-switch hint.
 
 - Composio calls the gateway refuses now say why (for example a batch's `tools` sent as text
   instead of a list, or a disabled executor and what to use instead), so the agent can correct the
@@ -1115,6 +1201,10 @@ release gates. Stable promotion and publication require approval of the exact te
 
 ### Beta development notes
 
+- Slack Home hides Done while a thread is Working or Waiting, keeps reminders unchanged after a refused stale click, and shows when running work started.
+- Ignore Slack App Home navigation callbacks whose actor or tab value is not a string, so a
+  malformed `["activity"]` tab or a numeric/object actor no longer loads and publishes a Home view;
+  the other Home controls refuse a non-string actor before writing a user record.
 - Fix threads failing with `runtime usage inspection failed` after shared channel history
   activated: a thread born before shared history is now reset by the harness that owns its
   session even when the channel default moved to Codex EU, the Codex usage probe no longer aborts

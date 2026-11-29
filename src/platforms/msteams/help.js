@@ -15,7 +15,7 @@ const SHORTCUTS = [
   '`/model` — Choose the harness, model and effort.',
   '`/settings` — Open your settings in a private Teams popup.',
   '`/files` — Open this workspace from the current conversation.',
-  '`/stop` — Stop this session’s active and queued work.',
+  '`/stop` — Stop this session’s active and queued work. Send `stop active` to keep queued requests.',
 ];
 const COMMAND_HINT = 'In channels and groups, mention me before a command: `@agent /help`.';
 
@@ -39,6 +39,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
       ] },
       { title: 'Your current session', rows: [
         '`/status` — See the harness, model, effort and active/queued requests.',
+        '`/fork <request>` — Start a separate thread from the current session in a Teams channel.',
         '`/jobs` — List running background jobs.',
         '`/model` — Open the harness, model and effort picker. Choose a combination and Apply.',
         '`/model [harness] [model|default]` — Change the runtime directly, subject to policy.',
@@ -49,7 +50,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/context` — See how much of the context window the last turn used.',
         '`/compact` — Compact this session on Claude Code; on Codex use `/clear`.',
         '`/loop [stop]` — Show or stop this session’s loop.',
-        '`/stop` or `/cancel` — Stop this session’s active and queued work and its loop.',
+        '`/stop` or `/cancel` — Stop this session’s active and queued work and its loop. Send `stop active` to keep queued requests.',
         '`/clear` — Stop and clear this session. Your next request starts fresh.',
         'Only the run author or an administrator may stop a request. New requests for the same session queue while I work, with Steer and Cancel buttons.',
       ] },

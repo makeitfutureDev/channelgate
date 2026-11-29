@@ -11,13 +11,13 @@ import { cronMatches, elapsedMinutes } from "../util/cron.js";
 import { runMessage as defaultRunMessage } from "./run.js";
 import { applyLoopWakeup, consumeTick, isLoopRow, stopThreadLoops, threadLoops } from "./loops.js";
 import { logEvent } from "../util/logger.js";
-import { automationPrompt, classifyScheduleResult, suppressScheduleResult } from "./schedule-outcome.js";
+import { automationPrompt, classifyScheduleResult, suppressScheduleResult, stripAutomationResult } from "./schedule-outcome.js";
 import { createScheduleRun, getScheduleRun, updateScheduleRun, appendScheduleRunEvent } from "./schedule-runs.js";
 import { recordTaskOutcome, recordRunEvent, alertFailureStreak } from "./automation-run-recorder.js";
 import { redactLogValue } from "../util/redact.js";
 import { normalizeUsage, createUsageBank } from "./usage.js";
 import { deliverResult, postNoticeWithMenu } from "../slack/deliver.js";
-import { runQueue } from "../slack/message-lifecycle.js";
+import { runQueue } from "./thread-turn-owner.ts";
 import { asConnector, postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
 import { enterConversationLane } from "../platforms/session-controls.ts";
 import { platformSupports } from "../platforms/registry.js";
@@ -97,6 +97,13 @@ async function deliverScheduledResult(client, sched, result, threadTs, deliver, 
     updateScheduleRun(sched.activeRunId, { deliveryStatus: "suppressed" });
     appendScheduleRunEvent(sched.activeRunId, { kind: "delivery_suppressed" });
     return;
+  }
+  // Saved checkpoints may predate report stripping; never reclassify a saved valid outcome.
+  result = { ...result, content: stripAutomationResult(result.content) };
+  // Thread loop ticks use the plain prompt, without an outcome-report instruction.
+  if (!(isLoopRow(sched) && sched.resumeThread) && result.automationOutcome?.source === "unreported") {
+    const notice = `Automation outcome not reported: ${result.automationOutcome.summary}`;
+    result.content = [result.content.trim(), notice].filter(Boolean).join("\n\n");
   }
   if (sched.delivery === "dm-on-match") {
     if (isQuietMatch(sched, result)) {
@@ -385,7 +392,8 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
     // by joining the foreground per-thread FIFO — a tick joins the same queue, for the same reason.
     // Every other schedule keeps its synthetic key, which by construction collides with nothing.
     const loopRunKey = loopTick ? `${sched.slug}::${sched.threadTs}` : "";
-    const loopHandle = loopTick ? { aborted: false, controller: new AbortController(), authorId: sched.createdBy, loop: true } : null;
+    const loopHandle = loopTick ? { aborted: false, controller: new AbortController(), authorId: sched.createdBy, runId: `loop:${sched.activeRunId}`,
+      origin: "loop_tick", channelId: sched.channelId, threadKey: sched.threadTs, loop: true } : null;
     // A surface whose ingest owns its session lanes (Teams, Google Chat) serializes the tick in that
     // same lane instead, which is where its people's turns run and where its /stop looks.
     const sessionLanes = loopTick ? asConnector(client)?.conversationLanes : null;

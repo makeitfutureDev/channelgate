@@ -16,12 +16,11 @@ import { normalizeComposioSdkPolicy } from "../../config/composio-sdk-policy.js"
 import { hasAutomaticUpdateEntitlement, MANUAL_UPDATE_MESSAGE } from "../../ee/update-entitlement.js";
 import { Router } from "express";
 import { syncWorkspaceSkillsOrThrow } from "../../gateway/skills/workspace-sync.js";
-import { readdir } from "node:fs/promises";
 import { realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { forbiddenWorkDirReason } from "../../gateway/workdir-boundary.js";
-import { allowedFsRoot, allowedFsRoots, allowedRootFor, resolveWithinRoots, resolveWithinRoot, pathWithin, hashPassword, verifyPassword } from "../security.js";
+import { allowedFsRoot, allowedFsRoots, allowedRootFor, listSubfolderNames, resolveWithinRoots, resolveWithinRoot, pathWithin, hashPassword, verifyPassword } from "../security.js";
 import { listAvailableSkills } from "../../gateway/folders.js";
 import { getSkill, listSkills as listCatalogSkills } from "../../gateway/skills/catalog.js";
 import { foreignPersonalSkillError, newForeignPersonalSkillGrants } from "../../gateway/access-grants.js";
@@ -79,8 +78,8 @@ import { isValidModel } from "../../slack/util.js";
 import { MODEL_SHORTCUT_NAME_RE, MAX_MODEL_SHORTCUTS, effortShortcut } from "../../config/model-shortcuts.js";
 // Organization-wide environment secrets. WRITE-ONLY, exactly like the per-channel ones:
 // listOrgEnv is the only shape that may leave the process (config/scoped-env.js).
-import { listOrgEnv, patchOrgEnv } from "../../config/scoped-env.js";
-import { normalizeEnvName, swapRuleFieldsFrom } from "../../config/channel-env.js";
+import { listOrgEnv, patchOrgEnv, patchSecretEntry } from "../../config/scoped-env.js";
+import { normalizeEnvName, parseExposureChange, swapRuleFieldsFrom } from "../../config/channel-env.js";
 import { detectServiceManager, requestShutdown, restartExitCode } from "../../gateway/shutdown.js";
 import { invalidateAllSessions, authEnabled, adminSession, requireRecentAdminAuth, passkeysConfigured } from "../auth.js";
 import { readSecret } from "../secrets.js";
@@ -1064,11 +1063,7 @@ export function createSettingsRouter({
       const dir = resolveWithinRoots(req.query.path ? String(req.query.path) : roots[0], roots);
       if (!dir) return res.status(400).json({ error: `path is outside the allowed root${roots.length > 1 ? "s" : ""} (${roots.join(", ")})` });
       const root = allowedRootFor(dir, roots);
-      const entries = await readdir(dir, { withFileTypes: true });
-      const dirs = entries
-        .filter((e) => e.isDirectory() || e.isSymbolicLink())
-        .map((e) => ({ name: e.name, path: path.join(dir, e.name) }))
-        .sort((a, b) => a.name.localeCompare(b.name));
+      const dirs = (await listSubfolderNames(dir)).map((name) => ({ name, path: path.join(dir, name) }));
       const parent = path.dirname(dir);
       const parentOk = parent !== dir && pathWithin(root, parent);
       const assignedConversations = workspaceAssignmentsAtPath(await listChannels(), dir);
@@ -1145,6 +1140,24 @@ export function createSettingsRouter({
       // Name only. The audit trail must never carry what was set.
       logEvent("org_env_set", { name, actor: ORG_SECRET_ACTOR });
       res.json({ ok: true, vars });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  // Switch one variable between secret (a proxy placeholder) and readable (the raw value) without
+  // re-entering it. The value is never read or returned; the audit line carries the name and mode.
+  router.patch("/org-secrets/:name", async (req, res, next) => {
+    try {
+      const name = normalizeEnvName(req.params.name);
+      try {
+        const exposure = parseExposureChange(req.body);
+        await patchSecretEntry({ scope: "organization", name: req.params.name, exposure });
+        logEvent("secret_mode_set", { scope: "organization", name, exposure, actor: ORG_SECRET_ACTOR });
+      } catch (e) {
+        return res.status(e.statusCode || 400).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
+      }
+      res.json({ ok: true, vars: listOrgEnv() });
     } catch (e) {
       next(e);
     }
