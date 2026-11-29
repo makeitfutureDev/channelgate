@@ -116,7 +116,10 @@ export function register(server, ctx) {
       if (meta.codeChannel.archivedAt) return text("🚫 This code channel is archived.");
       const lines = [];
       if (title) {
-        try { await renameCodeChannel(meta.channelId, title, api); lines.push(`✔️ Title: ${title.trim()}`); }
+        try {
+          const { appliedTitle } = await renameCodeChannel(meta.channelId, title, api);
+          lines.push(`✔️ Title: ${appliedTitle || title.trim()}${appliedTitle && appliedTitle !== title.trim().slice(0, 200) ? " (Slack refuses `:` and most other punctuation in session titles)" : ""}`);
+        }
         catch (error) { lines.push(`❌ Title: ${error.message}`); }
       }
       if (Array.isArray(context_items) && context_items.length) {

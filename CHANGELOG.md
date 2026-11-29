@@ -6,6 +6,8 @@
   refuses session titles containing `:` and most other punctuation. Other thread titles Slack
   refuses for their characters are retried once without them, and title-write diagnostics now keep
   Slack's own error code.
+- Slack code-channel session titles containing `:` or other punctuation that Slack refuses are
+  retried once without it, at opening and on rename; the opening status is set either way.
 - Choosing Read-only in Slack Settings on a channel with Auto on now saves Read-only with Auto
   cleared; it previously saved Worker with Auto still on. The admin channel API likewise treats an
   unchanged `autoMode: true` sent with `profile: "read"` as carried over and saves Read-only.

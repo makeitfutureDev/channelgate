@@ -377,6 +377,31 @@ test("open_code_channel is a card the requester confirms; the saved call opens t
   });
 });
 
+// Live Slack refuses a session title carrying ":" (and most other ASCII punctuation) with
+// invalid_name; the code-channel helper surfaces it as `.code`.
+function titleRefusingSlack({ refuseAllTitles = false } = {}) {
+  const slack = fakeSlack();
+  const api = async (method, payload) => {
+    if ("title" in payload && (refuseAllTitles || /[:;#<>&/?=*|]/.test(payload.title))) {
+      slack.calls.push([method, payload]);
+      throw Object.assign(new Error(slackCc.describeCodeChannelError("invalid_name", method)), { code: "invalid_name" });
+    }
+    return slack.api(method, payload);
+  };
+  return { ...slack, api };
+}
+
+test("update_code_channel reports the title Slack actually accepted", async () => {
+  const codeEntry = await getChannelEntry(CODE);
+  const slack = titleRefusingSlack();
+  await withTools({ channelId: CODE, slug: codeEntry.slug, threadKey: core.CODE_CHANNEL_SESSION_KEY, overrides: { codeChannelApi: slack.api } }, async (client) => {
+    const out = bodyText(await client.callTool({ name: "update_code_channel", arguments: { title: "Export: CSV + PDF" } }));
+    assert.match(out, /✔️ Title: Export - CSV PDF \(Slack refuses `:` and most other punctuation in session titles\)/);
+    const plain = bodyText(await client.callTool({ name: "update_code_channel", arguments: { title: "Export CSV" } }));
+    assert.match(plain, /✔️ Title: Export CSV$/m);
+  });
+});
+
 test("update_code_channel works only inside a code channel and publishes tabs, context items and the title; archive is a card anyone there approves", async () => {
   const codeEntry = await getChannelEntry(CODE);
   const slack = fakeSlack();
@@ -420,6 +445,45 @@ test("update_code_channel works only inside a code channel and publishes tabs, c
 });
 
 // ── declarations: capability, guide, manifest, tool inventory ─────────────────────────────
+
+test("code-channel session titles Slack refuses for their characters are retried once in the accepted form", async () => {
+  const slack = titleRefusingSlack();
+  await slackCc.setCodeChannelStatus(CODE, "active", { title: "Fix: export button / report?" }, { api: slack.api });
+  assert.deepEqual(slack.of("agents.sessions.setStatus").map((p) => p.title), ["Fix: export button / report?", "Fix - export button report"]);
+  const renamed = await slackCc.renameCodeChannel(CODE, "  Ship #12: CSV export  ", { api: slack.api });
+  assert.equal(renamed.appliedTitle, "Ship 12 - CSV export");
+  assert.deepEqual(slack.of("agents.sessions.rename").map((p) => p.title), ["Ship #12: CSV export", "Ship 12 - CSV export"]);
+  // An accepted title is sent once, unchanged.
+  const plain = titleRefusingSlack();
+  assert.equal((await slackCc.renameCodeChannel(CODE, "Export button (v2), step-3.", { api: plain.api })).appliedTitle, "Export button (v2), step-3.");
+  assert.equal(plain.of("agents.sessions.rename").length, 1);
+});
+
+test("a code-channel title Slack still refuses never costs the session its status; other errors still surface", async () => {
+  const slack = titleRefusingSlack({ refuseAllTitles: true });
+  await slackCc.setCodeChannelStatus(CODE, "active", { title: "Fix: export", username: "Opus" }, { api: slack.api });
+  assert.deepEqual(slack.of("agents.sessions.setStatus"), [
+    { channel_id: CODE, status: "active", username: "Opus", title: "Fix: export" },
+    { channel_id: CODE, status: "active", username: "Opus", title: "Fix - export" },
+    { channel_id: CODE, status: "active", username: "Opus" },
+  ]);
+  await assert.rejects(slackCc.renameCodeChannel(CODE, "Plain title", { api: slack.api }), (error) => error.code === "invalid_name");
+  const denied = fakeSlack({ refuse: { "agents.sessions.setStatus": "not_authorized" } });
+  await assert.rejects(slackCc.setCodeChannelStatus(CODE, "active", { title: "Fix: x" }, { api: denied.api }), (error) => error.code === "not_authorized");
+  assert.equal(denied.of("agents.sessions.setStatus").length, 1, "only invalid_name earns a retry");
+});
+
+test("a channel-wide renameAgentSession gets the same single accepted-form retry", async () => {
+  resetAgentSessionsMode();
+  const titles = [];
+  const client = { apiCall: async (method, payload) => {
+    titles.push(payload.title);
+    if (payload.title.includes(":")) throw Object.assign(new Error("invalid_name"), { code: "slack_webapi_platform_error", data: { error: "invalid_name" } });
+    return { ok: true };
+  } };
+  assert.equal(await renameAgentSession(client, { channel: CODE, title: "Export: button", channelSession: true }), true);
+  assert.deepEqual(titles, ["Export: button", "Export - button"]);
+});
 
 test("code channels are a declared Slack-only capability with a Slack-only guide, manifest feature and scope", async () => {
   assert.equal(platformSupports("slack", "codeChannels"), true);

@@ -3519,6 +3519,10 @@ their normal streaming behavior.
   (`html` self-contained document, `block_kit` view, `canvas` by id, `pull_request` by URL — which
   also adds a Pull request link to the context bar), adds context-bar items (five in total), renames
   the session, or forces a Code-tab refresh. It refuses outside a code channel and in an archived one.
+  Slack refuses session titles carrying `:` and most other ASCII punctuation (`invalid_name`), so
+  the opening title (the channel name or the task) and a rename are retried once with only letters,
+  digits, spaces, emoji and `. , - ( )` kept (`:` becomes ` - `). The rename reports the title Slack
+  actually accepted. A title Slack still refuses never costs the opening status its write.
 - **Finishing.** `archive_code_channel` posts the wrap-up (shared back into the origin thread by
   Slack), closes the session and archives the channel behind an approval card anyone working in the
   channel can confirm; the row records `archivedAt`. The native Stop button without a thread
