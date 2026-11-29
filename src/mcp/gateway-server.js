@@ -42,6 +42,7 @@ import { getProposal } from "../gateway/skills/catalog.js";
 import { proposalDecider } from "../gateway/skills/authoring.js";
 import { register as registerAgentDirectory } from "./tools/agent-directory.js";
 import { register as registerAgentMail } from "./tools/agent-mail.js";
+import { register as registerMyConversations, conversationRequestProblem } from "./tools/my-conversations.ts";
 import { register as registerQuestions } from "./tools/questions.js";
 import { register as registerSshAccess } from "./tools/ssh-access.js";
 import { register as registerEgressHosts } from "./tools/egress-hosts.js";
@@ -66,7 +67,7 @@ export const text = (t) => ({ content: [{ type: "text", text: t }] });
 // a safe restart, start/inspect a channel's Google Drive sync pass (the pass must run in the daemon
 // so it shares the per-channel in-flight guard and outlives the turn). `kind` is also the /internal/<kind> route name, so the two transports stay in
 // lockstep. A tool never learns which one it is using.
-export const DAEMON_IPC_KINDS = Object.freeze(["background", "approval", "restart", "drivesync", "agent-directory", "agent-mail", "code-channel", "skill-swap", "capability"]);
+export const DAEMON_IPC_KINDS = Object.freeze(["background", "approval", "restart", "drivesync", "agent-directory", "agent-mail", "code-channel", "skill-swap", "capability", "conversations"]);
 
 // Daemon-IPC credentials for the CHILD-PROCESS transport (the /internal/* endpoints). The Claude
 // path forwards CG_APPROVAL_SECRET/CG_PORT via the --mcp-config env; the Codex path can't — its
@@ -341,7 +342,7 @@ function channelDecided(id) {
   }
 }
 
-export function buildControlPlane({ loadMeta, createdBy, principalTrusted, channelId, threadKey, apiPrincipal, agentPrincipal, codeSpaces: codeSpacesOverride }) {
+export function buildControlPlane({ loadMeta, createdBy, principalTrusted, channelId, slug, threadKey, apiPrincipal, agentPrincipal, daemon, codeSpaces: codeSpacesOverride }) {
   const ownSsh = ({ user }) => principalTrusted === true && Boolean(createdBy) && sshRequestTarget(user, createdBy) === createdBy;
   const sudoEdit = (args = {}) => args.sudo === true || (args.sudo !== false && listForChannel(channelId).some((s) => s.id === args.id && s.sudo === true));
   return new Map([
@@ -483,6 +484,16 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
       `Ring your registered iPhone ${in_minutes ? `in ${in_minutes} minutes` : "now"} for this conversation: ${summarize(String(reason || ""), 160)}. The call can access only conversations you are currently allowed to open.` }],
     ["send_agent_message", { authz: "any", tier: "owner", details: ({ to, message }) =>
       `Send a message to the agent in ${summarize(String(to || ""))} on your behalf:\n${summarize(String(message || ""), 1200)}\nIts reply will be posted back into this thread.` }],
+    // A request from the person's own direct message into another of their conversations
+    // (gateway/dm-conversations.ts): it is posted under their name and answered on their access in
+    // ANOTHER channel, so they confirm the exact text first — the same reason as agent mail. The
+    // precheck asks the daemon whether it would be accepted at all (their own direct message, the
+    // Activity page's rule for the destination) before a card is posted. Listing, reading and
+    // marking Done reach only what the person's own Activity page shows them and post no card.
+    ["send_to_my_conversation", { authz: "any", tier: "owner",
+      precheck: (args) => conversationRequestProblem({ principalTrusted: principalTrusted === true, apiPrincipal, agentPrincipal, channelId, slug, threadKey, createdBy, daemon }, args),
+      details: ({ id, channel, request }) =>
+      `${id ? `Send this request into your conversation ${summarize(String(id))}` : `Start a new conversation in ${summarize(String(channel || ""))} with this request`}, under your name:\n${summarize(String(request || ""), 1200)}\nThat channel's agent answers there on your access; the outcome is posted back into this direct message.` }],
     ["archive_code_channel", { authz: "any", tier: "", details: ({ summary }) => `Archive this code channel${summary ? " after posting the wrap-up" : ""}. History and artifact tabs stay readable and searchable; the task branch stays on disk.` }],
   ]);
 }
@@ -687,6 +698,7 @@ export function createGatewayMcpServer(ctx) {
     registerSkills(server, ctx);
     registerAgentDirectory(server, ctx);
     registerAgentMail(server, ctx);
+    if (ctx.toolset === "full") registerMyConversations(server, ctx);
     registerQuestions(server, ctx);
     registerSshAccess(server, ctx);
     registerFileSharing(server, ctx);

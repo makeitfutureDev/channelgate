@@ -323,6 +323,39 @@ mode, secrets and queue. The durable admission that lets a request survive a res
 `src/gateway/delegated-turn.ts`.
 → TEST-PLAN: 0.7.1 conversation service.
 
+### Your other conversations from your direct message (0.7.1, 2026-11-29)
+
+In your own direct message with the agent you can ask about and act on your conversations in
+other channels, with no personal chat account connected: "what is open?", "what did the pricing
+thread conclude?", "tell that thread to also update the README", "ask #sales for the pipeline",
+"mark it done". The agent uses four tools: `list_my_conversations`, `read_my_conversation`,
+`send_to_my_conversation` and `mark_my_conversation_done`.
+
+- **Whose conversations.** Yours only: the list is your Activity page's list, and every
+  conversation is admitted by the Activity page's rule for you. A thread you could not open
+  yourself cannot be read, and a channel you could not post in cannot be sent to.
+- **Where it works.** Only in your own direct message. The gateway decides this from the verified
+  run identity and the direct message's stored owner, never from what the model says. In a
+  channel, a group, an API run or an agent conversation the tools answer with the reason.
+- **Sending a request.** The agent names an existing conversation or a channel (which starts a
+  new conversation). A card in your direct message shows the exact text; only you can approve
+  it, and Auto mode never does. A request that would be refused anyway posts no card and says
+  why. On your click the request is posted in the target thread as
+  "💬 *Your name (via direct message):* …", and that channel's agent answers there in its own
+  container, with its own mode, tools, memory and secrets, as a turn authored by you. It waits
+  on that thread's queue like a typed message.
+- **The outcome.** When the request finishes, a short note is posted back into your direct
+  message thread: the first 1,500 characters of the answer, or the reason it did not finish, and
+  a link to the thread. The note does not start a new turn for the direct message's agent.
+- **Limits.** At most 5 of your requests run or wait at once. A request is up to 4,000
+  characters. The turn's own thread cannot be the target.
+- **Restarts.** An accepted request survives a gateway restart: one that had not started runs
+  under your current access, one that had started is reported as unknown and never repeated.
+  Your direct message is told either way.
+- **Chat systems.** Slack only. In a Teams or Google Chat direct message the tools answer "not
+  available on this chat system yet".
+→ TEST-PLAN: 0.7.1 conversations from the direct message.
+
 ### Thread ownership, stopping and recovery
 
 Chat, voice and foreground API work share one owner per thread. Activity shows the source

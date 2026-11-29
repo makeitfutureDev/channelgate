@@ -574,6 +574,55 @@ Live, once with Claude and once with Codex as the channel's engine, in a private
   and the thread read matches Slack.
 - [ ] Say "mark this thread done". Pass: the thread moves to Completed on the Activity page.
 
+## 0.7.1 conversations from the direct message
+
+Automated: `node --test test/dm-conversations.test.ts test/my-conversations-tools.test.ts test/dm-request-recovery.test.ts test/mcp-control-plane-approval.test.js`.
+Pass: every file passes. Covered there:
+- Identity: the handler serves only a verified author in a direct message whose stored owner is
+  that author. An unverified principal, a missing author, a slug that is not the conversation's,
+  another person's direct message, a channel and an unregistered conversation are refused with
+  403; a chat system without a conversation surface with 501; a dropped connection with 503.
+- List and read return the person's own conversations; another channel's thread is 403, an
+  unknown one 404, a malformed id 400.
+- Send: the request is posted as `💬 *Name (via direct message):* …` in the target thread; the
+  turn is authored by the person with origin `dm_request`; the durable row names where the
+  outcome is reported; usage is recorded as `dm-request`; the outcome is reported to the direct
+  message thread. By channel, the opening message is the request and is posted once.
+- Refusals post nothing and start nothing: empty request, both or neither destination, no
+  access, unknown channel, the turn's own thread, more than 5 requests in flight.
+- Failure: an engine failure is told in the thread and in the direct message.
+- Tools (Claude and Codex): the four tools are offered in a full toolset and withheld from the
+  memory-review and agent-message toolsets; the daemon receives the verified identity and never
+  a model-supplied one; `send_to_my_conversation` is checked first, saved behind an owner-tier
+  card that Auto never approves, and sent only when the saved call is applied; a refusal is an
+  error result and posts no card; API runs and unverified principals never reach the daemon.
+- Restart: an unstarted request runs under current access with its own origin; a started one and
+  one whose access was lost are reported, in the thread and in the direct message.
+
+Live, once with Claude and once with Codex as the DIRECT MESSAGE's engine, in a Slack workspace
+where the tester has at least two threads with the bot in a private test channel (Worker, Auto
+off). Pending live execution.
+- [ ] In your direct message with the bot: "What conversations do I have open?" Pass: the reply
+  lists only threads from your own Activity page, with channel and status, and no approval card
+  appears.
+- [ ] "What happened in the <title> thread?" Pass: the summary matches that thread in Slack; no
+  card appears.
+- [ ] "Tell that thread to add a line 'checked from DM' to notes.md." Pass: a card appears in
+  the direct message with the exact text; after Approve, the thread shows
+  `💬 <your name> (via direct message): …`, the channel's agent answers in the thread, and a note
+  "Finished in #<channel>" with a link appears in the direct message thread.
+- [ ] "Ask #<test channel> what the current branch is." Pass: after Approve, a NEW thread is
+  opened in that channel by the request and the note arrives in the direct message.
+- [ ] Deny a card. Pass: nothing is posted in the target thread.
+- [ ] "Mark the <title> thread done." Pass: the thread moves to Completed on your Activity page.
+- [ ] In a channel thread (not the direct message), ask the same list question. Pass: the bot
+  says the tools work only in your own direct message.
+- [ ] As a second approved user with no access to the private test channel, ask your direct
+  message to read the first user's thread by its id. Pass: refused as not authorized.
+
+Engine-independent (decided by the daemon before any engine starts): the identity rule, the
+access rule, the card and the report back.
+
 ## 0.7.1 Teams and Google Chat features on the shared message flow
 
 Engine-independent (the dispatcher decides before any engine starts), except the last live case.
