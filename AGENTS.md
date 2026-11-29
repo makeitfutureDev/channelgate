@@ -391,7 +391,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   updates (`update.sh` → `update-runner.mjs`), backup and restore (`backup-config.sh`,
   `restore-config.sh`, `restore-drill.sh`, `runtime-maintenance.mjs`), the image
   (`build-image.mjs`), the checks (`run-tests.mjs`, `static-check.mjs` + `static-secret-writes.mjs`
-  — no secret-resolver value written under an artifact dir, `secret-scan.mjs`,
+  — no secret-resolver value written under an artifact dir; `static-layer-imports.mjs` +
+  `layer-import-baseline.json` — no new import of a chat system from outside it, `secret-scan.mjs`,
   `security-coverage.mjs`, `check-dco.mjs`), the nightly CLI canaries, release
   (`release-artifacts.mjs`, `check-release-candidate.mjs`, `reviewed-artifact-fixtures.json`),
   the landing lock (`with-landing-lock.mjs`, a Git ref with liveness checks) and the one-time
@@ -568,6 +569,22 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   the control-sequence escaping contract for its own platform. Unattended posts go through
   `postNotice`/`postDirectMessage`, and a platform whose transport is not wired gets a connector
   that THROWS on write — a silent no-op would look like a delivered answer to the scheduler.
+- **Layering: a feature lives once in the core, and a chat system is a leaf.** The flow is chat
+  system → gateway core → engine → reply. Slack (`src/slack/`), Google Chat
+  (`src/platforms/googlechat/`) and Teams (`src/platforms/msteams/`) only turn their events into
+  the shared message shape on the way in and render replies on the way out. A feature (a command,
+  a tool, a card's decision, a schedule, a conversation operation) is ONE module in the core that
+  every chat system and every engine reaches the same way. The core reaches a chat system only
+  through `src/platforms/`: the adapter's capabilities, `postNotice`/`postDirectMessage`, the
+  conversation surface, the shared message flow. Nothing outside a chat system's folder imports
+  it, and no chat system imports another. `npm run check:static` enforces this
+  (`scripts/static-layer-imports.mjs`): the 104 imports that crossed the line when the rule was
+  adopted are recorded in `scripts/layer-import-baseline.json`, a new one fails the check, and so
+  does a recorded one that is gone, so the list only shrinks
+  (`node scripts/static-layer-imports.mjs --prune`). When you touch a file on that list, move
+  what it needs behind `src/platforms/` rather than adding to it. Adding an entry by hand, or a
+  file to the rule's `WIRING` list (the process entry and the two files that connect chat
+  systems), needs a stated reason in the pull request.
 - **A channel's secrets are write-only and never leave the channel.** Per-channel environment
   secrets (`src/config/channel-env.js`) are what let one conversation act as its own Supabase or
   Vercel account instead of sharing the host's single login. Every surface returns name + provider

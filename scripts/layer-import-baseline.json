@@ -1,0 +1,212 @@
+{
+  "imports": {
+    "src/config/settings.js": [
+      "src/platforms/googlechat/connection.ts",
+      "src/platforms/msteams/meeting-transcript-settings.ts",
+      "src/platforms/msteams/reactions.js"
+    ],
+    "src/engines/codex.js": [
+      "src/slack/reply-blocks.js"
+    ],
+    "src/engines/stream.js": [
+      "src/slack/reply-blocks.js"
+    ],
+    "src/gateway/active-runs.js": [
+      "src/slack/busy-thread-choice.js",
+      "src/slack/deliver.js",
+      "src/slack/directory.js",
+      "src/slack/message-pipeline.js",
+      "src/slack/message-receipts.js",
+      "src/slack/progress.js",
+      "src/slack/thread-keys.js",
+      "src/slack/thread-running-reaction.ts"
+    ],
+    "src/gateway/agent-mail.js": [
+      "src/slack/deliver.js",
+      "src/slack/directory.js",
+      "src/slack/format.js",
+      "src/slack/progress.js",
+      "src/slack/thread-keys.js"
+    ],
+    "src/gateway/api-conversations.js": [
+      "src/slack/thread-keys.js"
+    ],
+    "src/gateway/api-runs.js": [
+      "src/slack/deliver.js",
+      "src/slack/directory.js",
+      "src/slack/footer.js",
+      "src/slack/format.js",
+      "src/slack/progress.js"
+    ],
+    "src/gateway/api-tokens-view.js": [
+      "src/slack/home-threads.js"
+    ],
+    "src/gateway/automations-view.js": [
+      "src/slack/home-threads.js"
+    ],
+    "src/gateway/background-status.js": [
+      "src/platforms/googlechat/cards.js"
+    ],
+    "src/gateway/background.js": [
+      "src/slack/deliver.js",
+      "src/slack/thread-keys.js"
+    ],
+    "src/gateway/channel-file-root.js": [
+      "src/slack/file-explorer.js"
+    ],
+    "src/gateway/confined-file.js": [
+      "src/slack/file-explorer.js"
+    ],
+    "src/gateway/diagnosis.js": [
+      "src/slack/deliver.js"
+    ],
+    "src/gateway/question-access.js": [
+      "src/slack/members.js"
+    ],
+    "src/gateway/reminder-acks.ts": [
+      "src/platforms/googlechat/cards.js"
+    ],
+    "src/gateway/scheduler.js": [
+      "src/slack/deliver.js",
+      "src/slack/thread-keys.js"
+    ],
+    "src/gateway/secret-host-continuation.js": [
+      "src/slack/deliver.js"
+    ],
+    "src/gateway/skills-view.js": [
+      "src/slack/home-threads.js"
+    ],
+    "src/gateway/slack-threads.js": [
+      "src/slack/thread-keys.js"
+    ],
+    "src/gateway/thread-turn-view.ts": [
+      "src/slack/thread-keys.js"
+    ],
+    "src/gateway/turn-answer-recovery.ts": [
+      "src/slack/footer.js",
+      "src/slack/format.js",
+      "src/slack/util.js"
+    ],
+    "src/mcp/tools/channel-admin.js": [
+      "src/slack/thread-keys.js"
+    ],
+    "src/mcp/tools/code-channels.js": [
+      "src/slack/code-channels.js",
+      "src/slack/thread-keys.js"
+    ],
+    "src/mcp/tools/questions.js": [
+      "src/slack/questions.js",
+      "src/slack/thread-keys.js"
+    ],
+    "src/mcp/tools/slack-native.js": [
+      "src/slack/charts.js",
+      "src/slack/download.js",
+      "src/slack/lists.js",
+      "src/slack/read.js",
+      "src/slack/reply-blocks.js",
+      "src/slack/tables.js",
+      "src/slack/thread-keys.js",
+      "src/slack/upload.js"
+    ],
+    "src/mcp/tools/workspace-read.js": [
+      "src/slack/file-explorer.js"
+    ],
+    "src/platforms/approval-delivery.js": [
+      "src/platforms/googlechat/cards.js",
+      "src/platforms/msteams/cards.js"
+    ],
+    "src/platforms/googlechat.js": [
+      "src/slack/directory.js"
+    ],
+    "src/platforms/googlechat/connector.js": [
+      "src/slack/directory.js"
+    ],
+    "src/platforms/googlechat/controls.js": [
+      "src/platforms/msteams/settings-general.js",
+      "src/slack/approvals.js",
+      "src/slack/file-explorer.js"
+    ],
+    "src/platforms/googlechat/settings.js": [
+      "src/platforms/msteams/settings.js"
+    ],
+    "src/platforms/msteams.js": [
+      "src/slack/directory.js"
+    ],
+    "src/platforms/msteams/connector.js": [
+      "src/slack/directory.js"
+    ],
+    "src/platforms/msteams/controls.js": [
+      "src/slack/approvals.js",
+      "src/slack/file-explorer.js"
+    ],
+    "src/platforms/msteams/file-consent.js": [
+      "src/slack/file-explorer.js"
+    ],
+    "src/platforms/msteams/settings.js": [
+      "src/slack/resume-session.js"
+    ],
+    "src/platforms/msteams/webhook.js": [
+      "src/platforms/googlechat/pubsub.js"
+    ],
+    "src/platforms/thread-hydration.js": [
+      "src/slack/util.js"
+    ],
+    "src/web/activity-platforms.js": [
+      "src/platforms/googlechat/workspace-access.js",
+      "src/platforms/msteams/workspace-access.js"
+    ],
+    "src/web/activity.js": [
+      "src/slack/home-thread-reader.js",
+      "src/slack/home-threads.js",
+      "src/slack/thread-done-marker.js",
+      "src/slack/thread-keys.js"
+    ],
+    "src/web/app.js": [
+      "src/slack/app.js",
+      "src/slack/file-explorer.js",
+      "src/slack/footer.js"
+    ],
+    "src/web/conversation-settings.js": [
+      "src/platforms/msteams/settings-catalog.js",
+      "src/platforms/msteams/settings.js"
+    ],
+    "src/web/file-download.js": [
+      "src/slack/file-explorer.js"
+    ],
+    "src/web/file-editor.js": [
+      "src/slack/file-explorer.js"
+    ],
+    "src/web/file-upload.js": [
+      "src/slack/file-explorer.js"
+    ],
+    "src/web/routes/approvals.js": [
+      "src/slack/approvals.js",
+      "src/slack/busy-thread-choice.js",
+      "src/slack/message-pipeline.js"
+    ],
+    "src/web/routes/approve.js": [
+      "src/slack/approvals.js",
+      "src/slack/busy-thread-choice.js",
+      "src/slack/message-pipeline.js"
+    ],
+    "src/web/routes/channels.js": [
+      "src/slack/access-settings.js",
+      "src/slack/members.js"
+    ],
+    "src/web/routes/helpers.js": [
+      "src/slack/util.js"
+    ],
+    "src/web/routes/settings.js": [
+      "src/platforms/googlechat/auth.js",
+      "src/platforms/googlechat/pubsub.js",
+      "src/platforms/googlechat/workspace-events.js",
+      "src/platforms/msteams/meeting-transcript-settings.ts",
+      "src/slack/util.js"
+    ],
+    "src/web/routes/teams-doctor.ts": [
+      "src/platforms/msteams/auth.js",
+      "src/platforms/msteams/doctor.ts",
+      "src/platforms/msteams/membership.ts"
+    ]
+  }
+}

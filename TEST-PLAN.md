@@ -623,6 +623,33 @@ off). Pending live execution.
 Engine-independent (decided by the daemon before any engine starts): the identity rule, the
 access rule, the card and the report back.
 
+## 0.7.1 layering check
+
+Engine-independent: a source rule, no engine or chat system is involved.
+
+Automated: `node scripts/run-tests.mjs test/static-layer-imports.test.ts` and `npm run check:static`.
+Pass: both pass. Covered there:
+- A core file (`src/gateway`, `src/mcp`, `src/web`, `src/engines`, ...) importing a file in
+  `src/slack/`, `src/platforms/googlechat/` or `src/platforms/msteams/` is reported with its file
+  and line. So is one chat system importing another.
+- A chat system importing its own files, its adapter file importing its own folder, an import of
+  the chat-surface layer (`src/platforms/*.js`), a package import, a type-only import and a
+  computed dynamic import are not reported. Re-exports and literal dynamic imports are.
+- The three wiring files are exempt and exist.
+- An import recorded in `scripts/layer-import-baseline.json` passes; one not recorded fails; a
+  recorded one that no longer exists fails until the entry is removed. Pruning never adds.
+- In this repository the recorded list equals today's crossings (104 at adoption, never more),
+  and the conversation service, the delegated turn, the direct-message tools, the shared message
+  flow, the run orchestrator and voice carry none.
+
+Manual, in a scratch worktree:
+- [x] Add `import { isSlackTs } from "../slack/thread-keys.js";` to
+  `src/gateway/dm-conversations.ts` and run `npm run check:static`. Pass: it exits 1 and prints
+  `src/gateway/dm-conversations.ts:<line>: imports src/slack/thread-keys.js. The core must not
+  import the slack chat system directly`. (2026-11-29: observed, line 170, exit 1.)
+- [x] Run `node scripts/static-layer-imports.mjs --prune` on an unchanged tree. Pass: "Pruned 0
+  stale entries; 104 remain." and the file is unchanged. (2026-11-29: observed.)
+
 ## 0.7.1 Teams and Google Chat features on the shared message flow
 
 Engine-independent (the dispatcher decides before any engine starts), except the last live case.
