@@ -168,6 +168,29 @@ test("the network tool description distinguishes proxy enforcement from direct-h
   assert.match(description, /no host credential files or mounts/);
 });
 
+test("network scope guidance directs another channel's request to its own controls or an admin", () => {
+  const definitions = new Map();
+  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, principalTrusted: true, engine: "codex" });
+  registerChannelAdmin({ registerTool: (name, definition) => definitions.set(name, definition) }, ctx);
+  const definition = definitions.get("set_channel_network");
+  assert.match(definition.description, /only the current channel/i);
+  assert.match(definition.description, /another channel.*tell the user.*\/settings.*request in that channel.*ask an admin/i);
+  assert.deepEqual(Object.keys(definition.inputSchema), ["enabled"], "no foreign channel argument is offered");
+});
+
+test("network authorization refusal points to an admin without changing the policy", async () => {
+  const tools = new Map();
+  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: "U_POLICY_MEMBER", principalTrusted: true, engine: "codex" });
+  registerChannelAdmin({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
+  const before = await getChannelMeta(entry.slug);
+  const auditCount = policyEvents().length;
+  const result = await tools.get("set_channel_network")({ enabled: !before.allowNetwork });
+  assert.match(result.content[0].text, /Only admins/);
+  assert.match(result.content[0].text, /ask an admin.*\/settings/i);
+  assert.deepEqual(await getChannelMeta(entry.slug), before);
+  assert.equal(policyEvents().length, auditCount);
+});
+
 test("the MCP set_channel_network handler logs the change with the Slack author", async () => {
   const tools = new Map();
   const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude" });

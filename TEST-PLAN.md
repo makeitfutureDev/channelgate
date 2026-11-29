@@ -1,5 +1,11 @@
 # ChannelGate — Test Plan
 
+## Network scope refusals include a next step
+
+Automated: `node --test test/channel-policy-audit.test.js test/mcp-control-plane-approval.test.js`. Assert current-channel-only scope and all three next steps in the tool description; a non-admin refusal names an admin and `/settings`, with unchanged metadata and no policy audit event.
+
+Live, separately with Claude and Codex in private Worker fixtures: as a member, ask to turn another private test channel’s network off. Pass: the engine refuses the cross-channel change, explains that the request belongs in the target channel (`/settings` or a message there) or with an admin, performs no mutation, and both channels’ settings are unchanged. Repeat with the other authorized fixture actor. Live retests pending coordinator deployment.
+
 ## SSH sessions repair a group-readable channel host key (2026-11-27)
 
 Automated:
