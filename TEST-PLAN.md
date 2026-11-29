@@ -1386,7 +1386,7 @@ node --test test/nested-claude-login.test.js test/ssh-session.test.js test/vscod
 - [x] `test/vscode-container.test.js` "launcher in a channel that does not approve Claude …"
       (always runs): one exec (the launcher), no login resolved, no token file during the attach,
       an earlier one removed, no refresh timer, the fact logged; approved again → signed in.
-- [ ] Live `LICENSE-41` a Codex-only channel has no `claude` (Codex: the turn that calls `claude`;
+- [ ] Live `LICENSE-41B` a Codex-only channel has no `claude` (Codex: the turn that calls `claude`;
       Claude: the control channel). Fixture: the egress proxy mode; the gateway's Claude and Codex
       sign-ins both working; an Enterprise license (Approved harnesses); `cg-testing-codex-auto`
       on Codex and `cg-testing-claude-auto` on Claude, neither with an Approved harnesses list at
