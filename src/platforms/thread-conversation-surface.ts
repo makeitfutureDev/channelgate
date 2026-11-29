@@ -1,0 +1,257 @@
+// The conversation surface of a chat system whose threads the gateway indexes itself: Google Chat
+// and Microsoft Teams today. The list is src/gateway/platform-threads.js, the transport is the
+// chat system's live connector, and the answer is delivered the way that system's own turns are
+// (a working message that becomes the answer). One implementation serves every such system: what
+// differs between them comes from the connector and the platform adapter, and the one check that
+// needs the system's own roster (is this account a member right now?) is handed in by the wiring
+// file, so nothing here imports a chat system.
+//
+// A conversation is addressed by its SESSION key, the key its turns and its Activity row use: a
+// native thread, the conversation itself (a direct message's main flow), or a group chat's
+// "group:<message>" session. The native reply address is derived from it by the connector.
+import { getChannelEntry, getChannelMeta, getUser } from "../config/store.js";
+import {
+  getPlatformThread, isPlatformThreadParticipant, listPlatformThreadsForUser, platformThreadIsLive, platformThreadUrl,
+  recordPlatformThreadOutcome, recordPlatformThreadRequest, setPlatformThreadDone,
+} from "../gateway/platform-threads.js";
+import { footerText } from "../gateway/reply-stats.js";
+import { getThreadSudo } from "../gateway/thread-engine.js";
+import { deliverConversationAnswer } from "./answer-delivery.js";
+import { createConversationProgress } from "./conversation-progress.js";
+import type { ConversationRow, ConversationSurface, PersonAccess } from "./conversation-surface.ts";
+import { parseConversationId, platformOfConversation } from "./ids.js";
+import { liveConnector } from "./live.js";
+import { formatOutboundFor, platformLabel, platformOr } from "./registry.js";
+import { rememberReplySession } from "./reply-sessions.js";
+
+/** The chat system's own "is this account a member of this conversation right now" check. Throws when it is not. */
+export type WorkspaceCheck = (grant: { channelId: string; ownerId: string; slug: string }, options: { connector: unknown }) => Promise<{ userIsAdmin?: boolean }>;
+
+type Connector = {
+  platform?: string; workingText?: string; deliveryIdentity?: string; ready?: () => boolean;
+  post: (message: Record<string, unknown>) => Promise<{ messageId?: string; threadKey?: string; conversationId?: string } | null>;
+  edit?: (message: Record<string, unknown>) => Promise<unknown>;
+  readHistory?: (args: { conversationId: string; threadKey?: string; limit?: number }) => Promise<Array<{ createTime?: string; sender?: string; fromApp?: boolean; text?: string }>>;
+  threadFor?: (key: string) => string | null;
+  supportsThreads?: (conversationId: string) => boolean;
+};
+
+const MESSAGE_CHARS = 600;
+const clean = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, max);
+const refuse = (status: number, message: string, code = "") => Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
+// The code a chat system's access check puts on a decided refusal (see its workspace-access.js).
+const ACCESS_REFUSED = "access_refused";
+const isDirect = (entry: any) => Boolean(entry?.isDM || entry?.type === "im");
+const failed = (result: any) => Boolean(result?.engineError || result?.isError || result?.error);
+
+export function createThreadConversationSurface({ platform, workspaceContext, connector: connectorOf = () => liveConnector(platform) as Connector | null }:
+  { platform: string; workspaceContext: WorkspaceCheck; connector?: () => Connector | null }): ConversationSurface {
+  const label = platformLabel(platform);
+  const live = () => { const connector = connectorOf(); return connector && connector.ready?.() !== false ? connector : null; };
+  // The client an operation was given is this system's connector; anything else (a call's own
+  // chat client, nothing at all after a restart) resolves to the live one.
+  const using = (client: unknown) => ((client as Connector)?.platform === platform && typeof (client as Connector)?.post === "function" ? client as Connector : live());
+  const required = (client: unknown) => {
+    const connector = using(client);
+    if (!connector) throw refuse(503, `${label} is not connected right now. Try again in a moment.`, "surface_offline");
+    return connector;
+  };
+  const native = (connector: Connector, threadKey: string) => connector.threadFor?.(threadKey) || "";
+  const DENIED = () => refuse(403, "Only the conversation's starter with current access can mark it Done.");
+
+  /** The Activity page's rule for ONE account of this chat system. */
+  async function access(_client: unknown, userId: string): Promise<PersonAccess> {
+    const user = (await getUser(userId).catch(() => null)) || {};
+    const metas = new Map<string, Promise<any>>(), rosters = new Map<string, Promise<{ userIsAdmin?: boolean } | null>>();
+    let unavailable = false;
+    // One roster read per conversation per pass: a list checks many threads of the same space.
+    const member = (entry: any) => {
+      if (!rosters.has(entry.channelId)) rosters.set(entry.channelId, (async () => {
+        const connector = live();
+        if (!connector) { unavailable = true; return null; }
+        // Both a refusal and a roster that could not be read fail closed here. Only the refusal is
+        // an answer: a failed read is reported as `unavailable`, so a caller that would otherwise
+        // discard a waiting request or a saved answer waits instead.
+        try { return await workspaceContext({ channelId: entry.channelId, ownerId: userId, slug: entry.slug }, { connector }); }
+        catch (error) { if ((error as { code?: unknown })?.code !== ACCESS_REFUSED) unavailable = true; return null; }
+      })());
+      return rosters.get(entry.channelId)!;
+    };
+    return {
+      user,
+      get unavailable() { return unavailable; },
+      async allows(entry: any, threadKey = "") {
+        if (!entry?.slug || platformOfConversation(entry.channelId) !== platform || entry.disabled || entry.archived || entry.deleted) return false;
+        if (!metas.has(entry.slug)) metas.set(entry.slug, getChannelMeta(entry.slug));
+        const meta = await metas.get(entry.slug);
+        if (!meta || meta.disabled || meta.archived || meta.deleted || (meta.botMembership && meta.botMembership !== "member")) return false;
+        // A thread is the account's own only once that account wrote in it.
+        if (threadKey && !isPlatformThreadParticipant(entry.channelId, threadKey, userId)) return false;
+        const context = await member(entry);
+        if (!context) return false;
+        if (threadKey && !context.userIsAdmin && await getThreadSudo(entry.slug, threadKey)) return false;
+        return true;
+      },
+    };
+  }
+
+  async function snapshot(_client: unknown, userId: string, requested: { filter?: string; search?: string; pageSize?: number } = {}) {
+    const filter = String(requested.filter || "all"), needle = String(requested.search || "").trim().toLowerCase();
+    const size = Math.min(Math.max(Number(requested.pageSize) || 1000, 1), 1000);
+    const ctx = await access(null, userId);
+    if (!ctx.user.approved && !ctx.user.isAdmin) return { rows: [] };
+    const entries = new Map<string, any>();
+    const rows: ConversationRow[] = [];
+    for (const row of listPlatformThreadsForUser(userId) as any[]) {
+      if (row.platform !== platform || row.hidden_ms > 0) continue;
+      if (!(filter === "all-statuses" || (filter === "all" ? row.status !== "done" : row.status === filter))) continue;
+      if (!entries.has(row.channel_id)) entries.set(row.channel_id, await getChannelEntry(row.channel_id));
+      const entry = entries.get(row.channel_id);
+      if (!entry || entry.slug !== row.slug) continue;
+      const channelName = String(entry.name || "Conversation");
+      if (needle && !`${row.title} ${channelName}`.toLowerCase().includes(needle)) continue;
+      if (!await ctx.allows({ ...entry, channelId: row.channel_id }, row.thread_ts)) continue;
+      rows.push({ channel_id: row.channel_id, thread_ts: row.thread_ts, title: row.title, channelName, status: row.status,
+        last_message_ms: row.last_message_ms, isDM: isDirect(entry) });
+      if (rows.length >= size) break;
+    }
+    return { rows, unavailable: Boolean(ctx.unavailable) };
+  }
+
+  async function readThread(client: unknown, channelId: string, threadKey: string, { limit = 40 }: { limit?: number } = {}) {
+    const connector = required(client);
+    if (typeof connector.readHistory !== "function") throw refuse(501, `Reading earlier messages is not available on ${label}.`);
+    // A reader's own refusal (a missing permission, a conversation it cannot read) is the answer.
+    const rows = await connector.readHistory({ conversationId: channelId, threadKey: native(connector, threadKey), limit: Math.min(Math.max(limit, 1), 100) })
+      .catch((error: any) => { throw refuse(Number(error?.status) || 502, clean(error?.message || `${label} could not read that conversation.`, 400)); });
+    return rows.slice(-limit).map((row) => {
+      const sender = clean(row.sender, 80) || "Member";
+      return { ts: String(row.createTime || ""), from: row.fromApp === true ? "agent" : sender, name: sender, text: clean(row.text, MESSAGE_CHARS) };
+    }).filter((row) => row.text);
+  }
+
+  /** Markdown as ONE message of this chat system; what does not fit its message size is cut. */
+  function format(markdown: string) {
+    const chunks = formatOutboundFor(platform, String(markdown ?? ""), { directory: null }).chunks || [];
+    if (!chunks.length) return "";
+    // The formatter splits between lines only, so one very long line is cut here.
+    const max = Number(platformOr(platform).capabilities?.maxMessageChars) || 4_000;
+    const first = String(chunks[0].text);
+    return chunks.length > 1 || first.length > max ? `${first.slice(0, max - 1)}…` : first;
+  }
+
+  // "<conversation>:<session key>". Both halves may contain colons, so the split is the one whose
+  // halves name a thread this gateway indexed.
+  function parseId(id: string) {
+    const text = String(id || "");
+    // The chat system's own id prefix ("teams:", "gchat:"): a fact of its adapter, not its name.
+    const prefix = String(platformOr(platform).idPrefix || "");
+    if (!prefix || !text.startsWith(prefix)) return null;
+    for (let at = text.indexOf(":", prefix.length); at > 0; at = text.indexOf(":", at + 1)) {
+      const channelId = text.slice(0, at), threadKey = text.slice(at + 1);
+      if (threadKey && getPlatformThread(channelId, threadKey)) return { channelId, threadKey };
+    }
+    return null;
+  }
+
+  // A reply the gateway posts in a session that is not a native thread (a group chat) is how a
+  // person quotes their way back into it.
+  const remembers = (channelId: string, threadKey: string, isDM: boolean) => (sent: { messageId?: string } | null | undefined) => {
+    if (!isDM && sent?.messageId) try { rememberReplySession(channelId, sent.messageId, threadKey); } catch { /* the answer is already posted */ }
+  };
+
+  /** The live view of one turn: a working message in the thread that becomes the answer. */
+  async function progress(_view: unknown, client: unknown, channelId: string, threadKey: string, options: Record<string, unknown> = {}) {
+    const connector = using(client);
+    if (!connector) return null;
+    const isDM = Boolean(options.isDM), thread = native(connector, threadKey);
+    const message = { conversationId: channelId, rawConversationId: parseConversationId(channelId).id, threadKey: thread, isDM,
+      userId: String(options.authorId || ""), userName: String(options.authorName || "") };
+    const remember = remembers(channelId, threadKey, isDM);
+    const sent = await connector.post({ conversationId: channelId, threadKey: thread, text: connector.workingText || "_Working on it…_" }).catch(() => null);
+    const placeholder = sent?.messageId ? { ...sent, messageId: sent.messageId } : null;
+    remember(placeholder);
+    const view = createConversationProgress({ connector, message, placeholder, adapter: platformOr(platform) });
+    let prefix = "", stopped = false;
+    const halt = async () => { if (stopped) return false; stopped = true; await view.stop(); return true; };
+    return {
+      ownsFinal: true, placeholder,
+      onDelta: () => view.activity(),
+      onEvent: (event: any) => {
+        if (event?.kind === "answer_note" && event.scope === "gateway") { prefix = String(event.text || ""); return; }
+        view.event(event);
+      },
+      onRuntimeResolved: (runtime: any) => view.runtime(runtime),
+      // A working message must never outlive its turn looking alive.
+      async stop() {
+        if (await halt() && placeholder?.messageId) {
+          await connector.edit?.({ conversationId: channelId, messageId: placeholder.messageId, text: "_⏹ This turn ended without an answer._" }).catch(() => {});
+        }
+      },
+      async finalize(result: any) {
+        await halt();
+        await deliverConversationAnswer(connector, message, placeholder, `${prefix}${String(result?.content || "").trim() || "_(no output)_"}`, remember, footerText(result));
+        try { recordPlatformThreadOutcome(channelId, threadKey, { status: failed(result) ? "error" : "idle" }); } catch { /* Activity cannot replace the answer */ }
+      },
+    };
+  }
+
+  async function deliver(client: unknown, { channel, threadKey, result, footer = false }: { channel: string; threadKey: string; result: any; footer?: boolean }) {
+    const connector = required(client);
+    const isDM = isDirect(await getChannelEntry(channel));
+    const message = { conversationId: channel, rawConversationId: parseConversationId(channel).id, threadKey: native(connector, threadKey), isDM, userId: "", userName: "" };
+    await deliverConversationAnswer(connector, message, null, String(result?.content || "").trim() || "_(no output)_", remembers(channel, threadKey, isDM), footer ? footerText(result) : "");
+    try { recordPlatformThreadOutcome(channel, threadKey, { status: failed(result) ? "error" : "idle" }); } catch { /* best-effort */ }
+  }
+
+  async function recordRequest(_client: unknown, { channelId, threadKey, messageId, userId, slug = "", text = "", assertCurrent }:
+    { channelId: string; threadKey: string; messageId: string; userId: string; slug?: string; text?: string; assertCurrent?: () => void }) {
+    // A thread the gateway opened for the person was indexed when it was opened.
+    if (!messageId || messageId === threadKey) return true;
+    const entry = await getChannelEntry(channelId);
+    if (!entry || (slug && entry.slug !== slug)) throw new Error("You no longer have access to this conversation.");
+    assertCurrent?.();
+    if (!isDirect(entry)) rememberReplySession(channelId, messageId, threadKey);
+    return Boolean(recordPlatformThreadRequest({ channelId, slug: entry.slug, threadKey, messageId, userId, title: text }));
+  }
+
+  // The session key of a thread whose first message the gateway just posted: its native thread
+  // where the conversation has threads, otherwise a group session a quoted reply continues.
+  async function indexOpenedThread(client: unknown, { channelId, slug, creatorId, title, posted }:
+    { channelId: string; slug: string; threadKey: string; creatorId: string; botUserId?: string; title: string; posted?: { messageId?: string; threadKey?: string } | null }) {
+    const connector = required(client);
+    const messageId = String(posted?.messageId || "");
+    if (!messageId) throw refuse(502, "Could not post the request in the channel.");
+    const thread = native(connector, String(posted?.threadKey || "")) || (connector.supportsThreads?.(channelId) ? native(connector, messageId) : "");
+    const key = thread || `group:${messageId}`;
+    rememberReplySession(channelId, messageId, key);
+    recordPlatformThreadRequest({ channelId, slug, threadKey: key, messageId, userId: creatorId, title, opened: true, threaded: Boolean(thread) });
+    return key;
+  }
+
+  async function markDone(client: unknown, { channelId, threadKey, userId, assertCurrent }: { channelId: string; threadKey: string; userId: string; assertCurrent?: () => void }) {
+    const entry = await getChannelEntry(channelId);
+    const ctx = await access(client, userId);
+    const row = getPlatformThread(channelId, threadKey) as any;
+    if (!entry || !row || row.starter_id !== userId || !(ctx.user.approved || ctx.user.isAdmin) || !await ctx.allows({ ...entry, channelId }, threadKey)) throw DENIED();
+    // This callback is synchronous: after it, no awaited work separates authorization from the write.
+    assertCurrent?.();
+    const alreadyDone = row.done_ms > 0;
+    if (!alreadyDone && platformThreadIsLive(channelId, threadKey)) throw refuse(409, "That conversation is still running. Mark it done after it stops.", "thread_running");
+    if (!alreadyDone && !setPlatformThreadDone(channelId, threadKey, userId, true)) throw DENIED();
+    return { done: true, alreadyDone, title: String(row.title || "") };
+  }
+
+  return {
+    connection() { const connector = live(); return connector ? { client: connector } : null; },
+    access, snapshot, readThread, format, parseId, progress, deliver, recordRequest, indexOpenedThread, markDone,
+    directory: async () => null,
+    link: async (_client: unknown, channelId: string, threadKey: string) => platformThreadUrl(getPlatformThread(channelId, threadKey)),
+    answer: ({ client, access: answerAccess, channelId, threadKey, authorId, slug, isDM, preview, placeholder, text, footer }) => {
+      const connector = using(client);
+      return { platform, channelId, rawChannelId: parseConversationId(channelId).id, threadKey: connector ? native(connector, threadKey) : "", sessionKey: threadKey,
+        authorId, slug, isDM, text, footer: footer || "", menu: null, placeholder: placeholder || null, identity: connector?.deliveryIdentity || "",
+        access: answerAccess, ...(preview ? { preview: true } : {}) };
+    },
+  };
+}

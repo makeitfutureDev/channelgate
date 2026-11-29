@@ -1,4 +1,12 @@
-// Explicit presentation-only links. These never resolve authentication, roles, tokens or run authors.
+// "These accounts are one person": an administrator's explicit link between a person's main
+// account and their Google Chat and Microsoft Teams accounts.
+//
+// A link transfers nothing: no role, approval, token, secret or connected account moves between
+// the accounts, and none of them signs in as another. What it adds is reach. The person's
+// Activity page lists the conversations of every linked account, and from a voice call or a
+// direct message with the agent they can work with a conversation one of those accounts may open
+// (src/gateway/person-identities.ts). Such a request is authored by THAT account, under its own
+// approval, role and live membership, each checked again when it is used.
 import { getUser, setUser } from './store.js';
 import { getDb, fromJson } from '../db/index.js';
 

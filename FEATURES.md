@@ -309,11 +309,11 @@ thread Done. A voice call runs on it, and the Activity page takes its access rul
 from the same place. Nothing about a call changes for the caller.
 
 The service knows no chat system. What differs per system (who may open what, reading a thread,
-message markup, the progress card, the final delivery) is the conversation surface that chat
-system registers in `src/platforms/conversation-surface.ts`. Slack registers one. Teams and
-Google Chat register none yet: a request to work with one of their threads from a call is
-refused in words ("not available on … yet"), never routed through Slack. Their threads still
-appear on the Activity page as before.
+message markup, the progress card, the final delivery, the gateway's own connection) is the
+conversation surface that chat system registers in `src/platforms/conversation-surface.ts`.
+Slack, Microsoft Teams and Google Chat each register one (see "Conversations across chat
+systems" below). A chat system without a surface is refused in words ("not available on …
+yet"), never routed through another one.
 
 Every operation is admitted by the Activity page's rule for that person, asked again when a
 conversation is opened, when a request leaves the thread's queue, and before an answer saved
@@ -334,17 +334,83 @@ is the previous plain line "🎙️ *Name (voice call):* …" posted once. Ancho
 `src/gateway/delegated-turn.ts`.
 → TEST-PLAN: 0.7.1 conversation service.
 
+### Conversations across chat systems (0.7.1, 2026-11-29)
+
+The conversation service, the direct-message tools and a voice call work with Slack, Microsoft
+Teams and Google Chat conversations alike, and it does not matter which chat system the person
+is writing or calling from.
+
+- **One person, several accounts.** An administrator links a person's Google Chat and Microsoft
+  Teams accounts to their main account (Users page, "This person's other chat accounts"). The
+  link is read from either side (`src/gateway/person-identities.ts`): asked for the main account
+  or a linked one, the gateway gets the same group. An account without a link is a group of one.
+- **What a link gives, and what it does not.** It gives reach: the person's list holds the
+  conversations of every linked account, and they can read, send a request into, or mark Done a
+  conversation that one of those accounts may open. It transfers nothing: every account keeps
+  its own approval, role, channel access and live membership, and each is checked on its own
+  every time it is used. A request into another chat system is posted, queued and answered as
+  the linked account of THAT chat system, so its role, personal connections and admin rights
+  apply, not those of the account the person is writing from. The log line of such a request
+  names both (`authorId` and `requestedBy`). Removing the link, or revoking either account,
+  ends the reach at once: the link is asked again every time the linked account's access is —
+  when a conversation is opened, when a waiting request leaves the queue, when a request is
+  resumed after a restart (its durable row keeps who asked), and on every read a voice call
+  makes in the thread it is in.
+- **A "no" and "could not ask" are different answers.** A chat system that decides the account
+  is not a member refuses (`code: "access_refused"` from its workspace check). A roster that
+  cannot be read (throttled, timed out, the connection down) is `unavailable`: the person is
+  told "<chat system> could not confirm your access right now. Try again in a moment." instead
+  of "not authorized", a waiting request fails with "access to this thread could not be
+  confirmed right now", and nothing is admitted on the unanswered question.
+- **The list.** One list across chat systems. Each channel is named with its chat system
+  ("finance · Microsoft Teams") when the person has more than one account, and the channel
+  filter accepts the same form. A channel name that exists on two chat systems is asked to be
+  named with its chat system instead of guessed. When one chat system cannot be asked (its
+  connection is down), the rest of the list is returned and marked `unavailable`; when none can,
+  the list is refused.
+- **Teams and Google Chat conversations.** Both use one implementation,
+  `src/platforms/thread-conversation-surface.ts`, over the gateway's own thread index
+  (`src/gateway/platform-threads.js`). A conversation is the person's when their account wrote in
+  it and is a member there right now (asked from the chat system on every pass, failing closed).
+  A request the gateway posts for a person counts as their message; a thread it opens for them is
+  theirs to mark Done. A host-access (`/sudo`) thread is never reachable this way. A turn shows
+  the chat system's working message, which becomes the answer.
+- **Restarts.** A request into a Teams or Google Chat conversation survives a gateway restart
+  (`src/gateway/delegated-recovery.ts`): it waits until that chat system is connected, the
+  account's access is checked again, an unstarted request runs once, a started one is reported
+  as unknown and never repeated, and the place it was asked from is told. The engine receives
+  the same text it would have received before the restart (the note that says where the request
+  came from is saved with it). Access that cannot be checked is waited for, never guessed, and a
+  recovery step that fails is tried again on the next pass; after 20 passes the request is ended
+  with a message in its thread and a report to where it was asked from, so nothing waits for
+  ever without saying so. A chat system that never connects keeps its requests waiting.
+- **Limits of the chat systems themselves.** Reading a Google Chat conversation uses the
+  administrator-approved app history scope; without it the read answers with the remedy.
+  Microsoft Teams has reply threads only in team channels, so a new conversation opened in a
+  group chat or a personal chat is continued by quoting the agent's message. A request line or a
+  note longer than one message of the target chat system is cut to fit. In a Teams or Google
+  Chat thread every message sent by an app is read as "Agent" (the chat system marks the sender
+  as an app; a person whose display name merely looks like one is still a person), so another
+  app's message in the same thread is not told apart from the gateway's own. The person's name
+  and picture on a request (`personaPosts`) exist on Slack only; Teams and Google Chat show the
+  plain line that names them.
+- **Harnesses.** Nothing here depends on the harness: the tools are gateway tools offered to
+  Claude Code and Codex alike, and admission, posting and queueing happen before an engine starts.
+→ TEST-PLAN: 0.7.1 conversations across chat systems.
+
 ### Your other conversations from your direct message (0.7.1, 2026-11-29)
 
-In your own direct message with the agent you can ask about and act on your conversations in
-other channels, with no personal chat account connected: "what is open?", "what did the pricing
+In your own direct message with the agent, on Slack, Microsoft Teams or Google Chat, you can ask
+about and act on your conversations in other channels, with no personal chat account connected: "what is open?", "what did the pricing
 thread conclude?", "tell that thread to also update the README", "ask #sales for the pipeline",
 "mark it done". The agent uses four tools: `list_my_conversations`, `read_my_conversation`,
 `send_to_my_conversation` and `mark_my_conversation_done`.
 
 - **Whose conversations.** Yours only: the list is your Activity page's list, and every
   conversation is admitted by the Activity page's rule for you. A thread you could not open
-  yourself cannot be read, and a channel you could not post in cannot be sent to.
+  yourself cannot be read, and a channel you could not post in cannot be sent to. With accounts
+  linked by an administrator, the list also holds your conversations on the other chat systems
+  ("Conversations across chat systems" above).
 - **Where it works.** Only in your own direct message. The gateway decides this from the verified
   run identity and the direct message's stored owner, never from what the model says. In a
   channel, a group, an API run or an agent conversation the tools answer with the reason.
@@ -352,9 +418,10 @@ thread conclude?", "tell that thread to also update the README", "ask #sales for
   new conversation). A card in your direct message shows the exact text; only you can approve
   it, and Auto mode never does. A request that would be refused anyway posts no card and says
   why. On your click the request is posted in the target thread as
-  "💬 *Your name (via direct message):* …", and that channel's agent answers there in its own
-  container, with its own mode, tools, memory and secrets, as a turn authored by you. It waits
-  on that thread's queue like a typed message.
+  "💬 **Your name (via direct message):** …", and that channel's agent answers there in its own
+  container, with its own mode, tools, memory and secrets, as a turn authored by you (by your
+  linked account, when the thread is on another chat system). It waits on that thread's queue
+  like a typed message.
 - **The outcome.** When the request finishes, a short note is posted back into your direct
   message thread: the first 1,500 characters of the answer, or the reason it did not finish, and
   a link to the thread. The note does not start a new turn for the direct message's agent.
@@ -363,8 +430,9 @@ thread conclude?", "tell that thread to also update the README", "ask #sales for
 - **Restarts.** An accepted request survives a gateway restart: one that had not started runs
   under your current access, one that had started is reported as unknown and never repeated.
   Your direct message is told either way.
-- **Chat systems.** Slack only. In a Teams or Google Chat direct message the tools answer "not
-  available on this chat system yet".
+- **Chat systems.** Slack, Microsoft Teams and Google Chat, for the direct message and for the
+  conversations alike. The card that confirms a request is the approval card of the direct
+  message's own chat system.
 → TEST-PLAN: 0.7.1 conversations from the direct message.
 
 ### Thread ownership, stopping and recovery
@@ -2346,8 +2414,10 @@ The existing personal Activity dashboard also lists new Google Chat and Microsof
 conversations for explicitly linked accounts. An administrator selects existing approved native
 accounts with the searchable user picker under Users → Activity accounts. Search by name, email
 or account ID and remove linked accounts from their compact selections; exact account IDs establish the link, never names or
-email matching. Links combine presentation only and do not transfer roles, permissions, secrets,
-connector credentials or run authorship. Unlinking or revoking an account removes its access.
+email matching. A link transfers no role, permission, secret or connector credential between
+accounts. Since 0.7.1 it also lets the person work with a linked account's conversations from a
+direct message or a voice call, acting as that account ("Conversations across chat systems").
+Unlinking or revoking an account removes its access.
 
 Native threads retain opaque platform session keys and fresh platform membership/admission checks.
 The combined list supports status and working time, grouping, pins, private comments, personal Hide,

@@ -14,7 +14,7 @@ const { getDb } = await load("../src/db/index.js");
 const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await load("../src/config/store.js");
 const { createRunQueue } = await load("../src/slack/util.js");
 const { createConversationService, conversationService, MAX_LISTED_CONVERSATIONS, MAX_READ_MESSAGES } = await import("../src/gateway/conversations.ts");
-const { conversationSurface, hasConversationSurface, registerConversationSurface } = await import("../src/platforms/conversation-surface.ts");
+const { conversationPlatforms, conversationSurface, hasConversationSurface, registerConversationSurface } = await import("../src/platforms/conversation-surface.ts");
 const { VOICE_CALL_ORIGIN, DELEGATED_ORIGINS, isDelegatedOrigin, reserveDelegatedTurn } = await import("../src/gateway/delegated-turn.ts");
 
 const WORDS = Object.freeze({ icon: "🎙️", via: "voice call", request: "spoken request", task: "voice-call task", queued: "voice request", who: "caller", intermediary: "call" });
@@ -70,7 +70,7 @@ function reserve(f: ReturnType<typeof fixture>, request: Parameters<ReturnType<t
 }
 
 beforeEach(async () => {
-  for (const table of ["channels", "channel_meta", "active_runs"]) getDb().exec(`DELETE FROM ${table}`);
+  for (const table of ["channels", "channel_meta", "active_runs", "turn_answers"]) getDb().exec(`DELETE FROM ${table}`);
   await setUser("U_MINE", { approved: true, isAdmin: false, name: "Tiberiu" });
   await setUser("U_NOPE", { approved: false, isAdmin: false, name: "Stranger" });
 });
@@ -143,7 +143,7 @@ test("a request is posted under the person's name, recorded as theirs, run as th
   assert.deepEqual(events, ["running", "settled"]);
   assert.equal(f.posted[0].conversationId, "C_WORK"); assert.equal(f.posted[0].threadKey, "55.000001");
   assert.equal(f.posted[0].text, "🎙️ *Tiberiu (voice call):* Run the *tests*", "the request is the thread's own markup");
-  assert.deepEqual({ ...f.recorded[0], assertCurrent: undefined }, { channelId: "C_WORK", threadKey: "55.000001", messageId: "100.000100", userId: "U_MINE", assertCurrent: undefined });
+  assert.deepEqual({ ...f.recorded[0], assertCurrent: undefined }, { channelId: "C_WORK", threadKey: "55.000001", messageId: "100.000100", userId: "U_MINE", slug: entry.slug, text: "Run the **tests**", assertCurrent: undefined });
   assert.equal(f.runs.length, 1);
   assert.equal(f.runs[0].authorId, "U_MINE"); assert.equal(f.runs[0].origin, VOICE_CALL_ORIGIN); assert.equal(f.runs[0].workspaceId, "T_WORK");
   assert.equal(f.runs[0].text, "Run the tests\n\n[note]", "the engine text is resolved when the request leaves the queue");
@@ -189,7 +189,7 @@ test("a new thread opens with the request as its first message and its starter r
   const threadKey = await f.service.openThread(f.me, { channelId: "C_WORK", slug: entry.slug, shown: "Start the audit", words: WORDS });
   assert.equal(threadKey, "100.000100");
   assert.equal(f.posted[0].threadKey, undefined, "posted at the channel's top level");
-  assert.deepEqual(f.indexed[0], { channelId: "C_WORK", slug: entry.slug, threadKey: "100.000100", creatorId: "U_MINE", botUserId: "U_BOT", title: "Start the audit" });
+  assert.deepEqual(f.indexed[0], { channelId: "C_WORK", slug: entry.slug, threadKey: "100.000100", creatorId: "U_MINE", botUserId: "U_BOT", title: "Start the audit", posted: { messageId: "100.000100" } });
   const silent = fixture({ post: async () => null });
   await assert.rejects(silent.service.openThread(silent.me, { channelId: "C_WORK", slug: entry.slug, shown: "x", words: WORDS }), (error: any) => error.status === 502);
   assert.deepEqual(await f.service.markDone(f.me, { channelId: "C_WORK", threadKey: "55.000001" }), { done: true, title: "Build the voice page" });
@@ -209,19 +209,182 @@ test("channels resolve by exact name first, and an ambiguous or unknown name is 
 });
 
 test("a chat system without a registered surface is refused in words, and only delegated origins are admitted", async () => {
-  assert.equal(hasConversationSurface("slack"), true);
-  assert.equal(hasConversationSurface("msteams"), false);
-  assert.throws(() => conversationSurface("msteams"), (error: any) => error.status === 501 && error.code === "surface_unavailable" && /not available on msteams yet/.test(error.message));
-  assert.throws(() => registerConversationSurface("broken", { access: async () => ({}) } as any), /missing snapshot\(\)/);
+  for (const platform of ["slack", "googlechat", "msteams"]) assert.equal(hasConversationSurface(platform), true, platform);
+  assert.deepEqual(conversationPlatforms(), ["slack", "googlechat", "msteams"], "every chat system the gateway speaks has a surface");
+  assert.equal(hasConversationSurface("irc"), false);
+  assert.throws(() => conversationSurface("irc"), (error: any) => error.status === 501 && error.code === "surface_unavailable" && /not available on irc yet/.test(error.message));
+  assert.throws(() => registerConversationSurface("broken", { access: async () => ({}) } as any), /missing connection\(\)/);
+  // A conversation on a chat system the person has no account on is not theirs to open.
   const f = fixture({ access: undefined, readThread: undefined });
   await upsertChannelEntry("teams:19:abc@thread.tacv2", { name: "Teams channel", type: "channel" });
-  await assert.rejects(f.service.admit(f.me, "teams:19:abc@thread.tacv2", "1"), (error: any) => error.code === "surface_unavailable");
+  await assert.rejects(f.service.admit(f.me, "teams:19:abc@thread.tacv2", "1"), (error: any) => error.status === 403);
   assert.equal(conversationService(), conversationService(), "the daemon has one shared service");
 
   assert.equal(isDelegatedOrigin(VOICE_CALL_ORIGIN), true); assert.equal(isDelegatedOrigin("slack"), false); assert.equal(isDelegatedOrigin(""), false);
   assert.ok(DELEGATED_ORIGINS.includes(VOICE_CALL_ORIGIN));
   assert.throws(() => reserveDelegatedTurn(createRunQueue(), { id: "run-x", channelId: "C_WORK", threadKey: "1.000001", authorId: "U_MINE", slug: "c-work", workspaceId: "", isDM: false, text: "x", origin: "schedule" }), /not a delegated request origin/);
   assert.equal(getDb().prepare("SELECT COUNT(*) AS n FROM active_runs WHERE id=?").get("run-x").n, 0);
+});
+
+// One person with an account on two chat systems, linked by an administrator.
+const TEAMS = "teams:19:abc@thread.tacv2";
+const TEAMS_ROWS = [{ channel_id: TEAMS, thread_ts: "1700000000001", title: "Quarter close", channelName: "finance", status: "waiting", last_message_ms: 3_500 }];
+function linked(overrides: Overrides = {}) {
+  const live: Record<string, boolean> = { slack: true, msteams: true };
+  const asked: Array<[string, string]> = [];
+  const f = fixture({
+    identities: async (userId: string) => userId === "U_MINE" ? [{ userId: "U_MINE", platform: "slack" }, { userId: "29:me", platform: "msteams" }]
+      : userId === "29:me" ? [{ userId: "29:me", platform: "msteams" }, { userId: "U_MINE", platform: "slack" }] : [{ userId, platform: "slack" }],
+    connection: (platform: string) => live[platform] ? { client: { via: platform }, workspaceId: platform === "slack" ? "T_WORK" : "", botUserId: platform === "slack" ? "U_BOT" : "" } : null,
+    access: async (client: any, userId: string) => {
+      asked.push([String(client?.via || "own"), userId]);
+      return { user: { approved: ["U_MINE", "29:me"].includes(userId), isAdmin: false },
+        // Each account is asked about its own chat system's conversations only.
+        allows: (entry: any, threadKey = "") => (String(entry.channelId).startsWith("teams:") ? userId === "29:me" : userId === "U_MINE") && f.allowedThreads.has(`${entry.channelId}:${threadKey}`) };
+    },
+    snapshot: async (_client: unknown, owner: string) => ({ rows: owner === "U_MINE" ? ROWS.filter((row) => row.status !== "done") : owner === "29:me" ? TEAMS_ROWS : [] }),
+    ...overrides,
+  });
+  f.allowedThreads.add(`${TEAMS}:1700000000001`); f.allowedThreads.add(`${TEAMS}:`);
+  return { ...f, live, asked };
+}
+
+test("a person's list is their conversations on every chat system they have an account on, each named with its chat system", async () => {
+  const f = linked();
+  const listed = await f.service.list(f.me);
+  assert.deepEqual(listed.conversations.map((row) => [row.id, row.channel]), [
+    [`${TEAMS}:1700000000001`, "#finance · Microsoft Teams"], ["C_WORK:55.000001", "#c_work · Slack"], ["C_SALES:44.000001", "#c_sales · Slack"]]);
+  assert.equal(listed.unavailable, false);
+  // Asked from the other side of the link, the same person has the same conversations.
+  const fromTeams = await f.service.list({ client: { via: "msteams" }, userId: "29:me", name: "Tiberiu" });
+  assert.deepEqual(fromTeams.conversations.map((row) => row.id).sort(), listed.conversations.map((row) => row.id).sort());
+  // A channel may be named with its chat system; an unlinked person sees no chat-system names.
+  assert.deepEqual((await f.service.list(f.me, { channel: "finance · Microsoft Teams" })).conversations.map((row) => row.id), [`${TEAMS}:1700000000001`]);
+  assert.deepEqual((await f.service.list(f.me, { channel: "c_work (slack)" })).conversations.map((row) => row.id), ["C_WORK:55.000001"]);
+  assert.equal((await fixture().service.list(fixture().me)).conversations[0].channel, "#c_work");
+
+  // A chat system that is down hides only its own conversations, and the list says so.
+  f.live.msteams = false;
+  const partial = await f.service.list(f.me);
+  assert.deepEqual(partial.conversations.map((row) => row.id), ["C_WORK:55.000001", "C_SALES:44.000001"]);
+  assert.equal(partial.unavailable, true);
+  // One failing chat system never hides the others; when every one fails, the failure is the answer.
+  f.live.msteams = true;
+  const flaky = linked({ snapshot: async (_client: unknown, owner: string) => { if (owner === "29:me") throw new Error("roster down"); return { rows: ROWS.slice(0, 1) }; } });
+  const kept = await flaky.service.list(flaky.me);
+  assert.deepEqual([kept.conversations.length, kept.unavailable], [1, true]);
+  await assert.rejects(linked({ snapshot: async () => { throw new Error("all down"); } }).service.list(f.me), /all down/);
+});
+
+test("a conversation on another chat system is opened as the account the person holds there, through that system's connection", async () => {
+  await upsertChannelEntry(TEAMS, { name: "finance", type: "channel" });
+  const entry = await channel();
+  const f = linked();
+  const admitted = await f.service.admit(f.me, TEAMS, "1700000000001");
+  assert.deepEqual({ userId: admitted.actor.userId, client: admitted.actor.client, name: admitted.actor.name }, { userId: "29:me", client: { via: "msteams" }, name: "Tiberiu" });
+  assert.deepEqual(f.asked.at(-1), ["msteams", "29:me"], "the Slack account is never asked about a Teams conversation");
+  // In their own chat system the person acts as themselves, with their own client.
+  assert.equal((await f.service.admit(f.me, "C_WORK", "55.000001")).actor, f.me);
+  // From the Teams side, a Slack conversation is opened as the linked Slack account.
+  const reverse = await f.service.admit({ client: { via: "msteams" }, userId: "29:me", name: "Tiberiu" }, "C_WORK", "55.000001");
+  assert.deepEqual({ userId: reverse.actor.userId, client: reverse.actor.client, workspaceId: reverse.actor.workspaceId, botUserId: reverse.actor.botUserId },
+    { userId: "U_MINE", client: { via: "slack" }, workspaceId: "T_WORK", botUserId: "U_BOT" });
+
+  // The request is posted, queued and run as the admitted account.
+  const request = { runId: "run-x1", origin: VOICE_CALL_ORIGIN, channelId: "C_WORK", slug: entry.slug, isDM: false, threadKey: "55.000001",
+    shown: "Ship it", text: "Ship it", taskKind: "voice-task", answerAccess: "voice" as const, words: WORDS };
+  const reservation = f.service.reserve(reverse.actor, request);
+  assert.equal(reservation.accepted, true);
+  const outcome = await f.service.run(reverse.actor, request, reservation as any);
+  await f.service.release(reservation as any, "run-x1");
+  assert.equal((outcome as { failure?: string }).failure, "");
+  assert.equal(f.runs[0].authorId, "U_MINE"); assert.equal(f.runs[0].workspaceId, "T_WORK");
+  assert.equal(f.recorded[0].userId, "U_MINE");
+
+  // The linked account must itself be allowed in: a link is reach, never access.
+  f.allowedThreads.delete(`${TEAMS}:1700000000001`);
+  await assert.rejects(f.service.admit(f.me, TEAMS, "1700000000001", "Not yours."), (error: any) => error.status === 403 && error.message === "Not yours.");
+  // While the conversation's chat system is down the refusal says so instead of "not authorized".
+  f.allowedThreads.add(`${TEAMS}:1700000000001`); f.live.msteams = false;
+  await assert.rejects(f.service.admit(f.me, TEAMS, "1700000000001"), (error: any) => error.status === 503 && /Microsoft Teams is not connected right now/.test(error.message));
+  // An unlinked person has no account there at all.
+  await assert.rejects(fixture().service.admit(fixture().me, TEAMS, "1700000000001"), (error: any) => error.status === 403);
+});
+
+test("a link is asked again at every step: removed, the linked account stops reading and running at once", async () => {
+  const entry = await channel();
+  let stands = true;
+  const f = linked({ identities: async (userId: string) => userId === "29:me" && stands ? [{ userId: "29:me", platform: "msteams" }, { userId: "U_MINE", platform: "slack" }]
+    : [{ userId, platform: userId === "29:me" ? "msteams" : "slack" }] });
+  const asker = { client: { via: "msteams" }, userId: "29:me", name: "Tiberiu" };
+  const { actor } = await f.service.admit(asker, "C_WORK", "55.000001");
+  assert.deepEqual([actor.userId, actor.requestedBy], ["U_MINE", "29:me"], "the acting account remembers who asked through it");
+
+  // What a restart needs is saved with the request: who asked, and what the engine was to receive.
+  const request = { runId: "run-l1", origin: VOICE_CALL_ORIGIN, channelId: "C_WORK", slug: entry.slug, isDM: false, threadKey: "55.000001",
+    shown: "Ship it", text: "Ship it\n\n[note for the engine]", taskKind: "voice-task", answerAccess: "voice" as const, words: WORDS };
+  const reservation = f.service.reserve(actor, request);
+  assert.equal(reservation.accepted, true);
+  const saved = JSON.parse(getDb().prepare("SELECT data FROM active_runs WHERE id=?").get("run-l1").data);
+  assert.deepEqual([saved.authorId, saved.requestedBy, saved.text, saved.engineText], ["U_MINE", "29:me", "Ship it", "Ship it\n\n[note for the engine]"]);
+  assert.equal((await f.service.messages(actor, "C_WORK", "55.000001")).messages.length, 3);
+
+  // An administrator removes the link while the request waits and a call is still open.
+  stands = false;
+  await assert.rejects(f.service.messages(actor, "C_WORK", "55.000001"), (error: any) => error.status === 403);
+  assert.equal(await f.service.allowed(actor, entry, "C_WORK", "55.000001"), false);
+  const outcome: any = await f.service.run(actor, request, reservation as any);
+  await f.service.release(reservation as any, "run-l1");
+  assert.equal(outcome.result, null); assert.match(outcome.failure, /caller no longer has access to this thread/);
+  assert.equal(f.runs.length, 0, "nothing runs as an account the person is no longer linked to");
+  await assert.rejects(f.service.admit(asker, "C_WORK", "55.000001"), (error: any) => error.status === 403);
+  // The person's own account is untouched by a link they do not act through.
+  assert.equal((await f.service.admit(f.me, "C_WORK", "55.000001")).actor.requestedBy, undefined);
+  const own = f.service.reserve(f.me, { ...request, runId: "run-l2", text: () => "built later" });
+  const plain = JSON.parse(getDb().prepare("SELECT data FROM active_runs WHERE id=?").get("run-l2").data);
+  assert.deepEqual([plain.requestedBy, plain.engineText], [undefined, undefined]);
+  await f.service.release(own as any, "run-l2");
+});
+
+test("access that cannot be checked is neither a yes nor a refusal: the person is told to try again and a waiting request says why", async () => {
+  const entry = await channel();
+  let readable = false;
+  const f = fixture({ access: async (_client: unknown, userId: string) => ({ user: { approved: userId === "U_MINE", isAdmin: false },
+    allows: () => readable, unavailable: !readable }) });
+  await assert.rejects(f.service.admit(f.me, "C_WORK", "55.000001"), (error: any) => error.status === 503 && /Slack could not confirm your access right now\. Try again in a moment\./.test(error.message));
+  await assert.rejects(f.service.read(f.me, "C_WORK", "55.000001"), (error: any) => error.status === 503);
+  assert.equal(await f.service.allowed(f.me, entry, "C_WORK", "55.000001"), false, "never admitted on an unanswered question");
+  const request = { runId: "run-u1", origin: VOICE_CALL_ORIGIN, channelId: "C_WORK", slug: entry.slug, isDM: false, threadKey: "55.000001",
+    shown: "Deploy", text: "Deploy", taskKind: "voice-task", answerAccess: "voice" as const, words: WORDS };
+  const reservation = reserve(f, request);
+  const outcome: any = await f.service.run(f.me, request, reservation);
+  await f.service.release(reservation, "run-u1");
+  assert.match(outcome.failure, /caller's access to this thread could not be confirmed right now/);
+  assert.equal(f.runs.length, 0);
+  readable = true;
+  assert.equal((await f.service.admit(f.me, "C_WORK", "55.000001")).actor, f.me);
+});
+
+test("a channel is searched only on the person's chat systems, and the same name on two of them asks which", async () => {
+  await channel("C_GENERAL"); await upsertChannelEntry("teams:19:gen@thread.tacv2", { name: "c_general", type: "channel" });
+  await upsertChannelEntry("gchat:spaces/AAA", { name: "launch", type: "channel" });
+  const f = linked();
+  await assert.rejects(f.service.resolveChannel("c_general", f.me), /Several channels match "c_general": #c_general · Slack, #c_general · Microsoft Teams\. Name the chat system too\./);
+  assert.equal((await f.service.resolveChannel("c_general · Microsoft Teams", f.me)).channelId, "teams:19:gen@thread.tacv2");
+  assert.equal((await f.service.resolveChannel("c_general on slack", f.me)).channelId, "C_GENERAL");
+  assert.equal((await f.service.resolveChannel("#c_general (teams)", f.me)).channelId, "teams:19:gen@thread.tacv2");
+  await assert.rejects(f.service.resolveChannel("launch", f.me), /No channel named "launch"/, "a chat system the person has no account on is not searched");
+  assert.equal((await f.service.resolveChannel("launch")).channelId, "gchat:spaces/AAA");
+  // A person on one chat system is never asked to name it.
+  assert.equal((await fixture().service.resolveChannel("c_general", fixture().me)).channelId, "C_GENERAL");
+});
+
+test("posts in a conversation are written as Markdown and sent in its own markup", async () => {
+  const f = fixture();
+  await f.service.say(f.me, "C_WORK", "55.000001", "📞 **Tiberiu** joined this thread by voice call.");
+  assert.deepEqual(f.posted[0], { conversationId: "C_WORK", threadKey: "55.000001", text: "📞 *Tiberiu* joined this thread by voice call." });
+  assert.equal(f.service.format("teams:19:abc@thread.tacv2", "**bold**").includes("bold"), true);
+  assert.notEqual(f.service.format("teams:19:abc@thread.tacv2", "**bold**"), f.service.format("C_WORK", "**bold**"), "each chat system has its own markup");
 });
 
 test("the gateway core reaches conversations only through the surface: no Slack import in the service, the admission or voice", () => {

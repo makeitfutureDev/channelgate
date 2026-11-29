@@ -171,18 +171,28 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   as the fixed admin `api` principal with no personal scope — the caller-supplied author is
   attribution only, never trusted for personal tokens or admin state).
 - `src/gateway/conversations.ts` + `delegated-turn.ts` + `src/platforms/conversation-surface.ts` —
-  one person's own conversations, worked from somewhere else (a voice call, the Activity page):
-  list, search, read, send a request into a thread, mark Done. The service is the only
-  implementation and imports no chat system; each chat system registers a conversation surface
-  (Slack's is `src/slack/conversation-surface.ts`), and one without a surface is refused in words.
-  `delegated-turn.ts` is the durable admission of a request asked through an intermediary. A new
-  consumer calls the service; it never re-implements the access rule or imports `src/slack/`.
+  one person's own conversations, worked from somewhere else (a voice call, the Activity page,
+  their direct message): list, search, read, send a request into a thread, mark Done. The service
+  is the only implementation and imports no chat system; each chat system registers a
+  conversation surface (Slack's is `src/slack/conversation-surface.ts`; Microsoft Teams and Google
+  Chat share `src/platforms/thread-conversation-surface.ts` over the gateway's own thread index,
+  each handed its own roster check), and one without a surface is refused in words. It works
+  ACROSS chat systems: `src/gateway/person-identities.ts` answers which accounts are one person
+  (an administrator's link, read from either side), the service picks the account that belongs
+  to the target conversation's chat system, checks that account on its own (approval, access,
+  live membership) and authors the turn as it; a surface's `connection()` is how the core
+  reaches that chat system, so no operation assumes the caller's chat client.
+  `delegated-turn.ts` is the durable admission of a request asked through an intermediary;
+  `delegated-recovery.ts` resumes such a request after a restart when its conversation is not on
+  the default chat system (that one replays its own in `active-runs.js`). A new consumer calls
+  the service; it never re-implements the access rule, compares a platform id, or imports a chat
+  system's folder.
 - `src/gateway/dm-conversations.ts` + `src/mcp/tools/my-conversations.ts` — the agent in a
   person's OWN direct message working with that person's conversations (`list_my_conversations`,
   `read_my_conversation`, `send_to_my_conversation`, `mark_my_conversation_done`). The tools
   carry only the verified run identity over the `conversations` daemon IPC; the daemon handler
   decides — the turn must be in a direct message whose stored owner (`meta.dmUserId`) is the
-  author — and then calls the conversation service. A request is a durable delegated turn with
+  author, on any chat system — and then calls the conversation service. A request is a durable delegated turn with
   origin `dm_request` (a user principal, interactive, never escalatable), confirmed by the
   person on an owner-tier card, authored by them, and reported back into the direct message
   thread (`reportDelegatedResult`).

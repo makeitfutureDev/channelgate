@@ -29,7 +29,8 @@ export async function recoverConnectedTurnAnswers(slack: Slack, now = Date.now()
       meta, slug: saved.slug, threadKey: saved.sessionKey });
     if (denial) return "cancel" as const;
     // An answer to a request sent on a person's behalf (a call, their DM) needs their access again.
-    if ((saved.access === "voice" || saved.access === "delegated") && !await canResumeDelegated(client, saved)) return "cancel" as const;
+    // Access is asked for the thread's session key; on some chat systems the reply address differs.
+    if ((saved.access === "voice" || saved.access === "delegated") && !await canResumeDelegated(client, { ...saved, threadKey: saved.sessionKey || saved.threadKey })) return "cancel" as const;
     if (saved.access === "question") await assertQuestionAccess(saved, client);
     const text = ambiguous || saved.preview ? `Recovered reply (an earlier copy may already be visible)\n\n${saved.text}` : saved.text;
     if (native) return async () => {

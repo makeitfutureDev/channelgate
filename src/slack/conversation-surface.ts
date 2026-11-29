@@ -10,6 +10,7 @@ import { mdToMrkdwn } from "./format.js";
 import { forkPermalink } from "./fork-thread.js";
 import { completeThreadForCaller, recordVoiceThreadRequest } from "./thread-done-action.js";
 import { indexSlackVoiceThread } from "../gateway/slack-threads.js";
+import { transportManager } from "../platforms/live.js";
 import { slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
 import { slackPersonRequestAuthor } from "./person-requests.ts";
 
@@ -77,7 +78,16 @@ async function indexOpenedThread(client: unknown, { channelId, slug, threadKey, 
   if (bot) indexSlackVoiceThread({ channelId, slug, threadTs: threadKey, creatorId, botUserId: bot, title });
 }
 
+// The workspace's live client, as boot registered it (src/platforms/boot.js).
+function connection() {
+  const manager = transportManager("slack");
+  const state = manager?.snapshot?.();
+  const client = state?.connected ? manager.getClient?.() : null;
+  return client ? { client, workspaceId: String(state.teamId || ""), botUserId: String(state.botUserId || "") } : null;
+}
+
 export const slackConversationSurface = {
+  connection,
   access: accessContext,
   snapshot: activityThreadSnapshot,
   readThread,

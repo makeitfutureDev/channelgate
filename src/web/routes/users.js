@@ -285,7 +285,10 @@ export function createUsersRouter({ slack, composioInventory = loadComposioInven
     }
   });
 
-  // Mounted behind the admin API auth stack; links affect Activity visibility only.
+  // Mounted behind the admin API auth stack. A link says two accounts are the same person: their
+  // conversations are combined in Activity, and the person can work with a linked account's
+  // conversations from a call or a direct message, acting as that account (never with more than
+  // that account may do on its own).
   router.put("/users/:userId/activity-identities", async (req, res, next) => {
     try {
       const activityIdentities = await setActivityIdentities(req.params.userId, req.body?.activityIdentities);

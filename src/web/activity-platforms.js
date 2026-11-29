@@ -1,5 +1,6 @@
 // Combined Activity resolves explicitly linked identities only. Platform accounts retain their
-// own admission policy and fresh native membership; a dashboard link grants neither.
+// own admission policy and fresh native membership; a link grants neither (it says only which
+// accounts are the same person, src/config/activity-identities.js).
 import { activityIdentityIds } from '../config/activity-identities.js';
 import { getChannelEntry, getChannelMeta } from '../config/store.js';
 import { platformOfConversation } from '../platforms/ids.js';

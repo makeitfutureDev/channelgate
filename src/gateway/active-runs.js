@@ -28,6 +28,8 @@ import { recordCompletedSlackMessage } from "../slack/message-receipts.js";
 import { runQueue, turnReceipt } from "./thread-turn-owner.ts";
 import { isForceStopping } from "./shutdown.js";
 import { postNotice } from "../platforms/notify.js";
+import { platformOfConversation } from "../platforms/ids.js";
+import { DEFAULT_PLATFORM } from "../platforms/registry.js";
 import { assertQuestionAccess } from "./question-access.js";
 import { getChannelMeta, getUser } from "../config/store.js";
 import { assertChannelMembership } from "./channel-membership.js";
@@ -331,6 +333,9 @@ export function takeStaleRuns() {
     for (const { id, rec } of rows) {
       if (rec?.replySaved || hasSavedTurnAnswer(id)) { finishActiveRun(id); continue; }
       if (rec?.awaitingChoice) continue;
+      // A request sent into a conversation on another chat system is resumed through that chat
+      // system's own connection (./delegated-recovery.ts), never by this client.
+      if (rec?.channelId && isDelegatedOrigin(rec.origin) && platformOfConversation(rec.channelId) !== DEFAULT_PLATFORM) continue;
       if (!rec?.channelId || !rec?.threadKey) {
         del.run(id); // unreplayable — keeping it would only leak rows
         dropped++;
@@ -663,7 +668,8 @@ export async function recoverRuns(stale, {
         channelId: rec.channelId,
         authorId: rec.authorId,
         workspaceId: rec.workspaceId || process.env.CG_SLACK_TEAM_ID || "",
-        text: rec.text,
+        // A delegated request keeps what the engine was to receive beside what the thread shows.
+        text: rec.engineText || rec.text,
         threadKey: rec.threadKey,
         forkSourceSessionId: await recoveryForkSessionId(rec),
         getForkFallbackContext: rec.forkFallback?.sourceThreadTs
