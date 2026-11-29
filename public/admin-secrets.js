@@ -80,7 +80,8 @@ export function mountSecretEditor({
       const hosts = (entry.hosts || []).join(", ");
       cell(secret ? (hosts || (entry.approval ? "asks an admin on first use" : "—")) : "—", { className: hosts ? "" : "state", title: entry.approval ? "Servers an admin approved. A new server asks once, in the conversation's thread." : "" });
       const who = String(entry.setBy || "");
-      const id = /^<@([A-Z0-9]+)>$/.exec(who)?.[1];
+      // The API returns the bare user id; a pre-0.7 row may still read `<@U…>` (setter-identity.ts).
+      const id = /^<@([A-Z0-9_]+)>$/.exec(who)?.[1] || (/^[UW][A-Z0-9_]+$/.test(who) ? who : "");
       cell(id ? (userName(id) || id) : who || "—", { className: who ? "" : "state", title: id || "" });
       cell(entry.setAt ? new Date(entry.setAt).toISOString().slice(0, 10) : "—", { className: "state" });
       const actions = row.insertCell();

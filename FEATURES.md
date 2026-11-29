@@ -6877,7 +6877,10 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   `VERCEL_TOKEN` without being told to. Never written to a file the run can read, never visible to
   another channel, revocable per channel.
 - **Write-only, by design.** Every surface — Slack modal, admin UI, API — returns the NAME, the
-  provider, the last four characters, and who set it when. There is no reveal path anywhere, not
+  provider, the last four characters, and who set it when. Who set it is stored as the bare user
+  id (or a label such as "admin UI"), whichever surface wrote it; an older row stored as `<@U…>`
+  reads back as the same bare id (`src/config/setter-identity.ts`), and chat surfaces
+  (`list_secrets`, the Slack Variables view) render it as exactly one mention. There is no reveal path anywhere, not
   even for an admin, and these deliberately do NOT join the `POST /api/secrets/reveal` allowlist
   (which resolves a named field to a getter precisely so it can never become "read any config
   key"). A lost token is re-issued at the provider. Add and update are the same blind write: no

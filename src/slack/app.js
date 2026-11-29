@@ -544,7 +544,7 @@ export async function handleSecretsAction({ ack, body, action, client }, { conte
       assertMaySecretScope(scope, { mayEdit, userIsAdmin });
       let saved = null;
       if (scope === "organization") {
-        patchOrgEnv({ remove: name, actor: `<@${clicker}>` });
+        patchOrgEnv({ remove: name, actor: clicker });
         await logEvent("org_env_removed", { name, actor: clicker });
       } else if (scope === "personal") {
         await patchUserEnv(clicker, { remove: name });
@@ -610,7 +610,7 @@ export async function handleSecretFormSubmission({ ack, body, view, client }, { 
     let existed = false;
     if (scope === "organization") {
       existed = listOrgEnv().some((v) => v.name === name);
-      patchOrgEnv({ set: { name, value, ...rule }, actor: `<@${clicker}>` });
+      patchOrgEnv({ set: { name, value, ...rule }, actor: clicker });
       await logEvent("org_env_set", { name, actor: clicker });
     } else if (scope === "personal") {
       existed = (await listUserEnv(clicker)).some((v) => v.name === name);
@@ -619,7 +619,7 @@ export async function handleSecretFormSubmission({ ack, body, view, client }, { 
     } else {
       existed = listChannelEnv(await getChannelMeta(entry.slug)).some((v) => v.name === name);
       saved = await patchChannelMeta(entry.slug, (existing) => ({
-        env: patchChannelEnv(existing?.env, { set: { name, value, ...rule }, actor: `<@${clicker}>` }),
+        env: patchChannelEnv(existing?.env, { set: { name, value, ...rule }, actor: clicker }),
       }));
       await logEvent("channel_env_set", { slug: entry.slug, name, actor: clicker });
     }
@@ -940,13 +940,13 @@ const SECRET_SCOPE_BY_LETTER = Object.freeze({ c: "channel", o: "organization", 
 async function writeVariable(letter, { slug, clicker }, { set = null, remove = "" }) {
   const scope = SECRET_SCOPE_BY_LETTER[letter];
   if (scope === "organization") {
-    patchOrgEnv({ ...(set ? { set } : { remove }), actor: `<@${clicker}>` });
+    patchOrgEnv({ ...(set ? { set } : { remove }), actor: clicker });
     await logEvent(set ? "org_env_set" : "org_env_removed", { name: set?.name || remove, actor: clicker });
   } else if (scope === "personal") {
     await patchUserEnv(clicker, { ...(set ? { set } : { remove }) });
     await logEvent(set ? "user_env_set" : "user_env_removed", { user: clicker, name: set?.name || remove, actor: clicker });
   } else {
-    await patchChannelMeta(slug, (existing) => ({ env: patchChannelEnv(existing?.env, { ...(set ? { set } : { remove }), actor: `<@${clicker}>` }) }));
+    await patchChannelMeta(slug, (existing) => ({ env: patchChannelEnv(existing?.env, { ...(set ? { set } : { remove }), actor: clicker }) }));
     await logEvent(set ? "channel_env_set" : "channel_env_removed", { slug, name: set?.name || remove, actor: clicker });
   }
 }

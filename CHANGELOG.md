@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- `list_secrets` now names who set a conversation secret saved from the Slack Variables form as
+  one mention; it previously showed a double-wrapped `<@<@U…>>`. The admin secrets editor also
+  shows the person's name for secrets set from chat tools.
 - Choosing Read-only in Slack Settings on a channel with Auto on now saves Read-only with Auto
   cleared; it previously saved Worker with Auto still on. The admin channel API likewise treats an
   unchanged `autoMode: true` sent with `profile: "read"` as carried over and saves Read-only.

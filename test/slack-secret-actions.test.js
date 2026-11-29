@@ -68,6 +68,7 @@ test("Settings → Variables replaces a value in place, repeatedly, on the same 
     assert.equal(done.view.callback_id, "cg_channel_settings_modal");
     assert.equal(JSON.parse(done.view.private_metadata).f, undefined, "the form closed");
     assert.equal((await store.getChannelMeta(f.entry.slug)).env.KEEP_ME.value, value);
+    assert.equal((await store.getChannelMeta(f.entry.slug)).env.KEEP_ME.setBy, ownerId, "the Settings form stores the bare user id");
     assert.doesNotMatch(JSON.stringify([ack.view, done.view]), /dummy-updated-value/);
   }
   assert.equal(f.pushes.length, 0);
@@ -82,6 +83,7 @@ test("standalone secrets form refreshes its own manager and removal keeps that s
       secret_value: { cg_channel_secrets_value_value: { value: "dummy-new-one-3333" } },
     } },
   } });
+  assert.equal((await store.getChannelMeta(f.entry.slug)).env.NEW_ONE.setBy, ownerId, "the form stores the bare user id, not a mention");
   const parent = f.updates.at(-1).view;
   assert.equal(parent.callback_id, "cg_channel_secrets_modal");
   assert.equal(f.updates.at(-1).view_id, "V_SECRETS");
@@ -222,6 +224,7 @@ test("the entry form says which scope it writes into, and the submission honours
 
   await submit(orgForm, "from_form_org", "org-form-value-6666");
   assert.ok(listOrgEnv().some((v) => v.name === "FROM_FORM_ORG"), "case is folded and the org scope received it");
+  assert.equal(listOrgEnv().find((v) => v.name === "FROM_FORM_ORG").setBy, ownerId, "the organization write stores the bare user id");
   await submit(personalForm, "FROM_FORM_ME", "personal-form-value-77");
   assert.ok((await listUserEnv(ownerId)).some((v) => v.name === "FROM_FORM_ME"));
   // Neither write leaked into the channel's own env.
