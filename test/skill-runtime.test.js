@@ -12,7 +12,7 @@ process.env.CG_TRANSIENT_RETRY_DELAY_MS = "40";
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 ensureTestEnv();
 const { useFakeRuntime } = await import("./runtime-fake.js");
-await useFakeRuntime();
+const backend = await useFakeRuntime();
 process.env.PATH = `${path.join(projectRoot, "test", "fixtures")}${path.delimiter}${process.env.PATH || ""}`;
 process.env.SESSION_KEEPALIVE = "0";
 
@@ -319,3 +319,71 @@ test("a skill's preferred model resumes the SAME session mid-turn, sticks on the
   assert.equal(fourth.model, "opus");
   assert.doesNotMatch(fourth.content, /Switched this thread/);
 });
+
+
+for (const continuation of ["tool-only", "streamed", "redacted"]) {
+  test(`skill swap delivers only the replacement answer (${continuation}) and accounts for both models`, async () => {
+    resetEngineCooldowns();
+    _resetSkillSwapHandlers();
+    saveSettings({ engine: "claude", defaultClaudeModel: "opus", engineFallback: false, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
+    const channelId = `D_SWAP_${continuation.toUpperCase().replace("-", "_")}`;
+    await setUser("U_SWAP_DELIVERY", { name: "Swap Delivery", approved: true, isAdmin: false });
+    catalog.putSkillRevision({ files: [md("Swap Delivery", "prefers sonnet", "model: sonnet\n")], ownerKind: "local" });
+    const entry = await upsertChannelEntry(channelId, { name: channelId.toLowerCase(), type: "im", isDM: true });
+    await saveChannelMeta(entry.slug, { channelId, name: entry.name, type: "im", isDM: true, template: "custom",
+      engine: "claude", cleanMode: continuation !== "redacted", allowNetwork: false, skillRuntimeSwap: true,
+      // The stub's first answer ends in ')': hold it as a possible secret prefix. It must be
+      // discarded at the swap rather than leaking into the continuation's next delta.
+      env: continuation === "redacted" ? { HIDDEN_API_KEY: { provider: "local", value: ")swap-secret-fixture", exposure: "hidden" } } : {},
+    });
+    const { startProgress } = await import("../src/slack/progress.js");
+    const { recordUsage, readUsage } = await import("../src/gateway/usage.js");
+    const { getDb } = await import("../src/db/index.js");
+    const messages = new Map();
+    const events = [];
+    let seq = 0;
+    const client = {
+      apiCall: async () => ({ ok: true }),
+      chatStream: () => {
+        const ts = `stream.${++seq}`;
+        messages.set(ts, "");
+        const append = async (p = {}) => { messages.set(ts, messages.get(ts) + (p.markdown_text || "")); return { ok: true }; };
+        return { ts, append, stop: append };
+      },
+      chat: { delete: async ({ ts }) => messages.delete(ts), update: async () => ({}), postMessage: async () => assert.fail("native streaming should work") },
+    };
+    const threadKey = "1957.001";
+    const progress = startProgress("stream", client, channelId, threadKey, { authorId: "U_SWAP_DELIVERY" });
+    try {
+      const spawnIndex = backend.calls.spawn.length;
+      const running = turn(channelId, "U_SWAP_DELIVERY", "CLAUDE_STUB_WAIT_FOR_GO CLAUDE_STUB_STREAM_TEXT triage", threadKey, {
+        onDelta: progress.onDelta,
+        onEvent: (e) => { events.push(e); progress.onEvent(e); },
+      });
+      assert.ok(await until(() => backend.calls.spawn.length > spawnIndex));
+      const spawn = backend.calls.spawn.findLast((call) => call.args.some((arg) => String(arg).includes("CLAUDE_STUB_WAIT_FOR_GO CLAUDE_STUB_STREAM_TEXT")));
+      const dir = spawn.cwd;
+      await writeFile(path.join(dir, ".cg-stub-report-model"), "yes");
+      if (continuation !== "tool-only") await writeFile(path.join(dir, ".cg-stub-stream-all"), "yes");
+      assert.equal((await requestSkillSwap({ slug: entry.slug, threadKey, name: "swap-delivery" })).decision.action, "inline");
+      await writeFile(path.join(dir, ".cg-stub-go"), "go\n");
+      const result = await running;
+      await progress.finalize(result);
+      const delivered = [...messages.values()].join("");
+      assert.equal(delivered, result.content, "Slack retains exactly the authoritative note and continuation");
+      assert.match(delivered, /^🔁 _Switched this thread to sonnet for the swap-delivery skill/);
+      assert.doesNotMatch(delivered, /model=opus/, "the abandoned attempt is removed");
+      assert.match(delivered, /resume=yes.*model=sonnet/);
+      assert.equal(events.filter((e) => e.kind === "answer_note" && e.replace === true).length, 1);
+      // Interactive callers bank the returned result. The orchestrator already banked the
+      // superseded result; delivery retirement must preserve that row and its session baseline.
+      await recordUsage({ channelId, slug: entry.slug, authorId: "U_SWAP_DELIVERY", engine: result.engine, model: result.model, result });
+      const rows = await readUsage({ channelId });
+      assert.equal(rows.length, 2);
+      assert.deepEqual(rows.map((r) => r.model).sort(), ["opus", "sonnet"]);
+      const sessions = getDb().prepare("SELECT DISTINCT session_id FROM usage WHERE channel_id = ?").all(channelId);
+      assert.deepEqual(sessions.map((r) => r.session_id), [result.sessionId], "both attempts used the same session");
+      assert.ok(rows.every((r) => r.tokensIn > 0 && r.tokensOut > 0), "both attempts retain their token accounting");
+    } finally { await progress.stop(); }
+  });
+}

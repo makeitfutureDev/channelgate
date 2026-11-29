@@ -2922,13 +2922,13 @@ function noteClient(calls) {
       return {
         ts: id,
         append: async (payload) => { calls.push(["append", payload, id]); return { ok: true }; },
-        stop: async (payload) => { calls.push(["stopStream", payload || {}]); return { ok: true }; },
+        stop: async (payload) => { calls.push(["stopStream", payload || {}, id]); return { ok: true }; },
       };
     },
     chat: {
       postMessage: async (payload) => { calls.push(["postMessage", payload]); return { ok: true, ts: `bot.${++seq}` }; },
       update: ok,
-      delete: ok,
+      delete: async (payload) => { calls.push(["delete", payload]); return { ok: true }; },
     },
   };
 }
@@ -3412,4 +3412,85 @@ test("a helper that answers nothing for an append never arms the idle flush", as
   await cardReady();
   assert.equal(calls.filter((c) => c[0] === "append").length, 1, "no flush-only append is ever sent");
   await progress.stop();
+});
+
+// A same-session skill continuation supersedes the first attempt's answer, even when Slack
+// has already accepted it. Assert the retained messages, not just result.content.
+const SWAP_NOTE = "🔁 _Switched this thread to sonnet for the triage skill._\n\n";
+function retainedMarkdown(calls) {
+  const deleted = new Set(calls.filter(([method]) => method === "delete").map(([, p]) => p.ts));
+  return streamedMarkdown(calls.filter(([, , id]) => !deleted.has(id)));
+}
+for (const first of ["queued", "delivered", "truncated"]) {
+  for (const continuation of ["streamed", "tool-only"]) {
+    test(`skill swap replaces a ${first} answer with its preface and ${continuation} continuation`, async () => {
+      const calls = [];
+      const progress = startProgress("stream", noteClient(calls), cardChannel(), "1730000057.000000", { authorId: "U_NOTE" });
+      progress.onEvent({ kind: "answer_note", text: LICENSE });
+      progress.onDelta("Abandoned attempt @Unfinished");
+      progress.onEvent({ kind: "reply_blocks", blocks: [{ type: "section", text: { type: "mrkdwn", text: "Abandoned visual" } }] });
+      if (first === "delivered") await cardReady();
+      if (first === "truncated") progress.onDelta("x".repeat(20000));
+      progress.onEvent({ kind: "answer_note", scope: "gateway", text: SWAP_NOTE, replace: true });
+      if (continuation === "streamed") progress.onDelta("Continued answer.");
+      await progress.finalize({ content: SWAP_NOTE + LICENSE + "Continued answer.", usage: {} });
+      assert.equal(retainedMarkdown(calls), SWAP_NOTE + LICENSE + "Continued answer.");
+      assert.doesNotMatch(JSON.stringify(calls.filter(([m]) => m === "stopStream").at(-1)), /Abandoned visual/);
+      assert.equal(calls.filter(([m]) => m === "postMessage").length, 0, "replacement stays native");
+    });
+  }
+}
+
+
+test("skill swap drops an SDK-only buffer without creating an abandoned message", async () => {
+  const messages = new Map();
+  let seq = 0;
+  const helpers = [];
+  const client = {
+    apiCall: refuseStatus(),
+    chatStream: () => {
+      const helper = { ts: undefined, buffer: "", stops: 0,
+        append: async (p) => { helper.buffer += p.markdown_text || ""; return null; },
+        stop: async (p = {}) => {
+          helper.stops++;
+          helper.buffer += p.markdown_text || "";
+          helper.ts ||= `buffer.${++seq}`;
+          messages.set(helper.ts, helper.buffer);
+        },
+      };
+      helpers.push(helper);
+      return helper;
+    },
+    chat: { delete: async ({ ts }) => messages.delete(ts), update: async () => ({}), postMessage: async () => assert.fail("no fallback needed") },
+  };
+  const progress = startProgress("stream", client, cardChannel(), "1730000058.000000", { authorId: "U_NOTE" });
+  progress.onDelta("Abandoned buffered answer.");
+  await cardReady();
+  progress.onEvent({ kind: "answer_note", text: SWAP_NOTE, replace: true });
+  progress.onDelta("Continued answer.");
+  await progress.finalize({ content: SWAP_NOTE + "Continued answer." });
+  assert.equal(helpers[0].stops, 0, "stop would publish the discarded SDK buffer");
+  assert.deepEqual([...messages.values()], [SWAP_NOTE + "Continued answer."]);
+});
+
+test("skill swap retries abandoned-message cleanup at finalization and preserves tool rows", async () => {
+  const calls = [];
+  const client = noteClient(calls);
+  let deletes = 0;
+  client.chat.delete = async (p) => {
+    if (++deletes === 1) throw Object.assign(new Error("rate limited"), { code: "ratelimited" });
+    calls.push(["delete", p]);
+  };
+  const progress = startProgress("stream", client, cardChannel(), "1730000059.000000", { authorId: "U_NOTE" });
+  progress.onEvent({ kind: "tool_use", name: "Read", target: "SKILL.md", id: "skill-read" });
+  progress.onDelta("Abandoned answer.");
+  await cardReady();
+  progress.onEvent({ kind: "answer_note", text: SWAP_NOTE, replace: true });
+  progress.onDelta("Continued answer.");
+  await progress.finalize({ content: SWAP_NOTE + "Continued answer." });
+  assert.equal(retainedMarkdown(calls), SWAP_NOTE + "Continued answer.");
+  assert.equal(deletes, 2, "terminal cleanup retries the transient deletion failure");
+  const cardId = calls.find(([m, p]) => m === "append" && p.chunks?.length)?.[2];
+  assert.ok(cardId, "a real tool timeline was delivered");
+  assert.ok(!calls.some(([m, p]) => m === "delete" && p.ts === cardId), "the tool timeline is retained");
 });
