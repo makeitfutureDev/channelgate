@@ -13,6 +13,8 @@
 //   • model-authored control sequences are defanged BEFORE resolution, so the only live mentions in
 //     the output are the ones this resolver inserted itself
 
+import { createCodeSplitter, undecidedTail } from "./code-regions.ts";
+
 // Chars that may precede an "@" that STARTS a mention. A word char before "@" means an email
 // (foo@bar) or a mid-word "@", never a mention.
 const MENTION_BOUNDARY = /[\s(\[{<>"'*_~,;:!?]/;
@@ -66,7 +68,10 @@ export function safeCut(buf, maxWords) {
 //   render         — (id, displayName) → the platform's live mention markup
 //   defang         — neutralize model-authored control sequences before anything is resolved
 //   broadcastNames — normalized names that are platform broadcasts, never people
-export function createMentionResolver({ normalizeName, render, defang = (t) => t, broadcastNames = [] } = {}) {
+//   defangProse    — optional: neutralize control sequences in text already known to be PROSE. When
+//                    given, the stream splits code from prose across deltas (code-regions.ts) and
+//                    leaves code byte-exact; otherwise `defang` sees each emitted slice whole.
+export function createMentionResolver({ normalizeName, render, defang = (t) => t, defangProse = null, broadcastNames = [] } = {}) {
   if (typeof normalizeName !== "function") throw new TypeError("createMentionResolver requires normalizeName()");
   if (typeof render !== "function") throw new TypeError("createMentionResolver requires render()");
   const reserved = new Set(broadcastNames.map((n) => normalizeName(n)));
@@ -77,10 +82,14 @@ export function createMentionResolver({ normalizeName, render, defang = (t) => t
     const words = leadingWords(rest, dir.maxWords);
     for (let k = words.length; k >= 1; k--) {
       const phrase = words.slice(0, k).map((w) => w.text).join(" ");
-      const key = normalizeName(phrase);
-      if (reserved.has(key)) continue;
-      const id = dir.map.get(key);
-      if (id) return { id, phrase, len: words[k - 1].end };
+      // A dot can belong to a name (Dr. Smith, a.b) or end a sentence. Try the
+      // exact spelling, then remove terminal dots one at a time, longest alias first.
+      for (let candidate = phrase; candidate; candidate = candidate.endsWith(".") ? candidate.slice(0, -1) : "") {
+        const key = normalizeName(candidate);
+        if (!key || reserved.has(key)) continue;
+        const id = dir.map.get(key);
+        if (id) return { id, phrase: candidate, len: words[k - 1].end - (phrase.length - candidate.length) };
+      }
     }
     return null;
   }
@@ -130,19 +139,31 @@ export function createMentionResolver({ normalizeName, render, defang = (t) => t
   function stream(dir) {
     let buf = "";
     const maxWords = dir?.maxWords || 1;
+    // Code-aware platforms track fences and code spans across the WHOLE stream, so a fence opened
+    // in an earlier delta keeps its later contents byte-exact while prose is still defanged.
+    const splitter = defangProse ? createCodeSplitter() : null;
+    const render = (text) => splitter
+      ? splitter.push(text).map((p) => (p.code ? p.text : resolve(defangProse(p.text), dir))).join("")
+      : resolve(defang(text), dir);
     return {
       push(t) {
         buf += t || "";
         let cut = safeCut(buf, maxWords);
-        // A trailing "<" may be the start of a control sequence straddling two deltas — hold it
-        // back so `defang` sees the full sequence in one piece.
-        if (cut === buf.length && buf.endsWith("<")) cut -= 1;
-        const emit = resolve(defang(buf.slice(0, cut)), dir);
+        if (splitter) {
+          // A backtick run, backslash or "<" at the cut cannot be classified until the next
+          // character arrives — hold it back with the rest.
+          cut -= undecidedTail(buf.slice(0, cut));
+        } else if (cut === buf.length && buf.endsWith("<")) {
+          // A trailing "<" may be the start of a control sequence straddling two deltas — hold it
+          // back so `defang` sees the full sequence in one piece.
+          cut -= 1;
+        }
+        const emit = render(buf.slice(0, cut));
         buf = buf.slice(cut);
         return emit;
       },
       flush() {
-        const out = resolve(defang(buf), dir);
+        const out = render(buf);
         buf = "";
         return out;
       },

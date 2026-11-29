@@ -1092,7 +1092,18 @@ automated: legal and operational owners must define it before enabling destructi
 
 ## Upgrade and rollback canary
 
-The transactional updater's phases are: preflight → snapshot → checkout → install → audit → test →
+Once the dashboard release support is running, eligible changes to the admin browser modules,
+styles and shell, the common Activity layout (`public/activity/dashboard.css`), and the Calls
+view can ship during an agent turn. Use the normal update entry
+point. It holds the previous UI active during checks, activates the complete view, and verifies
+the new content revision against the original gateway instance. A failed candidate restores the
+previous view. If an update is interrupted after checkout, the next eligible dashboard update
+reconciles the pinned views against that instance’s authenticated health before it activates
+the new release. A failed retry keeps the original verified views available. Open tabs can still request the preceding release's versioned assets. The
+authenticated health response reports the UI revisions separately from the daemon's boot revision.
+
+The first installation of this support, changes to server-consumed frontend files, login changes,
+and mixed backend releases use the full update. Its phases are: preflight → snapshot → checkout → install → audit → test →
 provision → **channel image** → restart → verify, with an automatic rollback (restore → install →
 restart → verify) on any failure up to the restart. The channel-image phase is the single exception
 to that rollback: it only runs when the image is provably behind this revision, and a failure

@@ -327,6 +327,47 @@ test("stop invalidates unresolved choice cards before they can launch", async ()
   assert.equal(client.posted.some((message) => /discarded.*pending/i.test(String(message.text || ""))), true);
 });
 
+for (const scope of ["thread", "channel"]) {
+  test(`a ${scope} stop retires every discarded busy card without touching another scope`, async () => {
+    const client = fakeSlack();
+    const slug = `stop-cards-${scope}`;
+    const thread = "stop-cards-thread";
+    const key = `${slug}::${thread}`;
+    const active = { runId: `${key}::active`, controller: new AbortController() };
+    await runQueue.acquire(key, active);
+    const queued = [1, 2].map((n) => ({ runId: `${key}::waiter-${n}`, controller: new AbortController() }));
+    const waiting = queued.map((handle) => runQueue.acquire(key, handle));
+    const ids = queued.map((handle, index) => {
+      const id = busyThreadChoices.create({ event: { channel: CHANNEL, user: USER, thread_ts: thread, ts: `waiter-${index}` },
+        runKey: key, queuedRunId: handle.runId });
+      busyThreadChoices.noteCard(id, `bot.waiter-${index}`);
+      return id;
+    });
+    const outsideChannel = scope === "thread" ? CHANNEL : "D_OTHER_STOP_CARDS";
+    const outside = busyThreadChoices.create({ event: { channel: outsideChannel, user: USER, thread_ts: "other-thread", ts: "outside" } });
+    busyThreadChoices.noteCard(outside, "bot.outside");
+    try {
+      await stopRunsInChannel(client, CHANNEL, slug, USER, scope === "thread" ? thread : null);
+      assert.equal(active.controller.signal.aborted, true);
+      assert.ok(queued.every((handle) => handle.aborted && handle.controller.signal.aborted));
+      assert.ok(ids.every((id) => !busyThreadChoices.take(id, USER).ok));
+      assert.deepEqual(client.updated.filter((m) => m.ts.startsWith("bot.waiter-")).map((m) => m.ts).sort(),
+        ["bot.waiter-0", "bot.waiter-1"]);
+      for (const update of client.updated) {
+        assert.equal(update.channel, CHANNEL);
+        assert.match(update.text, /cancelled/i);
+        assert.deepEqual(update.blocks, []);
+      }
+      assert.equal(busyThreadChoices.take(outside, USER).ok, true);
+    } finally {
+      runQueue.abort(key);
+      runQueue.release(key, active);
+      await Promise.all(waiting);
+      for (const id of [...ids, outside]) busyThreadChoices.discard(id);
+    }
+  });
+}
+
 test("stop aborts the active engine before waiting on Slack notices", async () => {
   const client = fakeSlack();
   let releasePosts;

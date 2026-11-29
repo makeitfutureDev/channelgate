@@ -19,6 +19,7 @@ import { createGoogleChatCodeSpaces, createCodeSpaceApi, CODE_SPACE_SCOPES } fro
 import { createTeamsAuth } from "./msteams/auth.js";
 import { createTeamsApi } from "./msteams/api.js";
 import { createTeamsConnector } from "./msteams/connector.js";
+import { createTeamsThreadForks } from "./msteams/thread-forks.ts";
 import { createTeamsControls } from "./msteams/controls.js";
 import { startTeams, botIdFor } from "./msteams/transport.js";
 import { LOOP_STOP_HINT } from "./session-controls.ts";
@@ -53,6 +54,7 @@ async function startGoogleChatTransport(config, log, { onFatal } = {}) {
   connector.codeChannels = createGoogleChatCodeSpaces({ connector, log,
     enabled: () => resolveGoogleChatConfig().codeSpaces === true,
     appApi: () => (codeSpaceApi ||= createCodeSpaceApi({ auth: createGoogleAuth({ serviceAccount: config.serviceAccountJson, scopes: [...CODE_SPACE_SCOPES] }) })) });
+  connector.settleFork = forks.settle;
   const onCommand = async (args) => await forks.guard(args) || await forks.command(args) || controls.onCommand(args);
   // One set of live session lanes: the queue card's Steer interrupts the run this ingest owns.
   const ingest = createIngest({ connector, log, onCommand, controls: controls.conversation, queueNotice: controls.queueNotice });
@@ -85,8 +87,14 @@ async function startTeamsTransport(config, log) {
   connector.conversationLanes = controls.conversation;
   connector.loopStopHint = LOOP_STOP_HINT;
   // One set of live session lanes: the queue card's Steer interrupts the run this ingest owns.
-  const ingest = createIngest({ connector, log, onCommand: controls.onCommand, controls: controls.conversation, queueNotice: controls.queueNotice });
-  return startTeams({ ...config, capabilities, getActivationReactions: () => getMentionReactions('msteams'), getActivationVersion: getTeamsMentionReactionsUpdatedAt, getMeetingTranscriptSettings: () => resolveTeamsConfig().meetingTranscripts, onMessage: ingest, onInvoke: controls.onInvoke, onStop: controls.stop, log, deps: { auth, api, connector } });
+  const forks = createTeamsThreadForks({ connector, conversation: controls.conversation, log });
+  connector.threadForkRefusal = forks.refusal;
+  connector.runThreadForks = forks.runApproved;
+  connector.settleFork = forks.settle;
+  const onCommand = async args => await forks.guard(args) || await forks.command(args) || controls.onCommand(args);
+  const ingest = createIngest({ connector, log, onCommand, controls: controls.conversation, queueNotice: controls.queueNotice });
+  const onMessage = (message, options) => options?.fork ? forks.runChild(ingest, message, options) : ingest(message, options);
+  return startTeams({ ...config, capabilities, getActivationReactions: () => getMentionReactions('msteams'), getActivationVersion: getTeamsMentionReactionsUpdatedAt, getMeetingTranscriptSettings: () => resolveTeamsConfig().meetingTranscripts, onMessage, onInvoke: controls.onInvoke, onStop: controls.stop, log, deps: { auth, api, connector } });
 }
 
 export function createPlatformTransports({ slack, log = console } = {}) {

@@ -85,10 +85,13 @@ export async function channelHistory(channelId, limit = 30) {
   return shapeMessages(msgs, nameOf).reverse();
 }
 
-// All replies in a thread within ONE channel (chronological).
+// At most limit messages in ONE channel: parent first, then the earliest replies.
 export async function threadReplies(channelId, threadTs, limit = 50) {
-  const data = await callForm("conversations.replies", { channel: channelId, ts: threadTs, limit: Math.min(Math.max(limit, 1), 200) });
-  const msgs = data.messages || [];
+  const maxMessages = Math.trunc(Math.min(Math.max(limit, 1), 200));
+  const data = await callForm("conversations.replies", { channel: channelId, ts: threadTs, limit: maxMessages });
+  // Slack may include the parent in addition to its reply limit. Bound the whole returned list
+  // before shaping or resolving profiles so the tool's limit includes that parent.
+  const msgs = (data.messages || []).slice(0, maxMessages);
   const nameOf = await resolveNames(msgs.map((m) => m.user));
   return shapeMessages(msgs, nameOf);
 }

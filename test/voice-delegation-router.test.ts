@@ -58,8 +58,8 @@ test("activity is described for the voice without repeating command lines or URL
 });
 
 test("only whole-transcript Whisper phantoms are dropped", () => {
-  for (const text of ["[BLANK_AUDIO]", " Thanks for watching!", "Thank you for watching. Thank you for watching.", "(music)", "♪♪", " you", "Subtitles by the Amara.org community"]) assert.equal(isWhisperPhantom(text), true, text);
-  for (const text of ["Okay", "Thanks", "Bye", "Thanks for watching the deploy, now merge it", "Deploy it now"]) assert.equal(isWhisperPhantom(text), false, text);
+  for (const text of ["[BLANK_AUDIO]", " Thanks for watching!", "Thank you for watching. Thank you for watching.", "(music)", "♪♪", "Subtitles by the Amara.org community"]) assert.equal(isWhisperPhantom(text), true, text);
+  for (const text of ["Okay", "Thanks", "Bye", " you", "Thanks for watching the deploy, now merge it", "Deploy it now"]) assert.equal(isWhisperPhantom(text), false, text);
   assert.equal(dropWhisperPhantoms("[BLANK_AUDIO]"), "");
   assert.equal(dropWhisperPhantoms("Deploy it now"), "Deploy it now");
 });

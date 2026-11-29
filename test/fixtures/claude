@@ -36,6 +36,7 @@ for arg in "$@"; do
   esac
   if [ "$prev" = "--mcp-config" ]; then mcp_path="$arg"; fi
   if [ "$prev" = "--session-id" ]; then session_id="$arg"; fi
+  if [ "$prev" = "-r" ]; then resumed_id="$arg"; fi
   if [ "$prev" = "--model" ]; then model="$arg"; fi
   prev="$arg"
 done
@@ -52,6 +53,10 @@ if [ "${wait_go:-no}" = "yes" ]; then
   n=0
   while [ ! -f .cg-stub-go ] && [ "$n" -lt 200 ]; do sleep 0.05; n=$((n + 1)); done
   rm -f .cg-stub-go
+fi
+# Optional runtime-model metadata for same-session model-swap delivery/accounting tests.
+if [ -f .cg-stub-report-model ]; then
+  printf '{"type":"system","subtype":"init","model":"%s"}\n' "$model"
 fi
 # Keep a copy of the per-run MCP config: it carries the signed gateway capability, which is the
 # only way an E2E can observe WHEN that capability was minted (the real file is deleted as soon as
@@ -139,10 +144,13 @@ fi
 # A turn whose answer arrives as TEXT DELTAS, the way a real Claude turn does — the reply the
 # gateway returns is then the concatenation of what already streamed into the Slack message, which
 # is what makes "the delivered answer" and "result.content" two different things.
-if [ "$stream_text" = "yes" ]; then
+if [ "$stream_text" = "yes" ] || [ -f .cg-stub-stream-all ]; then
   printf '%s\n' "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Stub engine reply (resume=$resume; mcp=$mcp; settings=$settings; permprompt=$permprompt; oauth=$oauth; model=$model)\"}}}"
 fi
-if [ "$fork" = "yes" ]; then session_id="11111111-2222-3333-4444-555555555556"; else session_id="stub-session"; fi
+if [ "$fork" = "yes" ]; then session_id="11111111-2222-3333-4444-555555555556"
+elif [ -f .cg-stub-report-model ]; then session_id="${resumed_id:-$session_id}"
+else session_id="stub-session"
+fi
 if [ "$fork" = "yes" ]; then
   case "$*" in *BATCH_UNIQUE*) session_id="11111111-2222-3333-4444-$(printf '%012d' "$$")" ;; esac
 fi

@@ -2,6 +2,7 @@
 // durable creation record; participants have independent visibility without acquiring ownership.
 // Runtime state stays in its existing tables; this index keeps bounded root previews and
 // explicit completion/outcome facts.
+import { activeNativeTurns, inactiveActivityRecord, onVisibleTurnStarted } from "./thread-turn-view.ts";
 import { getDb, fromJson } from "../db/index.js";
 import { slackThreadFor, isSlackTs } from "../slack/thread-keys.js";
 import { messageHasCompletionReaction } from "./completion-reactions.js";
@@ -132,6 +133,7 @@ export function recordSlackThreadOutcome(channelId, threadKey, { error = false, 
 }
 
 export function setSlackThreadDone(channelId, threadTs, userId, done, at = Date.now()) {
+  if (done && slackThreadIsLive(channelId, threadTs)) return false;
   const changed = Boolean(getDb().prepare("UPDATE slack_threads SET done_ms=?,later_ms=0,updated_ms=MAX(updated_ms,?),completion_marker_retry_ms=? WHERE channel_id=? AND thread_ts=? AND starter_id=?")
     .run(done ? at : -at, at, at, channelId, threadTs, userId).changes);
   if (changed) {
@@ -254,6 +256,27 @@ export function recordSlackThreadParticipation(channelId, threadKey, userId, mes
   return Boolean(changed);
 }
 
+// Any turn that starts in a done thread reopens it, like a fresh human prompt does: a running
+// thread is never done, and the person marks it done again after the work stops. The ✅ root
+// marker is reconciled by the existing marker worker (completion_marker_retry_ms).
+export function reopenSlackThreadForWork(channelId, threadTs, at = Date.now()) {
+  if (!isSlackTs(threadTs)) return false;
+  const reopened = getDb().prepare(`UPDATE slack_threads SET done_ms=-?,
+    updated_ms=MAX(updated_ms,?),completion_marker_retry_ms=?
+    WHERE channel_id=? AND thread_ts=? AND
+      (done_ms>0 OR (root_done=1 AND (done_ms>=0 OR root_reaction_ms>ABS(done_ms))))
+      AND ?>MAX(ABS(done_ms),root_reaction_ms)`)
+    .run(at, at, Date.now(), channelId, threadTs, at).changes > 0;
+  if (reopened) {
+    clearSlackThreadCompletionDismissals(channelId, threadTs, at);
+    notifyThreadChanged({ channelId, threadTs });
+  }
+  return reopened;
+}
+onVisibleTurnStarted(({ channelId, threadTs }, at) => {
+  if (isSlackTs(threadTs)) reopenSlackThreadForWork(channelId, threadTs, at);
+});
+
 function clearSlackThreadCompletionDismissals(channelId, threadTs, at) {
   getDb().prepare("UPDATE slack_threads SET completion_reopened_ms=MAX(completion_reopened_ms,?) WHERE channel_id=? AND thread_ts=?")
     .run(at, channelId, threadTs);
@@ -345,8 +368,10 @@ export function slackThreadRuntime({ pendingApprovals = [] } = {}) {
     const prev = states.get(key);
     if (!prev || state === "waiting") states.set(key, state);
   };
-  for (const row of db.prepare("SELECT data FROM active_runs").all()) {
+  for (const turn of activeNativeTurns()) add(turn, "working");
+  for (const row of db.prepare("SELECT id, data FROM active_runs").all()) {
     const rec = fromJson(row.data, {}) || {};
+    if (inactiveActivityRecord(row.id, rec)) continue;
     // Queued-message controls are optional: the accepted run owns the runtime state.
     // Ignore even orphaned controls so a stale card cannot manufacture a blocker or clock.
     if (rec.awaitingChoice && rec.queuedRunId) continue;
@@ -374,16 +399,29 @@ export function slackThreadWorkingSince() {
     const key = `${rec.channelId}::${thread}`;
     if (!since.has(key) || at < since.get(key)) since.set(key, at);
   };
-  for (const table of ["active_runs", "bg_jobs"]) {
-    for (const row of db.prepare(`SELECT data FROM ${table}`).all()) add(fromJson(row.data, {}) || {});
+  for (const turn of activeNativeTurns()) add(turn);
+  for (const row of db.prepare("SELECT id, data FROM active_runs").all()) {
+    const rec = fromJson(row.data, {}) || {};
+    if (!inactiveActivityRecord(row.id, rec)) add(rec);
   }
+  for (const row of db.prepare("SELECT data FROM bg_jobs").all()) add(fromJson(row.data, {}) || {});
   return since;
 }
 
 export function slackThreadStatus(row, runtime) {
+  // A thread that is running (or waiting on a person inside a run) is not done: live work
+  // outranks a completion or Later marker, which applies again only after the work ends.
+  const live = runtime.get(`${row.channel_id}::${row.thread_ts}`);
+  if (live) return live;
   if (slackThreadIsDone(row)) return "done";
   if (row.later_ms > 0) return "later";
-  return runtime.get(`${row.channel_id}::${row.thread_ts}`) || (row.error_ms ? "error" : "idle");
+  return row.error_ms ? "error" : "idle";
+}
+
+// True while a turn, queued request, background job or pending question/approval keeps this
+// thread live. Marking it done is refused then: the person marks it done after it stops.
+export function slackThreadIsLive(channelId, threadTs) {
+  return slackThreadRuntime().has(`${channelId}::${threadTs}`);
 }
 
 // Live-only discovery: an accepted/queued turn can precede the ordinary root index write.

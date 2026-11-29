@@ -2,8 +2,9 @@
 // Phase 2.1): the assistant-status shimmer, the unified tool/progress timeline card, and the
 // streaming answer writer. startProgress() is the one entry point; startStreamingProgress owns
 // the final message (ownsFinal:true) — the caller must call finalize(result) instead of posting.
-import { mdToMrkdwn, chunkMrkdwn, resolveMentions, createMentionStream } from "./format.js";
+import { mdToMrkdwn, chunkMrkdwn, resolveMentions, createMentionStream, defangControlSeqs } from "./format.js";
 import { createTtlSet, isSlackInvalidBlocksError, postChunkedReply, MAX_SLACK_CHARS } from "./util.js";
+import { startRunningReaction } from "./thread-running-reaction.ts";
 import { footerText, footerButtons, footerBlocks } from "./footer.js";
 import { answerImageBlocks, shareAnswerImageFiles } from "./images.js";
 import { setAgentSessionStatus, nativeSessionStatus, SESSION_STATUS } from "./agent-sessions.js";
@@ -673,7 +674,7 @@ function createTaskTimeline(push) {
 // All append/stop calls are serialized through a promise chain (the streamer's buffer is not
 // concurrency-safe). Any API failure flips `failed`, and finalize() falls back to a plain
 // postMessage so an answer is never lost if streaming is unavailable (missing scope / not enabled).
-function startStreamingProgress(client, { channel, threadTs, isDM, authorId, teamId, dir, menuOwnerId, stopGraceMs = 1_000, uploadFile, channelSession = false, replyMentions = false }) {
+function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = threadTs, isDM, authorId, teamId, dir, menuOwnerId, stopGraceMs = 1_000, uploadFile, channelSession = false, replyMentions = false }) {
   // In a code channel the session status is the channel's: keyed without a thread, whatever
   // thread the reply itself goes into (top-level when the person wrote top-level).
   const statusThreadTs = channelSession ? "" : threadTs;
@@ -682,7 +683,7 @@ function startStreamingProgress(client, { channel, threadTs, isDM, authorId, tea
   const menu = { channel, threadTs, authorId: menuOwnerId === undefined ? authorId : menuOwnerId };
   // Resolve "@Name" → "<@id>" as the answer streams in; the holdback buffer keeps a mention whole
   // even when it straddles two delta slices (flushed in finalize).
-  const mentionStream = createMentionStream(dir);
+  let mentionStream = createMentionStream(dir);
   // Automatic reply notifications follow the authenticated author's personal preference.
   // DMs already notify their peer; author-less automation never produces an empty mention.
   const requesterTag = replyMentions === true && !isDM && authorId ? `<@${authorId}>` : "";
@@ -1153,8 +1154,10 @@ function startStreamingProgress(client, { channel, threadTs, isDM, authorId, tea
     timeline.heartbeatDone(label || "✅ Done");
   };
 
+  const stopRunningReaction = startRunningReaction(client, channel, reactionThreadTs);
   return {
     ownsFinal: true,
+    get answerPreviewStarted() { return rawLen > 0 || prefaceParts.length > 0; },
     onRuntimeResolved: (runtime) => {
       if (runtime?.isolated) runtimeSuffix = " · container";
       shimmer.onRuntimeResolved?.(runtime);
@@ -1216,7 +1219,39 @@ function startStreamingProgress(client, { channel, threadTs, isDM, authorId, tea
         // the MODEL writing: `answerStarted` stays false so a later liveness pulse can still open
         // the task card, and it is not counted into `rawLen`, so a tool-only turn still delivers
         // its answer through finalize()'s one-shot path.
-        if (stopped || failed || truncated) return;
+        if (stopped) return;
+        if (e.replace === true) {
+          // A skill continuation replaces the abandoned attempt, rather than appending to it.
+          // Reset input-side state NOW so continuation deltas cannot inherit a held mention,
+          // length cap or composed visual. Retire the SDK helper on the shared chain AFTER its
+          // queued appends, before any new preface/delta. Keep the tool timeline and gateway notes.
+          rawLen = 0;
+          streamed = "";
+          truncated = false;
+          answerStarted = false;
+          replyBlocks = [];
+          mentionStream = createMentionStream(dir);
+          prefaceParts.unshift(e.text);
+          pendingPreface = prefaceParts.join("");
+          disarmIdleFlush();
+          enqueue(async () => {
+            const previous = answerStreamer;
+            answerStreamer = null;
+            streamStartedAt = null;
+            streamMarkdown = "";
+            noteBuffered(undefined);
+            // A helper with no ts has only buffered text: drop it without stop(), which would
+            // create a message containing the very attempt we are discarding.
+            if (previous?.ts) {
+              try { await previous.stop(); } catch (error) { reportStreamFailure("superseded answer stop", error); }
+              retiredStreamTs.add(previous.ts);
+              await cleanupRetiredStreams();
+            }
+          });
+          if (timelineRequested) flushPreface();
+          return;
+        }
+        if (failed || truncated) return;
         // Once the answer itself has begun, a preface is no longer possible (a stream only ever
         // appends). Such a note becomes a durable card row instead of being lost.
         if (rawLen > 0) {
@@ -1272,6 +1307,7 @@ function startStreamingProgress(client, { channel, threadTs, isDM, authorId, tea
         return;
       }
       terminal = "finalize";
+      stopRunningReaction();
       stopped = true;
       disarmIdleFlush(); // stop() below flushes the helper's buffer itself
       stopHeartbeat();
@@ -1342,7 +1378,7 @@ function startStreamingProgress(client, { channel, threadTs, isDM, authorId, tea
             // If nothing was streamed live, send the answer's first part now so the stream never
             // finalizes with no content (which the API rejects). Resolve mentions in it too; the
             // requester tag rides here when there's no overflow to carry it.
-            ...(rawLen === 0 && (oneShot || tag) ? { markdown_text: resolveMentions(oneShot, dir) + (hasOverflow ? "" : tag) } : {}),
+            ...(rawLen === 0 && (oneShot || tag) ? { markdown_text: resolveMentions(defangControlSeqs(oneShot), dir) + (hasOverflow ? "" : tag) } : {}),
             ...(rawLen > 0 && fence ? { markdown_text: `\n${fence.marker}` } : {}),
           };
           // The streamed message IS the reply: seal the toolbox, remove any retired copy and put
@@ -1488,6 +1524,7 @@ function startStreamingProgress(client, { channel, threadTs, isDM, authorId, tea
         return bounded(chain);
       }
       terminal = "stop";
+      stopRunningReaction();
       stopped = true;
       disarmIdleFlush();
       stopHeartbeat("⏹️ Stopped");

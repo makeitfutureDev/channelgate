@@ -1,7 +1,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ensureTestEnv } from "./helpers.js";
+import { ensureTestEnv, testLicenseEnv } from "./helpers.js";
 
 ensureTestEnv();
 process.env.CG_BIND_HOST = "127.0.0.1";
@@ -156,4 +156,35 @@ test("Settings UI confirms and calls the channel runtime reset route", () => {
   assert.match(client, /JSON\.stringify\(\{ includeThreads \}\)/);
   assert.match(client, /api\("\/api\/channels\/reset-runtime"/);
   assert.match(client, /await loadConversations\(\)/);
+});
+
+test("the reset keeps the harness of a channel whose Approved harnesses leave the gateway default out", async () => {
+  saveSettings({ engine: "claude" });
+  const policy = await upsertChannelEntry("C_RUNTIME_POLICY", { name: "runtime-policy", type: "channel", isDM: false });
+  testLicenseEnv({ tier: "enterprise" });
+  try {
+    await saveChannelMeta(policy.slug, {
+      ...defaultChannelMeta({ channelId: "C_RUNTIME_POLICY", name: "runtime-policy", type: "channel", isDM: false }),
+      engine: "codex", model: "gpt-5.4", effort: "high", approvedEngines: ["harness:codex"],
+    });
+  } finally { testLicenseEnv(); }
+  const login = await fetch(`${base}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ password: "runtime-reset-password" }),
+  });
+  const cookie = login.headers.get("set-cookie").split(";", 1)[0];
+  const reset = await fetch(`${base}/api/channels/reset-runtime`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-cg-request": "1", cookie },
+    body: "{}",
+  });
+  // One Codex-only channel neither aborts the reset of the others nor lands on unapproved Claude.
+  assert.equal(reset.status, 200);
+  assert.equal((await reset.json()).count, 3);
+  const kept = await getChannelMeta(policy.slug);
+  assert.equal(kept.engine, "codex");
+  assert.equal(kept.model, "");
+  assert.equal(kept.effort, "");
+  assert.equal((await getChannelMeta(configured.slug)).engine, "");
 });

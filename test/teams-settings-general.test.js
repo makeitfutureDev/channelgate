@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ensureTestEnv } from './helpers.js';
+import { ensureTestEnv, testLicenseEnv } from './helpers.js';
 ensureTestEnv();
 const { renderGeneral, handleGeneral, generalRuntimeScopes } = await import('../src/platforms/msteams/settings-general.js');
 const { nextRuntimeTriple, runtimeSettingsPatch } = await import('../src/gateway/runtime-settings.js');
@@ -360,4 +360,30 @@ test('shared helpers validate runtime triples while clearing only incompatible d
   assert.deepEqual(nextRuntimeTriple({ engine: 'codex', model: 'gpt-6-sol', effort: 'ultra' }, 'engine', 'claude', 'claude'), { engine: 'claude', model: '', effort: '' });
   assert.throws(() => runtimeSettingsPatch({ engine: 'unknown' }), /disabled|no longer enabled/);
   assert.throws(() => nextRuntimeTriple({}, 'unknown', '', 'claude'), /Unknown runtime/);
+});
+
+test('the channel Harness never offers or saves an inherited harness its Approved harnesses leave out', async () => {
+  // The gateway default is Claude; the channel runs Codex and approves only the Codex harness.
+  saveSettings({ engine: 'claude', engineEnabled: {} });
+  const { upsertChannelEntry, saveChannelMeta, patchChannelMeta, getChannelMeta } = await import('../src/config/store.js');
+  const entry = await upsertChannelEntry('19:policy-clear@thread.tacv2', { name: 'teams-policy-clear', type: 'channel', isDM: false });
+  testLicenseEnv({ tier: 'enterprise' });
+  try { await saveChannelMeta(entry.slug, { channelId: '19:policy-clear@thread.tacv2', name: entry.name, type: 'channel', isDM: false, access: 'approved', engine: 'codex', approvedEngines: ['harness:codex'] }); } finally { testLicenseEnv(); }
+  // Writes go through the real store, which is what refuses the clear.
+  const ctx = context(await getChannelMeta(entry.slug), { entry });
+  ctx.patch = async updater => { const fresh = await ctx.authorize(); ctx.meta = await patchChannelMeta(entry.slug, current => updater(current, fresh)); return ctx.meta; };
+  const harnessChoices = async (meta, scope = 'channel') => { ctx.meta = meta; return (await renderGeneral(ctx, ui)).body.find(row => row.id === `${scope}_engine`).choices.map(item => item.value); };
+
+  const stored = await getChannelMeta(entry.slug);
+  assert.equal((await generalRuntimeScopes(ctx)).channel.inheritedApproved, false);
+  assert.ok(!(await harnessChoices(stored)).includes('__default__'));
+  // The thread follows the channel's approved harness, and an open or wider policy keeps the choice.
+  assert.equal((await harnessChoices(stored, 'thread'))[0], '__default__');
+  for (const approvedEngines of [null, ['harness:codex', 'harness:claude']]) assert.equal((await harnessChoices({ ...stored, approvedEngines }))[0], '__default__');
+
+  // A card posted before (or forged) that still sends the default is refused, nothing written.
+  await renderGeneral(Object.assign(ctx, { meta: stored }), ui);
+  await assert.rejects(handleGeneral('settings.runtime.apply', { scope: 'channel', channel_engine: '__default__', channel_model: '__default__', channel_effort: '__default__' }, ctx, ui), /Claude is not an approved harness/);
+  await assert.rejects(handleGeneral('settings.runtime', { scope: 'channel', field: 'engine', channel_engine: '__default__' }, ctx, ui), /not an approved harness/);
+  assert.equal((await getChannelMeta(entry.slug)).engine, 'codex');
 });

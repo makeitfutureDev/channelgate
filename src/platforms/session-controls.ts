@@ -35,7 +35,7 @@ type LoopRow = {
 type Pending = { count: number; authors: string[] };
 type LaneWork = { active: { author: string; kind: string }[]; clearing: boolean };
 export type SessionLanes = {
-  execute(input: { message: { conversationId: string; userId: string }; sessionKey: string; kind?: string;
+  execute(input: { message: { conversationId: string; userId: string }; sessionKey: string; kind?: string; origin?: string;
     queued: (text: string) => Promise<unknown>; work: (signal: AbortSignal) => Promise<unknown> }): Promise<unknown>;
   sessionWork?(conversationId: string, sessionKey: string): LaneWork;
   abortKind?(conversationId: string, sessionKey: string, kind: string): number;
@@ -141,7 +141,7 @@ export function enterConversationLane(lanes: SessionLanes, { conversationId, ses
     const stop = () => { handle.aborted = true; handle.controller.abort(); };
     const refused = () => { if (!entered) { handle.aborted = true; resolve(() => {}); } };
     Promise.resolve(lanes.execute({
-      message: { conversationId, userId: authorId }, sessionKey, kind: "loop",
+      message: { conversationId, userId: authorId }, sessionKey, kind: "loop", origin: "loop_tick",
       // A tick announces itself through its own result; a "queued" line per tick would be noise.
       queued: async () => {},
       work: async (signal) => {

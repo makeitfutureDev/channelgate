@@ -53,8 +53,11 @@ export function createTeamsApi({ auth, serviceUrl = DEFAULT_SERVICE_URL, fetchIm
   const base = validateServiceUrl(serviceUrl);
   if (!base) throw new Error(`Teams serviceUrl is not a known Bot Framework host: ${serviceUrl}`);
 
-  async function call(path, { method = "POST", body = null, signal, retrySafe = false } = {}) {
+  // `retry: false` is for a send that must never be repeated (a fork's opening post): one attempt,
+  // apart from the single 401 refresh, which is a request the service never processed.
+  async function call(path, { method = "POST", body = null, signal, retrySafe = false, retry = true } = {}) {
     let refreshed = false;
+    const limit = retry ? attempts : 1;
     for (let attempt = 1; ; attempt++) {
       const response = await teamsRequest(async requestSignal => {
         const token = await auth.token();
@@ -82,7 +85,7 @@ export function createTeamsApi({ auth, serviceUrl = DEFAULT_SERVICE_URL, fetchIm
       }
       const retryAfterMs = parseRetryAfter(response.retryAfter, now());
       if (retryAfterMs !== null) err.retryAfterMs = retryAfterMs;
-      if (!retryableStatus(status, method, retrySafe) || attempt >= attempts) throw err;
+      if (!retryableStatus(status, method, retrySafe) || attempt >= limit) throw err;
       const wait = retryDelayMs(attempt, retryAfterMs, { baseDelayMs, maxRetryAfterMs });
       if (wait === null) throw err;
       await sleep(wait, undefined, { signal });
@@ -105,7 +108,7 @@ export function createTeamsApi({ auth, serviceUrl = DEFAULT_SERVICE_URL, fetchIm
   return {
     serviceUrl: base,
 
-    async sendActivity(conversationId, { text, entities = [], threadKey = "", attachments = null, signal } = {}) {
+    async sendActivity(conversationId, { text, entities = [], threadKey = "", attachments = null, signal, retry = true } = {}) {
       const activity = {
         type: "message",
         // Teams renders the narrow Markdown subset only when textFormat says so; without it the
@@ -115,7 +118,7 @@ export function createTeamsApi({ auth, serviceUrl = DEFAULT_SERVICE_URL, fetchIm
         ...(entities?.length ? { entities } : {}),
         ...(attachments?.length ? { attachments } : {}),
       };
-      const res = await call(`v3/conversations/${target(conversationId, threadKey)}/activities`, { body: activity, signal });
+      const res = await call(`v3/conversations/${target(conversationId, threadKey)}/activities`, { body: activity, signal, retry });
       return { messageId: res?.id || "" };
     },
 

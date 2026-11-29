@@ -9,7 +9,9 @@ import express from "express";
 import { getPublicUrl, getLogoColor } from "../config/settings.js";
 import { getChannelEntry, getUser, setUser } from "../config/store.js";
 import { onConfigChange } from "../config/change-events.js";
-import { getSlackThread, slackThreadRootOwner, isSlackThreadEligible, isSlackThreadParticipant, setSlackThreadHidden, setSlackThreadLater, setSlackThreadDone } from "../gateway/slack-threads.js";
+import { getSlackThread, slackThreadRootOwner, isSlackThreadEligible, isSlackThreadParticipant, setSlackThreadHidden, setSlackThreadLater, setSlackThreadDone, slackThreadIsLive } from "../gateway/slack-threads.js";
+import { pendingActivityTurns } from "../platforms/pending-activity.ts";
+import { activityTurnProjection } from "../gateway/thread-turn-view.ts";
 import { onThreadChanged } from "../gateway/thread-changes.js";
 import { onActiveRunsChanged } from "../gateway/active-runs.js";
 import { syncThreadDoneMarker } from "../slack/thread-done-marker.js";
@@ -20,6 +22,7 @@ import { isSlackTs } from "../slack/thread-keys.js";
 import { isLoopbackHost, timingSafeEqualStr } from "./security.js";
 import { readSubscriptionUsage } from "../gateway/subscription-usage.js";
 import { activityPage } from "./activity-page.js";
+import { callsViewAssets } from "./calls-view-assets.ts";
 import { activityGroupOrder, activityGroupOrderVersion, validActivityGroupOrder, ACTIVITY_THEMES, activityTheme, ACTIVITY_GROUPINGS, activityGrouping,
   activityColumns, validActivityColumnOrder, validActivityColumnWidths, validActivityColumnHidden, activityColumnDevice, activityComments, normalizeActivityComment, ACTIVITY_COMMENT_LIMIT } from "./activity-order.js";
 import { activityAccessPage } from "./activity-access-page.js";
@@ -44,7 +47,7 @@ import { voiceCallsAvailable } from "../config/settings.js";
 import { platformOfConversation } from '../platforms/ids.js';
 import { activityIdentityIds } from '../config/activity-identities.js';
 import { platformActivityAccess, platformActivityThread, platformActivitySnapshot } from './activity-platforms.js';
-import { listPlatformThreadsForUser, isPlatformThreadParticipant, setPlatformThreadHidden, setPlatformThreadDone, setPlatformThreadLater, platformThreadUrl } from '../gateway/platform-threads.js';
+import { listPlatformThreadsForUser, isPlatformThreadParticipant, setPlatformThreadHidden, setPlatformThreadDone, setPlatformThreadLater, platformThreadUrl, platformThreadIsLive } from '../gateway/platform-threads.js';
 
 export const ACTIVITY_GRANT_TTL_MS = 10 * 60_000;
 export { ACTIVITY_SESSION_TTL_MS, ACTIVITY_PASSKEY_SESSION_TTL_MS } from "./activity-sessions.js";
@@ -343,6 +346,7 @@ export function createActivityRouter({
     linkedIds.set(session.ownerId, await activityIdentityIds(session.ownerId));
     const external = await platformActivitySnapshot(session.ownerId);
     data.rows.push(...external.rows);
+    const turnProjection = activityTurnProjection(await pendingActivityTurns(external.rows));
     const all = data.rows.map((row) => ({ platform: row.platform || 'slack', channelId: row.channel_id, threadTs: row.thread_ts,
         hidden: row.hidden_ms > 0, dismissed: row.dismissed_ms > 0, canComplete: row.canComplete ?? row.starter_id === session.ownerId,
         pinned: pins.has(JSON.stringify([row.channel_id, row.thread_ts])), channelPinned: channelPins.has(row.channel_id),
@@ -350,6 +354,7 @@ export function createActivityRouter({
         title: row.title, channelName: row.channelName, status: row.status, lastMessageMs: row.last_message_ms,
         completedMs: row.status === "done" ? Math.max(0, row.done_ms || 0, row.root_done ? row.root_reaction_ms || 0 : 0) : 0,
         ...(Number.isSafeInteger(row.working_since_ms) ? { workingSinceMs: row.working_since_ms } : {}),
+        ...turnProjection(row.channel_id, row.thread_ts, row.activityUserId || session.ownerId, row.status),
         url: `/activity/${id}/open/${encodeURIComponent(row.channel_id)}/${encodeURIComponent(row.thread_ts)}` }));
     const page = activityFeedWindow(all, session.feedLimits);
     return {
@@ -605,6 +610,12 @@ export function createActivityRouter({
     if (!color) return res.status(400).end();
     res.set("Cache-Control", req.query.color === undefined ? "no-cache" : "public, max-age=31536000, immutable");
     res.type("svg").send(channelGateLogo(color));
+  });
+  router.get("/assets/calls/:revision.js", (req, res) => {
+    const script = callsViewAssets.script(req.params.revision);
+    if (script === undefined) return res.status(404).end();
+    res.set("Cache-Control", "public, max-age=31536000, immutable");
+    res.type("application/javascript").send(script);
   });
   router.get(CALL_WORKLET_PATH.replace(/^\/activity/, ""), (_req, res) => {
     res.set("Cache-Control", "public, max-age=3600");
@@ -1147,6 +1158,10 @@ export function createActivityRouter({
       const value = req.body?.[operation === "later" ? "later" : "done"];
       if (typeof channelId !== "string" || typeof threadTs !== "string" || typeof value !== "boolean") return unavailable(res, 400);
       const row = await participatingThread(client, session, channelId, threadTs);
+      // A running thread cannot be done; the person marks it done after the work stops.
+      if (operation === "completion" && value && (platformOfConversation(channelId) === "slack" ? slackThreadIsLive(channelId, threadTs) : platformThreadIsLive(channelId, threadTs))) {
+        return res.status(409).json({ error: "still running", running: true });
+      }
       if (platformOfConversation(channelId) !== 'slack') {
         if (!row.canComplete) return unavailable(res, 403);
         const checked = await recheckParticipant(req, client, session, channelId, threadTs);

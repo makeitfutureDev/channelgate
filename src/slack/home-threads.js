@@ -1,5 +1,6 @@
 // The App Home personal work list. Every read and click uses the Slack interaction's viewer;
 // neither button values nor stored thread ownership can grant channel or sudo-thread access.
+import { slackActorId } from "./actor.js";
 import { getChannelEntry, getChannelMeta, getUser, listChannels } from "../config/store.js";
 import { onConfigChange } from "../config/change-events.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
@@ -17,7 +18,10 @@ import {
   eligibleSlackThreadsForUser, isSlackThreadEligible, slackThreadIsDone, slackThreadRuntime, slackThreadStatus, slackThreadWorkingSince, liveSlackThreadCandidates,
 } from "../gateway/slack-threads.js";
 
-export const HOME_THREADS_ACTION = /^cg_home_threads_(filter|page|refresh|history|done|reopen|doneall)$/;
+// Previous and Next share one actions block, and Slack rejects a view whose block repeats an
+// action_id, so each page button has its own id. `page` stays admitted for Home views published
+// before the split (their single Next/Previous button still carries a valid page).
+export const HOME_THREADS_ACTION = /^cg_home_threads_(filter|page|prev|next|refresh|history|done|reopen|doneall)$/;
 export const HOME_THREADS_PAGE_SIZE = 10;
 const HISTORY_INDEX_BATCH = 100;
 const HISTORY_BATCH = 10;
@@ -154,6 +158,7 @@ export async function homeThreadsSnapshot(client, userId, requested = {}, { read
   const moreHistory = history?.moreHistory ?? true;
   let unavailable = history?.unavailable || false;
   const runtime = slackThreadRuntime({ pendingApprovals: listPendingApprovals() });
+  const workingSince = slackThreadWorkingSince();
   const eligible = new Map();
   for (const row of eligibleSlackThreadsForUser(userId)) {
     if (row.hidden_ms > 0) continue;
@@ -236,7 +241,8 @@ export async function homeThreadsSnapshot(client, userId, requested = {}, { read
       const link = reader ? await reader.permalink(client, row.channel_id, row.thread_ts)
         : await client.chat.getPermalink({ channel: row.channel_id, message_ts: row.thread_ts });
       if (!/^https:\/\//.test(link?.permalink || "")) { unavailable = true; return; }
-      linked.set(`${row.channel_id}::${row.thread_ts}`, { ...row, url: link.permalink });
+      const since = row.status === "working" ? workingSince.get(`${row.channel_id}::${row.thread_ts}`) : undefined;
+      linked.set(`${row.channel_id}::${row.thread_ts}`, { ...row, url: link.permalink, ...(since ? { working_since_ms: since } : {}) });
     } catch { unavailable = true; }
   });
   const rows = window.map((row) => linked.get(`${row.channel_id}::${row.thread_ts}`)).filter(Boolean);
@@ -470,15 +476,20 @@ export function homeThreadBlocks(snapshot) {
       : "Unavailable";
     const done = row.status === "done";
     const selfDone = done && row.dismissed_ms > 0;
+    const live = row.status === "working" || row.status === "waiting";
+    const since = row.working_since_ms;
+    const started = row.status === "working" && Number.isFinite(since) && since > 0
+      ? ` · started <!date^${Math.floor(since / 1000)}^{ago}|${new Date(since).toISOString().slice(0, 16).replace("T", " ")} UTC>`
+      : "";
     blocks.push(
       { type: "divider" },
-      { type: "section", text: { type: "mrkdwn", text: `<${row.url}|${esc(title.length > 110 ? title.slice(0, 107) + "…" : title)}>\n${esc(row.channelName)} · ${ICONS[row.status]} ${done ? "Done" : LABELS[row.status]} · Last message ${date}` },
-        ...(row.canComplete !== false ? { accessory: { ...button(selfDone ? "Reopen" : "✓ Done", selfDone ? "reopen" : "done", { ...state, channelId: row.channel_id, threadTs: row.thread_ts }), ...(selfDone ? {} : { style: "primary" }) } } : {}) },
+      { type: "section", text: { type: "mrkdwn", text: `<${row.url}|${esc(title.length > 110 ? title.slice(0, 107) + "…" : title)}>\n${esc(row.channelName)} · ${ICONS[row.status]} ${done ? "Done" : LABELS[row.status]}${started} · Last message ${date}${live ? " · Mark done after it stops" : ""}` },
+        ...(!live && row.canComplete !== false ? { accessory: { ...button(selfDone ? "Reopen" : "✓ Done", selfDone ? "reopen" : "done", { ...state, channelId: row.channel_id, threadTs: row.thread_ts }), ...(selfDone ? {} : { style: "primary" }) } } : {}) },
     );
   }
   const navigation = [];
-  if (page > 0) navigation.push(button("Previous", "page", { filter, page: page - 1 }));
-  if (page + 1 < pages) navigation.push(button("Next", "page", { filter, page: page + 1 }));
+  if (page > 0) navigation.push(button("Previous", "prev", { filter, page: page - 1 }));
+  if (page + 1 < pages) navigation.push(button("Next", "next", { filter, page: page + 1 }));
   if (moreHistory) navigation.push(button("Load older threads", "history", state));
   if (navigation.length) blocks.push({ type: "actions", elements: navigation });
   blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: `Page ${page + 1} of ${pages} · ${total} indexed thread${total === 1 ? "" : "s"} in this view${moreHistory ? " · Older tracked threads are indexed in small batches; use Load older threads." : ""}${unavailable ? " · Some threads could not be verified. Refresh later." : ""}` }] });
@@ -539,7 +550,7 @@ export function registerHomeThreadActions(app, { publishHome } = {}) {
   app.action("cg_home_threads_open", async ({ ack }) => { await ack(); });
   app.action(HOME_THREADS_ACTION, async ({ ack, body, action, client }) => {
     await ack();
-    const userId = body?.user?.id;
+    const userId = slackActorId(body);
     if (!userId) return;
     try {
       const kind = action.action_id?.split("_").at(-1);
@@ -560,10 +571,11 @@ export function registerHomeThreadActions(app, { publishHome } = {}) {
         const root = await readRoot(client, row.channel_id, row.thread_ts);
         if (slackThreadRootOwner(row.channel_id, root) !== userId) return;
         updateSlackThreadRootCompletion(row.channel_id, root);
-        setSlackThreadDone(row.channel_id, row.thread_ts, userId, kind === "done");
-        if (kind === "done") markDone(userId, row.channel_id, row.thread_ts);
-        else clearDone(userId, row.channel_id, row.thread_ts);
-        await syncThreadDoneMarker(client, row.channel_id, row.thread_ts);
+        if (setSlackThreadDone(row.channel_id, row.thread_ts, userId, kind === "done")) {
+          if (kind === "done") markDone(userId, row.channel_id, row.thread_ts);
+          else clearDone(userId, row.channel_id, row.thread_ts);
+          await syncThreadDoneMarker(client, row.channel_id, row.thread_ts);
+        }
       }
       await publishHome(client, userId, view);
     } catch (error) {

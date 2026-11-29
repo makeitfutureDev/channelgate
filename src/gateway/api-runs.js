@@ -45,7 +45,7 @@ import { ensureRealDir, writeNoFollow, writeStreamNoFollow } from "./safe-fs.js"
 import { assertPublicHttpUrl, resolvePublicHttpUrl } from "../web/security.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { buildResumeCommand as buildThreadResumeCommand } from "../slack/footer.js";
-import { runQueue } from "../slack/message-lifecycle.js";
+import { runQueue } from "./thread-turn-owner.ts";
 import { isMemorySaveTool } from "./channel-memory.js";
 import { maybeQueueMemoryReview } from "./memory-review.js";
 import { ensureChannelFolder, effectiveWorkDir } from "./folders.js";
@@ -59,10 +59,10 @@ import { deliverResult, postNoticeWithMenu } from "../slack/deliver.js";
 import { startProgress } from "../slack/progress.js";
 import { PROFILE_FLAGS, API_PRINCIPAL, isAuthorized } from "./modes.js";
 import { isAdmin, isApproved } from "../config/store.js";
-import { postNotice, postDirectMessage, asConnector, automationTarget } from "../platforms/notify.js";
+import { postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { DEFAULT_PLATFORM, capabilitiesFor, formatOutboundFor, platformLabel } from "../platforms/registry.js";
-import { automationPrompt, classifyScheduleResult, normalizeSuccessCriteria, resultPosts, apiPostingRule } from "./schedule-outcome.js";
+import { automationPrompt, classifyScheduleResult, normalizeSuccessCriteria, resultPosts, apiPostingRule, stripAutomationResult } from "./schedule-outcome.js";
 import { API_MAX_INFLIGHT, apiSourceId, backfillApiRunLedger, normalizeApiRunName, noteApiDuplicate, noteApiRejection, openApiRun, syncApiRun } from "./api-run-history.js";
 import { recordTaskOutcome, recordRunEvent, alertFailureStreak } from "./automation-run-recorder.js";
 import { appendScheduleRunEvent } from "./schedule-runs.js";
@@ -275,6 +275,8 @@ export async function recoverApiRuns({ slack, deliver = deliverResult, webhook =
     const client = job.slackThread || job.visibility === "on-failure" ? apiRunTarget(slack, job.channelId).client : null;
     try {
       if (client && job.slackThread && job.deliveryPending && job.result) {
+        // Reporting checkpoints saved before stripping may still contain internal report blocks.
+        if (job.reportOutcome) job.result = { ...job.result, content: stripAutomationResult(job.result.content) };
         await deliver(client, { channel: job.channelId, threadKey: job.threadKey,
           result: { ...job.result, engine: job.engine, cwd: job.cwd, sessionId: job.sessionId }, footer: true });
         job.deliveryPending = false;
@@ -497,7 +499,8 @@ export function apiRunTarget(slack, channelId) {
   const platform = platformOfConversation(channelId);
   if (platform === DEFAULT_PLATFORM) {
     const client = slack?.snapshot?.().connected ? slack.getClient?.() ?? null : null;
-    return asConnector(client)?.platform === platform ? { client, platform } : { client: null, platform };
+    // The Slack manager hands out its own client; only a connector naming another surface is refused.
+    return client && (!client.platform || client.platform === platform) ? { client, platform } : { client: null, platform };
   }
   return { client: automationTarget(null, channelId), platform };
 }
@@ -915,8 +918,10 @@ export function settleRunCost(result = {}, ledger = null) {
 export function apiRunOutcome(result = {}, { reportOutcome = false } = {}) {
   const classified = classifyScheduleResult(result);
   const outcome = classified.automationOutcome;
-  if (reportOutcome || outcome.source === "gateway") return classified;
-  return { ...result, automationOutcome: { status: "unreported", summary: "", connections: [], source: "none" } };
+  if (reportOutcome) return classified;
+  // Without a reporting instruction, an automation-result fence is ordinary caller content.
+  return { ...result, automationOutcome: outcome.source === "gateway" ? outcome :
+    { status: "unreported", summary: "", connections: [], source: "none" } };
 }
 
 // The per-thread slot a turn holds while it runs — the SAME queue Slack messages use, so an API
@@ -977,7 +982,8 @@ async function runInBackground(job, { textForRun, attachmentPath, client, alertC
   const attachments = Array.isArray(job.attachments) ? job.attachments : attachmentPath ? [attachmentPath] : [];
   let status = null;
   const runKey = threadRunKey(job);
-  const handle = { aborted: false, controller, authorId: job.author, runId: `${runKey}::api:${job.id}`, api: true };
+  const handle = { aborted: false, controller, authorId: job.principalKind === "user" ? job.author : API_PRINCIPAL, runId: `${runKey}::api:${job.id}`,
+    origin: "api_foreground", channelId: job.channelId, threadKey: job.threadKey, visible: Boolean(client && job.slackThread), durable: true, api: true };
   let queued = false;
   let memorySaves = 0;
   try {
