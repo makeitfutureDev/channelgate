@@ -2171,7 +2171,9 @@ another login or engine.
 ## Forked conversations in Activity (2026-11-14)
 
 New `/fork` conversations use their own child-thread label (creator name plus new request),
-never the source title. The same label initializes the Slack session; passive history refreshes
+never the source title. The gateway creates the child's idle Slack agent session before naming
+it, including in regular channels, and waits for naming before starting the child request.
+The same label initializes the Slack session; passive history refreshes
 preserve it, while an explicit child rename updates Activity and search independently.
 New `/fork` conversations appear as their own rows in the creator's Activity dashboard and
 Slack App Home, including forks of another person's thread. The gateway saves the authenticated

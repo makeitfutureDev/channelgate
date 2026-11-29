@@ -1,6 +1,6 @@
 import { indexSlackFork } from "../gateway/slack-threads.js";
 import { setThreadRuntimeOverrides } from "../gateway/thread-engine.js";
-import { renameAgentSession } from "./agent-sessions.js";
+import { renameAgentSession, setAgentSessionStatus } from "./agent-sessions.js";
 import { pendingForkThreads } from "./fork-state.js";
 
 export async function forkPermalink(client, channel, ts) {
@@ -22,9 +22,13 @@ export async function createForkThread(client, { channelId, slug, sourceThreadTs
   const forkKey = String(root.ts), pendingKey = `${slug}::${forkKey}`;
   await onCreated(forkKey);
   if (!indexSlackFork({ channelId, slug, threadTs: forkKey, sourceThreadTs, creatorId: authorId, botUserId, title: activityTitle })) throw new Error("Could not record the fork's Activity ownership.");
-  void renameAgentSession(client, { channel: channelId, threadTs: forkKey, title: activityTitle }).catch(() => {});
   pendingForkThreads.add(pendingKey);
   try {
+    // A bot-posted root has no agent session yet. Slack's rename returns session_not_found
+    // until setStatus (or streaming) creates it, including in regular channel threads.
+    // Keep the child guarded until both writes and its inherited settings are ready.
+    await setAgentSessionStatus(client, { channel: channelId, threadTs: forkKey });
+    await renameAgentSession(client, { channel: channelId, threadTs: forkKey, title: activityTitle });
     setThreadRuntimeOverrides(slug, forkKey, { engine, licensePool, model, effort, clean });
     const request = await client.chat.postMessage({ channel: channelId, thread_ts: forkKey, text: `↪️ Fork of <${sourceUrl}|this thread>${handoffNote}`, unfurl_links: false, unfurl_media: false });
     if (!request?.ts) throw new Error("Slack did not return a message timestamp for the fork request.");
