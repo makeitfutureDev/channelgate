@@ -3192,6 +3192,13 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
 - Regression: `test/slack-fork-title.test.ts` models Slack refusing a rename before a session
   exists, asynchronous creation/naming, legacy fallback and title refusal. A new regular-channel
   fork must create an idle session and finish naming before posting its opening request.
+- Regression: `test/slack-title-audit.test.js` distinguishes native acceptance, echoed-title
+  mismatch, session refusal, capability fallback and arbitrary errors without retaining title
+  text or raw responses. Fork initialization must be recorded before naming and the request.
+- On the live retest, preserve `slack_fork_session_initialized` and `slack_session_title_write`
+  events for each exact child root. Compare the actual method, acceptance/error and optional
+  echoed-title match with Slack's root `agent_session.title` and both native clients before any
+  manual rename. An accepted API write alone cannot close the rendering gate.
 - Live retest pending for both Claude and Codex: create a fresh `/fork` in a regular channel;
   before any manual rename, verify the child native session title matches its Activity/Home label
   in both requester and second-member clients. Preserve the source title and keep the existing
