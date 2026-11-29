@@ -9,6 +9,9 @@ An explicit `@Name` followed by sentence punctuation resolves to the same direct
 ## Slack thread history limits include the parent
 
 `slack_thread_replies` returns at most the requested message limit, counting the parent first and then the earliest replies. The default is 50 and the maximum is 200. Messages excluded by the limit do not trigger user-profile lookups.
+## Network scope refusals include a next step
+
+The `set_channel_network` tool changes only the current channel. Its instructions direct requests about another channel to that channel’s `/settings`, a request posted there, or an admin. A non-admin refusal also points to an admin and the current channel’s controls.
 
 ## SSH sessions repair a group-readable channel host key (2026-11-27)
 

@@ -216,7 +216,9 @@ export function register(server, ctx) {
     "set_channel_network",
     {
       description:
-        "ADMIN ONLY. Set this channel's allowed network policy. For ordinary proxy-mode containers, " +
+        "ADMIN ONLY. Set this channel's allowed network policy. This tool can change only the current channel. " +
+        "For another channel, tell the user to open /settings or send the request in that channel, or ask an admin. " +
+        "For ordinary proxy-mode containers, " +
         "on permits internet use (any public host, " +
         "no domain allowlist); off limits the channel to the engine endpoints and its selected connectors. " +
         "The gateway's egress proxy enforces this policy; the container has no network of its own. " +
@@ -229,7 +231,7 @@ export function register(server, ctx) {
       inputSchema: { enabled: z.boolean() },
     },
     async ({ enabled }) => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's network access.");
+      if (!(await requireAdmin())) return text("Only admins can change this channel's network access. Ask an admin to change Allow network in this channel's /settings.");
       if (!(await patchAuditedMeta((meta) => (meta ? { allowNetwork: Boolean(enabled) } : null)))) {
         return text("Channel isn't set up yet — send a normal message first.");
       }

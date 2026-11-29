@@ -5,6 +5,7 @@
 - Stopping a Slack thread or channel now marks discarded queue cards cancelled and removes their controls.
 - Explicit reply mentions followed by a sentence-ending period now resolve while preserving punctuation.
 - Slack thread history now counts the parent within its message limit and returns the earliest replies that fit.
+- Network-change refusals now guide requests to the target channel’s own controls or an admin.
 
 - Slack retries identify previously delivered root attachments whose local copies are gone,
   guiding the agent to fetch them with `slack_download_file` instead of asking for a re-upload.
