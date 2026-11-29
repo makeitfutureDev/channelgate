@@ -453,9 +453,9 @@ export function register(server, ctx) {
     "slack_thread_replies",
     {
       description:
-        "Read all replies in a thread in THIS channel (bot token, this channel only). Pass the " +
+        "Read up to `limit` messages in a thread in THIS channel (bot token, this channel only). Pass the " +
         "`thread_ts` (the parent message's ts — e.g. from slack_channel_history). `limit` defaults to " +
-        "50 (max 200). Includes safe file id/name/MIME/size metadata. Note: the thread you're currently " +
+        "50 (max 200), counting the parent first, then the earliest replies. Includes safe file id/name/MIME/size metadata. Note: the thread you're currently " +
         "replying in is already in your context.",
       inputSchema: { thread_ts: z.string(), limit: z.number().optional() },
     },

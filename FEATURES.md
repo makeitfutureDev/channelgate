@@ -6,6 +6,9 @@ Stopping a Slack thread or channel cancels its active and queued requests and ch
 ## Explicit reply mentions preserve sentence punctuation
 
 An explicit `@Name` followed by sentence punctuation resolves to the same directory member as the bare name and keeps the punctuation after the mention. Final and streamed replies share this behavior across platforms. Exact dotted names take precedence; internal name punctuation, ambiguity checks, email and code exclusions still apply.
+## Slack thread history limits include the parent
+
+`slack_thread_replies` returns at most the requested message limit, counting the parent first and then the earliest replies. The default is 50 and the maximum is 200. Messages excluded by the limit do not trigger user-profile lookups.
 
 ## SSH sessions repair a group-readable channel host key (2026-11-27)
 

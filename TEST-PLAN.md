@@ -10,6 +10,11 @@ Live, separately with Claude and Codex in private Worker fixtures (Auto off): st
 Automated: `node --test test/format.test.js test/platform-format.test.js test/slack-reply-mentions-pipeline.test.js`. Check `. , ! ? ; : )` and ellipses, multiple-word and dotted names, every streaming split, exact dotted aliases, and unresolved prefixes/emails/code.
 
 Live, separately with Claude and Codex in a private Slack Worker fixture: with automatic requester tags off and one unambiguous member named Sample Member, request the exact sentence `Hello, @Sample Member.`; repeat with each punctuation mark. Pass: raw Slack has the correct user mention, punctuation immediately follows it, and the native client renders a member link. Verify ambiguous names, emails and inline code stay plain. Live retests pending coordinator deployment.
+## Slack thread history limits include the parent
+
+Automated: `node --test test/slack-read.test.js test/slack-inbound-tables.test.js test/slack-attachment-recovery.test.js`. Simulated Slack pages include one parent beyond the reply limit; verify output sizes 1, 2, 3, default 50 and maximum 200, chronological parent-first ordering and no profile lookups for omitted messages.
+
+Live, separately with Claude and Codex in a private Slack Worker fixture: create a parent and at least three distinguishable replies. Ask the engine to call `slack_thread_replies` for that exact parent with `limit: 2` and report the tool output. Pass: the raw result contains exactly the parent and earliest reply, no third message; `limit: 1` returns only the parent. Live retests pending coordinator deployment.
 
 ## SSH sessions repair a group-readable channel host key (2026-11-27)
 
