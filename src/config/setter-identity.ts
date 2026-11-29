@@ -1,4 +1,4 @@
-// Who set a stored secret, email account or similar write-only entry (`setBy`), in ONE shape.
+// Who set a stored environment secret or variable (`setBy`, config/channel-env.js), in ONE shape.
 //
 // Writers store the bare actor: a chat user id (`U0123ABCD`) or a plain label such as "admin UI".
 // Older Slack form writes stored a ready-made mention (`<@U0123ABCD>`) instead, and those rows stay
