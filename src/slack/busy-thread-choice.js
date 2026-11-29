@@ -375,6 +375,20 @@ export async function postQueuedMessageControls(client, { event, runKey, runId, 
   }
 }
 
+// Stop already removed these durable records. Use that snapshot to retire their cards rather
+// than looking them up again after cancellation, when the records can no longer be found.
+export async function retireCancelledMessageControls(records, client) {
+  await Promise.all(records.filter((record) => kindOf(record) === BUSY_THREAD_CHOICE_KIND).map(async (record) => {
+    busyThreadChoices.discard(record.id);
+    try { retireApprovalLinkTokens(record.id); } catch { /* best-effort */ }
+    if (!record.choiceMessageTs) return;
+    try {
+      await client?.chat?.update?.({ channel: record.channelId, ts: record.choiceMessageTs,
+        text: "🛑 Message cancelled — this request was discarded by stop.", blocks: [] });
+    } catch { /* State is already terminal even when Slack is unavailable. */ }
+  }));
+}
+
 export async function retireQueuedMessageControls(runId, client) {
   const records = listPendingRunChoices().filter((record) => record.queuedRunId === runId);
   for (const record of records) {

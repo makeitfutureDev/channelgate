@@ -2,6 +2,8 @@
 
 ## 0.7.1 — in development
 
+- Stopping a Slack thread or channel now marks discarded queue cards cancelled and removes their controls.
+
 - Slack retries identify previously delivered root attachments whose local copies are gone,
   guiding the agent to fetch them with `slack_download_file` instead of asking for a re-upload.
 - Agent conversations re-check the requester's access before each continued message reaches the

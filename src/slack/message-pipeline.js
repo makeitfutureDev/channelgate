@@ -90,7 +90,7 @@ import { setAssistantStatus, startProgress } from "./progress.js";
 import { renameAgentSession } from "./agent-sessions.js";
 import { codeChannelReplyTarget, isCodeChannelMeta, syncCodeChannelMeta } from "../gateway/code-channels.js";
 import { refreshCodeChannelDiff } from "./code-channels.js";
-import { busyThreadChoices, steerActiveRun, postQueuedMessageControls, retireQueuedMessageControls, BUSY_THREAD_CHOICE_KIND } from "./busy-thread-choice.js";
+import { busyThreadChoices, steerActiveRun, postQueuedMessageControls, retireQueuedMessageControls, retireCancelledMessageControls, BUSY_THREAD_CHOICE_KIND } from "./busy-thread-choice.js";
 import { engineSwitchChoices, engineSwitchChoiceBlocks, engineSwitchChoiceText } from "./engine-switch-choice.js";
 import { cancelSecretHostContinuations } from "../gateway/secret-host-approvals.js";
 
@@ -195,6 +195,7 @@ export async function stopRunsInChannel(client, channelId, slug, byUser, threadK
   const deliveries = [];
   const stopped = pendingChoices.length + pendingQuestions.length + stoppedRuns.length;
   retireQuestionCards(client, pendingQuestions);
+  deliveries.push(retireCancelledMessageControls(pendingChoices, client));
 
   // All work is now terminal. User-facing cleanup may safely wait on Slack, grouped per thread so
   // a burst of pending cards produces one notice instead of a rate-limit-amplifying message storm.
