@@ -5649,6 +5649,11 @@ Engine-independent: none of this is reachable from an engine turn.
   refusing outside a code channel and publishing title/context/tabs, `archive_code_channel` as an
   open-tier card, the Slack-only capability, guide file and routing row, manifest feature and
   scope, and the tool inventory (the GATED/OPEN tripwire and `GATEWAY_TOOL_NAMES`).
+- [x] Regression (2026-11-29): `test/code-channels.test.js` — Slack refuses session titles with
+  `:` and most other ASCII punctuation (`invalid_name`). The opening `agents.sessions.setStatus`
+  title and the `update_code_channel` rename retry once in the accepted form. The status write still
+  happens without a title if that form is refused too. Other errors are not retried. The tool
+  reports the applied title. A channel-wide `renameAgentSession` gets the same retry.
 - [ ] Live Slack acceptance (engine-independent for creation; Claude and Codex for the turns):
   paste the updated `slack-app-manifest.json` into the Slack app (adds `features.code_channels`
   and `code_channels:manage`), reinstall, restart the daemon. In a private channel fixture whose

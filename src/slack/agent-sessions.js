@@ -238,6 +238,26 @@ export function slackSafeSessionTitle(value) {
   return /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(safe) ? safe : "";
 }
 
+// Slack's refusal of a title for its characters, in either error shape: the Web API client's
+// `data.error` or the code-channel JSON helper's `code`.
+export function isRefusedTitleError(error) {
+  return (error?.data?.error || error?.code) === "invalid_name";
+}
+
+// Send a session title (trimmed, cut to `limit`) through `send(value, sanitized)`. When Slack
+// refuses it for its characters, send it ONCE more in the accepted form, cut by code point so it
+// never ends in half an emoji; a title accepted as written is never altered.
+export async function sendSessionTitle(title, limit, send) {
+  const value = String(title || "").trim().slice(0, limit);
+  try {
+    return await send(value, false);
+  } catch (error) {
+    const safe = [...slackSafeSessionTitle(title)].slice(0, limit).join("").trim();
+    if (!isRefusedTitleError(error) || !safe || safe === value.trim()) throw error;
+    return await send(safe, true);
+  }
+}
+
 // Name a thread's session. Resolves true when Slack accepted the title. Record each actual API
 // attempt, including a native refusal before a legacy fallback. Echo agreement is evidence of
 // the API response only; it never claims that a native client displayed the title.
@@ -260,19 +280,7 @@ export async function renameAgentSession(client, { channel, threadTs, title, cha
       throw error;
     }
   };
-  // A title Slack refuses for its characters is retried ONCE in the conservative form; a title
-  // accepted as written is never altered.
-  const write = async (method, limit) => {
-    const value = clean.slice(0, limit);
-    try {
-      await send(method, value);
-    } catch (error) {
-      // Cut by code point so the retry never ends in half an emoji.
-      const safe = [...slackSafeSessionTitle(clean)].slice(0, limit).join("").trim();
-      if (error?.data?.error !== "invalid_name" || !safe || safe === value.trim()) throw error;
-      await send(method, safe, true);
-    }
-  };
+  const write = (method, limit) => sendSessionTitle(clean, limit, (value, sanitized) => send(method, value, sanitized));
   if (modes.rename === "native" || channelSession) {
     try {
       await write("agents.sessions.rename", 200);

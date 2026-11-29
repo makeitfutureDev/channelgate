@@ -12,6 +12,7 @@ import {
   CODE_CHANNEL_VIEW_MAX_BYTES, computeCodeChannelDiff, decideCodeChannelMode, describeRepository,
   inheritedCodeChannelMeta, isCodeChannelMeta, prepareCodeChannelWorktree, sanitizeTask,
 } from "../gateway/code-channels.js";
+import { isRefusedTitleError, sendSessionTitle } from "./agent-sessions.js";
 
 const API = "https://slack.com/api";
 export const CONTEXT_BAR_ICONS = Object.freeze(["branch", "folder", "hierarchy", "life-ring", "link", "globe", "terminal", "code", "search", "lock"]);
@@ -80,15 +81,30 @@ export async function conversationInfo(channelId, { api = slackApi } = {}) {
 }
 
 // Code channel sessions are addressed by channel id alone (thread_ts is refused there).
+// Slack refuses a session title carrying `:` and most other ASCII punctuation (`invalid_name`);
+// both title writers retry once in the accepted form (see sendSessionTitle in agent-sessions.js).
 export async function setCodeChannelStatus(channelId, status, { title = "", username = "" } = {}, { api = slackApi } = {}) {
   const payload = { channel_id: channelId, status };
-  if (title) payload.title = title.slice(0, 200);
   if (username) payload.username = username.slice(0, 200);
-  return api("agents.sessions.setStatus", payload);
+  if (!String(title || "").trim()) return api("agents.sessions.setStatus", payload);
+  try {
+    return await sendSessionTitle(title, 200, (value) => api("agents.sessions.setStatus", { ...payload, title: value }));
+  } catch (error) {
+    // A title Slack still refuses must not also cost the session its status.
+    if (!isRefusedTitleError(error)) throw error;
+    return api("agents.sessions.setStatus", payload);
+  }
 }
 
+// Resolves with Slack's response plus `appliedTitle`, the title actually accepted (the accepted
+// form when the requested one was refused for its characters).
 export async function renameCodeChannel(channelId, title, { api = slackApi } = {}) {
-  return api("agents.sessions.rename", { channel_id: channelId, title: String(title || "").trim().slice(0, 200) });
+  let appliedTitle = "";
+  const data = await sendSessionTitle(title, 200, (value) => {
+    appliedTitle = value;
+    return api("agents.sessions.rename", { channel_id: channelId, title: value });
+  });
+  return { ...(data || {}), appliedTitle };
 }
 
 export function normalizeContextItems(items = []) {
