@@ -319,7 +319,18 @@ Every operation is admitted by the Activity page's rule for that person, asked a
 conversation is opened, when a request leaves the thread's queue, and before an answer saved
 across a restart is delivered. A request is posted in the target thread under the person's name
 before anything runs, and its turn is authored by that person, in that channel's own container,
-mode, secrets and queue. The durable admission that lets a request survive a restart is
+mode, secrets and queue. On surfaces that declare `personaPosts` (Slack, through
+`chat:write.customize`) the request is shown as the person's own message: their Slack display
+name and profile picture, the text being the request after its origin icon (🎙️ voice call,
+💬 direct message), so the thread reads as a back-and-forth between that person and the agent.
+Slack still marks it with the "APP" tag. The post carries the message-metadata event
+`channelgate_person_request` with the person's id, and every reader of the thread attributes it
+to them: the conversation service's `readThread` (the voice call's `read_thread`), and a fresh
+session's thread replay ("Name (via Agent): …"). Without a confirmed Slack profile, on another
+surface, or when Slack refuses the customization (an app installed without the scope), the request
+is the previous plain line "🎙️ *Name (voice call):* …" posted once. Anchors:
+`src/gateway/conversations.ts` (`requestMessage`), `src/slack/person-requests.ts`,
+`src/platforms/slack.js` (connector `persona`), `src/platforms/notify.js`. The durable admission that lets a request survive a restart is
 `src/gateway/delegated-turn.ts`.
 → TEST-PLAN: 0.7.1 conversation service.
 
@@ -2730,7 +2741,8 @@ the caller's own conversations is a task for the channel agent), `switch_convers
 the list, or a channel name to go to that channel's top level; re-authorized by `allows()`; the
 segment's transcript and tasks are posted to the thread being left as "📞 Voice call moved on",
 an existing thread gets "joined by voice call" and its recent messages come back to the voice),
-`run_task` (posts the spoken request into the current thread as "🎙️ *Name (voice call):* …" — or
+`run_task` (posts the spoken request into the current thread under the caller's own Slack name
+and picture as "🎙️ …", falling back to "🎙️ *Name (voice call):* …" — or
 as the new channel message above — and runs an ordinary engine turn there **authored by the
 caller**, origin `voice_call`, the thread's run queue, live progress, the usual footer, then
 reports the result back as a `[gateway]` message; when the call has since moved to another

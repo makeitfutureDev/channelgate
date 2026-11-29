@@ -82,13 +82,17 @@ type Posted = { messageId?: string } | null | undefined;
 type Deps = {
   runner: (args: Record<string, unknown>) => Promise<any>; queue: typeof runQueue;
   record: (row: Record<string, unknown>) => Promise<unknown>;
-  post: (client: unknown, message: { conversationId: string; threadKey?: string; text: string }) => Promise<Posted>;
+  post: (client: unknown, message: { conversationId: string; threadKey?: string; text: string; persona?: Persona | null }) => Promise<Posted>;
   loadEntry: (channelId: string) => Promise<any>; loadUser: (userId: string) => Promise<any>; channels: () => Promise<any[]>; now: () => number;
   // Per-surface operations. Left out, each comes from the surface of the conversation's chat system.
   progress?: Surface["progress"]; deliver?: Surface["deliver"]; directory?: Surface["directory"];
   access?: Surface["access"]; readThread?: Surface["readThread"]; snapshot?: Surface["snapshot"];
   recordRequest?: Surface["recordRequest"]; markDone?: Surface["markDone"]; indexOpenedThread?: Surface["indexOpenedThread"];
+  persona?: Surface["persona"];
 };
+
+/** How a request posted for a person is shown: their name and picture, or the plain line. */
+type Persona = { username: string; iconUrl?: string; userId?: string; fallbackText: string };
 
 const clean = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, max);
 const httpError = (status: number, message: string) => Object.assign(new Error(message), { status });
@@ -179,9 +183,26 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
   const requestLine = (person: Person, channelId: string, words: RequestWords, shown: string) =>
     `${words.icon} *${person.name || "Someone"} (${words.via}):* ${format(channelId, shown)}`;
 
+  // The request as a message from the person: posted under their own name and picture where the
+  // chat system allows it, so the thread reads as a conversation between them and the agent. The
+  // icon stays in the text so it is still visible how the request arrived. Where it cannot (or
+  // the lookup fails), the plain line that names them is the message.
+  async function requestMessage(person: Person, channelId: string, words: RequestWords, shown: string) {
+    const fallbackText = requestLine(person, channelId, words, shown);
+    const lookup = deps.persona || surfaceOf(channelId).persona;
+    let shownAs: { username?: string; iconUrl?: string } | null = null;
+    if (typeof lookup === "function") {
+      try { shownAs = await lookup(person.client, person.userId, person.name || ""); } catch { shownAs = null; }
+    }
+    const username = clean(shownAs?.username || "", 80);
+    if (!username) return { text: fallbackText };
+    const persona: Persona = { username, iconUrl: shownAs?.iconUrl || "", userId: person.userId, fallbackText };
+    return { text: `${words.icon} ${format(channelId, shown)}`, persona };
+  }
+
   /** Open a new thread in a channel with the request as its first, visible message. */
   async function openThread(person: Person, { channelId, slug, shown, words }: { channelId: string; slug: string; shown: string; words: RequestWords }) {
-    const posted = await deps.post(person.client, { conversationId: channelId, text: requestLine(person, channelId, words, shown) });
+    const posted = await deps.post(person.client, { conversationId: channelId, ...(await requestMessage(person, channelId, words, shown)) });
     if (!posted?.messageId) throw httpError(502, "Could not post the request in the channel.");
     await (deps.indexOpenedThread || surfaceOf(channelId).indexOpenedThread)(person.client,
       { channelId, slug, threadKey: posted.messageId, creatorId: person.userId, botUserId: person.botUserId, title: shown });
@@ -215,7 +236,7 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     let status: any = null, result: any = null, failure = "";
     try {
       const posted = request.posted ? { messageId: threadKey }
-        : await deps.post(client, { conversationId: channelId, threadKey, text: requestLine(person, channelId, words, request.shown) });
+        : await deps.post(client, { conversationId: channelId, threadKey, ...(await requestMessage(person, channelId, words, request.shown)) });
       if (!posted?.messageId) throw new Error(`Could not post the ${words.request} in the thread.`);
       await (deps.recordRequest || surface.recordRequest)(client, { channelId, threadKey, messageId: posted.messageId, userId, assertCurrent: hooks.assertLive });
       controller.signal.throwIfAborted();

@@ -46,7 +46,7 @@ export function asConnector(clientOrConnector) {
 // `ownPost` describes the post for surfaces that let a reply under the bot's own unattended post
 // continue it without a mention (`ownPostReplies`, src/platforms/own-posts.ts): `{ kind,
 // sessionKey, ownerId }`, or `false` for a post nobody replies under. Slack ignores both.
-export async function postNotice(target, { conversationId, threadKey = "", text, blocks = null, card = null, chatCard = null, ephemeralTo = "", clientMessageId = "", mentions = null, ownPost = {} } = {}) {
+export async function postNotice(target, { conversationId, threadKey = "", text, blocks = null, card = null, chatCard = null, ephemeralTo = "", clientMessageId = "", mentions = null, ownPost = {}, persona = null } = {}) {
   const connector = asConnector(target);
   if (!connector) return null;
   const richCards = connector.capabilities?.richCards;
@@ -60,7 +60,12 @@ export async function postNotice(target, { conversationId, threadKey = "", text,
   if (native && !ephemeralTo && typeof connector.postCard === "function") {
     return remember(await connector.postCard({ conversationId, threadKey, card: native, text }));
   }
+  // A request posted FOR a person: under their name and picture where the surface can
+  // (`personaPosts`), otherwise the plain line that names them.
+  const shownAs = persona?.username && !ephemeralTo && connector.capabilities?.personaPosts === true ? persona : null;
+  if (persona && !shownAs) text = persona.fallbackText || text;
   const payload = { conversationId, threadKey, text, ephemeralTo };
+  if (shownAs) payload.persona = shownAs;
   if (clientMessageId) payload.clientMessageId = clientMessageId;
   if (blocks && connector.capabilities?.richCards === "block-kit") payload.blocks = blocks;
   if (Array.isArray(mentions) && mentions.length && connector.capabilities?.mentionSyntax !== "slack") payload.mentions = mentions;
