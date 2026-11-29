@@ -378,19 +378,39 @@ export { downloadSlackFiles, shouldAnnounceDownload, attachmentFileName };
 // is a RETRY of a delivery that never happened — the root turn refused it (an old cap, a Slack
 // hiccup) and the person is asking again in the thread. It is downloaded only when its bytes are
 // not already in the thread folder and no successful-delivery receipt survives media cleanup.
+// Receipt-suppressed files whose local bytes are missing are returned separately for recovery guidance.
 // It is never re-attempted when Slack's declared size is still
 // over the cap: that refusal was already reported at the root, and repeating it on every reply
 // would turn one oversize file into a nag. Files attached to the reply itself always go through.
-export async function filterCarriedRootFiles(files, { root, sub, maxBytes = ATTACHMENT_MAX_BYTES } = {}) {
-  const out = [];
+export async function classifyCarriedRootFiles(files, { root, sub, maxBytes = ATTACHMENT_MAX_BYTES } = {}) {
+  const wantedFiles = [];
+  const previouslyDeliveredMissing = [];
   for (const f of files) {
-    if (f?.carriedFrom !== "root") { out.push(f); continue; }
+    if (f?.carriedFrom !== "root") { wantedFiles.push(f); continue; }
     if (f.size && f.size > maxBytes) continue;
     if (await isAttachmentOnDisk(root, sub, f)) continue;
-    if (await wasAttachmentDelivered(root, sub, f)) continue;
-    out.push(f);
+    if (await wasAttachmentDelivered(root, sub, f)) { previouslyDeliveredMissing.push(f); continue; }
+    wantedFiles.push(f);
   }
-  return out;
+  return { wantedFiles, previouslyDeliveredMissing };
+}
+
+export async function filterCarriedRootFiles(files, dest) {
+  return (await classifyCarriedRootFiles(files, dest)).wantedFiles;
+}
+
+function missingDeliveredAttachmentNote(files) {
+  const lines = files.flatMap((file) => {
+    // Only bounded id/name metadata enters the prompt, never the descriptor's private URLs.
+    const id = String(file.id || "");
+    if (!/^F[A-Z0-9]{1,79}$/i.test(id)) return [];
+    const name = path.basename(neutralizeSentinels(String(file.name || "file")))
+      .replace(/[^a-zA-Z0-9._\- ]/g, "_").slice(0, 160) || "file";
+    return [`- file_id: ${id}; name: ${name}`];
+  });
+  return lines.length
+    ? `\n\n[Earlier thread attachment(s): previously delivered; its local copy is now absent.\n${lines.join("\n")}\nIt was not downloaded again automatically. If needed for this request, call slack_download_file with this file_id and read the returned local path. Do not ask the user to re-upload it.\n]`
+    : "";
 }
 
 // Resolve a Slack user id → display name, cached across calls (best-effort; falls back to the id).
@@ -1514,12 +1534,14 @@ const slackMessages = {
     // an engine attachment; disabled mode does not download it at all.
     // uploads/<thread ts>/<slack file id>-<name>: the thread ts groups a conversation's files,
     // the file id keeps same-named attachments from different messages apart. A file carried in
-    // from the thread root is wanted only while its bytes are missing from that folder.
+    // from the thread root is wanted only while its bytes are missing and it was never delivered.
     const dest = { root: effectiveWorkDir(entry.slug, meta), sub: uploadsSubFor(threadKey) };
     if (compactPassthrough && files.length) {
       await client.chat.postMessage({ channel: event.channel, ...threadOpts, text: "Attachments are ignored for `/compact`." });
     }
-    const wantedFiles = !compactPassthrough && files.length ? await filterCarriedRootFiles(files, dest) : [];
+    const { wantedFiles, previouslyDeliveredMissing } = !compactPassthrough && files.length
+      ? await classifyCarriedRootFiles(files, dest)
+      : { wantedFiles: [], previouslyDeliveredMissing: [] };
     let promptForClaude = prompt || (
       wantedFiles.length && slackTables.length
         ? "Please review the attached file(s) and pasted Slack table(s), then respond."
@@ -1639,6 +1661,7 @@ const slackMessages = {
       }
       promptForClaude = `${promptForClaude}${note}`;
     }
+    if (!threadClean) promptForClaude += missingDeliveredAttachmentNote(previouslyDeliveredMissing);
     if (slackTables.length) {
       promptForClaude = `${promptForClaude}\n\n${formatSlackTables(slackTables)}`;
     }

@@ -6589,6 +6589,26 @@ must run applicable gates before stable promotion; no live pass is implied by au
 - [ ] Live Claude and Codex: process a small dummy attachment in private QA fixtures, delete the
   processed original, send an ordinary followup and verify no original reappears; explicitly
   request the original and verify it returns. Record separate engine evidence in private QA.
+- [x] ATT-02 prompt regression: `test/slack-download-file.test.js` captures the actual engine
+  prompt for resumed Claude and Codex turns. A carried root with missing bytes and a receipt
+  produces no automatic download or saved-local-path claim, but includes its safe ID/name and
+  `slack_download_file` recovery instruction. On-disk, no-receipt, oversized and newly attached
+  files retain their existing behavior. Hostile, long names cannot end the note; private URLs and
+  token fields are omitted. Native Claude `/compact` remains exact and clean threads get no note.
+- [ ] ATT-02 exact live retest, separately for Claude and Codex in private Slack QA Auto fixtures:
+  select the engine before attaching a disposable synthetic video to the root and asking
+  `improve this synthetic test-pattern video: describe what you see and suggest one improvement`.
+  Verify successful download/analysis, record ID/name/path and checksum, then remove only the
+  original bytes while retaining `uploads/<thread>/.downloaded/<id>-<name>`. Reply `try again`
+  (with the bot mention where required), without a file or explicit download instruction.
+  Pass: `run_start` reports `files: 0, carried: 1`, the prompt contains the recovery note,
+  and the agent answers from the earlier analysis or calls `slack_download_file` with the original
+  ID and reads the returned local path when it needs the file. It must not ask for re-upload or
+  claim the file is corrupt or missing without offering to fetch it. Restored bytes must match
+  the checksum whenever it fetches the file.
+  Remove the bytes again, explicitly ask to download the root file, and verify the same recovery.
+  While bytes remain, another ordinary reply must produce neither a missing-copy note nor an
+  automatic download. Preserve the original failed attempt and append each retest as new evidence.
 - [ ] Operator storage check: inspect current server utilization before any targeted cleanup.
   This change prevents future repeated downloads; it does not claim a production storage sweep.
 
