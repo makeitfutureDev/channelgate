@@ -1213,15 +1213,15 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
       } else if (e.kind === "thinking") {
         lastActivity = e.summary ? `thinking — ${e.summary}` : "thinking";
         timeline.flushActive();
-      } else if (e.kind === "answer_note" && e.text) {
+      } else if (e.kind === "answer_reset" || (e.kind === "answer_note" && e.text)) {
         // The gateway's own line about this turn (see run.js announceAnswerNote). It belongs in the
         // answer the reader keeps, so it streams as the head of the answer message — but it is not
         // the MODEL writing: `answerStarted` stays false so a later liveness pulse can still open
         // the task card, and it is not counted into `rawLen`, so a tool-only turn still delivers
         // its answer through finalize()'s one-shot path.
         if (stopped) return;
-        if (e.replace === true) {
-          // A skill continuation replaces the abandoned attempt, rather than appending to it.
+        if (e.kind === "answer_reset" || e.replace === true) {
+          // A skill continuation or native background join replaces the abandoned attempt.
           // Reset input-side state NOW so continuation deltas cannot inherit a held mention,
           // length cap or composed visual. Retire the SDK helper on the shared chain AFTER its
           // queued appends, before any new preface/delta. Keep the tool timeline and gateway notes.
@@ -1231,7 +1231,7 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
           answerStarted = false;
           replyBlocks = [];
           mentionStream = createMentionStream(dir);
-          prefaceParts.unshift(e.text);
+          if (e.kind === "answer_note") prefaceParts.unshift(e.text);
           pendingPreface = prefaceParts.join("");
           disarmIdleFlush();
           enqueue(async () => {
@@ -1243,7 +1243,7 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
             // A helper with no ts has only buffered text: drop it without stop(), which would
             // create a message containing the very attempt we are discarding.
             if (previous?.ts) {
-              try { await previous.stop(); } catch (error) { reportStreamFailure("superseded answer stop", error); }
+              try { await previous.stop(rolloverStopArgs(channel, statusThreadTs)); } catch (error) { reportStreamFailure("superseded answer stop", error); }
               retiredStreamTs.add(previous.ts);
               await cleanupRetiredStreams();
             }

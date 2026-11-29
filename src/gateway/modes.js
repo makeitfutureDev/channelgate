@@ -55,14 +55,18 @@ export function sudoModeMeta(meta = {}) {
 }
 
 // Called inside the atomic settings update; changing a base mode preserves Lean and Auto.
-// Read-only clears Auto; enabling Auto on Read-only promotes it to Worker.
+// Read-only clears Auto; enabling Auto on Read-only promotes it to Worker. A surface that submits
+// its whole form (Slack Access, the admin API) sends the STORED Auto value beside the picked mode;
+// that carried-over value is not a request, so beside Read-only only an Auto value that differs
+// from the current one counts — turning Auto on in the same submission still selects Worker.
 export function modeSettingsPatch(current = {}, { mode, autoMode, cleanMode } = {}, { isAdminUser = false, canEnableAdmin = isAdminUser } = {}) {
   const nextMode = mode || channelMode(current);
   if (!MODES.includes(nextMode)) throw new Error("Mode must be read, worker, or admin.");
   if (mode === "admin" && !canEnableAdmin) throw new Error("Only administrators can enable Admin mode.");
   const patch = mode ? { ...BASE_MODE_FLAGS[nextMode], profile: nextMode } : {};
   if (mode === "read") patch.autoMode = false;
-  if (typeof autoMode === "boolean") {
+  const carriedAuto = mode === "read" && autoMode === Boolean(current.autoMode);
+  if (typeof autoMode === "boolean" && !carriedAuto) {
     patch.autoMode = autoMode;
     if (autoMode && nextMode === "read") Object.assign(patch, BASE_MODE_FLAGS.worker, { profile: "worker" });
   }

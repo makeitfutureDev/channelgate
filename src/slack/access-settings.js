@@ -60,6 +60,15 @@ export function readAccessFieldValue(field, action = {}) {
   throw new Error("Unknown access control.");
 }
 
+// The whole form one dispatched control saves: its own value over the stored snapshot. Picking
+// Read-only never asks for Auto, so the snapshot's Auto is dropped rather than left for
+// modeSettingsPatch to judge against a record that may have changed since this one was read.
+export function accessFieldForm(meta, field, action) {
+  const form = { ...accessSettingsSnapshot(meta), ...readAccessFieldValue(field, action) };
+  if (field === "mode" && form.mode === "read") form.autoMode = false;
+  return form;
+}
+
 export function accessSettingsSnapshot(meta = {}) {
   return {
     mode: channelMode(meta),

@@ -370,6 +370,9 @@ test("the managed block carries the hard rules a run must never get wrong", () =
     assert.equal(splitGatewayBlock(block).found, true);
     assert.match(block, /Hard rules \(not optional\)/);
 
+    // Mentions must work even when the run never opens the operating guide.
+    assert.match(block, /Tag people by writing `@Name`, never a raw `<@U…>` id/);
+
     // 1. Unrestricted reads can use both identities; writes retain account selection.
     assert.match(block, /`composio-user`/);
     assert.match(block, /`composio-agent`/);

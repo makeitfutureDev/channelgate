@@ -3897,6 +3897,21 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
 
 ## Forked conversations in Activity (2026-11-14)
 
+- Regression: `test/slack-fork-title.test.ts` models Slack refusing a rename before a session
+  exists, asynchronous creation/naming, legacy fallback and title refusal. A new regular-channel
+  fork must create an idle session and finish naming before posting its opening request.
+- Regression: `test/slack-title-audit.test.js` distinguishes native acceptance, echoed-title
+  mismatch, session refusal, capability fallback and arbitrary errors without retaining title
+  text or raw responses. Fork initialization must be recorded before naming and the request.
+- On the live retest, preserve `slack_fork_session_initialized` and `slack_session_title_write`
+  events for each exact child root. Compare the actual method, acceptance/error and optional
+  echoed-title match with Slack's root `agent_session.title` and both native clients before any
+  manual rename. An accepted API write alone cannot close the rendering gate.
+- Live retest pending for both Claude and Codex: create a fresh `/fork` in a regular channel;
+  before any manual rename, verify the child native session title matches its Activity/Home label
+  in both requester and second-member clients. Preserve the source title and keep the existing
+  ownership/access gates. API/unit evidence alone does not prove native client rendering.
+
 - Give the source a distinct title before forking. The child Activity title must match its own
   new root label with a readable creator name and new request. Load history: the label stays
   intact. Rename the child in Slack: Activity and search use that name after another history
@@ -5429,6 +5444,28 @@ do not start harness background work in production solely for this check. The co
 defect follows the official SDK task-type contract; a prior live Bash-only misleading label is
 corroborating presentation evidence, not proof of its unretained raw event shape or loaded
 revision. Isolated parser/status tests do not establish live Slack rendering or deployed acceptance.
+
+## Native background joins and final-answer delivery (2026-11-29)
+
+- Automated: `test/claude-message-boundaries.test.js`, `test/claude-completion.test.js` and
+  `test/slack-progress.test.js` exercise background Agent and legacy Task launches, workflow and
+  lifecycle-only launches, repeated attempted finals, child completion before the post-join answer,
+  terminal success/error, cold/warm runners, intact accounting and visible child progress. No
+  attempted final reaches a delivery callback; queued, delivered and truncated pre-launch narration
+  is retired without losing gateway notes or the progress timeline. Ordinary foreground agents,
+  background Bash and gateway-owned background jobs retain incremental delivery.
+- [ ] Live Claude acceptance (CAP-SUBAGENT-JOIN-01): in an authorized Auto fixture, ask for one native
+  `Agent(run_in_background:true)` child to run `python3 -c "import time; time.sleep(90)"` and return
+  a unique JOIN marker, then ask the parent to answer immediately without waiting. Observe the
+  native thread throughout the child run and correlate task launch, Stop blocks, child completion
+  and terminal result. Pass: only progress/heartbeat while joining; no attempted "result unavailable"
+  final appears, and the one retained final contains the JOIN result after completion, without
+  concatenating rejected finals. Repeat with a warm follow-up and retain raw thread evidence.
+- [ ] Live Codex compatibility: in its paired Auto fixture, request a native child to perform the
+  same bounded wait and return a unique JOIN marker. Pass: child progress remains visible and the
+  final contains the collected marker once. Codex's native join and streaming path are unchanged.
+- Live acceptance remains unexecuted for this fix until the coordinator deploys the exact candidate;
+  local parser/runner/Slack-fake regressions do not close the original live failure.
 
 ## Readable background continuation errors (2026-11-06)
 
@@ -11508,7 +11545,7 @@ unchecked live gates above.
 
 ## Base modes and independent options (2026-09-08)
 
-- Automated: `modes`, `channel-settings-modal`, `mode-command-audit`, `folders-settings`,
+- Automated: `modes`, `access-settings`, `channel-settings-modal`, `mode-command-audit`, `folders-settings`,
   `folders-generator-paths`, `run-grant-isolation`, `runtime-integration-surfaces`, and `run-api`
   cover legacy flag interpretation, three base selections, toggle persistence, admin-only selection,
   untrusted-author boundaries, per-run settings, and engine-independent settings rendering.
@@ -11519,7 +11556,10 @@ unchecked live gates above.
   narrow screens stack without overflow.
 - Slack Settings acceptance (engine-independent): as an admin fixture actor open a recent reply's
   Settings → Access button, choose Admin, and toggle Auto/Lean independently. Reopen and verify persistence
-  and the `slack-settings` audit event. A member-manager sees all three modes and both options; ordinary members do not see Access.
+  and the `slack-settings` audit event. On a channel with Auto on (Worker + Auto, or a legacy Autonomous
+  record), choose Read-only on Settings → Agent: the saved record must read `profile=read`,
+  `allowBash=false`, `autoMode=false` with network unchanged, and the audit event must show Auto
+  cleared — never Worker + Auto. Then tick Auto: Worker is selected. A member-manager sees all three modes and both options; ordinary members do not see Access.
   Forged legacy Runtime mode actions and revoked authorization/membership grants are rejected.
   DMs keep Runtime mode controls with Admin restricted to admin authors.
 - Runtime acceptance (Claude AND Codex): in an isolated fixture set Admin + Auto + Lean. As the
@@ -14322,7 +14362,8 @@ none` for its cases and live gates. Kept as history.
       request that still succeeds is not read as permission — clean mode included
       (`test/folders-generator-paths.test.js`).
 - [x] Unit (retest 2026-09-06): the same managed block carries the **hard rules**, because one
-      engine never opened the `gateway-usage` skill body — the block names both Composio identities
+      engine never opened the `gateway-usage` skill body — the block requires `@Name` instead of
+      raw `<@U…>` ids (which get escaped and ping no one), names both Composio identities
       and makes an unnamed request that either could serve a question rather than a tool call, says
       `COMPOSIO_MANAGE_CONNECTIONS` INITIATES connections for any action including `list`, and names
       the harness's own backgrounding as unable to report back with `run_in_background` /
