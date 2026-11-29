@@ -3856,6 +3856,11 @@ Task progress remain visible; older agent streams without optional task-type met
   ordinary thread reply to download them again. Failed downloads stay retryable. A newly attached
   file or explicit `slack_download_file` request can still download its original. Receipts contain
   no private URLs, credentials, or attachment content, and use the same no-follow writer.
+- When a root attachment has a delivery receipt but its local copy is absent, ordinary replies
+  give Claude and Codex a short recovery note with bounded, sanitized file ID/name metadata. It
+  directs the agent to use `slack_download_file` if the request needs the file, without asking for
+  a re-upload. The note does not trigger an automatic download; files still on disk, oversized
+  carried files, native `/compact` and clean threads receive no such note.
 
 ## Claude Cloud MCP selection admission
 

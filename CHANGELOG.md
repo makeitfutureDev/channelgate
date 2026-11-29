@@ -2,6 +2,8 @@
 
 ## 0.7.1 — in development
 
+- Slack retries identify previously delivered root attachments whose local copies are gone,
+  guiding the agent to fetch them with `slack_download_file` instead of asking for a re-upload.
 - Agent conversations re-check the requester's access before each continued message reaches the
   other channel. If access lapsed during the answer, nothing is sent and the asking thread is told.
 - Slack Settings no longer offers "Inherited default" for a channel's harness when the channel's
