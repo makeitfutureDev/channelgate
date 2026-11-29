@@ -223,7 +223,7 @@ export function createCallManager({
   getConfig = getVoiceCallConfig, createSession = createGeminiLiveSession, runner = runMessage, queue = runQueue,
   record = recordUsage, post = postNotice, loadEntry = getChannelEntry, loadUser = getUser, channels = listChannels,
   // Left out, these come from the conversation's own chat system (the conversation service).
-  progress, deliver, directory, access, readThread, snapshot,
+  progress, deliver, directory, access, readThread, snapshot, persona,
   saveMemory = defaultSaveCallMemory, loadHistory = defaultLoadVoiceHistory,
   log = logEvent, saveHistory = saveCallHistory, now = Date.now, maxCalls = 8, maxCallMs = 60 * 60_000, idleMs = 5 * 60_000, endCallGraceMs = END_CALL_GRACE_MS, suspendGraceMs = SUSPEND_GRACE_MS,
   startChatgpt = startChatgptLiveCall, providerState = null, offerTimeoutMs = OFFER_TIMEOUT_MS,
@@ -232,7 +232,7 @@ export function createCallManager({
   const calls = new Map();
   // Everything a call does with the caller's conversations — list, read, admit, post a request,
   // run it, mark Done — is the shared conversation service; the call only speaks for it.
-  const service = createConversationService({ runner, queue, record, post, loadEntry, loadUser, channels, now, progress, deliver, directory, access, readThread, snapshot });
+  const service = createConversationService({ runner, queue, record, post, loadEntry, loadUser, channels, now, progress, deliver, directory, access, readThread, snapshot, persona });
   const person = (call) => ({ client: call.client, userId: call.ownerId, name: call.callerName, workspaceId: call.teamId || "", botUserId: call.botUserId });
   const config = () => {
     const c = getConfig() || {};

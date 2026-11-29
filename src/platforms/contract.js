@@ -87,6 +87,11 @@ export const CAPABILITY_SPEC = Object.freeze({
   // admitted without a mention and continues the post's session (src/platforms/own-posts.ts). The
   // daemon remembers those post ids (bounded, per conversation). Slack keeps its mention gate.
   ownPostReplies: { default: false },
+  // A message the gateway posts FOR a person (a voice-call, direct-message or Activity request)
+  // can carry that person's display name and picture, so the thread reads as a conversation
+  // between them and the agent (Slack `chat:write.customize`). Without it the request is a bot
+  // message prefixed with the person's name.
+  personaPosts: { default: false },
 
   // ── Mentions ──────────────────────────────────────────────────────────────
   mentionSyntax: { default: "none", values: ["none", "slack", "gchat", "teams"] },

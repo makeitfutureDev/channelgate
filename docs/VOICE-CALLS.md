@@ -18,7 +18,8 @@ conversation or channel, and keep talking.
    The voice is the **phone line**, not the agent: it knows only what is in those messages and
    what the agent answers. Ask "what did the agent write about the deploy?" and it quotes the
    thread; ask anything that is not in a message and it tells you it is asking the agent, posts
-   the question in the thread as "🎙️ *You (voice call):* …" and relays the reply when it arrives.
+   the question in the thread under your own name and picture ("🎙️ …") and relays the reply when
+   it arrives.
    It never fills in an answer of its own.
    The call opens in a side panel on the right; the dashboard stays usable beside it. While you
    are in a call the header's **📞 Call** button turns green and shows the call time — click it
@@ -34,7 +35,8 @@ conversation or channel, and keep talking.
 4. Ask for work: "build the export, run the tests, tell me when it is done". The voice hands the
    request to that channel's agent, which runs it as a normal turn in the current thread — in the
    channel's container, with its files, tools, memory and credentials, under the channel's mode
-   and queue. The thread shows your request as "🎙️ *You (voice call):* …", the live progress card
+   and queue. The thread shows your request under your own Slack name and picture, starting with
+   🎙️ (Slack adds its small "APP" tag), followed by the live progress card
    and the agent's answer with the usual footer. At a channel's top level the request itself
    becomes a **new channel message**, exactly like a typed @mention: everyone sees it in the
    channel, the agent answers in its thread, and the call follows that thread for your next
