@@ -3,9 +3,11 @@
 ## 0.7.1 — in development
 
 - A Claude turn that keeps trying to end while its own background subagent is still running now
-  says that the subagent's work is being abandoned. The Claude CLI stops honouring the gateway's
-  Stop hook after 9 consecutive blocks and used to end such a turn with only "The turn finished
-  without writing a reply"; the hook now releases the turn itself one block earlier, with its notice.
+  says that the subagent's work is being abandoned. The Claude CLI overrides a Stop hook after 8
+  consecutive blocks without a tool call and used to end such a turn with only "The turn finished
+  without writing a reply"; the gateway's hook now releases the turn itself just before that, with
+  its notice, while a parent that keeps checking on its subagent between attempts still gets the
+  full 30-attempt budget. The next turn in the same session starts with a fresh budget.
 - The Settings, Files and Variables buttons on Slack replies and the `/menu` card open their modal
   again while the gateway is being rate-limited on background Slack reads. A rate-limited thread
   read paused every Slack call for up to 10 seconds, so the button's trigger expired and nothing

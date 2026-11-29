@@ -17,6 +17,7 @@ import { newRunId } from "../runtimes/contract.js";
 import { applyEgressEnv } from "../runtimes/container/egress-env.js";
 import { createStallWatchdog, watchdogFailureDetails, describeSilence, DEFAULT_SILENCE_WINDOWS } from "./watchdog.js";
 import { QWEN_PROVIDERS } from "./qwen.js";
+import { CLI_DEFAULT_BLOCK_CAP } from "../gateway/hooks/stop-subagents.mjs";
 
 const MAX_LOG_CHARS = 8_000;
 const MAX_RETAINED = 64_000; // stdout/stderr kept for error context — tail only, never unbounded
@@ -94,7 +95,14 @@ export const CLAUDE_PROXY_TELEMETRY_ENV = Object.freeze({
 export function buildClaudeEnv({ home = "", configDir = "", extraEnv = {}, browserNamespace = "", target = null, oauthToken = "", providerEnv = null } = {}, source = process.env) {
   // Apply at every spawn (cold, warm, background and reviewer), preserving an operator override.
   // Channel secrets cannot override this reserved name; never mutate the shared source object.
-  source = { ...source, MCP_TIMEOUT: source.MCP_TIMEOUT || String(MCP_STARTUP_TIMEOUT_SECONDS * 1000) };
+  // The Stop-hook block cap is pinned the same way, so the CLI and the gateway's Stop hook (which
+  // reads it from the environment the CLI hands it) agree on when the CLI would override the hook,
+  // even if a later CLI changes its own default.
+  source = {
+    ...source,
+    MCP_TIMEOUT: source.MCP_TIMEOUT || String(MCP_STARTUP_TIMEOUT_SECONDS * 1000),
+    CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: source.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP || String(CLI_DEFAULT_BLOCK_CAP),
+  };
   // An ISOLATED runtime (a channel container) has none of the host's layout: HOME, the config dir
   // and PATH are the image's, the daemon's toolchain launcher dir does not exist there, and the
   // engine authenticates with the gateway-held OAuth token rather than the operator's own login

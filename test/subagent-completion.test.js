@@ -3,7 +3,7 @@
 // contract is now MECHANICAL, not instructional: a Stop hook in every generated channel settings
 // file blocks a Claude turn from ending while background subagents are running, and durable
 // delegation goes through the daemon's run_agent_in_background job (which re-invokes the thread).
-import { readFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,7 @@ import { ensureTestEnv, tempDir } from "./helpers.js";
 
 ensureTestEnv();
 
-const [{ decide, blockLimit }, { buildSettings, STOP_SUBAGENTS_HOOK }, { IMAGE_HELPERS }] = await Promise.all([
+const [{ decide, blockLimit, CLI_DEFAULT_BLOCK_CAP }, { buildSettings, STOP_SUBAGENTS_HOOK }, { IMAGE_HELPERS }] = await Promise.all([
   import("../src/gateway/hooks/stop-subagents.mjs"),
   import("../src/gateway/folders.js"),
   import("../src/runtimes/container/image-paths.js"),
@@ -80,78 +80,139 @@ test("stop hook allows when no subagent is running (and on completed/foreign tas
   assert.equal(decide({ session_id: "s2", background_tasks: [{ ...runningTask, type: "shell" }] }, { counterDir }), null);
 });
 
+// A transcript fixture: the hook reads only what was appended since its last block, looking for an
+// assistant tool_use entry (the CLI resets its own consecutive count on a tool call too).
+function transcript() {
+  const file = path.join(tempDir("cg-hook-transcript-"), "session.jsonl");
+  writeFileSync(file, `${JSON.stringify({ type: "user", message: { role: "user", content: "start" } })}\n`);
+  return {
+    file,
+    text: (text) => appendFileSync(file, `${JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text }] } })}\n`),
+    toolCall: () => appendFileSync(file, `${JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "TaskOutput", input: {} }] } })}\n`),
+  };
+}
+
+// Attempts until the first release; returns the number of blocks before it and the release.
+function blocksUntilRelease(input, opts, between = () => {}) {
+  for (let blocks = 0; blocks < 100; blocks++) {
+    between();
+    const out = decide(input, opts);
+    if (out?.decision !== "block") return { blocks, released: out };
+  }
+  throw new Error("never released");
+}
+
 test("stop hook block count is bounded and resets on a clean allow", () => {
   const counterDir = tempDir("cg-hook-");
   const input = { session_id: "s3", background_tasks: [runningTask] };
-  let blocks = 0;
-  for (let i = 0; i < 40; i++) if (decide(input, { counterDir })?.decision === "block") blocks++;
-  assert.equal(blocks, blockLimit()); // a hung subagent must not wedge the thread forever
+  // A hung subagent must not wedge the thread forever.
+  assert.equal(blocksUntilRelease(input, { counterDir, env: {} }).blocks, 8);
+  decide(input, { counterDir, env: {} });
   // A clean allow (no running tasks) clears the counter, so the next stall blocks again.
   decide({ session_id: "s3", background_tasks: [] }, { counterDir });
-  assert.equal(decide(input, { counterDir })?.decision, "block");
+  assert.equal(blocksUntilRelease(input, { counterDir, env: {} }).blocks, 8);
 });
 
 test("the safety valve never releases silently — it names the abandoned tasks", () => {
   const counterDir = tempDir("cg-hook-");
   const input = { session_id: "s4", background_tasks: [runningTask, { id: "w1", type: "workflow", status: "running", description: "long workflow" }] };
-  for (let i = 0; i < blockLimit(); i++) assert.equal(decide(input, { counterDir }).decision, "block");
-  const released = decide(input, { counterDir });
+  const { released } = blocksUntilRelease(input, { counterDir, env: {} });
   assert.equal(released?.decision, undefined); // the stop goes through…
+  assert.match(released.systemMessage, /safety valve/i);
   assert.match(released.systemMessage, /2 background/); // …but says how much work it just dropped
   assert.match(released.systemMessage, /research X/);
   assert.match(released.systemMessage, /long workflow/);
-  // Still visible on every later attempt, not just the first release.
-  assert.match(decide(input, { counterDir }).systemMessage, /safety valve/i);
+  // The release clears the state: a warm session's NEXT turn blocks again instead of releasing at once.
+  assert.equal(existsSync(path.join(counterDir, "cg-stop-subagents-s4")), false);
+  assert.equal(decide(input, { counterDir, env: {} })?.decision, "block");
   // A clean allow stays silent — nothing was abandoned.
   assert.equal(decide({ session_id: "s4", background_tasks: [] }, { counterDir }), null);
 });
 
-test("the hook entry point emits the decision on stdout and the valve release on stderr too", (t) => {
+test("the hook entry point honours the CLI's cap from its environment and releases on stdout and stderr", (t) => {
   const hook = fileURLToPath(new URL("../src/gateway/hooks/stop-subagents.mjs", import.meta.url));
   const session = `cli-${randomUUID()}`; // the CLI uses the real tmpdir, so keep the counter unique
   t.after(() => rmSync(path.join(os.tmpdir(), `cg-stop-subagents-${session}`), { force: true }));
   const input = JSON.stringify({ session_id: session, background_tasks: [runningTask] });
-  const run = () => spawnSync(process.execPath, [hook], { input, encoding: "utf8" });
+  const env = { ...process.env, CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: "3" };
+  const run = () => spawnSync(process.execPath, [hook], { input, encoding: "utf8", env });
 
-  const blocked = run();
-  assert.equal(blocked.status, 0); // a hook that exits non-zero would wedge the turn
-  assert.equal(JSON.parse(blocked.stdout).decision, "block");
-  assert.equal(blocked.stderr, ""); // an ordinary block is not a user-facing warning
-
-  for (let i = 0; i < 40; i++) decide(JSON.parse(input)); // drive the same tmpdir counter to MAX_BLOCKS
-  const released = run();
+  for (let i = 0; i < 3; i++) {
+    const blocked = run();
+    assert.equal(blocked.status, 0); // a hook that exits non-zero would wedge the turn
+    assert.equal(JSON.parse(blocked.stdout).decision, "block");
+    assert.equal(blocked.stderr, ""); // an ordinary block is not a user-facing warning
+  }
+  const released = run(); // the 4th block would be the CLI's override under a cap of 3
   assert.equal(released.status, 0);
   assert.equal(JSON.parse(released.stdout).decision, undefined); // the stop is allowed…
   assert.match(released.stdout, /safety valve/); // …loudly, on both channels
-  assert.match(released.stderr, /safety valve/);
+  assert.match(released.stderr, /safety valve: releasing this turn after 3 blocked stops/);
   assert.match(released.stderr, /1 background/);
 });
 
-test("the valve releases before the Claude CLI's own consecutive-block cap", (t) => {
-  // Live CAP-SUBAGENT-JOIN-01 (fire72): Claude CLI 2.1.318 blocked 9 times and then ended the turn
-  // itself ("overriding and ending turn") — the hook's 30-block valve and its systemMessage never
-  // ran, so the thread got a generic answerless notice while the child was still sleeping.
-  assert.equal(blockLimit({}), 8); // the CLI's default cap is 9: release on the 9th attempt
-  assert.equal(blockLimit({ CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: "3" }), 2);
-  assert.equal(blockLimit({ CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: "100" }), 30); // our own bound still holds
-  for (const bad of ["", "0", "-4", "nope"]) assert.equal(blockLimit({ CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: bad }), 8, bad);
+test("the valve limit follows the Claude CLI's consecutive-block cap", () => {
+  // Claude CLI 2.1.318: CLAUDE_CODE_STOP_HOOK_BLOCK_CAP, default 8; a block beyond the cap is
+  // overridden by the CLI; 0 or negative disables the CLI cap. The hook's own bound stays 30.
+  assert.equal(blockLimit({}), 8);
+  assert.equal(blockLimit({ CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: "8" }), 8);
+  assert.equal(blockLimit({ CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: "3" }), 3);
+  assert.equal(blockLimit({ CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: "100" }), 30);
+  for (const off of ["0", "-4"]) assert.equal(blockLimit({ CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: off }), 30, off);
+  for (const bad of ["", "nope", "3x"]) assert.equal(blockLimit({ CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: bad }), 8, bad);
+  assert.equal(CLI_DEFAULT_BLOCK_CAP, 8);
+});
 
+test("a parent that only retries the stop is released before the CLI's override (default cap)", () => {
+  // The live failure: 9 blocks in a row, then the CLI's "overriding and ending turn" — the hook's
+  // 30-block valve and its notice never ran and the thread got a generic answerless notice. Now the
+  // hook blocks 8 times and releases the 9th attempt itself, with its notice.
   const counterDir = tempDir("cg-hook-");
-  const input = { session_id: "s5", background_tasks: [runningTask] };
-  for (let i = 0; i < 8; i++) assert.equal(decide(input, { counterDir, limit: blockLimit({}) }).decision, "block");
-  assert.match(decide(input, { counterDir, limit: blockLimit({}) }).systemMessage, /after 8 blocked stops/);
+  const t = transcript();
+  const input = { session_id: "s5", transcript_path: t.file, background_tasks: [runningTask] };
+  const { blocks, released } = blocksUntilRelease(input, { counterDir, env: {} }, () => t.text("Done."));
+  assert.equal(blocks, 8);
+  assert.match(released.systemMessage, /after 8 blocked stops \(8 in a row without a tool call\)/);
+});
 
-  // The entry point reads the cap from the environment the CLI hands it.
-  const hook = fileURLToPath(new URL("../src/gateway/hooks/stop-subagents.mjs", import.meta.url));
-  const session = `cli-cap-${randomUUID()}`;
-  t.after(() => rmSync(path.join(os.tmpdir(), `cg-stop-subagents-${session}`), { force: true }));
-  const env = { ...process.env, CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: "3" };
-  const run = () => spawnSync(process.execPath, [hook], { input: JSON.stringify({ session_id: session, background_tasks: [runningTask] }), encoding: "utf8", env });
-  assert.equal(JSON.parse(run().stdout).decision, "block");
-  assert.equal(JSON.parse(run().stdout).decision, "block");
-  const released = run();
-  assert.equal(JSON.parse(released.stdout).decision, undefined);
-  assert.match(released.stderr, /safety valve: releasing this turn after 2 blocked stops/);
+test("a parent that polls with a tool call between stops keeps the full 30-block budget", () => {
+  const counterDir = tempDir("cg-hook-");
+  const t = transcript();
+  const input = { session_id: "s6", transcript_path: t.file, background_tasks: [runningTask] };
+  const { blocks, released } = blocksUntilRelease(input, { counterDir, env: {} }, () => t.toolCall());
+  assert.equal(blocks, 30);
+  assert.match(released.systemMessage, /after 30 blocked stops while/);
+
+  // Mixed: 7 bare retries, one poll, then the consecutive count restarts and allows 8 more.
+  const mixed = { ...input, session_id: "s7" };
+  for (let i = 0; i < 7; i++) assert.equal(decide(mixed, { counterDir, env: {} }).decision, "block");
+  t.toolCall();
+  assert.equal(blocksUntilRelease(mixed, { counterDir, env: {} }).blocks, 8);
+
+  // With the CLI cap disabled only the total applies.
+  assert.equal(blocksUntilRelease({ ...input, session_id: "s8" }, { counterDir, env: { CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: "0" } }).blocks, 30);
+});
+
+test("tool-call detection reads only what was appended since the last block, bounded", () => {
+  const counterDir = tempDir("cg-hook-");
+  const t = transcript();
+  t.toolCall(); // before the first block: not a reset
+  const input = { session_id: "s9", transcript_path: t.file, background_tasks: [runningTask] };
+  for (let i = 0; i < 7; i++) {
+    t.text('a "tool_use" mentioned in prose is not a tool call');
+    assert.equal(decide(input, { counterDir, env: {} }).decision, "block");
+  }
+  assert.equal(decide(input, { counterDir, env: {} }).decision, "block"); // the 8th
+  // A tool call beyond the 1 MiB scan bound is not seen: the hook stays on the early, visible side.
+  t.text("x".repeat(1100 * 1024));
+  t.toolCall();
+  assert.match(decide(input, { counterDir, env: {} })?.systemMessage || "", /safety valve/);
+  // An unreadable transcript is treated the same way.
+  const missing = { session_id: "s10", transcript_path: path.join(counterDir, "nope.jsonl"), background_tasks: [runningTask] };
+  assert.equal(blocksUntilRelease(missing, { counterDir, env: {} }).blocks, 8);
+  // A bare count left by the previous hook version still bounds the turn.
+  writeFileSync(path.join(counterDir, "cg-stop-subagents-s11"), "8");
+  assert.match(decide({ ...input, session_id: "s11" }, { counterDir, env: {} })?.systemMessage || "", /safety valve/);
 });
 
 test("stop hook is malformed-input safe", () => {
