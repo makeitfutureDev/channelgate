@@ -129,7 +129,9 @@ test("the interactive client fails a 429 at once and never pauses or retries", a
   const client = createInteractiveSlackClient("xoxb-interactive-test");
   assert.ok(client instanceof webApi.WebClient);
   assert.equal(client.rejectRateLimitedCalls, true);
-  assert.equal(client.retryConfig.retries, 0);
+  // Quick retries for transient 5xx/network failures only, bounded well inside a 3 s trigger.
+  assert.equal(client.retryConfig.retries, 2);
+  assert.ok(client.retryConfig.maxTimeout <= 500);
   let calls = 0;
   const limited = createInteractiveSlackClient("xoxb-interactive-test", { WebClient: class extends webApi.WebClient {
     constructor(token, options) {
@@ -141,4 +143,22 @@ test("the interactive client fails a 429 at once and never pauses or retries", a
   assert.equal(calls, 1);
   assert.ok(Date.now() - started < 2000);
   assert.equal(limited.requestQueue.isPaused, false);
+});
+test("the interactive client retries a transient 5xx quickly", async () => {
+  let calls = 0;
+  const flaky = createInteractiveSlackClient("xoxb-interactive-test", { WebClient: class extends webApi.WebClient {
+    constructor(token, options) {
+      super(token, { ...options, fetch: async () => {
+        calls++;
+        return calls === 1
+          ? new Response("busy", { status: 503 })
+          : new Response(JSON.stringify({ ok: true, view: { id: "V1" } }), { status: 200, headers: { "content-type": "application/json" } });
+      } });
+    }
+  } });
+  const started = Date.now();
+  const result = await flaky.views.open({ trigger_id: "t", view: { type: "modal" } });
+  assert.equal(result.ok, true);
+  assert.equal(calls, 2);
+  assert.ok(Date.now() - started < 2000);
 });

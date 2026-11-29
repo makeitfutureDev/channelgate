@@ -831,9 +831,15 @@ let settingsClient = null;
 // read parked a menu button's membership check and views.open past Slack's 3-second trigger
 // lifetime (expired_trigger_id, no modal). This client's queue is never paused by that traffic, and
 // a 429 of its own fails at once instead of waiting out a trigger that can't be retried anyway.
+// Transient 5xx/network failures still get two quick retries (well inside the trigger's lifetime),
+// so the post-open repaints that also run here are no less reliable than on the listener client.
 let interactiveClient = null;
 export function createInteractiveSlackClient(botToken, { WebClient = webApi.WebClient } = {}) {
-  return new WebClient(botToken, { logLevel: LogLevel.INFO, rejectRateLimitedCalls: true, retryConfig: { retries: 0 } });
+  return new WebClient(botToken, {
+    logLevel: LogLevel.INFO,
+    rejectRateLimitedCalls: true,
+    retryConfig: { retries: 2, factor: 1, minTimeout: 250, maxTimeout: 500 },
+  });
 }
 
 const withTimeout = (promise, ms, fallback) => Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(fallback), ms).unref?.())]);
