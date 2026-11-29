@@ -3189,6 +3189,14 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
 
 ## Forked conversations in Activity (2026-11-14)
 
+- Regression: `test/slack-fork-title.test.ts` models Slack refusing a rename before a session
+  exists, asynchronous creation/naming, legacy fallback and title refusal. A new regular-channel
+  fork must create an idle session and finish naming before posting its opening request.
+- Live retest pending for both Claude and Codex: create a fresh `/fork` in a regular channel;
+  before any manual rename, verify the child native session title matches its Activity/Home label
+  in both requester and second-member clients. Preserve the source title and keep the existing
+  ownership/access gates. API/unit evidence alone does not prove native client rendering.
+
 - Give the source a distinct title before forking. The child Activity title must match its own
   new root label with a readable creator name and new request. Load history: the label stays
   intact. Rename the child in Slack: Activity and search use that name after another history
