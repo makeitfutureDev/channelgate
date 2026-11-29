@@ -1364,6 +1364,9 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   });
   let nativeCompacted = false;
   const scopedOnEvent = createScopedRunEventHandler((event) => {
+    // Native background joins discard pre-launch narration. Its held secret prefix must not
+    // survive to the accepted final delta or the terminal holdback flush.
+    if (event?.kind === "answer_reset") deltaRedactor = undefined;
     if (nativeCompact && event?.kind === "compaction" && event.trigger === "manual") nativeCompacted = true;
     if (event?.kind === "loop_wakeup") {
       loopWakeup = redactSecretFields(event, outputSecrets);

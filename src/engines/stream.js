@@ -177,6 +177,22 @@ export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
   const nonAgentTaskIds = new Set(); // explicit Bash/other task identities, including later aliases
   const seenToolUses = new Set();
   let text = "";
+  let deferAnswer = false;
+  // Stop hooks run AFTER provider text has streamed. Once native background work starts, even
+  // an end_turn message is only a candidate: hooks can reject it repeatedly. Keep progress live
+  // but publish only the terminal result, in both cold and warm runners. A task completion event
+  // must not flush the candidate written before the join.
+  const deferBackgroundAnswer = () => {
+    if (deferAnswer) return;
+    deferAnswer = true;
+    text = "";
+    onEvent?.({ kind: "answer_reset" });
+  };
+  const observeBackgroundLaunch = (name, input) => {
+    if (((name === "Agent" || name === "Task") && input?.run_in_background === true) || name === "Workflow") {
+      deferBackgroundAnswer();
+    }
+  };
   let awaitingMessageText = false;
   let lastMessageId = "";
   let initialModel = "";
@@ -230,6 +246,11 @@ export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
       || identities.some((identity) => nonAgentTaskIds.has(identity))) {
       for (const identity of identities) nonAgentTaskIds.add(identity);
       return true;
+    }
+    // A foreground agent can move to the background later; task_updated carries that change
+    // without repeating task_started. Explicit Bash classifications have already returned above.
+    if (!p.parent_tool_use_id && !p.parentToolUseId && (p.is_backgrounded === true || p.patch?.is_backgrounded === true)) {
+      deferBackgroundAnswer();
     }
     if (p?.type === "tool_progress") {
       if (!id || !agentIds.has(id)) return false;
@@ -298,6 +319,15 @@ export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
     // the actual top-level provider message separately: a tiny answer can use fewer tokens
     // than a Haiku title, and neither that title nor a child agent identifies the answering model.
     const primary = p && !p.parent_tool_use_id && !p.parentToolUseId;
+    if (primary && p.type === "result" && deferAnswer) {
+      // `result` is the harness's accepted final text, unlike the raw API deltas. Error or
+      // missing terminal results never release a rejected answer through a runner fallback.
+      if (p.subtype === "success" && p.is_error !== true) {
+        text = typeof p.result === "string" ? p.result : "";
+        if (text) onDelta?.(text);
+      }
+      return;
+    }
     if (primary && p.type === "system" && p.subtype === "init" && typeof p.model === "string") {
       initialModel = p.model.trim();
       // The model the CLI actually runs, so a status label never has to say "CLI default".
@@ -327,6 +357,7 @@ export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
       }
       for (const block of content) {
         if (block?.type !== "tool_use") continue;
+        if (primary) observeBackgroundLaunch(block.name, block.input);
         markToolUse(block.id);
         if (block.id && !toolCalls.has(String(block.id))) toolCalls.set(String(block.id), { name: block.name, target: "" });
       }
@@ -393,7 +424,7 @@ export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
     if (et === "content_block_delta") {
       const d = ev.delta;
       const t = d?.text ?? d?.delta?.text ?? "";
-      if (primary && t) {
+      if (primary && t && !deferAnswer) {
         // The CLI can emit a new assistant message after a tool result without any whitespace.
         const separate = awaitingMessageText && text && !/\s$/.test(text) && !/^\s/.test(t);
         const chunk = separate ? "\n\n" + t : t;
@@ -438,6 +469,7 @@ export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
         } catch {
           /* incomplete partial JSON — emit the name without a target */
         }
+        if (primary) observeBackgroundLaunch(b.name, input);
         if (isProgressReportTool(b.name)) {
           const event = normalizeProgressReport(input);
           if (event) onEvent?.(event);

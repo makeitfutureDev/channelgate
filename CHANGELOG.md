@@ -129,6 +129,9 @@
   request and an API run in one session share one queue, so `/stop` reaches all of them.
 - Voice notes: silence is measured before transcription, an audible "you" is kept, and credits
   Whisper invents from noise are still dropped.
+- Choosing Read-only in Slack Settings on a channel with Auto on now saves Read-only with Auto
+  cleared; it previously saved Worker with Auto still on. The admin channel API likewise treats an
+  unchanged `autoMode: true` sent with `profile: "read"` as carried over and saves Read-only.
 - Stopping a Slack thread or channel now marks discarded queue cards cancelled and removes their controls.
 - Explicit reply mentions followed by a sentence-ending period now resolve while preserving punctuation.
 - Slack thread history now counts the parent within its message limit and returns the earliest replies that fit.
@@ -159,6 +162,9 @@
   same gateway instance continues running agent turns. Open tabs retain their prior assets.
 
 ## 0.7.0 — candidate, pending approval
+
+- Claude background subagent joins now keep attempted final answers out of the streamed reply
+  until the harness accepts the final answer; progress remains visible while children run.
 
 - Same-session skill model swaps now open the Slack reply with the switch note and remove the
   abandoned attempt's partial answer, while preserving the tool timeline and both usage records.
@@ -303,6 +309,10 @@
   Conversation defaults now live in Conversations → Templates, shared grants and skill templates
   in Skills, and organization variables in Variables. System health shows Slack and harness status.
   Existing organization-wide run tokens are managed on the API page.
+- SSH access: a channel whose SSH host key had become group-readable (`0640`, for example after
+  a copy or a restore) refused every SSH and VS Code session before the handshake, because
+  OpenSSH rejects an unprotected private key. The gateway now resets the key to `0600` before
+  each session; restart the gateway once after updating.
 - Composio script relay (SDK mode): scripts in a channel container can now call Composio tools
   without any Composio API key. Each turn gets a short-lived grant; the gateway runs every call as
   the requester's or the channel's identity, with app policy, account checks and the Slack
