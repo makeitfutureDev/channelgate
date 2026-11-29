@@ -36,6 +36,7 @@ export const PASSTHROUGH_ENV_NAMES = new Set([
   "all_proxy",
   "MCP_TIMEOUT",
   "MCP_TOOL_TIMEOUT",
+  "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP", // a count, not a secret — the Stop hook reads the CLI's value
   "SSH_AUTH_SOCK", // ssh-agent socket PATH (not a secret) — ssh-remote git in bash channels
   "NODE_EXTRA_CA_CERTS", // path to a PUBLIC CA bundle — corporate-TLS setups
   "SSL_CERT_FILE", // Rust CLIs (including Codex login) use this public CA bundle behind a TLS proxy

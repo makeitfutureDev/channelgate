@@ -11800,6 +11800,16 @@ structural invariants are automated; rendered navigation and feature claims also
       (Claude remembers prior context).
 - [x] Unit: runner resolves the author's token only as `composio-user` and independently resolves
       the agent's own `composio-agent` from channel → organization; clean mode removes both.
+- [ ] Stop-hook valve vs the Claude CLI block cap (Claude only; Codex is unaffected — the hook is
+      Claude-only and Codex joins its subagents natively). Unit: `test/subagent-completion.test.js`
+      (8 bare blocks then a visible release; 30 total when a tool call separates attempts; cap
+      0/≤0 → 30; state cleared on release) and `test/claude-args.test.js` (cap pinned to 8). Live,
+      after `npm run build:image`: in a Claude channel ask for a native background Agent that
+      sleeps ~3 min and forbid waiting on it — the thread gets the safety-valve abandonment notice
+      (not "The turn finished without writing a reply") and the CLI's "blocked the turn from ending
+      9 consecutive times" line is absent from the transcript; then ask for the same but let it
+      poll with TaskOutput — the answer contains the child's result; a follow-up turn in the same
+      thread blocks again rather than releasing at once.
 - [ ] Subagent completion is enforced by the Stop hook in every generated settings variant
       (default/clean/auto + admin clone): a headless Claude run that launches a background
       Agent/Task subagent and tries to end its turn is blocked, waits, and its final answer

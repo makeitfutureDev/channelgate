@@ -31,6 +31,22 @@ test("Claude startup allows slow MCP handshakes without overriding operator or t
   }
 });
 
+test("Claude children pin the CLI's Stop-hook block cap the gateway's Stop hook assumes", async () => {
+  const { CLI_DEFAULT_BLOCK_CAP, blockLimit } = await import("../src/gateway/hooks/stop-subagents.mjs");
+  for (const target of [null, createFakeRuntime().target()]) {
+    const source = { PATH: "/bin" };
+    // A channel secret cannot move it (CLAUDE_* is reserved); the hook inherits the CLI's env.
+    const env = buildClaudeEnv({ target, extraEnv: { CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: "1" } }, source);
+    assert.equal(env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP, String(CLI_DEFAULT_BLOCK_CAP));
+    assert.equal(blockLimit(env), CLI_DEFAULT_BLOCK_CAP);
+    assert.equal(source.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP, undefined, "never mutate shared operator environment");
+    // An operator's own daemon-level value is preserved, and the hook follows it.
+    const raised = buildClaudeEnv({ target }, { ...source, CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: "20" });
+    assert.equal(raised.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP, "20");
+    assert.equal(blockLimit(raised), 20);
+  }
+});
+
 test("one-shot args carry the stream-json contract and the trimmed prompt", () => {
   const args = argsFor({ prompt: "  check schedules  " });
   assert.deepEqual(args.slice(0, 2), ["-p", "check schedules"]);
