@@ -10,6 +10,7 @@ const { prepareThreadForkApproval } = await import("../src/gateway/thread-fork-a
 const { createApprovalRequest, getApprovalRequest, approvalActionKey, recoverInterruptedApprovalExecutions } = await import("../src/gateway/approval-requests.js");
 const { runThreadForkBatch } = await import("../src/slack/thread-fork-batch.js");
 const { createForkThread } = await import("../src/slack/fork-thread.js");
+const { slackSafeSessionTitle } = await import("../src/slack/agent-sessions.js");
 const { getSlackThread } = await import("../src/gateway/slack-threads.js");
 const { runQueue } = await import("../src/slack/message-lifecycle.js");
 const { pendingForkThreads, pendingForkSources } = await import("../src/slack/fork-state.js");
@@ -70,7 +71,8 @@ test("batch waits for the source, snapshots every child from the same session an
     assert.equal(activity.starter_id, f.action.authorId);
     assert.equal(activity.fork_source_ts, f.action.threadKey);
     assert.ok(activity.title.endsWith(f.action.forks[i].title));
-    assert.ok(f.renamed.some(r => r.args.title === activity.title));
+    // The Activity label keeps "Fork:"; the native session title is sent in Slack's accepted form.
+    assert.ok(f.renamed.some(r => r.method === "agents.sessions.rename" && r.args.title === slackSafeSessionTitle(activity.title)));
     assert.ok(f.posted.some(m => m.thread_ts === child.event.thread_ts && m.text === f.action.forks[i].prompt));
     child.done.resolve();
   }
