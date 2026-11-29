@@ -2,13 +2,20 @@
 
 ## 0.7.1 — in development
 
-- Slack: in your own direct message with the agent you can now ask about your conversations in
-  other channels without connecting a personal Slack account: what is open, what a thread
-  concluded, "tell that thread to …", "ask #channel for …", "mark it done". Only your own
-  conversations are reachable, by the same rule as your Activity page. A request shows a card in
-  your direct message with the exact text first; after you approve it, it is posted in that
-  thread under your name ("via direct message"), the channel's agent answers there, and a short
-  note with the outcome and a link comes back to your direct message.
+- Slack, Teams and Google Chat: in your own direct message with the agent you can now ask about
+  your conversations in other channels without connecting a personal chat account: what is open,
+  what a thread concluded, "tell that thread to …", "ask #channel for …", "mark it done". Only
+  your own conversations are reachable, by the same rule as your Activity page. A request shows a
+  card in your direct message with the exact text first; after you approve it, it is posted in
+  that thread under your name ("via direct message"), the channel's agent answers there, and a
+  short note with the outcome and a link comes back to your direct message.
+- Across chat systems: when an administrator has linked your Teams or Google Chat account to your
+  main account (Users page), your conversation list, the direct-message tools and a voice call
+  cover all of them, whichever one you write or call from. A request into another chat system is
+  sent and answered as your account there, with that account's own approval, role and access.
+  **Changed meaning for administrators:** a linked account used to combine the Activity page
+  only; it now also lets the person act through that account from a direct message or a call.
+  Review existing links under Users.
 - Teams and Google Chat: the twice-daily "I'm waiting on your decision" digest and the quiet-thread
   nudge now work there too, in your personal chat with the app. React ✅ on a digest to dismiss
   every thread it lists (remove the ✅ to bring them back); a newer digest replaces the previous

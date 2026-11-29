@@ -3502,8 +3502,8 @@ function openUserDrawer(id) {
   }).map(([uid, user]) => [uid, { ...user, name: `${user.name || uid} · ${user.activityPlatform === "msteams" ? "Microsoft Teams" : "Google Chat"}` }]));
   const activityPicker = mountUserPicker(activityHost, {
     users: activityCandidates, selected: [...linkedActivity], includeUser: () => true,
-    labels: { selected: "Linked Activity accounts", placeholder: "Search users by name, email or account ID…",
-      search: "Search Activity users", available: "Available Activity accounts", empty: "No Activity accounts linked." },
+    labels: { selected: "Linked accounts", placeholder: "Search users by name, email or account ID…",
+      search: "Search chat accounts", available: "Available accounts", empty: "No accounts linked." },
   });
   const userGrantsEditor = buildAccessGrantsEditor(u, { tier: "user", ownerId: id });
   const userGrantsHost = node.querySelector(".ud-grants");

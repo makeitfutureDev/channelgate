@@ -49,6 +49,7 @@ import { pruneApprovalLinkTokens } from "./gateway/approval-link-tokens.js";
 import { startTurnAnswerRecovery } from "./gateway/turn-answer-recovery.ts";
 import { reconcileTurnReceipts } from "./gateway/thread-turn-owner.ts";
 import { takeStaleRuns, createRunRecovery } from "./gateway/active-runs.js";
+import { createDelegatedRecovery, takeStaleDelegatedRuns } from "./gateway/delegated-recovery.ts";
 import { recoverApiRuns } from "./gateway/api-runs.js";
 import { startThreadMarkerSync } from "./slack/thread-done-marker.js";
 import { startNudgeSweep } from "./gateway/nudges.js";
@@ -434,12 +435,7 @@ async function main() {
   // The agent in a person's own direct message works with that person's conversations
   // (gateway/dm-conversations.ts): the daemon owns the identity check, the Activity page's access
   // rule, the visible request and the report back into the direct message.
-  const dmConversations = createDmConversations({
-    connection: () => {
-      const state = slack.snapshot?.();
-      return state?.connected ? { client: slack.getClient?.(), workspaceId: state.teamId || "", botUserId: state.botUserId || "" } : null;
-    },
-  });
+  const dmConversations = createDmConversations();
   const handleDmConversations = (body) => dmConversations.handle(body);
   Object.assign(daemonHandlers, {
     background: (body) => backgroundJobs.start(body),
@@ -481,6 +477,9 @@ async function main() {
   // arriving after reconnect get fresh rows and aren't mistaken for stale ones.
   const staleRuns = takeStaleRuns();
   const runRecovery = createRunRecovery(staleRuns, { slack });
+  // Requests a person sent into a Microsoft Teams or Google Chat conversation (from a call or
+  // their direct message) wait for that chat system's own connection, not for Slack.
+  createDelegatedRecovery(takeStaleDelegatedRuns()).start();
   // Replaying an interactive turn can take hours. Reserve it through the recovery coordinator,
   // but let independent boot services (cron, digests, API delivery) start while the agent runs.
   const resumeInterruptedTurns = () => {

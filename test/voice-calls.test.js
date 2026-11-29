@@ -1310,3 +1310,65 @@ test("the offer and alive routes are the session owner's, CSRF-protected, and ta
   assert.match(page, /data-call="minutes"/); assert.match(page, /"ChatGPT plan voice: " \+ data\.minutes\.text/);
   assert.match(page, /RTCPeerConnection/); assert.match(page, /createDataChannel\("oai-events"\)/); assert.match(page, /\/call\/" \+ id \+ "\/offer"/);
 });
+
+test("a call started on one chat system works in a conversation on another through the caller's linked account", async () => {
+  const { recordPlatformThreadRequest } = await import("../src/gateway/platform-threads.js");
+  for (const table of ["platform_threads", "platform_thread_messages", "platform_thread_participants"]) getDb().exec(`DELETE FROM ${table}`);
+  const TEAMS = "teams:19:abc@thread.tacv2", THREAD = "1700000000001";
+  await channel(); await channel(TEAMS, { name: "finance" });
+  const teams = await getChannelEntry(TEAMS);
+  await setUser("29:me", { approved: true, isAdmin: false, name: "Tiberiu", platform: "msteams" });
+  recordPlatformThreadRequest({ channelId: TEAMS, slug: teams.slug, threadKey: THREAD, messageId: "root", userId: "29:me", title: "Quarter close", opened: true, threaded: true, at: 1_000 });
+  const teamsClient = { via: "msteams" }, posts = [], asked = [];
+  const f = fixture({
+    identities: async (userId) => userId === "U_MINE" ? [{ userId: "U_MINE", platform: "slack" }, { userId: "29:me", platform: "msteams" }] : [{ userId, platform: "slack" }],
+    connection: (platform) => platform === "msteams" ? { client: teamsClient } : null,
+    access: async (client, userId) => {
+      asked.push([client === teamsClient ? "msteams" : "slack", userId]);
+      // Each account answers for its own chat system only.
+      return { user: { approved: true, isAdmin: false }, allows: (entry) => String(entry.channelId).startsWith("teams:") ? userId === "29:me" : userId === "U_MINE" };
+    },
+    snapshot: async (_client, owner) => ({ rows: owner === "29:me" ? [{ channel_id: TEAMS, thread_ts: THREAD, title: "Quarter close", channelName: "finance", status: "idle", last_message_ms: 9_000 }] : ROWS.filter((row) => row.status !== "done"), unavailable: false }),
+    readThread: async (client) => [{ ts: "1", from: client === teamsClient ? "Tiberiu" : "U_MINE", name: "Tiberiu", text: "Please close the quarter" }],
+    post: async (client, args) => { posts.push({ via: client === teamsClient ? "msteams" : "slack", ...args }); return { messageId: `${posts.length}00.000100` }; },
+    deliver: async (client, args) => { posts.push({ via: client === teamsClient ? "msteams" : "slack", delivered: true, ...args }); },
+  });
+  const call = await f.manager.start({ ownerId: "U_MINE", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances[0];
+  session.live();
+  session.emit("tool_call", { id: "x1", name: "list_conversations", args: {} });
+  await tick();
+  assert.deepEqual(session.responses.at(-1).response.conversations.map((row) => [row.id, row.channel]).slice(0, 2), [[`${TEAMS}:${THREAD}`, "#finance · Microsoft Teams"], ["C_WORK:55.000001", "#c_work · Slack"]]);
+  session.emit("tool_call", { id: "x2", name: "switch_conversation", args: { id: `${TEAMS}:${THREAD}` } });
+  await tick(20);
+  const switched = session.responses.at(-1).response;
+  assert.equal(switched.switched, true); assert.equal(switched.title, "Quarter close");
+  assert.deepEqual(switched.recentMessages, [{ from: "Tiberiu", text: "Please close the quarter" }]);
+  assert.deepEqual(posts.map((post) => [post.via, post.conversationId, post.threadKey]), [["msteams", TEAMS, THREAD]], "the call announces itself through the thread's own chat system");
+  assert.match(posts[0].text, /Tiberiu.* joined this thread by voice call/);
+  assert.ok(asked.some(([via, userId]) => via === "msteams" && userId === "29:me"), "the linked account is the one admitted");
+  assert.ok(!asked.some(([via, userId]) => via === "msteams" && userId === "U_MINE"), "the calling account is never asked about another chat system's conversation");
+
+  session.emit("tool_call", { id: "x3", name: "run_task", args: { request: "Close the quarter" } });
+  await tick(40);
+  assert.deepEqual([f.runs[0].channelId, f.runs[0].threadKey, f.runs[0].authorId, f.runs[0].origin], [TEAMS, THREAD, "29:me", VOICE_CALL_ORIGIN], "the turn is authored by the linked account");
+  assert.equal(f.records.at(-1).authorId, "29:me");
+  const request = posts.find((post) => /voice call\)/.test(String(post.text)));
+  assert.deepEqual([request.via, request.conversationId, request.threadKey], ["msteams", TEAMS, THREAD]);
+  assert.ok(posts.some((post) => post.delivered && post.via === "msteams" && post.channel === TEAMS));
+  await f.manager.end(call.id, "U_MINE");
+  const summary = posts.find((post) => /Voice call ended/.test(String(post.text)));
+  assert.deepEqual([summary.via, summary.conversationId, summary.threadKey], ["msteams", TEAMS, THREAD]);
+  assert.ok(posts.every((post) => post.via === "msteams"), "nothing about a Teams thread is posted through another chat system");
+
+  // Without the link the same id is not the caller's.
+  const alone = fixture({ identities: async (userId) => [{ userId, platform: "slack" }], connection: () => null,
+    access: async () => ({ user: { approved: true, isAdmin: false }, allows: () => true }) });
+  await alone.manager.start({ ownerId: "U_MINE", client: alone.client, teamId: "T_WORK" });
+  const second = FakeSession.instances[0];
+  second.live();
+  second.emit("tool_call", { id: "y1", name: "switch_conversation", args: { id: `${TEAMS}:${THREAD}` } });
+  await tick(20);
+  assert.match(second.responses.at(-1).response.error, /not authorized/);
+  assert.equal(alone.posted.length, 0);
+});

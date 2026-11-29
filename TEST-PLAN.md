@@ -559,10 +559,11 @@ conversation is refused with 404 and one outside the person's access, or another
 allowed channel, with 403; reading admits first and never shows a raw person id; a request is
 posted under the person's name in the thread's own markup, recorded as theirs, run as them and
 answered in the thread, and its durable row is removed afterwards; access lost while the request
-waited runs nothing and says so in the thread; an engine failure is reported, never thrown; a
-chat system without a registered surface is refused with "not available on … yet"; an origin
-that is not a delegated one cannot reserve a turn; no file under `src/gateway/voice/`, nor the
-service, imports a Slack module.
+waited runs nothing and says so in the thread; an engine failure is reported, never thrown;
+Slack, Microsoft Teams and Google Chat each have a registered surface, an unregistered chat
+system is refused with "not available on … yet", and a surface missing `connection()` cannot be
+registered; an origin that is not a delegated one cannot reserve a turn; no file under
+`src/gateway/voice/`, nor the service, imports a Slack module.
 
 Live, once with Claude and once with Codex as the channel's engine, in a private Slack fixture
 (Worker, Auto off). Pending live execution.
@@ -581,10 +582,13 @@ Pass: every file passes. Covered there:
 - Identity: the handler serves only a verified author in a direct message whose stored owner is
   that author. An unverified principal, a missing author, a slug that is not the conversation's,
   another person's direct message, a channel and an unregistered conversation are refused with
-  403; a chat system without a conversation surface with 501; a dropped connection with 503.
+  403; a dropped connection with 503. The direct message's chat system does not matter: a
+  Microsoft Teams direct message of a linked account lists the person's Slack conversations and
+  sends into one as the Slack account, and stops doing so when the link is removed.
 - List and read return the person's own conversations; another channel's thread is 403, an
   unknown one 404, a malformed id 400.
-- Send: the request is posted as `💬 *Name (via direct message):* …` in the target thread; the
+- Send: the request is posted as `💬 **Name (via direct message):** …` (in the target chat
+  system's own markup) in the target thread; the
   turn is authored by the person with origin `dm_request`; the durable row names where the
   outcome is reported; usage is recorded as `dm-request`; the outcome is reported to the direct
   message thread. By channel, the opening message is the request and is posted once.
@@ -622,6 +626,82 @@ off). Pending live execution.
 
 Engine-independent (decided by the daemon before any engine starts): the identity rule, the
 access rule, the card and the report back.
+
+## 0.7.1 conversations across chat systems
+
+Engine-independent for admission, the list, reading, posting, queueing, the report back and the
+restart recovery: all of it is decided by the daemon before an engine starts. The live cases
+still run once with Claude and once with Codex, because the tools are called by the model.
+
+Automated: `node --test test/person-identities.test.ts test/thread-conversation-surface.test.ts test/delegated-recovery.test.ts test/conversation-service.test.ts test/dm-conversations.test.ts test/voice-calls.test.js`.
+Pass: every file passes. Covered there:
+- Accounts: an unlinked account is a group of one; a linked group is the same asked from the
+  main account or a linked one, the asked account first; a link stops counting when it is
+  removed or when either account is no longer approved; an account claimed by two owners counts
+  for neither.
+- One list: a person with a Slack and a Teams account gets one list with
+  "#channel · Microsoft Teams" and "#channel · Slack"; "finance · Microsoft Teams" filters to one
+  chat system; one chat system failing returns the rest with `unavailable`; all failing is
+  refused.
+- Acting account: a Slack account reaching a Teams thread is admitted as the linked Teams
+  account and the reverse; the run, the usage row and the thread's record name the linked
+  account; a person without a linked account there gets 403; a linked account whose chat system
+  is not connected gets 503; a channel name that exists on two chat systems is refused with
+  "Name the chat system too.".
+- Teams and Google Chat surface (both, same assertions): a thread is the account's when it wrote
+  in it and is a member right now; a lost membership, an unapproved account, another chat
+  system's conversation and a `/sudo` thread are refused; one roster read per conversation per
+  pass; a disconnected chat system reports `unavailable`; ids whose two halves contain colons
+  are split on the indexed thread; history rows are mapped with the agent named; a request
+  posted for a person makes them a participant without taking the thread over; a thread opened
+  for a person is theirs and only theirs to mark Done; a session without a native thread is a
+  `group:` session; the working message is posted in the thread and becomes the answer; a turn
+  that ends without an answer says so once; a message longer than the chat system's size is cut.
+- Restart: the default chat system's turn recovery leaves a Teams or Google Chat delegated
+  request untouched; the request waits while its chat system is not connected, then runs exactly
+  once as the account it was accepted for, without posting the request line again, and reports
+  to the direct message on the other chat system; a started request (direct message or voice)
+  and one whose account lost access are told in the thread and never run; access that cannot be
+  checked puts the request back to wait; an answer already saved is left to the saved-answer
+  delivery; the timer stops when nothing waits.
+- Voice: a call bound to a thread acts through the admitted account, and its segment and
+  transcript posts go through the thread's own markup.
+
+Live. Fixture: one person with an approved Slack account and an approved Microsoft Teams (or
+Google Chat) account, linked by an administrator under Users → "This person's other chat
+accounts"; a Teams team channel (or Google Chat space) where the app is installed, the Teams
+account is a member, and the person has at least one thread with the bot; Worker, Auto off. Run
+every case once with Claude and once with Codex as the DIRECT MESSAGE's engine. Pending live
+execution on Microsoft Teams and on Google Chat.
+- [ ] In your Slack direct message: "What conversations do I have open?" Pass: the Teams (or
+  Google Chat) thread is listed with "· Microsoft Teams" (or "· Google Chat") after its channel,
+  beside your Slack threads, and no card appears.
+- [ ] "What happened in the <Teams thread title> thread?" Pass: the summary matches the thread in
+  Teams. On Google Chat without the approved history scope, pass: the reply names the missing
+  approval instead of an empty summary.
+- [ ] "Tell that thread to add a line 'checked from Slack' to notes.md." Pass: a card appears in
+  the Slack direct message; after Approve the Teams thread shows
+  "💬 <your name> (via direct message): …", then a working message that becomes the answer, and
+  "Finished in #<channel> · Microsoft Teams" arrives in the Slack direct message thread. The run
+  in the admin Activity log is authored by the Teams account, with `requestedBy` the Slack one.
+- [ ] From your Teams personal chat with the app: "What conversations do I have open?", then
+  "tell the <Slack thread title> thread to say hello". Pass: the Slack threads are listed with
+  "· Slack"; an approval card appears in the Teams chat; after Approve the request is posted in
+  the Slack thread under your name and the note arrives in the Teams chat.
+- [ ] "Ask #<Teams channel> · Microsoft Teams what the current branch is." Pass: after Approve a
+  new conversation is opened in that channel by the request and the note arrives.
+- [ ] "Mark the <Teams thread title> thread done" (a thread you started). Pass: it moves to
+  Completed on your Activity page.
+- [ ] Remove the link under Users, then ask the list question again in Slack. Pass: no Teams
+  thread is listed, and reading the earlier Teams id is refused as not authorized.
+- [ ] Restore the link. Send a request into the Teams thread, approve it, and restart the gateway
+  while that thread is still busy with an earlier turn (so the request is waiting). Pass: after
+  the restart the request runs once, the answer is in the Teams thread and the note arrives in
+  the Slack direct message.
+- [ ] During a voice call started from Slack: "switch to the <Teams thread title> thread and read
+  me the last messages", then "tell it to run the tests". Pass: the Teams thread shows the
+  "joined this thread by voice call" line and "🎙️ <your name> (voice call): …", and the answer is
+  posted there.
 
 ## 0.7.1 layering check
 

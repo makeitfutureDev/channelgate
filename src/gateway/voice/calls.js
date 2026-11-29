@@ -17,7 +17,8 @@
 // DM memory.
 import { finishActiveRun } from "../active-runs.js";
 import { isForceStopping } from "../shutdown.js";
-import { createConversationService, channelLabel, INITIAL_CONVERSATIONS, MAX_LISTED_CONVERSATIONS, MAX_REQUEST_CHARS } from "../conversations.ts";
+import { createConversationService, channelLabel, INITIAL_CONVERSATIONS, MAX_CONVERSATION_ID_CHARS, MAX_LISTED_CONVERSATIONS, MAX_REQUEST_CHARS } from "../conversations.ts";
+import { delegatedKind } from "../delegated-turn.ts";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -44,7 +45,8 @@ export const VOICE_ENGINE = GEMINI_VOICE_ENGINE;
 export { INITIAL_CONVERSATIONS, MAX_LISTED_CONVERSATIONS, MAX_REQUEST_CHARS };
 export const MAX_TRANSCRIPT_POST_CHARS = 2_800;
 // How a spoken request reads in its thread and in the notices about it.
-const VOICE_WORDS = Object.freeze({ icon: "🎙️", via: "voice call", request: "spoken request", task: "voice-call task", queued: "voice request", who: "caller", intermediary: "call" });
+// Read when used, never at load: this module and the delegated-turn one sit on an import cycle.
+const voiceWords = () => delegatedKind(VOICE_CALL_ORIGIN).words;
 const MAX_TRANSCRIPT_ENTRIES = 400;
 const MAX_TASKS_PER_CALL = 20;
 // Tasks in ONE thread wait on that thread's run queue like typed messages, so more than three
@@ -223,7 +225,7 @@ export function createCallManager({
   getConfig = getVoiceCallConfig, createSession = createGeminiLiveSession, runner = runMessage, queue = runQueue,
   record = recordUsage, post = postNotice, loadEntry = getChannelEntry, loadUser = getUser, channels = listChannels,
   // Left out, these come from the conversation's own chat system (the conversation service).
-  progress, deliver, directory, access, readThread, snapshot,
+  progress, deliver, directory, access, readThread, snapshot, identities, connection,
   saveMemory = defaultSaveCallMemory, loadHistory = defaultLoadVoiceHistory,
   log = logEvent, saveHistory = saveCallHistory, now = Date.now, maxCalls = 8, maxCallMs = 60 * 60_000, idleMs = 5 * 60_000, endCallGraceMs = END_CALL_GRACE_MS, suspendGraceMs = SUSPEND_GRACE_MS,
   startChatgpt = startChatgptLiveCall, providerState = null, offerTimeoutMs = OFFER_TIMEOUT_MS,
@@ -232,7 +234,9 @@ export function createCallManager({
   const calls = new Map();
   // Everything a call does with the caller's conversations — list, read, admit, post a request,
   // run it, mark Done — is the shared conversation service; the call only speaks for it.
-  const service = createConversationService({ runner, queue, record, post, loadEntry, loadUser, channels, now, progress, deliver, directory, access, readThread, snapshot });
+  const service = createConversationService({ runner, queue, record, post, loadEntry, loadUser, channels, now, progress, deliver, directory, access, readThread, snapshot, identities, connection });
+  // The caller. A conversation on another chat system is worked with through the account the
+  // caller holds there (`bound.actor`, chosen by the service when the conversation is admitted).
   const person = (call) => ({ client: call.client, userId: call.ownerId, name: call.callerName, workspaceId: call.teamId || "", botUserId: call.botUserId });
   const config = () => {
     const c = getConfig() || {};
@@ -285,8 +289,8 @@ export function createCallManager({
   // The caller's own conversations, most recent first — the Activity page's list, never wider.
   const conversations = (call, filter = {}) => service.list(person(call), filter);
 
-  async function contextFor(call, channelId, threadTs) {
-    try { return await service.messages(person(call), channelId, threadTs); }
+  async function contextFor(actor, channelId, threadTs) {
+    try { return await service.messages(actor, channelId, threadTs); }
     catch { return { text: "", messages: [] }; }
   }
 
@@ -301,19 +305,19 @@ export function createCallManager({
   }
   async function bindNow(call, { channelId, threadTs = "", title = "" }) {
     if (call.ending) throw httpError(404, "That call is not active.");
-    const { entry } = await service.admit(person(call), channelId, threadTs, "You are not authorized to call the agent from that conversation.");
+    const { entry, actor } = await service.admit(person(call), channelId, threadTs, "You are not authorized to call the agent from that conversation.");
     if (call.ending) throw httpError(404, "That call is not active.");
     if (call.bound?.channelId === channelId && threadTs && call.bound.threadTs === threadTs) return { ...boundView(call), context: { text: "", messages: [] }, topLevel: false, unchanged: true };
     const channelName = channelLabel(entry, channelId);
     const topLevel = !threadTs;
-    if (!topLevel) await post(call.client, { conversationId: channelId, threadKey: threadTs, text: `📞 *${call.callerName}* joined this thread by voice call.` });
-    const context = topLevel ? { text: "", messages: [] } : await contextFor(call, channelId, threadTs);
+    if (!topLevel) await service.say(actor, channelId, threadTs, `📞 **${call.callerName}** joined this thread by voice call.`);
+    const context = topLevel ? { text: "", messages: [] } : await contextFor(actor, channelId, threadTs);
     if (call.ending) throw httpError(404, "That call is not active.");
     if (call.bound) await leaveSegment(call, { moved: true });
     if (call.ending) throw httpError(404, "That call is not active.");
     // What was said while the call was in no conversation yet (the request to open this one,
     // typically) belongs to this first segment; a segment left behind was already posted.
-    call.bound = { channelId, slug: entry.slug, isDM: Boolean(entry.isDM || entry.type === "im"), threadTs, channelName, title: clean(title, 160), since: now() };
+    call.bound = { actor, channelId, slug: entry.slug, isDM: Boolean(entry.isDM || entry.type === "im"), threadTs, channelName, title: clean(title, 160), since: now() };
     closeTranscriptTurn(call);
     call.visited.push({ channelId, channelName, threadTs, title: call.bound.title });
     broadcast(call, { type: "bound", ...boundView(call) });
@@ -330,7 +334,7 @@ export function createCallManager({
       if (call.ending || call.bound !== bound) throw httpError(404, "The call moved or ended before the task could start.");
       if (bound.threadTs) return { threadTs: bound.threadTs, opened: false };
       // An admitted caller request posted by the gateway; the service saves who started it.
-      const opened = await service.openThread(person(call), { channelId: bound.channelId, slug: bound.slug, shown: request, words: VOICE_WORDS });
+      const opened = await service.openThread(bound.actor, { channelId: bound.channelId, slug: bound.slug, shown: request, words: voiceWords() });
       if (call.ending || call.bound !== bound) throw httpError(404, "The call moved before the task could start.");
       bound.threadTs = opened;
       if (!bound.title) bound.title = clean(request, 160);
@@ -476,7 +480,7 @@ export function createCallManager({
   }
 
   async function resolveSwitch(call, args) {
-    const id = clean(args?.id, 120);
+    const id = clean(args?.id, MAX_CONVERSATION_ID_CHARS);
     if (id) {
       const parsed = service.parseId(id);
       if (!parsed) throw new Error("That is not a conversation id; use one from list_conversations.");
@@ -485,7 +489,7 @@ export function createCallManager({
       try { title = (await conversations(call, { status: "all", channel: channelId, limit: MAX_LISTED_CONVERSATIONS })).conversations.find((c) => c.id === id)?.title || ""; } catch { /* a title is a courtesy */ }
       return { channelId, threadTs, title };
     }
-    const entry = await service.resolveChannel(args?.channel);
+    const entry = await service.resolveChannel(args?.channel, person(call));
     return { channelId: entry.channelId, threadTs: "", title: "" };
   }
 
@@ -509,7 +513,7 @@ export function createCallManager({
         if (!call.bound) return respond({ error: "The call is not in a conversation yet." });
         const limit = Math.min(Math.max(Number(args?.limit) || 15, 1), 40);
         const conversation = call.bound.channelName;
-        const read = await service.messages(person(call), call.bound.channelId, call.bound.threadTs, { limit });
+        const read = await service.messages(call.bound.actor, call.bound.channelId, call.bound.threadTs, { limit });
         return respond({ conversation, messages: read.messages });
       }
       if (name === "list_conversations") {
@@ -655,8 +659,8 @@ export function createCallManager({
     if (call.ending || call.bound !== bound) throw new Error("The call moved before the task could start.");
     const inFlightHere = [...call.tasks.values()].filter((t) => ["queued", "running"].includes(t.status) && t.channelId === call.bound.channelId && t.threadTs === thread.threadTs).length;
     if (inFlightHere >= MAX_RUNNING_TASKS_PER_THREAD) return respond({ error: "Three tasks are already in progress in this conversation; wait for one to finish, or switch to another conversation — tasks there run in parallel." }, "WHEN_IDLE");
-    const task = { id: call.nextTask++, runId: `voice:${call.id}:${id}`, request, status: "queued", startedMs: now(), summary: "", channelId: call.bound.channelId, slug: call.bound.slug, isDM: call.bound.isDM, threadTs: thread.threadTs, channelName: call.bound.channelName, title: call.bound.title || "", requestPosted: thread.opened };
-    const reservation = service.reserve(person(call), { runId: task.runId, origin: VOICE_CALL_ORIGIN, slug: task.slug, channelId: task.channelId,
+    const task = { id: call.nextTask++, runId: `voice:${call.id}:${id}`, request, status: "queued", startedMs: now(), summary: "", channelId: call.bound.channelId, slug: call.bound.slug, isDM: call.bound.isDM, threadTs: thread.threadTs, channelName: call.bound.channelName, title: call.bound.title || "", requestPosted: thread.opened, actor: bound.actor };
+    const reservation = service.reserve(task.actor, { runId: task.runId, origin: VOICE_CALL_ORIGIN, slug: task.slug, channelId: task.channelId,
       threadKey: task.threadTs, isDM: task.isDM, shown: task.request });
     if (!reservation.accepted) {
       await reservation.acquired;
@@ -679,14 +683,14 @@ export function createCallManager({
 
   async function executeTask(call, task, acquired, handle) {
     const { threadTs } = task;
-    const outcome = await service.run(person(call), {
+    const outcome = await service.run(task.actor, {
       runId: task.runId, origin: VOICE_CALL_ORIGIN, channelId: task.channelId, slug: task.slug, isDM: task.isDM, threadKey: threadTs,
       shown: task.request, posted: task.requestPosted,
       // The request as spoken plus the voice note (mishearings, spoken-answer shape, the last
       // exchanges); the thread shows only the request.
       text: () => buildVoiceTaskText({ request: task.request, callerName: call.callerName, transcript: call.transcript, provider: call.provider }),
       overrides: call.preferences?.taskSpeed === "quick" ? { effort: VOICE_TASK_EFFORT } : null,
-      taskKind: "voice-task", answerAccess: "voice", words: VOICE_WORDS,
+      taskKind: "voice-task", answerAccess: "voice", words: voiceWords(),
     }, { handle, acquired }, {
       assertLive: () => { if (call.ending || calls.get(call.id) !== call) throw new Error("The call ended before the task started."); },
       gone: () => call.ending, preserved: () => task.preserveOnShutdown === true,
@@ -769,7 +773,7 @@ export function createCallManager({
     const lines = [];
     let used = 0;
     for (const row of call.transcript.slice(from)) {
-      const line = `> *${row.who === "caller" ? call.callerName : "Agent"}:* ${service.format(call.bound?.channelId || "", clean(row.text, 600))}`;
+      const line = `> **${row.who === "caller" ? call.callerName : "Agent"}:** ${clean(row.text, 600)}`;
       if (used + line.length > MAX_TRANSCRIPT_POST_CHARS) { lines.push("> _(transcript truncated)_"); break; }
       lines.push(line); used += line.length + 1;
     }
@@ -789,19 +793,21 @@ export function createCallManager({
     if (moved && !bound.threadTs && !here.length && !transcriptLines(call, call.segmentStart).length) { call.bound = null; call.segmentStart = call.transcript.length; return; }
     const lines = [];
     if (moved) {
-      lines.push(`📞 *Voice call moved on* — ${minutes(now() - bound.since)} min here · ${here.length} task${here.length === 1 ? "" : "s"}`);
+      lines.push(`📞 **Voice call moved on** — ${minutes(now() - bound.since)} min here · ${here.length} task${here.length === 1 ? "" : "s"}`);
     } else {
       const all = [...call.tasks.values()];
       const voiceCost = call.provider === "chatgpt" ? "ChatGPT plan voice" : `~$${costUSD.toFixed(4)} voice`;
-      lines.push(`📞 *Voice call ended* — ${minutes(durationMs)} min · ${all.length} task${all.length === 1 ? "" : "s"} · ${voiceCost}${reason && reason !== "the caller hung up" ? ` · ${service.format(bound.channelId, reason)}` : ""}`);
+      lines.push(`📞 **Voice call ended** — ${minutes(durationMs)} min · ${all.length} task${all.length === 1 ? "" : "s"} · ${voiceCost}${reason && reason !== "the caller hung up" ? ` · ${reason}` : ""}`);
       const elsewhere = call.visited.filter((v) => !(v.channelId === bound.channelId && v.threadTs === bound.threadTs));
-      if (elsewhere.length) lines.push("*Also visited:* " + [...new Map(elsewhere.map((v) => [`${v.channelId}:${v.threadTs}`, v])).values()].map((v) => `${v.channelName}${v.title ? ` — ${service.format(bound.channelId, v.title)}` : ""}`).join(" · "));
+      if (elsewhere.length) lines.push("**Also visited:** " + [...new Map(elsewhere.map((v) => [`${v.channelId}:${v.threadTs}`, v])).values()].map((v) => `${v.channelName}${v.title ? ` — ${v.title}` : ""}`).join(" · "));
     }
-    if (here.length) lines.push("*Tasks here:* " + here.map((t) => `${t.id}. ${service.format(bound.channelId, clean(t.request, 120))} — ${t.status}`).join(" · "));
+    if (here.length) lines.push("**Tasks here:** " + here.map((t) => `${t.id}. ${clean(t.request, 120)} — ${t.status}`).join(" · "));
     const transcript = transcriptLines(call, call.segmentStart);
-    if (transcript.length) lines.push("*Transcript*" + (call.transcriptTruncated && call.segmentStart === 0 ? " _(earliest part dropped)_" : ""), transcript.join("\n"));
+    if (transcript.length) lines.push("**Transcript**" + (call.transcriptTruncated && call.segmentStart === 0 ? " _(earliest part dropped)_" : ""), transcript.join("\n"));
     try {
-      const posted = await post(call.client, { conversationId: bound.channelId, threadKey: bound.threadTs, text: lines.join("\n") });
+      // Written as Markdown and posted in the conversation's own markup, through the account
+      // the caller holds there.
+      const posted = await service.say(bound.actor, bound.channelId, bound.threadTs, lines.join("\n"));
       if (visit) visit.messageTs = posted?.messageId || "";
     }
     catch (error) { await log("voice_call_error", { id: call.id, stage: moved ? "segment" : "summary", error: error?.message || String(error) }).catch(() => {}); }

@@ -13,6 +13,7 @@ ensureTestEnv();
 const load = (name: string) => import(name);
 const { getDb } = await load("../src/db/index.js");
 const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await load("../src/config/store.js");
+const { setActivityIdentities } = await load("../src/config/activity-identities.js");
 const { createRunQueue } = await load("../src/slack/util.js");
 const { RUN_ORIGINS, PRINCIPAL_KIND_BY_ORIGIN } = await load("../src/engines/contract.js");
 const { createConversationService, CONVERSATION_STATUS_FILTERS } = await import("../src/gateway/conversations.ts");
@@ -73,7 +74,7 @@ async function fixture({ service: serviceOverrides = {}, ...overrides }: Overrid
 const activeRuns = () => getDb().prepare("SELECT id, data FROM active_runs").all().map((row: any) => ({ id: row.id, ...JSON.parse(row.data) }));
 
 beforeEach(async () => {
-  for (const table of ["channels", "channel_meta", "active_runs"]) getDb().exec(`DELETE FROM ${table}`);
+  for (const table of ["channels", "channel_meta", "active_runs", "users", "turn_answers"]) getDb().exec(`DELETE FROM ${table}`);
   await setUser("U_MINE", { approved: true, isAdmin: false, name: "Tiberiu" });
   await setUser("U_OTHER", { approved: true, isAdmin: false, name: "Other" });
 });
@@ -107,13 +108,43 @@ test("the tools work only in the author's own direct message, decided from the v
   for (const inherited of ["constructor", "toString", "__proto__"]) assert.equal(((await f.dm.handle(f.body(inherited))) as any).status, 400, inherited);
 });
 
-test("a chat system without a conversation surface, and a dropped connection, are refused in words", async () => {
-  const elsewhere = await channel("teams:19:dm-thread", { type: "im", dmUserId: "U_MINE" });
-  const f = await fixture();
-  const out: any = await f.dm.handle(f.body("list", { channelId: "teams:19:dm-thread", slug: elsewhere.slug }));
-  assert.deepEqual({ ok: out.ok, status: out.status }, { ok: false, status: 501 });
-  assert.match(out.error, /not available on this chat system yet/);
+test("the direct message's chat system does not matter: a linked account works with the person's conversations everywhere", async () => {
+  // The person's Microsoft Teams account, linked to their main account by an administrator.
+  await setUser("29:teams-me", { approved: true, isAdmin: false, name: "Tiberiu", platform: "msteams" });
+  await setActivityIdentities("U_MINE", ["29:teams-me"]);
+  const home = await channel("teams:19:dm-thread", { type: "im", dmUserId: "29:teams-me" });
+  const asked: string[] = [];
+  const f = await fixture({
+    connection: (platform: string) => { asked.push(platform); return { client: { platform }, workspaceId: "", botUserId: "" }; },
+    service: { connection: (platform: string) => ({ client: { live: platform }, workspaceId: "T_WORK", botUserId: "U_BOT" }) },
+  });
+  const from = (action: string, more: Record<string, unknown> = {}) =>
+    f.body(action, { channelId: "teams:19:dm-thread", slug: home.slug, createdBy: "29:teams-me", threadKey: "teams:19:dm-thread", ...more });
 
+  const listed: any = await f.dm.handle(from("list"));
+  assert.equal(listed.ok, true);
+  assert.deepEqual(asked, ["msteams"], "the direct message's own chat system is the connection that is checked");
+  assert.deepEqual(listed.conversations.map((row: any) => row.id), ["C_WORK:55.000001", "C_SALES:44.000001"], "the linked main account's conversations are the person's");
+
+  const sent: any = await f.dm.handle(from("send", { id: "C_WORK:55.000001", request: "Also update the README." }));
+  assert.equal(sent.ok, true);
+  await f.settled();
+  assert.equal(f.posted[0].conversationId, "C_WORK");
+  assert.equal(f.runs[0].authorId, "U_MINE", "the turn is authored by the account the person holds where the conversation lives");
+  assert.equal(f.runs[0].channelId, "C_WORK");
+  assert.deepEqual(f.reports[0].rec.reportTo.channelId, "teams:19:dm-thread", "the result is reported back where the person asked");
+  const logged = f.logs.find((row) => row.kind === "dm_request");
+  assert.deepEqual({ authorId: logged.authorId, requestedBy: logged.requestedBy }, { authorId: "U_MINE", requestedBy: "29:teams-me" });
+
+  // The link is what carries the reach: once it is removed the same account sees only its own.
+  await setActivityIdentities("U_MINE", []);
+  const alone: any = await f.dm.handle(from("list"));
+  assert.deepEqual(alone.conversations, []);
+  const refused: any = await f.dm.handle(from("send", { id: "C_WORK:55.000001", request: "Again." }));
+  assert.deepEqual({ ok: refused.ok, status: refused.status }, { ok: false, status: 403 });
+});
+
+test("a dropped connection is refused in words", async () => {
   const down = await fixture({ connection: () => null });
   const offline: any = await down.dm.handle(down.body("list"));
   assert.deepEqual({ ok: offline.ok, status: offline.status }, { ok: false, status: 503 });
@@ -190,7 +221,7 @@ test("a request by channel opens a new visible thread and runs there once", asyn
   assert.equal(f.posted[0].conversationId, "C_SALES");
   assert.equal(f.posted[0].threadKey, undefined);
   assert.equal(f.posted[0].text, "💬 *Tiberiu (via direct message):* What is the pipeline?");
-  assert.deepEqual(f.indexed[0], { channelId: "C_SALES", slug: f.sales.slug, threadKey: "100.000100", creatorId: "U_MINE", botUserId: "U_BOT", title: "What is the pipeline?" });
+  assert.deepEqual(f.indexed[0], { channelId: "C_SALES", slug: f.sales.slug, threadKey: "100.000100", creatorId: "U_MINE", botUserId: "U_BOT", title: "What is the pipeline?", posted: { messageId: "100.000100" } });
   assert.equal(f.runs[0].threadKey, "100.000100");
   assert.equal(f.runs[0].authorId, "U_MINE");
   assert.equal(f.reports[0].rec.reportTo.label, "#c_sales");

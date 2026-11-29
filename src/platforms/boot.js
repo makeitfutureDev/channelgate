@@ -103,6 +103,8 @@ export function createPlatformTransports({ slack, log = console } = {}) {
   // disconnect or credential rotation can never retain an old metadata/membership reader.
   if (slack) registerTransport("slack", {
     snapshot: () => slack.snapshot(),
+    // The workspace client itself, for the Slack modules that need more than the connector.
+    getClient: () => (slack.snapshot().connected ? slack.getClient() : null),
     getConnector: () => {
       const client = slack.snapshot().connected ? slack.getClient() : null;
       const adapter = requirePlatform("slack");
