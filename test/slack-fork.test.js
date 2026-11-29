@@ -93,7 +93,8 @@ for (const engine of ["claude", "codex", "codex-eu"]) {
     assert.equal(activity.starter_id, user, "fork Activity row belongs to its requester");
     assert.equal(activity.title, "↪️ Fork User Fork: Explore another solution", "Activity uses the new root label with its creator's name");
     assert.ok(client.apiCalls.some(([method, payload]) => method === "agents.sessions.rename"
-      && payload.thread_ts === childTs && payload.title === activity.title), "the new Slack session gets the same child title");
+      && payload.thread_ts === childTs && payload.title === "↪️ Fork User Fork - Explore another solution"),
+      "the new Slack session gets the child title in the form Slack accepts (no colon: invalid_name)");
     assert.equal(activity.fork_source_ts, sourceTs);
     assert.equal(activity.fork_bot_user_id, "UBOT");
     assert.equal(activity.agent_engaged, 1);

@@ -5642,7 +5642,10 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   thread-context preflight does not start a replacement indicator or runner.
   Repeated cancellation cleanup calls share one bounded completion, keeping a steered successor
   behind its predecessor's pending status clear for the existing cleanup grace.
-  Per-thread titles use `agents.sessions.rename` (200 chars). A workspace or app without the native surface
+  Per-thread titles use `agents.sessions.rename` (200 chars). Slack refuses a title carrying `:`
+  and most other ASCII punctuation with `invalid_name`; such a title is retried once with only
+  letters, digits, spaces, emoji and `. , - ( )` kept (`:` becomes ` - `). Every title attempt is
+  logged as `slack_session_title_write` with Slack's own error code. A workspace or app without the native surface
   (`feature_disabled`, `missing_scope`, `unknown_method`,
   `missing_agent_session_stopped_event_subscription`, …) falls back to the legacy methods for the
   rest of the process after one warning; a per-thread refusal (`not_authorized`) only skips that
@@ -6331,6 +6334,10 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   engine continues the conversation instead of starting blind.
 - Slack `@agent /fork <new message>` branches a completed Claude or Codex container session using
   the engine's native fork command. The bot posts a compact top-level `↪️ {User} Fork: {new message}` root.
+  The child's native Slack session title is the same label in the form Slack accepts
+  (`↪️ {User} Fork - {new message}`: `:` becomes ` - `, other punctuation outside `. , - ( )` is
+  removed), because Slack refuses session titles carrying `:` and most other ASCII punctuation;
+  the Activity/Home label keeps the original text.
   Its first thread reply is `↪️ Fork of this thread` with the source link and any engine-handoff
   note. Both posts disable link/media previews; the request is not duplicated in a reply.
   It links back from the source and runs the request in the

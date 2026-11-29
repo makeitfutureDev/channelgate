@@ -3195,13 +3195,23 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
 - Regression: `test/slack-title-audit.test.js` distinguishes native acceptance, echoed-title
   mismatch, session refusal, capability fallback and arbitrary errors without retaining title
   text or raw responses. Fork initialization must be recorded before naming and the request.
+- Regression (2026-11-29): live Slack refused every fork child's title with `invalid_name`
+  (logged then as `request_failed`) because `agents.sessions.rename` rejects `:` and most other
+  ASCII punctuation; letters, digits, spaces, emoji and `. , - ( )` are accepted. The fork now
+  sends `↪️ {User} Fork - {request}` directly; any other title refused with `invalid_name` is
+  retried once in that accepted form. `test/slack-title-audit.test.js`,
+  `test/slack-fork-title.test.ts`, `test/slack-fork.test.js` and `test/thread-fork-batch.test.js`
+  cover the accepted form, the single retry and that Slack-shaped error codes are logged verbatim.
 - On the live retest, preserve `slack_fork_session_initialized` and `slack_session_title_write`
   events for each exact child root. Compare the actual method, acceptance/error and optional
   echoed-title match with Slack's root `agent_session.title` and both native clients before any
   manual rename. An accepted API write alone cannot close the rendering gate.
 - Live retest pending for both Claude and Codex: create a fresh `/fork` in a regular channel;
-  before any manual rename, verify the child native session title matches its Activity/Home label
-  in both requester and second-member clients. Preserve the source title and keep the existing
+  before any manual rename, verify the child native session title is its Activity/Home label with
+  `:` written as ` - ` (and any other punctuation outside `. , - ( )` removed; use a request
+  without such punctuation for an exact comparison) in both requester and second-member clients,
+  and that the child's
+  `slack_session_title_write` event is `accepted: true` on the first attempt. Preserve the source title and keep the existing
   ownership/access gates. API/unit evidence alone does not prove native client rendering.
 
 - Give the source a distinct title before forking. The child Activity title must match its own
