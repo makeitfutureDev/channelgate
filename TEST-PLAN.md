@@ -10773,7 +10773,7 @@ unchecked live gates above.
 
 ## Base modes and independent options (2026-09-08)
 
-- Automated: `modes`, `channel-settings-modal`, `mode-command-audit`, `folders-settings`,
+- Automated: `modes`, `access-settings`, `channel-settings-modal`, `mode-command-audit`, `folders-settings`,
   `folders-generator-paths`, `run-grant-isolation`, `runtime-integration-surfaces`, and `run-api`
   cover legacy flag interpretation, three base selections, toggle persistence, admin-only selection,
   untrusted-author boundaries, per-run settings, and engine-independent settings rendering.
@@ -10784,7 +10784,10 @@ unchecked live gates above.
   narrow screens stack without overflow.
 - Slack Settings acceptance (engine-independent): as an admin fixture actor open a recent reply's
   Settings → Access button, choose Admin, and toggle Auto/Lean independently. Reopen and verify persistence
-  and the `slack-settings` audit event. A member-manager sees all three modes and both options; ordinary members do not see Access.
+  and the `slack-settings` audit event. On a channel with Auto on (Worker + Auto, or a legacy Autonomous
+  record), choose Read-only on Settings → Agent: the saved record must read `profile=read`,
+  `allowBash=false`, `autoMode=false` with network unchanged, and the audit event must show Auto
+  cleared — never Worker + Auto. Then tick Auto: Worker is selected. A member-manager sees all three modes and both options; ordinary members do not see Access.
   Forged legacy Runtime mode actions and revoked authorization/membership grants are rejected.
   DMs keep Runtime mode controls with Admin restricted to admin authors.
 - Runtime acceptance (Claude AND Codex): in an isolated fixture set Admin + Auto + Lean. As the

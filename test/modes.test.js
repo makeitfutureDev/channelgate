@@ -127,6 +127,23 @@ test("base changes retain independent modifiers and Read-only/Auto stay coherent
   assert.deepEqual(modeSettingsPatch(admin, { autoMode: false }), { autoMode: false });
 });
 
+test("a carried-over Auto value never overrides a Read-only choice; a deliberate Auto change still selects Worker", () => {
+  // A whole-form submission (Slack Access, the admin API) sends the stored Auto beside the pick.
+  for (const current of [{ ...PROFILE_FLAGS.auto, profile: "auto" }, { ...PROFILE_FLAGS.worker, autoMode: true }, { adminMode: true, allowBash: true, autoMode: true, cleanMode: true }]) {
+    const patch = modeSettingsPatch(current, { mode: "read", autoMode: true, cleanMode: Boolean(current.cleanMode) }, { isAdminUser: true });
+    assert.deepEqual(patch, { adminMode: false, allowBash: false, profile: "read", autoMode: false, cleanMode: Boolean(current.cleanMode) });
+    assert.equal(channelMode({ ...current, ...patch }), "read");
+  }
+  assert.equal(modeSettingsPatch(PROFILE_FLAGS.auto, { mode: "read", autoMode: false }).autoMode, false);
+  // Turning Auto on in the same submission is a request: "enabling Auto on Read-only selects Worker".
+  for (const current of [PROFILE_FLAGS.read, PROFILE_FLAGS.worker]) {
+    assert.deepEqual(modeSettingsPatch(current, { mode: "read", autoMode: true }), { adminMode: false, allowBash: true, profile: "worker", autoMode: true });
+  }
+  // Other base modes keep honouring the submitted Auto exactly as before.
+  assert.equal(modeSettingsPatch(PROFILE_FLAGS.auto, { mode: "worker", autoMode: true }).autoMode, true);
+  assert.equal(modeSettingsPatch(PROFILE_FLAGS.auto, { mode: "admin", autoMode: true }, { isAdminUser: true }).autoMode, true);
+});
+
 test("Admin gives non-admins Worker plus modifiers and trusted admins full context", () => {
   const legacy = { adminMode: true, allowBash: false, autoMode: true, cleanMode: true };
   assert.equal(normalizeModeMeta(legacy).allowBash, true);

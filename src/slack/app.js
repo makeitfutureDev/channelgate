@@ -112,7 +112,7 @@ import { listCustomMcps, normalizeCustomMcpName, normalizeCustomMcpToken, normal
 import { listUserCustomMcps, removeChannelCustomMcp, removeUserCustomMcp, saveChannelCustomMcp, saveUserCustomMcp } from "../gateway/custom-mcp-store.js";
 import { listEmailAccounts, normalizeEmailAccountInput } from "../gateway/email-accounts.js";
 import { listUserEmailAccounts, removeChannelEmailAccount, removeUserEmailAccount, saveChannelEmailAccount, saveUserEmailAccount } from "../gateway/email-account-store.js";
-import { ACCESS_EDIT_ACTION_ID, ACCESS_CALLBACK_ID, accessFieldTarget, accessSettingsPatch, accessSettingsSnapshot, assertAccessManager, memberAccessForm, memberCanUse, readAccessFieldValue, restrictedAccessAllowedUsers } from "./access-settings.js";
+import { ACCESS_EDIT_ACTION_ID, ACCESS_CALLBACK_ID, accessFieldForm, accessFieldTarget, accessSettingsPatch, assertAccessManager, memberAccessForm, memberCanUse, restrictedAccessAllowedUsers } from "./access-settings.js";
 import { assertValidEnvName, assertValidEnvValue, listChannelEnv, patchChannelEnv } from "../config/channel-env.js";
 import { assertValidSwapRuleFields } from "../gateway/egress/catalog-rules.js";
 // The two scopes that are not the channel's (config/scoped-env.js).
@@ -2520,7 +2520,7 @@ async function connectAndWire(app) {
       // boundary — exactly as it did when a submitted form called it.
       const accessField = accessFieldTarget(actionId);
       if (accessField) {
-        const form = { ...accessSettingsSnapshot(meta), ...readAccessFieldValue(accessField, action) };
+        const form = accessFieldForm(meta, accessField, action);
         const saved = await saveAccessSettings(client, state, clicker, form);
         // Mode and its options live on Agent; who may use and manage the channel on Access.
         const page = ["mode", "flags"].includes(accessField) ? "agent" : normalizeSettingsTab(state.tab) === "access" ? "access" : "agent";
