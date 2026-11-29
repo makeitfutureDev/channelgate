@@ -3442,36 +3442,39 @@ for (const first of ["queued", "delivered", "truncated"]) {
 }
 
 
-test("skill swap drops an SDK-only buffer without creating an abandoned message", async () => {
-  const messages = new Map();
-  let seq = 0;
-  const helpers = [];
-  const client = {
-    apiCall: refuseStatus(),
-    chatStream: () => {
-      const helper = { ts: undefined, buffer: "", stops: 0,
-        append: async (p) => { helper.buffer += p.markdown_text || ""; return null; },
-        stop: async (p = {}) => {
-          helper.stops++;
-          helper.buffer += p.markdown_text || "";
-          helper.ts ||= `buffer.${++seq}`;
-          messages.set(helper.ts, helper.buffer);
-        },
-      };
-      helpers.push(helper);
-      return helper;
-    },
-    chat: { delete: async ({ ts }) => messages.delete(ts), update: async () => ({}), postMessage: async () => assert.fail("no fallback needed") },
-  };
-  const progress = startProgress("stream", client, cardChannel(), "1730000058.000000", { authorId: "U_NOTE" });
-  progress.onDelta("Abandoned buffered answer.");
-  await cardReady();
-  progress.onEvent({ kind: "answer_note", text: SWAP_NOTE, replace: true });
-  progress.onDelta("Continued answer.");
-  await progress.finalize({ content: SWAP_NOTE + "Continued answer." });
-  assert.equal(helpers[0].stops, 0, "stop would publish the discarded SDK buffer");
-  assert.deepEqual([...messages.values()], [SWAP_NOTE + "Continued answer."]);
-});
+for (const reset of [{ kind: "answer_note", text: SWAP_NOTE, replace: true }, { kind: "answer_reset" }]) {
+  test(`${reset.kind} drops an SDK-only buffer without creating an abandoned message`, async () => {
+    const messages = new Map();
+    let seq = 0;
+    const helpers = [];
+    const client = {
+      apiCall: refuseStatus(),
+      chatStream: () => {
+        const helper = { ts: undefined, buffer: "", stops: 0,
+          append: async (p) => { helper.buffer += p.markdown_text || ""; return null; },
+          stop: async (p = {}) => {
+            helper.stops++;
+            helper.buffer += p.markdown_text || "";
+            helper.ts ||= `buffer.${++seq}`;
+            messages.set(helper.ts, helper.buffer);
+          },
+        };
+        helpers.push(helper);
+        return helper;
+      },
+      chat: { delete: async ({ ts }) => messages.delete(ts), update: async () => ({}), postMessage: async () => assert.fail("no fallback needed") },
+    };
+    const progress = startProgress("stream", client, cardChannel(), "1730000058.000000", { authorId: "U_NOTE" });
+    progress.onDelta("Abandoned buffered answer.");
+    await cardReady();
+    progress.onEvent(reset);
+    progress.onDelta("Continued answer.");
+    const prefix = reset.text || "";
+    await progress.finalize({ content: prefix + "Continued answer." });
+    assert.equal(helpers[0].stops, 0, "stop would publish the discarded SDK buffer");
+    assert.deepEqual([...messages.values()], [prefix + "Continued answer."]);
+  });
+}
 
 test("skill swap retries abandoned-message cleanup at finalization and preserves tool rows", async () => {
   const calls = [];
@@ -3493,4 +3496,59 @@ test("skill swap retries abandoned-message cleanup at finalization and preserves
   const cardId = calls.find(([m, p]) => m === "append" && p.chunks?.length)?.[2];
   assert.ok(cardId, "a real tool timeline was delivered");
   assert.ok(!calls.some(([m, p]) => m === "delete" && p.ts === cardId), "the tool timeline is retained");
+});
+
+test("native background joins show progress while withholding every attempted final", async () => {
+  const { createStreamConsumer } = await import("../src/engines/stream.js");
+  const calls = [];
+  const progress = startProgress("stream", noteClient(calls), cardChannel(), "1730000060.000000", { authorId: "U_NOTE" });
+  const consumer = createStreamConsumer({ onDelta: progress.onDelta, onEvent: progress.onEvent });
+  const text = value => consumer.consume({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: value } } });
+  try {
+    consumer.consume({ type: "assistant", message: { content: [{ type: "tool_use", id: "child", name: "Agent", input: { run_in_background: true } }] } });
+    consumer.consume({ type: "system", subtype: "task_started", task_id: "child", task_type: "local_agent", description: "Research", is_backgrounded: true });
+    text("Result unavailable when I finished this answer.");
+    text("Still waiting.");
+    await cardReady();
+    assert.equal(streamedMarkdown(calls), "", "no answer markdown is sent while joining");
+    assert.ok(taskUpdates(calls).some(row => /Research/.test(row.title)), "the child progress remains visible");
+    consumer.consume({ type: "system", subtype: "task_notification", task_id: "child", status: "completed" });
+    await cardReady();
+    assert.equal(streamedMarkdown(calls), "", "child completion never releases a rejected final");
+    text("JOIN-OK");
+    consumer.consume({ type: "result", subtype: "success", result: "JOIN-OK" });
+    await progress.finalize({ content: consumer.text, usage: {} });
+    assert.equal(retainedMarkdown(calls), "JOIN-OK");
+  } finally { await progress.stop(); }
+});
+
+for (const first of ["queued", "delivered", "truncated"]) {
+  test(`background join retires ${first} pre-launch narration using answer replacement`, async () => {
+    const calls = [];
+    const progress = startProgress("stream", noteClient(calls), cardChannel(), "1730000061.000000", { authorId: "U_NOTE" });
+    progress.onEvent({ kind: "answer_note", text: LICENSE });
+    progress.onDelta("I will launch an agent @Unfinished");
+    if (first === "delivered") await cardReady();
+    if (first === "truncated") progress.onDelta("x".repeat(20000));
+    progress.onEvent({ kind: "answer_reset" });
+    progress.onDelta("JOIN-OK");
+    await progress.finalize({ content: LICENSE + "JOIN-OK", usage: {} });
+    assert.equal(retainedMarkdown(calls), LICENSE + "JOIN-OK");
+  });
+}
+
+test("retiring pre-launch narration keeps the native session processing during a join", async () => {
+  const calls = [];
+  const client = noteClient(calls);
+  client.apiCall = async (method, payload) => { calls.push([method, payload]); return { ok: true }; };
+  const progress = startProgress("stream", client, "C_JOIN_NATIVE", "1730000062.000000", { authorId: "U_NOTE" });
+  try {
+    progress.onDelta("Launching a child.");
+    await cardReady();
+    progress.onEvent({ kind: "answer_reset" });
+    progress.onEvent({ kind: "agent_activity", id: "child", status: "running" });
+    await cardReady();
+    const retired = calls.find(([method]) => method === "stopStream");
+    assert.equal(retired?.[1].session_status, "processing", "a mid-turn replacement must keep Slack's Stop button");
+  } finally { await progress.stop(); }
 });

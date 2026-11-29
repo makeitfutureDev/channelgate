@@ -31,6 +31,31 @@ test("stop hook blocks while a background subagent is running", () => {
   assert.match(out.reason, /research X/);
 });
 
+test("native background join resets the orchestrator's held redaction prefix", async () => {
+  const { useFakeRuntime } = await import("./runtime-fake.js");
+  await useFakeRuntime();
+  process.env.PATH = `${fileURLToPath(new URL("./fixtures", import.meta.url))}${path.delimiter}${process.env.PATH || ""}`;
+  process.env.SESSION_KEEPALIVE = "0";
+  const { saveSettings } = await import("../src/config/settings.js");
+  const { setUser, upsertChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
+  const { runMessage } = await import("../src/gateway/run.js");
+  saveSettings({ engine: "claude", defaultClaudeModel: "sonnet", engineFallback: false, composioMode: "personal" });
+  await setUser("U_JOIN", { name: "Join test", approved: true });
+  const entry = await upsertChannelEntry("D_JOIN", { name: "join", type: "im", isDM: true });
+  await saveChannelMeta(entry.slug, { channelId: "D_JOIN", name: "join", type: "im", isDM: true, template: "custom",
+    engine: "claude", allowNetwork: false,
+    env: { HIDDEN_API_KEY: { provider: "local", value: ")join-secret-fixture", exposure: "hidden" } },
+  });
+  const chunks = [];
+  const result = await runMessage({ channelId: "D_JOIN", authorId: "U_JOIN", text: "CLAUDE_STUB_BACKGROUND_JOIN",
+    threadKey: "2000.01", origin: "slack_foreground", preferCold: true,
+    onDelta: chunk => chunks.push(chunk),
+    onEvent: event => { if (event.kind === "answer_reset") chunks.length = 0; },
+  });
+  assert.deepEqual(chunks, ["JOIN-OK"], "neither narration nor its held ')' survives the replacement");
+  assert.equal(result.content, "JOIN-OK");
+});
+
 test("stop hook blocks while a background workflow is running", () => {
   // A Workflow is model-owned in-engine work exactly like a subagent — the harness just reports it
   // as type "workflow" — so letting the turn end orphans it the same way.

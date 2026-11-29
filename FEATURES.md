@@ -3226,6 +3226,13 @@ Coordinating agents phase. Their later untyped lifecycle messages retain that cl
 including tool-use aliases. Ordinary Bash tool events and genuine local/remote Agent or legacy
 Task progress remain visible; older agent streams without optional task-type metadata still work.
 
+Claude turns that launch native background Agent/Task children or workflows keep tool, child and
+heartbeat progress visible while deferring answer text until the harness accepts a terminal final
+result. Stop-blocked attempted finals are discarded; the retained reply contains only the accepted
+post-join answer. Pre-launch narration is retired through the same answer replacement used by skill
+model swaps. Foreground agents, background shell tasks and daemon-owned background jobs retain
+their normal streaming behavior.
+
 ## Optional password and Slack code sign-in
 
 - Settings → Admin access can enable an alternative to passkeys: the configured admin password

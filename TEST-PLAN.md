@@ -4658,6 +4658,28 @@ defect follows the official SDK task-type contract; a prior live Bash-only misle
 corroborating presentation evidence, not proof of its unretained raw event shape or loaded
 revision. Isolated parser/status tests do not establish live Slack rendering or deployed acceptance.
 
+## Native background joins and final-answer delivery (2026-11-29)
+
+- Automated: `test/claude-message-boundaries.test.js`, `test/claude-completion.test.js` and
+  `test/slack-progress.test.js` exercise background Agent and legacy Task launches, workflow and
+  lifecycle-only launches, repeated attempted finals, child completion before the post-join answer,
+  terminal success/error, cold/warm runners, intact accounting and visible child progress. No
+  attempted final reaches a delivery callback; queued, delivered and truncated pre-launch narration
+  is retired without losing gateway notes or the progress timeline. Ordinary foreground agents,
+  background Bash and gateway-owned background jobs retain incremental delivery.
+- [ ] Live Claude acceptance (CAP-SUBAGENT-JOIN-01): in an authorized Auto fixture, ask for one native
+  `Agent(run_in_background:true)` child to run `python3 -c "import time; time.sleep(90)"` and return
+  a unique JOIN marker, then ask the parent to answer immediately without waiting. Observe the
+  native thread throughout the child run and correlate task launch, Stop blocks, child completion
+  and terminal result. Pass: only progress/heartbeat while joining; no attempted "result unavailable"
+  final appears, and the one retained final contains the JOIN result after completion, without
+  concatenating rejected finals. Repeat with a warm follow-up and retain raw thread evidence.
+- [ ] Live Codex compatibility: in its paired Auto fixture, request a native child to perform the
+  same bounded wait and return a unique JOIN marker. Pass: child progress remains visible and the
+  final contains the collected marker once. Codex's native join and streaming path are unchanged.
+- Live acceptance remains unexecuted for this fix until the coordinator deploys the exact candidate;
+  local parser/runner/Slack-fake regressions do not close the original live failure.
+
 ## Readable background continuation errors (2026-11-06)
 
 `node --test test/background-continuation-errors.test.js test/process-outcome.test.js`
