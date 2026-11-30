@@ -14628,6 +14628,20 @@ none` for its cases and live gates. Kept as history.
       advances from the planned due time, and does not replay missed periods. `dm-on-match` makes
       no start or routine post, while a `FOUND:` result goes only to the creator's DM
       (`test/schedule-conditional.test.js`).
+- [x] Unit: the conditional prefix is matched on the engine's own answer, not on a gateway note in
+      front of it. A same-harness license move (Codex → second Codex license) and a cross-harness
+      failover (Codex → Claude) return `answerContent` without the fallback note while `content`
+      keeps it; a scheduled `FOUND:` result behind a fallback note DMs the creator once (note kept),
+      sets `lastStatus:"found"` and disables the schedule; a note in front of `NO_UPDATE` is never a
+      finding; a saved pre-fix result without `answerContent` still matches on `content`
+      (`test/schedule-match-after-fallback-note.test.js`; 4 of its 5 cases fail without the fix).
+- [ ] Live (Codex, engine-dependent): repeat the `FOUND:` leg below with the channel's selection
+      `codex` + a second Codex license while the default Codex login is at its usage limit, so the
+      run moves to the second license. Pass: the run ledger shows the second license, exactly one
+      creator DM (it may start with the fallback note), `deliveryStatus:"delivered"`,
+      `lastStatus:"found"`, `enabled:false`. Claude: same with a Claude pool when a limited Claude
+      license fixture exists; otherwise mark the Claude leg pending. Private QA case:
+      AUT-QUIET-01-X-RUNNOW-01.
 - [ ] Live (Claude and Codex): in a disposable channel, create a two-week conditional check with
       `delivery:"dm-on-match"`, `match_prefix:"FOUND:"`, and a prompt whose first run returns
       `NO_UPDATE`. Move its due time forward using the test database, fire it, and require no

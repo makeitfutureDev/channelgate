@@ -2,6 +2,11 @@
 
 ## 0.7.1 — in development
 
+- A quiet scheduled check (“DM me only when the result starts with FOUND:”) now DMs its finding
+  even when the run had to move to another license or harness. Before, the gateway's fallback
+  note in front of the answer hid the `FOUND:` prefix, so the finding was silently dropped and
+  the check kept running.
+
 - A thread pinned to a license keeps its conversation after a license move. When the pinned
   license hit its usage limit and another license of the same selection answered, every later
   turn used to start a fresh session with only the chat transcript replayed; it now resumes the

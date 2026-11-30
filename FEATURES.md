@@ -6128,7 +6128,10 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
 - Scheduled tasks can use `interval_days` for a fixed 24-hour-day cadence (including exactly
   14 days), and `delivery:"dm-on-match"` with a required `match_prefix` for quiet monitoring.
   The scheduler posts no start or routine result; only a result beginning with the prefix is
-  sent as a DM to the creator, then the schedule stops. Failed runs remain in schedule status and events. The next interval
+  sent as a DM to the creator, then the schedule stops. The prefix is matched on the engine's own
+  answer (`answerContent`), not on gateway notes put in front of it: a correct `FOUND:` after a
+  license or harness fallback (or a model/retry note) is still a finding, and its DM keeps the note.
+  Failed runs remain in schedule status and events. The next interval
   advances from the planned due time, skipping missed periods rather than replaying checks.
   → TEST-PLAN: Scheduling & reminders.
 - Native `/loop` in a thread: Claude Code's own loop skill paces itself with `ScheduleWakeup` /
