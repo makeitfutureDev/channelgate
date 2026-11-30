@@ -3664,6 +3664,14 @@ their normal streaming behavior.
   defanged in the quoted message, a 30-minute ceiling on the target turn, redaction at both ends,
   `agent_messages` rows (migration 43) and `agent_message_*` audit events. A gateway restart fails
   interrupted exchanges closed in both threads (never re-runs them) and redelivers answered ones.
+- Outbound openers and explicit continuation messages redact the source channel's hidden variable
+  values, the requester's personal hidden values, organization hidden values and source-thread
+  secrets **before** storage in `agent_messages`, posting into the target thread or inclusion in
+  the target prompt. The target needs no copy of those values. Resolution failures send nothing.
+  Target answers and automatic origin continuations already pass through their own channel's
+  runner redaction before being stored or forwarded. Slack and Google Chat share these boundaries;
+  Readable variables retain their existing output policy and exact-value redaction uses the shared
+  eight-character minimum.
 
 ## Composio connection visibility
 

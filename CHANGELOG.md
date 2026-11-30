@@ -6,6 +6,10 @@
   user IDs for mentioned people. Replies and newly created schedules can tag them correctly
   instead of guessing a name from a raw ID; unavailable or ambiguous names remain plain identities.
 
+- Agent mail now redacts the source channel's, requester's and source thread's hidden variables
+  before storing an opener or explicit continuation, posting it into the other channel or
+  passing it to that channel's agent. This applies to Slack and Google Chat.
+
 - A Claude turn that keeps trying to end while its own background subagent is still running now
   says that the subagent's work is being abandoned. The Claude CLI overrides a Stop hook after 8
   consecutive blocks without a tool call and used to end such a turn with only "The turn finished

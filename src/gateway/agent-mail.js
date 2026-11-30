@@ -58,6 +58,9 @@ import { threadPermalink } from "./api-conversations.js";
 import { recordUsage } from "./usage.js";
 import { logEvent } from "../util/logger.js";
 import { describeProcessOutcome } from "../util/process-outcome.js";
+import { resolveEgressRunEnv } from "./egress/grants.js";
+import { getThreadSettings } from "./thread-settings.js";
+import { redactSecretValues } from "../util/redact.js";
 
 export const AGENT_MESSAGE_ORIGIN = "agent_message";
 export const AGENT_MESSAGE_TOOLSET = "agent-message";
@@ -393,6 +396,18 @@ export class AgentMail {
     return effectiveMeta(stored ?? defaultChannelMeta({ channelId: entry.channelId, name: entry.name, type: entry.type, isDM: entry.isDM }));
   }
 
+  // Raw tool/directive text has not passed through runMessage's output redactor. Resolve the
+  // SOURCE's hidden values, including the requester's scope, before persisting or crossing into
+  // another channel. No runtime target: resolution must not mint/reconcile egress grants here.
+  async _outboundText(body, facts, requestedBy, threadKey) {
+    const secrets = getThreadSettings(facts.source.slug, threadKey, "secrets");
+    const { redactionValues } = await resolveEgressRunEnv({
+      meta: facts.sourceMeta, channelId: facts.source.channelId, authorId: requestedBy,
+      thread: { key: threadKey, ...secrets },
+    });
+    return redactSecretValues(body, redactionValues);
+  }
+
   // The gate. Everything a send needs to be allowed, evaluated LIVE: the requester's own access on
   // both conversations and their current membership of both. Returns the resolved facts or throws
   // an AgentMailError naming the first failed check.
@@ -445,6 +460,7 @@ export class AgentMail {
     if (!target) throw new AgentMailError(`No single registered channel matches "${text(to, 80)}". Use the channel id or exact name a search_agents result returned.`);
     const facts = await this.authorize({ fromChannelId: channelId, requestedBy: createdBy, toChannelId: target.channelId });
     if (!this.resolveClient(target.channelId)) throw new AgentMailError("The conversation connector is not connected right now; nothing was sent.", { code: "unavailable" });
+    const safeBody = await this._outboundText(body, facts, createdBy, threadKey);
     const since = this.now() - WINDOW_MS;
     if (countInFlight({ fromThreadKey: threadKey, toChannelId: target.channelId }) >= MAX_IN_FLIGHT_PER_PAIR) {
       throw new AgentMailError(`A conversation between this thread and ${channelRef(target)} is still going on. Wait for it to finish before starting another.`, { code: "in_flight" });
@@ -460,11 +476,11 @@ export class AgentMail {
       id, fromChannelId: channelId, fromSlug: slug || facts.source.slug, fromThreadKey: threadKey, requestedBy: createdBy,
       toChannelId: target.channelId, toSlug: facts.target.slug, toThreadKey: "", status: "queued",
       createdMs: this.now(), updatedMs: this.now(),
-      message: body, origin: String(origin || ""), fromName: facts.source.name || "", toName: facts.target.name || "",
+      message: safeBody, origin: String(origin || ""), fromName: facts.source.name || "", toName: facts.target.name || "",
       reply: "", error: "", deliveryAttempts: 0, turns: 0, messages: [], continueRequested: false,
     };
     insert(record);
-    await logEvent("agent_message_sent", { id, from: channelId, fromSlug: record.fromSlug, to: target.channelId, toSlug: record.toSlug, requestedBy: createdBy, chars: body.length });
+    await logEvent("agent_message_sent", { id, from: channelId, fromSlug: record.fromSlug, to: target.channelId, toSlug: record.toSlug, requestedBy: createdBy, chars: safeBody.length });
     // Fire and forget: the daemon owns the exchange from here.
     this._process(record).catch((err) => logEvent("agent_message_error", { id, error: err?.message || String(err) }).catch(() => {}));
     return { id, to: { channelId: target.channelId, name: facts.target.name || "", slug: facts.target.slug } };
@@ -779,7 +795,8 @@ export class AgentMail {
     if (conversationMessages(open).length + 2 > MAX_TURNS) throw new AgentMailError(`That conversation reached its ${MAX_TURNS}-message limit. Start a new one with \`ask ${toRef} …\`.`);
     if (this.now() - (open.deliveredMs || open.answeredMs || open.createdMs || 0) > WINDOW_MS) throw new AgentMailError(`That conversation is more than an hour old. Start a new one with \`ask ${toRef} …\`.`);
     const facts = await this.authorize({ fromChannelId: open.fromChannelId, requestedBy: open.requestedBy, toChannelId: open.toChannelId });
-    this._continue(open, facts, body).catch((err) => logEvent("agent_message_error", { id: open.id, error: err?.message || String(err) }).catch(() => {}));
+    const safeBody = await this._outboundText(body, facts, open.requestedBy, open.fromThreadKey);
+    this._continue(open, facts, safeBody).catch((err) => logEvent("agent_message_error", { id: open.id, error: err?.message || String(err) }).catch(() => {}));
     return { id: open.id, to: toRef, mode: "sent" };
   }
 
