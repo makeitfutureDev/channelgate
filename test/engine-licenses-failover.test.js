@@ -382,6 +382,24 @@ test("a pinned thread resumes the session another license of its selection answe
   assert.ok(JSON.stringify(spawns[0]).includes(`"resume"`) && JSON.stringify(spawns[0]).includes(held), "codex exec resume <stored id>");
 });
 
+test("re-saving the same pin (a `codex …` directive in a pinned thread) keeps resuming the moved session", async () => {
+  fresh();
+  const second = signedInLicense("Directive seat");
+  await setUser("U_LIC_SAMEPIN", { name: "Lic Same Pin", approved: true, isAdmin: false });
+  const entry = await channel("D_LIC_SAMEPIN", "lic-samepin", { engine: "claude" });
+  await setThreadEngine(entry.slug, "2013.015", "codex", { licensePool: [second.id] });
+  const moved = await turn("D_LIC_SAMEPIN", "U_LIC_SAMEPIN", "CODEX_STUB_LIMIT_DEFAULT_LICENSE first", "2013.015");
+  assert.equal(moved.engine, second.id);
+  const held = await getSession(entry.slug, "2013.015");
+
+  // The directive path re-saves the pin it found; nothing about the selection changed.
+  await setThreadEngine(entry.slug, "2013.015", "codex", { licensePool: [second.id] });
+  const next = await turn("D_LIC_SAMEPIN", "U_LIC_SAMEPIN", "CODEX_STUB_LIMIT_DEFAULT_LICENSE continue", "2013.015");
+  assert.equal(next.engine, second.id, "still on the license that holds the session");
+  assert.equal(next.isNew, false, "re-saving the same pin is not a re-pick");
+  assert.equal(await getSession(entry.slug, "2013.015"), held);
+});
+
 test("a pinned thread on its session license still moves back to the selection's first license when that one is limited", async () => {
   fresh();
   const second = signedInLicense("Back seat");
