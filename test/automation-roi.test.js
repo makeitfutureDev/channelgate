@@ -40,6 +40,17 @@ test("the ROI arithmetic: hours, value, net and multiple; the default rate; unkn
     [3, 2, 6, 340, 25, 1, 315, 12.6]);
   assert.equal(roi.roiTotals([skill]).costKnown, false); assert.equal(roi.roiTotals([skill]).multiple, null);
 
+  // Sub-cent cost: a band holding one configured item shows that item's own multiple, not one
+  // recomputed from its cent-rounded cost (2 runs x 30 min at $60/h against $0.2372048 of AI).
+  const subCent = roi.roiOf({ minutes: 30, rate: 60, counted: 2, costUsd: 0.2372048 });
+  assert.deepEqual([subCent.costUsd, subCent.netUsd, subCent.multiple], [0.24, 59.76, 251.9]);
+  const band = roi.roiTotals([subCent]);
+  assert.deepEqual([band.costUsd, band.netUsd, band.multiple], [0.24, 59.76, 251.9]);
+  // The exact figures never reach a serialized payload, and plain (deserialized) items still total.
+  assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(subCent))).sort(), Object.keys(subCent).sort());
+  assert.equal(roi.roiTotals([JSON.parse(JSON.stringify(subCent))]).multiple, 249);
+  assert.equal(roi.roiTotals([{ ...subCent }]).multiple, 251.9);
+
   assert.equal(roi.roiCounts({ status: "succeeded", deliveryStatus: "delivered" }), true);
   assert.equal(roi.roiCounts({ status: "no-op", deliveryStatus: "suppressed" }), true);
   assert.equal(roi.roiCounts({ status: "succeeded", deliveryStatus: "failed" }), false);

@@ -13,6 +13,9 @@ export const ROI_WINDOWS = [7, 30, 90];
 export const ROI_MAX_MINUTES = 100_000;
 export const ROI_MAX_RATE = 100_000;
 
+// Each roiOf result carries its unrounded figures under this key: never serialized (JSON skips
+// symbol keys), only read by roiTotals so totals do not compound per-item rounding.
+const EXACT = Symbol("roi.exact");
 const round = (n, digits) => { const f = 10 ** digits; return Math.round((Number(n) || 0) * f) / f; };
 const fail = (message) => Object.assign(new Error(message), { status: 400, userFacing: true });
 
@@ -52,15 +55,19 @@ export function roiOf({ minutes = 0, rate = 0, defaultRate = 0, counted = 0, cos
     hoursSaved: round(hoursSaved, 2), valueUsd: round(valueUsd, 2), costUsd: cost === null ? null : round(cost, 2),
     netUsd: netUsd === null ? null : round(netUsd, 2),
     multiple: netUsd !== null && cost > 0 ? round(netUsd / cost, 1) : null,
+    [EXACT]: { hoursSaved, valueUsd, costUsd: cost },
   };
 }
 
 // Totals over the CONFIGURED items only: an item without inputs has no value to add, so its cost
 // is reported beside the total (unconfiguredCostUsd), never subtracted from someone else's value.
+// The sums use each item's exact figures (when it came from roiOf), so a band holding one item
+// shows that item's own multiple instead of one recomputed from cent-rounded costs.
 export function roiTotals(items) {
   const t = { items: items.length, configured: 0, counted: 0, hoursSaved: 0, valueUsd: 0, costUsd: 0, unconfiguredCostUsd: 0 };
   let costKnown = true;
-  for (const r of items) {
+  for (const item of items) {
+    const r = item?.[EXACT] ? { ...item, ...item[EXACT] } : item;
     if (!r.configured) { t.unconfiguredCostUsd += r.costUsd || 0; continue; }
     t.configured += 1; t.counted += r.counted; t.hoursSaved += r.hoursSaved; t.valueUsd += r.valueUsd;
     if (r.costUsd === null) costKnown = false; else t.costUsd += r.costUsd;
