@@ -207,7 +207,7 @@ invite the bot. See `references/messages.md`.
 | Edit code/docs in a git repository             | `references/git-repos.md`         | `git worktree` per task; merge + push to land |
 | The requester asks for a code channel ("open a code channel for this"), or you are working inside one | `references/code-channels.md` | `gateway` → `open_code_channel` (approval card; Slack only), `update_code_channel` (artifact tabs, context bar, title), `archive_code_channel` |
 | Run something long (build, ASR, tests, data)   | `references/background-jobs.md`   | `gateway` → `run_in_background` |
-| Repeat a task in THIS thread until it's done    | `references/loops.md`             | the native `/loop` pacing tools (the daemon re-arms the thread) |
+| Repeat a task in THIS thread until it's done, or a counted short check ("every minute, 3 times") | `references/loops.md` | the native `/loop` pacing tools (the daemon re-arms the thread); never a chain of one-time schedules |
 | Ask clarification questions with choices or custom text, or send a **form** ("formular", survey, questionnaire) | `references/questions.md` | `gateway` → `ask_questions` when available — a real form, never Block Kit JSON or a Slack List |
 | Split topics into separate discussion threads | `references/thread-forks.md` | `gateway` → `propose_thread_forks` (one approval card for the batch) |
 | Get the user to sign off on a plan / action    | `references/approvals.md`         | `gateway` → `request_approval` |

@@ -95,7 +95,9 @@ one first.
 
 **Not for repeating work in THIS thread.** A schedule always starts a fresh, context-less run.
 Standard delivery announces it in the channel. To iterate on something here, where each pass builds on the last,
-use a loop instead — `references/loops.md`.
+use a loop instead — `references/loops.md`. That includes a short, counted repeat ("check every
+minute, three times"): never emulate it with a series of one-time `in_minutes` schedules. If you have
+no native pacing tools, say so and OFFER a schedule; create it only after the user accepts.
 
 ## Examples
 - "Remind me in 2 hours to call the client" → `create_schedule` with `in_minutes:120`,
