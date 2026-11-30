@@ -12,6 +12,7 @@
 //     the column type (`rich_text`, `select`, `user`, `date`, `checkbox`, `number`, …).
 import { resolveSlackConfig } from "../config/settings.js";
 import { getChannelEntry, getChannelMeta, patchChannelMeta } from "../config/store.js";
+import { parseSlackLinkMarkup, stripSlackLinkMarkup } from "./link-markup.ts";
 
 const API = "https://slack.com/api";
 
@@ -181,6 +182,22 @@ function resolveSelectOption(col, val) {
   return hit ? hit.value ?? hit.id ?? val : val;
 }
 
+// One link cell value: a URL string or an {original_url, display_name?, display_as_url?} object.
+// Slack `<url>` / `<url|label>` markup in the URL is unwrapped to the bare URL; a label that adds
+// something beyond the URL becomes the display name unless one was given explicitly.
+function coerceLink(value) {
+  const link = typeof value === "string" ? { original_url: value } : value;
+  const markup = parseSlackLinkMarkup(link?.original_url);
+  const normalized = markup
+    ? { ...link, original_url: markup.url, display_name: link.display_name ?? markup.label }
+    : link;
+  return {
+    ...normalized,
+    display_as_url: normalized.display_as_url ?? true,
+    display_name: normalized.display_name ?? normalized.original_url,
+  };
+}
+
 // Coerce a friendly value into the { <valueKey>: … } shape for a column's type.
 function coerceValue(col, v) {
   switch (col.type) {
@@ -199,14 +216,12 @@ function coerceValue(col, v) {
     case "date":
       return { date: Array.isArray(v) ? v : [v] };
     case "message":
-      return { message: Array.isArray(v) ? v : [v] };
+      // Message URLs pasted in Slack arrive as `<url|label>` markup; store the bare permalink.
+      return { message: (Array.isArray(v) ? v : [v]).map(stripSlackLinkMarkup) };
     case "attachment":
       return { attachment: Array.isArray(v) ? v : [v] };
     case "link":
-      return { link: (Array.isArray(v) ? v : [v]).map((value) => {
-        const link = typeof value === "string" ? { original_url: value } : value;
-        return { ...link, display_as_url: link.display_as_url ?? true, display_name: link.display_name ?? link.original_url };
-      }) };
+      return { link: (Array.isArray(v) ? v : [v]).map(coerceLink) };
     case "todo_completed":
     case "checkbox":
       return { checkbox: Boolean(v) };

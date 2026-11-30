@@ -14642,6 +14642,17 @@ none` for its cases and live gates. Kept as history.
 - [x] Message, attachment and link fields use their native Slack payload keys on add/update;
       scalar and array inputs and empty-array clearing work. Reads preserve message response
       `value` URLs, camelCase/snake_case link URLs, and attachment IDs (mock API regression).
+- [x] Slack link markup is unwrapped at the List boundary (`test/slack-list-link-markup.test.js`,
+      QA fire85): add/update store `<https://docs.slack.dev/|docs.slack.dev>` and
+      `<https://docs.slack.dev/>` in a Link cell as `https://docs.slack.dev/`, decode `&amp;`, keep a
+      label that is more than the URL as the display name (an explicit `display_name` wins), and
+      unwrap message-column permalinks; `<@U…>`, `<#C…>`, `<!…>`, non-http(s) and plain text pass
+      through unchanged. Engine-independent.
+- [ ] Live Claude and Codex acceptance (not yet executed): in a fixture channel with a shared List
+      that has a Link column, paste a bare URL (`https://docs.slack.dev/`) and ask each engine to add
+      a row with it in the Link column. Pass only if clicking the native Link cell opens
+      https://docs.slack.dev/ (not an `app.slack.com/client/…/%3Chttps…` URL) and
+      `slack_list_items` reads back the bare URL. Remove the test row afterwards.
 - [ ] Live Claude and Codex acceptance: in a private fixture channel with a shared List containing
       Message, Attachment and Link columns, ask each engine to create a row referencing a known
       source message/file, then update it to another source and read it back. Click Message to open
