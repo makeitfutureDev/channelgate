@@ -5229,7 +5229,10 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   rides only the last chunk and survives failed placeholder edits. DMs and progress/error/stop
   notices skip this automatic tag. Sender identity comes from intake, so roster lookup failure
   or ambiguous display names cannot redirect it; display labels are escaped before insertion.
-  The global **Show message cost** setting applies to every surface. Statistics survive a
+  The global **Show message cost** setting applies to every surface. The cost shown is THIS
+  turn's own: Claude Code reports the session's cumulative cost, so a resumed turn's footer shows
+  its delta against the session's last banked turn — the same figure the usage ledger records.
+  Statistics survive a
   failed placeholder edit through fresh delivery; errors/stops do not invent usage statistics.
 - Native Adaptive Cards provide Approve/Deny/Request changes actions and a **six-page
   Settings console**: General, Variables, MCPs, Skills, Automations and Resume. `/settings` opens

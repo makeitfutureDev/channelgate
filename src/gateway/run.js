@@ -17,7 +17,7 @@ import { ensureChannelFolder, operatorHomeDirectories } from "./folders.js";
 import { getQuestion } from "./questions.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
 import { memorySnapshotPrefix } from "./channel-memory.js";
-import { recordUsage } from "./usage.js";
+import { recordUsage, claudeTurnCostUSD } from "./usage.js";
 import { createSkillUsageRecorder } from "./skills/usage.js";
 import { withTemplateSkills } from "./skills/templates.js";
 import { resolveSession, resetSession, getSession, getSessionEngine, getSessionRuntime, saveSession, promoteFallbackSession, discardFallbackSessions, sessionGeneration, dropMintedSession } from "./sessions.js";
@@ -712,9 +712,13 @@ export async function runMessage(args) {
     : null;
   try {
     if (question?.sessionThreadKey) await args.verifyQuestionAccess?.();
-    return await runMessageImpl({ ...args, threadKey: sessionKey,
+    const result = await runMessageImpl({ ...args, threadKey: sessionKey,
       admissionThreadKey: question?.threadKey ?? args.admissionThreadKey ?? args.threadKey,
       ...(question?.sessionThreadKey ? { questionThreadKey: question.threadKey, scheduledQuestion: question } : {}) });
+    // Every surface's footer shows THIS turn's cost. Stamped here, before any caller banks the run,
+    // so the session baseline is still the previous turn's ledger row (QA FX-212).
+    const turnCostUSD = result && typeof result === "object" ? claudeTurnCostUSD(result) : undefined;
+    return turnCostUSD === undefined ? result : { ...result, turnCostUSD };
   } catch (error) {
     if (error.code === "channel_spending_limit") {
       const entry = await getChannelEntry(args.channelId);

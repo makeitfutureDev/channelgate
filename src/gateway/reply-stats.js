@@ -32,9 +32,11 @@ export function contextText(result) {
 // Channel Settings → Diagnostics and `/resume`.
 export function footerText(result) {
   // Claude reports a real dollar cost; Codex doesn't — the per-model rate estimate from Settings
-  // is shown bare (same figure the usage ledger records).
-  const est = result.costUSD == null ? normalizeUsage(result) : null;
-  const usd = result.costUSD ?? est?.costUSD;
+  // is shown bare (same figure the usage ledger records). Claude's own figure is the SESSION's
+  // cumulative, so runMessage stamps this turn's share as `turnCostUSD` and that wins.
+  const turnCost = Number.isFinite(result.turnCostUSD) ? result.turnCostUSD : null;
+  const est = turnCost == null && result.costUSD == null ? normalizeUsage(result) : null;
+  const usd = turnCost ?? result.costUSD ?? est?.costUSD;
   const parts = [modelLabel(result), effortLabel({ effort: result.effort, engine: result.engine, model: firstModel(result) })].filter(Boolean);
   if (getShowMessageCost() && usd != null) parts.push(`$${usd.toFixed(2)}`);
   const ctx = contextText(result);
