@@ -411,8 +411,8 @@ test("the managed block carries the hard rules a run must never get wrong", () =
     //  ("also uses a schedule/watcher") was the only always-loaded guidance, and both Claude and
     //  Codex followed it into a chain of one-time `create_schedule` calls instead of arming
     //  ScheduleWakeup (Claude) or only OFFERING a schedule (Codex, no pacing tools).
-    assert.match(block, /A bounded "check every N minutes, K times" is a loop \(`ScheduleWakeup`/);
-    assert.match(block, /else say so, only\s+offer `create_schedule`/);
+    assert.match(block, /Unasked, "check every <1h, K times" is a loop \(`ScheduleWakeup`/);
+    assert.match(block, /else say so, only offer\s+`create_schedule`/);
     assert.match(block, /never one-time schedule chains, in-turn polls, `Monitor`/);
     assert.doesNotMatch(block, /also uses a schedule\/watcher/);
 

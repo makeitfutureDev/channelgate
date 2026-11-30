@@ -287,8 +287,8 @@ const HARD_RULES = `**Hard rules (not optional)** — they apply wherever the na
   If absent, say so. When asked to start a background agent, call the gateway's \`run_agent_in_background\`.
   For a nested background agent, instruct the outer agent to call that same gateway tool.
   Agent/Task: in-turn.
-  A bounded "check every N minutes, K times" is a loop (\`ScheduleWakeup\`; else say so, only
-  offer \`create_schedule\`): never one-time schedule chains, in-turn polls, \`Monitor\`.
+  Unasked, "check every <1h, K times" is a loop (\`ScheduleWakeup\`; else say so, only offer
+  \`create_schedule\`): never one-time schedule chains, in-turn polls, \`Monitor\`.
 - **Never run or recommend \`podman system prune\`/\`reset\`, \`podman image prune -a\`, \`podman volume prune\`
   or \`docker system prune\`**: they can delete channel homes or the runtime image. Cleanup:
   \`npm run runtime:storage\` (\`-- --apply\` only if an admin asks).`;

@@ -34,8 +34,12 @@ test("the always-loaded managed block routes a counted repeat to the native loop
   for (const meta of [{}, { adminMode: true, autoMode: true }, { cleanMode: true }]) {
     const block = gatewayInstructionsBlock(meta);
     assert.doesNotMatch(block, /also uses a schedule\/watcher/);
-    assert.match(block, /"check every N minutes, K times" is a loop \(`ScheduleWakeup`/);
-    assert.match(block, /only\s+offer `create_schedule`/);
+    assert.match(block, /"check every <1h, K times" is a loop \(`ScheduleWakeup`/);
+    assert.match(block, /only offer\s+`create_schedule`/);
+    // Scoped: only an UNASKED repeat faster than an hour is a loop. ScheduleWakeup caps a delay at
+    // 3600 s, so "every 3 hours, 4 times" and an explicit "schedule a task…" stay create_schedule.
+    assert.match(block, /Unasked, "check every <1h/);
+    assert.doesNotMatch(block, /"check every N minutes, K times" is a loop/);
     assert.match(block, /never one-time schedule chains/);
   }
 });
