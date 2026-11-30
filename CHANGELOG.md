@@ -6,6 +6,10 @@
   user IDs for mentioned people. Replies and newly created schedules can tag them correctly
   instead of guessing a name from a raw ID; unavailable or ambiguous names remain plain identities.
 
+- A scheduled task whose prompt or title the agent wrote with a raw Slack, Google Chat or Teams
+  mention token now tags that person instead of posting the escaped token. The schedule is saved
+  with the person's name, and older saved tasks are read the same way when they fire.
+
 - Agent mail now redacts the source channel's, requester's and source thread's hidden variables
   before storing an opener or explicit continuation, posting it into the other channel or
   passing it to that channel's agent. This applies to Slack and Google Chat.

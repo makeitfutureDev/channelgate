@@ -21,6 +21,7 @@ import { runQueue } from "./thread-turn-owner.ts";
 import { postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
 import { platformSupports } from "../platforms/registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
+import { nameConversationMentions } from "../platforms/automation-mentions.ts";
 import { isSlackTs } from "../slack/thread-keys.js";
 
 const MAX_CONCURRENT_SCHED = 5; // most schedules allowed to run at once (runaway fan-out backstop)
@@ -293,13 +294,17 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
       updateSchedule(sched.id, { runAttempts: attempts });
     }
     await logEvent("schedule_run", { id: sched.id, channel: sched.channelId, slug: sched.slug });
-    const title = (sched.description || sched.prompt || "scheduled task").trim();
+    // Saved text may predate create-time naming (or come from another author surface): a raw
+    // provider mention token replayed to the run or posted here would arrive as escaped text.
+    const named = async (value) => (value ? nameConversationMentions(value, sched.channelId) : value);
+    const savedPrompt = await named(sched.prompt);
+    const title = ((await named(sched.description)) || savedPrompt || "scheduled task").trim();
 
     // Reminder schedules post a SINGLE message (the reminder text) — no Claude run, no token cost,
     // no duplicate restatement. When ack is set, track the message so the escalation chain runs if
     // nobody reacts ✅.
     if (sched.kind === "reminder") {
-      const raw = (sched.prompt || sched.description || "").trim() || title;
+      const raw = (savedPrompt || (await named(sched.description)) || "").trim() || title;
       // Strip a leading "Reminder:" the author already wrote — the renderer adds its own label.
       // The ack title travels into the 2nd notice ("🔔 *Reminder — 2nd notice:* …") and the
       // creator's DM, so it is stripped on the same rule rather than stuttering one step later.
@@ -395,7 +400,7 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
       result = await runMessage({
         channelId: sched.channelId,
         authorId: sched.createdBy,
-        text: loopTick ? sched.prompt : automationPrompt(sched.prompt, { successCriteria: sched.successCriteria }),
+        text: loopTick ? savedPrompt : automationPrompt(savedPrompt, { successCriteria: sched.successCriteria }),
         onRuntimeResolved: (runtime) => updateScheduleRun(run.id, { engine: runtime.engine || "", model: runtime.model || "" }),
         onEvent: (event) => recordRunEvent(run.id, event),
         threadKey: loopTick ? sched.threadTs : scheduleSessionKey(sched),

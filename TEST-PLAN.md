@@ -21,8 +21,16 @@ Live checks pending coordinator deployment and exact retest. On owner-resumed Te
 fixtures, repeat separately for Claude and Codex using each platform's native picker and a member
 in the current roster; verify native mention markup/entities in the scheduled terminal reply.
 Also test an unavailable roster and a colliding name: identity stays visible without a wrong ping.
-Do not count held surfaces or unexecuted live checks as passes. Previously saved raw-ID schedules
-need recreation for this fix to supply names.
+Do not count held surfaces or unexecuted live checks as passes.
+
+Schedule text raw-token boundary (QA PL-04 Claude, 2026-11-30): automated
+`node scripts/run-tests.mjs test/schedule-mention-tokens.test.js` covers a Claude-style
+`create_schedule` prompt and title containing `<@U…>` saved as `@Name`, `update_schedule`, an
+already saved raw-token task run with the name and delivered as a real Slack mention, unknown
+members, missing roster, code spans, `<!channel>` staying defanged, Google Chat `<users/…>` and
+Teams `<at>…</at>`. Live retest uses the two Slack cases above unchanged; additionally pass only if
+`list_schedules` with the id shows `@`+Contact's name and no `<@U…>` in the prompt for BOTH
+engines, whichever form the agent wrote.
 
 ## Secret setters render as one mention (2026-11-29)
 
