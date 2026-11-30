@@ -11410,10 +11410,12 @@ unchanged-Slack-behaviour proof for the extracted mention matcher.
       cumulative `total_cost_usd` (QA FX-212): `test/claude-footer-turn-cost.test.js` banks turn 1
       of a session, then checks the next turn's stamped `turnCostUSD` equals the delta the ledger
       settles on, the footer renders it, Codex's estimate is untouched and `runMessage` stamps it
-      before any surface banks the run. LIVE (Claude; Codex reports no cost and keeps its
-      estimate): with Show message cost on in an isolated fixture, three turns of one Claude
-      thread must show footers equal to their ledger rows' component costs, not $0.19/$0.24-style
-      running totals.
+      before any surface banks the run; `test/skill-runtime.test.js` checks a skill-swapped turn
+      still counts its banked first attempt, and `test/api-runs-cost.test.js` that the run API
+      reports the turn's share.
+- [ ] LIVE (Claude; Codex reports no cost and keeps its estimate): with Show message cost on in
+      an isolated fixture, three turns of one Claude thread must show footers equal to their
+      ledger rows' component costs, not $0.19/$0.24-style running totals.
 - [ ] LIVE, separately pinned to Claude and Codex: use an approved author in one owned Teams
       personal chat, one installed group and one channel thread. Enable an already-connected,
       read-only app tool for that author/channel. Send `Use the connected app's account metadata

@@ -383,6 +383,12 @@ for (const continuation of ["tool-only", "streamed", "redacted"]) {
       assert.deepEqual(rows.map((r) => r.model).sort(), ["opus", "sonnet"]);
       const sessions = getDb().prepare("SELECT DISTINCT session_id FROM usage WHERE channel_id = ?").all(channelId);
       assert.deepEqual(sessions.map((r) => r.session_id), [result.sessionId], "both attempts used the same session");
+      // QA FX-212: the orchestrator banked the abandoned attempt mid-turn (stub cumulative $0.001), so
+      // the continuation's own delta is $0 — the footer's turn cost still covers the whole turn,
+      // i.e. exactly what the two ledger rows add up to.
+      const ledgerTotal = rows.reduce((sum, r) => sum + (r.costUSD || 0), 0);
+      assert.ok(Math.abs(result.turnCostUSD - 0.001) < 1e-12, `turn cost covers both attempts, got ${result.turnCostUSD}`);
+      assert.ok(Math.abs(result.turnCostUSD - ledgerTotal) < 1e-12, `turn cost ${result.turnCostUSD} equals the ledger rows' ${ledgerTotal}`);
       assert.ok(rows.every((r) => r.tokensIn > 0 && r.tokensOut > 0), "both attempts retain their token accounting");
     } finally { await progress.stop(); }
   });

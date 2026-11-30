@@ -85,7 +85,7 @@ test("the footer drops duration and run token totals and shows the latest contex
   assert.equal(footerText({ engine: "codex", model: "gpt-6.1-sol", usage: {} }), "gpt-6.1-sol · medium");
 });
 
-test("a resumed footer keeps the provider-reported current-message cost", () => {
+test("a result without a stamped turn cost shows its own reported figure", () => {
   settings.saveSettings({ showMessageCost: true });
   const resumed = footerText({
     engine: "claude",

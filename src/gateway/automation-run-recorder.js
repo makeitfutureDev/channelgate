@@ -39,7 +39,7 @@ export function recordTaskOutcome(id, result = {}) {
     engineStatus: refused ? (result.engineStarted ? "failed" : "not-started") : result.interrupted ? "interrupted" : result.engineError || result.completed === false ? "failed" : "completed",
     summary: neutral ? "Completed. No outcome report was requested for this run." : o.summary, connections: o.connections || [], outcomeSource: o.source,
     engine: result.engine || "", model: result.runtimeModel || result.model || "",
-    durationMs: result.durationMs || 0, tokensIn: usage.inTok, tokensOut: usage.outTok, costUsd: usage.costUSD, costEstimated: usage.estimated,
+    durationMs: result.durationMs || 0, tokensIn: usage.inTok, tokensOut: usage.outTok, costUsd: Number.isFinite(result.turnCostUSD) ? result.turnCostUSD : usage.costUSD, costEstimated: Number.isFinite(result.turnCostUSD) ? false : usage.estimated,
     toolUseCount: Number(result.toolUseCount) || 0, completedAt: previous.completedAt || new Date().toISOString(), ...(o.errorKind ? { errorKind: o.errorKind } : {}) });
   appendScheduleRunEvent(id, { kind: "task_outcome" });
   return run;

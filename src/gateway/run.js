@@ -717,8 +717,11 @@ export async function runMessage(args) {
       ...(question?.sessionThreadKey ? { questionThreadKey: question.threadKey, scheduledQuestion: question } : {}) });
     // Every surface's footer shows THIS turn's cost. Stamped here, before any caller banks the run,
     // so the session baseline is still the previous turn's ledger row (QA FX-212).
-    const turnCostUSD = result && typeof result === "object" ? claudeTurnCostUSD(result) : undefined;
-    return turnCostUSD === undefined ? result : { ...result, turnCostUSD };
+    // A skill swap banked its abandoned attempt mid-turn; that share is added back here.
+    const share = result && typeof result === "object" ? claudeTurnCostUSD(result) : undefined;
+    if (share === undefined) return result;
+    const prior = Number.isFinite(result.priorTurnCostUSD) ? result.priorTurnCostUSD : 0;
+    return { ...result, turnCostUSD: share + prior };
   } catch (error) {
     if (error.code === "channel_spending_limit") {
       const entry = await getChannelEntry(args.channelId);
@@ -2618,6 +2621,10 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
         channel: channelId, author: authorId, slug: entry.slug, threadKey, origin, engine,
         skill: swap.slug, fromModel, toModel: swap.model, toolUseCount: Number(result.toolUseCount) || 0,
       });
+      // The abandoned attempt's share of the turn, read BEFORE it is banked below (banking moves the
+      // session baseline): runMessage adds it to the continuation's share so the footer shows the
+      // whole turn, as the two ledger rows do.
+      const swapAttemptCostUSD = claudeTurnCostUSD({ ...result, engine });
       try {
         const taskKind = origin === "schedule" ? "scheduled" : origin === "background_agent" ? "background-agent" : origin === "agent_message" ? "agent-message" : "interactive";
         await recordUsage({ channelId, slug: entry.slug, authorId, engine, model: fromModel, taskKind, result: { ...result, engine, model: fromModel } });
@@ -2639,6 +2646,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
         throw swapError;
       }
       assertCompletedTurn(result, engine, resumeId);
+      if (swapAttemptCostUSD !== undefined) result = { ...result, priorTurnCostUSD: swapAttemptCostUSD };
       sid = resumeId;
       fresh = false;
       model = swap.model;
