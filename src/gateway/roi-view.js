@@ -10,7 +10,7 @@ import { logEvent } from "../util/logger.js";
 import { automationBoard } from "./automations-view.js";
 import { getSkill } from "./skills/catalog.js";
 import { gatewaySpend } from "./usage.js";
-import { ROI_WINDOWS, roiOf, roiTotals, roiAssignments, setRoiAssignment, setDefaultRoiRate, roiMinutes, roiRate, skillUsesSince, skillUsageSlugsSince } from "./roi.js";
+import { ROI_WINDOWS, roiOf, roiTotals, exactCostUsd, roiAssignments, setRoiAssignment, setDefaultRoiRate, roiMinutes, roiRate, skillUsesSince, skillUsageSlugsSince } from "./roi.js";
 
 const isDM = (entry) => Boolean(entry?.isDM || entry?.type === "im" || /^D[A-Z0-9]+$/.test(entry?.channelId || ""));
 const SKILL_SLUG = /^[a-z0-9][a-z0-9._:-]{0,127}$/i;
@@ -62,7 +62,7 @@ export async function roiOverview(access, userId, { days = 30, now = new Date(),
   // the value side includes skill uses, which happen in ordinary chats whose spend is not attributed
   // to any item. Every automation/API run is itself in that ledger; the attributed figure is a floor
   // only for a ledger that is missing rows.
-  const attributed = [...automations, ...api].reduce((n, i) => n + (i.roi.costUsd || 0), 0);
+  const attributed = [...automations, ...api].reduce((n, i) => n + exactCostUsd(i.roi), 0);
   const channelIds = everything ? null : await viewerChannelIds(access, userId, [...automations, ...api]);
   const spend = gatewaySpend({ start: since, end: now.toISOString(), channelIds });
   const cost = Math.max(spend.costUsd, attributed);
