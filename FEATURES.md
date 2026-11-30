@@ -1643,6 +1643,13 @@ unchanged.
 - **Removing a license leaves no dead ends.** Its switch, defaults and sign-in directory are
   removed and the gateway default moves off it; a channel, thread pin or pool that still names it
   ignores it on read and runs on what remains — the gateway default when nothing does.
+- **A pinned thread resumes on the license that holds its session.** When a thread pinned to a
+  license moved to another license of its selection (the first one hit its usage limit or lost
+  its sign-in), that license owns the thread's native session. The next turn continues on it and
+  resumes that session instead of starting fresh with the chat transcript replayed; the
+  selection's first license joins the walk again if the session's license cannot answer. The
+  harness is never traded, and a model somebody pinned that the session's license cannot serve
+  keeps the turn on the pinned license (`src/gateway/selection-session.ts`).
 - **Every surface asks the same steps.** Admin web: Settings → *Engine licenses* (its own
   section since 2026-11-20) lists each license under "Claude Code licenses" / "Codex licenses" with its
   type and status, and adds, edits, verifies, signs in and removes the added ones

@@ -1774,6 +1774,33 @@ license whose name is its id written with a space.
       `codex-eu` and an empty `license_pool`, and (1) answers "reply"; (3) is answered by `codex` and
       answers "eu". Restore: Codex EU switched on.
 
+## A pinned thread resumes on the license that holds its session (2026-11-30)
+
+Found by QST-05 Codex: a Codex Bash thread pinned to `codex` with the pool `codex-eu`,
+`codex-lic-…` moved to Codex EU on a usage limit; every later turn logged `run_config`
+`engine=codex sessionEngine=codex-eu isNewSession=true` and minted a fresh session, because the
+pin made the same-harness license move look like an explicit harness switch. Which license a turn
+starts on is decided before any engine runs, so the automated cases are engine-independent; the
+live case runs once per harness, because the proof is which sign-in resumes the session.
+
+- [x] `test/engine-licenses-failover.test.js` "a pinned thread resumes the session another
+      license of its selection answered with (QST-05)" (always runs): a thread pinned to `codex`
+      with pool `[second]` is answered by `second` when the default sign-in is limited; the next
+      turn (default sign-in still limited) spawns once, on `second`'s own `CODEX_HOME`, as
+      `codex exec resume <stored id>`, returns `isNew=false` and no fallback, and keeps the stored
+      session id. Fails on the unfixed code ("a same-harness license move is a resume").
+- [x] Same file, "a pinned thread on its session license still moves back to the selection's first
+      license when that one is limited": with every license limited, the walk from `second`
+      includes `codex` and never offers Claude.
+- [ ] Live, Claude and Codex: in a test channel with two signed-in licenses of the harness, pin a
+      new thread to the first license with the second in its pool (`/model` → this thread), make
+      the first license answer with its usage limit (or wait for a real limit) and send
+      `@bot remember the word teal`. Then send `@bot what word did I ask you to remember?`. Pass:
+      the first answer names the move to the second license; the second turn's `run_config` has
+      `engine` = the second license, `sessionEngine` = the same, `isNewSession=false`, the
+      `sessions` row keeps its `session_id`, and the answer is "teal" with no
+      "previous session was lost" replay. Restore: clear the thread pin.
+
 ## hono advisory GHSA-4m76-xfj5-7975 (2026-11-21)
 
 - [x] `npm ls hono --all`: the only path is `@modelcontextprotocol/sdk@1.32.2` (`hono ^4.11.4`,
