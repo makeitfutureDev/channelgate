@@ -359,6 +359,8 @@ each once in the shared test channel as an approved non-admin tester, then the a
     asks how many minutes one use saves and the hourly rate (the skill-authoring guidance). Answer
     "15 minutes, 70 dollars". Pass: the reply announces the channel skill and "ROI: saves 15 min
     per use at $70/h"; the ROI page lists the skill with 15 min and $70.00/h.
+    Retest 2026-11-30 (fire77 Claude FAIL: `create_skill` ran before the question): pass also
+    requires that no `create_skill` call precedes the user's ROI answer in the tool log.
 12. "Make that skill save 25 minutes instead." Pass: the reply confirms 25 min at $70/h,
     `get_skill_info` shows it, and the skill's revision number is unchanged.
 13. Create another skill and answer "no idea" to the ROI question. Pass: the skill is created

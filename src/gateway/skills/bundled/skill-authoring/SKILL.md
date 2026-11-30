@@ -6,7 +6,7 @@ description: >-
   a skill", "turn this procedure into a skill", "add a skill to the library", "improve the X
   skill", or when a task has become a repeatable procedure worth keeping.
 category: Skills
-version: 1.2.0
+version: 1.2.1
 tags:
   - skills
   - authoring
@@ -56,17 +56,20 @@ agent on the other engine); otherwise the line is simply ignored. `create_skill`
 `update_skill` take a `model` argument that writes this line for you — ask the user only when
 they mentioned a model or a cost/quality preference; never add one unprompted.
 
-## ROI: ask while creating
+## ROI: ask before creating
 
 Every skill can carry two ROI inputs that feed the ROI board (Activity → ROI): how many
 **minutes of manual work one successful use saves**, and the **hourly rate** (USD) of that work.
 They are gateway metadata, not `SKILL.md` frontmatter — pass them to `create_skill` /
 `update_skill` as `roi_minutes_saved` and `roi_hourly_rate`; `get_skill_info` shows them.
 
-When creating a skill, ask the user once, together with any other open question:
+Before calling `create_skill`, ask the user once, together with any other open question, and end
+the turn to wait for the answer:
 "How many minutes does one use of this skill save, and at what hourly rate? (Leave the rate blank
 to use the gateway's default rate.)" Propose an estimate from the procedure when they are unsure.
-If they decline or don't know, create the skill anyway without the inputs. Never invent numbers
+Skip the question only when the request already gave the numbers or said to skip ROI. A request
+to create the skill is not an answer: do not create first and ask afterwards. If they decline or
+don't know, create the skill without the inputs. Never invent numbers
 the user did not give or confirm. Later, `update_skill` with only the ROI arguments changes them
 without a new revision (0 clears a value; an omitted one is kept). Whoever may edit a skill may set
 its ROI; for an organization skill that is an admin, also for synced skills nobody edits in place.
@@ -100,7 +103,8 @@ Rules for a description that actually fires:
 
 1. Check for an existing skill (`list_skills` with a query). Prefer improving one over cloning it.
 2. Draft `SKILL.md` first; test the trigger by asking yourself which requests should load it.
-   Ask the ROI question (minutes saved per use, hourly rate) unless the user already answered it.
+   Ask the ROI question (minutes saved per use, hourly rate) unless the user already answered it,
+   and wait for the reply before step 3.
 3. For `create_skill`, pass every file in the initial package, including `SKILL.md`.
    For `update_skill`, pass only changed or new files; files you omit are retained. To delete
    a file, name it explicitly in `remove` — omission is not deletion. For example, updating only
@@ -110,7 +114,7 @@ Rules for a description that actually fires:
    Each resulting revision stores the complete folder; partial input does not replace prior
    revisions or discard unspecified files.
 4. Personal and channel skills need no approval — when the user asked for the skill, create or
-   update it without asking again. Then tell the conversation what was created or changed and
+   update it without asking for confirmation (the ROI question of step 2 is still asked first). Then tell the conversation what was created or changed and
    where it applies. If a proposal was filed, say that an admin has to approve it before it
    becomes active.
 
