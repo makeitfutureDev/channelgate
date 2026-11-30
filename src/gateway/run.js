@@ -1763,7 +1763,10 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       scopedOnDelta?.(content);
       attemptResult = { ...attemptResult, content };
     }
-    return { ...attemptResult, effort };
+    // `answerContent` is the engine's own answer, kept apart from the gateway notes later prefixed
+    // to `content` (license/model/retry/failover warnings), so a conditional schedule matches its
+    // prefix on what the model said, not on a note in front of it.
+    return { ...attemptResult, effort, answerContent: attemptResult.content };
   };
 
   // The global run slot and the container lease this turn holds (acquired below, released in the
@@ -2094,7 +2097,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
           managedMcpServers: fallbackMcpRuntime.managedServers || [],
           grantFingerprint },
       })).catch(async (error) => { throw await annotateProcessLimit(error, target); });
-      return { ...attemptResult, effort };
+      return { ...attemptResult, effort, answerContent: attemptResult.content };
     };
     const execWithSessionHeal = async (modelOverride) => {
       try {

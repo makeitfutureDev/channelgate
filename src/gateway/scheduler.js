@@ -71,9 +71,13 @@ function isOneTime(sched) {
   return Boolean(sched.once || (sched.runAt && !sched.intervalDays));
 }
 
+// The prefix is matched on the engine's own answer (`answerContent`), never on gateway notes the
+// run put in front of it (a license fallback, a model refusal, a provider retry): a correct
+// "FOUND: …" after a failover is still a finding. The DM still carries the delivered `content`.
 function isQuietMatch(sched, result) {
-  return sched.delivery === "dm-on-match" && typeof result?.content === "string" &&
-    result.content.trimStart().startsWith(sched.matchPrefix || "FOUND:");
+  const answer = typeof result?.answerContent === "string" ? result.answerContent : result?.content;
+  return sched.delivery === "dm-on-match" && typeof answer === "string" &&
+    answer.trimStart().startsWith(sched.matchPrefix || "FOUND:");
 }
 
 function loopWasRemoved(sched) {

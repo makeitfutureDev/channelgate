@@ -2,6 +2,11 @@
 
 ## 0.7.1 — in development
 
+- A quiet scheduled check (“DM me only when the result starts with FOUND:”) now DMs its finding
+  even when the run had to move to another license or harness. Before, the gateway's fallback
+  note in front of the answer hid the `FOUND:` prefix, so the finding was silently dropped and
+  the check kept running.
+
 - A link pasted in Slack and added to a Slack List Link column now opens the link itself. Before,
   Codex could store Slack's `<https://…|…>` link markup in the cell, so clicking it opened a broken
   Slack page instead of the site. Message-column links are cleaned the same way.
