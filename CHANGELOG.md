@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Current Slack, Teams and Google Chat requests now give the agent resolvable names and plain
+  user IDs for mentioned people. Replies and newly created schedules can tag them correctly
+  instead of guessing a name from a raw ID; unavailable or ambiguous names remain plain identities.
+
 - A Claude turn that keeps trying to end while its own background subagent is still running now
   says that the subagent's work is being abandoned. The Claude CLI overrides a Stop hook after 8
   consecutive blocks without a tool call and used to end such a turn with only "The turn finished

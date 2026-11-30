@@ -114,6 +114,9 @@ export function normalizeActivity(activity, { botId = "", fetchImpl = fetch, res
     // may not be consented for. Left empty rather than guessed.
     userEmail: "",
     text: reaction ? "Continue the task from this message." : stripMentionTags(activity.text),
+    promptText: reaction ? null : String(activity.text || ""),
+    mentions: reaction ? [] : mentions.map(m => ({ token: String(m.text || ""), id: String(m.mentioned?.id || ""),
+      name: String(m.mentioned?.name || ""), bot: String(m.mentioned?.id || "") === String(botId) })),
     mentionsBot,
     attachments: normalizeAttachments(activity.attachments, fetchImpl, resolveFile),
     raw: {
