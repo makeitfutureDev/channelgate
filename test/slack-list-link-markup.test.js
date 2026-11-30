@@ -62,7 +62,7 @@ test("updating a row unwraps every Slack link markup shape and keeps a meaningfu
   assert.deepEqual(cells.find((c) => c.column_id === "ColLINK").link, [
     bare("https://docs.slack.dev/"),
     bare("https://example.com/search?q=a&b=c"),
-    { original_url: "https://example.com/guide", display_as_url: true, display_name: "Setup guide" },
+    { original_url: "https://example.com/guide", display_as_url: false, display_name: "Setup guide" },
     { original_url: "https://example.com/x", display_as_url: true, display_name: "Explicit" },
     { original_url: "https://example.com/y", display_as_url: false, display_name: "Y docs" },
     bare("https://already.bare/"),

@@ -184,12 +184,19 @@ function resolveSelectOption(col, val) {
 
 // One link cell value: a URL string or an {original_url, display_name?, display_as_url?} object.
 // Slack `<url>` / `<url|label>` markup in the URL is unwrapped to the bare URL; a label that adds
-// something beyond the URL becomes the display name unless one was given explicitly.
+// something beyond the URL becomes the display name (shown instead of the URL) unless the caller
+// set display_name or display_as_url explicitly.
 function coerceLink(value) {
   const link = typeof value === "string" ? { original_url: value } : value;
   const markup = parseSlackLinkMarkup(link?.original_url);
+  const useLabel = Boolean(markup?.label) && link.display_name == null;
   const normalized = markup
-    ? { ...link, original_url: markup.url, display_name: link.display_name ?? markup.label }
+    ? {
+        ...link,
+        original_url: markup.url,
+        display_name: link.display_name ?? markup.label,
+        ...(useLabel && link.display_as_url == null ? { display_as_url: false } : {}),
+      }
     : link;
   return {
     ...normalized,

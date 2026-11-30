@@ -14645,7 +14645,8 @@ none` for its cases and live gates. Kept as history.
 - [x] Slack link markup is unwrapped at the List boundary (`test/slack-list-link-markup.test.js`,
       QA fire85): add/update store `<https://docs.slack.dev/|docs.slack.dev>` and
       `<https://docs.slack.dev/>` in a Link cell as `https://docs.slack.dev/`, decode `&amp;`, keep a
-      label that is more than the URL as the display name (an explicit `display_name` wins), and
+      label that is more than the URL as the shown display name (`display_as_url: false`; an explicit
+      `display_name` or `display_as_url` wins), and
       unwrap message-column permalinks; `<@U…>`, `<#C…>`, `<!…>`, non-http(s) and plain text pass
       through unchanged. Engine-independent.
 - [ ] Live Claude and Codex acceptance (not yet executed): in a fixture channel with a shared List
