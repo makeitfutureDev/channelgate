@@ -20,6 +20,8 @@ test("every surface delivers scope selection, the spam example and existing-sche
       const reminders = await readFile(path.join(root, "references/reminders.md"), "utf8");
       assert.match(skill, /Classify every.*recurring request by scope/s);
       assert.match(skill, /Do not default to channel instructions/);
+      assert.match(skill, /outlast this thread.*worded as a direct instruction.*separate session/s);
+      assert.match(reference, /Throughout this channel, reply in German.*separate session/s);
       assert.match(reference, /narrowest scope/);
       assert.match(reference, /relevant skill.*schedule.*Channel instructions/is);
       assert.match(reference, /never use channel instructions or memory as a fallback destination/);
@@ -38,6 +40,8 @@ test("both engines receive routing even without opening a skill, including Clean
     assert.match(block, /reusable procedures → the relevant skill/);
     assert.match(block, /existing schedule instructions/);
     assert.match(block, /Never use memory or channel instructions as a/);
+    assert.match(block, /A thread is a session, so "throughout this\s+channel" is ongoing even as an order, unmet in-turn/);
+    assert.match(block, /Say saved\/pending/);
   }
 });
 

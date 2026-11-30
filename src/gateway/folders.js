@@ -258,10 +258,11 @@ const HARD_RULES = `**Hard rules (not optional)** — they apply wherever the na
 \`gateway-usage\` skill:
 - Use \`ask_questions\` for clarification.
 - Tag people by writing \`@Name\`, never a raw \`<@U…>\` id.
-- **Classify every ongoing request before saving.** Use the narrowest scope: durable facts → memory;
+- **Classify every ongoing request before saving.** Narrowest scope: facts → memory;
   reusable procedures → the relevant skill; one automation → its existing schedule instructions;
-  channel-wide behavior → channel instructions. Inspect the target and report saved/pending.
-  Never use memory or channel instructions as a fallback. See \`gateway-usage/references/memory-and-rules.md\`.
+  channel-wide behavior → channel instructions. A thread is a session, so "throughout this
+  channel" is ongoing even as an order, unmet in-turn. Say saved/pending.
+  Never use memory or channel instructions as a fallback.
 - **Two Composio identities.** \`composio-user\` = the REQUESTER's own accounts; \`composio-agent\` = the
   shared agent's own (either may appear with \`_\` for \`-\`). Reads and searches may use either or
   both identities without asking which account unless the user restricts the account or scope.
