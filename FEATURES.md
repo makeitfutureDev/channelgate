@@ -246,8 +246,10 @@ in every member's Activity dashboard):
   revision; omitted keeps a value, 0 clears it; a refused or invalid value writes nothing);
   `get_skill_info` shows them. `create_skill` without them answers "ROI: not set" with the
   follow-up to ask. The bundled `skill-authoring` skill tells the agent to ask "how many minutes
-  does one use save, and at what hourly rate?" while creating a skill and to create it anyway
-  when the user does not know. Audit `skill_roi_set` with `via: "mcp"`.
+  does one use save, and at what hourly rate?" BEFORE calling `create_skill` and to wait for the
+  answer (a request to create the skill is not an answer; skipped only when the numbers were given
+  or ROI was declined), and to create it anyway when the user does not know; the `create_skill`
+  description says the same, so both engines see it even without opening the skill. Audit `skill_roi_set` with `via: "mcp"`.
 
 API: `GET …/roi?days=7|30|90`, `POST …/:channelId/:scheduleId/roi` `{ minutesSaved, hourlyRate }`,
 `POST …/roi/skill` `{ slug, minutesSaved, hourlyRate }`, `POST …/roi/default` `{ hourlyRate }` —
@@ -3885,6 +3887,10 @@ their normal streaming behavior.
   instructions, and report saved versus pending changes. Missing skill/schedule editing access
   does not justify a fallback to channel instructions or a declarative memory copy. The memory
   skill and reduced-tool reviewer carry the same boundary.
+- A request meant to outlast the current thread (“Throughout this channel, reply in German.”) is
+  ongoing even when worded as a direct instruction: each thread is a separate session, so the
+  agent saves or proposes it in its scope instead of only complying in that reply, and does not
+  say it applies beyond the thread while it is unsaved or pending.
 - `list_schedules id` returns one conversation-scoped task's complete prompt and configuration.
   `update_schedule` edits its prompt/title in place for the creator or a gateway admin, requiring
   the exact old `expected_prompt` and an atomic row comparison. It retains the job's identity,

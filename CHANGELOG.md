@@ -2,6 +2,12 @@
 
 ## 0.7.1 — in development
 
+- When asked to turn a procedure into a skill, the agent now asks how many minutes one use saves
+  and the hourly rate before creating the skill, instead of creating it first and asking after.
+- A direct request that should hold across the whole channel, such as “Throughout this channel,
+  reply in German.”, is now proposed as a channel instruction (pending until approved) instead of
+  being followed only in the current thread.
+
 - Current Slack, Teams and Google Chat requests now give the agent resolvable names and plain
   user IDs for mentioned people. Replies and newly created schedules can tag them correctly
   instead of guessing a name from a raw ID; unavailable or ambiguous names remain plain identities.

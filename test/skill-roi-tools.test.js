@@ -84,3 +84,22 @@ test("only the skill's editors set its ROI; an admin may set it on a synced skil
   const mixed = await admin("update_skill", { skill: "roi-synced", files: [md("Roi Synced", "edited")], roi_minutes_saved: 12 });
   assert.match(say(mixed), /cannot write to that source[\s\S]*ROI: saves 12 min per use at \$80\/h/);
 });
+
+// Live QA (fire77 SKILL-ROI-CHAT-01, Claude): "Turn the steps above into a skill called X" ran
+// create_skill first and asked the ROI question afterwards, because "ask while creating" and
+// "create it without asking again" read as create-then-ask. Both engines see the bundled skill and
+// the tool description, so both must say: ask BEFORE create_skill, then wait for the answer.
+test("skill-authoring and create_skill ask the ROI question before creating, then wait", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const skill = await readFile(new URL("../src/gateway/skills/bundled/skill-authoring/SKILL.md", import.meta.url), "utf8");
+  assert.match(skill, /## ROI: ask before creating/);
+  assert.match(skill, /Before calling `create_skill`, ask the user once.*end\s+the turn to wait for the answer/s);
+  assert.match(skill, /do not create first and ask afterwards/);
+  assert.match(skill, /unless the user already answered it,\s+and wait for the reply before step 3/);
+  assert.doesNotMatch(skill, /ask while creating/);
+  const defs = new Map();
+  registerSkillTools({ registerTool: (name, def) => defs.set(name, def) }, ctxFromClaims({ channelId: "C_ROI_DESC", slug: "c_roi_desc", authorId: "U_ROI_DESC", threadKey: "1700000000.000901", principalTrusted: true, engine: "codex", toolset: "full" }));
+  const create = defs.get("create_skill");
+  assert.match(create.description, /ask the user for them BEFORE calling create_skill and wait for the answer/);
+  assert.match(create.inputSchema.roi_minutes_saved.description, /ask the user before creating the skill/);
+});
