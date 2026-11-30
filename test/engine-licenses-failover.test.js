@@ -19,7 +19,7 @@ process.env.SESSION_KEEPALIVE = "0";
 const { setUser, upsertChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { saveSettings, getSettings } = await import("../src/config/settings.js");
 const { runMessage, resetEngineCooldowns } = await import("../src/gateway/run.js");
-const { getSessionEngine } = await import("../src/gateway/sessions.js");
+const { getSession, getSessionEngine } = await import("../src/gateway/sessions.js");
 const { setThreadEngine, setThreadModel } = await import("../src/gateway/thread-engine.js");
 const { createLicense, deleteLicense } = await import("../src/config/engine-licenses.js");
 const { licenseLoginHome } = await import("../src/engines/license-state.js");
@@ -355,4 +355,107 @@ test("a harness pinned by hand is not traded for the other one when it is switch
   await channel("D_LIC_OFFDEFAULT", "lic-offdefault", { engine: "codex" });
   const defaulted = await turn("D_LIC_OFFDEFAULT", "U_LIC_OFFPIN", "hello", "2012.020");
   assert.equal(defaulted.engine, "claude");
+});
+
+test("a pinned thread resumes the session another license of its selection answered with (QST-05)", async () => {
+  fresh();
+  const second = signedInLicense("Session seat");
+  await setUser("U_LIC_RESUME", { name: "Lic Resume", approved: true, isAdmin: false });
+  const entry = await channel("D_LIC_RESUME", "lic-resume", { engine: "claude" });
+  await setThreadEngine(entry.slug, "2013.010", "codex", { licensePool: [second.id] });
+
+  const moved = await turn("D_LIC_RESUME", "U_LIC_RESUME", "CODEX_STUB_LIMIT_DEFAULT_LICENSE first", "2013.010");
+  assert.equal(moved.engine, second.id);
+  assert.equal(await getSessionEngine(entry.slug, "2013.010"), second.id);
+  const held = await getSession(entry.slug, "2013.010");
+  assert.ok(held, "the answering license's session is the thread's session");
+
+  const before = backend.calls.spawn.length;
+  const next = await turn("D_LIC_RESUME", "U_LIC_RESUME", "CODEX_STUB_LIMIT_DEFAULT_LICENSE and again", "2013.010");
+  assert.equal(next.engine, second.id, "the turn continues on the license that holds the session");
+  assert.equal(next.isNew, false, "a same-harness license move is a resume, never a fresh session");
+  assert.ok(!next.fellBack, "nothing failed, so nothing moved");
+  assert.equal(await getSession(entry.slug, "2013.010"), held, "the stored session id is kept");
+  const spawns = backend.calls.spawn.slice(before);
+  assert.equal(spawns.length, 1, "one spawn: no limited first-license attempt, no fresh mint");
+  assert.ok(String(spawns[0].env?.CODEX_HOME || "").endsWith(`.cg-licenses/${second.id}`), "on the session license's own login directory");
+  assert.ok(JSON.stringify(spawns[0]).includes(`"resume"`) && JSON.stringify(spawns[0]).includes(held), "codex exec resume <stored id>");
+});
+
+test("re-saving the same pin (a `codex …` directive in a pinned thread) keeps resuming the moved session", async () => {
+  fresh();
+  const second = signedInLicense("Directive seat");
+  await setUser("U_LIC_SAMEPIN", { name: "Lic Same Pin", approved: true, isAdmin: false });
+  const entry = await channel("D_LIC_SAMEPIN", "lic-samepin", { engine: "claude" });
+  await setThreadEngine(entry.slug, "2013.015", "codex", { licensePool: [second.id] });
+  const moved = await turn("D_LIC_SAMEPIN", "U_LIC_SAMEPIN", "CODEX_STUB_LIMIT_DEFAULT_LICENSE first", "2013.015");
+  assert.equal(moved.engine, second.id);
+  const held = await getSession(entry.slug, "2013.015");
+
+  // The directive path re-saves the pin it found; nothing about the selection changed.
+  await setThreadEngine(entry.slug, "2013.015", "codex", { licensePool: [second.id] });
+  const next = await turn("D_LIC_SAMEPIN", "U_LIC_SAMEPIN", "CODEX_STUB_LIMIT_DEFAULT_LICENSE continue", "2013.015");
+  assert.equal(next.engine, second.id, "still on the license that holds the session");
+  assert.equal(next.isNew, false, "re-saving the same pin is not a re-pick");
+  assert.equal(await getSession(entry.slug, "2013.015"), held);
+});
+
+test("a pinned thread on its session license still moves back to the selection's first license when that one is limited", async () => {
+  fresh();
+  const second = signedInLicense("Back seat");
+  await setUser("U_LIC_BACK", { name: "Lic Back", approved: true, isAdmin: false });
+  const entry = await channel("D_LIC_BACK", "lic-back", { engine: "claude" });
+  await setThreadEngine(entry.slug, "2013.020", "codex", { licensePool: [second.id] });
+  await turn("D_LIC_BACK", "U_LIC_BACK", "CODEX_STUB_LIMIT_DEFAULT_LICENSE first", "2013.020");
+  assert.equal(await getSessionEngine(entry.slug, "2013.020"), second.id);
+  resetEngineCooldowns();
+
+  const result = await turn("D_LIC_BACK", "U_LIC_BACK", "CODEX_STUB_LIMIT_ALL_LICENSES", "2013.020").catch((error) => error);
+  // Every license is limited: the walk covered the first license too, and never crossed harnesses.
+  assert.ok(result instanceof Error, "all licenses limited ends the pinned turn");
+  assert.notEqual(result.details?.askFallback?.to, "claude", "a pinned harness is never traded away");
+  assert.ok((result.details?.alsoFailed || []).includes("codex"), `the selection's first license was tried (${JSON.stringify(result.details?.alsoFailed)})`);
+});
+
+test("a person who re-picks the thread onto another license starts there, never on the license the old session holds", async () => {
+  fresh();
+  const eu = signedInLicense("Re-pick seat");
+  await setUser("U_LIC_REPICK", { name: "Lic Repick", approved: true, isAdmin: false });
+  const entry = await channel("D_LIC_REPICK", "lic-repick", { engine: "claude" });
+  // Pinned to the default Codex license with "any" further license; one ordinary turn on it.
+  await setThreadEngine(entry.slug, "2013.030", "codex", { licensePool: "" });
+  const first = await turn("D_LIC_REPICK", "U_LIC_REPICK", "hello", "2013.030");
+  assert.equal(first.engine, "codex");
+  assert.equal(await getSessionEngine(entry.slug, "2013.030"), "codex");
+
+  // The person picks the other license for this thread. Nothing failed: the pick is the ask.
+  await setThreadEngine(entry.slug, "2013.030", eu.id, { licensePool: "" });
+  const before = backend.calls.spawn.length;
+  const next = await turn("D_LIC_REPICK", "U_LIC_REPICK", "hello again", "2013.030");
+  assert.equal(next.engine, eu.id, "the turn runs on the license the person picked");
+  assert.equal(next.isNew, true, "the old license's session is not resumed on the new pick");
+  assert.equal(await getSessionEngine(entry.slug, "2013.030"), eu.id);
+  const spawns = backend.calls.spawn.slice(before);
+  assert.ok(spawns.length >= 1 && String(spawns[0].env?.CODEX_HOME || "").endsWith(`.cg-licenses/${eu.id}`), "spawned in the picked license's own login directory");
+});
+
+test("a re-pick to a license whose explicit list names the moved-to license also starts on the pick", async () => {
+  fresh();
+  const second = signedInLicense("List seat");
+  const third = signedInLicense("Picked seat");
+  await setUser("U_LIC_REPICK_LIST", { name: "Lic Repick List", approved: true, isAdmin: false });
+  const entry = await channel("D_LIC_REPICK_LIST", "lic-repick-list", { engine: "claude" });
+  await setThreadEngine(entry.slug, "2013.040", "codex", { licensePool: [second.id] });
+  // The first license is limited: the turn moves within the selection and the session follows it.
+  const moved = await turn("D_LIC_REPICK_LIST", "U_LIC_REPICK_LIST", "CODEX_STUB_LIMIT_DEFAULT_LICENSE first", "2013.040");
+  assert.equal(moved.engine, second.id);
+  assert.equal(await getSessionEngine(entry.slug, "2013.040"), second.id);
+  resetEngineCooldowns();
+
+  // A person now picks the third license, listing the second as its alternative.
+  await setThreadEngine(entry.slug, "2013.040", third.id, { licensePool: [second.id] });
+  const next = await turn("D_LIC_REPICK_LIST", "U_LIC_REPICK_LIST", "hello again", "2013.040");
+  assert.equal(next.engine, third.id, "the recorded move belonged to the previous pick");
+  assert.equal(next.isNew, true);
+  assert.equal(await getSessionEngine(entry.slug, "2013.040"), third.id);
 });

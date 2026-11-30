@@ -63,6 +63,7 @@ import { modelBelongsToEngine, unservedModelReason, effortBelongsToModel, fallba
 import { codexHarnessFor } from "./channel-codex-paths.js";
 import { engineRuntimeTarget } from "./engine-target.js";
 import { LICENSE_POOL_ANY, licensePoolCandidates, readLicensePool, selectableLicenses } from "./license-pool.js";
+import { poolAfterSessionMove, recordSelectionMove, selectionSessionLicense } from "./selection-session.ts";
 import { writeFile, rm, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { gatewayRoot, runTmpDir, workspaceRoot } from "../config/paths.js";
@@ -827,7 +828,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // A selection that names no further licenses moves through EVERY license of its harness this
   // conversation may use ("any"): the enabled, approved, conversation-available ones, filtered live
   // by licensePoolCandidates. An explicit list keeps its own order.
-  const licensePool = (overrides?.engine && ENGINES.includes(overrides.engine) ? readLicensePool(overrides.licensePool)
+  let licensePool = (overrides?.engine && ENGINES.includes(overrides.engine) ? readLicensePool(overrides.licensePool)
     : threadEngine ? await getThreadLicensePool(entry.slug, threadKey)
       : channelEngine ? readLicensePool(meta.licensePool) : getEnginePool()) || LICENSE_POOL_ANY;
   // The harness that selection was made for. A turn that ends up on the OTHER harness (a thread
@@ -843,6 +844,22 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // its own reasons: did a PERSON name this harness for this thread/run? It decides whether
   // automatic cross-engine failover is allowed to answer as the other harness (see below).
   const enginePinnedByUser = engineExplicit;
+  // The selection a person pinned, before a resume below re-points the turn: a move this turn makes
+  // within it is recorded against THIS pin, so a later re-pick never inherits it.
+  const pinnedSelection = enginePinnedByUser ? { engine, pool: licensePool } : null;
+  // A pinned selection whose last turn MOVED to another of its licenses keeps that license's
+  // session: the harness did not change, so this is a resume, not a switch. Only a move recorded
+  // under this same pin counts; a person's re-pick starts on the license they picked
+  // (selection-session.ts).
+  if (engineExplicit && !presetSessionId && !forkSourceSessionId) {
+    const pinnedModel = [overrides?.model, await getThreadModel(entry.slug, threadKey)].find((m) => m && modelBelongsToEngine(m, engine)) || "";
+    const held = selectionSessionLicense({ slug: entry.slug, threadKey, engine, pool: licensePool, sessionEngine: await getSessionEngine(entry.slug, threadKey), meta: channelMeta, model: pinnedModel });
+    if (held) {
+      console.log(`[gateway] ${entry.slug}/${threadKey}: this thread's session belongs to ${held}, another license of its selection — continuing on ${held}`);
+      licensePool = poolAfterSessionMove({ engine, pool: licensePool, held, meta: channelMeta, model: pinnedModel });
+      engine = held;
+    }
+  }
   const requestedEngine = engine;
 
   // A sudo thread is admin-only even if the channel itself admits this author. Return a normal
@@ -2149,7 +2166,10 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       }
     }
     assertCompletedTurn(cx, fallbackEngine, prior || "");
-    if (cx.sessionId) await promoteFallbackSession(entry.slug, threadKey, fallbackEngine, cx.sessionId, sessionGen, runtimeStampFor(fallbackEngine));
+    if (cx.sessionId && await promoteFallbackSession(entry.slug, threadKey, fallbackEngine, cx.sessionId, sessionGen, runtimeStampFor(fallbackEngine))
+      && pinnedSelection && sameHarness(fallbackEngine, pinnedSelection.engine)) {
+      recordSelectionMove(entry.slug, threadKey, { ...pinnedSelection, license: fallbackEngine });
+    }
     cx = transientRetryNote(fallbackEngine, cx);
     // `fellBack`/`fallbackFrom` are the engine-agnostic truth; `fellBackToCodex` is the original
     // Claude→Codex-only flag, still emitted so existing consumers keep working.

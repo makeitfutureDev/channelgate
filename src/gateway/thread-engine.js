@@ -54,8 +54,13 @@ export async function getThreadEngine(slug, threadKey) {
 // pick left behind belonged to that pick, so it goes. Callers that pin a whole selection pass it.
 export async function setThreadEngine(slug, threadKey, engine, { licensePool = "" } = {}) {
   const pinned = VALID.has(engine) ? engine : "";
+  const pool = pinned ? storeLicensePool(readLicensePool(licensePool)) : "";
+  // A license move recorded under the previous pin (selection-session.ts) never outlives a pick
+  // that changes the engine or pool; re-saving the same pin (a `codex …` directive in a thread
+  // already pinned to it, a model-only change) keeps it.
+  if (getOverride(slug, threadKey, "engine") !== pinned || getOverride(slug, threadKey, "license_pool") !== pool) setOverride(slug, threadKey, "selection_move", "");
   setOverride(slug, threadKey, "engine", pinned);
-  setOverride(slug, threadKey, "license_pool", pinned ? storeLicensePool(readLicensePool(licensePool)) : "");
+  setOverride(slug, threadKey, "license_pool", pool);
 }
 
 // The MORE licenses of the pinned license's harness this thread may move to when it fails
@@ -66,7 +71,9 @@ export async function getThreadLicensePool(slug, threadKey) {
 }
 
 export async function setThreadLicensePool(slug, threadKey, pool) {
-  setOverride(slug, threadKey, "license_pool", storeLicensePool(readLicensePool(pool)));
+  const stored = storeLicensePool(readLicensePool(pool));
+  if (getOverride(slug, threadKey, "license_pool") !== stored) setOverride(slug, threadKey, "selection_move", "");
+  setOverride(slug, threadKey, "license_pool", stored);
 }
 
 // Which harness is a thread ACTUALLY on right now — the read-only twin of the engine resolution
@@ -145,8 +152,12 @@ export function setThreadRuntimeOverrides(slug, threadKey, { engine = "", model 
     if (expected && ["engine", "model", "effort"].some(kind => getOverride(slug, threadKey, kind) !== expected[kind])) {
       throw new Error("Thread settings changed. Reopen General before applying your changes.");
     }
+    const pool = engine ? storeLicensePool(readLicensePool(licensePool)) : "";
+    // A license move recorded under the previous pin (selection-session.ts) ends with that pin; a
+    // model or effort change that keeps the pin keeps it.
+    if (getOverride(slug, threadKey, "engine") !== engine || getOverride(slug, threadKey, "license_pool") !== pool) setOverride(slug, threadKey, "selection_move", "");
     setOverride(slug, threadKey, "engine", engine);
-    setOverride(slug, threadKey, "license_pool", engine ? storeLicensePool(readLicensePool(licensePool)) : "");
+    setOverride(slug, threadKey, "license_pool", pool);
     setOverride(slug, threadKey, "model", String(model || "").trim());
     setOverride(slug, threadKey, "effort", String(effort || "").trim());
     if (clean !== undefined) setOverride(slug, threadKey, "clean", clean ? "1" : "");
@@ -202,7 +213,7 @@ export async function clearThreadRuntimeOverrides(slugs) {
   if (!list.length) return 0;
   const placeholders = list.map(() => "?").join(",");
   const result = getDb()
-    .prepare(`DELETE FROM thread_overrides WHERE kind IN ('engine', 'license_pool', 'model', 'effort', 'skill_model') AND slug IN (${placeholders})`)
+    .prepare(`DELETE FROM thread_overrides WHERE kind IN ('engine', 'license_pool', 'selection_move', 'model', 'effort', 'skill_model') AND slug IN (${placeholders})`)
     .run(...list);
   return Number(result.changes || 0);
 }
