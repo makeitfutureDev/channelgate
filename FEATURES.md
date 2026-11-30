@@ -6200,7 +6200,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   (`todo_completed` → boolean) on add/update; empty arrays clear assignees/dates and false reopens
   completed items. Readback preserves these values. Message columns accept source
   permalinks as native clickable references, attachment columns accept existing Slack file IDs, and
-  link columns accept URLs or labeled link objects; reads retain their URLs and file IDs. Empty arrays
+  link columns accept URLs or labeled link objects; reads retain their URLs and file IDs. Slack
+  `<url>` / `<url|label>` link markup in a link or message value is stored as the bare URL (a label
+  that is more than the URL becomes the link's display name), whatever the engine passes. Empty arrays
   clear these typed fields. `list_id` accepts a raw F-id or a
   pasted List URL. A newly created standalone List is immediately granted write access to the current
   conversation, so members can see and edit it; sharing failure is reported instead of returning an

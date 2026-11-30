@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- A link pasted in Slack and added to a Slack List Link column now opens the link itself. Before,
+  Codex could store Slack's `<https://…|…>` link markup in the cell, so clicking it opened a broken
+  Slack page instead of the site. Message-column links are cleaned the same way.
+
 - “Check every minute whether X exists, stop after three checks” is now answered with a real loop
   in the same thread on Claude Code, instead of a chain of separate one-time scheduled tasks. On
   Codex, which has no loop tools, the agent says so and offers a scheduled task, explaining how it
