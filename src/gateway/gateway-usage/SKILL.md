@@ -92,6 +92,10 @@ facts → memory; reusable task procedures → the relevant skill; changes to on
 existing schedule instructions; behavior across this conversation → channel instructions.
 Read `references/memory-and-rules.md`, inspect the existing target, choose the narrowest scope,
 and report where the change was saved or is pending. Do not default to channel instructions.
+A request meant to outlast this thread (“throughout this channel”, “in every thread”) is ongoing
+even when worded as a direct instruction: every thread is a separate session, so following it
+only in this reply does not honor it. Save or propose it in its scope; until it is saved, do not
+say it applies beyond this thread.
 
 ## The eight rules that apply to EVERY turn
 

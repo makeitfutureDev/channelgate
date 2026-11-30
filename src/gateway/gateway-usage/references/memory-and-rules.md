@@ -3,6 +3,10 @@
 **Classify every ongoing request before saving it.** “Always”, “from now on”, “remember”, and
 “every day” express persistence, not its destination. Choose the narrowest scope that covers the
 user's intent; respect an explicitly named destination. Read the relevant existing content first.
+Scope words such as “throughout this channel” or “in every thread” make a request ongoing even when
+it is phrased as a direct instruction (“Throughout this channel, reply in German.”). Each thread is
+a separate session, so following it only in the current reply does not honor it: save or propose
+it, and do not claim it applies beyond this thread until it is saved.
 
 | The request changes… | Save it in… | Example |
 | --- | --- | --- |

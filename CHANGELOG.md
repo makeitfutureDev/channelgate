@@ -4,6 +4,9 @@
 
 - When asked to turn a procedure into a skill, the agent now asks how many minutes one use saves
   and the hourly rate before creating the skill, instead of creating it first and asking after.
+- A direct request that should hold across the whole channel, such as “Throughout this channel,
+  reply in German.”, is now proposed as a channel instruction (pending until approved) instead of
+  being followed only in the current thread.
 
 - Current Slack, Teams and Google Chat requests now give the agent resolvable names and plain
   user IDs for mentioned people. Replies and newly created schedules can tag them correctly
@@ -12,6 +15,12 @@
 - Agent mail now redacts the source channel's, requester's and source thread's hidden variables
   before storing an opener or explicit continuation, posting it into the other channel or
   passing it to that channel's agent. This applies to Slack and Google Chat.
+
+- ROI totals on the Automations board and the ROI page now add up each item's exact AI cost
+  instead of its cent-rounded one, so a band holding a single automation shows that automation's
+  own multiple (for example 251.9x, not 249x, for a $0.237 cost). The ROI page's headline cost
+  still covers the whole AI spend in its scope, so it matches an automation only when nothing
+  else was spent.
 
 - A Claude turn that keeps trying to end while its own background subagent is still running now
   says that the subagent's work is being abandoned. The Claude CLI overrides a Stop hook after 8
