@@ -12,7 +12,9 @@
 
 - ROI totals on the Automations board and the ROI page now add up each item's exact AI cost
   instead of its cent-rounded one, so a band holding a single automation shows that automation's
-  own multiple (for example 251.9x, not 249x, for a $0.237 cost).
+  own multiple (for example 251.9x, not 249x, for a $0.237 cost). The ROI page's headline cost
+  still covers the whole AI spend in its scope, so it matches an automation only when nothing
+  else was spent.
 
 - A Claude turn that keeps trying to end while its own background subagent is still running now
   says that the subagent's work is being abandoned. The Claude CLI overrides a Stop hook after 8

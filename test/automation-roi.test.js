@@ -50,6 +50,9 @@ test("the ROI arithmetic: hours, value, net and multiple; the default rate; unkn
   assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(subCent))).sort(), Object.keys(subCent).sort());
   assert.equal(roi.roiTotals([JSON.parse(JSON.stringify(subCent))]).multiple, 249);
   assert.equal(roi.roiTotals([{ ...subCent }]).multiple, 251.9);
+  assert.equal(roi.exactCostUsd(subCent), 0.2372048);
+  assert.equal(roi.exactCostUsd(JSON.parse(JSON.stringify(subCent))), 0.24);
+  assert.equal(roi.exactCostUsd({ costUsd: null }), 0);
 
   assert.equal(roi.roiCounts({ status: "succeeded", deliveryStatus: "delivered" }), true);
   assert.equal(roi.roiCounts({ status: "no-op", deliveryStatus: "suppressed" }), true);

@@ -59,6 +59,9 @@ export function roiOf({ minutes = 0, rate = 0, defaultRate = 0, counted = 0, cos
   };
 }
 
+// One item's AI cost before rounding (its rounded costUsd when it carries no exact figures).
+export const exactCostUsd = (r) => (r?.[EXACT] ? r[EXACT].costUsd : r?.costUsd) || 0;
+
 // Totals over the CONFIGURED items only: an item without inputs has no value to add, so its cost
 // is reported beside the total (unconfiguredCostUsd), never subtracted from someone else's value.
 // The sums use each item's exact figures (when it came from roiOf), so a band holding one item
