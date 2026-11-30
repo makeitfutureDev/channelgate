@@ -238,8 +238,10 @@ in every member's Activity dashboard):
   revision; omitted keeps a value, 0 clears it; a refused or invalid value writes nothing);
   `get_skill_info` shows them. `create_skill` without them answers "ROI: not set" with the
   follow-up to ask. The bundled `skill-authoring` skill tells the agent to ask "how many minutes
-  does one use save, and at what hourly rate?" while creating a skill and to create it anyway
-  when the user does not know. Audit `skill_roi_set` with `via: "mcp"`.
+  does one use save, and at what hourly rate?" BEFORE calling `create_skill` and to wait for the
+  answer (a request to create the skill is not an answer; skipped only when the numbers were given
+  or ROI was declined), and to create it anyway when the user does not know; the `create_skill`
+  description says the same, so both engines see it even without opening the skill. Audit `skill_roi_set` with `via: "mcp"`.
 
 API: `GET …/roi?days=7|30|90`, `POST …/:channelId/:scheduleId/roi` `{ minutesSaved, hourlyRate }`,
 `POST …/roi/skill` `{ slug, minutesSaved, hourlyRate }`, `POST …/roi/default` `{ hourlyRate }` —

@@ -2,6 +2,8 @@
 
 ## 0.7.1 — in development
 
+- When asked to turn a procedure into a skill, the agent now asks how many minutes one use saves
+  and the hourly rate before creating the skill, instead of creating it first and asking after.
 - A direct request that should hold across the whole channel, such as “Throughout this channel,
   reply in German.”, is now proposed as a channel instruction (pending until approved) instead of
   being followed only in the current thread.

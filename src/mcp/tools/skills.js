@@ -88,7 +88,7 @@ function withModelFrontmatter(files, model, skill = null) {
 // successful use saves and the hourly rate of that work, the same organization-wide record the
 // ROI board edits. Omitted keeps the stored value, 0 clears it.
 const ROI_INPUT = {
-  roi_minutes_saved: z.number().min(0).max(ROI_MAX_MINUTES).optional().describe("ROI: minutes of manual work ONE successful use of this skill saves (ask the user while creating it). 0 clears it; omit to keep the stored value."),
+  roi_minutes_saved: z.number().min(0).max(ROI_MAX_MINUTES).optional().describe("ROI: minutes of manual work ONE successful use of this skill saves (ask the user before creating the skill). 0 clears it; omit to keep the stored value."),
   roi_hourly_rate: z.number().min(0).max(ROI_MAX_RATE).optional().describe("ROI: hourly rate in US dollars of the work the skill saves. 0 (or omitted on create) uses the gateway's default rate; omit on update to keep the stored value."),
 };
 const roiGiven = (a) => a.roi_minutes_saved !== undefined || a.roi_hourly_rate !== undefined;
@@ -505,7 +505,7 @@ export function register(server, ctx) {
   server.registerTool(
     "create_skill",
     {
-      description: "Create a NEW skill from files (SKILL.md with name + description frontmatter is required; add references/*, scripts/* as needed). Where it lives: by default a CHANNEL skill of this conversation (active here automatically, editable by its members; in a DM, a personal skill). Only when the user explicitly asks for an organization-wide skill pass scope \"organization\": an admin's goes straight into the shared library; anyone else's is created here as a channel skill and an admin is asked to promote it. personal:true keeps it private to you. No approval card for channel or personal skills. Optional `model`: the model (and so the engine) this skill works best with, written into the SKILL.md `model:` frontmatter — honored when a conversation allows skill engine/model swapping. Optional ROI inputs `roi_minutes_saved` / `roi_hourly_rate` (minutes one use saves, USD hourly rate) feed the ROI board — ask the user for them while creating the skill. Read the skill-authoring skill first.",
+      description: "Create a NEW skill from files (SKILL.md with name + description frontmatter is required; add references/*, scripts/* as needed). Where it lives: by default a CHANNEL skill of this conversation (active here automatically, editable by its members; in a DM, a personal skill). Only when the user explicitly asks for an organization-wide skill pass scope \"organization\": an admin's goes straight into the shared library; anyone else's is created here as a channel skill and an admin is asked to promote it. personal:true keeps it private to you. No approval card for channel or personal skills. Optional `model`: the model (and so the engine) this skill works best with, written into the SKILL.md `model:` frontmatter — honored when a conversation allows skill engine/model swapping. Optional ROI inputs `roi_minutes_saved` / `roi_hourly_rate` (minutes one use saves, USD hourly rate) feed the ROI board — ask the user for them BEFORE calling create_skill and wait for the answer, unless the request already gave them or declined. Read the skill-authoring skill first.",
       inputSchema: {
         slug: z.string().optional().describe("Folder name; defaults to the frontmatter name, slugified"),
         files: z.array(FILE_INPUT).min(1),
