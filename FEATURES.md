@@ -1649,7 +1649,12 @@ unchanged.
   resumes that session instead of starting fresh with the chat transcript replayed; the
   selection's first license joins the walk again if the session's license cannot answer. The
   harness is never traded, and a model somebody pinned that the session's license cannot serve
-  keeps the turn on the pinned license (`src/gateway/selection-session.ts`).
+  keeps the turn on the pinned license (`src/gateway/selection-session.ts`). Only a recorded MOVE
+  counts: the move is stored with the pin it happened under (`thread_overrides` kind
+  `selection_move`) and every pin write that changes the license or its alternatives clears it, so
+  a person's re-pick (`/model`, a harness or model shortcut, the Teams/Google Chat settings, a
+  per-run override naming another license) always starts on the license they picked. A selection
+  of "any license" puts its first license back ahead of the others in registry order.
 - **Every surface asks the same steps.** Admin web: Settings → *Engine licenses* (its own
   section since 2026-11-20) lists each license under "Claude Code licenses" / "Codex licenses" with its
   type and status, and adds, edits, verifies, signs in and removes the added ones

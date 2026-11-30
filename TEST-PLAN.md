@@ -1792,6 +1792,14 @@ live case runs once per harness, because the proof is which sign-in resumes the 
 - [x] Same file, "a pinned thread on its session license still moves back to the selection's first
       license when that one is limited": with every license limited, the walk from `second`
       includes `codex` and never offers Claude.
+- [x] Same file, "a person who re-picks the thread onto another license starts there, never on the
+      license the old session holds": pin `codex` pool `""`, one turn (session on `codex`), then
+      `setThreadEngine(slug, key, eu, { licensePool: "" })`; the next turn runs on `eu`, spawns in
+      `eu`'s `CODEX_HOME` and returns `isNew=true`. Fails on 75279a1b (resumed on `codex`).
+- [x] Same file, "a re-pick to a license whose explicit list names the moved-to license also starts
+      on the pick": pin `codex` pool `[second]`, a limited turn moves the session to `second`, then
+      a re-pick to `third` with pool `[second]`; the next turn runs on `third` with `isNew=true`.
+      Fails on 75279a1b (resumed on `second`).
 - [ ] Live, Claude and Codex: in a test channel with two signed-in licenses of the harness, pin a
       new thread to the first license with the second in its pool (`/model` → this thread), make
       the first license answer with its usage limit (or wait for a real limit) and send
@@ -1799,7 +1807,10 @@ live case runs once per harness, because the proof is which sign-in resumes the 
       the first answer names the move to the second license; the second turn's `run_config` has
       `engine` = the second license, `sessionEngine` = the same, `isNewSession=false`, the
       `sessions` row keeps its `session_id`, and the answer is "teal" with no
-      "previous session was lost" replay. Restore: clear the thread pin.
+      "previous session was lost" replay. Then pick the FIRST license again for this thread
+      (`/model` → this thread) and send `@bot hello`. Pass: that turn's `run_config` has `engine` =
+      the first license and `isNewSession=true` (a re-pick is never answered by the moved-to
+      license). Restore: clear the thread pin.
 
 ## hono advisory GHSA-4m76-xfj5-7975 (2026-11-21)
 

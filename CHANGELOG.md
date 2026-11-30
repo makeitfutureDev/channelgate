@@ -5,7 +5,8 @@
 - A thread pinned to a license keeps its conversation after a license move. When the pinned
   license hit its usage limit and another license of the same selection answered, every later
   turn used to start a fresh session with only the chat transcript replayed; it now resumes the
-  session on the license that answered.
+  session on the license that answered. A person who then picks a different license for the
+  thread still starts on the license they picked.
 
 - A link pasted in Slack and added to a Slack List Link column now opens the link itself. Before,
   Codex could store Slack's `<https://…|…>` link markup in the cell, so clicking it opened a broken
