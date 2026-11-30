@@ -6142,7 +6142,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   `reminders.md` — and a series of one-time `in_minutes` schedules is named as never acceptable. A
   harness without pacing tools (Codex) says so and only OFFERS `create_schedule`, naming its
   differences (fresh context-less session per fire, the channel's default engine, the 60-minute
-  recurring floor), and creates it only after the user accepts. → TEST-PLAN: Automation.
+  recurring floor), and creates it only after the user accepts; the `gateway-usage` routing row
+  itself names all three differences, so a reply that reads only the skill entry still states the
+  engine change. → TEST-PLAN: Automation.
 - Reminder schedules (`kind:"reminder"`): post a SINGLE message (no Claude run, no token cost) rather
   than running a session. With `ack:true` the reminder requires a ✅ — if nobody reacts within
   `ack_escalate_minutes` (default 120) the bot posts a 2nd notice, then after `ack_dm_minutes`

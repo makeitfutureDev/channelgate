@@ -63,4 +63,11 @@ test("loops.md and reminders.md tell a harness without pacing tools to offer, no
   assert.match(reminders, /OFFER a schedule; create it only after the user accepts/);
   const skill = guide("SKILL.md");
   assert.match(skill, /counted short check \("every minute, 3 times"\) \| `references\/loops\.md`/);
+  // ART-005 Codex (fire87): reading only SKILL.md, Codex offered a schedule naming the fresh session
+  // and the floor but not the engine change. The routing row itself names all three differences.
+  const row = skill.split("\n").find((line) => line.includes('counted short check ("every minute, 3 times")')) || "";
+  assert.match(row, /only OFFER `create_schedule`/);
+  assert.match(row, /fresh session without this thread/);
+  assert.match(row, /runs on the channel's default engine \(not this thread's harness\)/);
+  assert.match(row, /recurring floor/);
 });
