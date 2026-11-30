@@ -1,5 +1,15 @@
 # ChannelGate — Features
 
+## Inbound mentions carry names and tool identities
+
+Slack, Microsoft Teams and Google Chat give the engine a mentioned person's resolvable `@Name`
+and plain user ID in the current request, so replies and newly scheduled tasks can retain real
+mentions. The name is checked against the same directory and matcher used for outbound replies.
+Missing, ambiguous, broadcast-like or unsupported aliases stay plain identities rather than
+invented pings. Native mention gates, authorization, selectors and command recognition use their
+original input. Teams Graph edits/reaction source messages and Google Chat reaction source
+messages retain the same mention context. Existing stored schedules are not rewritten.
+
 ## Stopping retires discarded Slack queue cards
 
 Stopping a Slack thread or channel cancels its active and queued requests and changes every discarded busy-thread card to a plain cancelled message without Queue, Steer or Cancel controls. Durable cancellation completes before Slack cleanup; unrelated threads remain untouched by a thread stop.

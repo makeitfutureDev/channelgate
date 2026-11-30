@@ -29,6 +29,9 @@ export function makeInbound({
   userName = "",
   userEmail = "",
   text = "",
+  // Optional engine-only source and provider mention metadata. `text` remains the control input.
+  promptText = null,
+  mentions = /** @type {import("./inbound-mentions.ts").InboundMention[]} */ ([]),
   mentionsBot = false,
   trigger = "message",
   reactionAction = "",
@@ -56,6 +59,8 @@ export function makeInbound({
     userName: String(userName || ""),
     userEmail: String(userEmail || ""),
     text: String(text || ""),
+    promptText: promptText == null ? null : String(promptText),
+    mentions: Array.isArray(mentions) ? mentions : [],
     // Whether the bot was explicitly addressed. Outside a DM this is the gate: no mention, no run.
     mentionsBot: Boolean(mentionsBot),
     trigger: ["message", "edit", "reaction"].includes(trigger) ? trigger : "message",

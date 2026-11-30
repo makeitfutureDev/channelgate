@@ -19,8 +19,9 @@ function reactionTransition(value) {
   if (!flags.includes("reactionAdded")) return "";
   return flags.every(flag => flag === "reactionAdded") ? "added" : "removed";
 }
-function plainBody(body) {
-  let text = stripMentionTags(body?.content);
+function plainBody(body, mentionTokens = null) {
+  let text = mentionTokens ? String(body?.content || "").replace(/<at\b[^>]*>[^<]*<\/at>/gi,
+    token => mentionTokens.get(token) || " ") : stripMentionTags(body?.content);
   if (String(body?.contentType).toLowerCase() === "html") {
     text = text.replace(/<br\s*\/?\s*>/gi, "\n").replace(/<\/(?:p|div)>/gi, "\n").replace(/<[^>]*>/g, "");
     text = text.replace(/&(lt|gt|amp|quot|apos|nbsp);/g, (_, entity) => ({ lt: "<", gt: ">", amp: "&", quot: '"', apos: "'", nbsp: " " })[entity]);
@@ -73,6 +74,24 @@ export async function normalizeGraphEvents(message, row, { botId, resolveMember,
   const body = plainBody(message.body);
   const result = [];
   const members = new Map();
+  let promptData;
+  async function mentionPrompt() {
+    if (!/<at\b/i.test(String(message.body?.content || ""))) return {};
+    const tokens = new Map(), mentions = [];
+    for (const token of String(message.body?.content || "").matchAll(/<at\b[^>]*>([^<]*)<\/at>/gi)) {
+      const index = /\bid=["']([^"']+)["']/i.exec(token[0])?.[1];
+      const entity = (message.mentions || []).find(m => index != null ? String(m.id) === index : m.mentionText === token[1]);
+      const nativeId = entity?.mentioned?.user?.id || entity?.mentioned?.application?.id;
+      const bot = Boolean(nativeId) && [appId, botId].includes(nativeId);
+      let member = null;
+      try { if (nativeId && !bot) member = await resolveMember(nativeId); } catch { /* name fallback */ }
+      const marker = `[mentioned user ${mentions.length}]`;
+      tokens.set(token[0], marker);
+      mentions.push({ token: marker, id: String(member?.id || nativeId || "unknown"),
+        name: String(entity?.mentionText || token[1]), bot });
+    }
+    return { promptText: plainBody(message.body, tokens), mentions };
+  }
   async function emit(actorId, trigger, stamp, reactionAction = "") {
     if (!actorId) return;
     if (!members.has(actorId)) members.set(actorId, await resolveMember(actorId));
@@ -91,6 +110,7 @@ export async function normalizeGraphEvents(message, row, { botId, resolveMember,
       replyToId: reaction ? String(message.id) : quotedReplyId({ text: message.body?.content }),
       trigger, reactionAction, userId: member.id, userName: member.name, userEmail: member.email,
       text: reaction && ownBot ? "Continue the task from this message." : body || ((message.attachments || []).length ? "Handle the attached message." : ""),
+      ...(!(reaction && ownBot) ? await (promptData ??= mentionPrompt()) : {}),
       mentionsBot,
       // Graph attachment retrieval has a separate permission path. Preserve descriptors so the
       // shared attachment sink reports unavailable files instead of silently dropping them.
