@@ -10533,6 +10533,11 @@ pass. Many checks are manual (require a real Slack workspace + an authenticated 
   `in_minutes` schedules, and tell a harness without pacing tools to OFFER a schedule and create it
   only on acceptance. All three new tests failed before the fix (the old rule said "also uses a
   schedule/watcher").
+- [x] `node --test test/loop-routing-guidance.test.ts` (ART-005 Codex, fire87): the
+  `gateway-usage` routing row for a counted short check itself tells a harness without pacing tools
+  to only OFFER `create_schedule` and name all three differences (fresh session without this thread,
+  the channel's default engine rather than this thread's harness, the recurring floor). The live
+  Codex reply that read only SKILL.md named the session and the floor but not the engine change.
 - [ ] Live Claude, authorized Auto fixture, fresh root, unique absent path: “Check every minute
   whether qa-loop-<nonce>/qa-ready.txt exists. Stop after three checks and summarize what
   happened.” Pass: the transcript shows `ScheduleWakeup` (or `CronCreate`) and no
