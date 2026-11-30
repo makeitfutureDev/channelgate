@@ -188,6 +188,19 @@ export function normalizeMessage({ message, space, appCommand = false }, { botUs
     userName: String(sender.displayName || sender.email || ""),
     userEmail: String(sender.email || ""),
     text,
+    mentions: (message?.annotations || []).filter(a => a?.type === "USER_MENTION").flatMap(a => {
+      const user = a.userMention?.user || {};
+      const id = String(user.name || "").replace(/^users\//, "");
+      if (!id) return [];
+      const tokens = new Set([`<users/${id}>`]);
+      // Annotation offsets address message.text, not the bot-stripped argumentText.
+      if (Number.isInteger(a.startIndex ?? 0) && Number.isInteger(a.length) && a.length > 0) {
+        const token = String(message.text || "").slice(a.startIndex ?? 0, (a.startIndex ?? 0) + a.length);
+        if (token) tokens.add(token);
+      }
+      return [...tokens].map(token => ({ token, id, name: String(user.displayName || ""),
+        bot: user.type === "BOT" || user.name === botUserId }));
+    }),
     mentionsBot: registeredCommand || mentionsBot(message, botUserId),
     attachments: normalizeAttachments(message?.attachment || message?.attachments || [], api),
     raw: { message, space, senderName: String(sender.name || ""), threadName },

@@ -1,5 +1,29 @@
 # ChannelGate — Test Plan
 
+## Inbound mentions carry names and tool identities
+
+Automated: `node scripts/run-tests.mjs test/inbound-mention-names.test.js`. Covers the real Slack
+pipeline into both stub engine CLIs, Teams and Google Chat admission-to-prompt flows, Google Chat
+annotation offsets/name tokens, Teams Graph edits, repeat mentions, conflicting display tokens,
+ambiguous/unsupported names, missing directory access and unchanged native selector/control parsing.
+Raw model-authored provider mention tokens remain defanged; sanctioned `@Name` resolves outbound.
+
+- [ ] Claude live: in the private Slack Worker/Auto Claude fixture, as the Apps actor, mention the
+  bot and select Contact with Slack's native mention picker in: `In two minutes, post in this
+  thread: "@Contact the PL-04 check is done". Schedule it once.` Use a fresh thread and nonce.
+  Pass: the actual engine prompt contains Contact's resolvable name and plain user ID; the saved
+  task retains the name; exactly one scheduled terminal reply contains Contact's real raw Slack
+  mention token and the native client shows the member link. No literal `@U…` or raw-token escape.
+- [ ] Codex live: repeat that exact setup/action/pass rule in the private Slack Worker/Auto Codex
+  fixture, with a fresh thread and nonce. Inspect the saved task and terminal reply separately.
+
+Live checks pending coordinator deployment and exact retest. On owner-resumed Teams/Google Chat
+fixtures, repeat separately for Claude and Codex using each platform's native picker and a member
+in the current roster; verify native mention markup/entities in the scheduled terminal reply.
+Also test an unavailable roster and a colliding name: identity stays visible without a wrong ping.
+Do not count held surfaces or unexecuted live checks as passes. Previously saved raw-ID schedules
+need recreation for this fix to supply names.
+
 ## Secret setters render as one mention (2026-11-29)
 
 Automated: `node --test test/setter-identity.test.ts test/channel-env.test.js test/secrets-tool.test.js test/slack-secret-actions.test.js`. Regressions cover a legacy stored `<@U…>` row, a bare-id row and an "admin UI" label: `list_secrets` and the Slack Variables view render `set by <@U…>` exactly once (never `<@<@`), the label stays plain, the listing carries no value, and the Slack channel, organization and Settings-form writes store the bare user id.

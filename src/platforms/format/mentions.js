@@ -71,6 +71,9 @@ export function safeCut(buf, maxWords) {
 //   defangProse    — optional: neutralize control sequences in text already known to be PROSE. When
 //                    given, the stream splits code from prose across deltas (code-regions.ts) and
 //                    leaves code byte-exact; otherwise `defang` sees each emitted slice whole.
+/** @param {{ normalizeName: (name: string) => string, render: (id: string, name: string) => string,
+ * defang?: (text: string) => string, defangProse?: ((text: string) => string) | null,
+ * broadcastNames?: string[] }} options */
 export function createMentionResolver({ normalizeName, render, defang = (t) => t, defangProse = null, broadcastNames = [] } = {}) {
   if (typeof normalizeName !== "function") throw new TypeError("createMentionResolver requires normalizeName()");
   if (typeof render !== "function") throw new TypeError("createMentionResolver requires render()");

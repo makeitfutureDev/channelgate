@@ -245,6 +245,7 @@ export async function startGoogleChat({
       // Reacting to the app's own answer continues that task; reacting to a person's message asks
       // the app to act on its text. The reacted text is content: it never runs as a command.
       text: fromApp ? 'Continue the task from this message.' : base.text,
+      mentions: fromApp ? [] : base.mentions,
       attachments: fromApp ? [] : base.attachments,
       raw: { ...base.raw, senderName: reaction.userName, reaction: { name: reaction.name, emoji: reaction.emoji, eventTime: reaction.eventTime } },
     });

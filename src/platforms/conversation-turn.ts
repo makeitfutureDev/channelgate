@@ -1,3 +1,4 @@
+import { renderInboundMentions, type MentionDirectory } from "./inbound-mentions.ts";
 import { currentInboundRequestId, deliverTurnAnswer } from "../gateway/turn-answer.ts";
 import { turnReplyCallbacks } from "../gateway/turn-replies.ts";
 import { runAdmissionRefusalKind } from "../gateway/run-admission-result.js";
@@ -29,6 +30,7 @@ type Lane = { signal: AbortSignal; progress: ReturnType<typeof createConversatio
 type Turn = MessageTurn<undefined, Lane, Prepared, Answer, Outcome>;
 type Connector = {
   post: (payload: { conversationId: string; threadKey: string; text: string; signal: AbortSignal }) => Promise<Posted>;
+  directory?: (conversationId: string) => Promise<MentionDirectory>;
   workingText?: string;
   deliveryIdentity?: string;
 };
@@ -93,7 +95,9 @@ export function conversationTurn({
       const saved = await saveInboundAttachments(message, { slug: entry.slug, meta, log });
       signal.throwIfAborted();
       if (hasVoiceAttachments(message)) lane.progress.phase('Transcribing voice locally');
-      const voicePrompt = await voice(message, saved.paths, {
+      const promptText = await renderInboundMentions(message.promptText ?? message.text, message.mentions,
+        () => connector.directory?.(message.rawConversationId) ?? Promise.resolve({ map: new Map(), maxWords: 1 }));
+      const voicePrompt = await voice({ ...message, text: promptText }, saved.paths, {
         signal,
         removeProcessed: (file: { path: string }) => removeRegularFileWithin(
           path.join(effectiveWorkDir(entry.slug, meta), "uploads"),

@@ -1,3 +1,4 @@
+import { renderInboundMentions } from "../platforms/inbound-mentions.ts";
 import { deliverTurnAnswer, slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
 import { dispatchIncomingMessage, handledMessage } from "../gateway/message-flow.ts";
 import { turnReplyCallbacks } from "../gateway/turn-replies.ts";
@@ -1543,7 +1544,11 @@ const slackMessages = {
     const { wantedFiles, previouslyDeliveredMissing } = !compactPassthrough && files.length
       ? await classifyCarriedRootFiles(files, dest)
       : { wantedFiles: [], previouslyDeliveredMissing: [] };
-    let promptForClaude = prompt || (
+    // Commands/selectors have already been recognized from native text. Resolve only the
+    // actual request, before it is saved in the durable queue or used to create automation.
+    const namedPrompt = compactPassthrough ? prompt : await renderInboundMentions(prompt,
+      [...prompt.matchAll(SLACK_MENTION_RE)].map(([token, id]) => ({ token, id })), () => getDirectory(client));
+    let promptForClaude = namedPrompt || (
       wantedFiles.length && slackTables.length
         ? "Please review the attached file(s) and pasted Slack table(s), then respond."
         : slackTables.length
@@ -1649,7 +1654,7 @@ const slackMessages = {
           await client.chat.postMessage({ channel: event.channel, ...threadOpts, text: "⚠️ I couldn’t post the audio transcript, so processing hasn’t started. Please try again." }).catch(() => {});
           return handledMessage();
         }
-        promptForClaude = composeVoicePrompt({ text: prompt, ...voice }) || promptForClaude;
+        promptForClaude = composeVoicePrompt({ text: namedPrompt, ...voice }) || promptForClaude;
       }
       if (ordinary.length) {
         const list = ordinary.map((s) => `- ${s.path}${s.mimetype ? ` (${s.mimetype})` : ""}`).join("\n");
