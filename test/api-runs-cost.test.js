@@ -22,6 +22,8 @@ test("an engine-reported cost is used as-is and never marked estimated", () => {
   assert.deepEqual(settleRunCost({ costUSD: 0.42 }, null), { costUSD: 0.42, estimated: false });
   // Even against a ledger figure: a real amount beats an estimate of the same run.
   assert.deepEqual(settleRunCost({ costUSD: 0.42 }, { costUSD: 0.7, costEstimated: true }), { costUSD: 0.42, estimated: false });
+  // A resumed Claude run reports the session total as costUSD; the stamped turn share wins (QA FX-212).
+  assert.deepEqual(settleRunCost({ costUSD: 0.24, turnCostUSD: 0.05 }, { costUSD: 0.05, costEstimated: false }), { costUSD: 0.05, estimated: false });
   // A free run is a KNOWN zero, not "unknown" — it must not fall through to the ledger.
   assert.deepEqual(settleRunCost({ costUSD: 0 }, { costUSD: 0.7, costEstimated: true }), { costUSD: 0, estimated: false });
 });

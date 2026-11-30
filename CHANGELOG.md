@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- With “Show cost per message” on, a Claude reply's footer now shows what that reply cost.
+  Before, every reply after the first in a thread showed the running total of the whole
+  conversation, so the footer disagreed with the usage dashboard.
+
 - A quiet scheduled check (“DM me only when the result starts with FOUND:”) now DMs its finding
   even when the run had to move to another license or harness. Before, the gateway's fallback
   note in front of the answer hid the `FOUND:` prefix, so the finding was silently dropped and

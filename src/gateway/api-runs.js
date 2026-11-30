@@ -855,6 +855,8 @@ async function startClaimedRun({ author, channel, file, fileUrl, fileName, webho
 // one, otherwise the figure the ledger just settled on — flagged `estimated`, the same distinction
 // the ledger keeps. `null` survives only when nothing anywhere knows.
 export function settleRunCost(result = {}, ledger = null) {
+  // Claude's own `costUSD` is the SESSION's running total; runMessage stamps this run's share.
+  if (Number.isFinite(result?.turnCostUSD)) return { costUSD: result.turnCostUSD, estimated: false };
   if (result?.costUSD != null) return { costUSD: result.costUSD, estimated: false };
   if (ledger?.costUSD != null) return { costUSD: ledger.costUSD, estimated: Boolean(ledger.costEstimated) };
   return { costUSD: null, estimated: false };

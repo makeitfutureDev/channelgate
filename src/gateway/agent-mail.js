@@ -617,7 +617,7 @@ export class AgentMail {
       await logEvent("agent_message_error", { id: record.id, stage: "target-post", error: err?.message || String(err) }).catch(() => {});
     }
     const messages = [...conversationMessages(record), { from: "target", text: reply, ms: this.now() }];
-    update(record, { status: "answered", reply, messages, answeredMs: this.now(), deliveryAttempts: 0, engine: result.engine || "", costUSD: (record.costUSD || 0) + (result.costUSD || 0) });
+    update(record, { status: "answered", reply, messages, answeredMs: this.now(), deliveryAttempts: 0, engine: result.engine || "", costUSD: (record.costUSD || 0) + (Number.isFinite(result.turnCostUSD) ? result.turnCostUSD : (result.costUSD || 0)) });
     await logEvent("agent_message_answered", { id: record.id, to: record.toChannelId, chars: reply.length, engine: result.engine || "", turn: record.turns });
     await this._originTurn(record);
   }

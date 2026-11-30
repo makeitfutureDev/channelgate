@@ -17,7 +17,7 @@ import { ensureChannelFolder, operatorHomeDirectories } from "./folders.js";
 import { getQuestion } from "./questions.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
 import { memorySnapshotPrefix } from "./channel-memory.js";
-import { recordUsage } from "./usage.js";
+import { recordUsage, claudeTurnCostUSD } from "./usage.js";
 import { createSkillUsageRecorder } from "./skills/usage.js";
 import { withTemplateSkills } from "./skills/templates.js";
 import { resolveSession, resetSession, getSession, getSessionEngine, getSessionRuntime, saveSession, promoteFallbackSession, discardFallbackSessions, sessionGeneration, dropMintedSession } from "./sessions.js";
@@ -712,9 +712,16 @@ export async function runMessage(args) {
     : null;
   try {
     if (question?.sessionThreadKey) await args.verifyQuestionAccess?.();
-    return await runMessageImpl({ ...args, threadKey: sessionKey,
+    const result = await runMessageImpl({ ...args, threadKey: sessionKey,
       admissionThreadKey: question?.threadKey ?? args.admissionThreadKey ?? args.threadKey,
       ...(question?.sessionThreadKey ? { questionThreadKey: question.threadKey, scheduledQuestion: question } : {}) });
+    // Every surface's footer shows THIS turn's cost. Stamped here, before any caller banks the run,
+    // so the session baseline is still the previous turn's ledger row (QA FX-212).
+    // A skill swap banked its abandoned attempt mid-turn; that share is added back here.
+    const share = result && typeof result === "object" ? claudeTurnCostUSD(result) : undefined;
+    if (share === undefined) return result;
+    const prior = Number.isFinite(result.priorTurnCostUSD) ? result.priorTurnCostUSD : 0;
+    return { ...result, turnCostUSD: share + prior };
   } catch (error) {
     if (error.code === "channel_spending_limit") {
       const entry = await getChannelEntry(args.channelId);
@@ -2614,6 +2621,10 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
         channel: channelId, author: authorId, slug: entry.slug, threadKey, origin, engine,
         skill: swap.slug, fromModel, toModel: swap.model, toolUseCount: Number(result.toolUseCount) || 0,
       });
+      // The abandoned attempt's share of the turn, read BEFORE it is banked below (banking moves the
+      // session baseline): runMessage adds it to the continuation's share so the footer shows the
+      // whole turn, as the two ledger rows do.
+      const swapAttemptCostUSD = claudeTurnCostUSD({ ...result, engine });
       try {
         const taskKind = origin === "schedule" ? "scheduled" : origin === "background_agent" ? "background-agent" : origin === "agent_message" ? "agent-message" : "interactive";
         await recordUsage({ channelId, slug: entry.slug, authorId, engine, model: fromModel, taskKind, result: { ...result, engine, model: fromModel } });
@@ -2635,6 +2646,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
         throw swapError;
       }
       assertCompletedTurn(result, engine, resumeId);
+      if (swapAttemptCostUSD !== undefined) result = { ...result, priorTurnCostUSD: swapAttemptCostUSD };
       sid = resumeId;
       fresh = false;
       model = swap.model;

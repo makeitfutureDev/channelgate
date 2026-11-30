@@ -243,6 +243,24 @@ export function insertComponent(db, usageId, component) {
   });
 }
 
+// What THIS turn cost, for a surface that shows a per-message cost before (or without) the ledger
+// row. Claude Code reports the SESSION's cumulative `total_cost_usd`, so a resumed turn's raw figure
+// re-counts every earlier turn; difference it against the session's last recorded cumulative exactly
+// the way recordUsage does. Call it BEFORE the run is banked (the baseline is then the previous
+// turn). Undefined when the harness does not report a cumulative — the caller keeps its own figure.
+export function claudeTurnCostUSD(result = {}) {
+  try {
+    const engine = result?.engine || "";
+    if (adapterFor(engine)?.cli !== "claude" || !engineSupports(engine, "realCost")) return undefined;
+    const cumulative = claudeCumulativeSnapshot(result.raw);
+    if (!cumulative || cumulative.costUSD == null) return undefined;
+    const delta = claudeSessionDelta(cumulative, latestClaudeSnapshot(getDb(), String(result.sessionId || "")));
+    return delta?.costUSD ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Append one normalized record. Best-effort: a logging failure must never break a run.
 // taskKind: "interactive" | "scheduled" | "background" — where the run originated.
 //
