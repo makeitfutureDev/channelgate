@@ -5947,6 +5947,25 @@ inbox). Record the address and the servers; never the password.
 
 ## Channel-to-channel agent mail (2026-11-06)
 
+- Outbound redaction regression (2026-11-30): `test/agent-mail-redaction.test.js` covers Slack
+  and Google Chat with source-only hidden variables, personal and organization values shadowed
+  by the same channel variable name, and a source-thread override. **Pass:** values are absent
+  from the persisted opener/transcript, target post and target engine prompt; ordinary context
+  and Readable variables survive. An explicit continuation resolves newly configured hidden
+  values before the same boundaries. A resolver failure stores/posts/dispatches nothing; parallel
+  sends still admit only one in-flight exchange. These are isolated fake-runner regressions.
+- [ ] Live **Claude and Codex**, separately, in owned Worker channels A (source) and B (target),
+  with the requester authorized and a member of both: configure a harmless synthetic Hidden
+  variable only in A and a different one in the requester's personal scope. Ask A to send B a
+  short question containing both exact fixture values and harmless context; approve its card.
+  Capture the candidate, engine/model, roots and sanitized exact-value presence checks.
+  **Pass:** neither complete value appears in `agent_messages` (opener or transcript), B's root,
+  or B's admitted prompt; each is replaced with `[REDACTED]`, context arrives intact, and B answers.
+  Repeat using an explicit continuation after rotating A's fixture value. Separately configure
+  a target-only Hidden fixture and have B echo it: its final answer, stored reply, copy posted
+  into A and A's reinjected prompt must be redacted. Preserve the original failed Test Run and
+  append retests; remove only owned fixture variables. Google Chat has the same isolated
+  regression coverage; its live campaign remains held until the owner resumes it.
 - Continued-hop access regression (2026-11-28, D65-MAIL-03): `test/agent-mail.test.js` removes
   the requester from the target while the origin's agent answers and calls
   `continue_agent_conversation`. **Pass:** the conversation is refused ("continuation withheld"),
