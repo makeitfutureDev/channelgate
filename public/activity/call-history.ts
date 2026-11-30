@@ -14,7 +14,7 @@ interface CallList {
 interface CallDetail {
   summary: string;
   reason: string;
-  threads: { channelName: string; title: string; threadTs: string; durationMs: number }[];
+  threads: { channelName: string; title: string; threadTs: string; durationMs: number; accessible?: boolean }[];
 }
 
 // Each shell supplies its own authenticated path. The immutable browser asset holds no session data.
@@ -67,10 +67,18 @@ function loadCallHistory(list: HTMLElement, notice: HTMLElement, more: HTMLButto
           const threads = node("ul");
           data.threads.forEach((thread, index) => {
             const item = node("li");
-            const link = node("a", thread.channelName + (thread.title ? " — " + thread.title : "") + " · " + thread.threadTs);
-            link.href = base + "/calls/" + encodeURIComponent(call.id) + "/thread/" + index;
-            link.target = "_blank"; link.rel = "noopener noreferrer";
-            item.append(link, node("span", " · " + duration(thread.durationMs) + " here"));
+            const label = thread.channelName + (thread.title ? " — " + thread.title : "") + " · " + thread.threadTs;
+            if (thread.accessible === true) {
+              const link = node("a", label);
+              link.href = base + "/calls/" + encodeURIComponent(call.id) + "/thread/" + index;
+              link.target = "_blank"; link.rel = "noopener noreferrer";
+              item.append(link);
+            } else {
+              // Lost access (or unknown): show what the call visited, never a link to it.
+              const text = node("span", label); text.className = "call-history-thread-unavailable";
+              item.append(text, node("span", " · no longer accessible"));
+            }
+            item.append(node("span", " · " + duration(thread.durationMs) + " here"));
             threads.append(item);
           });
           content.append(threads);

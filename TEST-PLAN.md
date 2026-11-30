@@ -2998,7 +2998,10 @@ Regression gate: historical reaction-only self-completion must dismiss the verif
   cost visibility; `test/voice-calls.test.js` covers A → B → A segment aggregation, exact call
   duration, voice-only cost, slow accounting, failed summary delivery and idempotent hangup.
   `test/activity.test.js` covers owner/workspace isolation, cursor pagination during a new
-  completion, disabled voice, private membership loss and denied channel access.
+  completion, disabled voice, private membership loss and denied channel access, and that the
+  call detail projects each visited thread's current access (`accessible`: true → false after
+  membership loss → true after it is restored). The browser case proves an inaccessible thread
+  renders as plain "no longer accessible" text and only the accessible one is a link.
   `test/call-history-browser.test.js` exercises the real page in Chromium: empty state,
   31 receipts, expansion, literal hostile text, summary retry, failed older-page retry, reload
   and phone width without horizontal overflow. Set `CG_BROWSER_MODULE` to Playwright's ESM
@@ -3008,7 +3011,10 @@ Regression gate: historical reaction-only self-completion must dismiss the verif
   X → Y → X. Open Activity → Calls. Expect one newest-first receipt, duration matching the
   hangup usage row, estimated voice USD matching that row (task costs excluded), an expandable
   summary with task outcomes/highlights, and exactly two thread links with aggregated time.
-  Click each link: expect its last segment post in the correct Slack thread. Restart, sign in
+  Click each link: expect its last segment post in the correct Slack thread. Remove A from the
+  private channel and reload the call's detail: that thread is listed as "no longer accessible"
+  and is not a link, the other link still works, and a previously captured link to it answers
+  403. Restore membership: the link returns. Restart, sign in
   again, and disable calling: the same receipt remains. Earlier calls without receipts are
   explicitly outside this history. No engine executes for these UI/storage assertions.
 - Security: B cannot list/read/open A's receipt; a different workspace cannot see it. Revoke A's

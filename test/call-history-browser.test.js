@@ -89,8 +89,13 @@ test("Calls page renders, expands, retries and paginates safely in Chromium", { 
   assert.match(await first.locator("summary").textContent(), /1m 5s.*~\$0\.0123 voice.*1 thread/);
   let failedDetail = false;
   await page.route("**/api/calls/browser-30", async (route) => {
-    if (!failedDetail) { failedDetail = true; await route.fulfill({ status: 503, body: "{}", contentType: "application/json" }); }
-    else await route.continue();
+    if (!failedDetail) { failedDetail = true; await route.fulfill({ status: 503, body: "{}", contentType: "application/json" }); return; }
+    // This fixture has no Slack channel, so the server projects the thread as inaccessible.
+    // Render one accessible and one lost thread to prove only the accessible one is a link.
+    const real = await (await route.fetch()).json();
+    assert.deepEqual(real.threads.map(thread => thread.accessible), [false]);
+    real.threads = [{ ...real.threads[0], accessible: true }, { ...real.threads[0], channelName: "#lost", title: "Gone", accessible: false }];
+    await route.fulfill({ status: 200, body: JSON.stringify(real), contentType: "application/json" });
   });
   await first.locator("summary").click();
   await first.getByRole("button", { name: "Retry summary" }).click();
@@ -98,7 +103,10 @@ test("Calls page renders, expands, retries and paginates safely in Chromium", { 
   assert.match(await first.locator(".call-history-summary").textContent(), /<script>/);
   assert.equal(await page.evaluate(() => globalThis.pwned), undefined);
   const link = first.getByRole("link");
+  assert.equal(await link.count(), 1, "a thread the caller can no longer open is not a link");
   assert.equal(await link.getAttribute("href"), url + "/calls/browser-30/thread/0");
+  assert.match(await first.locator(".call-history-thread-unavailable").textContent(), /#lost — Gone/);
+  assert.match(await first.locator(".call-history-detail li").nth(1).textContent(), /no longer accessible/);
   assert.equal(await first.locator("img").count(), 0);
   let failOlder = true;
   await page.route("**/api/calls?before=*", async (route) => {
