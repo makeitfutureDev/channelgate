@@ -152,3 +152,24 @@ test("a saved result from before the split (no answerContent) still matches on i
     deleteSchedule(sched.id);
   }
 });
+
+test("a report block the model wrote before its answer does not hide the finding", async () => {
+  const now = Date.now();
+  const sched = addSchedule({ channelId: "C_MATCH_REPORT", slug: "match-report", createdBy: "U_MATCH_CREATOR",
+    intervalDays: 14, runAt: new Date(now - 60_000).toISOString(), delivery: "dm-on-match",
+    matchPrefix: "FOUND:", prompt: "Check official docs", description: "Report-first match check" });
+  updateSchedule(sched.id, { createdAt: new Date(now - 120_000).toISOString() });
+  const { posts, timer } = slackFixture();
+  const report = "```automation-result\n{\"status\":\"succeeded\",\"summary\":\"checked\"}\n```\n";
+  try {
+    let calls = 0;
+    await scheduler.tick(now, { runner: async () => (calls++, { content: `${NOTE}${report}FOUND: https://example.test/report`, answerContent: `${report}FOUND: https://example.test/report`, engine: "codex-lic-00000000", fellBack: true }) });
+    assert.equal(calls, 1, "the schedule ran");
+    assert.equal(posts.length, 1, "the creator is DM'd once");
+    assert.match(posts[0].text, /FOUND: https:\/\/example\.test\/report/);
+    assert.equal(getSchedules().find((r) => r.id === sched.id).enabled, false, "a finding stops future checks");
+  } finally {
+    clearInterval(timer);
+    deleteSchedule(sched.id);
+  }
+});

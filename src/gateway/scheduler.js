@@ -75,7 +75,9 @@ function isOneTime(sched) {
 // run put in front of it (a license fallback, a model refusal, a provider retry): a correct
 // "FOUND: …" after a failover is still a finding. The DM still carries the delivered `content`.
 function isQuietMatch(sched, result) {
-  const answer = typeof result?.answerContent === "string" ? result.answerContent : result?.content;
+  const raw = typeof result?.answerContent === "string" ? result.answerContent : result?.content;
+  // A report block the model put before the answer is not part of the answer.
+  const answer = typeof raw === "string" ? stripAutomationResult(raw) : raw;
   return sched.delivery === "dm-on-match" && typeof answer === "string" &&
     answer.trimStart().startsWith(sched.matchPrefix || "FOUND:");
 }
