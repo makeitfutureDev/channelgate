@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- “Check every minute whether X exists, stop after three checks” is now answered with a real loop
+  in the same thread on Claude Code, instead of a chain of separate one-time scheduled tasks. On
+  Codex, which has no loop tools, the agent says so and offers a scheduled task, explaining how it
+  differs, and creates one only if you accept.
 - When asked to turn a procedure into a skill, the agent now asks how many minutes one use saves
   and the hourly rate before creating the skill, instead of creating it first and asking after.
 - A direct request that should hold across the whole channel, such as “Throughout this channel,

@@ -71,6 +71,10 @@ export function register(server, ctx) {
         "When the user says what a run is worth, pass `roi_minutes_saved` (minutes of manual work ONE successful run saves) and `roi_hourly_rate` (what an hour of that work costs, USD; omit to use the gateway default) — the Automations and ROI dashboards compute time saved, value and ROI from them; never invent these numbers. " +
         "Every task receives a structured outcome-report instruction automatically; pass `success_criteria` (optional goal, e.g. 'a draft reply exists in Gmail for every unread client email') when the user states what a successful run must produce — the agent then checks and reports against it; history exposes engine completion separately from agent-reported task success and connections. " +
         "schedules must fire no more often than the configured minimum interval (default 60 min). " +
+        "NOT for a short repeat in THIS thread ('check every minute, three times', 'keep checking until X'): that is a loop — " +
+        "Claude Code's native pacing tools (`ScheduleWakeup`/`CronCreate`), which the gateway re-arms in this thread. Never chain " +
+        "one-time `in_minutes` schedules to emulate a repeat. Without pacing tools, say so and only OFFER a schedule (fresh " +
+        "context-less session per fire, the channel's engine, 60-min recurring floor); create it only after the user accepts. " +
         "Only when the user explicitly requests host execution, set `sudo:true`: an organization admin can create an ordinary task that runs directly on the gateway host with permission bypass. It needs an admin approval and the creator must still be an admin at every fire; sudo is never inherited from this thread. " +
         "Set `kind:'reminder'` to post a SINGLE reminder message instead of running a Claude session " +
         "(no token cost, no restatement). With `ack:true` the reminder requires a ✅: if nobody reacts " +

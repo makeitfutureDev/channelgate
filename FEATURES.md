@@ -6136,7 +6136,13 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   Thread-scoped stops preserve other threads' loops; all loop stops preserve ordinary reminders.
   Each engine attempt receives the
   current thread's durable pending count so a session-local tool's zero does not imply the
-  gateway tick already ran or disappeared. → TEST-PLAN: Automation.
+  gateway tick already ran or disappeared. A counted short repeat ("check every minute, stop after
+  three checks") is routed to this loop by every surface an engine acts on — the managed hard rule,
+  the `create_schedule` description, the `gateway-usage` routing table, `loops.md` and
+  `reminders.md` — and a series of one-time `in_minutes` schedules is named as never acceptable. A
+  harness without pacing tools (Codex) says so and only OFFERS `create_schedule`, naming its
+  differences (fresh context-less session per fire, the channel's default engine, the 60-minute
+  recurring floor), and creates it only after the user accepts. → TEST-PLAN: Automation.
 - Reminder schedules (`kind:"reminder"`): post a SINGLE message (no Claude run, no token cost) rather
   than running a session. With `ack:true` the reminder requires a ✅ — if nobody reacts within
   `ack_escalate_minutes` (default 120) the bot posts a 2nd notice, then after `ack_dm_minutes`

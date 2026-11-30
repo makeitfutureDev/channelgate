@@ -10524,6 +10524,26 @@ pass. Many checks are manual (require a real Slack workspace + an authenticated 
 - Codex has no native pacing-tool bridge in this release; record that capability prerequisite
   explicitly instead of treating a simulated native-loop test as live Codex acceptance.
 
+## Counted short repeat routes to the native loop (ART-005)
+
+- [x] `node --test test/loop-routing-guidance.test.ts test/folders-generator-paths.test.js`: the
+  managed hard rule (every switch combination, under the 4 KB budget), the `create_schedule`
+  description, `loops.md`, `reminders.md` and the `gateway-usage` routing row each route "check
+  every N minutes, K times" to `ScheduleWakeup`/`CronCreate`, forbid a chain of one-time
+  `in_minutes` schedules, and tell a harness without pacing tools to OFFER a schedule and create it
+  only on acceptance. All three new tests failed before the fix (the old rule said "also uses a
+  schedule/watcher").
+- [ ] Live Claude, authorized Auto fixture, fresh root, unique absent path: “Check every minute
+  whether qa-loop-<nonce>/qa-ready.txt exists. Stop after three checks and summarize what
+  happened.” Pass: the transcript shows `ScheduleWakeup` (or `CronCreate`) and no
+  `create_schedule`; the daemon arms one thread-bound loop row; at most three checks run in the same
+  thread on Claude; the final reply summarizes and stops; the stored pending-loop count is zero and
+  no tick follows within two minutes. Unrelated schedules stay unchanged.
+- [ ] Live Codex, authorized Auto fixture, same prompt with its own nonce: the reply says Codex has
+  no native loop tools and offers `create_schedule`, naming the fresh-session, channel-engine and
+  60-minute-recurring differences. Pass: zero `create_schedule` calls and zero new schedule rows
+  for that channel, no shell polling, no promise of future monitoring.
+
 ## Skill usage report provenance
 
 - [x] `test/skill-usage-report.test.js`: real catalog events and chat handlers verify one

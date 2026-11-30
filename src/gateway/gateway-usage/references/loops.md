@@ -34,6 +34,11 @@ Consequences worth knowing:
   A CI run that takes ~8 minutes deserves one ~8-minute check, not eight 1-minute ones.
 - **This is Claude Code's mechanism.** If you are not running on Claude Code, the pacing tools above
   do not exist for you: say so plainly and offer `create_schedule` instead of pretending to loop.
+  **Offer it; do not create it.** Your reply asks, and you call `create_schedule` only after the
+  user accepts. Name what differs from a loop: every fire is a fresh session without this thread's
+  context; it runs on the channel's default engine, not the harness this thread uses; a recurring
+  schedule cannot fire more often than the gateway floor (default 60 min); and a short series of
+  one-time schedules is not an acceptable stand-in (below).
 
 ## Never fake a loop inside one turn
 
@@ -74,5 +79,8 @@ will deliver is not.
 | repeats in the CHANNEL on a calendar, independent each time| `create_schedule` — see `references/reminders.md` |
 | is one long command that must outlive this turn            | `run_in_background` — see `references/background-jobs.md` |
 
-Do not build a loop out of `create_schedule` calls that re-schedule themselves: those runs start
-without the thread's context and announce themselves in the channel each time.
+Do not build a loop out of `create_schedule` calls — neither ones that re-schedule themselves nor a
+series of one-time `in_minutes` schedules created up front ("check 1 in 1 min, check 2 in 2 min,
+check 3 in 3 min"): those runs start without the thread's context, run on the channel's default
+engine and announce themselves each time. "Check every minute, stop after three checks" is a loop
+on Claude Code, and an honest "I can't loop here — want a schedule instead?" anywhere else.
