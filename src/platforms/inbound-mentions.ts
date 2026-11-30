@@ -21,8 +21,11 @@ function aliasFor(mention: InboundMention, directory?: MentionDirectory | null):
   return "";
 }
 
+// `withIds: false` renders a round-tripping member as the bare sanctioned "@Name" (automation
+// text replayed to a later run, where a visible id invites the model to rebuild a raw token).
 export async function renderInboundMentions(
   text: string, mentions: InboundMention[] = [], loadDirectory: () => Promise<MentionDirectory>,
+  { withIds = true }: { withIds?: boolean } = {},
 ): Promise<string> {
   const present = mentions.filter(m => m.token && text.includes(m.token));
   if (!present.length) return text;
@@ -39,7 +42,7 @@ export async function renderInboundMentions(
     }
     const alias = aliasFor(mention, directory);
     const label = String(mention.name || "").replace(/[\r\n]/g, " ").trim();
-    replacements.set(mention.token, mention.bot ? "" : alias ? `@${alias} (user ${mention.id})`
+    replacements.set(mention.token, mention.bot ? "" : alias ? (withIds ? `@${alias} (user ${mention.id})` : `@${alias}`)
       : `(user ${mention.id}${label ? `; name ${label}` : ""})`);
   }
   // One pass: a replacement name cannot introduce a second provider token for us to interpret.

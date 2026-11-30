@@ -12,6 +12,7 @@ import { cronValid, minIntervalMinutes, nextCronRun } from "../../util/cron.js";
 import { daemonTimeZone, isUtcZone, zonedStamp } from "../../util/timezone.js";
 import { getScheduleMinIntervalMinutes, getScheduleMaxPerChannel } from "../../config/settings.js";
 import { roiMinutes, roiRate, ROI_MAX_MINUTES, ROI_MAX_RATE } from "../../gateway/roi.js";
+import { nameConversationMentions } from "../../platforms/automation-mentions.ts";
 
 // Every schedule time in this file is the DAEMON's wall clock (the scheduler tick evaluates crons
 // against it). The zone has to travel WITH the time or it gets relabelled on the way to the user:
@@ -102,6 +103,10 @@ export function register(server, ctx) {
     },
     async ({ execution_visibility, result_policy, failure_notify, sudo, delivery_thread, cron, interval_days, in_minutes, run_at, prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, notify, notify_user, delivery, match_prefix, kind, ack, ack_escalate_minutes, ack_dm_minutes }) => {
       if (!channelId) return text("No channel context — cannot schedule here.");
+      // A raw provider mention token saved here would be replayed verbatim by the run and posted
+      // as escaped text; save the sanctioned "@Name" form the outbound resolver turns into a ping.
+      prompt = await nameConversationMentions(prompt, channelId);
+      if (description) description = await nameConversationMentions(description, channelId);
       if (sudo === true && (!(await ctx.requireAdmin?.()) || !(await isAdmin(createdBy)))) return text("Only organization admins can create sudo schedules under their own admin identity.");
       const deliveryThread = delivery === "thread" ? String(delivery_thread || ctx.threadKey || "").trim() : "";
       const optionError = validateTaskOptions({ ...argumentsToOptions({ execution_visibility, result_policy, failure_notify, sudo, delivery_thread: deliveryThread }), delivery }, kind || "task", channelId);
@@ -242,8 +247,8 @@ export function register(server, ctx) {
       if (prompt !== undefined && !prompt.trim()) return text("The task prompt cannot be empty.");
     }
     const patch = argumentsToOptions(options);
-    if (prompt !== undefined) patch.prompt = prompt;
-    if (description !== undefined) patch.description = description;
+    if (prompt !== undefined) patch.prompt = await nameConversationMentions(prompt, current.channelId || channelId);
+    if (description !== undefined) patch.description = await nameConversationMentions(description, current.channelId || channelId);
     if (success_criteria !== undefined) patch.successCriteria = success_criteria.trim();
     // ROI inputs are the creator's or an admin's estimate, like the title: nobody else rewrites them.
     if (roi_minutes_saved !== undefined || roi_hourly_rate !== undefined) {

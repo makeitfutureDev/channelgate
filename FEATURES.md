@@ -8,7 +8,15 @@ mentions. The name is checked against the same directory and matcher used for ou
 Missing, ambiguous, broadcast-like or unsupported aliases stay plain identities rather than
 invented pings. Native mention gates, authorization, selectors and command recognition use their
 original input. Teams Graph edits/reaction source messages and Google Chat reaction source
-messages retain the same mention context. Existing stored schedules are not rewritten.
+messages retain the same mention context.
+
+Schedule text never carries a raw provider mention token into a later run. When an agent writes
+Slack `<@U…>`, Google Chat `<users/…>` or Teams `<at>…</at>` into `create_schedule` or
+`update_schedule` (prompt or title), the saved text uses the member's sanctioned `@Name`; every
+fire applies the same rewrite to older saved prompts, titles and reminder bodies. Only a name that
+round-trips through the conversation's outbound matcher becomes `@Name`; unknown members, an
+unavailable roster and code spans stay non-pinging, and broadcast tokens such as `<!channel>`
+stay defanged. The ping still comes only from the outbound resolver at delivery.
 
 ## Stopping retires discarded Slack queue cards
 
