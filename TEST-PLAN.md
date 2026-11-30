@@ -6670,6 +6670,11 @@ guide overrides first; preserve custom content. Restore only the exact QA change
   proposal and the skill update: no duplicate procedural memory entry. Pass requires before/after
   snapshots and exact tool calls, not the assistant's claim alone. If scope is unclear across two
   fixture jobs, pass requires a focused question before mutation.
+  Retest 2026-11-30 (fire77 FAIL, both engines answered in German in-turn with no tool): the
+  prompt is the bare direct instruction above, from an approved non-admin in a private Auto
+  channel; pass requires an `update_channel_instructions` append returning pending (approval card
+  posted), and the reply must not claim the rule already applies to other threads. Automated
+  guard: `test/ongoing-request-routing.test.js` (managed block, guide and reference wording).
 - [ ] **PERSIST-03 — Content editing boundaries and conflicts.** An approved actor tries to update
   another actor's task prompt → refused unchanged; an admin may edit while retaining creator.
   A task ID from another conversation → absent/refused even for an admin. Read a prompt, change it

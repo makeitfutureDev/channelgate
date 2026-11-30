@@ -3877,6 +3877,10 @@ their normal streaming behavior.
   instructions, and report saved versus pending changes. Missing skill/schedule editing access
   does not justify a fallback to channel instructions or a declarative memory copy. The memory
   skill and reduced-tool reviewer carry the same boundary.
+- A request meant to outlast the current thread (“Throughout this channel, reply in German.”) is
+  ongoing even when worded as a direct instruction: each thread is a separate session, so the
+  agent saves or proposes it in its scope instead of only complying in that reply, and does not
+  say it applies beyond the thread while it is unsaved or pending.
 - `list_schedules id` returns one conversation-scoped task's complete prompt and configuration.
   `update_schedule` edits its prompt/title in place for the creator or a gateway admin, requiring
   the exact old `expected_prompt` and an atomic row comparison. It retains the job's identity,
