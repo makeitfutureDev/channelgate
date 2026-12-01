@@ -2,6 +2,11 @@
 
 ## 0.7.1 — in development
 
+- Asking for a share link to a file without naming a duration now produces a 24-hour public link
+  straight away instead of a question first; the agent then says it lasts 24 hours, that anyone
+  with the URL can open it, and offers a different duration. A duration you name is used as given,
+  48 hours remains the ceiling and the Approve card still names the file and the duration.
+
 - Slack's first native running status now names the configured model as soon as the runtime is
   resolved, without briefly showing “AI agent” first. Later phase and fallback updates still
   follow the active model; a model that is not yet known keeps the generic label.

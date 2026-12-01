@@ -8,8 +8,8 @@
 //   • it refuses a path outside the channel folder before any key is spent
 //   • `create_public_file_link` is refused entirely while the gateway switch is off or no Public
 //     URL is set, so the feature is dormant on a default install
-//   • the duration rules reach the model as errors it can act on: a share link with no duration is
-//     told to ask, and one over 48 hours is told the ceiling
+//   • a share link with no duration is minted for 24 hours (no duration question first) and the
+//     tool text says so; a named duration is used as given; one over 48 hours is told the ceiling
 //   • the control-plane gate cards a `share` link (naming the file AND the duration) and
 //     deliberately does NOT card an `upload` one
 import test from "node:test";
@@ -225,20 +225,51 @@ test("an upload link is short, capped and told not to be posted", async () => {
   assert.match(reply, /5 fetches/);
 });
 
-test("a share link must state a duration, and 48 hours is the ceiling", async () => {
+test("a share link defaults to 24 hours, uses a named duration as given, and 48 hours is the ceiling", async () => {
   await saveSettings({ publicFileLinksEnabled: true, publicUrl: "https://gw.example.test" });
   const t = tools();
 
+  // No duration named: minted at once for 24 hours, not refused with "ask how long".
+  const before = Date.now();
   const noDuration = await t.get("create_public_file_link")({ path: "work/PROPOSAL.pdf", purpose: "share" });
-  assert.match(noDuration, /needs an explicit duration in minutes — ask how long/);
+  assert.doesNotMatch(noDuration, /refused|ask how long/i);
+  assert.match(noDuration, /live 24 hours/);
+  assert.match(noDuration, /Anyone with this URL can download the file until it expires, with no login/);
+  const minted = listPublicFileLinks(CHANNEL)
+    .filter((l) => l.purpose === "share" && l.createdAt >= before - 1000)
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  assert.ok(minted, "the default share link must be minted");
+  const life = minted.expiresAt - minted.createdAt;
+  assert.equal(life, 24 * 60 * 60 * 1000);
 
   const tooLong = await t.get("create_public_file_link")({ path: "work/PROPOSAL.pdf", purpose: "share", minutes: 10080 });
   assert.match(tooLong, /at most 2880 minutes \(48 hours\); 10080 was requested/);
 
-  const ok = await t.get("create_public_file_link")({ path: "work/PROPOSAL.pdf", purpose: "share", minutes: 1440 });
-  assert.match(ok, /live 24 hours/);
-  assert.match(ok, /Anyone with this URL can download the file until it expires, with no login/);
-  assert.match(ok, /revoke_public_file_link/);
+  const named = await t.get("create_public_file_link")({ path: "work/PROPOSAL.pdf", purpose: "share", minutes: 120 });
+  assert.match(named, /live 2 hours/);
+  assert.match(named, /revoke_public_file_link/);
+});
+
+test("the share tool text tells the model to mint for 24 hours without asking first", () => {
+  const defs = new Map();
+  register({ registerTool: (name, def) => defs.set(name, def) }, {
+    channelId: CHANNEL,
+    slug: SLUG,
+    createdBy: "U_AUTHOR",
+    text: (t) => t,
+    loadMeta: async () => ({ platform: "slack", isDM: false }),
+  });
+  const def = defs.get("create_public_file_link");
+  const description = def.description;
+  assert.doesNotMatch(description, /ASK THEM|is required/);
+  assert.match(description, /Do NOT ask how long it should stay live first/);
+  assert.match(description, /1440 minutes \(24 hours\)/);
+  assert.match(description, /2880 minutes \(48 hours\)/);
+  assert.match(description, /offer to make one with a different duration/);
+  assert.match(description, /exactly as given/);
+  const minutesText = def.inputSchema.minutes.description;
+  assert.doesNotMatch(minutesText, /Required for/);
+  assert.match(minutesText, /defaults to 1440 = 24h, max 2880 = 48h/);
 });
 
 test("links are listed and revoked within the channel only", async () => {
@@ -277,9 +308,10 @@ test("the control plane cards a share link and lets an upload link through", asy
   assert.match(card, /24 hours/);
   assert.match(card, /no login/);
 
-  // A share call with no duration still shows a card rather than slipping past the gate; the
-  // handler then refuses it.
-  assert.match(await gate.details({ path: "x.pdf", purpose: "share" }), /unspecified duration/);
+  // A share call with no duration still shows a card, naming the 24-hour default it will mint.
+  assert.match(await gate.details({ path: "x.pdf", purpose: "share" }), /PUBLIC download URL for 24 hours/);
+  assert.match(await gate.details({ path: "x.pdf", purpose: "share", minutes: 120 }), /for 2 hours/);
+  assert.match(await gate.details({ path: "x.pdf", purpose: "share", minutes: -3 }), /invalid duration/);
 });
 
 test("durations read the way a person would say them", () => {

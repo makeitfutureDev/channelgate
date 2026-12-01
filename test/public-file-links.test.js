@@ -33,6 +33,7 @@ const {
   resolveLinkMinutes,
   revokePublicFileLink,
   sweepPublicFileLinks,
+  SHARE_LINK_DEFAULT_MINUTES,
   SHARE_LINK_MAX_MINUTES,
   UPLOAD_LINK_DEFAULT_MINUTES,
   UPLOAD_LINK_MAX_DOWNLOADS,
@@ -81,13 +82,19 @@ function mint(overrides = {}) {
   });
 }
 
-test("duration rules differ by purpose: upload defaults, share must be asked for", () => {
+test("duration rules differ by purpose: upload defaults to 5 minutes, share to 24 hours", () => {
   assert.equal(resolveLinkMinutes("upload", undefined), UPLOAD_LINK_DEFAULT_MINUTES);
   assert.equal(resolveLinkMinutes("upload", 12), 12);
   assert.throws(() => resolveLinkMinutes("upload", UPLOAD_LINK_MAX_MINUTES + 1), /at most 15 minutes/);
 
-  // No default for a person-facing link: the operator's rule is that someone states the duration.
-  assert.throws(() => resolveLinkMinutes("share", undefined), /needs an explicit duration/);
+  // A person-facing link with no named duration lives 24 hours (the operator's rule: mint it, then
+  // say how long it lasts) — never a refusal that makes the model ask first.
+  assert.equal(SHARE_LINK_DEFAULT_MINUTES, 1440);
+  assert.equal(resolveLinkMinutes("share", undefined), SHARE_LINK_DEFAULT_MINUTES);
+  assert.equal(resolveLinkMinutes("share", null), SHARE_LINK_DEFAULT_MINUTES);
+  assert.equal(resolveLinkMinutes("share", ""), SHARE_LINK_DEFAULT_MINUTES);
+  // A named duration is used as given, not replaced by the default.
+  assert.equal(resolveLinkMinutes("share", 120), 120);
   assert.equal(resolveLinkMinutes("share", 1440), 1440);
   assert.equal(resolveLinkMinutes("share", SHARE_LINK_MAX_MINUTES), 2880);
   // Over-long is refused, not clamped — a caller who asked for a week must be told it cannot have one.

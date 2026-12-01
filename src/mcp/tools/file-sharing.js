@@ -9,8 +9,9 @@
 //
 //   create_public_file_link  — for everything else: an API that ingests by URL rather than by
 //     body, or a person who wants a link. This DOES publish the bytes to anyone holding the
-//     token, so it is off unless an operator turned it on, and a human-facing `share` link needs
-//     an explicit duration and a human Approve click.
+//     token, so it is off unless an operator turned it on, and a human-facing `share` link lives
+//     24 hours unless the person named another duration (48 hours at most) and needs a human
+//     Approve click.
 //
 // Prefer the first. It is the narrower capability and it covers Drive, Gmail attachments, Slack
 // uploads, HubSpot and the rest of the Composio surface in one step.
@@ -26,6 +27,7 @@ import {
   publicFileLinkUrl,
   revokePublicFileLink,
   resolveLinkMinutes,
+  SHARE_LINK_DEFAULT_MINUTES,
   SHARE_LINK_MAX_MINUTES,
   UPLOAD_LINK_DEFAULT_MINUTES,
   UPLOAD_LINK_MAX_MINUTES,
@@ -182,16 +184,20 @@ export function register(server, ctx) {
         `purpose \"upload\": for an API that ingests by URL (e.g. GOOGLEDRIVE_UPLOAD_FROM_URL). Lives ` +
         `${UPLOAD_LINK_DEFAULT_MINUTES} minutes by default, ${UPLOAD_LINK_MAX_MINUTES} at most, and may be fetched ` +
         `${UPLOAD_LINK_MAX_DOWNLOADS} times. Hand it to the API and do NOT post it in the conversation.\n` +
-        `purpose \"share\": for a person who asked for a link. ASK THEM how long it should stay live before calling ` +
-        `this — \"minutes\" is required and the ceiling is ${SHARE_LINK_MAX_MINUTES} minutes (48 hours). A share ` +
-        "link also needs a human Approve click.\n" +
+        `purpose \"share\": for a person who asked for a link. Do NOT ask how long it should stay live first: if ` +
+        `they named a duration, pass it as \"minutes\" exactly as given; otherwise omit \"minutes\" and the link ` +
+        `lives ${SHARE_LINK_DEFAULT_MINUTES} minutes (24 hours). The ceiling is ${SHARE_LINK_MAX_MINUTES} minutes ` +
+        "(48 hours). After minting, tell them how long it lasts and that anyone with the URL can open it, and — " +
+        "when they did not name a duration — offer to make one with a different duration. A share link also " +
+        "needs a human Approve click.\n" +
         "Requires an admin to have enabled public file links and set the gateway's Public URL.",
       inputSchema: {
         path: z.string().describe("File path relative to this channel's working folder."),
         purpose: z.enum(["upload", "share"]).describe("\"upload\" for a machine fetch, \"share\" for a person."),
         minutes: z.number().int().positive().optional().describe(
-          `How long the link stays live. Required for \"share\" (max ${SHARE_LINK_MAX_MINUTES} = 48h); ` +
-          `defaults to ${UPLOAD_LINK_DEFAULT_MINUTES} for \"upload\" (max ${UPLOAD_LINK_MAX_MINUTES}).`,
+          `How long the link stays live. For \"share\": the duration the person named, as given; omit it when ` +
+          `they named none (defaults to ${SHARE_LINK_DEFAULT_MINUTES} = 24h, max ${SHARE_LINK_MAX_MINUTES} = 48h). ` +
+          `For \"upload\": defaults to ${UPLOAD_LINK_DEFAULT_MINUTES} (max ${UPLOAD_LINK_MAX_MINUTES}).`,
         ),
       },
     },

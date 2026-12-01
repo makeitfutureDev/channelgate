@@ -48,6 +48,7 @@ import { register as registerEgressHosts } from "./tools/egress-hosts.js";
 import { isChannelWorker, prepareEgressHost, preparePrivateHost } from "../gateway/egress-hosts.js";
 import { sshRequestTarget } from "../gateway/ssh-access.js";
 import { register as registerFileSharing, describeDuration } from "./tools/file-sharing.js";
+import { SHARE_LINK_DEFAULT_MINUTES } from "../gateway/public-file-links.js";
 import { register as registerEmail } from "./tools/email.js";
 import { register as registerCodeChannels } from "./tools/code-channels.js";
 import { register as registerThreadForks } from "./tools/thread-forks.js";
@@ -404,14 +405,20 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
     ["set_skill_governance", { authz: "admin", details: AUTOMATIC }],
     // Publishing bytes: `create_public_file_link` with purpose "share" puts a channel file at an
     // unauthenticated URL for up to 48 hours, which is outward-facing and cannot be taken back
-    // once fetched — so it carries a card naming the file and the duration, answered inline by
+    // once fetched — so it carries a card naming the file and the duration (the 24-hour default
+    // when the call names none), answered inline by
     // anyone working in the channel (the model needs the minted URL in the same turn). The
     // "upload" purpose returns null (no card): it lives minutes, is spent by the machine the turn
     // is already talking to, and gating it would stall the very step the user asked for.
     ["create_public_file_link", { authz: "any", details: ({ path: p, purpose, minutes }) => {
       if (purpose !== "share") return null;
-      const value = Number(minutes);
-      const duration = Number.isFinite(value) && value > 0 ? describeDuration(Math.ceil(value)) : "an unspecified duration (the call will be rejected)";
+      let duration;
+      if (minutes === undefined || minutes === null || minutes === "") {
+        duration = describeDuration(SHARE_LINK_DEFAULT_MINUTES);
+      } else {
+        const value = Number(minutes);
+        duration = Number.isFinite(value) && value > 0 ? describeDuration(Math.ceil(value)) : "an invalid duration (the call will be rejected)";
+      }
       return `Publish \`${summarize(p)}\` at a PUBLIC download URL for ${duration}. Anyone holding the link can download the file with no login, from anywhere.`;
     } }],
     // Appending a standing rule is a durable card anyone working in the channel approves — rules

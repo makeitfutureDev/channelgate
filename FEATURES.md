@@ -3884,8 +3884,8 @@ their normal streaming behavior.
   without a Public URL. **Edit file** opens the browser editor (live Markdown preview) for text
   files up to its own 250,000-character / 1 MB limit, not the 3,000-character in-chat limit;
   eligible text editing and uploads retain their existing write-access checks.
-- Public links still require the configured feature switch, Public URL, explicit duration (at
-  most 48 hours) and native human approval. The existing Teams approval delivery fix keeps that
+- Public links still require the configured feature switch, Public URL, a duration (24 hours
+  unless the person named one, at most 48 hours) and native human approval. The existing Teams approval delivery fix keeps that
   card actionable without supplemental private links. Regression fixtures cover minting only
   after Approve for both engine claims. Live Teams acceptance and private registry records are
   pending; see TEST-PLAN → Teams workspace file previews and delivery.
@@ -6941,7 +6941,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   working folder is served at `GET /f/<token>` — public by design, mounted outside the admin login,
   like `/approve`. Two purposes with different rules: `upload` (5 minutes default, 15 maximum, 5
   fetches, meant for a machine and explicitly not to be posted into the conversation) and `share`
-  (duration **required** — the model asks the person first — capped at **48 hours**, unlimited
+  (**24 hours** when the person names no duration — minted without a duration question first, then
+  the reply states the 24 hours, that anyone with the URL can open it, and offers a different
+  duration; a duration the person named is used as given — capped at **48 hours**, unlimited
   fetches, and additionally gated by a human Approve card naming the file and the duration).
   `list_public_file_links` and `revoke_public_file_link` make live links inspectable and killable.
   → TEST-PLAN: Temporary public file links.
