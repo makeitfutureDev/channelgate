@@ -18981,9 +18981,15 @@ the Claude relay, the egress grants and the MCP assembly, so the native status l
 generic "AI agent" label for about 11 s on a cold Claude turn (about 0.6 s on Codex). The model and
 effort precedence now resolves as soon as the thread's engine is final, and the announcement is made
 there. Failover, license moves and session swaps still re-label through their own announcements.
+Follow-up regression: constructing the Slack progress controller still eagerly wrote the generic
+label before that announcement, leaving a brief generic first paint on both engines. Its opening
+write now comes from the runtime announcement, or a progress event/heartbeat when no model is
+known yet; an unset model retains the generic label until the CLI reports it.
 
 Automated: `test/run-runtime-label-early.test.js` (announcement order against the relay, egress and
-MCP steps; made once, after the engine decision), plus `model-default-fallback`,
+MCP steps; made once, after the engine decision), `test/slack-progress.test.js` (the first native
+`agents.sessions.setStatus` payload and legacy status/loading copy name the configured model for
+Claude and Codex; unknown-model fallback, later model/phase updates and terminal clearing), plus `model-default-fallback`,
 `engine-licenses-failover` and `platform-run-details` for the unchanged announcement sequence.
 
 Live acceptance (Claude and Codex):
@@ -18991,6 +18997,10 @@ Live acceptance (Claude and Codex):
 - [ ] In a private test channel on each engine, send a fresh tool-free message. Pass: the first
   native status line Slack shows already carries the configured model label (for example
   `claude-opus-5-5`), never only the generic agent label.
+- [ ] Arm a native observer before a follow-up in the same root on each engine. Pass: the first
+  running/Stop label names that turn's configured model, phase changes update it, terminal status
+  clears, and the answer and any persistent toolbox remain. Capture the full frame timeline;
+  an API payload assertion alone does not pass this native rendering gate.
 
 ## A running thread is never Done (2026-11-28)
 

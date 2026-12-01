@@ -258,7 +258,10 @@ function startStatusAnimation(client, channel, threadTs, { channelSession = fals
       : next.startsWith("is queued") ? "Queued" : "Working";
     render();
   };
-  render();
+  // Do not write a generic opening status while constructing the controller. run.js announces
+  // the resolved model before spawn; let that callback make the first write with its name.
+  // Pre-runtime queue/activity events and the heartbeat still provide feedback when no model
+  // is known, and an announcement with no model keeps the honest generic label.
   // 20s: fast enough that a watching human sees movement well inside the stall window, slow
   // enough to stay far under Slack's update limits even on an hour-long turn. Forced, because
   // Slack wipes the status on every message the app posts — streaming appends included — and a

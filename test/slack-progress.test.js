@@ -139,6 +139,62 @@ const refuseStatus = (calls = null) => async (method, payload) => {
 // Drain a status round-trip where a test needs to inspect its effects.
 const cardReady = () => new Promise((resolve) => setImmediate(resolve));
 
+// SLK-205: checking that a later update contains the model misses the generic first paint.
+// Exercise the shared progress entry point and inspect the first write on BOTH Slack surfaces.
+for (const [engine, model, name, statusName] of [
+  ["claude", "claude-opus-4-8", "Opus 4.8 (high)", "Opus 4.8 (high)"],
+  ["codex", "gpt-6.1-sol", "GPT-6.1 Sol (medium)", "gpt-6.1-sol (medium)"],
+]) {
+  test(`${engine} names the configured model in the first native status write`, async () => {
+    const calls = [];
+    const client = {
+      apiCall: async (method, payload) => calls.push([method, payload]),
+      chatStream: () => ({ append: async () => {}, stop: async () => {} }),
+      chat: { postMessage: async () => {} },
+    };
+    const progress = startProgress("stream", client, `C_FIRST_MODEL_${engine}`, "111.222");
+    try {
+      // Runtime resolution is asynchronous; a generic request must not be sent eagerly while
+      // constructing the controller, even if Slack answers it before the announcement arrives.
+      await cardReady();
+      progress.onRuntimeResolved({ engine, model });
+      await cardReady();
+
+      const native = calls.filter(([method]) => method === "agents.sessions.setStatus");
+      assert.equal(native[0]?.[1].status, "processing");
+      assert.equal(native[0]?.[1].username, name);
+      const legacy = calls.filter(([method]) => method === "assistant.threads.setStatus");
+      assert.equal(legacy[0]?.[1].status, `is gathering information… · ${statusName}`);
+      assert.ok(legacy[0]?.[1].loading_messages[0].startsWith(`${statusName} · `));
+    } finally {
+      await progress.stop();
+    }
+    assert.equal(calls.at(-1)[1].status, "active", "the terminal clear still lands");
+  });
+}
+
+test("an unknown model keeps the generic native name until the CLI reports it", async () => {
+  const calls = [];
+  const client = {
+    apiCall: async (method, payload) => calls.push([method, payload]),
+    chatStream: () => ({ append: async () => {}, stop: async () => {} }),
+    chat: { postMessage: async () => {} },
+  };
+  const progress = startProgress("stream", client, "C_FIRST_UNKNOWN_MODEL", "111.222");
+  try {
+    progress.onRuntimeResolved({ engine: "claude" });
+    await cardReady();
+    const native = () => calls.filter(([method]) => method === "agents.sessions.setStatus");
+    assert.equal(native()[0]?.[1].username, "AI agent");
+
+    progress.onEvent({ kind: "runtime_model", model: "claude-opus-4-8" });
+    await cardReady();
+    assert.equal(native().at(-1)[1].username, "Opus 4.8 (high)");
+  } finally {
+    await progress.stop();
+  }
+});
+
 test("stream progress keeps a persistent toolbox while assistant status stays temporary", async () => {
   const calls = [];
   const streamer = {
@@ -625,7 +681,7 @@ test("assistant status writes are serialized so the terminal clear is last", asy
   assert.equal(applied.at(-1).status, "active", "native idle must be the last status write");
   const native = applied.filter((p) => p.method === "agents.sessions.setStatus");
   assert.deepEqual(native.map((p) => [p.status, p.username]), [
-    ["processing", "AI agent"], ["active", "GPT-6.1 Sol (medium)"],
+    ["processing", "Opus 4.8 (high)"], ["active", "GPT-6.1 Sol (medium)"],
   ], "a coalesced terminal clear carries the latest model and cannot be followed by stale processing");
 });
 
@@ -741,7 +797,7 @@ test("stream progress updates its model label when the runtime falls back to Cod
   assert.equal(native.at(-1).username, "GPT-5.4 (medium)");
 });
 
-test("a reused session starts with an honest generic name, then the real model and effort", async () => {
+test("a reused session starts with its new runtime model and effort", async () => {
   const calls = [];
   const client = {
     apiCall: async (method, payload) => calls.push([method, payload]),
@@ -761,8 +817,8 @@ test("a reused session starts with an honest generic name, then the real model a
   await cardReady();
   await second.stop();
   const names = calls.filter(([method]) => method === "agents.sessions.setStatus").map(([, p]) => [p.status, p.username]);
-  assert.deepEqual(names, [["processing", "AI agent"], ["processing", "Opus 1M (high)"], ["active", "Opus 1M (high)"],
-    ["processing", "AI agent"], ["processing", "GPT-6.2 Astra (medium)"], ["processing", "GPT-6.1 Sol (medium)"], ["active", "GPT-6.1 Sol (medium)"]]);
+  assert.deepEqual(names, [["processing", "Opus 1M (high)"], ["active", "Opus 1M (high)"],
+    ["processing", "GPT-6.2 Astra (medium)"], ["processing", "GPT-6.1 Sol (medium)"], ["active", "GPT-6.1 Sol (medium)"]]);
 });
 
 test("completed-run footer carries the fixed labelled menu: Files, Variables, Settings", async () => {
@@ -2788,6 +2844,7 @@ test("rapid activity phases coalesce into one pending assistant status", async (
     chat: { postMessage: async () => {}, update: async () => {} },
   };
   const progress = startProgress("stream", client, "C_STATUS_COALESCE", "111.222", { authorId: "U1", teamId: "T1" });
+  progress.onRuntimeResolved({ engine: "claude", model: "claude-opus-4-8" });
   await cardReady(); // the native lifecycle write precedes the phrase inside the same status write
   assert.equal(statuses.length, 1, "the opening phrase is the write in flight");
 

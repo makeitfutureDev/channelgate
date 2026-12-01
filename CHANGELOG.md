@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Slack's first native running status now names the configured model as soon as the runtime is
+  resolved, without briefly showing “AI agent” first. Later phase and fallback updates still
+  follow the active model; a model that is not yet known keeps the generic label.
+
 - Daemon-owned Codex and Claude login refresh turns now log a correlated start and terminal
   outcome, including successful renewal and unchanged tokens. Records include expiry metadata
   without CLI output, account claims or token material.
