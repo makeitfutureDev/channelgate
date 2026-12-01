@@ -14,6 +14,7 @@ import { logEvent } from "../util/logger.js";
 import { parseConversationId, platformOfConversation } from "../platforms/ids.js";
 import { platformSupports } from "../platforms/registry.js";
 import { chatAction, chatButtons, chatCard, chatText } from "../platforms/googlechat/cards.js";
+import type { NotifyMention } from "../platforms/notify-mentions.ts";
 
 export const REMINDER_ACK_ACTION = "reminder.ack";
 export const CHECKMARK_ACK_EMOJIS: readonly string[] = ["white_check_mark", "✅", "2705_whiteheavycheckmark"];
@@ -47,11 +48,19 @@ export function reminderAckHint(ackEmoji = "white_check_mark"): string {
   return ackByCheckmark({ ackEmoji }) ? "Choose Acknowledge, or react ✅." : "Choose Acknowledge.";
 }
 
-export function reminderAckCard({ ackId, heading, body, ackEmoji = "white_check_mark" }: { ackId: string; heading: string; body: string; ackEmoji?: string }) {
+// `mention` is the reminder's notify ping as Teams mention entities (platforms/notify-mentions.ts):
+// the `<at>` tag goes in its own TextBlock and the entities in the card's `msteams.entities`, which
+// is how a bot's Adaptive Card notifies a person. Text-only mentions (Google Chat) ride the message
+// text instead, so a mention without entities is ignored here.
+export function reminderAckCard({ ackId, heading, body, ackEmoji = "white_check_mark", mention = null }:
+  { ackId: string; heading: string; body: string; ackEmoji?: string; mention?: NotifyMention | null }) {
   if (!ACK_ID.test(ackId)) throw new Error("A reminder card needs its acknowledgement id");
   const data = { cgAction: REMINDER_ACK_ACTION, a: ackId };
-  return adaptive([block(bounded(heading, 200), { weight: "Bolder" }), block(bounded(body)), block(reminderAckHint(ackEmoji), { isSubtle: true })],
-    [{ type: "Action.Execute", title: "Acknowledge", verb: REMINDER_ACK_ACTION, data, fallback: { type: "Action.Submit", title: "Acknowledge", data } }]);
+  const entities = mention?.tag && mention.mentions?.length ? mention.mentions : [];
+  const card = adaptive([block(bounded(heading, 200), { weight: "Bolder" }), ...(entities.length ? [block(mention!.tag)] : []),
+    block(bounded(body)), block(reminderAckHint(ackEmoji), { isSubtle: true })],
+  [{ type: "Action.Execute", title: "Acknowledge", verb: REMINDER_ACK_ACTION, data, fallback: { type: "Action.Submit", title: "Acknowledge", data } }]);
+  return entities.length ? { ...card, msteams: { entities } } : card;
 }
 
 export function reminderAckedCard({ heading, body, by }: { heading: string; body: string; by: string }) {
