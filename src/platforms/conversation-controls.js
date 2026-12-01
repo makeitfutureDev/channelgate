@@ -8,6 +8,8 @@ import { getDefaultModel, getEngine, getEnginePool } from '../config/settings.js
 import { describeLicenseSelection, describeSelectionText, harnessSelection, licensePicker, resolveLicensePick, selectableHarnesses, selectableLicenses } from '../gateway/license-pool.js';
 import { licenseListText, readLicenseChoice } from './license-choice.js';
 import { dispatchChatFeature } from '../gateway/chat-feature.ts';
+import { loopStopNotice } from '../gateway/loops.js';
+import { forgetSessionContext, loopsStoppableBy, stopSessionLoops } from './session-controls.ts';
 
 // How a saved /model reply starts. The native pickers that drive /model and then /effort read it
 // to tell a saved selection from a refusal, so the wording lives in one place.
@@ -29,10 +31,27 @@ export function createConversationControls() {
     if (!handles.length) return 'idle';
     return handles.every(handle => handle.authorId === authorId) ? 'own' : 'other-author';
   };
-  return {
+  const controls = {
     // Synchronous on purpose: a caller checks, reorders its durable queue and steers with no await
     // in between, so the run it inspected is the run it interrupts.
     steerState,
+    // What runs or waits in one session right now (author and kind of each), for the pending-work view.
+    sessionWork(conversationId, sessionKey) {
+      const key = sessionOwnerKey(conversationId, sessionKey);
+      return { active: runQueue.handles(key).map(handle => ({ author: handle.authorId, kind: handle.kind || 'turn' })), clearing: runQueue.isClearing(key) };
+    },
+    // Abort only one kind of work in a session (a loop tick for `/loop stop`), never a person's turn.
+    // A waiting tick is marked so it never starts; a running one is interrupted through its signal.
+    abortKind(conversationId, sessionKey, kind) {
+      let aborted = 0;
+      for (const handle of runQueue.handles(sessionOwnerKey(conversationId, sessionKey))) {
+        if (handle.kind !== kind) continue;
+        handle.aborted = true;
+        handle.controller?.abort();
+        aborted += 1;
+      }
+      return aborted;
+    },
     steer({ conversationId, sessionKey, authorId }) {
       const state = steerState(conversationId, sessionKey, authorId);
       if (state !== 'own') return state;
@@ -59,26 +78,33 @@ export function createConversationControls() {
       const pending = await pendingForSession?.({ conversationId: message.conversationId, sessionKey }) || { count: 0, authors: [] };
       const respond = async (text) => { await reply(text); return true; };
       {
-        if (command === 'help') return await respond('Commands: /help, /status, /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.');
+        if (command === 'help') return await respond('Commands: /help, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.');
         if (['stop', 'cancel', 'clear'].includes(command)) {
+          // A session's loop is that person's pending work too: its ticks resume this session.
+          const loops = loopsStoppableBy(message.conversationId, sessionKey, message.userId, authorIsAdmin);
           if (!authorIsAdmin && (runQueue.handles(key).some(handle => handle.authorId !== message.userId)
-            || pending.authors.some(author => author !== message.userId))) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
+            || pending.authors.some(author => author !== message.userId) || loops.refused)) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
           if (runQueue.isClearing(key)) return await respond('This session is already being cleared.');
           const cancelled = await cancelPendingForSession?.({ conversationId: message.conversationId, sessionKey, authorId: message.userId, authorIsAdmin });
           if (cancelled?.changed) return await respond('This session’s queue changed while checking it. Please repeat the command.');
           if (cancelled?.allowed === false) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
           if (!authorIsAdmin && runQueue.handles(key).some(handle => handle.authorId !== message.userId)) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
           if (command === 'clear' && !runQueue.beginClear(key)) return await respond('This session is already being cleared.');
+          // Durable first (as Slack's stop does): a tick waiting for the session finds its row gone.
+          const droppedLoops = loops.rows.length ? stopSessionLoops(message.conversationId, sessionKey) : 0;
+          const loopNote = droppedLoops ? ` ${loopStopNotice(droppedLoops)}` : '';
           const stopped = runQueue.abort(key);
           stopped?.active.controller?.abort();
-          if (command !== 'clear') return await respond(stopped || cancelled?.cancelled ? 'Stop requested for this session’s active and queued work.' : 'No active work in this session.');
+          if (command !== 'clear') return await respond(stopped || cancelled?.cancelled ? `Stop requested for this session’s active and queued work.${loopNote}` : droppedLoops ? loopStopNotice(droppedLoops) : 'No active work in this session.');
           try {
             await reply('Clearing this session; waiting for its active work to stop…');
             // Bump before waiting as well as after: a late engine result must not resurrect it.
             await clearSession(slug, sessionKey);
             await runQueue.waitForIdle(key);
             await clearSession(slug, sessionKey);
-            return await respond('Session cleared. Your next message in this session starts fresh.');
+            forgetSessionContext(message.conversationId, sessionKey);
+            // A loop resumes this session on every tick; clearing the session ends it (as on Slack).
+            return await respond(`Session cleared. Your next message in this session starts fresh.${droppedLoops ? ' Its loop was stopped too.' : ''}`);
           } finally { runQueue.endClear(key); }
         }
         const [rawEngine, rawModel, rawEffort, rawPool] = await Promise.all([
@@ -180,11 +206,12 @@ export function createConversationControls() {
         return await respond(`${SESSION_RUNTIME_SAVED} ${described(selectedEngine, selected.licensePool)}; model: ${selectedModel || 'inherited default'}.`);
       }
     },
-    async execute({ message, sessionKey, queued, work, requestId = "", origin = "", durable = Boolean(requestId) }) {
+    // `kind` labels the work ('turn' for a person's request, 'loop' for a scheduled loop tick).
+    async execute({ message, sessionKey, queued, work, requestId = "", origin = "", durable = Boolean(requestId), kind = 'turn' }) {
       const key = keyFor(message, sessionKey);
       if (runQueue.isClearing(key)) { await queued('This session is being cleared; send the message again after it finishes.'); return { skipped: 'clearing' }; }
       const controller = new AbortController();
-      const handle = { authorId: message.userId, controller, runId: requestId, durable, origin,
+      const handle = { authorId: message.userId, controller, runId: requestId, durable, origin, kind,
         channelId: message.conversationId, threadKey: message.threadKey || sessionKey, aborted: false };
       const position = runQueue.count(key);
       const acquired = runQueue.acquire(key, handle).then(() => null, error => error);
@@ -199,4 +226,5 @@ export function createConversationControls() {
       } finally { runQueue.release(key, handle); }
     },
   };
+  return controls;
 }

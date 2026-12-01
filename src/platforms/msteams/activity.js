@@ -74,6 +74,10 @@ export function normalizeActivity(activity, { botId = "", fetchImpl = fetch, res
   const type = String(activity?.type || "").toLowerCase();
   const edit = type === "messageupdate" && activity.channelData?.eventType === "editMessage";
   const actions = type === "messagereaction" ? [...new Set((activity.reactionsAdded || []).map(r => teamsReactionAction(r?.type, activationReactions)).filter(Boolean))] : [];
+  // A removed ✅ reopens what that ✅ dismissed. Other removals (robot, Stop) mean nothing.
+  const reopened = type === "messagereaction" && !(activity.reactionsAdded || []).length
+    && (activity.reactionsRemoved || []).some(r => teamsReactionAction(r?.type, activationReactions) === "ack");
+  if (reopened) actions.push("reopen");
   // A mixed control payload must not choose one destructive action arbitrarily.
   if (actions.length > 1) return null;
   const reactionAction = actions[0] || "";

@@ -85,6 +85,8 @@ export function createWebApp({
   // Channel-to-channel agent mail (gateway/agent-mail.js), injected by src/server.js; absent in
   // every other process, where the internal route answers 503 rather than pretending.
   sendAgentMail = null,
+  // The direct message's conversation tools (gateway/dm-conversations.ts), injected the same way.
+  dmConversations = null,
 } = {}) {
   const app = express();
   // Express matches mount paths case-INsensitively by default, while every guard below tests the
@@ -211,6 +213,20 @@ export function createWebApp({
       res.json(await sendAgentMail({ ...(action ? { action } : {}), channelId, slug, createdBy, threadKey, ...(origin !== undefined ? { origin } : {}), ...(to !== undefined ? { to } : {}), message }));
     } catch (e) {
       res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  // Host stdio tools' path for the direct message's conversation tools; socket-backed tools use
+  // the same daemon handler in-process. Only the named fields cross: the handler decides from the
+  // run identity and never from anything else a caller adds.
+  app.post("/internal/conversations", async (req, res) => {
+    if (internalForbidden(req)) return res.status(403).json({ ok: false, error: "forbidden" });
+    if (typeof dmConversations !== "function") return res.status(503).json({ ok: false, error: "Your conversations cannot be reached right now." });
+    try {
+      const { action, channelId, slug, createdBy, threadKey, principalTrusted, id, channel, request, status, query, limit, everything } = req.body || {};
+      res.json(await dmConversations({ action, channelId, slug, createdBy, threadKey, principalTrusted, id, channel, request, status, query, limit, everything }));
+    } catch {
+      res.status(500).json({ ok: false, error: "The request could not be handled." });
     }
   });
 

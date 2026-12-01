@@ -21,6 +21,7 @@ import { createSettingsNavigation, movedSettingsPath } from "./admin-settings-na
 import { api } from "./admin-api.js";
 import { setSystemHealthActive } from "./admin-system-health.js";
 import { setSubscriptionsActive } from "./admin-subscriptions.js";
+import { mountTeamsDoctor } from "./admin-teams-doctor.js";
 import { attachReveal, confirmDialog, escapeHtml, infoDialog, openDialog, revealSecret, tokenValue } from "./admin-view.js";
 import { freshAdminAuth, mountAdminAccess, mountUserDashboardAccess } from "./admin-access.js";
 import { mountOrganizationGrants } from "./admin-organization-grants.js";
@@ -3501,8 +3502,8 @@ function openUserDrawer(id) {
   }).map(([uid, user]) => [uid, { ...user, name: `${user.name || uid} · ${user.activityPlatform === "msteams" ? "Microsoft Teams" : "Google Chat"}` }]));
   const activityPicker = mountUserPicker(activityHost, {
     users: activityCandidates, selected: [...linkedActivity], includeUser: () => true,
-    labels: { selected: "Linked Activity accounts", placeholder: "Search users by name, email or account ID…",
-      search: "Search Activity users", available: "Available Activity accounts", empty: "No Activity accounts linked." },
+    labels: { selected: "Linked accounts", placeholder: "Search users by name, email or account ID…",
+      search: "Search chat accounts", available: "Available accounts", empty: "No accounts linked." },
   });
   const userGrantsEditor = buildAccessGrantsEditor(u, { tier: "user", ownerId: id });
   const userGrantsHost = node.querySelector(".ud-grants");
@@ -4044,11 +4045,13 @@ function readSettingsForm() {
     aiTestingUsers: aiTestingPicker?.getValues() || [],
     ...(document.getElementById("set-gchat-key").value.trim() ? { googleChatServiceAccountJson: document.getElementById("set-gchat-key").value } : {}),
     ...(document.getElementById("clear-gchat-key").classList.contains("armed") ? { clearGoogleChatServiceAccountJson: true } : {}),
+    googleChatConnection: document.getElementById("set-gchat-connection").value,
     googleChatSubscription: document.getElementById("set-gchat-sub").value,
     googleChatBotUserId: document.getElementById("set-gchat-bot").value,
     googleChatReactionTopic: document.getElementById("set-gchat-reaction-topic").value,
     googleChatAppServiceAccount: document.getElementById("set-gchat-app-sa").value,
     googleChatProjectNumber: document.getElementById("set-gchat-project-number").value,
+    googleChatCodeSpaces: document.getElementById("set-gchat-code-spaces").checked,
     teamsAppId: document.getElementById("set-teams-app").value,
     ...(tokenValue(document.getElementById("set-teams-secret")) ? { teamsAppPassword: tokenValue(document.getElementById("set-teams-secret")) } : {}),
     ...(document.getElementById("clear-teams-secret").classList.contains("armed") ? { clearTeamsAppPassword: true } : {}),
@@ -4056,6 +4059,14 @@ function readSettingsForm() {
     teamsFilesEnabled: document.getElementById("set-teams-files-enabled").checked,
     teamsFileDriveIds: document.getElementById("set-teams-file-drives").value.split(/[\s,]+/).filter(Boolean),
     teamsAllMessageEvents: document.getElementById("set-teams-all-message-events").checked,
+    teamsMeetingTranscripts: {
+      enabled: document.getElementById("set-teams-meeting-transcripts").checked,
+      organizers: document.getElementById("set-teams-meeting-organizers").value.split(/[\s,]+/).filter(Boolean),
+      destination: document.getElementById("set-teams-meeting-destination").value.trim(),
+      subjectFilter: document.getElementById("set-teams-meeting-subject").value.trim(),
+      prompt: document.getElementById("set-teams-meeting-prompt").value.trim(),
+      maxChars: Number(document.getElementById("set-teams-meeting-max").value) || 60000,
+    },
     ...(tokenValue(document.getElementById("set-license-key")) ? { licenseKey: tokenValue(document.getElementById("set-license-key")) } : {}),
     ...(document.getElementById("clear-license-key").classList.contains("armed") ? { clearLicenseKey: true } : {}),
     platformUrl: document.getElementById("set-platform-url").value,
@@ -4078,6 +4089,11 @@ function readSettingsForm() {
     ...(document.getElementById("clear-gemini-api-key").classList.contains("armed") ? { clearGeminiApiKey: true } : {}),
     ...(document.getElementById("set-voice-call-model").value ? { voiceCallModel: document.getElementById("set-voice-call-model").value } : {}),
     ...(document.getElementById("set-voice-call-voice").value ? { voiceCallVoice: document.getElementById("set-voice-call-voice").value } : {}),
+    voiceChatgptEnabled: document.getElementById("set-voice-chatgpt-enabled").checked,
+    ...(document.getElementById("set-voice-chatgpt-login").value ? { voiceChatgptLogin: document.getElementById("set-voice-chatgpt-login").value } : {}),
+    ...(document.getElementById("set-voice-chatgpt-model").value ? { voiceChatgptModel: document.getElementById("set-voice-chatgpt-model").value } : {}),
+    voiceDefaultProvider: document.getElementById("set-voice-default-provider").value || "gemini",
+    voiceChatgptAllowanceMinutes: Math.max(0, Math.min(1440, Math.round(Number(document.getElementById("set-voice-chatgpt-allowance").value) || 0))),
     perplexityResearchEnabled: document.getElementById("set-perplexity-research-enabled").checked,
     ...(document.getElementById("set-perplexity-session-token").value ? { perplexitySessionToken: document.getElementById("set-perplexity-session-token").value } : {}),
     ...(document.getElementById("clear-perplexity-session-token").classList.contains("armed") ? { clearPerplexitySessionToken: true } : {}),
@@ -4153,6 +4169,20 @@ function paintSettings(s) {
     select.replaceChildren(...(options || []).map((value) => { const option = document.createElement("option"); option.value = value; option.textContent = value; return option; }));
     select.value = current || "";
   }
+  const chatgptVoice = voice.chatgpt || {};
+  document.getElementById("set-voice-chatgpt-enabled").checked = chatgptVoice.enabled === true;
+  const chatgptLogin = document.getElementById("set-voice-chatgpt-login");
+  chatgptLogin.replaceChildren(...(chatgptVoice.logins || []).map((login) => { const option = document.createElement("option"); option.value = login.id; option.textContent = login.label || login.id; return option; }));
+  chatgptLogin.value = chatgptVoice.login || "codex";
+  const chatgptModel = document.getElementById("set-voice-chatgpt-model");
+  chatgptModel.replaceChildren(...(chatgptVoice.models || []).map((value) => { const option = document.createElement("option"); option.value = value; option.textContent = value; return option; }));
+  chatgptModel.value = chatgptVoice.model || "";
+  document.getElementById("set-voice-default-provider").value = voice.defaultProvider || "gemini";
+  document.getElementById("set-voice-chatgpt-allowance").value = chatgptVoice.allowanceMinutes ? String(chatgptVoice.allowanceMinutes) : "";
+  // OpenAI does not expose the plan's voice allowance: this counts this gateway's own ChatGPT calls.
+  document.getElementById("voice-chatgpt-minutes").textContent = chatgptVoice.meter?.text
+    ? `This gateway's ChatGPT voice: ${chatgptVoice.meter.text}; ${Math.round((chatgptVoice.meter.weekMs || 0) / 60000)} min in the last 7 days. Use in the ChatGPT apps on the same plan is not counted.`
+    : "";
   document.getElementById("set-perplexity-research-enabled").checked = s.perplexityResearch?.enabled === true;
   document.getElementById("set-perplexity-session-token").value = "";
   document.getElementById("perplexity-session-state").textContent = s.perplexityResearch?.hasSessionToken ? "configured" : "not configured";
@@ -4209,11 +4239,13 @@ function paintSettings(s) {
   document.getElementById("state-gchat-key").textContent = s.googleChat?.hasServiceAccount
     ? `set${s.googleChat.serviceAccountEmail ? ` · ${s.googleChat.serviceAccountEmail}` : ""}`
     : "not set";
+  document.getElementById("set-gchat-connection").value = s.googleChat?.connection === "http" ? "http" : "pubsub";
   document.getElementById("set-gchat-sub").value = s.googleChat?.subscription || "";
   document.getElementById("set-gchat-bot").value = s.googleChat?.botUserId || "";
   document.getElementById("set-gchat-reaction-topic").value = s.googleChat?.reactionTopic || "";
   document.getElementById("set-gchat-app-sa").value = s.googleChat?.appServiceAccount || "";
   document.getElementById("set-gchat-project-number").value = s.googleChat?.projectNumber || "";
+  document.getElementById("set-gchat-code-spaces").checked = Boolean(s.googleChat?.codeSpaces);
   document.getElementById("gchat-endpoint").textContent = s.googleChat?.eventsEndpoint || "set the Public URL first";
   // No eye toggle on the key: attachReveal drives an <input type=password>, and this is a textarea
   // (a service-account key is multi-line JSON) — the same shape the Drive-sync key field uses. The
@@ -4223,6 +4255,18 @@ function paintSettings(s) {
   document.getElementById("set-teams-files-enabled").checked = Boolean(s.teams?.filesEnabled);
   document.getElementById("set-teams-file-drives").value = (s.teams?.fileDriveIds || []).join("\n");
   document.getElementById("set-teams-all-message-events").checked = s.teams?.allMessageEvents === true;
+  const meetingTranscripts = s.teams?.meetingTranscripts || {};
+  document.getElementById("set-teams-meeting-transcripts").checked = meetingTranscripts.enabled === true;
+  document.getElementById("set-teams-meeting-organizers").value = (meetingTranscripts.organizers || []).join("\n");
+  document.getElementById("set-teams-meeting-destination").value = meetingTranscripts.destination || "";
+  document.getElementById("set-teams-meeting-subject").value = meetingTranscripts.subjectFilter || "";
+  document.getElementById("set-teams-meeting-prompt").value = meetingTranscripts.prompt || "";
+  document.getElementById("set-teams-meeting-max").value = meetingTranscripts.maxChars || 60000;
+  // The live subscription state the transport reports (consent, access policy, tenant control).
+  const meetingState = platformById.msteams?.connection?.features?.meetingTranscripts;
+  document.getElementById("teams-meeting-status").textContent = meetingState?.enabled
+    ? `Status: ${[meetingState.message, ...(meetingState.organizers || []).filter((o) => o.state === "error").map((o) => `${o.organizerId}: ${o.message || o.reason}`)].filter(Boolean).join(" ")}`
+    : "";
   document.getElementById("state-teams-secret").textContent = tokenState(s.teams?.hasAppPassword, s.teams?.appPasswordLast4);
   attachReveal(document.getElementById("set-teams-secret"), { has: Boolean(s.teams?.hasAppPassword), last4: s.teams?.appPasswordLast4 || "", fetch: revealSecret("settings", "teamsAppPassword") });
   const teamsEndpoint = s.teams?.messagingEndpoint || "set a Public URL first";
@@ -4550,6 +4594,8 @@ function bindSettings() {
   }
   document.getElementById("set-composio-mode").addEventListener("change", syncComposioModeUi);
   document.getElementById("composio-sdk-policy").addEventListener("change", syncComposioModeUi);
+
+  mountTeamsDoctor();
 
   // Connect / disconnect a chat platform without restarting the daemon — the same live-reconnect
   // affordance Slack has had, for the platforms whose credentials live on this page.

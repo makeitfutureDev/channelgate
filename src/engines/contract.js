@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { processFailureMessage } from "../util/process-outcome.js";
 
-export const RUN_ORIGINS = Object.freeze(["slack_foreground", "googlechat_foreground", "msteams_foreground", "api_foreground", "voice_call", "ssh_session", "schedule", "background_agent", "agent_message", "continuation", "recovery", "diagnosis", "memory_review"]);
+export const RUN_ORIGINS = Object.freeze(["slack_foreground", "googlechat_foreground", "msteams_foreground", "msteams_meeting_transcript", "api_foreground", "voice_call", "dm_request", "ssh_session", "schedule", "background_agent", "agent_message", "continuation", "recovery", "diagnosis", "memory_review"]);
 export const PRINCIPAL_KINDS = Object.freeze(["user", "daemon"]);
 
 // Which principal kind each origin implies for a TRUSTED author. Explicit per-origin — the old
@@ -21,6 +21,9 @@ export const PRINCIPAL_KIND_BY_ORIGIN = Object.freeze({
   // turn for progress and queueing, but deliberately NOT escalatable (run.js ESCALATABLE_ORIGINS):
   // an admin's spoken request runs as Worker and answers tool prompts through the thread's cards.
   voice_call: "user",
+  // A request the person sent from their own direct message into one of their threads
+  // (gateway/dm-conversations.ts): the same standing as a spoken one, and not escalatable either.
+  dm_request: "user",
   // An interactive SSH / VS Code Remote-SSH session inside a channel container. The developer was
   // authenticated by their registered key and authorized like a poster (gateway/ssh-broker.js);
   // the gateway prepares the session the way it prepares a turn, so its tool calls are theirs.
@@ -30,6 +33,10 @@ export const PRINCIPAL_KIND_BY_ORIGIN = Object.freeze({
   // A message another channel's agent sent here (gateway/agent-mail.js), delivered by the daemon
   // and answered as that agent's own fixed principal — no person, no rank.
   agent_message: "daemon",
+  // A Teams meeting transcript summary (platforms/msteams/meeting-transcripts.ts): attributed to the
+  // meeting organizer, but started by Graph delivering a transcript nobody typed, so it always runs
+  // as an untrusted principal — no admin tier, no personal scope, never escalatable.
+  msteams_meeting_transcript: "daemon",
   continuation: "daemon",
   recovery: "daemon",
   memory_review: "daemon",

@@ -18,23 +18,29 @@ conversation or channel, and keep talking.
    The voice is the **phone line**, not the agent: it knows only what is in those messages and
    what the agent answers. Ask "what did the agent write about the deploy?" and it quotes the
    thread; ask anything that is not in a message and it tells you it is asking the agent, posts
-   the question in the thread as "🎙️ *You (voice call):* …" and relays the reply when it arrives.
+   the question in the thread under your own name and picture ("🎙️ …") and relays the reply when
+   it arrives.
    It never fills in an answer of its own.
    The call opens in a side panel on the right; the dashboard stays usable beside it. While you
    are in a call the header's **📞 Call** button turns green and shows the call time — click it
    (or the panel's ×, or press Escape) to hide or show the panel and its transcript; hiding never
    ends the call. While in a call, clicking another row's **Call the agent** icon moves the
-   existing call to that thread. Each thread receives the transcript of the time spent there.
+   existing call to that thread. Nothing about the call is posted into the threads it works with
+   except your spoken requests (see "Where a call is written down" below).
 3. Ask "what am I working on?", "what is waiting in #sales?", or "find the pipeline review": the
    voice lists or searches your own conversations, with a channel filter when you name one. Say
-   "open that one" or "switch to #sales": the call moves there. The thread you leave receives the
-   transcript of what was said while you were in it; the new thread gets a "joined by voice call"
-   note and the voice tells you where it left off. Naming a channel without a conversation puts
-   the call at that channel's top level: nothing is posted until you ask for something.
+   "search everything in #sales for the pricing": it searches every thread the agent took part in
+   there, including other people's, since you can see that channel. Say "open that one" or
+   "switch to #sales": the call moves there and the voice tells you where it left off. Leaving a
+   channel posts what was said there into the call's hub in that channel. Naming a channel
+   without a conversation puts the call at that channel's top level: nothing is posted until you
+   ask for something.
 4. Ask for work: "build the export, run the tests, tell me when it is done". The voice hands the
    request to that channel's agent, which runs it as a normal turn in the current thread — in the
    channel's container, with its files, tools, memory and credentials, under the channel's mode
-   and queue. The thread shows your request as "🎙️ *You (voice call):* …", the live progress card
+   and queue. The thread shows your request under your own Slack name and picture, starting with
+   🎙️ and ending with "↪ from voice call", a link to the call's hub in that channel (Slack adds
+   its small "APP" tag), followed by the live progress card
    and the agent's answer with the usual footer. At a channel's top level the request itself
    becomes a **new channel message**, exactly like a typed @mention: everyone sees it in the
    channel, the agent answers in its thread, and the call follows that thread for your next
@@ -50,10 +56,27 @@ conversation or channel, and keep talking.
    work or ending the call. If Slack cannot add the checkmark immediately, Done stays saved and
    the marker retries. “The agent finished” alone does not request completion. Participants can
    use personal Hide in Activity instead. A new spoken task in the thread reopens it. New threads started by a spoken task belong to the caller.
-6. Say goodbye or press **Hang up**. The current thread receives the call summary: duration, the
-   tasks you dispatched, the estimated voice cost, the other conversations you visited and the
-   last segment's transcript. One line about the call (date, duration, conversations, tasks) is
-   saved to your DM memory, so your personal agent remembers what you were working on.
+6. Say goodbye or press **Hang up**. The call's record in your direct message receives the
+   summary — duration, the tasks you dispatched with links to their threads, the estimated voice
+   cost, each channel's hub — and the full transcript; each hub gets a closing line. One line
+   about the call (date, duration, conversations, tasks) is saved to your DM memory, so your
+   personal agent remembers what you were working on.
+
+### Where a call is written down
+
+- **The record**: when the call starts, a thread opens in your direct message with the agent. It
+  links each channel's hub as it opens and, at the end, holds the whole call.
+- **One hub per channel**: the first time you talk in a channel or send work to one of its
+  threads, a hub thread opens there ("📞 Voice call — <you>"). It lists every request with a link
+  to its thread, how each ended, and what was said while the call was in that channel. Come back
+  to the channel during the same call and the same hub continues. For your own direct message,
+  the record is the hub.
+- **The threads you work with** get only your requests, each linking back to the hub. Requests to
+  different threads run in parallel; the voice tells you as each one finishes.
+
+Chatting with the agent works the same way: in your direct message (all your conversations) or in
+a channel thread (that channel's), "tell that thread to …" is sent at once — your message is the
+approval — and collected in the channel's hub (a channel thread you chat in is its own hub).
 
 ## Make it talk the way you want
 
@@ -68,6 +91,57 @@ Activity → Settings → **Voice calls** is yours alone and applies to your nex
   waits through pauses and asks whether you are done rather than answering a half-sentence.
 - **Your instructions** — free text up to 2,000 characters, read at the start of every call after
   the gateway's own rules: how to address you, what to confirm before doing, what to keep short.
+- **Voice engine** — Gemini, ChatGPT or the gateway default; only the engines an administrator
+  turned on are offered (see "ChatGPT voice" below).
+- **Task speed** — *Normal*, or *Quick*: tasks you ask for on a call run with low reasoning effort
+  on the thread's own model, so short questions come back sooner. Typed messages are unaffected.
+
+## What the agent receives, and what you hear while it works
+
+A spoken request reaches the agent exactly as posted in the thread, followed by a short voice note
+the thread does not show: the request was spoken on a call (names and numbers may be misheard;
+later words correct earlier ones; ask before acting when a misheard value matters), the answer is
+read aloud so its first sentence must state the outcome, and the last few things said on the call.
+A follow-up like "Thursday, not Friday" therefore keeps its meaning.
+
+While a task runs, the call keeps its latest step as a short phrase ("reading a file: meta.json",
+"running a command", "searching the web" — never a command line or a URL). Ask "how is it going?"
+and the voice tells you; the panel's task list shows "Agent is …" too.
+
+## ChatGPT voice (GPT-Live)
+
+An administrator can also offer OpenAI's GPT-Live, running on a ChatGPT sign-in the gateway already
+holds for Codex. Minutes come from that ChatGPT plan's voice allowance (it renews on a rolling
+window; heavier plans have more), not from an API bill, so the end summary says "ChatGPT plan
+voice" instead of a dollar estimate. Everything else is the same call: the same thread binding,
+Slack logging, tasks, summary and DM memory line.
+
+What differs:
+
+- **Audio goes straight between your browser and OpenAI** over WebRTC. The gateway creates the call
+  with its ChatGPT sign-in and joins the call's control channel for the transcript, your requests
+  and the results; no credential reaches the browser. It needs a current browser with WebRTC; the
+  iPhone app and older browsers use Gemini instead.
+- **GPT-Live has no tools of its own.** Whatever it cannot answer, it hands to the gateway, which
+  decides: "what am I working on?" lists your conversations, numbered; "open the second one",
+  "switch to the sales channel" or "open the pipeline review" moves the call (several matches come
+  back as a numbered choice); "is it done?" / "how is it going?" reports the tasks; "what did the
+  agent say?" reads the thread; "mark this thread done" completes it; "goodbye" hangs up.
+  Everything else — and anything that mixes moving with work ("switch to sales and run the
+  report") — is a task for the agent in the current conversation. Say one navigation step at a
+  time. These phrasings are English; in other languages your request reaches the agent as a task,
+  and the dashboard still moves the call by click.
+- **The voice is the ChatGPT account's own voice setting**; the gateway does not change it.
+- **Voice minutes.** OpenAI does not say how much of the plan's rolling voice allowance is left, so
+  the gateway counts its own ChatGPT calls per sign-in: "12 min used in the last 5 hours (3 min by
+  you)". It appears in Activity → Settings → Voice calls, under the call panel when a ChatGPT call
+  starts, and on the admin Calls card (with the last 7 days). If an administrator enters the plan's
+  allowance per 5 hours, it also says "about 18 min left of 30 min"; once OpenAI reports the
+  allowance used up, it says so and when it renews. Use of the same plan in the ChatGPT apps is not
+  counted.
+- This is the voice endpoint the Codex CLI uses, not a published API: OpenAI can change it without
+  notice. If a ChatGPT call fails to connect, the panel shows OpenAI's reason (for example a used-up
+  allowance).
 
 The voice is also briefed about you on every call: your name and role, your open conversations,
 the current thread's recent messages and your last five calls (from your own DM memory).
@@ -118,6 +192,8 @@ cards in the thread. Open the thread in Slack to answer them.
   result the voice hears is capped at 1,500 characters. Nothing is spoken that the agent did not
   produce.
 - A gateway restart ends active calls without posting a summary.
+- A ChatGPT call whose browser never completes the WebRTC setup is dropped after 30 seconds; the
+  browser reports it is still there every 20 seconds while connected.
 
 ## Administrator setup
 
@@ -131,6 +207,14 @@ Settings → **Voice calls**:
   container. `GEMINI_API_KEY` in the daemon environment is accepted as a bootstrap fallback.
 - **Voice model** — `gemini-3.8-live` (default) or `gemini-2.5-flash-native-audio-preview-12-2025`.
 - **Voice** — one of Gemini's prebuilt voices (Kore by default).
+- **Also offer ChatGPT voice (GPT-Live) on a ChatGPT sign-in** — off by default. Pick the
+  **ChatGPT sign-in** (the default Codex sign-in, or any "ChatGPT sign-in" license under Settings →
+  Engines; an API-key login does not work), the **ChatGPT voice model** (`gpt-live-1.1-codex` by
+  default), the **Default for callers** and, optionally, the **Plan voice allowance (min per 5 h)** —
+  your estimate of what the plan allows, used only to show minutes left (OpenAI does not publish
+  it; leave 0 for unknown). Every caller draws on that one plan's voice allowance;
+  pick a sign-in whose plan can carry your team's minutes. Voice calls work with only ChatGPT on
+  (no Gemini key), except from the iPhone app.
 
 The Activity dashboard must be reachable at the configured **Public URL** over HTTPS (browsers
 only grant microphone access on secure origins). No WebSocket support is needed on the edge: the
@@ -145,7 +229,8 @@ Voice minutes are billed to the Gemini API key. At the paid-tier rates of Novemb
 about $0.015–0.025. Each call writes one `usage` row with engine `gemini-live` and task kind
 `voice-call` (audio + text tokens in and out, the estimated cost from those rates, the duration),
 and every dispatched task is accounted like any other turn under the engine that ran it, task
-kind `voice-task`. `voice_call_started`, `voice_call_bound` and `voice_call_ended` events carry
+kind `voice-task`. A ChatGPT call writes its row with engine `chatgpt-live`, cost 0 (the plan's
+voice allowance pays) and the measured audio duration. `voice_call_started`, `voice_call_bound` and `voice_call_ended` events carry
 the call id, thread, caller, duration, cost, conversations visited and reason.
 
 ## How it is built
@@ -161,8 +246,9 @@ requests for call history continue to use the caller’s Activity session.
   immediately, input and output transcription, sliding-window context compression, session
   resumption), 16 kHz PCM frames up, 24 kHz PCM parts down, usage deltas by modality, automatic
   reconnection with the resumption handle on `goAway`.
-- `src/gateway/voice/calls.js` — the call manager: admission, binding and switching (with the
-  segment transcript posted to the thread left behind), the system instruction with the caller's
+- `src/gateway/voice/calls.js` — the call manager: admission, the record in the caller's direct
+  message, binding and switching (the segment said in a channel posted into the call's hub there,
+  `src/gateway/conversation-hubs.ts`), the system instruction with the caller's
   recent conversations and the current thread's messages, the voice's tools (`list_conversations`
   and `search_conversations` over the caller's Activity snapshot, `switch_conversation`,
   `run_task` as a `runMessage` turn with `origin: "voice_call"` behind the thread's run queue with
@@ -172,9 +258,26 @@ requests for call history continue to use the caller’s Activity session.
   `?call=<channel>[&thread=<ts>]`, `POST /:id/call/start` (bound or not),
   `GET /:id/call/:callId/events` (SSE), `POST /:id/call/:callId/audio`,
   `POST /:id/call/:callId/switch` (owner-only, CSRF-protected destination change),
+  `POST /:id/call/:callId/offer` (ChatGPT: the browser's WebRTC offer in, OpenAI's answer out; up to
+  96 KB) and `POST /:id/call/:callId/alive` (ChatGPT heartbeat),
   `POST /:id/call/:callId/end`, the AudioWorklet module at `/activity/call-worklet.js`, and a
   redirect for the older standalone-page links. The Activity view's CSP additionally allows
   same-origin scripts for that worklet.
+- `src/gateway/voice/providers.ts` — the provider ids, the ChatGPT models and sign-in ids, and the
+  choice of provider per call (the caller's preference, the default, WebRTC capability).
+- `src/gateway/voice/chatgpt-live.ts` — ChatGPT voice: resolves the chosen sign-in's access token
+  through the Codex relay, creates the call (`POST https://chatgpt.com/backend-api/codex/realtime/calls?intent=quicksilver&architecture=avas`,
+  `openai-alpha: quicksilver=v2`, the browser's SDP offer and a `delegation: client` session) and
+  joins its control channel (`wss://api.openai.com/v1/live/<call id>`): transcripts, delegations,
+  speakable and commentary context (≤500-byte chunks), usage and the allowance status.
+- `src/gateway/voice/delegation-router.ts` — turns a GPT-Live delegation into one of the call's
+  tools (conservative; anything unclear is a task).
+- `src/gateway/voice/voice-minutes.ts` — the ChatGPT voice-minute meter: one
+  `voice_chatgpt_usage` event per connected call (sign-in, audio time OpenAI reported, connected
+  time) and a `voice_chatgpt_limit` event when OpenAI reports the allowance used up; the meter sums
+  the last 5 hours and 7 days per sign-in plus the calls still running.
+- `src/gateway/voice/voice-task.ts` — the voice note added to a spoken task and the short activity
+  phrases.
 - `src/web/call-overlay.js` — the overlay: microphone capture through an AudioWorklet
   (ScriptProcessor fallback), 120 ms batches resampled to 16 kHz, gapless playback of the 24 kHz
   replies with interruption support, the screen wake lock, the suspend beacon on `pagehide`,

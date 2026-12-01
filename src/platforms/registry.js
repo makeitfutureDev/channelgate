@@ -2,7 +2,7 @@
 // — mirroring src/engines/registry.js. Add a chat platform by adding an adapter plus a connector,
 // never by adding another `platform === "slack"` branch somewhere in the daemon.
 import { BUILTIN_PLATFORM_ADAPTERS } from "./adapters.js";
-import { createPlatformRegistry, CAPABILITY_SPEC } from "./contract.js";
+import { createPlatformRegistry, effectiveCapabilities, CAPABILITY_SPEC } from "./contract.js";
 
 export const platformRegistry = createPlatformRegistry(BUILTIN_PLATFORM_ADAPTERS);
 export const PLATFORM_IDS = platformRegistry.ids;
@@ -26,7 +26,9 @@ export function platformLabel(id) { return platformFor(id)?.label ?? String(id |
 export function platformFolderName(id) { return platformOr(id).folderName; }
 // Every folder component in use, for the migration and for the sandbox's sibling-deny sweep.
 export function platformFolderNames() { return PLATFORM_IDS.map((id) => requirePlatform(id).folderName); }
-export function capabilitiesFor(id) { return platformOr(id).capabilities; }
+// The CURRENT capabilities: a connection-dependent key (Google Chat's buttons and dialogs) is
+// confirmed by the running transport or read as unavailable (contract.js effectiveCapabilities).
+export function capabilitiesFor(id) { return effectiveCapabilities(platformOr(id)); }
 // The capability check every caller should use. An unknown capability key is a programming error,
 // not a "no" — a typo that silently reads false would disable a feature on every platform at once.
 export function platformSupports(id, capability) {

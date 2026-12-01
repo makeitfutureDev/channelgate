@@ -9,7 +9,7 @@ import { conversationTurn } from "./conversation-turn.ts";
 import { eligiblePendingMessage } from "./pending-activity.ts";
 import { dispatchIncomingMessage } from "../gateway/message-flow.ts";
 import { autoApproveUser } from "../gateway/user-auto-approval.js";
-import { upsertChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUser, setUser } from "../config/store.js";
+import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUser, setUser } from "../config/store.js";
 import { getDefaultChannelAccess, applyChannelTemplate, getDefaultNudges } from "../config/settings.js";
 import { effectiveWorkDir, ensureChannelFolder } from "../gateway/folders.js";
 import { runMessage, effectiveMeta } from "../gateway/run.js";
@@ -18,14 +18,34 @@ import { logEvent } from "../util/logger.js";
 import { platformOr, platformSupports } from "./registry.js";
 import { deliverConversationAnswer as deliver } from "./answer-delivery.js";
 import { sessionKeyForMessage, rememberReplySession } from "./reply-sessions.js";
-import { acknowledgeReaction } from "./reaction-controls.js";
+import { acknowledgeReaction, reopenReaction } from "./reaction-controls.js";
+import { admitsOwnPostReply, adoptOwnPostSession } from "./own-posts.ts";
+import { observePlatformFollowupMessage } from "../gateway/platform-followups.ts";
+import { noteUserActivity } from "../gateway/nudges.js";
+import { CODE_CHANNEL_SESSION_KEY, isCodeChannelMeta, syncCodeChannelMeta } from "../gateway/code-channels.js";
+import { sessionControlCommand } from "./session-controls.ts";
 import { dispatchMessageText } from "../gateway/chat-feature.ts";
 import { prepareVoiceAttachments } from "./voice.js";
 import { createConversationControls } from "./conversation-controls.js";
 export { createConversationProgress } from "./conversation-progress.js";
 
+// Turns the daemon starts on a person's behalf from a provider event (no typed message): the
+// origin each may carry. Such a turn never runs commands or directives from its text, never
+// registers or auto-approves its author, and runs as an untrusted principal.
+const AUTOMATED_ORIGINS = new Set(["msteams_meeting_transcript"]);
+
 // Store visibility controls where a conversation name may be shown. Map platform kinds explicitly.
 const STORE_TYPE = { dm: "im", group: "mpim", channel: "channel" };
+
+// A delivered message the gateway was not addressed in: only for a conversation it already
+// manages, and only as follow-up evidence (a person answered in this thread).
+async function observeUnaddressed(message) {
+  if (message.trigger !== "message" || message.kind !== "channel" || !message.threadKey || !message.userId) return;
+  const entry = await getChannelEntry(message.conversationId);
+  if (!entry) return;
+  observePlatformFollowupMessage({ message, slug: entry.slug, channelName: entry.name, addressed: false });
+  noteUserActivity(entry.slug, message.threadKey);
+}
 
 // Register (or refresh) the conversation and make sure its gated folder exists. The platform is
 // stamped explicitly: reading a missing platform falls back to Slack, and a Google Chat space that
@@ -76,8 +96,11 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
   // `fork` is set only by the daemon's own fork runner (a thread fork's opening request, authored
   // by its requester in the new thread): { sourceSessionId, onSourceForked, fallbackContext }. Its
   // text is a request, never a command, and the turn starts from a native copy of the source session.
-  return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, fork = null } = {}) {
+  // `automation` is set only by daemon-side producers (Teams meeting transcripts): { origin }.
+  return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, fork = null, automation = null } = {}) {
     if (message.platform !== adapter.id) throw new Error(`${adapter.id} ingest received a ${message.platform} message`);
+    if (automation && !AUTOMATED_ORIGINS.has(automation.origin)) throw new Error(`${adapter.id} ingest received an unknown automated origin`);
+    const automated = Boolean(automation);
     if (serviceUrl) connector.rememberServiceUrl?.(message.rawConversationId, serviceUrl);
 
     // Nothing to answer. An empty body with attachments is still a turn (a screenshot with no
@@ -88,27 +111,57 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
     // else must say so. Both surfaces additionally only DELIVER mentioned messages by default
     // (`seesUnmentionedMessages: false`), so this is belt and braces — and it stays correct if an
     // operator grants Teams RSC or Chat's space-wide events later.
-    if (!message.isDM && !message.mentionsBot && !(message.trigger === "reaction" && platformSupports(adapter.id, "reactionTriggers"))) return { skipped: "not-mentioned" };
+    //
+    // One more way in, on surfaces that declare `ownPostReplies`: a new message in a thread one of
+    // the bot's own unattended posts started (a schedule result, a reminder), or quoting one in a
+    // flat chat, is a reply to the bot (own-posts.ts). Admission below still decides whether that
+    // person may talk here.
+    const ownPostReply = !message.isDM && !message.mentionsBot && message.trigger === "message" && admitsOwnPostReply(message);
+    if (!message.isDM && !message.mentionsBot && !ownPostReply && !(message.trigger === "reaction" && platformSupports(adapter.id, "reactionTriggers"))) {
+      // An unaddressed channel message the surface delivered anyway (Teams all-message delivery)
+      // still tells the follow-up digest and the quiet-thread nudge that a person replied.
+      await observeUnaddressed(message).catch(() => {});
+      return { skipped: "not-mentioned" };
+    }
 
+    // An automated turn acts for a person the gateway already knows; it never creates or approves one.
+    if (automated && !await getUser(message.userId)) {
+      await logEvent("automated_turn_refused", { channel: message.conversationId, author: message.userId, origin: automation.origin, reason: "unknown-author", platform: adapter.id });
+      return { skipped: "unknown-author" };
+    }
     let registered;
     try {
       registered = await ensureConversation(message, connector);
-      await ensureUserKnown(message);
-      await autoApproveUser(message.userId, message.userEmail, message.platform);
+      if (!automated) {
+        await ensureUserKnown(message);
+        await autoApproveUser(message.userId, message.userEmail, message.platform);
+      }
     } catch (error) {
       if (error?.code !== "license_registration_limit") throw error;
       await connector.post({ conversationId: message.rawConversationId, threadKey: message.threadKey, text: error.message });
       return { skipped: error.code };
     }
-    const { entry, meta } = registered;
+    const { entry } = registered;
+    // A code space (gateway/code-channels.js) is a child of the space it was opened from: its
+    // policy, secrets and skills are re-projected from the origin before anything is decided here.
+    const meta = isCodeChannelMeta(registered.meta) ? await syncCodeChannelMeta(entry.slug, registered.meta) : registered.meta;
+    const codeChannel = isCodeChannelMeta(meta);
+    // Follow-up tracking is passive, like Slack's channel observer: it records the person's message
+    // before access is decided, and grants nothing.
+    if (message.trigger === "message" && !queuedNoticeOnly) {
+      try { observePlatformFollowupMessage({ message, slug: entry.slug, channelName: entry.name, addressed: true }); }
+      catch (error) { log.warn?.(`[${adapter.id}] follow-up tracking failed: ${error?.message || error}`); }
+    }
     // Trusted platform identity metadata also lets managers enroll an unapproved space member
     // as a scoped guest. Recording it grants no permission to run or use workspace controls.
-    await connector.recordUser?.(message);
+    if (!automated) await connector.recordUser?.(message);
 
     return dispatchIncomingMessage({
       actorId: message.userId, isDM: message.isDM, meta, slug: entry.slug,
       // Resolving a quoted reply also persists its session mapping, so defer it until authorized.
-      threadKey: () => sessionKeyForMessage(message),
+      // A code space is ONE session for the whole space; each reply still goes into the thread the
+      // person wrote in (message.threadKey), as Slack's code channels do.
+      threadKey: () => codeChannel ? CODE_CHANNEL_SESSION_KEY : sessionKeyForMessage(message),
       denied,
       admitted,
     });
@@ -116,6 +169,11 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
     async function denied(reason, { threadKey }) {
       const unauthorized = reason === "unauthorized";
       if (unauthorized) log.info?.(`[${adapter.id}] unapproved author ${message.userId} in ${entry.slug} — ignoring`);
+      // Nobody typed an automated turn, so nobody is told it was refused; the event records it.
+      if (automated && unauthorized) {
+        await logEvent("automated_turn_refused", { channel: message.conversationId, author: message.userId, slug: entry.slug, origin: automation.origin, reason: "unauthorized", platform: adapter.id });
+        return { skipped: "unauthorized" };
+      }
       await connector.post({
         conversationId: message.rawConversationId,
         threadKey: !unauthorized && message.trigger === "reaction" && message.threadKey ? threadKey : message.threadKey,
@@ -131,7 +189,23 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
     }
 
     async function admitted({ authorIsAdmin, threadKey: sessionKey }, processTurn) {
-      if (message.trigger === "reaction" && message.threadKey) message = { ...message, threadKey: sessionKey };
+      // An archived code space keeps its history, but the gateway no longer works there.
+      if (codeChannel && meta.codeChannel.archivedAt) {
+        if (!queuedNoticeOnly) await connector.post({
+          conversationId: message.rawConversationId,
+          threadKey: message.threadKey,
+          text: "This code space is archived, so the agent no longer works here. Continue in the space it was opened from, or ask there for a new code space.",
+        }).catch(() => {});
+        return { skipped: "code-channel-archived" };
+      }
+      if (!codeChannel && message.trigger === "reaction" && message.threadKey) message = { ...message, threadKey: sessionKey };
+      if (message.trigger === "message" && !queuedNoticeOnly) {
+        // A person's message answers any pending quiet-thread nudge here, and a reply under a
+        // schedule result continues that run's session for the person it ran as.
+        noteUserActivity(entry.slug, sessionKey);
+        try { adoptOwnPostSession({ slug: entry.slug, message, sessionKey }); }
+        catch (error) { log.warn?.(`[${adapter.id}] own-post session not adopted: ${error?.message || error}`); }
+      }
       const rememberReply = (sent) => {
         if (message.kind !== "dm" && sent?.messageId) {
           rememberReplySession(message.conversationId, sent.messageId, sessionKey);
@@ -166,10 +240,17 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         return sent;
       } : null;
       if (message.trigger === "reaction" && message.reactionAction === "ack") {
-        await acknowledgeReaction({ message, reply, sessionKey });
+        await acknowledgeReaction({ message, reply, sessionKey, connector });
         return { command: true };
       }
-      if (!fork && !message.attachments.length && message.trigger !== "reaction" && isStopActiveCommand(message.text)) {
+      if (message.trigger === "reaction" && message.reactionAction === "reopen") {
+        await reopenReaction({ message, reply, sessionKey, connector });
+        return { command: true };
+      }
+      // Commands and directives belong to a message a person typed: never to a fork's opening
+      // request, and never to a turn the daemon started for someone.
+      const typed = !fork && !automated;
+      if (typed && !message.attachments.length && message.trigger !== "reaction" && isStopActiveCommand(message.text)) {
         await reply(stopActiveTurn({ slug: entry.slug, channelId: message.conversationId, threadKey: sessionKey,
           actor: message.userId, admin: authorIsAdmin, eventId: message.messageId }));
         return { command: true };
@@ -179,9 +260,12 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         pendingForSession: connector.pendingForSession ? scope => connector.pendingForSession({ ...scope, isEligible: pendingAdmission }) : null,
         cancelPendingForSession: connector.cancelPendingForSession ? scope => connector.cancelPendingForSession({ ...scope, isEligible: pendingAdmission }) : null,
       };
-      if (!fork && onCommand && await onCommand({ message, sessionKey, entry, meta, authorIsAdmin, reply, replyCard, controls, ...pendingControls })) return { command: true };
-      if (!fork && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, ...pendingControls })) return { command: true };
-      if (!fork && message.trigger !== "reaction") {
+      if (typed && onCommand && await onCommand({ message, sessionKey, entry, meta, authorIsAdmin, reply, replyCard, controls, ...pendingControls })) return { command: true };
+      if (typed && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, ...pendingControls })) return { command: true };
+      // Session controls shared by every non-Slack surface: /tasks, /context, /loop [status|stop]
+      // and the /compact refusal on engines that cannot compact (session-controls.ts).
+      if (typed && await sessionControlCommand({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, lanes: controls, ...pendingControls })) return { command: true };
+      if (typed && message.trigger !== "reaction") {
         let directive;
         try {
           directive = await applyEngineDirective({ text: message.text, slug: entry.slug, threadKey: sessionKey, meta: effectiveMeta(meta),
@@ -210,14 +294,14 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
           }
         }
       }
-      if (!fork && !message.attachments.length && message.trigger !== "reaction") {
+      if (typed && !message.attachments.length && message.trigger !== "reaction") {
         if (await dispatchMessageText({ text: message.text, channelId: message.conversationId, slug: entry.slug,
           actor: message.userId, threadKey: sessionKey, platform: adapter.id,
           usage: 'Use `ask #space <your question or request>` (quote a name with spaces: `ask #"Sales Team" …`).',
         }, reply)) return { command: true };
       }
       return processTurn(conversationTurn({
-        connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, onWorking,
+        connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation, onWorking,
         rememberReply, replyMenu, reply,
       }));
     }

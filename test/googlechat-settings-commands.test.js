@@ -16,7 +16,7 @@ async function fixture({ admin = true } = {}) {
   await saveChannelMeta(entry.slug, { channelId, platform: 'googlechat', access: 'approved', manageAccess: 'admins', mode: 'worker', allowBash: true, engine: 'claude', allowNetwork: false });
   const replies = [], posts = [];
   const authorize = async () => ({ entry, meta: await getChannelMeta(entry.slug), userIsAdmin: admin, userId: owner, members: [{ id: owner, name: 'Owner' }] });
-  const connector = { botUserId: 'users/bot', api: { listMembers: async () => [{ id: `users/cmd${i}`, email: owner, name: 'Owner' }] },
+  const connector = { botUserId: 'users/bot', capabilities: { buttons: true, modals: false }, api: { listMembers: async () => [{ id: `users/cmd${i}`, email: owner, name: 'Owner' }] },
     postCard: async payload => { posts.push(payload); return { messageId: `${raw}/messages/p${posts.length}` }; }, updateCard: async () => {} };
   const controls = createGoogleChatControls({ connector, authorize, publicUrl: () => 'https://gateway.example', log: { warn() {} } });
   const message = { conversationId: channelId, rawConversationId: raw, userId: owner, threadKey: `${raw}/threads/t`, raw: { senderName: `users/cmd${i}` } };

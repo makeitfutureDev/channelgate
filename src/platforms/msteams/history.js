@@ -8,6 +8,8 @@
 //
 // A file is fetched only through the existing drive-allowlisted resolver (files.js), and only when
 // the message that carries it belongs to this conversation.
+import { createGraphClient } from "./graph-request.ts";
+
 const GRAPH = "https://graph.microsoft.com/v1.0";
 const RESOURCE = /^\/(?:teams\/[A-Za-z0-9%._:@-]{1,200}\/channels\/[A-Za-z0-9%._:@-]{1,300}|chats\/[A-Za-z0-9%._:@-]{1,300})\/messages$/;
 const MESSAGE_ID = /^\d{1,20}$/;
@@ -38,8 +40,9 @@ export function teamsHtmlToText(html) {
 const senderOf = from => from?.user?.displayName || (from?.application?.displayName ? `${from.application.displayName} [app]` : "") || "unknown";
 const fileOf = attachment => attachment?.contentType === "reference" && attachment.name ? { name: String(attachment.name), type: "file" } : null;
 
-export function createTeamsHistory({ auth, store, resolveFile = null, fetchImpl = fetch } = {}) {
+export function createTeamsHistory({ auth, store, resolveFile = null, fetchImpl = fetch, sleep } = {}) {
   if (typeof auth?.token !== "function" || typeof store?.list !== "function") throw new TypeError("Teams history needs Graph authentication and the subscription store");
+  const graph = createGraphClient({ auth, fetchImpl, timeoutMs: 15_000, ...(sleep ? { sleep } : {}) });
 
   async function resourceFor(conversationId) {
     const row = (await store.list()).find(item => item.conversationId === conversationId);
@@ -49,8 +52,8 @@ export function createTeamsHistory({ auth, store, resolveFile = null, fetchImpl 
   }
 
   async function get(url) {
-    const res = await fetchImpl(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(15_000),
-      headers: { authorization: `Bearer ${await auth.token()}` } });
+    // Throttling (429 + Retry-After), a 503 and one expired-token 401 are retried by the helper.
+    const res = await graph.fetch(url);
     if (res.status === 401 || res.status === 403) throw new Error(HISTORY_PERMISSION);
     if (res.status === 404) throw Object.assign(new Error("That message is not in this Teams conversation."), { status: 404 });
     if (!res.ok) throw new Error(`Microsoft Graph could not read this conversation (${res.status}).`);
@@ -78,6 +81,8 @@ export function createTeamsHistory({ auth, store, resolveFile = null, fetchImpl 
     thread,
     createTime: message.createdDateTime || "",
     sender: senderOf(message.from),
+    // A structured fact beside the "[app]" label, so no reader has to trust a display name.
+    ...(!message.from?.user?.displayName && message.from?.application?.displayName ? { fromApp: true } : {}),
     text: teamsHtmlToText(message.body?.contentType === "text" ? escapeText(message.body.content) : message.body?.content),
     attachments: (message.attachments || []).map(fileOf).filter(Boolean),
   });

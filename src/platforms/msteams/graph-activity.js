@@ -153,6 +153,20 @@ export async function normalizeGraphEvents(message, row, { botId, resolveMember,
     if (!latest.has(key) || at > previousAt || (at === previousAt && transition === "removed")) latest.set(key, { ...item, transition });
   }
   for (const item of latest.values()) {
+    // A removed ✅ (only ever seen in provider history) reopens what that ✅ dismissed. Nothing else
+    // is undone by a removal, and a ✅ the reactor still shows is not a removal.
+    if (item.transition === "removed") {
+      const actor = userId(item.reaction?.user);
+      const stillTicked = (message.reactions || []).some(reaction => userId(reaction.user) === actor
+        && teamsGraphReactionAction(reaction, activationReactions) === "ack");
+      // Only an unambiguous removal reopens: an unknown combined flag stays a non-event here.
+      const pureRemoval = String(item.actions || "").split(",").every(flag => flag.trim() === "reactionRemoved");
+      if (teamsGraphReactionAction(item.reaction, activationReactions) !== "ack" || stillTicked || !pureRemoval || !Array.isArray(history)) continue;
+      const cutoverField = teamsGraphReactionCutoverField(item.reaction);
+      if (cutoverField && !(Date.parse(item.modifiedDateTime) > Date.parse(row[cutoverField]))) continue;
+      await emit(actor, "reaction", item.modifiedDateTime, "reopen");
+      continue;
+    }
     if (item.transition !== "added") continue;
     const action = teamsGraphReactionAction(item.reaction, activationReactions);
     let stamp = item.modifiedDateTime;

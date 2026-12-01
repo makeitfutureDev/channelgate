@@ -42,6 +42,7 @@ import { getProposal } from "../gateway/skills/catalog.js";
 import { proposalDecider } from "../gateway/skills/authoring.js";
 import { register as registerAgentDirectory } from "./tools/agent-directory.js";
 import { register as registerAgentMail } from "./tools/agent-mail.js";
+import { register as registerMyConversations } from "./tools/my-conversations.ts";
 import { register as registerQuestions } from "./tools/questions.js";
 import { register as registerSshAccess } from "./tools/ssh-access.js";
 import { register as registerEgressHosts } from "./tools/egress-hosts.js";
@@ -50,6 +51,10 @@ import { sshRequestTarget } from "../gateway/ssh-access.js";
 import { register as registerFileSharing, describeDuration } from "./tools/file-sharing.js";
 import { register as registerEmail } from "./tools/email.js";
 import { register as registerCodeChannels } from "./tools/code-channels.js";
+import { register as registerCodeSpaces, codeSpaceOpenProblem } from "./tools/code-spaces.ts";
+import { codeChannelKindOf } from "../gateway/code-channels.js";
+import { platformOfConversation } from "../platforms/ids.js";
+import { platformOr } from "../platforms/registry.js";
 import { register as registerThreadForks } from "./tools/thread-forks.js";
 import { prepareThreadForkApproval, describeThreadForks } from "../gateway/thread-fork-approvals.js";
 import { prepareInstructionApproval } from "../gateway/instruction-approvals.js";
@@ -62,7 +67,7 @@ export const text = (t) => ({ content: [{ type: "text", text: t }] });
 // a safe restart, start/inspect a channel's Google Drive sync pass (the pass must run in the daemon
 // so it shares the per-channel in-flight guard and outlives the turn). `kind` is also the /internal/<kind> route name, so the two transports stay in
 // lockstep. A tool never learns which one it is using.
-export const DAEMON_IPC_KINDS = Object.freeze(["background", "approval", "restart", "drivesync", "agent-directory", "agent-mail", "code-channel", "skill-swap", "capability"]);
+export const DAEMON_IPC_KINDS = Object.freeze(["background", "approval", "restart", "drivesync", "agent-directory", "agent-mail", "code-channel", "skill-swap", "capability", "conversations"]);
 
 // Daemon-IPC credentials for the CHILD-PROCESS transport (the /internal/* endpoints). The Claude
 // path forwards CG_APPROVAL_SECRET/CG_PORT via the --mcp-config env; the Codex path can't — its
@@ -337,7 +342,7 @@ function channelDecided(id) {
   }
 }
 
-export function buildControlPlane({ loadMeta, createdBy, principalTrusted, channelId, threadKey, apiPrincipal, agentPrincipal }) {
+export function buildControlPlane({ loadMeta, createdBy, principalTrusted, channelId, slug, threadKey, apiPrincipal, agentPrincipal, daemon, codeSpaces: codeSpacesOverride }) {
   const ownSsh = ({ user }) => principalTrusted === true && Boolean(createdBy) && sshRequestTarget(user, createdBy) === createdBy;
   const sudoEdit = (args = {}) => args.sudo === true || (args.sudo !== false && listForChannel(channelId).some((s) => s.id === args.id && s.sudo === true));
   return new Map([
@@ -457,10 +462,14 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
     // relay the request). Archiving is reversible in Slack and open to anyone working in the
     // channel; the in-channel artifact/context updates are open (they land visibly in that channel).
     ["propose_thread_forks", { authz: "any", tier: "owner", details: () => "" }],
-    ["open_code_channel", { authz: "any", tier: "owner", details: ({ task, name, mode }) => {
+    // A "space" surface (Google Chat) refuses before the card when it cannot open one at all.
+    ["open_code_channel", { authz: "any", tier: "owner", precheck: () => codeSpaceOpenProblem({ channelId, codeSpaces: codeSpacesOverride }), details: ({ task, name, mode }) => {
       const files = mode === "in_place" ? "this channel's own files"
         : mode === "worktree" ? "a new task branch in a git worktree inside this channel's folder"
           : "a task branch in a git worktree when the folder is a repository, else this channel's own files";
+      if (codeChannelKindOf(channelId) === "space") {
+        return `Open a ${platformOr(platformOfConversation(channelId)).label} code space${name ? ` "${summarize(name)}"` : ""} for: ${summarize(task)}\nFiles: ${files}. A new space is created and you are added to it; the agent starts working there once approved.`;
+      }
       return `Open a Slack code channel${name ? ` "${summarize(name)}"` : ""} for: ${summarize(task)}\nFiles: ${files}. Members of this channel may join it; the agent starts working there once approved.`;
     } }],
     // Agent mail (gateway/agent-mail.js): the message lands in ANOTHER channel, attributed to the
@@ -679,11 +688,13 @@ export function createGatewayMcpServer(ctx) {
     registerSkills(server, ctx);
     registerAgentDirectory(server, ctx);
     registerAgentMail(server, ctx);
+    if (ctx.toolset === "full") registerMyConversations(server, ctx);
     registerQuestions(server, ctx);
     registerSshAccess(server, ctx);
     registerFileSharing(server, ctx);
     registerEmail(server, ctx);
     registerCodeChannels(server, ctx);
+    registerCodeSpaces(server, ctx);
     registerThreadForks(server, ctx);
   } else if (ctx.toolset === AGENT_MESSAGE_TOOLSET) {
     registerWorkspaceRead(server, ctx);

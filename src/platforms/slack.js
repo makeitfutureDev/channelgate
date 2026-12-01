@@ -12,6 +12,12 @@ import { isSlackTs, slackThreadFor } from "../slack/thread-keys.js";
 import { getDirectory, normalizeName } from "../slack/directory.js";
 import { MAX_SLACK_CHARS } from "../slack/util.js";
 import { createSlackAgentDirectory } from "../slack/agent-directory.js";
+import { slackPersonaPayload } from "../slack/person-requests.ts";
+
+export { PERSON_REQUEST_EVENT, slackPersonaPayload, slackPersonRequestAuthor } from "../slack/person-requests.ts";
+
+// Slack's answers when the app may not post under a custom name and picture.
+const PERSONA_REFUSALS = new Set(["missing_scope", "not_allowed_token_type", "invalid_arguments", "restricted_action"]);
 
 export function createSlackConnector(client, { capabilities } = {}) {
   if (!client?.chat?.postMessage) throw new TypeError("createSlackConnector requires a Slack WebClient");
@@ -25,7 +31,7 @@ export function createSlackConnector(client, { capabilities } = {}) {
     // One message. `threadKey` is a SESSION key, not necessarily a Slack ts — slackThreadFor is the
     // single rule that turns it into a legal thread_ts (or null = post top-level), shared with the
     // MCP tool servers so a scheduled run's synthetic key can never reach Slack as a thread_ts.
-    async post({ conversationId, threadKey, text, ephemeralTo = "", ephemeralOnly = false, blocks = null, clientMessageId = "" } = {}) {
+    async post({ conversationId, threadKey, text, ephemeralTo = "", ephemeralOnly = false, blocks = null, clientMessageId = "", persona = null } = {}) {
       const thread_ts = threadKey ? slackThreadFor(threadKey) : null;
       const payload = { channel: conversationId, text, ...(thread_ts ? { thread_ts } : {}), ...(blocks ? { blocks } : {}) };
       if (ephemeralTo) {
@@ -44,6 +50,18 @@ export function createSlackConnector(client, { capabilities } = {}) {
         }
       }
       if (clientMessageId) payload.client_msg_id = clientMessageId;
+      const shown = !ephemeralTo && persona?.username ? slackPersonaPayload(persona) : null;
+      if (shown) {
+        try {
+          const res = await client.chat.postMessage({ ...payload, ...shown });
+          return { messageId: res?.ts || "", conversationId: res?.channel || conversationId, threadKey, persona: true };
+        } catch (error) {
+          // Only a refused customization falls back (an app installed before chat:write.customize,
+          // a workspace policy); any other failure is the post's own and is not retried twice.
+          if (!PERSONA_REFUSALS.has(error?.data?.error || "")) throw error;
+          payload.text = persona.fallbackText || text;
+        }
+      }
       const res = await client.chat.postMessage(payload);
       return { messageId: res?.ts || "", conversationId: res?.channel || conversationId, threadKey };
     },
@@ -107,14 +125,18 @@ export const slackAdapter = validatePlatformAdapter({
     snippets: true,
     attachmentsIn: "full",
     seesUnmentionedMessages: true,
+    ownPostReplies: false,
+    personaPosts: true, // chat:write.customize; a refused override falls back to the plain line
     mentionSyntax: "slack",
     mentionByEmail: false,
     broadcast: true,
     proactivePost: true,
     proactiveDm: true,
+    followupDigests: "history",
     agentDirectory: true,
-    codeChannels: true,
+    codeChannels: "native",
     threadForks: true,
+    messageActions: true, // message shortcuts: Browse channel files, Channel secrets
   },
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities } = {}) {
     // Slack keeps its existing pipeline byte-for-byte: mdToMrkdwn escapes model-authored control

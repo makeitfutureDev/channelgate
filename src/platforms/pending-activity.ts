@@ -5,16 +5,20 @@ import { getDb } from "../db/index.js";
 import { checkMessageAdmission } from "../gateway/message-flow.ts";
 import { inboundRequestId } from "../gateway/turn-answer.ts";
 import { liveConnector } from "./live.js";
+import { admitsOwnPostReply } from "./own-posts.ts";
 import { platformSupports } from "./registry.js";
 
-type Message = { conversationId: string; userId: string; isDM: boolean; mentionsBot?: boolean; trigger?: string; text?: string; attachments?: unknown[] };
+type Message = { conversationId: string; userId: string; isDM: boolean; mentionsBot?: boolean; trigger?: string; text?: string; attachments?: unknown[]; threadKey?: string; replyToId?: string };
 type Thread = { channel_id: string; thread_ts: string; slug: string; platform: string };
 type InboxRow = { namespace: string; event_id: string; conversation_id: string; data: string };
 export type PendingTurn = { channelId: string; threadKey: string; requestId: string; authorId: string; origin: string };
 
 export async function eligiblePendingMessage(platform: string, message: Message | null, slug: string, sessionKey: string) {
   if (!message || !message.text && !message.attachments?.length) return false;
-  if (!message.isDM && !message.mentionsBot && !(message.trigger === "reaction" && platformSupports(platform, "reactionTriggers"))) return false;
+  // The same ways in as a live message: a DM, a mention, a reply under one of the bot's own
+  // unattended posts (own-posts.ts), or a reaction trigger where the surface has them.
+  if (!message.isDM && !message.mentionsBot && !(message.trigger === "message" && admitsOwnPostReply(message))
+    && !(message.trigger === "reaction" && platformSupports(platform, "reactionTriggers"))) return false;
   const meta = await getChannelMeta(slug);
   if (!meta) return false;
   const { denial } = await checkMessageAdmission({ actorId: message.userId, isDM: message.isDM, meta, slug, threadKey: sessionKey });

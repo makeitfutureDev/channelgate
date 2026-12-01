@@ -4,6 +4,7 @@ import { parseConversationId } from "../ids.js";
 import { createChatApi, isSpaceName, isThreadName, isUserName, isMessageName, isPrivateViewerName } from "./api.js";
 import { replyMenuCard } from "./reply-menu.js";
 import { validateChatCard, routeCardActions } from "./cards.js";
+import { finalizeChatCard, optionListText } from "./card-controls.ts";
 import { buildNameDirectory } from "../format/mentions.js";
 import { normalizeName } from "../../slack/directory.js";
 import { createGoogleChatAgentDirectory } from "./agent-directory.js";
@@ -49,8 +50,15 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
   // roster call (an older test double) simply has no provider, which every consumer fails closed on.
   const agentDirectory = chat.getSpace && chat.listMemberships ? createGoogleChatAgentDirectory({ api: chat, loadUsers }) : null;
   const endpoint = () => String((typeof actionEndpoint === 'function' ? actionEndpoint() : actionEndpoint) || '');
-  const cardsFor = card => card ? [{ cardId: 'channelgate', card: validateChatCard(routeCardActions(card, endpoint())) }] : [];
-  const footerCards = (footer, menu) => footer || menu?.conversationId ? cardsFor(replyMenuCard({ footer, menu })) : [];
+  // Every card's last pass: action buttons only where clicks can arrive (this connection's
+  // `buttons`), long labels numbered, clicks routed to the endpoint, size checked. Dialog bodies
+  // take the same pass (renderCard), so nothing reaches Chat any other way.
+  const renderCard = card => {
+    const finished = finalizeChatCard(card, { buttons: capabilities?.buttons === true });
+    return finished ? validateChatCard(routeCardActions(finished, endpoint())) : null;
+  };
+  const cardsFor = card => { const rendered = card ? renderCard(card) : null; return rendered ? [{ cardId: 'channelgate', card: rendered }] : []; };
+  const footerCards = (footer, menu) => footer || menu?.conversationId ? cardsFor(replyMenuCard({ footer, menu, capabilities })) : [];
   // Per-space member snapshots. Chat has no workspace-wide user list a bot can read, so the
   // directory is per space and built on demand — which is also the only correct scope: resolving
   // "@Ana" against a person who is not in this space would tag a stranger.
@@ -105,6 +113,8 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
       createTime: m.createTime || "",
       sender: m.sender?.type === "BOT" ? `${m.sender?.displayName || "an app"} [app]`
         : (m.sender?.displayName || names.get(m.sender?.name) || m.sender?.name || "unknown"),
+      // A structured fact beside the "[app]" label, so no reader has to trust a display name.
+      ...(m.sender?.type === "BOT" ? { fromApp: true } : {}),
       text: String(m.text ?? m.argumentText ?? ""),
       attachments: (m.attachment || []).map((a) => ({ name: a.contentName || "", type: a.contentType || "" })),
     }));
@@ -211,6 +221,7 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
     workingText: '_⏳ Agent is working…_',
     ready: () => true,
     api: chat, // Chat-only surfaces use the same validated REST client.
+    renderCard,
     botUserId,
     ...(agentDirectory ? { agentDirectory } : {}),
 
@@ -221,7 +232,9 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
       // Generic unnamed actions have no verified dispatch target. Native controls use postCard.
       if (buttons?.length) {
         const labels = buttons.map((b) => b?.text || b?.label).filter(Boolean);
-        if (labels.length) body += `\n\n_Reply with one of: ${labels.join(" · ")}_`;
+        // Long options become a numbered list instead of one run-on line (card-controls.ts).
+        const options = optionListText(labels);
+        if (labels.length) body += options.includes("\n") ? `\n\n_Reply with one of:_\n${options}` : `\n\n_Reply with one of: ${options}_`;
       }
       const thread = scopedThread(space, threadKey);
       const res = await chat.createMessage(space, { text: body, threadName: thread, cardsV2,

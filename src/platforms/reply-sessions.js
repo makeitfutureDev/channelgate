@@ -20,7 +20,7 @@ export function sessionKeyForMessage(message) {
     // or the bot's reply. Only an un-threaded top-level control follows the quote; ordinary work
     // and in-thread replies keep their own thread.
     const quotedControl = message.platform === "googlechat" && message.replyToId
-      && message.raw?.message?.threadReply !== true && (isStopActiveCommand(message.text || "") || /^\/(stop|cancel|status|clear)(?:\s|$)/i.test(String(message.text || "").trim()));
+      && message.raw?.message?.threadReply !== true && (isStopActiveCommand(message.text || "") || /^\/(?:(stop|cancel|status|clear|tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i.test(String(message.text || "").trim()));
     const target = (message.trigger === "reaction" || quotedControl) && message.replyToId ? getDb().prepare(
       "SELECT thread_key FROM conversation_reply_sessions WHERE conversation_id = ? AND message_id = ?",
     ).get(message.conversationId, message.replyToId) : null;

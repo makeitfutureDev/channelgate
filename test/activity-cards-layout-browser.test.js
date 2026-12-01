@@ -15,7 +15,7 @@ const ORDER = ["conversation", "comment", "channel", "status", "last", "actions"
 test("Activity channel cards keep their cells inside the card and under their headers", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
   resetActivityStateForTests();
   const ownerId = "UACTIVITYCARDS", rows = [];
-  for (const [channelId, name] of [["C_CARDS_ONE", "cards-one"], ["C_CARDS_TWO", "cards-two"]]) {
+  for (const [channelId, name] of [["CCARDSONE", "cards-one"], ["CCARDSTWO", "cards-two"]]) {
     await upsertChannelEntry(channelId, { name, type: "channel" });
     const entry = await getChannelEntry(channelId);
     await saveChannelMeta(entry.slug, { access: "approved" });
@@ -49,6 +49,7 @@ test("Activity channel cards keep their cells inside the card and under their he
       const box = (node) => node.getBoundingClientRect();
       const ths = [...globalThis.document.querySelectorAll("#table thead th")];
       return [...globalThis.document.querySelectorAll("#threads tr")].map((tr) => {
+        tr.scrollIntoView({ block: "center" });
         const card = box(tr), tds = [...tr.querySelectorAll("td")];
         const heading = globalThis.getComputedStyle(tr, "::before"); // content-box: the universal border-box rule skips pseudo-elements
         const band = tr.dataset.group === undefined ? null : ["width", "paddingLeft", "paddingRight"].reduce((sum, key) => sum + Number.parseFloat(heading[key]), 0);
@@ -56,6 +57,18 @@ test("Activity channel cards keep their cells inside the card and under their he
           inside: tds.every((td) => box(td).left >= card.left && box(td).right <= card.right),
           aligned: tds.every((td, index) => Math.abs(box(td).left - box(ths[index]).left) < 1.5 && Math.abs(box(td).right - box(ths[index]).right) < 1.5),
           bandSpansCard: band === null || Math.abs(band - tr.clientWidth) < 1.5,
+          // A channel card's heading opens the channel in Slack and covers nothing but the heading.
+          headingOpens: (() => {
+            const link = tr.querySelector("a.group-open"), shown = link && globalThis.getComputedStyle(link).display !== "none";
+            if (tr.dataset.group === undefined || tr.parentElement.dataset.cards === undefined) return !shown;
+            const bandTop = card.top + tr.clientTop, bandHeight = Number.parseFloat(heading.height);
+            const hit = globalThis.document.elementFromPoint(card.left + card.width / 2, bandTop + bandHeight / 2);
+            const title = tr.querySelector(".thread-title"), titleBox = box(title);
+            const titleHit = globalThis.document.elementFromPoint(titleBox.left + 4, titleBox.top + titleBox.height / 2);
+            return shown && hit === link && /^slack:\/\/channel\?team=TCARDS&id=CCARDS/.test(link.getAttribute("href"))
+              && Math.abs(box(link).height - bandHeight) < 1.5 && Math.abs(box(link).width - tr.clientWidth) < 1.5
+              && Boolean(titleHit && title.contains(titleHit));
+          })(),
         };
       });
     });
@@ -67,12 +80,16 @@ test("Activity channel cards keep their cells inside the card and under their he
     { name: "a column wider than the viewport", widths: { conversation: 900 }, viewport: { width: 1440, height: 900 } },
     { name: "every flexible column resized narrow", widths: { conversation: 300, comment: 120, channel: 100 }, viewport: { width: 1440, height: 900 } },
     { name: "a narrow desktop window", widths: {}, viewport: { width: 760, height: 900 } },
+    // A phone stacks the cells in its own grid; only the heading link is measured there.
+    { name: "phone", widths: {}, viewport: { width: 390, height: 800 }, headingOnly: true },
     { name: "status grouping with fixed columns", widths: { conversation: 300, comment: 120, channel: 100 }, viewport: { width: 1440, height: 900 }, groupBy: "status" },
   ];
   for (const testCase of cases) {
     const measured = await layout(testCase);
     assert.ok(measured.length > 0, testCase.name);
     for (const row of measured) {
+      assert.equal(row.headingOpens, true, `${testCase.name}: only a channel card heading opens the channel`);
+      if (testCase.headingOnly) continue;
       assert.equal(row.inside, true, `${testCase.name}: every cell stays inside its row`);
       assert.equal(row.aligned, true, `${testCase.name}: every cell sits under its header`);
       assert.equal(row.bandSpansCard, true, `${testCase.name}: the group heading spans the row`);

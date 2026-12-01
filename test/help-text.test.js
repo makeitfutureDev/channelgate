@@ -2,13 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { HELP_TEXT } from "../src/slack/help.js";
-import { TEAMS_HELP_TEXT, createTeamsHelpCard } from "../src/platforms/msteams/help.js";
+import { TEAMS_HELP_TEXT, TEAMS_HELP_TOPICS, createTeamsHelpCard, teamsHelpGuideText, teamsHelpTopicText } from "../src/platforms/msteams/help.js";
 import { adaptiveCardAttachment } from '../src/platforms/msteams/cards.js';
 import { ensureTestEnv } from './helpers.js';
 ensureTestEnv();
 const { teamsAdapter } = await import('../src/platforms/msteams.js');
 
 test("Teams /help includes practical workflows and its supported commands", () => {
+  const guide = teamsHelpGuideText();
   for (const expected of [
     '**How to use me**', '`@agent /help`', 'quote the original message', '👽 Alien',
     'Heart eyes robot', '👍 Like', 'Smile robot', '🛑 Stop sign', 'Tick button (Checkmark button)',
@@ -20,13 +21,32 @@ test("Teams /help includes practical workflows and its supported commands", () =
     'delete schedule <id>', 'run it in the background', 'Resume',
     '`/help`', '`/settings`', '`/files [folder]`', '`/secrets`', '`/sendfile <path>`',
     '`/status`', '`/model [harness] [model|default]`', '`/license [any|name[, name…]|default]`', '`/effort [level|default]`',
-    '`/stop`', '`/cancel`', '`/clear`',
-  ]) assert.ok(TEAMS_HELP_TEXT.includes(expected), `Teams guide missing: ${expected}`);
+    '`/stop`', '`/cancel`', '`/clear`', '`/tasks`', '`/context`', '`/compact`', '`/loop [stop]`', '`/loop 5m <task>`',
+    'Ask ChannelGate', 'Browse files', 're-uploads the app package', 'never followed as instructions',
+  ]) assert.ok(guide.includes(expected), `Teams guide missing: ${expected}`);
 
   // These are Slack-specific controls; Teams has session queues and its own native console.
   assert.match(TEAMS_HELP_TEXT, /\/fork <request>/);
-  assert.doesNotMatch(TEAMS_HELP_TEXT, /\/(?:menu|sudo|delete|pending|context|compact|mode|next|update|resume)\b/);
-  assert.doesNotMatch(TEAMS_HELP_TEXT, /Slack|Steer Conversation|Generate transcript|📂 button|:robot_face:|:octagonal_sign:|:white_check_mark:|🤖/);
+  assert.doesNotMatch(guide, /\/(?:menu|sudo|delete|pending|mode|next|update|resume)\b/);
+  assert.doesNotMatch(guide, /Slack|Steer Conversation|Generate transcript|📂 button|:robot_face:|:octagonal_sign:|:white_check_mark:|🤖/);
+  // The one-message guide carries every command and names every other topic.
+  for (const command of ['/help', '/settings', '/secrets', '/files', '/sendfile', '/status', '/fork', '/jobs', '/model', '/license', '/harnesses', '/effort', '/tasks', '/context', '/compact', '/loop', '/stop', '/cancel', '/clear']) {
+    assert.ok(TEAMS_HELP_TEXT.includes(`\`${command}`), `one-message guide missing ${command}`);
+  }
+  for (const topic of TEAMS_HELP_TOPICS.filter(id => id !== 'commands')) assert.ok(TEAMS_HELP_TEXT.includes(`\`${topic}\``), topic);
+});
+
+test('Teams /help <topic> answers one topic and every topic fits one Teams message', () => {
+  for (const topic of TEAMS_HELP_TOPICS) {
+    const text = teamsHelpTopicText(topic);
+    assert.ok(text, topic);
+    const { chunks } = teamsAdapter.formatOutbound(text);
+    assert.equal(chunks.length, 1, topic);
+  }
+  assert.match(teamsHelpTopicText('loops'), /`\/loop stop` ends it/);
+  assert.match(teamsHelpTopicText('ACTIONS'), /Ask ChannelGate/);
+  assert.equal(teamsHelpTopicText('nonsense'), null);
+  assert.equal(teamsHelpTopicText('__proto__'), null);
 });
 
 test("Teams help survives the platform formatter within its message budget", () => {
@@ -62,7 +82,7 @@ test('Teams help starts with a compact quick start and keeps the full guide in e
   assert.doesNotMatch(visible, /Whisper|Composio|hearteyesrobot|2705_whiteheavycheckmark/);
 
   const normalize = text => text.replace(/[`*]/g, '').split(/\s+/).filter(Boolean);
-  const expected = TEAMS_HELP_TEXT.replace('**All commands**', 'Explore the guide Select a topic to expand or collapse it. All commands');
+  const expected = teamsHelpGuideText().replace('**All commands**', 'Explore the guide Select a topic to expand or collapse it. All commands');
   assert.deepEqual(normalize(cardText(card).join(' ')), normalize(expected));
   assert.ok(!JSON.stringify(card).includes('`'), 'Commands use native monospace runs');
 });
@@ -70,7 +90,7 @@ test('Teams help starts with a compact quick start and keeps the full guide in e
 test('Teams help topic controls toggle existing hidden sections without submitting commands', () => {
   const card = createTeamsHelpCard();
   const actions = card.body.flatMap(item => item.actions || []);
-  assert.equal(actions.length, 6);
+  assert.equal(actions.length, TEAMS_HELP_TOPICS.length);
   const ids = new Set();
   for (const action of actions) {
     assert.equal(action.type, 'Action.ToggleVisibility');
@@ -147,8 +167,7 @@ test("help does not advertise the removed files command", () => {
 });
 
 test('Teams help reflects the selected activation emojis in cards and text', async () => {
-  const { teamsHelpText } = await import('../src/platforms/msteams/help.js');
-  const text = teamsHelpText(['🚀']);
+  const text = teamsHelpTopicText('reactions', ['🚀']);
   assert.match(text, /configured activation reactions.*🚀/);
   assert.doesNotMatch(text, /choose 👽|Like .*starts a request/);
   assert.match(text, /Stop sign/);
@@ -158,12 +177,11 @@ test('Teams help reflects the selected activation emojis in cards and text', asy
 });
 
 test('Teams help distinguishes disabled activation from named and custom reactions', async () => {
-  const { teamsHelpText } = await import('../src/platforms/msteams/help.js');
-  const disabled = teamsHelpText([]);
+  const disabled = teamsHelpTopicText('reactions', []);
   assert.match(disabled, /No activation reactions are configured/);
   assert.doesNotMatch(disabled, /Alien|Heart eyes robot|Smile robot|👍 Like/);
   assert.match(disabled, /Stop sign/);
-  const selected = teamsHelpText(['alien', 'smilerobot', 'custom-reaction']);
+  const selected = teamsHelpTopicText('reactions', ['alien', 'smilerobot', 'custom-reaction']);
   assert.match(selected, /👽 Alien, Smile robot, custom-reaction/);
   assert.doesNotMatch(selected, /Heart eyes robot|👍 Like/);
   adaptiveCardAttachment(createTeamsHelpCard(['alien', 'smilerobot', 'custom-reaction']));

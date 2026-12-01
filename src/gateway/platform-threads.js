@@ -57,6 +57,17 @@ export function listPlatformThreadsForUser(userId) {
     JOIN platform_thread_participants p USING(channel_id,thread_ts) WHERE p.user_id=?
     ORDER BY t.updated_ms DESC,t.thread_ts DESC`).all(userId).map(row => withRuntime(row, active));
 }
+// Every thread the agent took part in within ONE conversation, newest first, with its live
+// status: what "search everything in this channel" reads. Access is the caller's check.
+export function platformThreadsInChannel(channelId, { limit = 500 } = {}) {
+  const active = runtimeSnapshot();
+  return getDb().prepare(`SELECT * FROM platform_threads WHERE channel_id=? AND agent_engaged=1
+    ORDER BY last_message_ms DESC,updated_ms DESC,thread_ts DESC LIMIT ?`).all(channelId, limit).map(row => withRuntime(row, active));
+}
+export function platformThreadParticipant(channelId, threadKey, userId) {
+  return getDb().prepare('SELECT hidden_ms,dismissed_ms,last_own_message_ms FROM platform_thread_participants WHERE channel_id=? AND thread_ts=? AND user_id=?')
+    .get(channelId, threadKey, userId) || null;
+}
 export function isPlatformThreadParticipant(channelId, threadKey, userId) {
   return Boolean(getDb().prepare('SELECT 1 FROM platform_thread_participants WHERE channel_id=? AND thread_ts=? AND user_id=?').get(channelId, threadKey, userId));
 }
@@ -99,31 +110,49 @@ function messageTime(message) {
 export function recordPlatformThreadMessage({ message, slug, threadKey }) {
   if (!message || message.trigger && message.trigger !== 'message' || !message.userId || !message.messageId || !slug || !threadKey) return null;
   if (!['googlechat', 'msteams'].includes(message.platform) || parseConversationId(message.conversationId).platform !== message.platform) return null;
-  const db = getDb();
   const at = messageTime(message);
   const channel = message.conversationId;
   const rootKnown = message.isDM === true && threadKey === message.conversationId || (message.platform === 'googlechat'
     ? message.raw?.message?.threadReply === false && Boolean(message.threadKey)
     : message.kind === 'channel' ? message.messageId === message.threadKey
       : message.kind === 'group' && !message.replyToId);
-  const starter = rootKnown ? message.userId : '';
   const title = String(message.text || '').replace(/\s+/g, ' ').trim().slice(0, 160) || 'Conversation with attachments';
+  return saveThreadMessage({ platform: message.platform, channel, slug, threadKey, messageId: message.messageId, userId: message.userId,
+    starter: rootKnown ? message.userId : '', title, at, url: sourceUrl(message, threadKey) });
+}
+
+// A message the gateway posted in a thread FOR an admitted person: a request they sent from a
+// voice call or from their direct message with the agent. It is recorded as that person's own
+// message, so the thread is theirs on the Activity page exactly as if they had typed it there.
+// `opened` is true only when that message is the first one of a thread the gateway opened for
+// them, which makes them its starter. The caller has already admitted the person.
+/** @param {{ channelId?: string, slug?: string, threadKey?: string, messageId?: string, userId?: string, title?: string, opened?: boolean, threaded?: boolean, at?: number }} [request] */
+export function recordPlatformThreadRequest({ channelId, slug, threadKey, messageId, userId, title = '', opened = false, threaded = false, at = Date.now() } = {}) {
+  const { platform, id: rawConversationId } = parseConversationId(channelId);
+  if (!['googlechat', 'msteams'].includes(platform) || !slug || !threadKey || !messageId || !userId) return null;
+  const url = opened ? sourceUrl({ platform, rawConversationId, messageId, kind: threaded ? 'channel' : 'group' }, threadKey) : '';
+  return saveThreadMessage({ platform, channel: channelId, slug, threadKey, messageId, userId, starter: opened ? userId : '',
+    title: String(title || '').replace(/\s+/g, ' ').trim().slice(0, 160) || 'Conversation', at, url });
+}
+
+function saveThreadMessage({ platform, channel, slug, threadKey, messageId, userId, starter, title, at, url }) {
+  const db = getDb();
   db.exec('BEGIN IMMEDIATE');
   try {
-    const duplicate = db.prepare('SELECT 1 FROM platform_thread_messages WHERE channel_id=? AND message_id=?').get(channel, message.messageId);
+    const duplicate = db.prepare('SELECT 1 FROM platform_thread_messages WHERE channel_id=? AND message_id=?').get(channel, messageId);
     if (duplicate) { db.exec('COMMIT'); return getPlatformThread(channel, threadKey); }
     db.prepare(`INSERT INTO platform_threads(channel_id,thread_ts,platform,slug,starter_id,title,updated_ms,last_message_ms,source_url)
       VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(channel_id,thread_ts) DO UPDATE SET
       starter_id=CASE WHEN platform_threads.starter_id='' THEN excluded.starter_id ELSE platform_threads.starter_id END,
       title=CASE WHEN platform_threads.starter_id='' AND excluded.starter_id!='' THEN excluded.title ELSE platform_threads.title END`)
-      .run(channel, threadKey, message.platform, slug, starter, title, at, at, sourceUrl(message, threadKey));
-    db.prepare('INSERT INTO platform_thread_messages(channel_id,message_id,thread_ts,message_ms) VALUES(?,?,?,?)').run(channel, message.messageId, threadKey, at);
+      .run(channel, threadKey, platform, slug, starter, title, at, at, url);
+    db.prepare('INSERT INTO platform_thread_messages(channel_id,message_id,thread_ts,message_ms) VALUES(?,?,?,?)').run(channel, messageId, threadKey, at);
     db.prepare(`INSERT INTO platform_thread_participants(channel_id,thread_ts,user_id,last_own_message_ms) VALUES(?,?,?,?)
       ON CONFLICT(channel_id,thread_ts,user_id) DO UPDATE SET
       hidden_ms=CASE WHEN excluded.last_own_message_ms>MAX(hidden_ms,last_own_message_ms) THEN 0 ELSE hidden_ms END,
       dismissed_ms=CASE WHEN excluded.last_own_message_ms>MAX(dismissed_ms,last_own_message_ms) THEN 0 ELSE dismissed_ms END,
       last_own_message_ms=MAX(last_own_message_ms,excluded.last_own_message_ms)`)
-      .run(channel, threadKey, message.userId, at);
+      .run(channel, threadKey, userId, at);
     db.prepare(`UPDATE platform_threads SET updated_ms=MAX(updated_ms,?),last_message_ms=MAX(last_message_ms,?),
       status=CASE WHEN ?>MAX(last_message_ms,done_ms,later_ms,completion_reopened_ms) THEN 'idle' ELSE status END,
       done_ms=CASE WHEN ?>MAX(done_ms,later_ms,completion_reopened_ms) THEN 0 ELSE done_ms END,

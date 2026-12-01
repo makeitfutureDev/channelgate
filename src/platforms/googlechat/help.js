@@ -20,7 +20,7 @@ const ALL_TOPICS = [
     '`/help` — Show this guide.',
     '`/settings` — Open Agent, Access, MCP, Variables, Skills, Schedules, Diagnostics and You.',
     '`/settings <option> <value>` — Change mode, Auto, Lean, network, access, VPN or the harness/license/model/effort by typing it. `/settings help` lists the options.',
-    '`/secrets` — Open Variables. Enter credential values only in the protected browser page; stored values are never shown or prefilled.',
+    '`/secrets` — Open Variables. Enter credential values only in the settings window only you can see, or the protected browser page; stored values are never shown or prefilled.',
     '`/files [folder]` — Browse, download, edit eligible text, or upload files with write access.',
     '`/sendfile <path>` — Open a workspace file for download.',
     '`/status` — See the harness, model, effort and active/queued requests.',
@@ -30,11 +30,15 @@ const ALL_TOPICS = [
     '`/license [any|name[, name…]|default]` — Where a harness has several licenses: show them, or choose the one this session runs on and the ones to move to when it fails.',
     '`/harnesses [all|entry[, entry…]]` — Show which harnesses and licenses this conversation may run on. An organization admin sets the list (Enterprise); it must keep the license the conversation runs on.',
     '`/effort [level|default]` — Show or change reasoning effort.',
-    '`/stop` or `/cancel` — Stop this session’s active and queued work. Send `stop active` to keep queued requests.',
+    '`/tasks` — See this session’s running and queued requests and its loop.',
+    '`/context` — See how much of the context window the last turn used.',
+    '`/compact` — Compact this session on Claude Code; on Codex use `/clear`.',
+    '`/loop [stop]` — Show or stop this session’s loop.',
+    '`/stop` or `/cancel` — Stop this session’s active and queued work and its loop. Send `stop active` to keep queued requests.',
     '`/clear` — Stop and clear this session. Your next request starts fresh.',
     '`/fork <new message>` — In a threaded space, start a new thread from a copy of this thread’s session and send it that message. It waits for this thread’s current work first. Ask me to “split these topics into forks” to get one approval card for several at once.',
     'Only the run author or an administrator may stop a request. New requests for the same session queue while I work, with Steer and Cancel buttons.',
-    'In a threaded space, send `/stop`, `/status` or `/clear` in the request’s thread. In a group chat or a space without threads, quote my reply (or your request) when you send it.',
+    'In a threaded space, send `/stop`, `/status`, `/tasks`, `/loop` or `/clear` in the request’s thread. In a group chat or a space without threads, quote my reply (or your request) when you send it.',
   ] },
   { title: 'Files & voice notes', rows: [
     'Attach a file or image and tell me what to do with it. Downloadable Chat uploads are saved into this conversation’s workspace.',
@@ -48,7 +52,7 @@ const ALL_TOPICS = [
     '`/settings` opens private controls in this conversation. **Agent** manages conversation defaults, session overrides, and Read-only, Worker or Admin mode; **Access** sets who may use and manage the conversation.',
     '**Auto** approves tool requests. **Lean** omits optional skills and connectors. **Allow network** is a separate switch. Changes follow your current permissions.',
     'Use `/model` to choose the harness: Claude Code or Codex. Where a harness has several licenses — ones an admin added, or a dedicated Codex login set in the admin UI → Channel Runtime — the same picker and `/license` choose which to run on; when a license cannot answer, the turn moves to the next one you selected. **Diagnostics** shows the terminal commands that resume this session.',
-    '**Variables** uses a protected browser page for secret entry. Google Chat cannot mask text input, so never paste tokens or passwords into a card or message.',
+    '**Variables**: where the app uses the HTTP endpoint connection, `/secrets` and the reply menu open a settings window (a dialog only you can see) that takes new values; otherwise a protected browser page does. Google Chat cannot mask text input, so never paste tokens or passwords into a message or a card posted in the conversation.',
     'Conversation values override personal values, then organization values. Organization changes are admin-only; hidden secrets may need admin approval for a new server.',
     'Open **MCPs** to manage conversation connections. Use the protected browser page for personal Composio tokens. SDK mode manages its own identities; saved Personal-mode tokens remain inactive there.',
     'Admins can add an HTTPS MCP URL and Bearer token in the admin UI → conversation Connections → Custom MCP servers, or Users → Personal MCP servers. OAuth connections use Composio. Say whose account to use.',
@@ -70,11 +74,13 @@ const ALL_TOPICS = [
     '`every Monday at 09:00 summarize new messages` — Schedule work.',
     'Reminders send a nudge; scheduled tasks wake the agent to do work.',
     'Ask `list schedules` or `delete schedule <id>`. In **Schedules**, see next runs, pause or resume recurring schedules, cancel reminders, or stop loops.',
+    'To repeat a task in this session, ask Claude Code to loop, e.g. `keep checking the deploy every 5 minutes until it finishes` or `/loop 5m <task>`. Each loop has a tick budget; `/loop` shows it and `/loop stop` ends it.',
     'Ask me to `run it in the background`. When this conversation’s mode permits it, the job keeps running after the turn and reports back here when finished.',
     'A started job shows a **Check status** button; its elapsed time and recent output are shown only to you. `/jobs` lists the running ones.',
   ] },
   { title: 'Reply controls', rows: [
     'The reply menu opens **Files**, **Variables** and **Settings** for this conversation.',
+    'If this app uses Google Chat\'s Pub/Sub connection, Google delivers no button clicks: type the commands instead (`/files`, `/secrets`, `/settings <option> <value>`, `/stop`), and approvals arrive as private links.',
     'Use `/stop` or `/cancel` to stop work.',
     'Where reaction events are enabled: react with the configured start emoji (🤖 by default) to ask me to act on a message, 🛑 on a request or my working message to stop that session’s work (its author or an admin), and ✅ to acknowledge a tracked reminder.',
   ] },
@@ -103,6 +109,7 @@ function topics() {
 const ICONS = {
   '/help': 'help', '/settings': 'settings', '/secrets': 'key', '/files': 'folder_open', '/sendfile': 'download',
   '/status': 'monitoring', '/jobs': 'pending_actions', '/fork': 'call_split', '/model': 'tune', '/license': 'badge', '/harnesses': 'verified_user', '/effort': 'speed', '/stop': 'stop_circle', '/clear': 'restart_alt',
+  '/tasks': 'checklist', '/context': 'data_usage', '/compact': 'compress', '/loop': 'repeat',
 };
 const QUICK_ICONS = ['person', 'groups', 'forum'];
 const HEADERS = {

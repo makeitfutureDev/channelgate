@@ -63,11 +63,15 @@ will deliver is not.
 - **You** stop it by calling the stop form of the wake-up (`stop: true`) on the iteration where the
   work is done. Say plainly in that reply that the loop is finished, how many iterations ran, and
   that the pending tick (name the count you are dropping: normally one) was removed.
-- **The user** stops it by saying `stop` in the thread — @mentioning you in a channel, bare in a
-  DM. That cancels the run AND the pending tick; the gateway's "Stopped" notice carries the number
-  of loop ticks it dropped. A sentence like "please stop the loop" is NOT the stop word while a tick
-  is running — it lands as an ordinary message behind the busy-thread card — so tell the user the
-  exact form (`@you stop`) when you announce a loop.
+- **The user** stops it by saying `stop` in the thread on Slack — @mentioning you in a channel, bare
+  in a DM — or, on Teams and Google Chat, with `/loop stop` (only the loop) or `/stop` in the same
+  session, mentioning you outside a personal chat; `/loop` there shows the loop's next tick and
+  remaining budget. That cancels the run AND the pending tick; the gateway's "Stopped" notice
+  carries the number of loop ticks it dropped. Only the person who started a loop (or an admin) can
+  stop it on Teams and Google Chat. A sentence like "please stop the loop" is NOT the stop word
+  while a tick is running — it lands as an ordinary message behind the running work — so tell the
+  user the exact form for this surface (`@you stop` on Slack, `/loop stop` on Teams and Google
+  Chat) when you announce a loop.
 - A tick that is superseded is replaced, never stacked: scheduling twice in one turn leaves one
   pending tick, not two.
 

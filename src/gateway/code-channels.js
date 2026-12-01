@@ -14,6 +14,8 @@ import { appendFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import { getChannelMeta, patchChannelMeta } from "../config/store.js";
 import { effectiveWorkDir } from "./folders.js";
+import { platformOfConversation } from "../platforms/ids.js";
+import { capabilitiesFor, platformLabel } from "../platforms/registry.js";
 
 const run = promisify(execFile);
 
@@ -228,10 +230,17 @@ export function sanitizeTask(text) {
   return String(text || "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim().slice(0, TASK_MAX_CHARS);
 }
 
+// The kind of code channel a stored conversation is, read from its surface's declared capability
+// ("native" Slack Code, "space" an app-created conversation, "none").
+export function codeChannelKindOf(conversationId) {
+  return capabilitiesFor(platformOfConversation(conversationId)).codeChannels;
+}
+
 // The per-attempt preamble a run in a code channel receives: where it is, what the task is, which
 // files it works on, how to reply here, and the one place the artifacts go.
 export function codeChannelPreamble(meta) {
   if (!isCodeChannelMeta(meta)) return "";
+  if (codeChannelKindOf(meta.channelId) === "space") return codeSpacePreamble(meta);
   const cc = meta.codeChannel;
   const where = cc.mode === "worktree" && cc.worktree
     ? `Work ONLY inside the task worktree \`${cc.worktree}\` (branch \`${cc.branch}\`, branched from \`${cc.baseRef || "HEAD"}\`); use paths under it, commit there, and never edit the checkout root. Its diff against the base is published to the channel's Code tab automatically after each of your turns (commit or leave changes in the tree — both show; new files show once \`git add\`ed).`
@@ -243,6 +252,25 @@ export function codeChannelPreamble(meta) {
     `${where}\n` +
     `Replies here are posted top-level in the channel (not in a thread) and everyone in it can read and answer you without @-mentioning; keep channel messages for questions, decisions and short progress notes, and put the work itself in the channel's artifact tabs with the gateway tool \`update_code_channel\` (an HTML preview, a Block Kit view, a pull-request link, extra context-bar items, a session title). ` +
     `When the task is complete, post a wrap-up and ask whether to archive the channel; call \`archive_code_channel\` only when the requester agrees. Do not open another code channel from here.\n`;
+}
+
+// The same facts for a code channel that is an ordinary conversation the app created ("space"
+// surfaces: Google Chat). No tabs, no automatic diff, and the surface delivers only messages that
+// mention the app, so the agent is told exactly that.
+function codeSpacePreamble(meta) {
+  const cc = meta.codeChannel;
+  const surface = platformLabel(platformOfConversation(meta.channelId));
+  const where = cc.mode === "worktree" && cc.worktree
+    ? `Work ONLY inside the task worktree \`${cc.worktree}\` (branch \`${cc.branch}\`, branched from \`${cc.baseRef || "HEAD"}\`); use paths under it, commit there, and never edit the checkout root. Its changes are not published automatically: \`update_code_channel\` with \`refresh_diff:true\` posts a summary of the branch's changes to the space.`
+    : cc.mode === "worktree"
+      ? `The task was meant to run on its own branch, but the worktree could not be created (${cc.worktreeError || "unknown reason"}). Follow the git-repos guide: open \`.worktrees/<slug>\` on branch \`${CODE_CHANNEL_BRANCH_PREFIX}<slug>\` yourself before the first edit, then tell the user.`
+      : "Work in this channel's normal files (the folder is not a git repository, or the requester asked for in-place work).";
+  return `[${surface} code space] You are working in the ${surface} code space "${meta.name || "code space"}", opened by ${cc.createdBy} from another ${surface} conversation for ONE task:\n` +
+    `Task: ${cc.task || "(see the opening message)"}\n` +
+    `${where}\n` +
+    `The whole space is ONE session: every thread here shares your context. Your reply goes into the thread of the message you answer. ${surface} delivers only messages that mention the app, so people here @-mention it to reach you. Keep messages for questions, decisions and short progress notes. ` +
+    `There are no artifact tabs or context bar here: share files with \`share_file\`, and use the gateway tool \`update_code_channel\` to post the pull-request link (\`pr_url\`), a summary of the branch's changes (\`refresh_diff\`) or a new space name (\`title\`). ` +
+    `When the task is complete, post a wrap-up and ask whether to archive the space; call \`archive_code_channel\` only when the requester agrees. Do not open another code space from here.\n`;
 }
 
 // The prompt that starts the first turn in a new code channel.

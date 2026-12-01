@@ -2,6 +2,7 @@
 // tenant drive: resolve metadata, verify the explicit drive allowlist, then fetch bytes WITHOUT
 // the Graph bearer. Nothing is fetched until the authorized ingestion path invokes download().
 import { ATTACHMENT_MAX_BYTES, readBoundedBytes, oversizeMessage } from '../../util/bounded-bytes.js';
+import { createGraphClient } from './graph-request.ts';
 
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const ID = /^[A-Za-z0-9!_-]{1,512}$/;
@@ -31,23 +32,22 @@ function descriptorPath(descriptor, drives) {
 
 function tooLarge(actual, max) { return Object.assign(new Error(`downloaded file ${oversizeMessage(actual, max)}`), { code: 'ETOOLARGE' }); }
 
-export function createTeamsFileResolver({ auth, allowedDriveIds = [], fetchImpl = fetch, maxBytes = ATTACHMENT_MAX_BYTES } = {}) {
+export function createTeamsFileResolver({ auth, allowedDriveIds = [], fetchImpl = fetch, sleep, maxBytes = ATTACHMENT_MAX_BYTES } = {}) {
   if (typeof auth?.token !== 'function') throw new TypeError('Teams file resolution requires Graph authentication');
   if (!Array.isArray(allowedDriveIds) || allowedDriveIds.length > 32 || allowedDriveIds.some((id) => typeof id !== 'string' || !ID.test(id))) throw new TypeError('Teams file drive allowlist is invalid');
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > ATTACHMENT_MAX_BYTES) throw new TypeError('Teams file byte limit is invalid');
   const drives = new Set(allowedDriveIds);
+  // Metadata reads carry the Graph bearer and go through the shared helper (Retry-After, one 401
+  // refresh). The byte download below goes to the pre-authorized download URL WITHOUT the bearer.
+  const graph = createGraphClient({ auth, fetchImpl, timeoutMs: 30_000, ...(sleep ? { sleep } : {}) });
   return function resolveFile(descriptor) {
     if (!drives.size) return null;
     const reference = descriptorPath(descriptor, drives);
     if (!reference) return null;
     return async function download() {
       const timeout = AbortSignal.timeout(120000);
-      const token = await auth.token();
       const metadataAt = async (route, fields) => {
-        const metadata = await fetchImpl(`${GRAPH}${route}?$select=${fields}`, {
-          method: 'GET', redirect: 'error', signal: timeout,
-          headers: { authorization: `Bearer ${token}` },
-        });
+        const metadata = await graph.fetch(`${GRAPH}${route}?$select=${fields}`, { signal: timeout });
         if (!metadata.ok) throw new Error(`Teams file metadata is unavailable (${metadata.status}). Check selected-site permissions.`);
         return JSON.parse((await readBoundedBytes(metadata, 128 * 1024)).toString('utf8'));
       };

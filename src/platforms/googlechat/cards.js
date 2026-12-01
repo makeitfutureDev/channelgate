@@ -6,8 +6,10 @@ export const MAX_CHAT_SELECTION_ITEMS = 100;
 export const escapeCardText = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 export const chatText = value => ({ textParagraph: { text: escapeCardText(String(value ?? '').slice(0, 2400)).replace(/\r?\n/g, '<br>') } });
 export const chatButtons = buttons => ({ buttonList: { buttons } });
+// Labels are kept whole here: the connector's final pass (card-controls.ts) numbers a row whose
+// label is too wide, and caps the rest at Google's 80 characters.
 export function chatAction(label, action, stateId, data = {}) {
-  return { text: String(label).slice(0, 80), onClick: { action: { function: String(action), parameters: [
+  return { text: String(label), onClick: { action: { function: String(action), parameters: [
     { key: 'cgAction', value: String(action) },
     { key: 'stateId', value: String(stateId) },
     ...Object.entries(data).filter(([key, value]) => key !== 'stateId' && key !== 'cgAction' && value !== undefined).map(([key, value]) => ({ key, value: JSON.stringify(value) })),
@@ -16,7 +18,14 @@ export function chatAction(label, action, stateId, data = {}) {
 export function chatLink(label, url) {
   const parsed = new URL(url);
   if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Card links require an HTTP(S) address.');
-  return { text: String(label).slice(0, 80), onClick: { openLink: { url: parsed.href } } };
+  return { text: String(label), onClick: { openLink: { url: parsed.href } } };
+}
+// A button that OPENS A DIALOG (HTTP endpoint connection only): Chat sends its click as a
+// REQUEST_DIALOG event and shows whatever card the synchronous answer carries.
+export function chatDialogAction(label, action, stateId, data = {}) {
+  const button = chatAction(label, action, stateId, data);
+  button.onClick.action.interaction = 'OPEN_DIALOG';
+  return button;
 }
 export function chatCard(title, widgets) {
   const card = { header: { title: String(title).slice(0, 120) }, sections: [{ widgets: widgets.length ? widgets : [chatText('No items.')] }] };

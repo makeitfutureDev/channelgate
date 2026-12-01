@@ -88,7 +88,7 @@ runQueue.subscribe(changed);
 for (const key of runQueue.keys()) changed(key, runQueue.snapshot(key));
 
 const sourceLabels: Record<string, string> = {
-  voice_call: "Voice", api_foreground: "API", slack_foreground: "Slack",
+  voice_call: "Voice", dm_request: "Direct message", api_foreground: "API", slack_foreground: "Slack",
   googlechat_foreground: "Google Chat", msteams_foreground: "Teams", agent_message: "Agent",
   continuation: "Continuation", recovery: "Recovery", loop_tick: "Loop",
 };

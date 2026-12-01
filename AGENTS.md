@@ -83,7 +83,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   the changed keys), `dead-fields.js` (retired fields stripped on every write).
 - `src/db/` — `index.js` (the one lazy `node:sqlite` connection: WAL, `busy_timeout`,
   `foreign_keys`, migrations on open, the one-time legacy JSON import behind `_meta` flags),
-  `migrations.js` (versioned on `PRAGMA user_version`, currently 67 — append, never edit),
+  `migrations.js` (versioned on `PRAGMA user_version`, currently 68 — append, never edit),
   `import-legacy.js`, `fts.js` (the optional FTS5 `channel_memory_fts` index; without FTS5 memory
   search degrades to a scan).
 - `src/gateway/run.js` — the run orchestrator: engine adapter selection and precedence (per-run
@@ -170,6 +170,32 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   idempotency window, in-flight cap, `api_jobs`; the key is an admin credential and every run acts
   as the fixed admin `api` principal with no personal scope — the caller-supplied author is
   attribution only, never trusted for personal tokens or admin state).
+- `src/gateway/conversations.ts` + `delegated-turn.ts` + `src/platforms/conversation-surface.ts` —
+  one person's own conversations, worked from somewhere else (a voice call, the Activity page,
+  their direct message): list, search, read, send a request into a thread, mark Done. The service
+  is the only implementation and imports no chat system; each chat system registers a
+  conversation surface (Slack's is `src/slack/conversation-surface.ts`; Microsoft Teams and Google
+  Chat share `src/platforms/thread-conversation-surface.ts` over the gateway's own thread index,
+  each handed its own roster check), and one without a surface is refused in words. It works
+  ACROSS chat systems: `src/gateway/person-identities.ts` answers which accounts are one person
+  (an administrator's link, read from either side), the service picks the account that belongs
+  to the target conversation's chat system, checks that account on its own (approval, access,
+  live membership) and authors the turn as it; a surface's `connection()` is how the core
+  reaches that chat system, so no operation assumes the caller's chat client.
+  `delegated-turn.ts` is the durable admission of a request asked through an intermediary;
+  `delegated-recovery.ts` resumes such a request after a restart when its conversation is not on
+  the default chat system (that one replays its own in `active-runs.js`). A new consumer calls
+  the service; it never re-implements the access rule, compares a platform id, or imports a chat
+  system's folder.
+- `src/gateway/dm-conversations.ts` + `src/mcp/tools/my-conversations.ts` — the agent in a
+  person's OWN direct message working with that person's conversations (`list_my_conversations`,
+  `read_my_conversation`, `send_to_my_conversation`, `mark_my_conversation_done`). The tools
+  carry only the verified run identity over the `conversations` daemon IPC; the daemon handler
+  decides — the turn must be in a direct message whose stored owner (`meta.dmUserId`) is the
+  author, on any chat system — and then calls the conversation service. A request is a durable delegated turn with
+  origin `dm_request` (a user principal, interactive, never escalatable), confirmed by the
+  person on an owner-tier card, authored by them, and reported back into the direct message
+  thread (`reportDelegatedResult`).
 - `src/gateway/voice/` + `src/web/call-overlay.js` + `src/slack/call-button.js` — voice calls
   (`docs/VOICE-CALLS.md`): `gemini-live.js` is the Gemini Live WebSocket client (setup, binary
   PCM frames, transcription, function calls, usage deltas, resumption on `goAway`); `calls.js`
@@ -375,7 +401,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   updates (`update.sh` → `update-runner.mjs`), backup and restore (`backup-config.sh`,
   `restore-config.sh`, `restore-drill.sh`, `runtime-maintenance.mjs`), the image
   (`build-image.mjs`), the checks (`run-tests.mjs`, `static-check.mjs` + `static-secret-writes.mjs`
-  — no secret-resolver value written under an artifact dir, `secret-scan.mjs`,
+  — no secret-resolver value written under an artifact dir; `static-layer-imports.mjs` +
+  `layer-import-baseline.json` — no new import of a chat system from outside it, `secret-scan.mjs`,
   `security-coverage.mjs`, `check-dco.mjs`), the nightly CLI canaries, release
   (`release-artifacts.mjs`, `check-release-candidate.mjs`, `reviewed-artifact-fixtures.json`),
   the landing lock (`with-landing-lock.mjs`, a Git ref with liveness checks) and the one-time
@@ -552,6 +579,22 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   the control-sequence escaping contract for its own platform. Unattended posts go through
   `postNotice`/`postDirectMessage`, and a platform whose transport is not wired gets a connector
   that THROWS on write — a silent no-op would look like a delivered answer to the scheduler.
+- **Layering: a feature lives once in the core, and a chat system is a leaf.** The flow is chat
+  system → gateway core → engine → reply. Slack (`src/slack/`), Google Chat
+  (`src/platforms/googlechat/`) and Teams (`src/platforms/msteams/`) only turn their events into
+  the shared message shape on the way in and render replies on the way out. A feature (a command,
+  a tool, a card's decision, a schedule, a conversation operation) is ONE module in the core that
+  every chat system and every engine reaches the same way. The core reaches a chat system only
+  through `src/platforms/`: the adapter's capabilities, `postNotice`/`postDirectMessage`, the
+  conversation surface, the shared message flow. Nothing outside a chat system's folder imports
+  it, and no chat system imports another. `npm run check:static` enforces this
+  (`scripts/static-layer-imports.mjs`): the 104 imports that crossed the line when the rule was
+  adopted are recorded in `scripts/layer-import-baseline.json`, a new one fails the check, and so
+  does a recorded one that is gone, so the list only shrinks
+  (`node scripts/static-layer-imports.mjs --prune`). When you touch a file on that list, move
+  what it needs behind `src/platforms/` rather than adding to it. Adding an entry by hand, or a
+  file to the rule's `WIRING` list (the process entry and the two files that connect chat
+  systems), needs a stated reason in the pull request.
 - **A channel's secrets are write-only and never leave the channel.** Per-channel environment
   secrets (`src/config/channel-env.js`) are what let one conversation act as its own Supabase or
   Vercel account instead of sharing the host's single login. Every surface returns name + provider
