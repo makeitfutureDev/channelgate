@@ -8,6 +8,7 @@ import { notifyThreadChanged } from "../../gateway/thread-changes.js";
 import { isStopActiveCommand } from "../stop-active-command.ts";
 import { createTeamsFileResolver } from "./files.js";
 import { createTeamsHistory } from "./history.js";
+import { createTeamsSenderNames, teamsHydrationScope } from "./thread-hydration.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { forkSessionHolds } from "../fork-session-holds.ts";
 import { teamsForkInbound } from "./thread-forks.ts";
@@ -238,9 +239,13 @@ export async function startTeams({
     const normalizer = deps.normalizeGraphEvents || normalizeGraphEvents;
     eventStore = deps.eventStore || createTeamsEventStore({ appId });
     // History reads ride the same Graph permissions and per-conversation subscription record as
-    // these events; without them `conversation_history` is not offered on Teams at all.
-    const history = createTeamsHistory({ auth: graphAuth, store: eventStore, resolveFile, fetchImpl: deps.graphFetch || fetch });
+    // these events; without them `conversation_history` is not offered on Teams at all, and a
+    // fresh session is not shown the thread's earlier messages (thread-hydration.ts).
+    const senderNames = createTeamsSenderNames({ getUser,
+      listMembers: async conversationId => (typeof connector.api?.listMembers === "function" ? connector.api.listMembers(conversationId) : []) });
+    const history = createTeamsHistory({ auth: graphAuth, store: eventStore, resolveFile, senderNames, fetchImpl: deps.graphFetch || fetch });
     connector.readHistory = history.readHistory;
+    connector.hydrationScope = teamsHydrationScope;
     if (resolveFile) connector.historyFile = history.historyFile;
     const activeSubscription = async row => (await eventStore.list()).some(current =>
       current.conversationId === row.conversationId && current.startedAt === row.startedAt);

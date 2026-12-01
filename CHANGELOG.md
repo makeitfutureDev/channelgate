@@ -9,6 +9,11 @@
   answered only to you: on Teams in your personal chat with the app (the channel just says where it
   went), on Google Chat as a message only you can see. Asked in your personal chat, a `/pending`
   list works like the digest: react ✅ to dismiss the threads it lists. Slack is unchanged.
+- Teams: when you mention the agent in the middle of a channel reply chain, or start a new request
+  in a group chat, its new session now starts with the earlier messages there (the last 20, each
+  shortened), as on Google Chat and Slack — no more "what are you talking about?". It needs the
+  same setup as reading Teams history (all-message events on); personal chats are not read. If
+  the messages can't be read, the agent answers as before.
 - Calls and chat now manage several conversations at once from one place. Chat with the agent in
   your direct message (all your conversations) or in a channel thread (that channel's
   conversations): ask what is open, search everything in a channel, read a thread, or send work
