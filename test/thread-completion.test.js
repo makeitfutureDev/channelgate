@@ -80,7 +80,7 @@ test("digest and pending report omit checked threads for every participant", asy
 
 test("pending reports disclose failed verification instead of claiming an empty inbox", async () => {
   const c = { conversations: { replies: async () => { throw new Error("unavailable"); } } };
-  assert.match(await buildPendingReportForUser(c, "U_COMPLETION", "BOT", 3000), /couldn’t verify/);
+  assert.match(await buildPendingReportForUser(c, "U_COMPLETION", "BOT", 3000), /couldn’t check 1 thread/);
   assert.equal(await sendDigest(c, "U_COMPLETION", "BOT", 3000), 0);
 });
 

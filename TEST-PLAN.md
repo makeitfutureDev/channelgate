@@ -2059,6 +2059,29 @@ live cases name the harness where it matters and are run once for Claude Code an
       `task_kind = 'memory_review'` carries the license id. With the lock set to a Codex license only: no
       review runs and none is announced.
 
+## Partial pending reports remain useful (2026-12-01)
+
+- Automated: `node --test test/followup-verification.test.ts test/followups-store.test.js test/thread-completion.test.js`.
+  Hundreds of candidates with mixed failed/completed/open checks retain the verified oldest-first
+  list and exact unchecked count, cap work/concurrency and stop at the display limit. Repeated
+  requests reach readable threads behind failing oldest sources and resume long-thread pagination,
+  including attempts separated by a daily digest interval.
+  All-failed
+  reports explicitly say they could not check, never claim an empty inbox; a genuinely empty list
+  keeps the friendly note. Timeout and page-budget failures never persist completion or dismissal.
+  Scheduled digests use the same verified subset/note and snapshot only displayed verified rows;
+  all-unchecked digests send nothing. Slow permalinks fall back to labels. A real SDK client with
+  an injected 429 response fails promptly and honors Retry-After on repeated reads.
+- Live acceptance pending, separately for Claude and Codex delivered source threads in an owned
+  private Slack fixture: prepare more than 50 open follow-ups including one unavailable source,
+  then request `/pending`. Pass: a prompt bounded response lists only successfully verified open
+  sources, includes the unchecked count, preserves failed/skipped sources for retry, and omits
+  checked sources. Repeat for the scheduled digest with an operator-owned slot fixture, verifying
+  its saved source snapshot excludes failed/skipped rows; restore settings. Verify the small/empty
+  list and all-unavailable cases. Decision logic is engine-independent; actual replies exercise
+  both engine fixtures. Teams/Google Chat have no separate `/pending` implementation; their live
+  acceptance remains on hold until owner resumption.
+
 ## Follow-up completion hints name only checkmarks (2026-11-25)
 - [x] Automated: `node --test test/followups-store.test.js test/home-threads.test.js` — the
       digest DM says "react ✅ to dismiss all listed threads (✔️ also works)" and the pending-threads

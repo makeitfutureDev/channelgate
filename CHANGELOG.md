@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- `/pending` and follow-up digests keep verified threads when other checks fail, report how many
+  could not be checked, and bound verification so a large backlog does not require checking every
+  thread before answering. Unchecked threads remain eligible for a later request.
+
 - An explicit engine directive now selects that engine when a message carries a file, including
   files recovered from earlier Slack thread messages. Slack, Teams and Google Chat share the
   directive handling, and the engine receives the request without the directive prefix.
