@@ -497,6 +497,20 @@ is the previous plain line "🎙️ *Name (voice call):* …" posted once. Ancho
 `src/platforms/slack.js` (connector `persona`), `src/platforms/notify.js`. The durable admission that lets a request survive a restart is
 `src/gateway/delegated-turn.ts`.
 
+Slack returns a post made under a custom name as a `bot_message` that carries the app's bot id
+and NO `user` field, unlike every other post the bot makes. The gateway therefore recognizes its
+own posts in one place, `src/gateway/slack-own-posts.ts` (`isOwnSlackPost`): a message that names
+a user is decided by that user alone; one without a user is the gateway's only when its `bot_id`
+equals the bot id Slack reported in `auth.test` when the workspace connected (Slack assigns that
+id from the posting token, so another app cannot claim it); with no known bot id it is never the
+gateway's. Everything that asks "did we post this" goes through it, so a request under a person's
+name is read back as that person's (`readThread`, the replay line "Name (via Agent): …"), a
+thread OPENED with such a request (a voice call, the direct message or the Activity page starting
+a new conversation) keeps its starter as owner — it stays in their Activity list and they can
+mark it Done (`slackThreadRootOwner`) — and the reaction trigger, the follow-up reminders, the
+voice auto-start's "latest agent" rule and the inbound ignore gate all treat the post as the
+gateway's own instead of another app's.
+
 Since 2026-12-01 a request also ends with "↪ from voice call" or "↪ from chat with the agent", a
 link to the hub thread of the call or chat that sent it (`via`), and the service opens hubs
 (`openNote`: a thread posted by the agent and owned by the person) and links threads (`link`).

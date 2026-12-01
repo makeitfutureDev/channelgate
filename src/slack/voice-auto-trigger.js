@@ -6,6 +6,7 @@
 // not both pick up the same clip.
 import { isAudioFile } from "../gateway/transcribe.js";
 import { userVoiceAutoStartEnabled } from "../config/user-preferences.js";
+import { isOwnSlackPost } from "../gateway/slack-own-posts.ts";
 
 const SCAN_PAGE = 200; // Slack's recommended conversations.replies page size
 const SCAN_MAX_PAGES = 5; // bounded walk; a longer thread fails closed (mention to engage)
@@ -28,9 +29,10 @@ export function isVoiceAutoStartCandidate(event = {}) {
 
 /**
  * Did THIS bot post the most recent agent message in the thread? Our own posts carry
- * `user === botUserId`; another app's carry a bot_id/app_id without our user id. A thread this
- * bot never spoke in, one where another agent spoke after it, an unreadable thread and a thread
- * longer than the bounded walk all answer false.
+ * `user === botUserId` — or, for a request posted under a person's name, our bot id and no user
+ * (isOwnSlackPost); another app's carry its own bot_id/app_id. A thread this bot never spoke in,
+ * one where another agent spoke after it, an unreadable thread and a thread longer than the
+ * bounded walk all answer false.
  */
 export async function isLatestAgentInThread(client, { channelId, threadTs, botUserId, excludeTs = "" } = {}) {
   if (!client?.conversations?.replies || !channelId || !threadTs || !botUserId) return false;
@@ -41,7 +43,7 @@ export async function isLatestAgentInThread(client, { channelId, threadTs, botUs
       const response = await client.conversations.replies({ channel: channelId, ts: threadTs, limit: SCAN_PAGE, ...(cursor ? { cursor } : {}) });
       for (const message of response?.messages || []) {
         if (!message || (excludeTs && message.ts === excludeTs)) continue;
-        if (message.user === botUserId) last = "self";
+        if (isOwnSlackPost(message, botUserId)) last = "self";
         else if (message.bot_id || message.app_id || message.subtype === "bot_message") last = "other";
       }
       cursor = response?.response_metadata?.next_cursor || "";

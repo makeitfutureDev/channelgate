@@ -135,6 +135,7 @@ import { setAssistantStatus, startProgress } from "./progress.js";
 // 2026-08 restructure split).
 export { buildResumeCommand, filesButton, secretsButton, settingsButton, menuButtons, menuBlocks, footerButtons, footerText, footerBlocks };
 export { setAssistantStatus, startProgress };
+import { isOwnSlackPost, rememberSlackBot } from "../gateway/slack-own-posts.ts";
 import { processMessageEvent, runQueue, stopRunsInChannel, abortRunsInChannel, mentionsBot, stripMentions, isIgnorable, fetchThreadContext, deleteThreadMessages, ensureRegistered, ensureUserKnown, syncAllowedFromMembers, resolveConversation } from "./message-pipeline.js";
 import { registerQuestionActions } from "./questions.js";
 import { appContextForMessage, appContextObservedAt, appContextUserId, createAppContextStore } from "./app-context.js";
@@ -221,9 +222,10 @@ export async function canEngageThreadByReaction(
         ...(cursor ? { cursor } : {}),
       });
       const messages = response?.messages || [];
-      // `user === botUserId` is what our own chat.postMessage calls carry; a different app's
-      // bot_message has a bot_id but no user, so it can never satisfy this.
-      if (messages.some((message) => message?.user === botUserId)) return true;
+      // `user === botUserId` is what our own chat.postMessage calls carry, and a request posted
+      // under a person's name carries our own bot id instead; a different app's bot_message has
+      // its own bot_id and no user, so it can never satisfy this.
+      if (messages.some((message) => isOwnSlackPost(message, botUserId))) return true;
       cursor = response?.response_metadata?.next_cursor || "";
       if (!cursor) break;
     }
@@ -240,11 +242,13 @@ export async function canEngageThreadByReaction(
 // Who does a follow-up observation belong to? Only the gateway's OWN posts map to botUserId —
 // any other integration keeps its real identity (its `user`, or its `bot_id` when Slack sends
 // no user). Collapsing every bot into botUserId made a foreign bot posting last read as "the
-// gateway spoke last", minting false "the bot is waiting for you" reminders. Pure — exported for
-// tests. (This is only follow-up ATTRIBUTION; whether a bot's post TRIGGERS a run is a separate
-// decision made by isIgnorable/trustedBotApps in message-normalize.js, which this does not touch.)
+// gateway spoke last", minting false "the bot is waiting for you" reminders. The gateway's own
+// post under a person's name arrives without a user too, and is still its own (isOwnSlackPost).
+// Exported for tests. (This is only follow-up ATTRIBUTION; whether a bot's post TRIGGERS a run is
+// a separate decision made by isIgnorable/trustedBotApps in message-normalize.js, which this does
+// not touch.)
 export function followupIdentity(event, botUserId) {
-  const isSelf = Boolean(botUserId) && event.user === botUserId;
+  const isSelf = isOwnSlackPost(event, botUserId);
   const isBot = Boolean(event.bot_id) || isSelf;
   const userId = isSelf ? botUserId : event.user || event.bot_id || "";
   return { userId, isBot, isSelf };
@@ -2160,6 +2164,9 @@ export function fileButtonNoticePayload(body, command, clicker, text) {
 async function connectAndWire(app) {
   const auth = await app.client.auth.test();
   const botUserId = auth.user_id;
+  // The bot id Slack stamps on this bot's posts: the only proof of authorship on a request
+  // posted under a person's name, which comes back without a `user`.
+  rememberSlackBot(auth);
   const teamId = auth.team_id; // needed as recipient_team_id when streaming outside a DM
   // Agent split-view context is intentionally process-local, expiring, and keyed by BOTH
   // workspace + human user. It is only ever read by that same user's message.im event.

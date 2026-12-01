@@ -2,6 +2,7 @@ import { applyEngineDirective } from "../gateway/engine-directive.ts";
 export { engineIdAlternation, engineIdOfWord } from "../gateway/engine-directive.ts";
 import { renderInboundMentions } from "../platforms/inbound-mentions.ts";
 import { deliverTurnAnswer, slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
+import { isOwnSlackPost } from "../gateway/slack-own-posts.ts";
 import { dispatchIncomingMessage, handledMessage } from "../gateway/message-flow.ts";
 import { turnReplyCallbacks } from "../gateway/turn-replies.ts";
 import { sessionRuntimeStamp } from "../gateway/session-runtime.js";
@@ -481,9 +482,11 @@ export async function fetchThreadContext(client, { channelId, threadTs, currentT
     for (const m of prior) {
       let who;
       // A request the gateway posted under a person's name (voice call, direct message, Activity)
-      // is theirs: the bot sets a custom username only on those posts.
-      if (m.user === botUserId && m.username && m.bot_id) who = `${m.username} (via ${nameFor(botUserId) || "the agent"})`;
-      else if (m.user === botUserId) who = nameFor(botUserId) || "Claude";
+      // is theirs: the bot sets a custom username only on those posts. Slack returns them with
+      // the bot's id and no `user`, so "ours" is isOwnSlackPost, not the user id alone.
+      const own = isOwnSlackPost(m, botUserId);
+      if (own && m.username && m.bot_id) who = `${m.username} (via ${nameFor(botUserId) || "the agent"})`;
+      else if (own) who = nameFor(botUserId) || "Claude";
       else if (m.bot_id) who = m.username || (m.user ? nameFor(m.user) : "app");
       else who = nameFor(m.user);
       let text = renderMentions(appendSlackTables(m.text || "", m)).replace(/\s+/g, " ").trim();

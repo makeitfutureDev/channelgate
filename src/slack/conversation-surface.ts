@@ -15,13 +15,14 @@ import { getThreadSudo } from "../gateway/thread-engine.js";
 import { transportManager } from "../platforms/live.js";
 import { slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
 import { slackPersonRequestAuthor } from "./person-requests.ts";
+import { rememberSlackBot } from "../gateway/slack-own-posts.ts";
 
 const MESSAGE_CHARS = 600;
 const clean = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, max);
 
 type SlackClient = {
   conversations?: { replies?: (args: Record<string, unknown>) => Promise<{ ok?: boolean; messages?: Array<Record<string, any>> }> };
-  auth?: { test?: () => Promise<{ ok?: boolean; user_id?: string }> };
+  auth?: { test?: () => Promise<{ ok?: boolean; user_id?: string; bot_id?: string }> };
   users?: { info?: (args: { user: string }) => Promise<{ ok?: boolean; user?: { real_name?: string; name?: string; deleted?: boolean; is_bot?: boolean; profile?: Record<string, string> } }> };
 };
 
@@ -75,7 +76,7 @@ async function indexOpenedThread(client: unknown, { channelId, slug, threadKey, 
   let bot = botUserId;
   const slack = client as SlackClient;
   if (!bot && typeof slack?.auth?.test === "function") {
-    try { const identity = await slack.auth.test(); if (identity?.ok !== false) bot = identity?.user_id || ""; } catch { /* fail closed below */ }
+    try { const identity = await slack.auth.test(); if (identity?.ok !== false) { bot = identity?.user_id || ""; rememberSlackBot(identity); } } catch { /* fail closed below */ }
   }
   if (bot) indexSlackVoiceThread({ channelId, slug, threadTs: threadKey, creatorId, botUserId: bot, title });
 }
