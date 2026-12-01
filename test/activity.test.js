@@ -1611,8 +1611,13 @@ test("Activity call history paginates privately and opens actual segment posts a
   assert.equal(response.status, 303);
   assert.match(response.headers.get("location"), /p100000099\?thread_ts=100\.000001&cid=G_CALL/);
   assert.equal((await f.request(mine.url + "/calls/foreign/thread/0", { headers: mine.headers })).status, 404);
+  const projected = async () => (await (await f.request(mine.url + "/api/calls/call-30", { headers: mine.headers })).json()).threads.map(t => t.accessible);
+  assert.deepEqual(await projected(), [true], "an accessible visited thread is projected as a link");
   f.members.set("G_CALL", ["U_OTHER"]);
   assert.equal((await f.request(link, { headers: mine.headers })).status, 403);
+  assert.deepEqual(await projected(), [false], "a thread the caller lost access to is no longer projected as a link");
+  f.members.set("G_CALL", ["U_MINE", "U_OTHER"]);
+  assert.deepEqual(await projected(), [true], "restoring access restores the link");
   f.members.set("G_CALL", ["U_MINE"]);
   await saveChannelMeta(entry.slug, { access: "admins" });
   assert.equal((await f.request(link, { headers: mine.headers })).status, 403);

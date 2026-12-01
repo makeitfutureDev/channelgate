@@ -825,9 +825,22 @@ export function createActivityRouter({
   });
   router.get("/:id/api/calls/:callId", async (req, res) => {
     try {
-      const { session } = await context(req);
+      const { session, client } = await context(req);
       const call = readCallHistory(req.params.callId, session.ownerId, session.teamId);
-      return call ? res.json(call) : unavailable(res, 404);
+      if (!call) return unavailable(res, 404);
+      // The receipt proves the caller visited each thread, not that they may open it today:
+      // project current channel access so a thread they lost is shown, but never as a link.
+      const access = await accessContext(client, session.ownerId);
+      const threads = await Promise.all(call.threads.map(async (thread) => {
+        let accessible = false;
+        try {
+          const entry = await getChannelEntry(thread.channelId);
+          accessible = Boolean(entry && await access.allows({ ...entry, channelId: thread.channelId }, thread.threadTs));
+        } catch { accessible = false; }
+        return { ...thread, accessible };
+      }));
+      await context(req); // the session may have ended during the access lookups
+      return res.json({ ...call, threads });
     } catch (error) { return unavailable(res, error.status || 503); }
   });
   // Calls can visit threads started by the bot or another member. The receipt proves the

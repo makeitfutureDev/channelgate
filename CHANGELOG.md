@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Activity → Calls no longer shows a visited thread as a link after you lose access to it. The
+  thread stays in the call's list, marked "no longer accessible"; opening an old link was
+  already refused.
+
 - With “Show cost per message” on, a Claude reply's footer now shows what that reply cost.
   Before, every reply after the first in a thread showed the running total of the whole
   conversation, so the footer disagreed with the usage dashboard.
