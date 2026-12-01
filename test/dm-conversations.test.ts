@@ -1,7 +1,8 @@
-// The direct message's conversation tools, daemon side: the agent in a person's OWN direct
-// message lists, reads, sends a request into and marks Done that person's conversations. The
-// identity rule, the Activity page's access rule, the visible request, the authored turn and the
-// report back into the direct message are proven here with no chat transport.
+// The chat conversation tools, daemon side: the agent in a person's OWN direct message (every
+// conversation of theirs) or in a channel thread (that channel's only) lists, reads, sends a
+// request into and marks Done that person's conversations. The identity rule, the Activity page's
+// access rule, the channel-wide rule, the visible request with its link to the hub, the hub thread,
+// the authored turn and the reports back are proven here with no chat transport.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -56,6 +57,7 @@ async function fixture({ service: serviceOverrides = {}, ...overrides }: Overrid
     recordRequest: async () => true,
     indexOpenedThread: async (_client: unknown, args: any) => { indexed.push(args); },
     markDone: async (_client: unknown, args: any) => { done.push(args); return { done: true, title: "Build the page" }; },
+    link: async (_client: unknown, channelId: string, threadKey: string) => `https://chat.example/${channelId}/${threadKey}`,
     ...serviceOverrides,
   });
   let ids = 0;
@@ -74,12 +76,12 @@ async function fixture({ service: serviceOverrides = {}, ...overrides }: Overrid
 const activeRuns = () => getDb().prepare("SELECT id, data FROM active_runs").all().map((row: any) => ({ id: row.id, ...JSON.parse(row.data) }));
 
 beforeEach(async () => {
-  for (const table of ["channels", "channel_meta", "active_runs", "users", "turn_answers"]) getDb().exec(`DELETE FROM ${table}`);
+  for (const table of ["channels", "channel_meta", "active_runs", "users", "turn_answers", "conversation_hubs"]) getDb().exec(`DELETE FROM ${table}`);
   await setUser("U_MINE", { approved: true, isAdmin: false, name: "Tiberiu" });
   await setUser("U_OTHER", { approved: true, isAdmin: false, name: "Other" });
 });
 
-test("the tools work only in the author's own direct message, decided from the verified run identity", async () => {
+test("the tools work in the author's own direct message or a channel they may work in, decided from the verified run identity", async () => {
   const f = await fixture();
   const ok = await f.dm.handle(f.body("list"));
   assert.equal(ok.ok, true);
@@ -89,14 +91,15 @@ test("the tools work only in the author's own direct message, decided from the v
     assert.equal(out.status, status, JSON.stringify(more));
     return out.error as string;
   };
-  const ownDm = /only in your own direct message/;
+  const ownDm = /your own direct message with the agent, or in a thread of a channel/;
   assert.match(await refused({ principalTrusted: false }), ownDm, "an unverified principal");
   assert.match(await refused({ principalTrusted: "true" }), ownDm, "a truthy string is not a verified principal");
   assert.match(await refused({ createdBy: "" }), ownDm, "no author");
   assert.match(await refused({ slug: f.theirs.slug }), ownDm, "a slug that is not this conversation's");
   assert.match(await refused({ channelId: "D_THEIRS", slug: f.theirs.slug }), ownDm, "another person's direct message");
   assert.match(await refused({ channelId: "D_THEIRS", slug: f.theirs.slug, createdBy: "U_OTHER", principalTrusted: false }), ownDm);
-  assert.match(await refused({ channelId: "C_WORK", slug: f.work.slug }), ownDm, "a channel");
+  assert.match(await refused({ channelId: "C_SECRET", slug: f.secret.slug }), /not authorized to work with this channel's conversations/, "a channel the person may not work in");
+  assert.equal(((await f.dm.handle(f.body("list", { channelId: "C_WORK", slug: f.work.slug }))) as any).ok, true, "a channel they may work in");
   assert.match(await refused({ channelId: "C_UNKNOWN", slug: "nope" }), ownDm, "an unregistered conversation");
   // A direct message whose stored owner is someone else never serves the author, whatever the id says.
   await saveChannelMeta(f.mine.slug, { access: "approved", isDM: true, dmUserId: "U_OTHER" });
@@ -104,7 +107,8 @@ test("the tools work only in the author's own direct message, decided from the v
 
   const unknown: any = await f.dm.handle(f.body("erase"));
   assert.deepEqual({ ok: unknown.ok, status: unknown.status }, { ok: false, status: 400 });
-  assert.deepEqual([...DM_CONVERSATION_ACTIONS], ["list", "read", "check", "send", "done"]);
+  assert.deepEqual([...DM_CONVERSATION_ACTIONS], ["list", "read", "send", "done"]);
+  assert.equal(((await f.dm.handle(f.body("check"))) as any).status, 400, "no approval-card precheck: the person's message is the approval");
   for (const inherited of ["constructor", "toString", "__proto__"]) assert.equal(((await f.dm.handle(f.body(inherited))) as any).status, 400, inherited);
 });
 
@@ -175,19 +179,27 @@ test("a request into an existing thread is posted under the person's name, run a
   let during: any[] = [];
   const f = await fixture({ service: { runner: async (args: any) => { during = activeRuns(); f.runs.push(args); await delay(5); return { content: "Updated the README.", engine: "codex" }; } } });
   const sent: any = await f.dm.handle(f.body("send", { id: "C_WORK:55.000001", request: "Also update the README." }));
-  assert.deepEqual(sent, { ok: true, status: "started", id: "C_WORK:55.000001", conversation: "#c_work", opened: false });
-  await f.settled();
+  assert.deepEqual(sent, { ok: true, status: "started", id: "C_WORK:55.000001", conversation: "#c_work", opened: false,
+    link: "https://chat.example/C_WORK/55.000001", hub: "https://chat.example/C_WORK/100.000100" });
+  await f.settled(2);
 
-  assert.equal(f.posted[0].conversationId, "C_WORK");
-  assert.equal(f.posted[0].threadKey, "55.000001");
-  assert.equal(f.posted[0].text, "💬 *Tiberiu (via direct message):* Also update the README.");
+  // The direct message's hub in #c_work: opened once, owned by the person, linking back to the chat.
+  const [intro, note, request] = f.posted;
+  assert.deepEqual({ conversationId: intro.conversationId, threadKey: intro.threadKey }, { conversationId: "C_WORK", threadKey: undefined });
+  assert.match(intro.text, /Tiberiu's chat with the agent\* — requests Tiberiu sends into #c_work from <https:\/\/chat\.example\/D_MINE\/900\.000001\|their direct message> are collected in this thread/);
+  assert.deepEqual(f.indexed[0], { channelId: "C_WORK", slug: f.work.slug, threadKey: "100.000100", creatorId: "U_MINE", botUserId: "U_BOT", title: "Tiberiu's chat with the agent", posted: { messageId: "100.000100" } });
+  assert.deepEqual({ threadKey: note.threadKey, text: note.text }, { threadKey: "100.000100", text: "💬 *Tiberiu* → <https://chat.example/C_WORK/55.000001|this conversation>: Also update the README." });
+  // The request itself, in its thread, under the person's name and linking to the hub.
+  assert.equal(request.conversationId, "C_WORK");
+  assert.equal(request.threadKey, "55.000001");
+  assert.equal(request.text, "💬 *Tiberiu (via direct message):* Also update the README.\n\n_↪ from <https://chat.example/C_WORK/100.000100|chat with the agent>_");
   assert.equal(f.runs.length, 1);
   const run = f.runs[0];
   assert.equal(run.authorId, "U_MINE", "the turn is authored by the person, never by the agent");
   assert.equal(run.origin, DM_REQUEST_ORIGIN);
   assert.equal(run.channelId, "C_WORK");
   assert.equal(run.threadKey, "55.000001");
-  assert.match(run.text, /^Also update the README\.\n\n\[Direct message note: Tiberiu sent this request from their direct message/);
+  assert.match(run.text, /^Also update the README\.\n\n\[Chat note: Tiberiu sent this request from their direct message with the agent instead of typing it here/);
 
   // Durable while it runs: the row names the origin and where the outcome is reported.
   assert.equal(during.length, 1);
@@ -202,27 +214,36 @@ test("a request into an existing thread is posted under the person's name, run a
   assert.equal(f.delivered[0].channel, "C_WORK");
   assert.equal(f.records[0].taskKind, "dm-request");
   assert.equal(f.records[0].authorId, "U_MINE");
-  assert.equal(f.reports.length, 1);
+  assert.equal(f.reports.length, 2, "the outcome is told in the direct message and collected in the hub");
   assert.deepEqual(f.reports[0].rec, { channelId: "C_WORK", threadKey: "55.000001", reportTo: { channelId: "D_MINE", threadKey: HOME, label: "#c_work" } });
+  assert.deepEqual(f.reports[1].rec.reportTo, { channelId: "C_WORK", threadKey: "100.000100", label: "#c_work" });
   assert.equal(f.reports[0].outcome.result.content, "Updated the README.");
   assert.equal(f.reports[0].outcome.failure, "");
-  assert.deepEqual(f.logs.filter((row) => row.kind === "dm_request"), [{ kind: "dm_request", runId: "dm:id-1", authorId: "U_MINE", channel: "C_WORK", threadKey: "55.000001", opened: false }]);
+  assert.deepEqual(f.logs.filter((row) => row.kind === "dm_request"), [{ kind: "dm_request", runId: "dm:id-1", authorId: "U_MINE", channel: "C_WORK", threadKey: "55.000001", opened: false, from: "dm", hub: "100.000100" }]);
+
+  // A second request into the same channel continues in the same hub.
+  await f.dm.handle(f.body("send", { id: "C_WORK:55.000001", request: "And the changelog." }));
+  await f.settled(4);
+  assert.equal(f.posted.filter((row) => row.conversationId === "C_WORK" && !row.threadKey).length, 1, "one hub per chat and channel");
+  assert.ok(f.posted.some((row) => row.threadKey === "100.000100" && /And the changelog/.test(row.text)));
 });
 
 test("a request by channel opens a new visible thread and runs there once", async () => {
   const f = await fixture();
-  f.allowedThreads.add("C_SALES:100.000100"); // the thread the person is about to start is theirs
+  f.allowedThreads.add("C_SALES:200.000100"); // the thread the person is about to start is theirs
   const sent: any = await f.dm.handle(f.body("send", { channel: "#c_sales", request: "What is the pipeline?" }));
   assert.equal(sent.ok, true);
   assert.equal(sent.opened, true);
-  assert.equal(sent.id, "C_SALES:100.000100");
-  await f.settled();
-  assert.equal(f.posted.length, 1, "the opening message is the request; it is not posted a second time");
-  assert.equal(f.posted[0].conversationId, "C_SALES");
-  assert.equal(f.posted[0].threadKey, undefined);
-  assert.equal(f.posted[0].text, "💬 *Tiberiu (via direct message):* What is the pipeline?");
-  assert.deepEqual(f.indexed[0], { channelId: "C_SALES", slug: f.sales.slug, threadKey: "100.000100", creatorId: "U_MINE", botUserId: "U_BOT", title: "What is the pipeline?", posted: { messageId: "100.000100" } });
-  assert.equal(f.runs[0].threadKey, "100.000100");
+  assert.equal(sent.id, "C_SALES:200.000100");
+  await f.settled(2);
+  // The hub (100), then the request as the new thread's opening message (200) — posted once — and the hub's line.
+  const roots = f.posted.filter((row) => row.conversationId === "C_SALES" && !row.threadKey);
+  assert.equal(roots.length, 2);
+  assert.match(roots[1].text, /^💬 \*Tiberiu \(via direct message\):\* What is the pipeline\?\n\n_↪ from <https:\/\/chat\.example\/C_SALES\/100\.000100\|chat with the agent>_$/);
+  assert.equal(f.posted.filter((row) => /What is the pipeline/.test(row.text) && row.threadKey === "200.000100").length, 0, "the opening message is the request; it is not posted a second time");
+  assert.match(f.posted.find((row) => row.threadKey === "100.000100").text, /→ <https:\/\/chat\.example\/C_SALES\/200\.000100\|a new conversation>: What is the pipeline\?/);
+  assert.deepEqual(f.indexed[1], { channelId: "C_SALES", slug: f.sales.slug, threadKey: "200.000100", creatorId: "U_MINE", botUserId: "U_BOT", title: "What is the pipeline?", posted: { messageId: "200.000100" } });
+  assert.equal(f.runs[0].threadKey, "200.000100");
   assert.equal(f.runs[0].authorId, "U_MINE");
   assert.equal(f.reports[0].rec.reportTo.label, "#c_sales");
 });
@@ -242,7 +263,7 @@ test("another thread of the person's own direct message can take a request; the 
 test("a request that cannot be accepted posts nothing and starts nothing", async () => {
   const f = await fixture();
   const refused = async (more: Record<string, unknown>, status: number, words: RegExp) => {
-    for (const action of ["check", "send"]) {
+    for (const action of ["send"]) {
       const out: any = await f.dm.handle(f.body(action, more));
       assert.equal(out.ok, false, `${action} ${JSON.stringify(more)}`);
       assert.equal(out.status, status, `${action} ${JSON.stringify(more)}`);
@@ -260,12 +281,6 @@ test("a request that cannot be accepted posts nothing and starts nothing", async
   assert.equal(f.runs.length, 0);
   assert.equal(activeRuns().length, 0);
 
-  const check: any = await f.dm.handle(f.body("check", { id: "C_WORK:55.000001", request: "Hello" }));
-  assert.deepEqual(check, { ok: true, conversation: "#c_work", opens: false });
-  const opens: any = await f.dm.handle(f.body("check", { channel: "c_sales", request: "Hello" }));
-  assert.deepEqual(opens, { ok: true, conversation: "#c_sales", opens: true });
-  assert.equal(f.posted.length, 0, "a check posts nothing and opens no thread");
-  assert.equal(activeRuns().length, 0);
 });
 
 test("a failed request tells the thread and the direct message; a stopped one says so", async () => {
@@ -297,15 +312,73 @@ test("a person's requests in flight are capped, and the count is given back when
   const over: any = await f.dm.handle(f.body("send", { id: "C_SALES:44.000001", request: "One too many" }));
   assert.equal(over.status, 429);
   assert.match(over.error, /5 of your requests are still running/);
-  assert.equal(((await f.dm.handle(f.body("check", { id: "C_SALES:44.000001", request: "One too many" }))) as any).status, 429);
   open();
-  await f.settled(MAX_REQUESTS_IN_FLIGHT);
+  await f.settled(2 * MAX_REQUESTS_IN_FLIGHT);
   assert.equal(f.runs.length, MAX_REQUESTS_IN_FLIGHT, "the thread's own queue ran them one after another");
   assert.deepEqual(f.runs.map((run) => run.text.split("\n")[0]), ["Request 1", "Request 2", "Request 3", "Request 4", "Request 5"]);
   await delay(20);
   const again: any = await f.dm.handle(f.body("send", { id: "C_SALES:44.000001", request: "Now there is room" }));
   assert.equal(again.ok, true);
-  await f.settled(MAX_REQUESTS_IN_FLIGHT + 1);
+  await f.settled(2 * MAX_REQUESTS_IN_FLIGHT + 2);
+});
+
+test("in a channel thread the chat reaches that channel's threads only, and that thread is its hub", async () => {
+  const f = await fixture();
+  const HUB = "70.000001";
+  f.allowedThreads.add(`C_WORK:${HUB}`);
+  const here = (action: string, more: Record<string, unknown> = {}) => f.body(action, { channelId: "C_WORK", slug: f.work.slug, threadKey: HUB, ...more });
+
+  const listed: any = await f.dm.handle(here("list"));
+  assert.deepEqual(listed.conversations.map((row: any) => row.id), ["C_WORK:55.000001"], "only this channel's own threads are listed");
+  for (const [action, more] of [["read", { id: "C_SALES:44.000001" }], ["send", { id: "C_SALES:44.000001", request: "Hi" }], ["send", { channel: "#c_sales", request: "Hi" }], ["done", { id: "C_SALES:44.000001" }]] as const) {
+    const out: any = await f.dm.handle(here(action, more));
+    assert.deepEqual({ ok: out.ok, status: out.status }, { ok: false, status: 403 }, `${action} ${JSON.stringify(more)}`);
+    assert.match(out.error, /only with that channel's conversations/);
+  }
+  const top: any = await f.dm.handle(here("send", { id: "C_WORK:55.000001", request: "Status?", threadKey: "" }));
+  assert.equal(top.status, 400);
+  assert.match(top.error, /inside a thread of this channel/);
+
+  const sent: any = await f.dm.handle(here("send", { id: "C_WORK:55.000001", request: "Give me the status." }));
+  assert.equal(sent.ok, true);
+  assert.equal(sent.hub, undefined, "no separate hub: this thread is the hub");
+  await f.settled();
+  assert.equal(f.posted.length, 1, "only the request is posted; nothing is opened");
+  assert.equal(f.posted[0].threadKey, "55.000001");
+  assert.equal(f.posted[0].text, `💬 *Tiberiu (via chat):* Give me the status.\n\n_↪ from <https://chat.example/C_WORK/${HUB}|chat with the agent>_`);
+  assert.match(f.runs[0].text, /\[Chat note: Tiberiu sent this request from another thread of this channel \(https:\/\/chat\.example\/C_WORK\/70\.000001\)/);
+  assert.equal(f.reports.length, 1);
+  assert.deepEqual(f.reports[0].rec.reportTo, { channelId: "C_WORK", threadKey: HUB, label: "#c_work" }, "the outcome comes back into the chat's own thread");
+});
+
+test("everything searches every agent thread of a channel the person can see, and such a thread can take a request", async () => {
+  const OTHERS = { channel_id: "C_WORK", thread_ts: "66.000001", title: "Ana's deploy", channelName: "#c_work", status: "idle", last_message_ms: 4_000 };
+  const asked: any[] = [];
+  const f = await fixture({ service: { channelThreads: async (_client: unknown, userId: string, channelId: string, requested: any) => {
+    asked.push({ userId, channelId, ...requested });
+    const rows = channelId === "C_WORK" ? [OTHERS, ROWS[0]] : [];
+    return { rows: requested.threadKey ? rows.filter((row) => row.thread_ts === requested.threadKey) : rows };
+  } } });
+  const mine: any = await f.dm.handle(f.body("list", { channel: "#c_work" }));
+  assert.deepEqual(mine.conversations.map((row: any) => row.id), ["C_WORK:55.000001"], "without `everything` only their own");
+  const all: any = await f.dm.handle(f.body("list", { channel: "#c_work", everything: true }));
+  assert.deepEqual(all.conversations.map((row: any) => row.id), ["C_WORK:66.000001", "C_WORK:55.000001"]);
+  assert.equal(all.everything, true);
+  assert.deepEqual(asked[0], { userId: "U_MINE", channelId: "C_WORK", filter: "all", search: "", pageSize: 1000 });
+  const unnamed: any = await f.dm.handle(f.body("list", { everything: true }));
+  assert.equal(unnamed.status, 400);
+  assert.match(unnamed.error, /Name the channel/);
+
+  // Not their own thread, but one of a channel they can see: readable and it takes a request.
+  const read: any = await f.dm.handle(f.body("read", { id: "C_WORK:66.000001" }));
+  assert.equal(read.ok, true);
+  const sent: any = await f.dm.handle(f.body("send", { id: "C_WORK:66.000001", request: "What is blocking the deploy?" }));
+  assert.equal(sent.ok, true);
+  await f.settled(2);
+  assert.equal(f.runs[0].threadKey, "66.000001");
+  // A thread the channel does not have is still refused.
+  const stranger: any = await f.dm.handle(f.body("send", { id: "C_SECRET:77.000001", request: "Hi" }));
+  assert.equal(stranger.status, 403);
 });
 
 test("marking Done is the person's own action and never the turn's own thread", async () => {

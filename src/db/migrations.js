@@ -1597,4 +1597,24 @@ export const migrations = [
       db.exec(turnAnswerMigration);
     },
   },
+  {
+    version: 68,
+    up(db) {
+      // One hub thread per (call or chat session, channel): where everything a person said or
+      // dispatched for that channel during the session is collected (gateway/conversation-hubs.ts).
+      // Returning to a channel in the same session reuses its hub.
+      db.exec(`
+        CREATE TABLE conversation_hubs (
+          session_key TEXT NOT NULL,
+          channel_id TEXT NOT NULL,
+          thread_key TEXT NOT NULL,
+          owner_id TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          created_ms INTEGER NOT NULL,
+          PRIMARY KEY(session_key, channel_id)
+        );
+        CREATE INDEX idx_conversation_hubs_owner ON conversation_hubs(owner_id, created_ms DESC);
+      `);
+    },
+  },
 ];

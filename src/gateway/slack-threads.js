@@ -503,3 +503,14 @@ export function slackThreadCandidates(channels) {
   for (const row of evidence.byChannel.values()) add(byId.get(row.channelId), row.threadTs);
   return [...candidates.values()].sort((a, b) => Number(b.threadTs) - Number(a.threadTs));
 }
+
+// Every thread the agent took part in within ONE channel, newest first, with its live status:
+// what "search everything in this channel" reads. Who may see them is the caller's access check.
+export function slackThreadsInChannel(channelId, { limit = 500 } = {}) {
+  const runtime = slackThreadRuntime();
+  let evidence = null;
+  return getDb().prepare(`SELECT * FROM slack_threads WHERE channel_id=? AND starter_id!='' ORDER BY last_message_ms DESC, updated_ms DESC, thread_ts DESC LIMIT ?`)
+    .all(channelId, limit)
+    .filter((row) => row.agent_engaged === 1 || isSlackThreadEligible(row, evidence ||= engagementEvidence()))
+    .map((row) => ({ ...row, status: slackThreadStatus(row, runtime) }));
+}

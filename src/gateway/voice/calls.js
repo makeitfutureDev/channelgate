@@ -9,12 +9,21 @@
 // a typed message in that thread would do.
 //
 // Navigation (phase 2): the voice sees what the caller sees on their Activity page — their own
-// conversations — and can list, search and SWITCH the call to another thread or channel. Every
-// switch is admitted by the same `accessContext().allows()` rule as the Dashboard button; nothing
-// on this path widens access. Everything said is logged: spoken requests are posted into the
-// thread as they are dispatched, each thread receives the transcript of the segment spent there
-// when the call moves on or ends, and a one-line record of the call is saved to the caller's own
-// DM memory.
+// conversations — and can list, search (a whole channel when asked) and SWITCH the call to another
+// thread or channel. Every switch is admitted by the same `accessContext().allows()` rule as the
+// Dashboard button (or, for a thread found by a channel-wide search, the caller's access to that
+// channel); nothing on this path widens access.
+//
+// Everything said is logged in two places, linked to each other (../conversation-hubs.ts):
+//   - the call's RECORD, a thread in the caller's own direct message with the agent, opened when
+//     the call starts: at the end it holds the whole transcript, every request with its outcome
+//     and a link to each channel's hub;
+//   - one HUB thread per channel the call works in, opened the first time something is said or
+//     sent there and reused when the call comes back: the transcript of the time spent in that
+//     channel and a line per request and per outcome.
+// A spoken request is posted into its target thread under the caller's name and picture with a
+// link to the hub — nothing else of the call lands in the threads it works with. A one-line
+// record of the call is also saved to the caller's own DM memory.
 import { finishActiveRun } from "../active-runs.js";
 import { isForceStopping } from "../shutdown.js";
 import { createConversationService, channelLabel, INITIAL_CONVERSATIONS, MAX_CONVERSATION_ID_CHARS, MAX_LISTED_CONVERSATIONS, MAX_REQUEST_CHARS } from "../conversations.ts";
@@ -25,7 +34,8 @@ import path from "node:path";
 import { getVoiceCallConfig, voiceProviderState } from "../../config/settings.js";
 import { getChannelEntry, getChannelMeta, getUser, listChannels } from "../../config/store.js";
 import { userVoicePreferences } from "../../config/user-preferences.js";
-import { postNotice } from "../../platforms/notify.js";
+import { asConnector, postDirectMessage, postNotice } from "../../platforms/notify.js";
+import { conversationSurface } from "../../platforms/conversation-surface.ts";
 import { runMessage } from "../run.js";
 import { runQueue } from "../thread-turn-owner.ts";
 import { recordUsage } from "../usage.js";
@@ -39,11 +49,14 @@ import { channelNameFrom, routeDelegation } from "./delegation-router.ts";
 import { VOICE_TASK_EFFORT, buildVoiceTaskText, describeActivity } from "./voice-task.ts";
 import { callUsedMs, chatgptVoiceMeter, describeVoiceMeter, recordChatgptCallUsage, recordChatgptLimit, setLiveChatgptUsageSource } from "./voice-minutes.ts";
 import { saveCallHistory } from "./history.js";
+import { callSession, createHubs, databaseHubStore } from "../conversation-hubs.ts";
 
 export const VOICE_CALL_ORIGIN = "voice_call";
 export const VOICE_ENGINE = GEMINI_VOICE_ENGINE;
 export { INITIAL_CONVERSATIONS, MAX_LISTED_CONVERSATIONS, MAX_REQUEST_CHARS };
 export const MAX_TRANSCRIPT_POST_CHARS = 2_800;
+// A transcript is posted as at most this many messages (a hub's segment, the record's whole call).
+const MAX_TRANSCRIPT_POSTS = 6;
 // How a spoken request reads in its thread and in the notices about it.
 // Read when used, never at load: this module and the delegated-turn one sit on an import cycle.
 const voiceWords = () => delegatedKind(VOICE_CALL_ORIGIN).words;
@@ -89,16 +102,17 @@ export const TOOL_DECLARATIONS = Object.freeze([
   },
   {
     name: "search_conversations",
-    description: "Search the caller's own conversations by words in the title or channel name, optionally within one channel. For anything beyond their own conversations, dispatch a search to the channel agent with run_task instead.",
+    description: "Search the caller's own conversations by words in the title or channel name, optionally within one channel. With everything=true it searches EVERY thread the agent took part in within one channel (the named channel, else the one the call is in), not only the caller's — use that when the caller asks to search or find anything in a channel. For content inside messages, dispatch a search to the channel agent with run_task instead.",
     parameters: { type: "object", properties: {
       query: { type: "string", description: "Words to look for in the conversation title or channel name." },
       channel: { type: "string", description: "Only conversations in this channel (name or id)." },
+      everything: { type: "boolean", description: "Search every thread of the channel the caller can see, not only their own." },
       limit: { type: "integer", description: "How many to return (1-20, default 8)." },
     }, required: ["query"] },
   },
   {
     name: "switch_conversation",
-    description: "Move the call to another conversation: an id from list_conversations/search_conversations, or a channel name to go to the top level of that channel, where the next run_task starts a new thread as a visible channel message. The transcript so far is posted to the conversation being left. Returns the new conversation's recent messages.",
+    description: "Move the call to another conversation: an id from list_conversations/search_conversations, or a channel name to go to the top level of that channel, where the next run_task starts a new thread as a visible channel message. Moving to another channel posts what was said so far into this call's hub thread in the channel being left; coming back continues in the same hub. Returns the new conversation's recent messages.",
     parameters: { type: "object", properties: {
       id: { type: "string", description: "A conversation id from the list, like C0123ABC:1700000000.123456." },
       channel: { type: "string", description: "A channel name or id to open a NEW conversation in (ignored when id is given)." },
@@ -145,7 +159,7 @@ export function buildSystemInstruction({ callerName, channelName = "", conversat
     ? `The caller's most recent open conversations (ids for switch_conversation):\n${conversations.map((c, i) => `${i + 1}. [${c.id}] ${c.channel} — ${c.title || "Untitled"} (${c.status}${c.lastActivity ? `, ${c.lastActivity}` : ""})`).join("\n")}\nUse list_conversations or search_conversations for more or for older ones.`
     : "The caller has no tracked conversations yet; list_conversations will say so.";
   return [
-    `You are the voice connection between ${callerName}${isAdmin ? " (an organization admin)" : ""} and ${agentName}, the ChannelGate agent working in their Slack conversations. You are NOT that agent and you do not have its knowledge, files, tools or memory: you are the phone line between the caller and the agent running in the current conversation. ${bound ? `The call is currently in the Slack conversation ${channelName}${topLevel ? ", at the channel's top level: the first task you dispatch is posted as a new message in the channel and the call then follows that thread" : ""}.` : "The call is not in any conversation yet: ask which one to open, or offer the list below."} Everything you dispatch runs in the current conversation as a visible message there, and everything said is logged there when the call moves on or ends.`,
+    `You are the voice connection between ${callerName}${isAdmin ? " (an organization admin)" : ""} and ${agentName}, the ChannelGate agent working in their Slack conversations. You are NOT that agent and you do not have its knowledge, files, tools or memory: you are the phone line between the caller and the agent running in the current conversation. ${bound ? `The call is currently in the Slack conversation ${channelName}${topLevel ? ", at the channel's top level: the first task you dispatch is posted as a new message in the channel and the call then follows that thread" : ""}.` : "The call is not in any conversation yet: ask which one to open, or offer the list below."} Everything you dispatch runs in the current conversation as a visible message there, under the caller's name. What is said and sent is collected in this call's hub thread in each channel and in the call's record in the caller's direct message.`,
     "Assume nothing. You know exactly three things: this briefing, the messages you have read with read_thread (or that are quoted below), and what tools return. Never infer, extend, complete or guess beyond them, and never present a plausible answer as fact. When you report what a conversation contains, say only what its messages literally say and attribute it (\"the agent wrote…\", \"you asked…\"). If the caller asks for any detail, status, reason, file, number or decision that is not in a message you have read, do not answer from your own knowledge: dispatch the question to the channel agent with run_task, say that you asked it, and relay its reply when the [gateway] message arrives. If the caller refers to something earlier than the messages you have, call read_thread with a larger limit first, then run_task if it is still not there.",
     "Every action and every question for the agent goes through run_task, except the explicit thread-completion action described below, in the caller's own words with every detail they gave. The request is posted in the conversation so the caller can see it, and the agent's work and answer appear in that thread like any typed message. Say in a few words that you sent it, then keep talking; never pretend a result you do not have and never announce an outcome before the [gateway] message brings it.",
     "Use the readable conversation label and title when speaking. Never read conversation IDs aloud; IDs are only routing keys for tools.",
@@ -226,7 +240,7 @@ export function createCallManager({
   record = recordUsage, post = postNotice, loadEntry = getChannelEntry, loadUser = getUser, channels = listChannels,
   // Left out, these come from the conversation's own chat system (the conversation service).
   progress, deliver, directory, access, readThread, snapshot, persona, identities, connection,
-  saveMemory = defaultSaveCallMemory, loadHistory = defaultLoadVoiceHistory,
+  saveMemory = defaultSaveCallMemory, loadHistory = defaultLoadVoiceHistory, directMessage = postDirectMessage, hubStore = null, link, channelThreads,
   log = logEvent, saveHistory = saveCallHistory, now = Date.now, maxCalls = 8, maxCallMs = 60 * 60_000, idleMs = 5 * 60_000, endCallGraceMs = END_CALL_GRACE_MS, suspendGraceMs = SUSPEND_GRACE_MS,
   startChatgpt = startChatgptLiveCall, providerState = null, offerTimeoutMs = OFFER_TIMEOUT_MS,
   meter = chatgptVoiceMeter, recordMinutes = recordChatgptCallUsage, recordLimit = recordChatgptLimit,
@@ -234,7 +248,9 @@ export function createCallManager({
   const calls = new Map();
   // Everything a call does with the caller's conversations — list, read, admit, post a request,
   // run it, mark Done — is the shared conversation service; the call only speaks for it.
-  const service = createConversationService({ runner, queue, record, post, loadEntry, loadUser, channels, now, progress, deliver, directory, access, readThread, snapshot, persona, identities, connection });
+  const service = createConversationService({ runner, queue, record, post, loadEntry, loadUser, channels, now, progress, deliver, directory, access, readThread, snapshot, persona, identities, connection, link, channelThreads });
+  // One hub thread per channel the call works in (../conversation-hubs.ts).
+  const hubs = createHubs({ service, store: hubStore || databaseHubStore(), now });
   // The caller. A conversation on another chat system is worked with through the account the
   // caller holds there (`bound.actor`, chosen by the service when the conversation is admitted).
   const person = (call) => ({ client: call.client, userId: call.ownerId, name: call.callerName, workspaceId: call.teamId || "", botUserId: call.botUserId });
@@ -294,10 +310,10 @@ export function createCallManager({
     catch { return { text: "", messages: [] }; }
   }
 
-  // Bind (or re-bind) the call to a conversation. Posts the segment transcript to the thread being
-  // left, announces the call in the new thread and loads its context. A channel without a thread
-  // binds at the channel's TOP LEVEL: nothing is posted yet, and the first task opens the thread
-  // as an ordinary, visible channel message (openTaskThread) that the call then follows.
+  // Bind (or re-bind) the call to a conversation. Leaving a channel posts what was said there into
+  // the call's hub in that channel; nothing is posted into the conversation itself. A channel
+  // without a thread binds at the channel's TOP LEVEL: the first task opens the thread as an
+  // ordinary, visible channel message (openTaskThread) that the call then follows.
   function bind(call, target) {
     const pending = (call.bindingQueue || Promise.resolve()).then(() => bindNow(call, target));
     call.bindingQueue = pending.catch(() => {});
@@ -305,36 +321,96 @@ export function createCallManager({
   }
   async function bindNow(call, { channelId, threadTs = "", title = "" }) {
     if (call.ending) throw httpError(404, "That call is not active.");
-    const { entry, actor } = await service.admit(person(call), channelId, threadTs, "You are not authorized to call the agent from that conversation.");
+    // The caller's own thread, or any agent thread of a channel they can see (a channel-wide search).
+    const { entry, actor } = await service.admit(person(call), channelId, threadTs, "You are not authorized to call the agent from that conversation.", { channelWide: true });
     if (call.ending) throw httpError(404, "That call is not active.");
     if (call.bound?.channelId === channelId && threadTs && call.bound.threadTs === threadTs) return { ...boundView(call), context: { text: "", messages: [] }, topLevel: false, unchanged: true };
     const channelName = channelLabel(entry, channelId);
     const topLevel = !threadTs;
-    if (!topLevel) await service.say(actor, channelId, threadTs, `📞 **${call.callerName}** joined this thread by voice call.`);
     const context = topLevel ? { text: "", messages: [] } : await contextFor(actor, channelId, threadTs);
     if (call.ending) throw httpError(404, "That call is not active.");
-    if (call.bound) await leaveSegment(call, { moved: true });
+    const previous = call.bound;
+    if (previous) {
+      const visit = call.visited.at(-1);
+      if (visit) visit.durationMs = (visit.durationMs || 0) + Math.max(0, now() - previous.since);
+      // Leaving a channel: what was said there goes into its hub. Moving between threads of the
+      // same channel continues the same hub segment.
+      if (previous.channelId !== channelId) await flushSegment(call);
+    }
     if (call.ending) throw httpError(404, "That call is not active.");
-    // What was said while the call was in no conversation yet (the request to open this one,
-    // typically) belongs to this first segment; a segment left behind was already posted.
     call.bound = { actor, channelId, slug: entry.slug, isDM: Boolean(entry.isDM || entry.type === "im"), threadTs, channelName, title: clean(title, 160), since: now() };
     closeTranscriptTurn(call);
     call.visited.push({ channelId, channelName, threadTs, title: call.bound.title });
+    // Within a channel whose hub is open, the hub notes where the call went.
+    const hub = hubIn(call, channelId);
+    if (previous?.channelId === channelId && hub && threadTs) {
+      const where = await service.link(actor, channelId, threadTs);
+      await service.say(hub.actor, hub.channelId, hub.threadKey, `📍 Now in ${where ? `[${call.bound.title || "a thread"}](${where})` : call.bound.title || "another thread"}`).catch(() => {});
+    }
     broadcast(call, { type: "bound", ...boundView(call) });
     await log("voice_call_bound", { id: call.id, channelId, threadTs, ownerId: call.ownerId, topLevel }).catch(() => {});
     return { channelName, threadTs, title: call.bound.title, context, topLevel };
+  }
+
+  const clock = (ms) => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  // Markdown in the caller's own chat system's markup, for the record's first post (its
+  // conversation id is known only once it is posted).
+  const formatFor = (client, markdown) => {
+    try { return conversationSurface(asConnector(client)?.platform || "slack").format(markdown); } catch { return markdown; }
+  };
+
+  // The call's RECORD in the caller's own direct message with the agent: opened when the call
+  // starts, linked from every hub, completed with the whole call when it ends. Best-effort: a
+  // call that cannot post it still works, and its end summary goes to the hub it is in.
+  async function openRecord(call) {
+    try {
+      const posted = await directMessage(call.client, { userId: call.ownerId, text: formatFor(call.client,
+        `📞 **Voice call with the agent** — started ${clock(call.startedMs)}. The transcript, every request with how it ended and each channel's hub thread are collected here.`) });
+      if (!posted?.messageId || !posted?.conversationId) return;
+      call.record = { channelId: posted.conversationId, threadKey: posted.messageId, link: await service.link(person(call), posted.conversationId, posted.messageId) };
+    } catch (error) { await log("voice_call_error", { id: call.id, stage: "record", error: error?.message || String(error) }).catch(() => {}); }
+  }
+  function sayRecord(call, markdown) {
+    if (!call.record) return Promise.resolve(null);
+    return service.say(person(call), call.record.channelId, call.record.threadKey, markdown)
+      .catch((error) => log("voice_call_error", { id: call.id, stage: "record", error: error?.message || String(error) }).catch(() => null));
+  }
+
+  // The call's hub in a channel, when it has one: the record itself for the caller's own DM.
+  function hubIn(call, channelId) {
+    if (call.record && call.record.channelId === channelId) return { ...call.record, actor: person(call), channelName: "your direct messages" };
+    return call.hubs.get(channelId) || null;
+  }
+  // The call's hub in the bound channel, opened the first time something is said or sent there.
+  async function ensureHub(call, bound) {
+    const known = hubIn(call, bound.channelId);
+    if (known) return known;
+    const opened = await hubs.ensure(bound.actor, { session: callSession(call.id), kind: "call", channelId: bound.channelId, slug: bound.slug,
+      title: `Voice call with ${call.callerName}`,
+      intro: `📞 **Voice call — ${call.callerName}**, ${clock(call.startedMs)}. What is said about ${bound.channelName} during this call and every request sent to its threads are collected here${call.record?.link ? ` · [call record](${call.record.link})` : ""}.` });
+    const hub = { channelId: bound.channelId, threadKey: opened.threadKey, link: opened.link, actor: bound.actor, channelName: bound.channelName };
+    if (!call.hubs.has(bound.channelId)) call.hubs.set(bound.channelId, hub);
+    if (opened.created) await sayRecord(call, `📍 Hub in ${bound.channelName}${hub.link ? `: [open](${hub.link})` : ""}`);
+    return call.hubs.get(bound.channelId);
   }
 
   // The first task of a top-level binding: the spoken request becomes a NEW message in the channel
   // (what a typed @mention at the channel's top level would be), and the call follows its thread so
   // the caller sees the request, the progress card and the answer where any member would.
   // Serialized behind the binding queue so two quick requests cannot both open a root.
+  // The hub is found (or opened) in the same queue, so requests keep the order they were spoken in.
   function openTaskThread(call, request, bound) {
     const pending = (call.bindingQueue || Promise.resolve()).then(async () => {
       if (call.ending || call.bound !== bound) throw httpError(404, "The call moved or ended before the task could start.");
-      if (bound.threadTs) return { threadTs: bound.threadTs, opened: false };
+      // The request links back to this call's hub in the channel (opened now if this is the first).
+      let hub = null;
+      try { hub = await ensureHub(call, bound); }
+      catch (error) { await log("voice_call_error", { id: call.id, stage: "hub", error: error?.message || String(error) }).catch(() => {}); }
+      if (call.ending || call.bound !== bound) throw httpError(404, "The call moved before the task could start.");
+      const via = { label: "voice call", link: hub?.link || "" };
+      if (bound.threadTs) return { threadTs: bound.threadTs, opened: false, hub, via };
       // An admitted caller request posted by the gateway; the service saves who started it.
-      const opened = await service.openThread(bound.actor, { channelId: bound.channelId, slug: bound.slug, shown: request, words: voiceWords() });
+      const opened = await service.openThread(bound.actor, { channelId: bound.channelId, slug: bound.slug, shown: request, words: voiceWords(), via });
       if (call.ending || call.bound !== bound) throw httpError(404, "The call moved before the task could start.");
       bound.threadTs = opened;
       if (!bound.title) bound.title = clean(request, 160);
@@ -342,7 +418,7 @@ export function createCallManager({
       if (visit && visit.channelId === bound.channelId && !visit.threadTs) { visit.threadTs = bound.threadTs; visit.title = bound.title; }
       broadcast(call, { type: "bound", ...boundView(call) });
       await log("voice_call_bound", { id: call.id, channelId: bound.channelId, threadTs: bound.threadTs, ownerId: call.ownerId, opened: true }).catch(() => {});
-      return { threadTs: bound.threadTs, opened: true };
+      return { threadTs: bound.threadTs, opened: true, hub, via };
     });
     call.bindingQueue = pending.catch(() => {});
     return pending;
@@ -370,10 +446,11 @@ export function createCallManager({
       id, ownerId, client, teamId, botUserId, callerName, isAdmin: user.isAdmin === true, provider, model: provider === "chatgpt" ? c.chatgpt.model : c.model, startedMs, lastActivityMs: startedMs, status: provider === "chatgpt" ? "awaiting-offer" : "connecting",
       delegations: new Map(), lastListed: [], chatgptLogin: c.chatgpt.login, audioMs: 0,
       openingReason: clean(openingReason, 160),
-      bound: null, visited: [], segmentStart: 0, listeners: new Set(), transcript: [], transcriptTruncated: false,
+      bound: null, visited: [], segmentStart: 0, listeners: new Set(), transcript: [], transcriptTruncated: false, record: null, hubs: new Map(),
       doneActions: new Map(), taskAdmissions: new Map(), tasks: new Map(), nextTask: 1, usage: { audioIn: 0, textIn: 0, audioOut: 0, textOut: 0 }, session: null, ending: false, timers: [],
     };
     calls.set(id, call);
+    await openRecord(call);
     let context = { text: "" };
     try {
       if (channelId) context = (await bind(call, { channelId, threadTs })).context;
@@ -524,7 +601,10 @@ export function createCallManager({
       if (name === "search_conversations") {
         const query = clean(args?.query, 200);
         if (!query) return respond({ error: "Say what to search for." });
-        const found = await conversations(call, { status: "all", channel: clean(args?.channel, 80), query, limit: args?.limit });
+        const everything = args?.everything === true;
+        const channel = clean(args?.channel, 80);
+        if (everything && !channel && !call.bound) return respond({ error: "Say which channel to search, or switch to one first." });
+        const found = await conversations(call, { status: "all", channel, query, limit: args?.limit, everything, channelId: everything && !channel ? call.bound.channelId : "" });
         call.lastListed = found.conversations;
         return respond(call.provider === "chatgpt" ? numbered(found) : found);
       }
@@ -656,10 +736,11 @@ export function createCallManager({
     if (call.tasks.size >= MAX_TASKS_PER_CALL) return respond({ error: "This call has reached its task limit; end the call and start a new one for more." }, "WHEN_IDLE");
     const bound = call.bound;
     const thread = await openTaskThread(call, request, bound);
+    const { hub, via } = thread;
     if (call.ending || call.bound !== bound) throw new Error("The call moved before the task could start.");
     const inFlightHere = [...call.tasks.values()].filter((t) => ["queued", "running"].includes(t.status) && t.channelId === call.bound.channelId && t.threadTs === thread.threadTs).length;
     if (inFlightHere >= MAX_RUNNING_TASKS_PER_THREAD) return respond({ error: "Three tasks are already in progress in this conversation; wait for one to finish, or switch to another conversation — tasks there run in parallel." }, "WHEN_IDLE");
-    const task = { id: call.nextTask++, runId: `voice:${call.id}:${id}`, request, status: "queued", startedMs: now(), summary: "", channelId: call.bound.channelId, slug: call.bound.slug, isDM: call.bound.isDM, threadTs: thread.threadTs, channelName: call.bound.channelName, title: call.bound.title || "", requestPosted: thread.opened, actor: bound.actor };
+    const task = { id: call.nextTask++, runId: `voice:${call.id}:${id}`, request, status: "queued", startedMs: now(), summary: "", channelId: call.bound.channelId, slug: call.bound.slug, isDM: call.bound.isDM, threadTs: thread.threadTs, channelName: call.bound.channelName, title: call.bound.title || "", requestPosted: thread.opened, actor: bound.actor, via, hub };
     const reservation = service.reserve(task.actor, { runId: task.runId, origin: VOICE_CALL_ORIGIN, slug: task.slug, channelId: task.channelId,
       threadKey: task.threadTs, isDM: task.isDM, shown: task.request });
     if (!reservation.accepted) {
@@ -670,6 +751,8 @@ export function createCallManager({
     task.handle = handle;
     call.tasks.set(task.id, task);
     broadcast(call, { type: "task", ...taskView(task) });
+    // The hub's line for this request, written while the voice answers.
+    task.noted = noteDispatch(call, task);
     const response = thread.opened
       ? { status: "started", task: task.id, conversation: call.bound.channelName, id: `${call.bound.channelId}:${thread.threadTs}`, note: "Posted as a new message in the channel; the call now follows that thread." }
       : { status: "started", task: task.id, conversation: call.bound.channelName };
@@ -681,11 +764,30 @@ export function createCallManager({
     return respond(response, "SILENT");
   }
 
+  // The hub's line for a request: what was sent where. Best-effort, like every hub post.
+  async function noteDispatch(call, task) {
+    try {
+      task.link = await service.link(task.actor, task.channelId, task.threadTs);
+      if (!task.hub) return;
+      const where = task.link ? `[${task.requestPosted ? "a new conversation" : task.title || "this thread"}](${task.link})` : task.requestPosted ? "a new conversation" : task.title || "a thread";
+      await service.say(task.hub.actor, task.hub.channelId, task.hub.threadKey, `🎙️ **Task ${task.id}** → ${where}: ${clean(task.request, 600)}`);
+    } catch (error) { await log("voice_call_error", { id: call.id, stage: "hub", error: error?.message || String(error) }).catch(() => {}); }
+  }
+  // …and how it ended, after the dispatch line.
+  async function noteOutcome(call, task, { result, failure }) {
+    if (!task.hub) return;
+    await task.noted?.catch?.(() => {});
+    const open = task.link ? ` — [open](${task.link})` : "";
+    const text = result ? `✅ **Task ${task.id} finished**${open}\n> ${clean(result.content, 300).replace(/\n+/g, " ")}` : `⚠️ **Task ${task.id} did not finish**${open}: ${clean(failure, 300)}`;
+    await service.say(task.hub.actor, task.hub.channelId, task.hub.threadKey, text)
+      .catch((error) => log("voice_call_error", { id: call.id, stage: "hub", error: error?.message || String(error) }).catch(() => {}));
+  }
+
   async function executeTask(call, task, acquired, handle) {
     const { threadTs } = task;
     const outcome = await service.run(task.actor, {
       runId: task.runId, origin: VOICE_CALL_ORIGIN, channelId: task.channelId, slug: task.slug, isDM: task.isDM, threadKey: threadTs,
-      shown: task.request, posted: task.requestPosted,
+      shown: task.request, posted: task.requestPosted, via: task.via,
       // The request as spoken plus the voice note (mishearings, spoken-answer shape, the last
       // exchanges); the thread shows only the request.
       text: () => buildVoiceTaskText({ request: task.request, callerName: call.callerName, transcript: call.transcript, provider: call.provider }),
@@ -703,6 +805,7 @@ export function createCallManager({
     if (result) { task.status = "done"; task.summary = clean(result.content, 1_200); }
     else { task.status = "failed"; task.summary = clean(failure, 600); }
     broadcast(call, { type: "task", ...taskView(task) });
+    await noteOutcome(call, task, { result, failure });
     if (call.ending || !call.session?.ready) return;
     // A result from the conversation the call is in is relayed. One from a conversation the call
     // has since left is only ANNOUNCED: the caller moved on, so they get a one-line heads-up and
@@ -769,49 +872,70 @@ export function createCallManager({
     return { id, bound: boundView(call), switched: !result.unchanged };
   }
 
-  function transcriptLines(call, from) {
-    const lines = [];
-    let used = 0;
+  // The transcript from `from` on as Markdown messages of at most MAX_TRANSCRIPT_POST_CHARS each,
+  // at most `maxPosts` of them (the rest is said to be cut).
+  function transcriptPosts(call, from, maxPosts = MAX_TRANSCRIPT_POSTS) {
+    const posts = [];
+    let lines = [], used = 0;
     for (const row of call.transcript.slice(from)) {
       const line = `> **${row.who === "caller" ? call.callerName : "Agent"}:** ${clean(row.text, 600)}`;
-      if (used + line.length > MAX_TRANSCRIPT_POST_CHARS) { lines.push("> _(transcript truncated)_"); break; }
+      if (used + line.length > MAX_TRANSCRIPT_POST_CHARS && lines.length) {
+        posts.push(lines.join("\n")); lines = []; used = 0;
+        if (posts.length >= maxPosts) { posts[posts.length - 1] += "\n> _(transcript truncated)_"; return posts; }
+      }
       lines.push(line); used += line.length + 1;
     }
-    return lines;
+    if (lines.length) posts.push(lines.join("\n"));
+    return posts;
   }
 
-  // Post what was said in the current conversation to its thread: when the call moves on, as a
-  // segment; when it ends, as the final summary with the whole call's figures. A top-level binding
-  // (no thread opened yet) posts into the channel itself — except an empty segment left on a
-  // move, which has nothing to log.
-  async function leaveSegment(call, { moved = false, durationMs = 0, costUSD = 0, reason = "", endedMs = now() } = {}) {
+  // What was said in the bound channel since the last flush goes into that channel's hub (opened
+  // now if nothing was posted there yet). Nothing said, nothing posted.
+  async function flushSegment(call) {
     const bound = call.bound;
     if (!bound) return;
-    const here = [...call.tasks.values()].filter((t) => t.threadTs === bound.threadTs && t.channelId === bound.channelId);
-    const visit = call.visited.at(-1);
-    if (visit) visit.durationMs = Math.max(0, endedMs - bound.since);
-    if (moved && !bound.threadTs && !here.length && !transcriptLines(call, call.segmentStart).length) { call.bound = null; call.segmentStart = call.transcript.length; return; }
-    const lines = [];
-    if (moved) {
-      lines.push(`📞 **Voice call moved on** — ${minutes(now() - bound.since)} min here · ${here.length} task${here.length === 1 ? "" : "s"}`);
-    } else {
-      const all = [...call.tasks.values()];
-      const voiceCost = call.provider === "chatgpt" ? "ChatGPT plan voice" : `~$${costUSD.toFixed(4)} voice`;
-      lines.push(`📞 **Voice call ended** — ${minutes(durationMs)} min · ${all.length} task${all.length === 1 ? "" : "s"} · ${voiceCost}${reason && reason !== "the caller hung up" ? ` · ${reason}` : ""}`);
-      const elsewhere = call.visited.filter((v) => !(v.channelId === bound.channelId && v.threadTs === bound.threadTs));
-      if (elsewhere.length) lines.push("**Also visited:** " + [...new Map(elsewhere.map((v) => [`${v.channelId}:${v.threadTs}`, v])).values()].map((v) => `${v.channelName}${v.title ? ` — ${v.title}` : ""}`).join(" · "));
-    }
-    if (here.length) lines.push("**Tasks here:** " + here.map((t) => `${t.id}. ${clean(t.request, 120)} — ${t.status}`).join(" · "));
-    const transcript = transcriptLines(call, call.segmentStart);
-    if (transcript.length) lines.push("**Transcript**" + (call.transcriptTruncated && call.segmentStart === 0 ? " _(earliest part dropped)_" : ""), transcript.join("\n"));
+    const from = call.segmentStart;
+    call.segmentStart = call.transcript.length;
+    const posts = transcriptPosts(call, from);
+    if (!posts.length) return;
     try {
-      // Written as Markdown and posted in the conversation's own markup, through the account
-      // the caller holds there.
-      const posted = await service.say(bound.actor, bound.channelId, bound.threadTs, lines.join("\n"));
-      if (visit) visit.messageTs = posted?.messageId || "";
+      const hub = await ensureHub(call, bound);
+      for (const [index, text] of posts.entries()) {
+        await service.say(hub.actor, hub.channelId, hub.threadKey, `${index ? "" : `🗣️ **What was said** — ${minutes(now() - bound.since)} min${call.transcriptTruncated && from === 0 ? " _(earliest part dropped)_" : ""}\n`}${text}`);
+      }
+    } catch (error) { await log("voice_call_error", { id: call.id, stage: "segment", error: error?.message || String(error) }).catch(() => {}); }
+  }
+
+  // The end of the call: the last segment into its hub, a closing line in every hub, and the
+  // whole call — figures, channels, requests with their outcomes, transcript — in the record.
+  async function closeCall(call, { durationMs = 0, costUSD = 0, reason = "", endedMs = now() } = {}) {
+    const visit = call.visited.at(-1);
+    if (visit && call.bound) visit.durationMs = (visit.durationMs || 0) + Math.max(0, endedMs - call.bound.since);
+    await flushSegment(call);
+    const all = [...call.tasks.values()];
+    const voiceCost = call.provider === "chatgpt" ? "ChatGPT plan voice" : `~$${costUSD.toFixed(4)} voice`;
+    const head = `📞 **Voice call ended** — ${minutes(durationMs)} min · ${all.length} task${all.length === 1 ? "" : "s"} · ${voiceCost}${reason && reason !== "the caller hung up" ? ` · ${reason}` : ""}`;
+    for (const hub of call.hubs.values()) {
+      const here = all.filter((t) => t.channelId === hub.channelId).length;
+      await service.say(hub.actor, hub.channelId, hub.threadKey, `${head.replace(/ · \d+ tasks?/, ` · ${here} task${here === 1 ? "" : "s"} here`)}${call.record?.link ? ` · [call record](${call.record.link})` : ""}`)
+        .catch((error) => log("voice_call_error", { id: call.id, stage: "summary", error: error?.message || String(error) }).catch(() => {}));
     }
-    catch (error) { await log("voice_call_error", { id: call.id, stage: moved ? "segment" : "summary", error: error?.message || String(error) }).catch(() => {}); }
-    if (moved) { call.bound = null; call.segmentStart = call.transcript.length; }
+    const lines = [head];
+    const channels = [...call.hubs.values()].map((h) => `${h.channelName}${h.link ? ` ([hub](${h.link}))` : ""}`);
+    if (channels.length) lines.push(`**Channels:** ${channels.join(" · ")}`);
+    if (all.length) lines.push("**Tasks**", ...all.map((t) => `${t.id}. ${clean(t.request, 160)} — ${t.status}${t.link ? ` ([thread](${t.link}))` : ""} · ${t.channelName}${t.summary && t.status === "done" ? `\n> ${clean(t.summary, 200).replace(/\n+/g, " ")}` : ""}`));
+    const target = call.record ? null : call.bound && hubIn(call, call.bound.channelId);
+    try {
+      if (call.record) {
+        await service.say(person(call), call.record.channelId, call.record.threadKey, lines.join("\n"));
+        for (const [index, text] of transcriptPosts(call, 0).entries()) {
+          await service.say(person(call), call.record.channelId, call.record.threadKey, `${index ? "" : `🗣️ **Transcript**${call.transcriptTruncated ? " _(earliest part dropped)_" : ""}\n`}${text}`);
+        }
+      } else if (target) {
+        // No record (the direct message could not be opened): the summary stays in the hub.
+        await service.say(target.actor, target.channelId, target.threadKey, lines.join("\n"));
+      }
+    } catch (error) { await log("voice_call_error", { id: call.id, stage: "summary", error: error?.message || String(error) }).catch(() => {}); }
   }
 
   function memoryLine(call, { durationMs }) {
@@ -859,14 +983,15 @@ export function createCallManager({
       try { await recordMinutes({ callId: id, login: call.chatgptLogin, ownerId: call.ownerId, audioMs: call.audioMs, connectedMs: now() - call.connectedAtMs, planType: call.planType || "" }); }
       catch { /* metering is best-effort */ }
     }
-    await leaveSegment(call, { durationMs, costUSD, reason, endedMs: call.startedMs + durationMs });
-    const threads = [...new Map(call.visited.map((v) => [`${v.channelId}:${v.threadTs}`, {
+    await closeCall(call, { durationMs, costUSD, reason, endedMs: call.startedMs + durationMs });
+    const threads = [...new Map(call.visited.filter((v) => v.threadTs).map((v) => [`${v.channelId}:${v.threadTs}`, {
       channelId: v.channelId, channelName: v.channelName, threadTs: v.threadTs, title: v.title,
     }])).values()].map((v) => {
       const visits = call.visited.filter((x) => x.channelId === v.channelId && x.threadTs === v.threadTs);
-      return { ...v, durationMs: visits.reduce((sum, x) => sum + (x.durationMs || 0), 0),
-        messageTs: visits.map((x) => x.messageTs).filter(Boolean).at(-1) || "" };
+      return { ...v, durationMs: visits.reduce((sum, x) => sum + (x.durationMs || 0), 0), messageTs: "" };
     });
+    // The call's hubs and its record are part of its receipt too.
+    for (const hub of call.hubs.values()) threads.push({ channelId: hub.channelId, channelName: hub.channelName, threadTs: hub.threadKey, title: "Voice call hub", durationMs: 0, messageTs: "", hub: true });
     const highlights = call.transcript.map((row) => `${row.who === "caller" ? "You" : "Agent"}: ${clean(row.text, 500)}`);
     const outcomes = [...call.tasks.values()].map((task) => `${clean(task.request, 200)} — ${task.status}${task.summary ? `: ${clean(task.summary, 700)}` : ""}`);
     const summary = [memoryLine(call, { durationMs }), ...(outcomes.length ? ["", "Tasks and results", ...outcomes] : []),

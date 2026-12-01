@@ -64,6 +64,8 @@ export type ConversationRequest = {
   text: string | (() => string);
   /** True when the visible request is already the thread's first message. */
   posted?: boolean;
+  /** Where the request came from, linked under it in the thread: the hub of the call or chat. */
+  via?: Via | null;
   overrides?: Record<string, unknown> | null;
   taskKind: string; answerAccess: "voice" | "delegated"; words: RequestWords;
 };
@@ -97,10 +99,13 @@ type Deps = {
   connection: (platform: string) => SurfaceConnection | null;
   // Per-surface operations. Left out, each comes from the surface of the conversation's chat system.
   progress?: Surface["progress"]; deliver?: Surface["deliver"]; directory?: Surface["directory"];
-  access?: Surface["access"]; readThread?: Surface["readThread"]; snapshot?: Surface["snapshot"];
+  access?: Surface["access"]; readThread?: Surface["readThread"]; snapshot?: Surface["snapshot"]; channelThreads?: Surface["channelThreads"];
   recordRequest?: Surface["recordRequest"]; markDone?: Surface["markDone"]; indexOpenedThread?: Surface["indexOpenedThread"];
-  persona?: Surface["persona"];
+  persona?: Surface["persona"]; link?: Surface["link"];
 };
+
+/** The call or chat a request was sent from, as the thread shows it: "↪ from [voice call](link)". */
+export type Via = { label: string; link?: string };
 
 /** How a request posted for a person is shown: their name and picture, or the plain line. */
 type Persona = { username: string; iconUrl?: string; userId?: string; fallbackText: string };
@@ -186,7 +191,8 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
 
   /** The person's own conversations on every chat system they have an account on, most recent
    *  first — each account's Activity list, never wider. */
-  async function list(person: Person, { status = "open", channel = "", query = "", limit = INITIAL_CONVERSATIONS }: { status?: string; channel?: string; query?: string; limit?: unknown } = {}) {
+  async function list(person: Person, { status = "open", channel = "", query = "", limit = INITIAL_CONVERSATIONS, everything = false, channelId = "" }: { status?: string; channel?: string; query?: string; limit?: unknown; everything?: boolean; channelId?: string } = {}) {
+    if (everything) return listChannel(person, channelId || (await resolveChannel(channel, person)).channelId, { status, query, limit });
     const filter = CONVERSATION_STATUS_FILTERS.includes(status) ? status : "open";
     const requested = { filter: filter === "all" ? "all-statuses" : filter === "open" ? "all" : filter, search: clean(query, 200), pageSize: 1000 };
     const identities = (await deps.identities(person.userId)).filter((identity) => hasConversationSurface(identity.platform));
@@ -222,6 +228,49 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     return { conversations, total: rows.length, more: rows.length > size, unavailable };
   }
 
+  /** EVERY thread the agent took part in within one channel that the person may see — not only
+   *  their own: "search everything in this channel". Same row shape as list(). */
+  async function listChannel(person: Person, channelId: string, { status = "open", query = "", limit = INITIAL_CONVERSATIONS }: { status?: string; query?: string; limit?: unknown } = {}) {
+    const entry = await deps.loadEntry(channelId);
+    if (!entry) throw httpError(404, "That conversation is not registered.");
+    const platform = platformOfConversation(channelId);
+    const read = deps.channelThreads || conversationSurface(platform).channelThreads;
+    if (typeof read !== "function") throw httpError(501, `Searching every thread of a channel is not available on ${platformLabel(platform)} yet.`);
+    const actor = await actorIn(person, entry, channelId, "");
+    if (!actor) throw httpError(403, "You are not authorized to see that channel's conversations.");
+    const filter = CONVERSATION_STATUS_FILTERS.includes(status) ? status : "open";
+    const data = await read(actor.client, actor.userId, channelId, { filter: filter === "all" ? "all-statuses" : filter === "open" ? "all" : filter, search: clean(query, 200), pageSize: 1000 });
+    const rows = (data?.rows || []).sort((a, b) => (b.last_message_ms || 0) - (a.last_message_ms || 0) || (Number(b.thread_ts) || 0) - (Number(a.thread_ts) || 0));
+    const size = Math.min(Math.max(Number(limit) || INITIAL_CONVERSATIONS, 1), MAX_LISTED_CONVERSATIONS);
+    const label = channelLabel(entry, channelId);
+    const conversations: ListedConversation[] = rows.slice(0, size).map((row) => ({
+      id: `${row.channel_id}:${row.thread_ts}`, title: clean(row.title, 160) || "Untitled conversation", channel: label,
+      status: String(row.status || ""), lastActivity: row.last_message_ms ? new Date(row.last_message_ms).toISOString().slice(0, 16).replace("T", " ") : "",
+    }));
+    return { conversations, total: rows.length, more: rows.length > size, unavailable: Boolean(data?.unavailable), everything: true };
+  }
+
+  /** The account that may work in a thread of a channel it can see, though the thread is not its
+   *  own: the channel-wide rule behind "search everything in this channel". Null when none may. */
+  async function channelActor(person: Person, entry: any, channelId: string, threadKey: string) {
+    const platform = platformOfConversation(channelId);
+    if (!threadKey) return null;
+    for (const identity of await deps.identities(person.userId)) {
+      if (identity.platform !== platform) continue;
+      const actor = actorFor(person, identity);
+      if (actor && await channelAllows(actor, channelId, threadKey)) return actor;
+    }
+    return null;
+  }
+
+  /** True when THIS account may work in the thread as one of a channel it can see. */
+  async function channelAllows(person: Person, channelId: string, threadKey: string) {
+    const read = deps.channelThreads || conversationSurface(platformOfConversation(channelId)).channelThreads;
+    if (typeof read !== "function" || !threadKey || !await linked(person)) return false;
+    const data = await read(person.client, person.userId, channelId, { filter: "all-statuses", threadKey, pageSize: 1 }).catch(() => null);
+    return Boolean(data?.rows?.some((row) => row.channel_id === channelId && row.thread_ts === threadKey));
+  }
+
   /** True while the account the person acts through is still linked to the one they asked from.
    *  An administrator who removes a link (or unapproves either account) ends it at once. */
   async function linked(person: Person) {
@@ -245,10 +294,11 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
 
   /** Admit the person to a conversation, or throw 404 (unknown) / 403 (not theirs to open).
    *  `actor` is the account that was admitted: every later step for this conversation acts as it. */
-  async function admit(person: Person, channelId: string, threadKey = "", refusal = "You are not authorized to work in that conversation.") {
+  async function admit(person: Person, channelId: string, threadKey = "", refusal = "You are not authorized to work in that conversation.", { channelWide = false }: { channelWide?: boolean } = {}) {
     const entry = await deps.loadEntry(channelId);
     if (!entry) throw httpError(404, "That conversation is not registered.");
-    const actor = await actorIn(person, entry, channelId, threadKey);
+    // Their own thread first; with `channelWide`, any agent thread of a channel they can see.
+    const actor = await actorIn(person, entry, channelId, threadKey) || (channelWide ? await channelActor(person, entry, channelId, threadKey) : null);
     if (!actor) throw httpError(403, refusal);
     return { entry, channelName: channelLabel(entry, channelId), isDM: isDirect(entry), actor };
   }
@@ -290,8 +340,8 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
   }
 
   /** Admit, then read as the admitted account. */
-  async function read(person: Person, channelId: string, threadKey: string, { limit = 15 }: { limit?: number } = {}) {
-    const admitted = await admit(person, channelId, threadKey);
+  async function read(person: Person, channelId: string, threadKey: string, { limit = 15, channelWide = false }: { limit?: number; channelWide?: boolean } = {}) {
+    const admitted = await admit(person, channelId, threadKey, undefined, { channelWide });
     const size = Math.min(Math.max(Number(limit) || 15, 1), MAX_READ_MESSAGES);
     return { conversation: admitted.channelName, ...(await messages(admitted.actor, channelId, threadKey, { limit: size })) };
   }
@@ -303,8 +353,10 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
   // chat system allows it, so the thread reads as a conversation between them and the agent. The
   // icon stays in the text so it is still visible how the request arrived. Where it cannot (or
   // the lookup fails), the plain line that names them is the message.
-  async function requestMessage(person: Person, channelId: string, words: RequestWords, shown: string) {
-    const fallbackText = requestLine(person, channelId, words, shown);
+  async function requestMessage(person: Person, channelId: string, words: RequestWords, shown: string, via: Via | null = null) {
+    // The call or chat it came from, linked under the request so the thread leads back to the hub.
+    const from = via?.label ? `\n\n_↪ from ${via.link ? `[${via.label}](${via.link})` : via.label}_` : "";
+    const fallbackText = requestLine(person, channelId, words, shown) + (from ? format(channelId, from) : "");
     const lookup = deps.persona || surfaceOf(channelId).persona;
     let shownAs: { username?: string; iconUrl?: string } | null = null;
     if (typeof lookup === "function") {
@@ -313,17 +365,32 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     const username = clean(shownAs?.username || "", 80);
     if (!username) return { text: fallbackText };
     const persona: Persona = { username, iconUrl: shownAs?.iconUrl || "", userId: person.userId, fallbackText };
-    return { text: `${words.icon} ${format(channelId, shown)}`, persona };
+    return { text: `${words.icon} ${format(channelId, shown + from)}`, persona };
   }
 
   /** Open a new thread in a channel with the request as its first, visible message. Returns the
    *  new thread's key. `person` is the admitted account. */
-  async function openThread(person: Person, { channelId, slug, shown, words }: { channelId: string; slug: string; shown: string; words: RequestWords }) {
-    const posted = await deps.post(person.client, { conversationId: channelId, ...(await requestMessage(person, channelId, words, shown)) });
+  async function openThread(person: Person, { channelId, slug, shown, words, via = null }: { channelId: string; slug: string; shown: string; words: RequestWords; via?: Via | null }) {
+    const posted = await deps.post(person.client, { conversationId: channelId, ...(await requestMessage(person, channelId, words, shown, via)) });
     if (!posted?.messageId) throw httpError(502, "Could not post the request in the channel.");
     const key = await (deps.indexOpenedThread || surfaceOf(channelId).indexOpenedThread)(person.client,
       { channelId, slug, threadKey: posted.messageId, creatorId: person.userId, botUserId: person.botUserId, title: shown, posted });
     return String(key || posted.messageId);
+  }
+
+  /** Open a new thread in a channel with a message from the agent (a call's or chat's hub), owned
+   *  by the person it is for, so it is in their Activity list. Returns the new thread's key. */
+  async function openNote(person: Person, { channelId, slug, markdown, title }: { channelId: string; slug: string; markdown: string; title: string }) {
+    const posted = await deps.post(person.client, { conversationId: channelId, text: format(channelId, markdown) });
+    if (!posted?.messageId) throw httpError(502, "Could not post in the channel.");
+    const key = await (deps.indexOpenedThread || surfaceOf(channelId).indexOpenedThread)(person.client,
+      { channelId, slug, threadKey: posted.messageId, creatorId: person.userId, botUserId: person.botUserId, title, posted });
+    return String(key || posted.messageId);
+  }
+
+  /** A link a person can open to reach the thread; "" when the chat system has none. */
+  async function link(person: Person, channelId: string, threadKey: string) {
+    try { return String(await (deps.link || surfaceOf(channelId).link)(person.client, channelId, threadKey) || ""); } catch { return ""; }
   }
 
   /** Accept a request durably and claim its place in the thread's queue. `person` is the admitted account. */
@@ -358,7 +425,7 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     let status: any = null, result: any = null, failure = "";
     try {
       const posted = request.posted ? { messageId: threadKey }
-        : await deps.post(client, { conversationId: channelId, threadKey, ...(await requestMessage(person, channelId, words, request.shown)) });
+        : await deps.post(client, { conversationId: channelId, threadKey, ...(await requestMessage(person, channelId, words, request.shown, request.via || null)) });
       if (!posted?.messageId) throw new Error(`Could not post the ${words.request} in the thread.`);
       await (deps.recordRequest || surface.recordRequest)(client, { channelId, threadKey, messageId: posted.messageId, userId, slug: request.slug, text: request.shown, assertCurrent: hooks.assertLive });
       controller.signal.throwIfAborted();
@@ -375,7 +442,9 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
         });
       } catch { status = null; }
       try {
-        const access = await check(person, await deps.loadEntry(channelId), channelId, threadKey);
+        let access = await check(person, await deps.loadEntry(channelId), channelId, threadKey);
+        // A thread of a channel the person can see, found by a channel-wide search, is asked again by that rule.
+        if (!access.ok && await channelAllows(person, channelId, threadKey)) access = { ok: true, unavailable: false };
         if (!access.ok) throw new Error(access.unavailable ? `The ${words.who}'s access to this thread could not be confirmed right now.` : `The ${words.who} no longer has access to this thread.`);
         controller.signal.throwIfAborted();
         if (preserved()) return { preserved: true };
@@ -426,7 +495,7 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     return (deps.markDone || surfaceOf(channelId).markDone)(actor.client, { channelId, threadKey, userId: actor.userId, assertCurrent });
   }
 
-  return { format, say, parseId, list, allowed, admit, resolveChannel, messages, read, openThread, reserve, release, run, markDone };
+  return { format, say, parseId, list, listChannel, allowed, admit, resolveChannel, messages, read, openThread, openNote, link, reserve, release, run, markDone };
 }
 
 export type ConversationService = ReturnType<typeof createConversationService>;

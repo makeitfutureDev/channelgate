@@ -706,7 +706,6 @@ test("every registered gateway tool is consciously classified as gated or open (
     "grant_channel_ssh", "revoke_channel_ssh", "set_channel_agent_profile",
     "call_user", // rings the requester's iPhone only after their or an admin's explicit approval
     "send_agent_message", // lands in another channel on the requester's behalf: the requester confirms the exact text
-    "send_to_my_conversation", // the person's own request into another of their conversations: they confirm the exact text
     // skills platform: the ORGANIZATION tier (admin decisions, org grants, sources, governance,
     // moving a skill in or out of the shared library) and Git publishing keep their card
     "decide_skill_proposal", "sync_skill_sources",
@@ -727,9 +726,10 @@ test("every registered gateway tool is consciously classified as gated or open (
     "get_channel_approved_harnesses", // read-only; the full list of approvable entries is shown to admins only
     "workspace_list", "workspace_read", "workspace_search", "search_agents", "continue_agent_conversation", // continuing a human-started exchange: open, like answering in a thread
     "search_channel_memory", "read_channel_memory", // channel-scoped read-only retrieval
-    // own direct message only (the daemon refuses anywhere else): what the person's own Activity page
-    // shows them — reading it, and its Done button
-    "list_my_conversations", "read_my_conversation", "mark_my_conversation_done",
+    // the person's own direct message or a channel thread (the daemon decides the reach from the
+    // verified identity): what their Activity page shows them, its Done button, and their own
+    // request into one of those threads — the person's message is the approval, so no card
+    "list_my_conversations", "read_my_conversation", "mark_my_conversation_done", "send_to_my_conversation",
     "use_skill", // asks the LIVE turn how to honor a skill's preferred model; the turn decides, nothing is persisted here
     "get_license_status", // read-only; exposes the tier/limits and the key's last 4, never the key
     // Channel-level user API tokens: a verified person's OWN credential for THIS conversation, acting

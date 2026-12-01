@@ -332,6 +332,14 @@ is the previous plain line "🎙️ *Name (voice call):* …" posted once. Ancho
 `src/gateway/conversations.ts` (`requestMessage`), `src/slack/person-requests.ts`,
 `src/platforms/slack.js` (connector `persona`), `src/platforms/notify.js`. The durable admission that lets a request survive a restart is
 `src/gateway/delegated-turn.ts`.
+
+Since 2026-12-01 a request also ends with "↪ from voice call" or "↪ from chat with the agent", a
+link to the hub thread of the call or chat that sent it (`via`), and the service opens hubs
+(`openNote`: a thread posted by the agent and owned by the person) and links threads (`link`).
+A channel-wide search (`listChannel`) reads the optional surface method `channelThreads`
+(Slack: `slack_threads`; Teams and Google Chat: `platform_threads`), and `admit(…, { channelWide })`
+admits a thread that is not the person's own when it is an agent thread of a channel they can
+see. A chat system without `channelThreads` refuses a channel-wide search in words.
 → TEST-PLAN: 0.7.1 conversation service.
 
 ### Conversations across chat systems (0.7.1, 2026-11-29)
@@ -398,41 +406,61 @@ is writing or calling from.
   Claude Code and Codex alike, and admission, posting and queueing happen before an engine starts.
 → TEST-PLAN: 0.7.1 conversations across chat systems.
 
-### Your other conversations from your direct message (0.7.1, 2026-11-29)
+### Your other conversations from a chat with the agent (0.7.1, 2026-11-29; hubs 2026-12-01)
 
-In your own direct message with the agent, on Slack, Microsoft Teams or Google Chat, you can ask
-about and act on your conversations in other channels, with no personal chat account connected: "what is open?", "what did the pricing
-thread conclude?", "tell that thread to also update the README", "ask #sales for the pipeline",
-"mark it done". The agent uses four tools: `list_my_conversations`, `read_my_conversation`,
-`send_to_my_conversation` and `mark_my_conversation_done`.
+In your own direct message with the agent, or in a thread of a channel, on Slack, Microsoft Teams
+or Google Chat, you can ask about and act on your other conversations with no personal chat
+account connected: "what is open?", "what did the pricing thread conclude?", "tell that thread to
+also update the README", "ask #sales for the pipeline", "search everything in this channel for
+the deploy", "mark it done". The agent uses four tools: `list_my_conversations`,
+`read_my_conversation`, `send_to_my_conversation` and `mark_my_conversation_done`.
 
-- **Whose conversations.** Yours only: the list is your Activity page's list, and every
-  conversation is admitted by the Activity page's rule for you. A thread you could not open
-  yourself cannot be read, and a channel you could not post in cannot be sent to. With accounts
-  linked by an administrator, the list also holds your conversations on the other chat systems
-  ("Conversations across chat systems" above).
-- **Where it works.** Only in your own direct message. The gateway decides this from the verified
-  run identity and the direct message's stored owner, never from what the model says. In a
-  channel, a group, an API run or an agent conversation the tools answer with the reason.
+- **Where you chat decides the reach.** In your own direct message: all your conversations,
+  across channels and, with linked accounts, across chat systems. In a thread of a channel:
+  that channel's conversations only — a request, read or Done for another channel is refused
+  with a pointer to your direct message. In a channel you must be allowed to work there (the
+  Activity page's rule for the channel). The gateway decides all of this from the verified run
+  identity and the conversation's stored owner, never from what the model says; an API run or an
+  agent conversation gets the reason instead.
+- **Your list vs. everything.** By default the list is your Activity page's list: the open
+  threads you work on. Asked to search everything (`everything: true`), it covers every thread
+  the agent took part in within one channel — this channel, or the one you name from your direct
+  message — including threads other people started, because you can see that channel anyway
+  (Slack: the channel admission rule, membership for private conversations; Teams and Google
+  Chat: current membership of the conversation). A `/sudo` thread stays hidden from a non-admin.
+  Such a thread can then be read and can take your request, re-checked by the same rule when the
+  request leaves the queue.
 - **Sending a request.** The agent names an existing conversation or a channel (which starts a
-  new conversation). A card in your direct message shows the exact text; only you can approve
-  it, and Auto mode never does. A request that would be refused anyway posts no card and says
-  why. On your click the request is posted in the target thread as
-  "💬 **Your name (via direct message):** …", and that channel's agent answers there in its own
-  container, with its own mode, tools, memory and secrets, as a turn authored by you (by your
-  linked account, when the thread is on another chat system). It waits on that thread's queue
-  like a typed message.
-- **The outcome.** When the request finishes, a short note is posted back into your direct
-  message thread: the first 1,500 characters of the answer, or the reason it did not finish, and
-  a link to the thread. The note does not start a new turn for the direct message's agent.
+  new conversation). Your message is the approval: no card is posted, in a direct message or a
+  channel, and several requests into different threads run in parallel. The request is posted in
+  the target thread as your own message — your Slack name and picture, see "Conversations across
+  chat systems" — ending with "↪ from chat with the agent", a link to the chat's hub. That
+  channel's agent answers there in its own container, with its own mode, tools, memory and
+  secrets, as a turn authored by you (by your linked account, when the thread is on another chat
+  system). It waits on that thread's queue like a typed message.
+- **One hub per channel.** Everything a chat sends into a channel is collected in one hub thread
+  there (`src/gateway/conversation-hubs.ts`, table `conversation_hubs`, migration 68). Chatting in
+  a channel thread, that thread is the hub. Chatting in your direct message, the first request
+  into a channel opens a hub thread in it ("💬 **Your name's chat with the agent** — requests …
+  from [their direct message] are collected in this thread"), owned by you so it is in your
+  Activity list; every later request from the same direct-message thread into that channel
+  continues in the same hub. The hub gets a line per request ("💬 **Name** → [this
+  conversation](link): …") and the outcome of each.
+- **The outcome.** When the request finishes, a short note is posted back where you asked (your
+  direct message thread, or the channel thread you chat in) and into the hub: the first 1,500
+  characters of the answer, or the reason it did not finish, and a link to the thread. The note
+  does not start a new turn.
 - **Limits.** At most 5 of your requests run or wait at once. A request is up to 4,000
   characters. The turn's own thread cannot be the target.
 - **Restarts.** An accepted request survives a gateway restart: one that had not started runs
   under your current access, one that had started is reported as unknown and never repeated.
-  Your direct message is told either way.
-- **Chat systems.** Slack, Microsoft Teams and Google Chat, for the direct message and for the
-  conversations alike. The card that confirms a request is the approval card of the direct
-  message's own chat system.
+  You are told where you asked either way (the hub's outcome line is not repeated after a
+  restart).
+- **Chat systems and harnesses.** Slack, Microsoft Teams and Google Chat, for where you chat and
+  for the conversations alike; Claude Code and Codex alike (gateway tools; admission, posting and
+  queueing happen before an engine starts). Approved limit (2026-12-01): Teams and Google Chat
+  cannot post a message under a person's name and picture, so there the request is the plain
+  line "💬 **Name (via chat):** …" posted by the agent, with the same hub link.
 → TEST-PLAN: 0.7.1 conversations from the direct message.
 
 ### Thread ownership, stopping and recovery
@@ -2821,15 +2849,39 @@ without a thread binds at the channel's **top level**: nothing is posted, and th
 `run_task` posts the spoken request as a NEW channel message ("🎙️ *Name (voice call):* …", what
 a typed top-level @mention would be) whose thread the agent answers in and the call follows, so
 members see the request, progress card and answer in the channel rather than inside a generic
-"Voice call" thread; a top-level segment left on a move is posted into the channel when
-something was said and skipped when nothing was, the end summary always posts. Tools:
+"Voice call" thread.
+
+**Where a call is written down (2026-12-01).** A call never posts its transcript or notices into
+the conversations it works with; those get only the spoken requests. Instead:
+- **The call record** — when a call starts, a thread opens in the caller's own direct message with
+  the agent ("📞 **Voice call with the agent** — started …"). It gets a "📍 Hub in #channel" link
+  each time a hub opens and, when the call ends, the whole call: duration, task count, voice
+  cost, the channels with links to their hubs, every request with its status, a link to its
+  thread and the start of its answer, and the full transcript (up to six messages).
+- **One hub per channel** (`src/gateway/conversation-hubs.ts`, the `conversation_hubs` table) —
+  the first time something is said in a channel or a request is sent to one of its threads, a
+  hub thread opens in that channel ("📞 **Voice call — Name**, time … · [call record]"), owned by
+  the caller. It gets a line per request ("🎙️ **Task 2** → [thread](link): …"), each outcome
+  ("✅ **Task 2 finished** — [open](link)" with the first 300 characters, or "⚠️ … did not
+  finish"), what was said in that channel when the call moves to another channel or ends ("🗣️
+  **What was said**"), and a closing line with a link to the record. Moving between threads of the
+  same channel continues the same hub segment ("📍 Now in [thread]"); coming back to a channel
+  later in the same call continues the same hub. For a conversation in the caller's own direct
+  message the record is the hub.
+- **Spoken requests** are posted in their thread under the caller's name and picture, ending with
+  "↪ from voice call", a link to the channel's hub. The hub is found or opened in the same queue as
+  the top-level thread, so simultaneous requests keep their spoken order.
+Without a record (the direct message could not be opened) the end summary goes to the current
+channel's hub. Tools:
 `list_conversations` (the caller's OWN conversations,
 exactly the Activity list, most recent first, filtered by status and channel, 8 by default and
-at most 20), `search_conversations` (title/channel words, optional channel filter; anything beyond
-the caller's own conversations is a task for the channel agent), `switch_conversation` (an id from
-the list, or a channel name to go to that channel's top level; re-authorized by `allows()`; the
-segment's transcript and tasks are posted to the thread being left as "📞 Voice call moved on",
-an existing thread gets "joined by voice call" and its recent messages come back to the voice),
+at most 20), `search_conversations` (title/channel words, optional channel filter; with
+`everything: true` every agent thread of the named channel or the current one that the caller
+can see, not only theirs — the same channel-wide rule as the chat tools; content inside messages
+is a task for the channel agent), `switch_conversation` (an id from the list or a channel-wide
+search, or a channel name to go to that channel's top level; re-authorized by `allows()` or the
+channel-wide rule; leaving a channel posts what was said there into its hub; nothing is posted
+into the conversation joined, and its recent messages come back to the voice),
 `run_task` (posts the spoken request into the current thread under the caller's own Slack name
 and picture as "🎙️ …", falling back to "🎙️ *Name (voice call):* …" — or
 as the new channel message above — and runs an ordinary engine turn there **authored by the
@@ -2844,9 +2896,9 @@ at most eight per gateway; at most twenty tasks per call and three in flight per
 (2026-11-17: the cap is per thread, so a backlog in one conversation never holds back a task for
 another — those run in parallel, bounded only by the global run slots); a call ends after 60
 minutes, after five silent minutes, on hang-up,
-on `end_call`, or when the voice service drops. On every end the current thread receives the
-summary (duration, tasks, estimated voice cost, the other conversations visited and the last
-segment's transcript), the `usage` ledger gets a `gemini-live` / `voice-call` row priced from
+on `end_call`, or when the voice service drops. On every end the record receives the whole call
+and every hub a closing line (above), the call's receipt lists the threads visited and the call's
+hubs, the `usage` ledger gets a `gemini-live` / `voice-call` row priced from
 the Gemini audio and text rates, one line describing the call (date, duration, conversations,
 tasks) is saved to the caller's own DM channel memory when they have a DM folder, and
 `voice_call_started` / `voice_call_bound` / `voice_call_ended` events are logged. Gateway

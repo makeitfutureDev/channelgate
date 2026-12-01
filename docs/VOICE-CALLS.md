@@ -25,18 +25,22 @@ conversation or channel, and keep talking.
    are in a call the header's **📞 Call** button turns green and shows the call time — click it
    (or the panel's ×, or press Escape) to hide or show the panel and its transcript; hiding never
    ends the call. While in a call, clicking another row's **Call the agent** icon moves the
-   existing call to that thread. Each thread receives the transcript of the time spent there.
+   existing call to that thread. Nothing about the call is posted into the threads it works with
+   except your spoken requests (see "Where a call is written down" below).
 3. Ask "what am I working on?", "what is waiting in #sales?", or "find the pipeline review": the
    voice lists or searches your own conversations, with a channel filter when you name one. Say
-   "open that one" or "switch to #sales": the call moves there. The thread you leave receives the
-   transcript of what was said while you were in it; the new thread gets a "joined by voice call"
-   note and the voice tells you where it left off. Naming a channel without a conversation puts
-   the call at that channel's top level: nothing is posted until you ask for something.
+   "search everything in #sales for the pricing": it searches every thread the agent took part in
+   there, including other people's, since you can see that channel. Say "open that one" or
+   "switch to #sales": the call moves there and the voice tells you where it left off. Leaving a
+   channel posts what was said there into the call's hub in that channel. Naming a channel
+   without a conversation puts the call at that channel's top level: nothing is posted until you
+   ask for something.
 4. Ask for work: "build the export, run the tests, tell me when it is done". The voice hands the
    request to that channel's agent, which runs it as a normal turn in the current thread — in the
    channel's container, with its files, tools, memory and credentials, under the channel's mode
    and queue. The thread shows your request under your own Slack name and picture, starting with
-   🎙️ (Slack adds its small "APP" tag), followed by the live progress card
+   🎙️ and ending with "↪ from voice call", a link to the call's hub in that channel (Slack adds
+   its small "APP" tag), followed by the live progress card
    and the agent's answer with the usual footer. At a channel's top level the request itself
    becomes a **new channel message**, exactly like a typed @mention: everyone sees it in the
    channel, the agent answers in its thread, and the call follows that thread for your next
@@ -52,10 +56,27 @@ conversation or channel, and keep talking.
    work or ending the call. If Slack cannot add the checkmark immediately, Done stays saved and
    the marker retries. “The agent finished” alone does not request completion. Participants can
    use personal Hide in Activity instead. A new spoken task in the thread reopens it. New threads started by a spoken task belong to the caller.
-6. Say goodbye or press **Hang up**. The current thread receives the call summary: duration, the
-   tasks you dispatched, the estimated voice cost, the other conversations you visited and the
-   last segment's transcript. One line about the call (date, duration, conversations, tasks) is
-   saved to your DM memory, so your personal agent remembers what you were working on.
+6. Say goodbye or press **Hang up**. The call's record in your direct message receives the
+   summary — duration, the tasks you dispatched with links to their threads, the estimated voice
+   cost, each channel's hub — and the full transcript; each hub gets a closing line. One line
+   about the call (date, duration, conversations, tasks) is saved to your DM memory, so your
+   personal agent remembers what you were working on.
+
+### Where a call is written down
+
+- **The record**: when the call starts, a thread opens in your direct message with the agent. It
+  links each channel's hub as it opens and, at the end, holds the whole call.
+- **One hub per channel**: the first time you talk in a channel or send work to one of its
+  threads, a hub thread opens there ("📞 Voice call — <you>"). It lists every request with a link
+  to its thread, how each ended, and what was said while the call was in that channel. Come back
+  to the channel during the same call and the same hub continues. For your own direct message,
+  the record is the hub.
+- **The threads you work with** get only your requests, each linking back to the hub. Requests to
+  different threads run in parallel; the voice tells you as each one finishes.
+
+Chatting with the agent works the same way: in your direct message (all your conversations) or in
+a channel thread (that channel's), "tell that thread to …" is sent at once — your message is the
+approval — and collected in the channel's hub (a channel thread you chat in is its own hub).
 
 ## Make it talk the way you want
 
@@ -225,8 +246,9 @@ requests for call history continue to use the caller’s Activity session.
   immediately, input and output transcription, sliding-window context compression, session
   resumption), 16 kHz PCM frames up, 24 kHz PCM parts down, usage deltas by modality, automatic
   reconnection with the resumption handle on `goAway`.
-- `src/gateway/voice/calls.js` — the call manager: admission, binding and switching (with the
-  segment transcript posted to the thread left behind), the system instruction with the caller's
+- `src/gateway/voice/calls.js` — the call manager: admission, the record in the caller's direct
+  message, binding and switching (the segment said in a channel posted into the call's hub there,
+  `src/gateway/conversation-hubs.ts`), the system instruction with the caller's
   recent conversations and the current thread's messages, the voice's tools (`list_conversations`
   and `search_conversations` over the caller's Activity snapshot, `switch_conversation`,
   `run_task` as a `runMessage` turn with `origin: "voice_call"` behind the thread's run queue with
