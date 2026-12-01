@@ -33,7 +33,7 @@ export const CAPABILITY_SPEC = Object.freeze({
   mixedThreading: { default: false },
   ephemeral: { default: false },
   deleteMessage: { default: false },
-  // Deleting a message leaves a visible "message deleted" marker behind (Google Chat). Cleanup of a
+  // Deleting a message leaves a visible "message deleted" marker behind (Google Chat, Teams). Cleanup of a
   // leftover working message then edits it into a short closing line instead of deleting it.
   deleteTombstone: { default: false },
   reactions: { default: false },

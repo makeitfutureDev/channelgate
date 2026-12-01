@@ -43,6 +43,10 @@ export const teamsAdapter = validatePlatformAdapter({
     threadForks: true,
     ephemeral: false,
     deleteMessage: true,
+    // A deleted bot message stays in the conversation as "This message has been deleted." (Teams
+    // keeps the tombstone for any deleted message and offers no API to clear it), so a leftover
+    // working message is edited into a closing line instead.
+    deleteTombstone: true,
     reactions: true,
     reactionTriggers: true,
     maxMessageChars: MAX_TEAMS_MESSAGE_CHARS,
