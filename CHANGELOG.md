@@ -49,6 +49,12 @@
   the thread reads as a normal conversation between you and the agent. Slack adds its small "APP"
   tag. Apps installed without the `chat:write.customize` permission keep the previous
   "🎙️ *Name (voice call):* …" line.
+- Slack: fixed requests posted under your name being treated as another app's messages. When a
+  call reads a thread back, your request is now attributed to you instead of "the agent". A new
+  conversation started from a call, your direct message or the Activity page stays yours: it is
+  listed in your Activity page and you can mark it Done. The context a new session receives names
+  you as the author, and reminders and voice auto-start no longer count the request as another
+  agent's message. Takes effect after a gateway restart.
 - Slack, Teams and Google Chat: in your own direct message with the agent you can now ask about
   your conversations in other channels without connecting a personal chat account: what is open,
   what a thread concluded, "tell that thread to …", "ask #channel for …", "mark it done". Only

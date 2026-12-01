@@ -1,5 +1,7 @@
 // Pure inbound-message normalization and command recognition. Keeping these rules independent of
 // Bolt and run lifecycle makes the gateway's first security boundary directly testable.
+import { isOwnSlackPost } from "../gateway/slack-own-posts.ts";
+
 export const SLACK_MENTION_RE = /<@([A-Z0-9]+)(?:\|[^>]+)?>/g;
 const STOP_WORDS = new Set(["stop", "cancel", "abort", "halt", "stop it", "please stop", "stop please", "nevermind", "never mind"]);
 const PENDING_WORDS = new Set(["pending", "my followups", "my follow-ups", "followups", "follow-ups"]);
@@ -56,7 +58,9 @@ export function stripMentions(text, botUserId) {
 }
 
 export function isIgnorable(event, botUserId, trustedApps = []) {
-  if (event.user && event.user === botUserId) return true;
+  // Our own posts never start a turn — including a request posted under a person's name, which
+  // Slack delivers with our bot id and no `user` (and which a trusted-apps entry must not admit).
+  if (isOwnSlackPost(event, botUserId)) return true;
   const trusted =
     (event.bot_id && trustedApps.includes(event.bot_id)) ||
     (event.app_id && trustedApps.includes(event.app_id));

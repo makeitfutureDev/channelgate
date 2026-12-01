@@ -7,6 +7,7 @@ import { getDb, fromJson } from "../db/index.js";
 import { slackThreadFor, isSlackTs } from "../slack/thread-keys.js";
 import { messageHasCompletionReaction } from "./completion-reactions.js";
 import { notifyThreadChanged } from "./thread-changes.js";
+import { isOwnSlackPost } from "./slack-own-posts.ts";
 
 export function getSlackThread(channelId, threadTs) {
   return getDb().prepare("SELECT * FROM slack_threads WHERE channel_id = ? AND thread_ts = ?").get(channelId, threadTs) || null;
@@ -50,16 +51,20 @@ export function indexSlackVoiceThread({ channelId, slug, threadTs, creatorId, bo
 
 // All readers/actions use the same check against a freshly fetched Slack root. Ordinary bot
 // messages remain excluded, even if they imitate /fork's text or mention the viewer.
+// A root the gateway opened for a person may be posted under that person's name and picture, and
+// Slack returns such a post with the app's bot id and NO `user`: it is still verified as this
+// bot's own post (isOwnSlackPost), never accepted for being a bot message at a saved timestamp.
 export function slackThreadRootOwner(channelId, root) {
-  if (!root?.user || !isSlackTs(root.ts) || root.subtype === "tombstone") return "";
+  if (!root || !isSlackTs(root.ts) || root.subtype === "tombstone") return "";
   const row = getSlackThread(channelId, root.ts);
+  const botRoot = Boolean(root.bot_id) || root.subtype === "bot_message";
   if (row?.fork_source_ts) {
-    return row.fork_bot_user_id === root.user && (root.bot_id || root.subtype === "bot_message") ? row.starter_id : "";
+    return botRoot && isOwnSlackPost(root, row.fork_bot_user_id) ? row.starter_id : "";
   }
   if (row?.voice_bot_user_id) {
-    return row.voice_bot_user_id === root.user && (root.bot_id || root.subtype === "bot_message") ? row.starter_id : "";
+    return botRoot && isOwnSlackPost(root, row.voice_bot_user_id) ? row.starter_id : "";
   }
-  return !root.bot_id && root.subtype !== "bot_message" ? root.user : "";
+  return root.user && !botRoot ? root.user : "";
 }
 
 export function indexSlackThread({ channelId, slug, root, agentEngaged = false }) {

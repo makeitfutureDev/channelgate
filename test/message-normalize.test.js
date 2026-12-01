@@ -34,6 +34,15 @@ test("inbound subtype and trusted-bot gating fails closed", () => {
   assert.equal(isIgnorable({ user: "U1", bot_id: "APP1", subtype: "bot_message" }, "B123", ["APP1"]), false);
 });
 
+test("the gateway's own post under a person's name never starts a turn, even from a trusted app", async () => {
+  // Slack delivers a post with a custom username as a bot_message with our bot id and no `user`.
+  const { rememberSlackBot } = await import("../src/gateway/slack-own-posts.ts");
+  rememberSlackBot({ ok: true, user_id: "U0NORMBOT01", bot_id: "B0NORMBOT01" });
+  const own = { bot_id: "B0NORMBOT01", app_id: "A0NORMAPP01", subtype: "bot_message", username: "Ana Pop", text: "🎙️ <@U0NORMBOT01> ship it" };
+  assert.equal(isIgnorable(own, "U0NORMBOT01", ["B0NORMBOT01", "A0NORMAPP01"]), true);
+  assert.equal(isIgnorable({ ...own, bot_id: "B0TRUSTED01", app_id: "A0TRUSTED01" }, "U0NORMBOT01", ["B0TRUSTED01"]), false, "a trusted app's own message still gets through");
+});
+
 test("loop Stop phrases enter cancellation without swallowing requests about code", () => {
   for (const text of ["stop the loop", "Stop the check loop now!", "please cancel this loop", "halt my watch loop please"]) assert.equal(isStopCommand(text), true, text);
   for (const text of ["how do I stop the loop", "stop the loop when done", "stop reviewing", "please stop the loop and deploy"]) assert.equal(isStopCommand(text), false, text);

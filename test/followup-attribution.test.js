@@ -33,6 +33,16 @@ test("followupIdentity: a foreign bot keeps its real identity — never the gate
   assert.equal(noUser.isSelf, false);
 });
 
+test("followupIdentity: the gateway's own post under a person's name is still the gateway's", async () => {
+  // Slack delivers a post with a custom username as a bot_message with our bot id and no `user`.
+  const { rememberSlackBot } = await import("../src/gateway/slack-own-posts.ts");
+  const event = { bot_id: "B0GATEWAY01", app_id: "A0GATEWAY01", subtype: "bot_message", username: "Ana Pop", text: "🎙️ ship it" };
+  assert.equal(followupIdentity(event, BOT).isSelf, false, "not ours until the bot's id is known");
+  rememberSlackBot({ ok: true, user_id: BOT, bot_id: "B0GATEWAY01" });
+  assert.deepEqual(followupIdentity(event, BOT), { userId: BOT, isBot: true, isSelf: true });
+  assert.deepEqual(followupIdentity({ ...event, bot_id: "B_FOREIGN" }, BOT), { userId: "B_FOREIGN", isBot: true, isSelf: false });
+});
+
 test("followupIdentity: a human stays a human", () => {
   const id = followupIdentity({ user: "U1", text: "hey" }, BOT);
   assert.deepEqual(id, { userId: "U1", isBot: false, isSelf: false });

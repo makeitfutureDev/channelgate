@@ -56,6 +56,26 @@ test("root text, mentions and other bot identities cannot spoof voice ownership"
   assert.equal(slackThreadRootOwner("C_OTHER", root()), "");
 });
 
+// A root opened under the caller's name and picture comes back from Slack as a `bot_message` with
+// the app's bot id and no `user`. It is the caller's only when that bot id is this gateway's.
+test("a root posted under the caller's name stays the caller's thread", async () => {
+  const { rememberSlackBot } = await import("../src/gateway/slack-own-posts.ts");
+  const bot = { ok: true, user_id: "U0VOICEBOT1", bot_id: "B0VOICEBOT1" };
+  const personaRoot = (extra = {}) => ({ ts: threadTs, subtype: "bot_message", bot_id: bot.bot_id, app_id: "A0VOICEAPP1",
+    username: "Caller Name", icons: { image_48: "https://avatars.example/c.png" }, text: ":studio_microphone: Check the deploy", ...extra });
+  indexSlackVoiceThread(created({ botUserId: bot.user_id }));
+  assert.equal(slackThreadRootOwner(channelId, personaRoot()), "", "unverifiable until the bot's id is known");
+  rememberSlackBot(bot);
+  assert.equal(slackThreadRootOwner(channelId, personaRoot()), "U_CALLER");
+  assert.equal(indexSlackThread({ channelId, slug, root: personaRoot() })?.starter_id, "U_CALLER", "Activity keeps the thread");
+  assert.equal(slackThreadRootOwner(channelId, personaRoot({ bot_id: "B0OTHERAPP1" })), "", "another app's bot message at that root");
+  assert.equal(slackThreadRootOwner(channelId, personaRoot({ subtype: "tombstone" })), "");
+  assert.equal(slackThreadRootOwner(channelId, { ts: threadTs, user: bot.user_id, bot_id: bot.bot_id, text: "plain line" }), "U_CALLER", "the plain fallback line still counts");
+  // The same message under a root nobody opened through the gateway owns nothing.
+  assert.equal(slackThreadRootOwner(channelId, personaRoot({ ts: "101.000001" })), "");
+  assert.equal(indexSlackThread({ channelId, slug, root: personaRoot({ ts: "101.000001" }) }), null);
+});
+
 test("trusted registration repairs a pre-existing bot-discovery tombstone", () => {
   skipSlackThreadCandidate({ channelId, slug, threadTs });
   assert.equal(getSlackThread(channelId, threadTs).starter_id, "");

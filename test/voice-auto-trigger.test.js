@@ -67,6 +67,14 @@ test("the thread must have this agent as its most recent agent speaker", async (
   assert.equal(await check([new Error("ratelimited")]), false, "an unreadable thread fails closed");
   assert.equal(await check([[self("2"), { ts: "9", app_id: "A_X", text: "trigger" }]]), true, "the trigger message itself is excluded");
   assert.equal(await isLatestAgentInThread(null, { channelId: "C", threadTs: "1", botUserId: BOT }), false);
+  // A request this gateway posted under a person's name has our bot id and no user: still ours.
+  const { rememberSlackBot } = await import("../src/gateway/slack-own-posts.ts");
+  const personaPost = (ts, botId) => ({ ts, bot_id: botId, subtype: "bot_message", username: "Ana Pop", text: "🎙️ request" });
+  const own = { channelId: "C", threadTs: "1", botUserId: "U0VOICEAUTO1" };
+  assert.equal(await isLatestAgentInThread(repliesClient([[human("1"), personaPost("2", "B0VOICEAUTO1")]]), own), false, "unknown bot id: another app");
+  rememberSlackBot({ ok: true, user_id: "U0VOICEAUTO1", bot_id: "B0VOICEAUTO1" });
+  assert.equal(await isLatestAgentInThread(repliesClient([[human("1"), personaPost("2", "B0VOICEAUTO1")]]), own), true);
+  assert.equal(await isLatestAgentInThread(repliesClient([[human("1"), personaPost("2", "B0VOICEAUTO1"), personaPost("3", "B_OTHER")]]), own), false);
   assert.equal(await isLatestAgentInThread(repliesClient([[self("2")]]), { channelId: "C", threadTs: "1", botUserId: "" }), false);
 });
 

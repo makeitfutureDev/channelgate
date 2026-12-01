@@ -745,8 +745,23 @@ not); the persona comes only from a confirmed, non-bot Slack profile; a voice `r
 "🎙️ <request>" with the persona and the plain line as fallback, and the turn stays authored by
 the caller.
 
+The gateway's own posts that Slack returns without a user (0.7.1, 2026-12-02): `node --test
+test/person-request-persona.test.js test/slack-voice-ownership.test.js
+test/followup-attribution.test.js test/voice-auto-trigger.test.js
+test/slack-thread-ownership.test.js test/message-normalize.test.js`. Pass: with the real Slack
+shape of a request under a person's name (`subtype: "bot_message"`, the app's `bot_id`, no
+`user`), `readThread` and the replay attribute it to the person once the bot's id is known from
+`auth.test`, and to nobody before; the same shape from another app's bot id is never attributed;
+a thread whose root is such a post keeps its starter as owner, and another app's root or an
+unknown root has none; the follow-up identity, the reaction trigger, the voice auto-start and the
+inbound ignore gate treat the post as the gateway's own.
+
 Live, once with Claude and once with Codex as the channel's engine, in a private Slack fixture
-(Worker, Auto off). Pending live execution.
+(Worker, Auto off). First run 2026-12-02 on Xavier: the post under the caller's name passed on
+both engines; the read-back named the agent (fixed the same day, see the block above).
+- [ ] From a voice call (or the direct message) start a NEW conversation in a channel. Pass: the
+  thread's first message is the request under the caller's name and picture, the thread is listed
+  in the caller's Activity page as theirs, and "mark this thread done" moves it to Completed.
 - [ ] Start a voice call from a thread, say "run the tests and tell me the result". Pass: the
   request appears in the thread under the caller's own Slack name and profile picture as
   `🎙️ run the tests…` (with Slack's "APP" tag), the agent's answer follows as the bot, so the

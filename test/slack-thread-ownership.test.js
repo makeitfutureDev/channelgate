@@ -56,6 +56,18 @@ ownershipTest("a sessionless thread rooted by this gateway can be engaged", asyn
   assert.deepEqual(calls, [{ channel: "C1", ts: "100.1", limit: 200 }]);
 });
 
+ownershipTest("a thread this gateway opened under a person's name can be engaged", async () => {
+  // Slack returns that root as a bot_message with our bot id and no `user`.
+  const { rememberSlackBot } = await import("../src/gateway/slack-own-posts.ts");
+  rememberSlackBot({ ok: true, user_id: "U0ENGAGEBOT", bot_id: "B0ENGAGEBOT" });
+  const rooted = (botId) => ({ conversations: { replies: async () => ({ messages: [
+    { ts: "100.1", subtype: "bot_message", bot_id: botId, username: "Ana Pop", text: "🎙️ Check the deploy" },
+  ] }) } });
+  const ask = (client) => canEngageThreadByReaction(client, { channelId: "C1", threadTs: "100.1", botUserId: "U0ENGAGEBOT" });
+  assert.equal(await ask(rooted("B0ENGAGEBOT")), true);
+  assert.equal(await ask(rooted("B0OTHERAPP1")), false, "another app's thread stays closed");
+});
+
 // A daemon-side command (`/model`, `/help`, `/mode`, …) answers in-thread WITHOUT spawning an
 // engine, so such a thread has no session and its root is the human who typed the command. A 🤖
 // reaction there was refused as "another agent's thread" until the check learned to look past the
