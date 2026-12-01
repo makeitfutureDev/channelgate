@@ -1,5 +1,58 @@
 # ChannelGate — Features
 
+## Teams and Google Chat: `/home` and `/pending` (0.7.1, 2026-12-02)
+
+Slack App Home lists the conversations a person may use, and Slack's `/pending` lists the threads
+waiting on their decision. Teams and Google Chat had the scheduled digest but neither surface.
+
+- **One dispatcher, both surfaces:** `dispatchMessageText` (`src/gateway/chat-feature.ts`) hands
+  `/home` and `/pending` (bare, any case) to `src/gateway/chat-home.ts`, loaded on first use. The
+  surface decides through two new declared capabilities (`src/platforms/contract.js`):
+  `homeOverview` (`"app-home"` Slack — its App Home tab, no typed command; `"command"` Teams and
+  Google Chat; `"none"` answered as not available) and, for `/pending`, the existing
+  `followupDigests` (`"history"` Slack keeps its own slash command; `"turns"` Teams and Google
+  Chat; `"none"` answered as not available). On Slack both return false and the text continues
+  exactly as before.
+- **Private answers** (`privateReplies` capability, `src/platforms/private-reply.ts`): asked in the
+  person's direct message, answered there; otherwise `"viewer"` (Google Chat — a
+  `privateMessageViewer` message in the same space and thread, only the asker sees it),
+  `"direct-message"` (Teams — the asker's personal chat, opened through the source conversation's
+  service URL, and the room gets only "📬 I sent your `/home` answer to our personal chat."),
+  `"ephemeral"` (Slack, declared for completeness) or `"none"` (told to ask in a direct message).
+  A delivery that fails (no personal chat yet, a private post refused or returned public) never
+  falls back to the shared conversation: the room is told the answer was not given and how to get
+  it.
+- **`/home`** for the asking account, on its own surface only:
+  - *Conversations you can talk in* — Slack App Home's Channels rule, moved to the platform-neutral
+    `src/gateway/home-conversations.ts` (Slack's Channels tab now calls it too, unchanged): non-DM
+    conversations whose stored policy passes `isAuthorized()` (guest grants included), then a
+    fail-closed membership proof per conversation — on Teams/Google Chat the conversation
+    surface's `access().allows()` (the Activity rule: entry and settings not disabled/archived/
+    deleted, bot still a member, `isAuthorized()` again and the live roster). Every Teams channel,
+    group chat and Google Chat space needs the roster proof (no Slack-style public exemption). At
+    most 25 listed ("25+"), at most 60 roster reads per call; an unconfirmed roster is named, never
+    guessed. Each line shows the mode label and a pinned engine.
+  - *Your open conversations* — `conversationService().list()` (status open, 10), the Activity
+    list for this person (linked accounts included), each with its thread link and status.
+  - *Activity* — a fresh 10-minute sign-in link for this account
+    (`createOwnerActivityUrl`, `src/web/activity.js`; minted only while the Activity router
+    serves a connected workspace, otherwise "not available"). Open conversations and the link are
+    for approved users and admins; a guest sees only the conversations that admitted them.
+- **`/pending`** — `platformPendingFor` (the digest's own predicate), approved users and admins
+  only, follow-up reminders on. Delivered into the person's direct message (asked there, or the
+  Teams personal-chat route) it is the digest itself (`formatPlatformDigest` + the new shared
+  `recordPlatformDigest`): same header, links, previews and ✅ footer, it replaces the previous
+  digest in place, and ✅ on it dismisses exactly the listed threads. Shown in place (Google Chat
+  private message) the footer names reply/Activity Done instead of ✅. Nothing waiting is said
+  privately too. Typing `/home` or `/pending` in a tracked thread is not recorded as the person's
+  answer there (`ingest.js`). The in-session `/tasks` is unchanged.
+- Routing: both take the Teams control lane and Google Chat's (`GOOGLE_CHAT_CONTROL_COMMAND`, so a
+  registered Chat slash command bypasses the mention gate), never queued behind a running turn.
+  Teams `/help` (one-message guide ~3,000 characters; the card dropped redundant default
+  `spacing` to stay well inside its 24 KB budget), Google Chat help and the shared fallback help
+  list both. No schema change. Engine-independent (no engine runs).
+  → TEST-PLAN: Teams and Google Chat `/home` and `/pending`.
+
 ## Teams: thread context on a fresh session (0.7.1, 2026-12-02)
 
 Google Chat (and Slack) show a session that starts inside an existing thread the thread's earlier

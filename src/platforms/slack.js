@@ -133,6 +133,8 @@ export const slackAdapter = validatePlatformAdapter({
     proactivePost: true,
     proactiveDm: true,
     followupDigests: "history",
+    privateReplies: "ephemeral",
+    homeOverview: "app-home", // the App Home tab; Slack's own `/pending` slash command stays as is
     agentDirectory: true,
     codeChannels: "native",
     threadForks: true,

@@ -1,5 +1,73 @@
 # ChannelGate — Test Plan
 
+## Teams and Google Chat `/home` and `/pending` (0.7.1, 2026-12-02)
+
+Automated:
+
+```sh
+node --test test/chat-home-pending.test.js test/activity-owner-link.test.js test/app-home-channels.test.js test/platform-followups.test.js test/help-text.test.js test/googlechat-help.test.js
+```
+
+- The shared rule: `usableConversations` admits non-DM conversations by `isAuthorized()` (admins-only,
+  closed and guest-grant policies); `visibleConversations` hides an entry whose proof fails or
+  throws and honours the display limit and the check budget. Slack App Home's Channels tab keeps its
+  existing tests (private names only to members, failed lookups closed, cache, probe budget).
+- Capabilities: `privateReplies` Slack ephemeral / Teams direct-message / Google Chat viewer;
+  `homeOverview` Slack app-home / Teams and Google Chat command. Teams private delivery opens the
+  personal chat through the source conversation and never posts in the room (none at all when the
+  personal chat cannot be opened); Google Chat posts in place with `ephemeralTo` + `ephemeralOnly`
+  and treats a public result as not delivered.
+- `/home` content: only this surface's conversations, only those the account is authorized for and
+  a roster member of (no other surface's, no unauthorized one, no non-member one); admin-only
+  conversations for admins; a guest gets no open list and no Activity link (neither is computed);
+  the 25 cap, the 60-read budget and an unconfirmed roster are stated; a failed list or Activity
+  link is named. Answered privately: Teams pointer only in the room, Google Chat nothing in the
+  room, a failed delivery or a surface without a private path never shows the overview in the room.
+  Slack: both commands pass through the shared dispatcher untouched.
+- Through the real Teams intake with a live roster: `/home` in a channel names the shared
+  conversation and the person's own open thread in the personal chat and never a conversation
+  they are not a member of; the room gets only the pointer.
+- `/pending` through the real intake: Teams from the waiting thread itself (which stays pending —
+  asking is not answering) → the digest's header, link, preview and ✅ footer in the personal chat,
+  only the pointer in the room; the snapshot is recorded (✅ dismisses, a later `/pending`
+  replaces it in place). Nothing waiting is answered in the personal chat; an unreachable personal
+  chat is refused in the room without content; an unapproved guest is told the list is for
+  approved users. Google Chat in a space → one private message in place with the list and without
+  the ✅ instruction. `createOwnerActivityUrl` mints a fresh HTTPS grant only while an Activity router
+  serves a connected workspace.
+
+Live acceptance (engine-independent: no engine runs for either command — mark each case so; run it
+on a conversation set to Claude and once on Codex only to confirm nothing reaches the engine):
+
+1. Fixture: the Teams test team channel (**T1**) and a Teams group chat with the bot, approved
+   member A (has installed the app personally), approved member C who has NOT opened a personal chat
+   with the app, admin B, and a second Teams test channel A is not a member of but B is (**T2**).
+   Google Chat: the threaded Google Chat test space (**G1**), a second test space A is not in (**G2**),
+   the same roles. Gateway Public URL set and Slack connected (Activity link); follow-up
+   reminders on.
+2. `HOME-TEAMS-01` — A in T1: "@bot /home". Pass: the channel thread shows only
+   "📬 I sent your `/home` answer to our personal chat."; A's personal chat shows *Conversations you
+   can talk in* with T1 and the group chat, never T2; *Your open
+   conversations* with links that open the threads; an **Open your Activity page** link that signs A
+   in (and fails after 10 minutes). B's `/home` lists T2.
+3. `HOME-TEAMS-02` — C in T1: "@bot /home". Pass: the room says it could not reach C
+   privately and tells C to open the personal chat; no conversation name or link appears in the room.
+4. `HOME-GCHAT-01` — A in G1: "@bot /home" (and the registered `/home` slash command if
+   configured). Pass: one message marked "Only visible to you" in the same thread with the same
+   sections; G2 is never named; C (another member) sees nothing new in the space.
+5. `PENDING-TEAMS-01` — A asks the bot a question in a T1 thread and does not reply to its
+   answer. A then sends "@bot /pending" in that same thread. Pass: the personal chat gets
+   "🤖 I'm waiting on your decision in N thread(s)" with a link to that thread and its preview and
+   the ✅ footer; the room only the pointer; reacting ✅ on it edits it to "Dismissed …" and the
+   thread no longer appears in the next `/pending`; removing the ✅ brings it back; a second
+   `/pending` edits the first list into "replaced by a newer one".
+6. `PENDING-GCHAT-01` — the same in G1. Pass: one "Only visible to you" message in the
+   thread with the list and links and the reply/Activity footer (no ✅ line); A sending `/pending`
+   in the personal chat with the app gets the ✅ footer there and ✅ dismisses as in step 5.
+7. `PENDING-EMPTY-01` (both surfaces) — B with nothing waiting sends "/pending" in the personal chat.
+   Pass: "✅ Nothing is waiting on your decision right now."; `/tasks` in a thread still shows that
+   session's running/queued work as before.
+
 ## Teams fresh-session thread context (0.7.1, 2026-12-02)
 
 Regression: a Teams run mentioned in the middle of a channel reply chain or a group chat started

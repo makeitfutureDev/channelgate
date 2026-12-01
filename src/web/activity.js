@@ -110,6 +110,17 @@ export function createActivityGrantUrl({ baseUrl = getPublicUrl(), ownerId, team
   return `${base.origin}/activity/open#${secret}`;
 }
 
+// The workspace the running Activity router serves (set when it is created), so a person's
+// private `/home` answer on another chat system can carry their own sign-in link. "" while no
+// router is mounted or its workspace is not connected: the caller then says Activity is unavailable.
+let activityWorkspace = () => "";
+/** @param {string} ownerId @param {{ baseUrl?: string, now?: number }} [options] */
+export function createOwnerActivityUrl(ownerId, { baseUrl = getPublicUrl(), now = Date.now() } = {}) {
+  let teamId = "";
+  try { teamId = String(activityWorkspace() || ""); } catch { teamId = ""; }
+  return teamId ? createActivityGrantUrl({ baseUrl, ownerId, teamId, now }) : "";
+}
+
 // `worklet` admits the call page's same-origin AudioWorklet module: a nonce cannot cover a
 // worklet fetch, so that one page (and only it) also allows 'self' scripts.
 function headers(res, nonce = "", { worklet = false } = {}) {
@@ -229,6 +240,7 @@ export function createActivityRouter({
   const combinedRefreshKey = (ownerId) => JSON.stringify([refreshKey(ownerId), configVersion,
     ...(linkedIds.get(ownerId) || []).map(id => listPlatformThreadsForUser(id))]);
   if (typeof getClient !== "function" || typeof getTeamId !== "function") throw new Error("Activity requires its live Slack connection");
+  activityWorkspace = () => (getClient() ? getTeamId() : "");
   const router = express.Router({ caseSensitive: true });
   const reader = createHomeThreadReader();
   router.use((req, res, next) => {

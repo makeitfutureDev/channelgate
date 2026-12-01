@@ -25,6 +25,8 @@ import { noteUserActivity } from "../gateway/nudges.js";
 import { CODE_CHANNEL_SESSION_KEY, isCodeChannelMeta, syncCodeChannelMeta } from "../gateway/code-channels.js";
 import { sessionControlCommand } from "./session-controls.ts";
 import { dispatchMessageText } from "../gateway/chat-feature.ts";
+import { privateReplyFor } from "./private-reply.ts";
+import { PERSONAL_COMMAND } from "../gateway/personal-commands.ts";
 import { prepareVoiceAttachments } from "./voice.js";
 import { createConversationControls } from "./conversation-controls.js";
 export { createConversationProgress } from "./conversation-progress.js";
@@ -147,8 +149,9 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
     const meta = isCodeChannelMeta(registered.meta) ? await syncCodeChannelMeta(entry.slug, registered.meta) : registered.meta;
     const codeChannel = isCodeChannelMeta(meta);
     // Follow-up tracking is passive, like Slack's channel observer: it records the person's message
-    // before access is decided, and grants nothing.
-    if (message.trigger === "message" && !queuedNoticeOnly) {
+    // before access is decided, and grants nothing. Asking for your own overview or pending list
+    // (`/home`, `/pending`) is not an answer in the thread it was typed in.
+    if (message.trigger === "message" && !queuedNoticeOnly && !PERSONAL_COMMAND.test(message.text.trim())) {
       try { observePlatformFollowupMessage({ message, slug: entry.slug, channelName: entry.name, addressed: true }); }
       catch (error) { log.warn?.(`[${adapter.id}] follow-up tracking failed: ${error?.message || error}`); }
     }
@@ -298,7 +301,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         if (await dispatchMessageText({ text: message.text, channelId: message.conversationId, slug: entry.slug,
           actor: message.userId, threadKey: sessionKey, platform: adapter.id,
           usage: 'Use `ask #space <your question or request>` (quote a name with spaces: `ask #"Sales Team" …`).',
-        }, reply)) return { command: true };
+        }, reply, { connector, actorName: message.userName, privately: privateReplyFor(connector, message, { log }) })) return { command: true };
       }
       return processTurn(conversationTurn({
         connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation, onWorking,

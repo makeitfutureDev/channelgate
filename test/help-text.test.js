@@ -27,10 +27,10 @@ test("Teams /help includes practical workflows and its supported commands", () =
 
   // These are Slack-specific controls; Teams has session queues and its own native console.
   assert.match(TEAMS_HELP_TEXT, /\/fork <request>/);
-  assert.doesNotMatch(guide, /\/(?:menu|sudo|delete|pending|mode|next|update|resume)\b/);
+  assert.doesNotMatch(guide, /\/(?:menu|sudo|delete|mode|next|update|resume)\b/);
   assert.doesNotMatch(guide, /Slack|Steer Conversation|Generate transcript|📂 button|:robot_face:|:octagonal_sign:|:white_check_mark:|🤖/);
   // The one-message guide carries every command and names every other topic.
-  for (const command of ['/help', '/settings', '/secrets', '/files', '/sendfile', '/status', '/fork', '/jobs', '/model', '/license', '/harnesses', '/effort', '/tasks', '/context', '/compact', '/loop', '/stop', '/cancel', '/clear']) {
+  for (const command of ['/help', '/home', '/pending', '/settings', '/secrets', '/files', '/sendfile', '/status', '/fork', '/jobs', '/model', '/license', '/harnesses', '/effort', '/tasks', '/context', '/compact', '/loop', '/stop', '/cancel', '/clear']) {
     assert.ok(TEAMS_HELP_TEXT.includes(`\`${command}`), `one-message guide missing ${command}`);
   }
   for (const topic of TEAMS_HELP_TOPICS.filter(id => id !== 'commands')) assert.ok(TEAMS_HELP_TEXT.includes(`\`${topic}\``), topic);

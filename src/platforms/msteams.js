@@ -75,6 +75,8 @@ export const teamsAdapter = validatePlatformAdapter({
     proactiveDm: true, // stored conversation references; 1:1 by Entra object id
     messageActions: true, // action-based message extension (msteams/message-actions.ts); manifest composeExtensions
     followupDigests: "turns",
+    privateReplies: "direct-message", // no ephemeral messages: the person's personal chat with the bot
+    homeOverview: "command",
   },
   guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities, requester = null } = {}) {

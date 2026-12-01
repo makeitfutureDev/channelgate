@@ -33,6 +33,7 @@ import { postNotice } from "../notify.js";
 import { classifyLifecycle, recordInstaller, recordLifecycle, refreshConversationMetadata, retiresSubscriptions, retiresTeam } from "./membership.ts";
 import { sendWelcome, wantsWelcome } from "./onboarding.ts";
 import { SESSION_CONTROL_COMMAND } from "../session-controls.ts";
+import { PERSONAL_COMMAND } from "../../gateway/personal-commands.ts";
 import { createMeetingTranscripts, createTeamsGraphNotificationRouter } from "./meeting-transcripts.ts";
 import { createGraphClient } from "./graph-request.ts";
 import { readMeetingTranscriptSettings } from "./meeting-transcript-settings.ts";
@@ -485,7 +486,7 @@ export async function startTeams({
       const inbound = normalizeActivity(activity, { botId, activationReactions: getActivationReactions() });
       const isControl = inbound && (inbound.trigger === "reaction" ? ["stop", "ack", "reopen"].includes(inbound.reactionAction)
         : isStopActiveCommand(inbound.text) || /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(inbound.text)
-          || SESSION_CONTROL_COMMAND.test(inbound.text));
+          || SESSION_CONTROL_COMMAND.test(inbound.text) || PERSONAL_COMMAND.test(inbound.text));
       const selectedInbox = isControl ? controlInbox : botInbox;
       const conversationId = inbound ? queueKey(inbound)
         : splitConversationId(activity.conversation.id).conversationId;

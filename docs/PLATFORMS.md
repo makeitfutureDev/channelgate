@@ -268,6 +268,9 @@ short-circuit that.
   runtime tab and the typed `/model` and `/license` commands select harness, engine license, model
   and effort as described for `/model` under Microsoft Teams below. In spaces
   mention the bot before a typed command; configured registered slash-command events also work.
+  `/home` (the conversations you can talk in, your open conversations, an Activity sign-in link)
+  and `/pending` (the follow-up digest on demand) answer in a private message only the asker sees,
+  in the same thread; register them as Chat slash commands too if you want them in the menu.
   Over the HTTP endpoint, `/settings` and `/secrets` post a private **Open settings** / **Open
   variables** launcher and the reply menu's **Variables** / **Settings** open the dialog directly;
   over Pub/Sub they answer with the typed commands and private browser links. No credential value is
@@ -614,6 +617,11 @@ Native settings dialogs are available; broadcast mentions remain unavailable.
   connections, skills, memory, reminders, schedules and background work. In channels and group
   chats, mention the bot with the command; quote the original message or bot reply in a group
   chat to address that session. Help is returned by the gateway before invoking an engine.
+- `/home` and `/pending` answer in the asker's personal chat with the app (Teams has no private
+  message inside a channel): the conversations they can talk in, their open conversations and an
+  Activity sign-in link; or the threads waiting on their decision. The room only gets a pointer;
+  a person who has not opened a personal chat with the app (or installed it for themselves) is
+  told to do that first, and nothing is posted in the room.
   The reaction legend recommends 👽 Alien (`:alien:`) and also shows Heart eyes robot (`:hearteyesrobot:`),
   Stop sign (`stopsign`), and Tick button / Checkmark button (`2705_whiteheavycheckmark`).
   Typing an ID as a message does not add a reaction. Heart eyes robot activates a request as the reactor; bare
@@ -901,6 +909,7 @@ request's thread or quote it):
 | Approvals by signed link | ✅ (in addition to the buttons) | Pub/Sub connection: private links instead of buttons | native thread cards; no supplemental links |
 | Settings / variables in a dialog | ✅ modal | ✅ native dialog (HTTP endpoint connection) | ✅ task module |
 | Session commands | full Slack controls | native help/settings/files + text controls, `/tasks`, `/context`, `/compact`, `/loop` | text subset + `/tasks`, `/context`, `/compact`, `/loop` + native settings/files (branch) |
+| Personal overview and pending list | App Home, `/pending` | `/home`, `/pending` (private message in place) | `/home`, `/pending` (in the personal chat) |
 | Message actions (a message's own menu) | message shortcuts | ❌ (no message menu for Chat apps) | message extension: Ask, Browse files, Variables (manifest block) |
 | Reaction controls (start / stop / acknowledge) | ✅ | with Workspace Events (setup step 8) | with event delivery |
 | Composio SDK identities (Enterprise) | ✅ | ✅ | ✅ |
