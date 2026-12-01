@@ -2,6 +2,8 @@
 
 ## 0.7.1 — in development
 
+- Updated the production cross-spawn dependency to 7.1.2 to resolve its security advisory.
+
 - SSH key removal and access revocation guidance now correctly says that open sessions close on
   the next refresh and new connections are refused immediately.
 
