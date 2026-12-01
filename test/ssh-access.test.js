@@ -338,6 +338,29 @@ test("tools: a person registers only their own key; unapproved users and private
   assert.ok(exported.includes(ED25519.split(" ")[1]));
 });
 
+test("tools: revocation guidance describes closing open sessions on refresh", async () => {
+  const definitions = new Map();
+  register({ registerTool: (name, definition) => definitions.set(name, definition) }, {});
+  for (const name of ["remove_my_ssh_key", "revoke_channel_ssh"]) {
+    const description = definitions.get(name).description;
+    assert.match(description, /(?:connections|key).*refused.*(?:at once|immediately)/i);
+    assert.match(description, /open sessions.*closed.*next refresh/i);
+    assert.doesNotMatch(description, /(?:until|when).*disconnect/i);
+  }
+  const original = await getChannelMeta(entry.slug);
+  const sessionId = access.openSshSession({ userId: DEV, slug: entry.slug, channelId: CHANNEL_ID, fingerprint: ED25519_FP });
+  try {
+    await saveChannelMeta(entry.slug, { ...original, sshUsers: [DEV] });
+    const revoked = reply(await toolsFor(DEV).get("revoke_channel_ssh")({}));
+    assert.match(revoked, /New connections are refused at once/);
+    assert.match(revoked, /1 open session\(s\).*closed.*next refresh/i);
+    assert.doesNotMatch(revoked, /(?:until|when).*disconnect/i);
+  } finally {
+    access.closeSshSession(sessionId, { reason: "test cleanup" });
+    await saveChannelMeta(entry.slug, original);
+  }
+});
+
 test("tools: own grants are self-service and audited; granting other people needs a manager", async () => {
   const dev = toolsFor(DEV);
   const admin = toolsFor(ADMIN);

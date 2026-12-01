@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- SSH key removal and access revocation guidance now correctly says that open sessions close on
+  the next refresh and new connections are refused immediately.
+
 - Activity → Calls no longer shows a visited thread as a link after you lose access to it. The
   thread stays in the call's list, marked "no longer accessible"; opening an old link was
   already refused.

@@ -83,7 +83,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "remove_my_ssh_key",
-    { description: "Remove one of YOUR registered SSH keys by fingerprint (SHA256:…) or id. Every channel grant stops working for that key immediately; open sessions end when they disconnect.", inputSchema: { key: z.string() } },
+    { description: "Remove one of YOUR registered SSH keys by fingerprint (SHA256:…) or id. New connections using that key are refused immediately; open sessions using it are closed on the next refresh.", inputSchema: { key: z.string() } },
     async ({ key }) => {
       if (!createdBy) return text("No user context.");
       const removed = await removeSshKey(createdBy, key);
@@ -128,7 +128,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "revoke_channel_ssh",
-    { description: "Remove YOUR OWN SSH access immediately (omit user or pass your own id/mention). Revoking another person's access requires a channel manager/admin and their approval. New connections are refused at once; a session already open ends when it disconnects.", inputSchema: { user: z.string().optional() } },
+    { description: "Remove YOUR OWN SSH access immediately (omit user or pass your own id/mention). Revoking another person's access requires a channel manager/admin and their approval. New connections are refused at once; open sessions are closed on the next refresh.", inputSchema: { user: z.string().optional() } },
     async ({ user }) => {
       const userId = sshRequestTarget(user, createdBy);
       if (!userId) return text("Name the person as a user id or @mention.");
@@ -139,7 +139,7 @@ export function register(server, ctx) {
       if (!change.changed) return text(`${await displayName(userId)} has no SSH access here.`);
       if (!(await patchAuditedMeta(current => ({ sshUsers: revokeSshUser(current, userId).sshUsers })))) return text("Channel isn't set up yet — send a normal message first.");
       const live = listSshSessions({ slug, live: true }).filter((session) => session.userId === userId);
-      return text(`✅ SSH access for ${await displayName(userId)} revoked here.${live.length ? ` ${live.length} open session(s) of theirs will end when they disconnect.` : ""}`);
+      return text(`✅ SSH access for ${await displayName(userId)} revoked here. New connections are refused at once.${live.length ? ` ${live.length} open session(s) of theirs will be closed on the next refresh.` : ""}`);
     },
   );
 
