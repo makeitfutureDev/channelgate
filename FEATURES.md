@@ -1,5 +1,42 @@
 # ChannelGate — Features
 
+## Teams: thread context on a fresh session (0.7.1, 2026-12-02)
+
+Google Chat (and Slack) show a session that starts inside an existing thread the thread's earlier
+messages; a Teams run mentioned in the middle of a reply chain or a group chat started blind unless
+the model chose to call `conversation_history`.
+
+- **Same excerpt, same bounds as Google Chat** (`src/platforms/thread-hydration.js`, called from
+  the shared turn in `src/platforms/conversation-turn.ts` after the session queue): the last 20
+  earlier messages, each collapsed to one line and capped at 1,000 characters, 8,000 in total
+  (newest kept), cut at the triggering message and anything after it, framed as quoted UNTRUSTED
+  conversation with defanged sentinels, prepended only when the session key has never had a
+  session (a resumed thread or one after `/clear` is never re-read), replayed through
+  `getFallbackContext` on a mid-turn heal, switch or failover.
+- **Teams scope** (`teamsHydrationScope`, `src/platforms/msteams/thread-hydration.ts`): a channel
+  REPLY reads its own reply chain (root + replies); a new top-level post, or an edit or reaction on
+  a root, has nothing earlier and reads nothing. A group-chat message that starts a new session
+  (every unquoted mention does, `src/platforms/reply-sessions.js`) reads the chat's recent
+  messages — the shared helper accepts a `{ threadKey: "", flat: true }` scope for this and says
+  "chat" instead of "thread" in the frame. Triggers are a person's message or edit (Bot Framework
+  activity or Graph event), a reaction (the reacted message is cut as well) or Ask ChannelGate; a
+  fork's opening request and a meeting-transcript summary are not hydrated.
+- **Same gate as history reads.** The transport installs `hydrationScope` only beside the Graph
+  `readHistory` (`src/platforms/msteams/history.js`), i.e. only with Teams all-message events, and
+  the read uses the subscription resource stored for THIS conversation — never another chat,
+  channel or team. **A personal (1:1) chat has no Graph history scope and is never hydrated** (it
+  has no subscription record, and the bot already receives every message there). No record or a
+  Graph 401/403 (`code: "ESCOPE"`) logs `thread hydration skipped (scope)` once per process; any
+  other failure or a read slower than 5 s leaves the turn unchanged and posts nothing.
+- **Senders** are named as in Google Chat: Graph's display name, the app's own and other apps'
+  messages labelled `[app]` (shown `(app)` in the excerpt; the bot's own earlier answers are kept
+  and labelled, as on Google Chat and Slack). A user message Graph returns without a display name
+  is named from the gateway's user record (roster Entra id → Teams user id → Users page name),
+  else the conversation roster, through one roster read per page (`createTeamsSenderNames`); this
+  also improves `conversation_history`. A refused roster leaves "unknown".
+- The Teams operating manual (`platforms/msteams/reading.md`, `platform.md`) explains the block.
+  → TEST-PLAN: Teams fresh-session thread context.
+
 ## Teams and Google Chat: follow-up digests, done/reopen, nudges, reminder acknowledgements and replies to the bot's own posts (0.7.1, 2026-11-29)
 
 Slack's pending-response digest, ✅ done/reopen, quiet-thread nudge and reminder acknowledgement
@@ -1276,8 +1313,8 @@ Two Google Chat parity gaps with Slack closed (`docs/GOOGLE-CHAT-PARITY.md`).
   a failed read or a read slower than 5 s leaves the turn exactly as it was, with one log line per
   process and cause and nothing shown to the user.
 - **Platform-neutral, opt-in.** Hydration applies to any connector that declares
-  `hydrationScope(message)` beside `readHistory`; only Google Chat does. Teams turns are unchanged
-  (its connector has `readHistory` but no `hydrationScope`).
+  `hydrationScope(message)` beside `readHistory`; Google Chat does, and since 0.7.1 Teams does too
+  (see "Teams: thread context on a fresh session").
 - The Google Chat guide overlay (`platforms/googlechat/reading.md`) explains the excerpt and the
   file tool. → TEST-PLAN: Google Chat earlier files and fresh-session thread context.
 

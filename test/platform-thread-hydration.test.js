@@ -95,7 +95,7 @@ test("hydration skips a thread that ever had a session and degrades silently, lo
   assert.match(log.warnings[1], /skipped \(timeout\)/);
 
   assert.equal(await hydrateFreshThread({ connector: { platform: "msteams", async readHistory() { return [row(1)]; } }, message, slug: "s", sessionKey: "k", hasSession: async () => false }), "",
-    "a connector without hydrationScope (Teams) is unchanged");
+    "a connector without hydrationScope is unchanged");
   assert.equal(threadContextFetcher({ connector: { readHistory() {} }, message }), null);
   assert.equal(typeof threadContextFetcher({ connector, message }), "function");
 });
