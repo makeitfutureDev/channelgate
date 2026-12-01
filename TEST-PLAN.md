@@ -9951,8 +9951,9 @@ HTTP MCP server reached through an https URL plus a rewriting `fetch`. Token fix
 ## Temporary public file links
 
 - [x] `test/public-file-links.test.js`: the duration rules per purpose (upload defaults to 5 and is
-      capped at 15; share has NO default and is capped at 2880, with an over-long request refused
-      rather than clamped); only the token's SHA-256 is stored; a share link has no fetch cap while
+      capped at 15; share defaults to 1440 (24 hours) when no duration is given, uses a named
+      duration as given and is capped at 2880, with an over-long request refused rather than
+      clamped); only the token's SHA-256 is stored; a share link has no fetch cap while
       an upload link is exhausted after five; expiry, revocation and an unknown token are each
       refused and revocation is idempotent and channel-scoped; the fetch cap is claimed atomically
       under concurrent claims; listing is channel-scoped and the sweeper keeps dead rows for a week.
@@ -9964,15 +9965,23 @@ HTTP MCP server reached through an https URL plus a rewriting `fetch`. Token fix
       channel all fail closed; unknown, expired and revoked tokens return one byte-identical 404.
 - [x] `test/file-sharing-tools.test.js`: the tool is refused entirely while the switch is off or no
       Public URL is set, an upload link's reply states the 5-minute life, the fetch cap and "do not
-      post it", a share link with no duration is told to ask and one over 48 hours is told the
-      ceiling, and the listing never reprints a minted URL. The control-plane gate cards a `share`
-      link (naming the file and the duration) and returns null for `upload`.
+      post it", a share link with no duration is minted at once for exactly 24 hours (no "ask how
+      long" refusal), a named duration (120 minutes) is minted as given, one over 48 hours is told
+      the ceiling, the tool description and `minutes` schema tell the model not to ask first, to
+      state the 24 hours and to offer another duration, and the listing never reprints a minted
+      URL. The control-plane gate cards a `share` link (naming the file and the duration — "24
+      hours" when the call names none) and returns null for `upload`.
 - [x] `test/file-download.test.js` still passes with the Slack download router refactored onto the
       shared confined open — the symlink-race behaviour it pins is unchanged.
-- [ ] Live acceptance, Claude and Codex: with the gateway switch ON and a Public URL set, ask for a
-      link to a file in the channel folder. Require the agent to ask how long it should live before
-      minting, require an Approve card naming the file and duration, and require the posted link to
-      download the file from a browser with no gateway session. Then ask for 5 days and require the
+- [ ] Live acceptance, Claude and Codex (FSHARE-04, owner decision 2026-12-01): with the gateway
+      switch ON and a Public URL set, the Apps tester asks for a share link to a PDF it owns in the
+      channel folder WITHOUT naming a duration. Pass only when the agent asks no duration question,
+      exactly one Approve card appears naming the file and "24 hours", and after Approve the reply
+      states the link lasts 24 hours, that anyone with the URL can open it, and offers a different
+      duration; `list_public_file_links` shows one share link expiring ~24 hours after creation.
+      Then ask for a link "for 2 hours": pass only when the card and reply say 2 hours (used as
+      given, no question). Require the posted link to download the file from a browser with no
+      gateway session. Then ask for 5 days and require the
       48-hour ceiling to be stated, not silently applied. Revoke it with `revoke_public_file_link`
       and require the URL to 404 immediately. Finally turn the Settings switch off and require the
       same URL to 404 while the file is still perfectly readable inside the channel.

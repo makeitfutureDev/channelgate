@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Asking for a share link to a file without naming a duration now produces a 24-hour public link
+  straight away instead of a question first; the agent then says it lasts 24 hours, that anyone
+  with the URL can open it, and offers a different duration. A duration you name is used as given,
+  48 hours remains the ceiling and the Approve card still names the file and the duration.
 - Teams and Google Chat: two new commands. `/home` shows the conversations you can talk in (the
   same rule as Slack's App Home: only conversations you may use and are a member of), your open
   conversations with links, and a private sign-in link to your Activity page. `/pending` lists the
