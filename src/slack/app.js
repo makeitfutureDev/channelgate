@@ -141,6 +141,7 @@ import { appContextForMessage, appContextObservedAt, appContextUserId, createApp
 import { registerBusyThreadChoiceActions } from "./busy-thread-choice.js";
 import { registerAgentInterfaceHandlers } from "./agent-interface.js";
 import { isCodeChannelMeta } from "../gateway/code-channels.js";
+import { HOME_CONVERSATION_LIST_MAX, usableConversations, visibleConversations } from "../gateway/home-conversations.ts";
 import { registerEngineSwitchChoiceActions } from "./engine-switch-choice.js";
 import { composioHomeButtons } from "./home-composio.js";
 import { nudgeHomeBlocks } from "./home-nudges.js";
@@ -311,30 +312,25 @@ function syntheticChannelType(channelId) {
 // open shouldn't re-page conversations.members for every channel the gateway manages.
 const HOME_MEMBERS_TTL_MS = 60 * 1000;
 // How many channel lines the App Home section renders. Also the probe budget (see below).
-const HOME_CHANNEL_LIST_MAX = 25;
+const HOME_CHANNEL_LIST_MAX = HOME_CONVERSATION_LIST_MAX;
 const homeMembersCache = new Map(); // channelId -> { at, ids }
 // `limit` caps the number of VISIBLE entries collected, and the loop stops as soon as it is
 // reached. Without it, a gateway managing hundreds of private channels probed membership for
 // every single one on every Home open just to throw all but the first 25 away — a self-inflicted
 // conversations.members rate-limit storm.
+// The bounded, fail-closed pass itself is shared with the other chat systems' `/home`
+// (src/gateway/home-conversations.ts); Slack hands in its own membership proof.
 export async function homeVisibleChannels(client, channels, userId, { now = Date.now, cache = homeMembersCache, limit = Infinity } = {}) {
-  const visible = [];
-  for (const c of channels) {
-    if (visible.length >= limit) break;
-    if (!PUBLIC_CHANNEL_TYPES.has(c.type)) {
-      let entry = cache.get(c.channelId);
-      if (!entry || now() - entry.at > HOME_MEMBERS_TTL_MS) {
-        try {
-          entry = { at: now(), ids: await listConversationMemberIds(client, c.channelId) };
-          cache.set(c.channelId, entry);
-        } catch {
-          continue; // can't verify membership → don't leak the private channel's name
-        }
-      }
-      if (!entry.ids.includes(userId)) continue;
+  const { visible } = await visibleConversations(channels, async (c) => {
+    if (PUBLIC_CHANNEL_TYPES.has(c.type)) return true;
+    let entry = cache.get(c.channelId);
+    if (!entry || now() - entry.at > HOME_MEMBERS_TTL_MS) {
+      // A failed lookup throws: the shared pass hides the entry (the private name is not leaked).
+      entry = { at: now(), ids: await listConversationMemberIds(client, c.channelId) };
+      cache.set(c.channelId, entry);
     }
-    visible.push(c);
-  }
+    return entry.ids.includes(userId);
+  }, { limit });
   return visible;
 }
 
@@ -3536,8 +3532,7 @@ async function connectAndWire(app) {
       },
       channels: async () => {
         const all = await listChannels();
-        const authorized = all.filter((c) => !c.isDM && c.type !== "im" &&
-          isAuthorized(c.meta || {}, userId, false, { isAdminUser: admin, isApprovedUser: approved }));
+        const authorized = usableConversations(all, userId, { isAdminUser: admin, isApprovedUser: approved });
         const visible = await homeVisibleChannels(client, authorized, userId, { limit: HOME_CHANNEL_LIST_MAX + 1 });
         const count = visible.length > HOME_CHANNEL_LIST_MAX ? `${HOME_CHANNEL_LIST_MAX}+` : String(visible.length);
         const lines = visible.slice(0, HOME_CHANNEL_LIST_MAX).map((c) => {

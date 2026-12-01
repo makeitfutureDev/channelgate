@@ -36,6 +36,8 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/secrets` — Open Variables. Stored credential values are never shown or prefilled.',
         '`/files [folder]` — Browse, download, edit eligible text, or upload files with write access.',
         '`/sendfile <path>` — Open a workspace file for download from this conversation.',
+        '`/home` — Your conversations, open work and Activity link, sent to our personal chat.',
+        '`/pending` — Threads waiting on your decision, sent to our personal chat.',
       ] },
       { title: 'Your current session', rows: [
         '`/status` — See the harness, model, effort and active/queued requests.',
@@ -172,8 +174,10 @@ export function teamsHelpGuideText(activationReactions) {
   ].join('\n\n');
 }
 
+// `spacing` is left at the Adaptive Card default (Default): spelling it out on every row cost
+// about 1.7 KB of the card's 24 KB budget.
 function helpParagraph(text) {
-  return { type: 'RichTextBlock', spacing: 'Default',
+  return { type: 'RichTextBlock',
     inlines: text.split(/(`[^`]+`|\*\*[^*]+\*\*)/).filter(Boolean).map(part => {
       if (part.startsWith('`')) return { type: 'TextRun', text: part.slice(1, -1), fontType: 'Monospace' };
       if (part.startsWith('**')) return { type: 'TextRun', text: part.slice(2, -2), weight: 'Bolder' };

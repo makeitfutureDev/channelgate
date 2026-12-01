@@ -38,8 +38,11 @@ const getUsers = loadUsers as unknown as () => Promise<Record<string, UserRecord
 const MAX_DIGEST_LINES = 25;
 export const DIGEST_FOOTER = "_Reply in a thread to answer — it clears automatically once you do. Or react ✅ here to dismiss every listed thread; remove the ✅ to bring them back._";
 export const DIGEST_REPLACED = "_This follow-up digest was replaced by a newer one._";
+// The on-demand `/pending` list shown in place to one person (a private message in a shared
+// conversation): a reaction on it is not the digest's ✅, so it names the other ways to clear one.
+export const PENDING_PRIVATE_FOOTER = "_Reply in a thread to answer — it clears automatically once you do. Mark a thread Done in Activity to clear it for everyone._";
 
-interface Connector {
+export interface FollowupConnector {
   platform: string;
   capabilities?: Record<string, unknown>;
   botId?: string;
@@ -48,6 +51,8 @@ interface Connector {
   edit: (payload: Record<string, unknown>) => Promise<unknown>;
   post: (payload: Record<string, unknown>) => Promise<unknown>;
 }
+
+type Connector = FollowupConnector;
 
 interface InboundLike {
   platform: string;
@@ -116,9 +121,9 @@ const label = (value: string): string => value.replace(/[[\]]/g, (c) => (c === "
 
 // One Markdown message (the surface formatter degrades it), at most MAX_DIGEST_LINES threads and
 // never over the surface's message cap: the listed threads are exactly what a ✅ dismisses.
-export function formatPlatformDigest(pending: FollowupRecord[], nowMs: number, { maxChars = 4000, linkFor = (rec: FollowupRecord) => platformThreadUrl(getPlatformThread(rec.channelId, rec.threadTs)) } = {}):
+export function formatPlatformDigest(pending: FollowupRecord[], nowMs: number, { maxChars = 4000, footer = DIGEST_FOOTER, linkFor = (rec: FollowupRecord) => platformThreadUrl(getPlatformThread(rec.channelId, rec.threadTs)) } = {}):
   { text: string; listed: FollowupRecord[] } {
-  const budget = Math.max(600, maxChars - DIGEST_FOOTER.length - 200);
+  const budget = Math.max(600, maxChars - footer.length - 200);
   const lines: string[] = [];
   const listed: FollowupRecord[] = [];
   for (const rec of pending.slice(0, MAX_DIGEST_LINES)) {
@@ -132,12 +137,30 @@ export function formatPlatformDigest(pending: FollowupRecord[], nowMs: number, {
   }
   const more = pending.length > listed.length ? `\n…and ${pending.length - listed.length} more.` : "";
   const header = `🤖 **I'm waiting on your decision in ${pending.length} thread${pending.length === 1 ? "" : "s"}:**`;
-  return { text: `${header}\n${lines.join("\n")}${more}\n\n${DIGEST_FOOTER}`, listed };
+  return { text: `${header}\n${lines.join("\n")}${more}\n\n${footer}`, listed };
 }
 
 function formatted(platform: string, text: string): { text: string; mentions: unknown[] } {
   const chunk = platformOr(platform).formatOutbound(text).chunks[0];
   return { text: chunk?.text || text, mentions: chunk?.mentions || [] };
+}
+
+// A digest just posted in the person's direct message (`conversationId` qualified): it replaces
+// the previous one in place — one live list per person, not a growing pile — and is remembered so
+// a ✅ on it dismisses exactly the threads it lists. The scheduled digest and `/pending` both end here.
+export async function recordPlatformDigest(connector: Connector, userId: string,
+  { conversationId, messageId, text, listed, nowMs = Date.now() }: { conversationId: string; messageId: string; text: string; listed: FollowupRecord[]; nowMs?: number }): Promise<void> {
+  if (!messageId) return;
+  for (const old of digestSnapshotsFor(userId, conversationId)) {
+    if (old.messageTs === messageId) continue;
+    if (!Number.isFinite(old.dismissedMs) && connector.capabilities?.messageEdit === true) {
+      await connector.edit({ conversationId: parseConversationId(conversationId).id, messageId: old.messageTs, text: DIGEST_REPLACED, mentions: [] }).catch(() => {});
+    }
+    deleteDigestSnapshot(conversationId, old.messageTs);
+  }
+  saveDigestSnapshot({ channelId: conversationId, messageTs: messageId, userId, createdMs: nowMs, text,
+    threads: listed.map(({ channelId, threadTs }) => ({ channelId, threadTs })) });
+  pruneDigestSnapshots(nowMs);
 }
 
 // Build and post one person's digest. Returns how many threads it lists (0 = nothing sent).
@@ -154,20 +177,8 @@ export async function sendPlatformDigest(connector: Connector, userId: string, n
     const posted = await postNotice(connector, { conversationId: dm, text: body.text, mentions: body.mentions, ownPost: false }) as
       { messageId?: string; conversationId?: string } | null;
     if (!posted) return 0;
-    const conversationId = qualifyConversationId(platform, posted.conversationId || dm);
-    if (posted.messageId) {
-      // A newer digest replaces the previous one: one live list per person, not a growing pile.
-      for (const old of digestSnapshotsFor(userId, conversationId)) {
-        if (old.messageTs === posted.messageId) continue;
-        if (!Number.isFinite(old.dismissedMs) && connector.capabilities?.messageEdit === true) {
-          await connector.edit({ conversationId: parseConversationId(conversationId).id, messageId: old.messageTs, text: DIGEST_REPLACED, mentions: [] }).catch(() => {});
-        }
-        deleteDigestSnapshot(conversationId, old.messageTs);
-      }
-      saveDigestSnapshot({ channelId: conversationId, messageTs: posted.messageId, userId, createdMs: nowMs, text: body.text,
-        threads: listed.map(({ channelId, threadTs }) => ({ channelId, threadTs })) });
-      pruneDigestSnapshots(nowMs);
-    }
+    await recordPlatformDigest(connector, userId, { conversationId: qualifyConversationId(platform, posted.conversationId || dm),
+      messageId: posted.messageId || "", text: body.text, listed, nowMs });
     await logEvent("followup_digest_sent", { user: userId, pending: pending.length, platform });
     return pending.length;
   } catch (error) {

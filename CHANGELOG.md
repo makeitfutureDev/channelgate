@@ -2,6 +2,13 @@
 
 ## 0.7.1 — in development
 
+- Teams and Google Chat: two new commands. `/home` shows the conversations you can talk in (the
+  same rule as Slack's App Home: only conversations you may use and are a member of), your open
+  conversations with links, and a private sign-in link to your Activity page. `/pending` lists the
+  threads waiting on your decision, with links — the twice-daily digest on demand. Both are
+  answered only to you: on Teams in your personal chat with the app (the channel just says where it
+  went), on Google Chat as a message only you can see. Asked in your personal chat, a `/pending`
+  list works like the digest: react ✅ to dismiss the threads it lists. Slack is unchanged.
 - Calls and chat now manage several conversations at once from one place. Chat with the agent in
   your direct message (all your conversations) or in a channel thread (that channel's
   conversations): ask what is open, search everything in a channel, read a thread, or send work

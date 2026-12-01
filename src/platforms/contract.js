@@ -109,6 +109,20 @@ export const CAPABILITY_SPEC = Object.freeze({
   //               messages only where the surface delivers them (src/gateway/platform-followups.ts)
   //   "none"    — no digests or nudges
   followupDigests: { default: "none", values: ["none", "history", "turns"] },
+  // How an answer meant for ONE person reaches them when they ask in a shared conversation (the
+  // personal `/home` and `/pending` answers, src/platforms/private-reply.ts):
+  //   "ephemeral"      — in place, visible only to them (Slack `chat.postEphemeral`)
+  //   "viewer"         — in place, as a private message only they and the app see (Google Chat
+  //                      `privateMessageViewer`)
+  //   "direct-message" — in their 1:1 chat with the bot (Teams has no private in-conversation message)
+  //   "none"           — not at all: such an answer is given only in a direct message
+  privateReplies: { default: "none", values: ["none", "ephemeral", "viewer", "direct-message"] },
+  // A person's own overview: the conversations they may use, their open conversations and a link
+  // to the Activity page.
+  //   "app-home" — the platform's own home surface (Slack App Home); there is no typed command
+  //   "command"  — the typed `/home`, answered privately (src/gateway/chat-home.ts)
+  //   "none"     — not available
+  homeOverview: { default: "none", values: ["none", "app-home", "command"] },
   // Live metadata and complete membership proof for audience-scoped specialist discovery.
   agentDirectory: { default: false },
   // Dedicated one-task conversations opened from a channel thread (`open_code_channel`):

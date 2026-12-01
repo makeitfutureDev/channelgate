@@ -23,6 +23,8 @@ const ALL_TOPICS = [
     '`/secrets` — Open Variables. Enter credential values only in the settings window only you can see, or the protected browser page; stored values are never shown or prefilled.',
     '`/files [folder]` — Browse, download, edit eligible text, or upload files with write access.',
     '`/sendfile <path>` — Open a workspace file for download.',
+    '`/home` — See the conversations you can talk in, your open conversations and a sign-in link to Activity, in a message only you can see.',
+    '`/pending` — List the threads waiting on your decision, with links: the follow-up digest on demand, in a message only you can see.',
     '`/status` — See the harness, model, effort and active/queued requests.',
     '`/jobs` — List running background jobs.',
     '`/model` — Open the harness, model and effort picker. Choose a combination and Apply.',

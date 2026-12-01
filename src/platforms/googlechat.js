@@ -89,6 +89,10 @@ export const googleChatAdapter = validatePlatformAdapter({
     proactivePost: true,
     proactiveDm: true, // spaces.findDirectMessage / spaces.setup
     followupDigests: "turns",
+    // A private message in the same space and thread that only its viewer and the app see
+    // (`privateMessageViewer`, app authentication).
+    privateReplies: "viewer",
+    homeOverview: "command",
     // spaces.get + the complete spaces.members.list roster (platforms/googlechat/agent-directory.js):
     // spaces join the agent directory and agent mail; DMs and group chats never do.
     agentDirectory: true,
