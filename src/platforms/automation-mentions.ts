@@ -16,7 +16,7 @@ import { capabilitiesFor } from "./registry.js";
 import { parseConversationId } from "./ids.js";
 import { liveConnector } from "./live.js";
 import { splitCode } from "./format/code-regions.ts";
-import { normalizeName } from "../slack/directory.js";
+import { normalizeName } from "./format/mentions.js";
 
 const EMPTY: MentionDirectory = { map: new Map(), maxWords: 1 };
 const TOKEN_RE: Record<string, RegExp> = {

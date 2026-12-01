@@ -1,6 +1,5 @@
 // Engine-facing mention text only. Native control text and admission keep their original shape.
-import { createMentionResolver } from "./format/mentions.js";
-import { normalizeName } from "../slack/directory.js";
+import { createMentionResolver, normalizeName } from "./format/mentions.js";
 
 export interface InboundMention { token: string; id: string; name?: string; bot?: boolean }
 export interface MentionDirectory { map: Map<string, string>; maxWords: number }
