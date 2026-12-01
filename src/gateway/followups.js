@@ -26,8 +26,10 @@ import {
 import { logEvent } from "../util/logger.js";
 import { getDb, toJson, fromJson, metaGet, metaSet } from "../db/index.js";
 import { asConnector, postNotice } from "../platforms/notify.js";
-import { threadIsComplete } from "./thread-completion.js";
+import { verifyFollowupCompletion } from "./followup-completion.ts";
 import { getSlackThread, slackThreadIsDone } from "./slack-threads.js";
+import { beforeDeadline, FOLLOWUP_CHECK_BUDGET_MS, uncheckedFollowupsNote, verifyFollowups } from "./followup-verification.ts";
+import { followupReadClient } from "./followup-read-client.ts";
 
 export const FOLLOWUP_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 const MAX_DIGEST_LINES = 25; // cap one DM digest (oldest-waiting first)
@@ -360,45 +362,57 @@ export async function formatPendingReport(pending, nowMs, getPermalink) {
 }
 
 // Permalink resolver for a Slack WebClient (the injectable half of formatPendingReport).
-const permalinkVia = (c) => async (channelId, threadTs) =>
-  (await c.chat.getPermalink({ channel: channelId, message_ts: threadTs }))?.permalink || "";
+const permalinkVia = (c, deadline = Date.now() + FOLLOWUP_CHECK_BUDGET_MS) => {
+  const reader = followupReadClient(c);
+  return async (channelId, threadTs) =>
+    (await beforeDeadline(() => reader.chat.getPermalink({ channel: channelId, message_ts: threadTs }), deadline))?.permalink || "";
+};
 
 // On-demand version of the digest (the `/pending` in-thread command): the caller's LIVE pending
 // list, formatted exactly like the scheduled DM. Empty list → a short friendly note instead of
 // silence (unlike the digest, the user explicitly asked).
+const verificationCursors = new Map();
 async function verifiedPending(c, userId, botUserId) {
-  const pending = [];
-  let unverified = 0;
-  for (const rec of pendingForUser(userId, botUserId)) {
-    try {
-      if (!await threadIsComplete(c, rec.channelId, rec.threadTs)) pending.push(rec);
-    } catch {
-      // Defer unverifiable threads; do not persist a dismissal on a transient API failure.
-      unverified++;
-    }
+  const candidates = pendingForUser(userId, botUserId);
+  const scope = `${userId}::${botUserId}`;
+  const next = verificationCursors.get(scope);
+  const startIndex = Math.max(0, candidates.findIndex((rec) => tkey(rec.channelId, rec.threadTs) === next));
+  const reader = followupReadClient(c);
+  const result = await verifyFollowups(candidates,
+    (rec, deadline) => verifyFollowupCompletion(reader, rec.channelId, rec.threadTs, deadline),
+    { limit: MAX_DIGEST_LINES, startIndex });
+  verificationCursors.delete(scope);
+  if (result.nextIndex !== null) {
+    const rec = candidates[result.nextIndex];
+    verificationCursors.set(scope, tkey(rec.channelId, rec.threadTs));
+    if (verificationCursors.size > 500) verificationCursors.delete(verificationCursors.keys().next().value);
   }
-  return { pending, unverified };
+  return result;
 }
 
 export async function buildPendingReportForUser(c, userId, botUserId, nowMs = Date.now()) {
   const { pending, unverified } = await verifiedPending(c, userId, botUserId);
-  if (unverified) return "I couldn’t verify completion reactions for every thread. Please try again shortly.";
-  if (!pending.length) return "✅ Nothing pending — I'm not waiting on your decision in any thread.";
+  const note = uncheckedFollowupsNote(unverified);
+  if (!pending.length) return note || "✅ Nothing pending — I'm not waiting on your decision in any thread.";
   const body = await formatPendingReport(pending, nowMs, permalinkVia(c));
-  return body + `\n\n_Reply in a thread to answer — it clears automatically once you do. Or react ✅ (or ✔️) to complete it._`;
+  return body + (note ? `\n\n${note}` : "") + `\n\n_Reply in a thread to answer — it clears automatically once you do. Or react ✅ (or ✔️) to complete it._`;
 }
 
 // Build and DM one user's digest of threads the AI is waiting on them for. Returns the count
 // (0 → nothing sent).
 export async function sendDigest(c, userId, botUserId, nowMs) {
-  let { pending } = await verifiedPending(c, userId, botUserId);
+  let { pending, unverified } = await verifiedPending(c, userId, botUserId);
   if (!pending.length) return 0;
 
   try {
     const links = new Map();
+    const permalink = permalinkVia(c);
     const resolveLink = async (channelId, ts) => {
       const key = tkey(channelId, ts);
-      if (!links.has(key)) links.set(key, await permalinkVia(c)(channelId, ts));
+      if (!links.has(key)) {
+        try { links.set(key, await permalink(channelId, ts)); }
+        catch { links.set(key, ""); }
+      }
       return links.get(key);
     };
     await formatPendingReport(pending, nowMs, resolveLink);
@@ -412,6 +426,7 @@ export async function sendDigest(c, userId, botUserId, nowMs) {
     pending = pending.filter(stillOpen);
     if (!pending.length) return 0;
     const text = (await formatPendingReport(pending, nowMs, resolveLink)) +
+      (unverified ? `\n\n${uncheckedFollowupsNote(unverified)}` : "") +
       `\n\n_Reply in a thread to answer — it clears automatically once you do. Or react ✅ to dismiss all listed threads (✔️ also works). I check at the start of your day and again early afternoon._`;
     if (pending.some((rec) => !stillOpen(rec))) return 0;
     const posted = await postNotice(connector, { conversationId: dm, text });

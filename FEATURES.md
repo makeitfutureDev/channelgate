@@ -6180,7 +6180,17 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   pending reports check current reactions before delivery. A `white_check_mark` (✅) on the
   root or latest reply suppresses the thread for all recipients; 👍 does not. Root checks remain
   effective after newer replies. Reply checks apply while that reply is latest. Long threads are
-  paginated; unreadable reaction state defers notifications until a later attempt.
+  paginated; unreadable reaction state defers notifications until a later attempt. On-demand
+  pending reports and scheduled digests retain successfully verified threads when other checks
+  fail, and state how many threads could not be checked. Verification visits oldest threads first,
+  displays up to 25 verified open threads and checks at most 50 candidates, three at a time, with
+  a five-second verification budget and at most two pages per thread per attempt. Budget-limited
+  requests continue through the backlog on retry; long-thread inspections resume completed pages
+  for up to 14 days (bounded in-memory cache, cleared on restart). Unchecked threads remain
+  eligible for later requests; no pending claim or dismissal is made for them. Permalinks have
+  a separate five-second lookup budget and fall back to channel labels. Slack follow-up reads fail
+  promptly on rate limits, honor Retry-After across reports, and do not use the normal long retry
+  queue; delivery continues through the normal connector.
 - Personal no-response nudge: each user chooses whether the bot posts one gentle reminder addressed
   to them when their last agent reply has gone quiet past a window (default 24h). The live user
   preference follows them across channels and DMs and is self-service in Slack App Home; admins can

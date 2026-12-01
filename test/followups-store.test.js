@@ -126,7 +126,7 @@ test("scheduled digest persists only the source threads visibly listed in the po
     },
   };
 
-  assert.equal(await followups.sendDigest(client, "U2", BOT, nowMs), 26);
+  assert.equal(await followups.sendDigest(client, "U2", BOT, nowMs), 25);
   const snapshot = followups.getDigestSnapshot("D2", "901.1");
   assert.equal(snapshot.threads.length, 25);
   assert.deepEqual(snapshot.threads[0], { channelId: "C2", threadTs: "300.1" });
@@ -135,7 +135,7 @@ test("scheduled digest persists only the source threads visibly listed in the po
   assert.match(postedText, /react ✅ to dismiss all listed threads \(✔️ also works\)/);
   // Only checkmark reactions complete work (completion-reactions.js); a 👍 emoji reaction never dismisses.
   assert.doesNotMatch(postedText, /👍/);
-  assert.match(postedText, /…and 1 more/);
+  assert.match(postedText, /couldn’t check 1 thread right now/);
 });
 
 test("scheduled digest without a returned Slack timestamp does not guess a snapshot key", async () => {

@@ -99,10 +99,10 @@ export async function threadHasCompletionReaction(client, channelId, threadTs) {
   return (await inspectThreadCompletion(client, channelId, threadTs)).completed;
 }
 
-export async function threadIsComplete(client, channelId, threadTs) {
+export async function threadIsComplete(client, channelId, threadTs, options = {}) {
   const row = getSlackThread(channelId, threadTs);
   if (row?.done_ms > 0) return true;
-  const inspected = await inspectThreadCompletion(client, channelId, threadTs);
+  const inspected = await inspectThreadCompletion(client, channelId, threadTs, options);
   if (!row) return inspected.completed;
   updateSlackThreadRootCompletion(channelId, { ts: threadTs }, inspected);
   return slackThreadIsDone(getSlackThread(channelId, threadTs));
