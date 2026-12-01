@@ -6394,6 +6394,11 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   current harness instead of "continuing on" one that never produced a session. → TEST-PLAN: Engines.
 - Per-thread engine directive: a message starting with `claude` or `codex` (e.g. "@bot codex build
   the feature") switches that thread's engine; it sticks until changed (persisted per channel).
+  Direct file attachments and files recovered from an earlier thread message do not suppress the
+  directive: the selected engine receives the remaining request and the files. A bare engine word
+  with a file processes that file. Anchored engine names and early explicit switch phrases share
+  parsing and selection across Slack, Teams and Google Chat; incidental mentions remain task text.
+  Synthetic fork tasks, native compaction and Slack model shortcuts keep their own selection.
   The `/model` wizard's "just this thread" scope sets the same override (plus per-thread model +
   effort), and its "this channel" scope sets it too when clicked inside a thread whose live session
   belongs to the other harness — "this channel" includes the thread you are standing in. An

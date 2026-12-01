@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- An explicit engine directive now selects that engine when a message carries a file, including
+  files recovered from earlier Slack thread messages. Slack, Teams and Google Chat share the
+  directive handling, and the engine receives the request without the directive prefix.
+
 - Updated the production cross-spawn dependency to 7.1.2 to resolve its security advisory.
 
 - SSH key removal and access revocation guidance now correctly says that open sessions close on

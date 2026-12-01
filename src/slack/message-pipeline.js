@@ -1,3 +1,5 @@
+import { applyEngineDirective } from "../gateway/engine-directive.ts";
+export { engineIdAlternation, engineIdOfWord } from "../gateway/engine-directive.ts";
 import { renderInboundMentions } from "../platforms/inbound-mentions.ts";
 import { deliverTurnAnswer, slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
 import { dispatchIncomingMessage, handledMessage } from "../gateway/message-flow.ts";
@@ -16,10 +18,10 @@ import { assertEngineSelectable } from "../engines/selection.js";
 // and event registrations and delegates here; this module must never import ./app.js.
 import { dispatchChatFeature, dispatchMessageText } from "../gateway/chat-feature.ts";
 import { getChannelEntry, upsertChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUser, getUsers, setUser, isAdmin, isApproved } from "../config/store.js";
-import { adapterFor, engineSupports, engineLabel, harnessOf, ENGINE_IDS } from "../engines/registry.js";
-import { HARNESS_IDS, isLicenseShapedId } from "../engines/license-state.js";
-import { namedSelection, selectionLabel } from "./license-controls.js";
-import { impliedLicensePool, selectableLicenses } from "../gateway/license-pool.js";
+import { engineSupports, engineLabel, harnessOf, ENGINE_IDS } from "../engines/registry.js";
+import { HARNESS_IDS } from "../engines/license-state.js";
+import { selectionLabel } from "./license-controls.js";
+import { impliedLicensePool } from "../gateway/license-pool.js";
 import { channelEngineRefusal } from "../gateway/channel-engines.js";
 import { plainFailureText, runFailureDiagnostics } from "../util/process-outcome.js";
 import { ensureChannelFolder, effectiveWorkDir } from "../gateway/folders.js";
@@ -289,24 +291,6 @@ export function fallbackContextFetcher({ threadContext = "", threadClean = false
 // explicitly — the user chose that harness, and silence about it reads as a broken failover
 // rather than a respected choice. Returns "" for any other failure so ordinary errors stay
 // unadorned.
-// Engine ids as a regex alternation, LONGEST FIRST. Some ids are prefixes of others
-// (`qwen` / `qwen-eu`), and JavaScript alternation is first-match, not longest-match: in id order
-// "qwen-eu build the thing" would match `qwen`, silently running an EU-pinned request on the other
-// provider's account and leaving "eu" glued to the front of the prompt.
-// `spoken(id)`: this id may also be written with spaces where it has hyphens ("codex eu" for
-// `codex-eu`) — the way a person says a license's name. engineIdOfWord() turns the match back
-// into the id.
-export function engineIdAlternation(ids = ENGINE_IDS, { spoken = () => false } = {}) {
-  return [...ids].sort((a, b) => b.length - a.length).map((id) => (spoken(id) ? id.replaceAll("-", "(?:-|[ \\t]+)") : id)).join("|");
-}
-export const engineIdOfWord = (word) => String(word || "").toLowerCase().replace(/\s+/g, "-");
-// A shipped license whose NAME is its id written with a space ("Codex EU" for `codex-eu`) is also
-// recognised that way, but only while it is switched on: where it is off, "codex eu rules" stays
-// the word `codex` and a task that starts with "eu". An id that is not its name read aloud
-// (`codex-channel`, an administrator-added license's opaque id) is never something to say.
-const spokenEngineId = (id) => id.includes("-") && !isLicenseShapedId(id) && isEngineEnabled(id)
-  && String(adapterFor(id)?.label || "").trim().toLowerCase().replace(/\s+/g, "-") === id;
-
 // The words offered are the other HARNESSES — a license of the same harness is moved to
 // automatically when the selection names it, and is never something to type. `engines` narrows
 // the offer to an explicit id list (tests).
@@ -1400,59 +1384,23 @@ const slackMessages = {
       if (!modelBelongsToEngine(await getThreadModel(entry.slug, threadKey), engineChoice)) await setThreadModel(entry.slug, threadKey, "");
       if (!effortBelongsToEngine(await getThreadEffort(entry.slug, threadKey), engineChoice)) await setThreadEffort(entry.slug, threadKey, "");
     }
-    // Engine directive: pick the engine for THIS thread. Two forms — (1) anchored: the message
-    // STARTS with "claude"/"codex" ("@bot codex build the feature"); (2) an explicit mid-sentence
-    // switch phrase ("try again with codex", "switch to codex", "use claude") — a switch verb
-    // immediately before the engine name, so an incidental mention ("the codex CLI") won't flip it.
-    // It sticks until changed; the rest of the message is the task.
-    if (!syntheticFork && !compactPassthrough && !shortcut && files.length === 0) {
-      const trimmed = prompt.trim();
-      const engineWords = engineIdAlternation(ENGINE_IDS, { spoken: spokenEngineId });
-      const anchored = new RegExp(`^(${engineWords})\\b[\\s:,.;–—-]*([\\s\\S]*)$`, "i").exec(trimmed);
-      // Only a switch INTENT near the START counts (index ≤ 12, allowing a short lead like
-      // "ok "/"please "), so a long message that merely mentions switching ("explain how to
-      // switch to codex in a script") doesn't flip the thread or get mangled.
-      let phrase = null;
-      if (!anchored) {
-        const m = new RegExp(`\\b(?:switch(?:ing)?\\s+to|use|using|try(?:\\s+again)?(?:\\s+with)?|retry(?:\\s+with)?|run\\s+(?:it|this|that)?\\s*(?:with|on|in))\\s+(${engineWords})\\b`, "i").exec(trimmed);
-        if (m && m.index <= 12) phrase = m;
-      }
-      if (anchored || phrase) {
-        // A harness word pins this conversation's selection for that harness (license + pool) —
-        // or, where the conversation runs on the other harness, the harness's own license with
-        // its other sign-ins to move to: nothing here asks which license, and the person named
-        // the harness. A license id pins exactly that license.
-        // …and a harness word in a thread somebody already pinned to a usable license of that
-        // harness names where the thread already is: its license and pool stay, instead of being
-        // traded for the conversation's default license of the harness.
-        const word = engineIdOfWord(anchored ? anchored[1] : phrase[1]);
-        const pinnedLicense = HARNESS_IDS.includes(word) ? await getThreadEngine(entry.slug, threadKey) : "";
-        const keepsPin = Boolean(pinnedLicense) && harnessOf(pinnedLicense) === word && selectableLicenses(word, effectiveMeta(meta)).includes(pinnedLicense);
-        const picked = keepsPin
-          ? { engine: pinnedLicense, licensePool: await getThreadLicensePool(entry.slug, threadKey) }
-          : namedSelection(word, effectiveMeta(meta), { noLicenseStep: true });
-        const eng = picked.engine;
-        if (!engineChoice) {
+    // Fork tasks, native compact commands and model shortcuts retain their own selection.
+    // Direct and recovered files do not suppress a user's explicit engine directive.
+    if (!syntheticFork && !compactPassthrough && !shortcut) {
+      const directive = await applyEngineDirective({
+        text: prompt, slug: entry.slug, threadKey, meta: effectiveMeta(meta), skipSelection: Boolean(engineChoice),
+        validate: async eng => {
           await assertEngineSelectable(eng, { meta });
-          if (await answeredRefusedPick(eng)) return;
-          engineSwitched = (await getThreadEngine(entry.slug, threadKey)) !== eng;
-          await setThreadEngine(entry.slug, threadKey, eng, { licensePool: picked.licensePool });
-          // A thread model/effort pinned by the /model wizard is engine-specific — switching the
-          // thread's harness drops whatever doesn't belong to the new one (mirrors the wizard).
-          if (!modelBelongsToEngine(await getThreadModel(entry.slug, threadKey), eng)) await setThreadModel(entry.slug, threadKey, "");
-          if (!effortBelongsToEngine(await getThreadEffort(entry.slug, threadKey), eng)) await setThreadEffort(entry.slug, threadKey, "");
-        }
-        if (anchored) {
-          prompt = anchored[2].trim();
-          if (!prompt) {
-            await client.chat.postMessage({ channel: event.channel, ...threadOpts, text: `✅ This thread now uses *${selectionLabel({ engine: eng, pool: picked.licensePool, meta: effectiveMeta(meta) })}*. What would you like me to do?` });
-            return;
-          }
-        } else {
-          // Strip just the switch phrase; keep the rest as the task, or continue from the thread
-          // when the whole message was the switch ("try again with codex").
-          prompt = trimmed.replace(phrase[0], " ").replace(/\s+/g, " ").trim();
-          if (!prompt) prompt = "Please try that again — continue with the most recent request in this thread.";
+          return !await answeredRefusedPick(eng);
+        },
+      });
+      if (directive?.refused) return;
+      if (directive) {
+        if (!engineChoice) engineSwitched = directive.switched;
+        prompt = directive.text;
+        if (!prompt && files.length === 0) {
+          await client.chat.postMessage({ channel: event.channel, ...threadOpts, text: `✅ This thread now uses *${selectionLabel({ engine: directive.engine, pool: directive.licensePool, meta: effectiveMeta(meta) })}*. What would you like me to do?` });
+          return;
         }
       }
     }

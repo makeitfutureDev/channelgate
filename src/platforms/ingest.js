@@ -1,3 +1,7 @@
+import { applyEngineDirective, parseEngineDirective } from "../gateway/engine-directive.ts";
+import { assertEngineSelectable } from "../engines/selection.js";
+import { channelEngineRefusal } from "../gateway/channel-engines.js";
+import { describeSelectionText } from "../gateway/license-pool.js";
 // Teams and Google Chat bindings for the shared incoming-message flow.
 import { isStopActiveCommand } from "./stop-active-command.ts";
 import { stopActiveTurn } from "../gateway/stop-active-turn.ts";
@@ -8,7 +12,7 @@ import { autoApproveUser } from "../gateway/user-auto-approval.js";
 import { upsertChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUser, setUser } from "../config/store.js";
 import { getDefaultChannelAccess, applyChannelTemplate, getDefaultNudges } from "../config/settings.js";
 import { effectiveWorkDir, ensureChannelFolder } from "../gateway/folders.js";
-import { runMessage } from "../gateway/run.js";
+import { runMessage, effectiveMeta } from "../gateway/run.js";
 import { referencedWorkspaceFiles } from "../gateway/reply-files.js";
 import { logEvent } from "../util/logger.js";
 import { platformOr, platformSupports } from "./registry.js";
@@ -177,6 +181,35 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       };
       if (!fork && onCommand && await onCommand({ message, sessionKey, entry, meta, authorIsAdmin, reply, replyCard, controls, ...pendingControls })) return { command: true };
       if (!fork && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, ...pendingControls })) return { command: true };
+      if (!fork && message.trigger !== "reaction") {
+        let directive;
+        try {
+          directive = await applyEngineDirective({ text: message.text, slug: entry.slug, threadKey: sessionKey, meta: effectiveMeta(meta),
+            validate: async engine => {
+              await assertEngineSelectable(engine, { meta });
+              const refusal = channelEngineRefusal(meta, engine);
+              if (refusal) { await reply(refusal); return false; }
+              return true;
+            },
+          });
+        } catch (error) {
+          await reply(error.message);
+          return { command: true };
+        }
+        if (directive?.refused) return { command: true };
+        if (directive) {
+          // Keep provider mention tokens in the engine-only text so normal mention rendering
+          // still supplies their identities. Only the bot's address precedes the directive.
+          let promptText = message.promptText ?? message.text;
+          for (const mention of message.mentions.filter(item => item.bot)) promptText = promptText.replaceAll(mention.token, "");
+          promptText = parseEngineDirective(promptText)?.task ?? directive.text;
+          message = { ...message, text: directive.text, promptText };
+          if (!message.text && !message.attachments.length) {
+            await reply(`This thread now uses ${describeSelectionText({ engine: directive.engine, pool: directive.licensePool, meta: effectiveMeta(meta) })}. What would you like me to do?`);
+            return { command: true };
+          }
+        }
+      }
       if (!fork && !message.attachments.length && message.trigger !== "reaction") {
         if (await dispatchMessageText({ text: message.text, channelId: message.conversationId, slug: entry.slug,
           actor: message.userId, threadKey: sessionKey, platform: adapter.id,

@@ -13026,6 +13026,17 @@ placeholders and `--network none`).
       there uses Codex; `@bot claude …` in a thread flips that thread to Claude and sticks; other
       channels still use the global default.
 - [ ] Per-thread directive parses punctuation variants ("codex:", "codex -", "codex build X").
+- [x] Regression: direct files, recovered Slack root files, a bare engine word with a file, and
+      early switch phrases select Claude/Codex and reach the engine without directive text;
+      text-only behavior remains unchanged. Shared Teams/Google Chat selection and attachment
+      delivery are exercised with fake connectors (`test/engine-directive-files.test.ts`).
+- [ ] Live after deployment, for Claude and again Codex in a disposable approved Slack thread
+      initially using the other harness: attach `brief.txt` containing a unique marker and send
+      `@bot claude summarize this file` / `@bot codex summarize this file`. Repeat with an early
+      switch phrase, a bare engine word plus file, and a text follow-up after the file-carrying root.
+      Pass: thread pin and run_config name the requested harness, the engine request has no
+      directive prefix, the file path reaches the engine, and its reply reports the marker.
+      Clear the thread pin afterwards. Teams/Google Chat live acceptance remains on hold.
 - [x] Unit: existing threads stick to the engine that minted their session when the channel/global
       harness changes (no forced fresh session); an explicit per-thread/per-run ask still switches;
       new/unlabeled/matching sessions never trigger a switch (`test/session-engine.test.js`,
