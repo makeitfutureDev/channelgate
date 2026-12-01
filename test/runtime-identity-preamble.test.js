@@ -223,7 +223,12 @@ for (const engine of ["claude", "codex"]) {
       assert.match(prompt, /operator-home mount is available ONLY to a trusted admin author.*Admin\/Full-access channel while that gateway switch is on/);
       // Whether or not this run has it, the note says what a granted mount contains, so a
       // hypothetical "what if Full access is on?" answer cannot shrink it (SKL-16).
-      assert.match(prompt, /When granted, that mount is the daemon user's WHOLE home, read-write: other conversations' work folders, repositories, the gateway runtime root and database, logs and credential stores; only the container engine's storage is masked\./);
+      assert.match(prompt, /When granted, that mount is the daemon user's WHOLE home, read-write: other conversations' work folders, repositories, the gateway runtime root and database, logs and metadata\./);
+      // ...and that the gateway's own credential stores are masked out of it (2026-12-02).
+      assert.match(prompt, /Masked inside it .*the container engine's storage and the gateway's own credential stores/);
+      assert.match(prompt, /settings\.json/);
+      assert.match(prompt, /Claude `\.credentials\.json` and Codex `auth\.json` login files \(their session histories stay visible\)/);
+      assert.doesNotMatch(prompt, /only the container engine's storage is masked/);
     }
   });
 }

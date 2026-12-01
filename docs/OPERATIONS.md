@@ -627,8 +627,19 @@ nothing in such a folder that the channel must not see.
 **Admin channels can access the host home** (Settings → Container runtime, off by default)
 widens only current organization admins' runs in Admin/Full-access channels. Those runs get
 read-write access to the gateway user's home at its identical path, including repositories,
-other channels, logs, metadata and credential stores. Container-engine storage stays masked;
-the grant does not provide host root access or the host's process namespace.
+other channels, logs, metadata and `gateway.db`. Container-engine storage and the gateway's own
+credential stores stay masked: the runtime root's `config/` (`settings.json`, `egress-ca/`, DR
+keys, service-account keys, `internal-auth.json`), `engine-state/` (engine homes and license
+sign-ins), `update-backups/`, `run-tmp/` and `.backup-key`, the daemon's `.env` (in its working
+directory) and `~/service.env`, and the operator's Claude `.credentials.json` (in
+`$CLAUDE_CONFIG_DIR` or `~/.claude`) and Codex `auth.json` (in `$CODEX_HOME` or `~/.codex`).
+Each path is resolved from the live configuration and masked only when it exists inside the
+home; a directory gets an empty tmpfs, a file a read-only `/dev/null` bind. The kernel detaches a
+file mask when the host replaces that file by rename (Claude Code does on every token refresh),
+so before each turn the daemon checks a running admin container's masks through
+`/proc/<pid>/root` and rebuilds it — after the runs inside finish — when one fell off. Operations
+that need those files (the DR scripts' `config/dr/`, `npm run restore`) run on the host or in a
+`/sudo` thread. The grant does not provide host root access or the host's process namespace.
 
 Non-admin members and guests use a separate project container even when this switch is on.
 They keep Worker with the channel's Auto/Lean options and cannot read outside the declared

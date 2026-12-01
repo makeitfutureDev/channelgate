@@ -2,6 +2,15 @@
 
 ## 0.7.1 — in development
 
+- Security: with *Admin channels can access the host home* switched on, an admin's container no
+  longer sees the gateway's own credential files inside the mounted home. The gateway
+  configuration folder (`settings.json` with every platform token and service-account key, the
+  egress CA key, DR keys), the gateway's engine homes and license sign-ins, update snapshots, the
+  backup key, the daemon's `.env`/`service.env` and the operator's Claude and Codex login files
+  now appear empty there; session histories, `gateway.db`, repositories and other conversations
+  stay visible. Existing admin containers are rebuilt on their next turn, and a container whose
+  hidden login file was replaced by a token refresh is rebuilt before its next turn. Takes effect
+  after a gateway restart; no image rebuild is needed.
 - Asking for a share link to a file without naming a duration now produces a 24-hour public link
   straight away instead of a question first; the agent then says it lasts 24 hours, that anyone
   with the URL can open it, and offers a different duration. A duration you name is used as given,

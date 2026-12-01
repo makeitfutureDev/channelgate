@@ -85,6 +85,10 @@ function networkPolicyNote(allowNetwork, { host = false, enforced = false, rawNe
   return `Network policy for THIS attempt: **${allowNetwork ? "on" : "off"}**. This current network policy supersedes earlier turns and cached results. ${policy} ${enforcement}${proof}`;
 }
 
+// What the operator-home mount hides (src/runtimes/container/operator-home-masks.ts). One sentence,
+// shared by the per-attempt note; the guide reference says the same in prose.
+export const OPERATOR_HOME_MASK_SUMMARY = "Masked inside it (an empty directory, an empty read-only file, or permission denied): the container engine's storage and the gateway's own credential stores — the gateway config directory (settings.json, the egress CA key, DR and service-account keys, the daemon IPC secret), its engine homes and license sign-ins, update snapshots, the backup key, the daemon's `.env`/`service.env`, and the operator's Claude `.credentials.json` and Codex `auth.json` login files (their session histories stay visible). `gateway.db` is not masked; read gateway settings through the gateway tools, never by opening those files.";
+
 export function containerAccessNote(target) {
   if (target?.backend === "host") {
     return "**Direct host access for this run:** **enabled by `/sudo`**. The engine process runs as the gateway daemon's OS user with the host filesystem, processes, HOME, installed commands, and network directly available. There is no channel-container boundary for this attempt. Only organization-admin messages are admitted to this sudo thread.";
@@ -97,11 +101,13 @@ export function containerAccessNote(target) {
   const access = homes.length
     ? `This channel's resolved runtime includes the operator-home mount at ${homes.map((home) => JSON.stringify(home)).join(", ")}. This is an admin-author runtime. Non-admin authors run in a separate project-only container with their normal Worker tools; they cannot see this mounted home or this container's engine state.`
     : "This channel's resolved runtime has no operator-home mount. The working folder, clean workspace and artifacts remain its host directory mounts; non-admin authors keep their normal channel tool permissions and cannot see the operator home.";
+  const masks = homes.length ? target.container.mounts.filter((m) => m.kind === "mask" && m.target) : [];
+  const maskNote = masks.length ? ` Masked in this run's mount: ${masks.map((m) => JSON.stringify(m.target)).join(", ")}.` : "";
   const extras = extraFolderDirectories(target);
   const extraNote = extras.length
     ? ` Additional folders an admin declared for this channel are mounted at their identical host paths: ${describeExtraFolders(extras)}. A read-only one refuses writes at the kernel. Nothing else outside the folders named here is mounted.`
     : "";
-  return `**Container access for this run:** gateway setting \`containerFullAccessHome\` is **${setting}**. ${access}${extraNote} The operator-home mount is available ONLY to a trusted admin author's run in an Admin/Full-access channel while that gateway switch is on; with the switch off, Admin adds no home mount. When granted, that mount is the daemon user's WHOLE home, read-write: other conversations' work folders, repositories, the gateway runtime root and database, logs and credential stores; only the container engine's storage is masked. The container remains the filesystem/process boundary. \`$HOME\` and \`~\` still refer to the channel's own home volume, not the operator's home. See the \`gateway-usage\` skill's \`references/administration.md\` for the boundary and the optional grant.`;
+  return `**Container access for this run:** gateway setting \`containerFullAccessHome\` is **${setting}**. ${access}${extraNote} The operator-home mount is available ONLY to a trusted admin author's run in an Admin/Full-access channel while that gateway switch is on; with the switch off, Admin adds no home mount. When granted, that mount is the daemon user's WHOLE home, read-write: other conversations' work folders, repositories, the gateway runtime root and database, logs and metadata. ${OPERATOR_HOME_MASK_SUMMARY}${maskNote} The container remains the filesystem/process boundary. \`$HOME\` and \`~\` still refer to the channel's own home volume, not the operator's home. See the \`gateway-usage\` skill's \`references/administration.md\` for the boundary and the optional grant.`;
 }
 
 // The container's process budget, and what the daemon just did about it. A container's limit counts

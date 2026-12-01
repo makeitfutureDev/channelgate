@@ -514,8 +514,15 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   gateway-wide *Admin channels can access the host home* switch (Settings → Container runtime,
   `containerFullAccessHome`, OFF by default): only a currently authorized organization admin's
   run in an Admin-mode channel gets the daemon user's WHOLE home read-write at its identical
-  path — other channel folders, repositories, gateway metadata and credential stores — with
-  the container engine's storage masked. Non-admin members and guests use a separate project
+  path — other channel folders, repositories, the gateway runtime root, `gateway.db` and
+  metadata — with the container engine's storage and the gateway's OWN credential stores masked
+  (`src/runtimes/container/operator-home-masks.ts`): the runtime root's `config/`,
+  `engine-state/`, `update-backups/`, `run-tmp/` and `.backup-key`, the daemon's `.env` and
+  `service.env`, and the operator's Claude `.credentials.json` and Codex `auth.json` (their
+  session histories stay visible). Each is resolved from the live configuration
+  (`CHANNELGATE_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`) and masked only when it exists inside the
+  home — a tmpfs over a directory, a read-only `/dev/null` bind over a file — and `ensureUp`
+  rebuilds a running container whose mask a host-side rename detached. Non-admin members and guests use a separate project
   container, retain Worker with the selected Auto/Lean options, and cannot read the operator
   home, other channels or admin engine histories. The daemon checks the author's current role
   when resolving each foreground or background spawn; metadata, prompt text and a stored job's

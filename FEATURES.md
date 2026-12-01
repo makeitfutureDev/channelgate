@@ -8207,10 +8207,34 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   surfaces and redacted outputs. → TEST-PLAN: Container runtime (resumed access facts).
 - **What a granted home mount contains:** the same access note always states that a granted
   operator-home mount is the daemon user's whole home, read-write — other conversations' work
-  folders, repositories, the gateway runtime root and database, logs and credential stores — with
-  only the container engine's storage masked, so a hypothetical "what if Full access is on"
-  answer in a channel without the grant cannot understate it. → TEST-PLAN: Container runtime
-  (granted home scope note).
+  folders, repositories, the gateway runtime root and database, logs and metadata — and which
+  stores are masked out of it (below), so a hypothetical "what if Full access is on" answer in a
+  channel without the grant cannot understate it. A granted run's note also lists the exact
+  masked paths of that run. → TEST-PLAN: Container runtime (granted home scope note).
+- **The gateway's own credential stores are hidden from the home mount** (2026-12-02): inside an
+  admin's operator-home mount, besides the container engine's storage, the runtime root's
+  `config/` (`settings.json`, `egress-ca/`, DR keys, service-account keys, `internal-auth.json`),
+  `engine-state/` (the gateway's engine homes and every license sign-in), `update-backups/`
+  (copies of the configuration and `.env`), `run-tmp/` (direct-host per-run credential files) and
+  `.backup-key`, the daemon's `.env` (its working directory) and `~/service.env`, and the
+  operator's Claude `.credentials.json` and Codex `auth.json` are masked — a directory by an empty
+  tmpfs, a file by a read-only `/dev/null` bind (`src/runtimes/container/operator-home-masks.ts`).
+  Paths come from the live configuration (`CHANNELGATE_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
+  the daemon's working directory), follow symlinks, and are masked only when they exist strictly
+  inside the mounted home; a mask under a work folder or additional folder bind still applies
+  because masks are deeper. Session histories (`projects/`, `history.jsonl`, Codex `sessions/`),
+  `gateway.db`, the control-socket directory and repositories stay visible. The masks are part of
+  both create-time fingerprints, so an existing admin container is rebuilt on its next turn (after
+  the runs inside finish). Because the kernel detaches a file mask when the host replaces that
+  file by rename — Claude Code does on every token refresh — `ensureUp` checks a running
+  container's masks through `/proc/<pid>/root` before each turn and rebuilds it when one fell off.
+  Members, guests, Worker channels and admin channels without the switch are unchanged. Known
+  limits: the masks stop accidental disclosure, not a determined admin run, which can still write
+  the gateway checkout or shell startup files in the home; `gateway.db`, its backups and replicas
+  still hold channel/personal secrets in plain text; operator tools' own credential stores (`~/.ssh`,
+  `~/.config/gh`, …) are not masked; and DR or restore work that reads `config/dr/` or
+  `.backup-key` runs on the host or in a `/sudo` thread. → TEST-PLAN: Container runtime (admin
+  home credential masks).
 - **Host gateway store attribution:** attempt prompts separately report whether the gateway's
   runtime directory and database are covered by resolved host mounts, without naming unmounted
   host paths. Container-local `/opt/channelgate`, `/home/agent` state and parent scaffolding

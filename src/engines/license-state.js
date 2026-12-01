@@ -18,7 +18,7 @@
 // registry. settings.js pushes the stored records in (`setLicenseRecords`) whenever it reads a
 // changed list, so both processes that open settings.json converge without a restart.
 import path from "node:path";
-import { gatewayRoot } from "../config/paths.js";
+import { engineStateDir } from "../config/paths.js";
 
 export const HARNESSES = Object.freeze([
   Object.freeze({ id: "claude", label: "Claude Code" }),
@@ -365,7 +365,7 @@ export const removedLicenseIds = () => [...removedLicenses];
 // On the gateway host, one 0700 directory per license; never mounted into a channel container.
 export function licenseLoginHome(id) {
   if (!isLicenseShapedId(id)) throw new Error("not a license id");
-  return path.join(gatewayRoot(), "engine-state", "licenses", id);
+  return path.join(engineStateDir(), "licenses", id);
 }
 // Inside a container, a directory in the channel's own HOME volume: the license's session
 // transcripts live there, apart from every other license's, and nothing of the host login does.

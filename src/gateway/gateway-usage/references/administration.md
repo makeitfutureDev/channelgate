@@ -259,10 +259,17 @@ is visible in full at its identical absolute path; unrelated host directories ar
 Settings → Container runtime → **Admin channels can access the host home**
 (`containerFullAccessHome`, off by default) adds a read-write bind mount of that home at its
 identical absolute path ONLY for a current organization admin's run in an Admin/Full-access
-channel. It includes other channels' folders and memory, repositories, gateway configuration,
-logs, metadata and credential stores. Container-engine storage stays masked. This does not
-mount the whole host filesystem or provide host root access. The switch is gateway-wide and
-no MCP tool can flip it; Auto, Lean or a claimed role cannot enable the grant.
+channel. It includes other channels' folders and memory, repositories, the gateway runtime root
+and `gateway.db`, logs and metadata. Masked inside it (an empty directory, an empty read-only
+file, or permission denied): the container engine's storage and the gateway's own credential
+stores — the gateway config directory (`settings.json`, the egress CA key, DR and
+service-account keys), its engine homes and license sign-ins (`engine-state/`), update
+snapshots, the backup key, the daemon's `.env`/`service.env`, and the operator's Claude
+`.credentials.json` and Codex `auth.json` login files. Session histories beside those login
+files stay visible. Read gateway settings, guide overrides, the MCP catalog and licenses through
+the gateway tools, never by opening those files. This does not mount the whole host filesystem
+or provide host root access. The switch is gateway-wide and no MCP tool can flip it; Auto, Lean
+or a claimed role cannot enable the grant.
 
 **Non-admin members and guests see only project mounts, including in Admin mode.** They get
 Worker with the channel's Auto/Lean options in a separate project container. It has its own
