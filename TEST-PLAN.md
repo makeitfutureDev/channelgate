@@ -1,5 +1,63 @@
 # ChannelGate — Test Plan
 
+## Teams and Google Chat reminder pings, delete markers and loop stop (0.7.1, 2026-12-02)
+
+Automated:
+
+```sh
+node --test test/reminder-notify-mentions.test.js test/teams-reminder-ack.test.js test/platform-run-details.test.js test/session-controls.test.js test/schedule-reminder-prefix.test.js test/scheduler-ack-timing.test.js test/scheduler-ack-retry.test.js
+```
+
+- Slack regression: a reminder with `notify: channel` posts exactly `<!channel> ⏰ *Reminder:* …`;
+  with `notify: user` + ack `<@U2> ⏰ *Reminder:* …` and the `:white_check_mark:` hint; its 2nd
+  notice keeps `<@U2> 🔔 *Reminder — 2nd notice:* …`.
+- Teams: an Acknowledge reminder for a person carries `msteams.entities` with the person's id and
+  name and the matching `<at>` TextBlock, as does its 2nd notice, and the activity text stays
+  "⏰ Reminder: …"; a plain reminder posts `<at>Name</at> ⏰ **Reminder:** …` with the entity; a
+  channel-wide reminder has no entity and no `<at>`/`<!channel>` (saved `<!channel>` → `@channel`,
+  saved `<at>` defanged); a scheduled task's "Running" announcement and a direct-in-channel result
+  carry the person's mention entity; no Slack markup anywhere.
+- Google Chat: a channel-wide reminder starts with `<chat-user data-user="users/all">` and the
+  saved `<users/all>` is defanged; a person stored by email is mentioned by the roster's numeric
+  id in the Acknowledge card message's text.
+- `notifyMention` follows `broadcast`/`mentionSyntax` (Slack `<!channel>`/`<@U…>`, Teams null for
+  channel, invalid ids refused, display names escaped in the tag only).
+- Teams (Claude and Codex results): when the final answer edit fails, the leftover working
+  message is edited to `_Finished — the answer is below._` and `deleteActivity` is never called;
+  the test fails if `deleteTombstone` is removed from the Teams adapter.
+- Loops: `/loop stop`, `/stop`, `/cancel` and `/clear` by a non-admin who did not start the loop
+  drop it; while another person's request runs, a non-admin's `/stop` is still refused (loop
+  kept) and an admin's stops both; a running tick is stopped by any participant's `/stop`.
+
+Live acceptance (Teams test tenant and Google Chat test space per docs/PLATFORMS.md; members A and
+C approved, admin B). Reminder cases are engine-independent (no engine runs); loop cases need
+Claude (Codex cannot pace a loop); the delete-marker case runs on Claude and on Codex:
+
+1. `TEAMS-PING-01` (engine-independent) — in the Teams test channel, A: "@bot remind me in 2
+   minutes to rotate the keys, acknowledgement required". Pass: the Acknowledge card shows
+   "@A" as a real mention (hover card) and A gets a Teams activity-feed notification; the
+   2nd-notice card notifies A again; nothing shows `<@`, `<!channel>` or `:white_check_mark:`.
+2. `TEAMS-PING-02` (engine-independent) — A: "@bot remind me in 2 minutes to stretch" (no
+   acknowledgement). Pass: the text message starts with a real "@A" mention and A is notified.
+3. `TEAMS-PING-03` (engine-independent) — A: "@bot remind this channel in 2 minutes to submit
+   timesheets". Pass: the reminder posts with no `<!channel>`, `@channel` mention or fake ping, and
+   no member gets a mention notification (Teams bots cannot mention a channel).
+4. `GCHAT-PING-01` (engine-independent) — repeat 1 and 3 in the Google Chat test space. Pass: the
+   person reminder mentions A (notification) and the channel reminder mentions "@all" (every
+   member notified); no Slack markup.
+5. `TEAMS-TOMBSTONE-01` (Claude, Codex) — in a Teams personal chat, ask for a long answer while
+   provoking a failed final edit (e.g. edit-rate exhaustion from a second concurrent conversation,
+   or a throttling proxy). Pass: the answer appears as a new message and the earlier working message
+   reads "Finished — the answer is below."; no "This message has been deleted." appears. If the
+   final edit cannot be made to fail, record the case as not executed.
+6. `TEAMS-LOOPSTOP-01` (Claude) — in the Teams test channel A starts "@bot /loop 2m tell me the
+   UTC minute; stop after 3 ticks". C (approved, not admin) sends "@bot /loop stop". Pass: "Loop
+   stopped — removed 1 pending loop tick" and no further ticks. Repeat with C sending "@bot /stop"
+   and "@bot /clear" on fresh loops: each stops the loop.
+7. `TEAMS-LOOPSTOP-02` (Claude, Codex) — while A's long request runs (no loop), C sends "@bot
+   /stop". Pass: refused ("Only the run author or an administrator …"); B's "@bot /stop" stops it.
+8. `GCHAT-LOOPSTOP-01` (Claude) — repeat 6 in the Google Chat test space (threaded).
+
 ## Teams and Google Chat `/home` and `/pending` (0.7.1, 2026-12-02)
 
 Automated:
@@ -264,14 +322,13 @@ node --test test/session-controls.test.js test/native-loop.test.js test/loop-sto
   reaches the quoted session in an unthreaded Google Chat space; `/loop 5m <task>` and `/compact`
   are turns. `/context` reports only its own session's last turn. `/compact` passes through on
   Claude and is refused with the reason on Codex. `/loop` shows cadence, next tick, budget and
-  owner; `/loop stop` refuses another person's loop for a non-admin and leaves other sessions'
-  loops alone. `/stop` refuses to drop another person's loop and drops the author's; `/clear` drops
-  it and says so. `/tasks` lists running (and whose), queued and the loop. Teams ingest arms a
+  owner; `/loop stop` by any admitted participant ends it (Slack's rule, 2026-12-02) and leaves
+  other sessions' loops alone. `/stop`, `/cancel` and `/clear` drop the loop for any participant;
+  `/clear` says so; another person's running request still refuses a non-admin's `/stop`. `/tasks` lists running (and whose), queued and the loop. Teams ingest arms a
   delivered turn's loop in its own session with the Teams stop hint and records `/context`; a
   failed turn arms nothing. Controls never start an engine on Teams or Google Chat. A scheduled
-  tick waits for a running turn in the session lane, re-arms with the Teams hint, refuses another
-  participant's `/stop` and is stopped by its creator's; a lane that refuses a tick marks it
-  aborted.
+  tick waits for a running turn in the session lane, re-arms with the Teams hint and is stopped by
+  any participant's `/stop`; a lane that refuses a tick marks it aborted.
 
 Live acceptance (loops: Claude only — Codex cannot pace a loop, and step 6 checks that it says so;
 the other controls on both engines):
@@ -284,8 +341,8 @@ the other controls on both engines):
    Automations (Teams) lists the loop; "@bot /loop" shows next tick and ticks left.
 3. While a tick is due, A sends a normal question in the thread. Pass: the question and the tick
    never run at the same time (one waits, the waiting one says it is queued or simply follows).
-4. C sends "@bot /loop stop". Pass: refused (only the starter or an admin). A sends it. Pass:
-   "Loop stopped — removed 1 pending loop tick"; no further ticks.
+4. C (not the starter, not an admin) sends "@bot /loop stop". Pass: "Loop stopped — removed 1
+   pending loop tick"; no further ticks (Slack parity since 2026-12-02).
 5. A starts another loop, then sends "@bot /clear". Pass: "Session cleared … Its loop was stopped
    too." and no further ticks.
 6. On Codex, A asks "@bot keep checking the time every 2 minutes". Pass: the agent says it cannot

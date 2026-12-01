@@ -37,8 +37,10 @@ converting or relabelling it.
   `expected_prompt` read from `list_schedules`. Sudo is never inherited from a source `/sudo`
   thread, and `sudo:false` restores the container for future fires.
 - `description` — short title shown in the "Running:" announcement.
-- `notify` — who gets pinged: `"channel"` (@channel, default), `"user"` (pass a Slack user id in
-  `notify_user`), or `"none"` (quiet). Leave it unset unless the user asked for a specific person
+- `notify` — who gets pinged: `"channel"` (@channel, default), `"user"` (pass the person's user id
+  in `notify_user`; it defaults to you), or `"none"` (quiet). The gateway renders the ping in this
+  chat system's own mention form. Teams bots cannot mention a whole channel, so a channel-wide
+  reminder there posts without a ping; use `"user"` when one person must be notified on Teams. Leave it unset unless the user asked for a specific person
   or for silence — a plain "remind me" means the default.
 - `delivery` (task schedules only) — leave it unset (`"standard"`: announces every run and threads
   its result) unless the user asked otherwise. `"channel"` posts the result directly at channel

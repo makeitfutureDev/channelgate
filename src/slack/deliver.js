@@ -17,15 +17,18 @@ import { footerBlocks, footerButtons, footerText, menuBlocks, noticeWithMenuBloc
 import { asConnector, postNotice } from "../platforms/notify.js";
 import { slackThreadFor } from "./thread-keys.js";
 import { rememberPostedOwn } from "../platforms/own-posts.ts";
+import { withNotifyMention } from "../platforms/notify-mentions.ts";
 
 // `ownPost` ({ kind, sessionKey, ownerId }) marks an unattended report people may answer under
 // without a mention on surfaces that declare `ownPostReplies` (src/platforms/own-posts.ts).
-export async function deliverResult(client, { channel, threadKey, result, dir, footer = false, trustedPrefix = "", uploadFile, ownPost = null } = {}) {
+// `notifyMention` is the same trusted ping for another surface, already in its native form
+// (platforms/notify-mentions.ts); it goes in front of the first chunk with its entities.
+export async function deliverResult(client, { channel, threadKey, result, dir, footer = false, trustedPrefix = "", notifyMention = null, uploadFile, ownPost = null } = {}) {
   if (client?.platform && typeof client.post === "function") {
     const directory = dir !== undefined ? dir : await client.directory(channel).catch(() => null);
-    const formatted = formatOutboundFor(client.platform, result?.content || "", { directory });
-    // The prefix is renderer-specific trusted markup; do not carry Slack controls onto other
-    // platforms. Scheduling on those platforms currently delivers without a broadcast mention.
+    // The prefix is renderer-specific trusted markup; Slack controls never reach another platform.
+    // Its native mention is added after the model text was formatted and defanged.
+    const formatted = withNotifyMention(formatOutboundFor(client.platform, result?.content || "", { directory }), notifyMention);
     const posted = await postFormatted(client, { conversationId: channel, threadKey, formatted,
       footer: footer ? footerText(result) : "" });
     if (ownPost && client.capabilities?.ownPostReplies === true) {

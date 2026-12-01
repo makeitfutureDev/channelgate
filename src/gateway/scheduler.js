@@ -24,7 +24,8 @@ import { platformSupports } from "../platforms/registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { nameConversationMentions } from "../platforms/automation-mentions.ts";
 import { isSlackTs } from "../slack/thread-keys.js";
-import { newAckId, reminderAckButtons, reminderAckCard, reminderAckChatCard } from "./reminder-acks.ts";
+import { ackByCheckmark, newAckId, reminderAckButtons, reminderAckCard, reminderAckChatCard } from "./reminder-acks.ts";
+import { notifyMention, noticeWithMention, plainSlackControls, slackNotifyMarkup } from "../platforms/notify-mentions.ts";
 import { rememberOwnPost } from "../platforms/own-posts.ts";
 
 const MAX_CONCURRENT_SCHED = 5; // most schedules allowed to run at once (runaway fan-out backstop)
@@ -128,8 +129,10 @@ async function deliverScheduledResult(client, sched, result, threadTs, deliver, 
   }
   const outcome = result.automationOutcome;
   const content = result.content?.trim() || (outcome ? `Automation ${outcome.status}: ${outcome.summary}` : "Automation task outcome was not reported.");
+  const direct = sched.delivery === "channel";
   await deliver(client, { channel: sched.channelId, threadKey: threadTs || undefined,
-    result: { ...result, content }, trustedPrefix: sched.delivery === "channel" ? notifyPrefix(sched) : "", ownPost });
+    result: { ...result, content }, trustedPrefix: direct ? notifyPrefix(sched) : "",
+    ...(direct && !slackNotifyMarkup(sched.channelId) ? { notifyMention: await surfaceMention(client, sched.channelId, sched) } : {}), ownPost });
   // The announcement that roots the result's thread continues the same session.
   if (threadTs && ownPost?.sessionKey) {
     try { rememberOwnPost({ conversationId: sched.channelId, messageId: threadTs, threadKey: threadTs, root: true, ...ownPost }); }
@@ -158,12 +161,31 @@ function minuteKey(d) {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}-${d.getHours()}-${d.getMinutes()}`;
 }
 
-// The notify ping prefix: @channel, @person, or nothing ("none" = quiet, no notification).
+// The notify ping prefix: @channel, @person, or nothing ("none" = quiet, no notification). This is
+// Slack mrkdwn; every other surface gets its own native mention through surfaceMention().
 function notifyPrefix(sched) {
   if (sched.notify === "channel") return "<!channel> ";
   if (sched.notify === "user" && sched.notifyUserId) return `<@${sched.notifyUserId}> `;
   return "";
 }
+
+// The same ping on a non-Slack surface (platforms/notify-mentions.ts): a Google Chat inline mention
+// (`users/all` for the space), a Teams mention entity, or null — Teams bots cannot mention a whole
+// channel, so a channel-wide notify posts there without a ping rather than with fake markup.
+async function surfaceMention(client, conversationId, setting) {
+  try { return await notifyMention(conversationId, setting, { connector: asConnector(client) }); } catch { return null; }
+}
+
+// A gateway notice in the destination's own form: Slack mrkdwn with the inline prefix, or standard
+// Markdown run through the surface formatter (which defangs any control sequence in the saved text)
+// with the native mention in front.
+async function notifyNotice(client, setting, conversationId, { slack, markdown }) {
+  if (slackNotifyMarkup(conversationId)) return { text: `${notifyPrefix(setting)}${slack}` };
+  return noticeWithMention(conversationId, markdown, await surfaceMention(client, conversationId, setting));
+}
+
+// "React ✅ to acknowledge." on a surface without the Acknowledge button. Slack keeps its emoji code.
+const plainAckHint = (emoji) => (ackByCheckmark({ ackEmoji: emoji }) ? "✅" : `:${emoji}:`);
 
 // The text of a reminder post, without the label the renderer is about to add. People (and agents
 // writing a `create_schedule` prompt) naturally phrase a reminder as "Reminder: review the QA
@@ -198,7 +220,8 @@ export async function taskDeliveryThread(client, sched, title, now = new Date(),
     if (sched.dailyThreadDate === date && sched.dailyThreadTs) return sched.dailyThreadTs;
     const anchor = await postNotice(client, {
       conversationId: sched.channelId,
-      text: resultAnchor ? `⏰ *Automation reports:* ${title}` : `${notifyPrefix(sched)}⏰ *Running:* ${title}`,
+      ...(resultAnchor ? { text: `⏰ *Automation reports:* ${title}` }
+        : await notifyNotice(client, sched, sched.channelId, { slack: `⏰ *Running:* ${title}`, markdown: `⏰ **Running:** ${title}` })),
     });
     const anchorThread = anchor?.threadKey || anchor?.messageId || null;
     if (anchorThread) {
@@ -211,7 +234,7 @@ export async function taskDeliveryThread(client, sched, title, now = new Date(),
 
   const announcement = await postNotice(client, {
     conversationId: sched.channelId,
-    text: `${notifyPrefix(sched)}⏰ *Running:* ${title}`,
+    ...await notifyNotice(client, sched, sched.channelId, { slack: `⏰ *Running:* ${title}`, markdown: `⏰ **Running:** ${title}` }),
   });
   return announcement?.threadKey || announcement?.messageId || null;
 }
@@ -330,15 +353,25 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
       // Teams and Google Chat acknowledge with a native Acknowledge button (and ✅ where the
       // reaction reaches the gateway); the card names the ack row, so its id is minted first.
       const ackId = sched.ack && reminderAckButtons(sched.channelId) ? newAckId() : "";
-      const posted = await postNotice(client, {
-        conversationId: sched.channelId,
-        text: ackId ? `⏰ Reminder: ${body}` : `${notifyPrefix(sched)}⏰ *Reminder:* ${body}${ackHint}`,
-        ...(ackId ? {
-          card: reminderAckCard({ ackId, heading: "⏰ Reminder", body, ackEmoji: sched.ackEmoji }),
-          chatCard: reminderAckChatCard({ ackId, heading: "⏰ Reminder", body, ackEmoji: sched.ackEmoji }),
-        } : {}),
-        ownPost: { kind: "reminder" },
-      });
+      let notice;
+      if (slackNotifyMarkup(sched.channelId)) {
+        notice = { text: `${notifyPrefix(sched)}⏰ *Reminder:* ${body}${ackHint}` };
+      } else {
+        // Teams/Google Chat: the notify ping in the surface's own mention form. A Teams mention
+        // entity rides the Acknowledge card (msteams.entities); an inline Chat mention the text.
+        const mention = await surfaceMention(client, sched.channelId, sched);
+        const cardMention = ackId && mention?.mentions.length ? mention : null;
+        const plainHint = sched.ack ? `\n\n_React ${plainAckHint(sched.ackEmoji || "white_check_mark")} to acknowledge._` : "";
+        const shown = plainSlackControls(body); // card text is not run through the formatter
+        notice = {
+          ...noticeWithMention(sched.channelId, ackId ? `⏰ Reminder: ${body}` : `⏰ **Reminder:** ${body}${plainHint}`, cardMention ? null : mention),
+          ...(ackId ? {
+            card: reminderAckCard({ ackId, heading: "⏰ Reminder", body: shown, ackEmoji: sched.ackEmoji, mention: cardMention }),
+            chatCard: reminderAckChatCard({ ackId, heading: "⏰ Reminder", body: shown, ackEmoji: sched.ackEmoji }),
+          } : {}),
+        };
+      }
+      const posted = await postNotice(client, { conversationId: sched.channelId, ...notice, ownPost: { kind: "reminder" } });
       if (sched.ack && posted?.messageId) {
         const escalateAfterMin = sched.escalateAfterMin ?? 120;
         const ack = addAck({
@@ -625,16 +658,27 @@ async function processAcks(now) {
         const clientMessageId = ack.deliveryRequestId || randomUUID();
         if (!updateAck(ack.id, { deliveryRequestId: clientMessageId })) continue;
         if (ack.stage === "sent1") {
-          const prefix = ack.notify === "channel" ? "<!channel> " : ack.notify === "user" && ack.notifyUserId ? `<@${ack.notifyUserId}> ` : "";
-          const msg = `${prefix}🔔 *Reminder — 2nd notice:* ${ack.title || ack.text} — still not acknowledged. React :${ack.ackEmoji}: when done.`;
-          const buttons = reminderAckButtons(ack.channelId);
-          const second = { ackId: ack.id, heading: "🔔 Reminder — 2nd notice", body: `${ack.title || ack.text} — still not acknowledged.`, ackEmoji: ack.ackEmoji };
+          const what = ack.title || ack.text;
+          let notice;
+          if (slackNotifyMarkup(ack.channelId)) {
+            const prefix = ack.notify === "channel" ? "<!channel> " : ack.notify === "user" && ack.notifyUserId ? `<@${ack.notifyUserId}> ` : "";
+            notice = { text: `${prefix}🔔 *Reminder — 2nd notice:* ${what} — still not acknowledged. React :${ack.ackEmoji}: when done.` };
+          } else {
+            const buttons = reminderAckButtons(ack.channelId);
+            const mention = await surfaceMention(client, ack.channelId, ack);
+            const cardMention = buttons && mention?.mentions.length ? mention : null;
+            const second = { ackId: ack.id, heading: "🔔 Reminder — 2nd notice", body: `${plainSlackControls(what)} — still not acknowledged.`, ackEmoji: ack.ackEmoji };
+            notice = {
+              ...noticeWithMention(ack.channelId, buttons ? `🔔 Reminder — 2nd notice: ${what}`
+                : `🔔 **Reminder — 2nd notice:** ${what} — still not acknowledged. React ${plainAckHint(ack.ackEmoji || "white_check_mark")} when done.`, cardMention ? null : mention),
+              ...(buttons ? { card: reminderAckCard({ ...second, mention: cardMention }), chatCard: reminderAckChatCard(second) } : {}),
+            };
+          }
           const repost = await postNotice(client, {
             conversationId: ack.channelId,
             clientMessageId,
             threadKey: ack.escalationStyle === "toplevel" ? "" : ack.threadTs,
-            text: buttons ? `🔔 Reminder — 2nd notice: ${ack.title || ack.text}` : msg,
-            ...(buttons ? { card: reminderAckCard(second), chatCard: reminderAckChatCard(second) } : {}),
+            ...notice,
             ownPost: { kind: "reminder" },
           });
           // The 2nd notice invites a ✅, so make reacting on IT acknowledge too — not just the original.

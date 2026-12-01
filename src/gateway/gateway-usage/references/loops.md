@@ -67,8 +67,9 @@ will deliver is not.
   in a DM — or, on Teams and Google Chat, with `/loop stop` (only the loop) or `/stop` in the same
   session, mentioning you outside a personal chat; `/loop` there shows the loop's next tick and
   remaining budget. That cancels the run AND the pending tick; the gateway's "Stopped" notice
-  carries the number of loop ticks it dropped. Only the person who started a loop (or an admin) can
-  stop it on Teams and Google Chat. A sentence like "please stop the loop" is NOT the stop word
+  carries the number of loop ticks it dropped. Anyone who may talk in the conversation can stop a
+  loop, on every surface (on Teams and Google Chat another person's running request still needs its
+  author or an admin). A sentence like "please stop the loop" is NOT the stop word
   while a tick is running — it lands as an ordinary message behind the running work — so tell the
   user the exact form for this surface (`@you stop` on Slack, `/loop stop` on Teams and Google
   Chat) when you announce a loop.

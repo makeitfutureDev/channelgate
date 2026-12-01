@@ -257,6 +257,9 @@ short-circuit that.
   jitter (honoring `Retry-After` up to 30 s; longer waits fail with the wait named in the log) and
   never posts a retried message twice (`requestId`). Deleting leaves a tombstone, so ChannelGate
   edits rather than deletes; a leftover working message becomes "Finished — the answer is below".
+- **Reminder and schedule pings:** a channel-wide notify mentions the whole space
+  (`users/all`); a notify for one person mentions them by their Chat user id (the space roster maps
+  a stored email to it). Slack's `<!channel>` / `<@U…>` markup is never copied into Chat.
 - **Formatting:** Markdown tables and `#`–`###` headings render; a deeper heading is sent as `###`.
   Single newlines are sent as hard line breaks.
 - **Private controls:** app-authenticated `privateMessageViewer` keeps settings launchers, files
@@ -862,8 +865,9 @@ request's thread or quote it):
   or `/loop 5m <task>`, which runs as an ordinary turn): after the answer the gateway adopts the
   harness's pacing as a durable, tick-budgeted schedule bound to this session and announces it.
   Each tick resumes the session in the same lane as people's turns — a tick waits for a running
-  request and the reverse — and `/stop` or `/clear` end the loop too. Only the person who started
-  the loop (or an organization admin) may stop it; `/settings` → Automations also lists it.
+  request and the reverse — and `/stop` or `/clear` end the loop too. As on Slack, anyone admitted
+  to the conversation may stop a loop (another person's running or queued request still needs its
+  author or an organization admin); `/settings` → Automations also lists it.
 
 ### Notes and limits
 
@@ -883,6 +887,14 @@ request's thread or quote it):
   four are degraded on the way out by `src/platforms/format/degrade.js`.
 - **Mentions** are structural: the text carries `<at>Name</at>` and the activity must carry a
   matching entity. The formatter emits both together.
+- **Reminder and schedule pings:** a reminder or schedule that notifies one person mentions them
+  natively (in the Acknowledge card's `msteams.entities`, or beside the text). Microsoft does not
+  let bots mention a channel, a team or everyone ("Channel and team mentions aren't supported in
+  bot messages"), so a channel-wide notify posts on Teams without a ping; Slack's `@channel` markup
+  is never copied there.
+- **Deleted messages leave a marker:** Teams shows "This message has been deleted." where a bot
+  deleted its message, so ChannelGate edits a leftover working message into "Finished — the answer
+  is below" instead of deleting it (`deleteTombstone`).
 - **Private controls:** settings/files use private Teams windows. Approval controls stay in the
   source conversation; no supplemental decision links are sent to a separate personal chat.
 - **Request replay (inherent to Bot Framework).** Azure Bot Service authenticates itself, not each

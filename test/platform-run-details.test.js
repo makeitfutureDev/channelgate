@@ -269,6 +269,28 @@ for (const engine of ["claude", "codex"]) {
   });
 }
 
+for (const engine of ["claude", "codex"]) {
+  test(`Teams ${engine} retires a leftover working message by editing it, never leaving "This message has been deleted."`, async () => {
+    const userId = `29:retire-${engine}`;
+    await setUser(userId, { approved: true });
+    const visible = new Map(), calls = []; let sequence = 0, failed = 0;
+    const connector = createTeamsConnector({ capabilities: platformOr("msteams").capabilities, api: {
+      listMembers: async () => [],
+      sendActivity: async (id, body) => { const messageId = String(++sequence); visible.set(messageId, body); calls.push(`post:${messageId}`); return { messageId }; },
+      // Only the final-answer edit fails (a transient refusal); the cleanup edit succeeds.
+      updateActivity: async (id, messageId, body) => { if (failed++ < 1) throw new Error("throttled"); calls.push(`edit:${messageId}`); visible.set(messageId, body); },
+      deleteActivity: async (id, messageId) => { calls.push(`delete:${messageId}`); visible.delete(messageId); },
+    }, log: { warn() {} } });
+    await createIngest({ connector, log: { error() {} }, run: async () => ({ content: "Answer.", engine, model: engine === "claude" ? "opus" : "gpt-6.1-sol" }) })(
+      makeInbound({ platform: "msteams", kind: "dm", conversationId: `a:retire-${engine}`, messageId: "request", userId, userName: "Developer", text: "hello" }));
+    assert.equal(platformOr("msteams").capabilities.deleteTombstone, true);
+    assert.equal(calls.some(call => call.startsWith("delete:")), false, "nothing is deleted");
+    const texts = [...visible.values()].map(body => body.text);
+    assert.ok(texts.some(text => /Answer\./.test(text)));
+    assert.ok(texts.includes("_Finished — the answer is below._"), "the working message became a closing line");
+  });
+}
+
 test("Google Chat working line carries a heartbeat edit without typing support and never posts new blocks", async t => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: 1000 });
   const writes = [];
