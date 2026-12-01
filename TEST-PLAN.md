@@ -3000,11 +3000,11 @@ Regression gate: historical reaction-only self-completion must dismiss the verif
   `test/activity.test.js` covers owner/workspace isolation, cursor pagination during a new
   completion, disabled voice, private membership loss and denied channel access, and that the
   call detail projects each visited thread's current access (`accessible`: true → false after
-  membership loss → true after it is restored). The browser case proves an inaccessible thread
-  renders as plain "no longer accessible" text and only the accessible one is a link.
+  membership loss → true after it is restored).
   `test/call-history-browser.test.js` exercises the real page in Chromium: empty state,
   31 receipts, expansion, literal hostile text, summary retry, failed older-page retry, reload
-  and phone width without horizontal overflow. Set `CG_BROWSER_MODULE` to Playwright's ESM
+  and phone width without horizontal overflow, and that a thread the caller can no longer open
+  renders as plain "no longer accessible" text while only the accessible one is a link. Set `CG_BROWSER_MODULE` to Playwright's ESM
   entry and `CG_BROWSER_EXECUTABLE` to the installed Chromium binary.
 - Engine-independent UI/storage fixture: approved users A and B, workspace W, one private
   channel with both users and one channel available to A. Complete a call as A, visiting thread

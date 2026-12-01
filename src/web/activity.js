@@ -839,6 +839,7 @@ export function createActivityRouter({
         } catch { accessible = false; }
         return { ...thread, accessible };
       }));
+      await context(req); // the session may have ended during the access lookups
       return res.json({ ...call, threads });
     } catch (error) { return unavailable(res, error.status || 503); }
   });
