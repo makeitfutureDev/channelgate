@@ -1,5 +1,38 @@
 # ChannelGate — Features
 
+## Teams and Google Chat: native reminder pings, no Teams delete markers, Slack's loop stop rule (0.7.1, 2026-12-02)
+
+- **Reminder and schedule pings in the surface's own mention form**
+  (`src/platforms/notify-mentions.ts`). A schedule's `notify` (`channel`, `user` + id, `none`) used
+  to be Slack markup (`<!channel>`, `<@U…>`) everywhere: on Teams and Google Chat a plain reminder
+  showed it literally and pinged nobody, and an Acknowledge card pinged nobody at all. Now:
+  - **Teams, one person:** `<at>Name</at>` plus its mention entity — inside the Acknowledge card
+    (a TextBlock and the card's `msteams.entities`, Microsoft's documented card mention) or in
+    front of the text of a plain reminder, the 2nd notice, the "Running" announcement and a
+    direct-in-channel result. The name comes from the user record, else the roster.
+  - **Teams, whole channel:** no ping. Microsoft documents that bots cannot mention a channel,
+    a team or everyone ("Channel and team mentions aren't supported in bot messages"), and the
+    adapter declares `broadcast: false`; the notice is posted without fake markup.
+  - **Google Chat:** `<chat-user data-user="users/all">` for the space (`broadcast: true`) and
+    `<chat-user data-user="users/{id}">` for a person (a stored email is mapped to the numeric id
+    through the space roster, else the email form), in the message text beside the card.
+  - Non-Slack reminder text now goes through the surface formatter (model/user-authored `<at>` or
+    `<users/…>` sequences defanged), uses standard Markdown bold, shows "React ✅" instead of
+    `:white_check_mark:`, and Slack control markup in saved text becomes the plain word
+    (`@channel`, `@name`). The mention is added after defanging. Slack's text is byte-identical.
+- **Teams leftover working message is edited, not deleted.** Teams keeps "This message has been
+  deleted." wherever a bot deleted its message, so the Teams adapter now declares
+  `deleteTombstone: true` and a working message left beside a freshly posted answer becomes
+  `_Finished — the answer is below._` (deleted only if that edit fails). This was the only place a
+  Teams bot message was deleted as cleanup; queue cards and progress were already edited.
+- **Loop stop follows Slack's rule on Teams and Google Chat.** Slack's `stop`, 🛑, `/stop` and
+  `/clear` drop a thread's loop for any admitted sender. Teams and Google Chat refused `/stop`,
+  `/cancel`, `/clear` and `/loop stop` from a non-admin when another person started the loop; any
+  participant admitted to the conversation (`isAuthorized`, checked before any command) may now
+  stop it, a running tick included. Another person's running or queued REQUEST still needs its
+  author or an organization admin (the existing non-Slack request rule, unchanged).
+  → TEST-PLAN: Teams and Google Chat reminder pings, delete markers and loop stop.
+
 ## Teams and Google Chat: `/home` and `/pending` (0.7.1, 2026-12-02)
 
 Slack App Home lists the conversations a person may use, and Slack's `/pending` lists the threads
@@ -267,8 +300,9 @@ Slack adopts, and their `/stop` and `/clear` left a loop's pending tick armed. T
   the harness-reported window (in memory per session, as Slack's `/context`). **`/compact`** — a
   turn on engines that compact natively (Claude Code); otherwise answered with the harness's name
   and `/clear`.
-- **Author rule:** only the person who started a loop (or an organization admin) may stop it; a
-  `/stop` that would drop another person's loop is refused like another person's running work.
+- **Stop rule (Slack parity, 2026-12-02):** any admitted participant may stop a loop with `/loop
+  stop`, `/stop`, `/cancel` or `/clear`; another person's running or queued request still needs its
+  author or an organization admin.
 - Routing: `/tasks`, `/context`, `/loop`, `/loop status|stop` take the Teams control lane and
   Google Chat's control lane (`GOOGLE_CHAT_CONTROL_COMMAND`); in unthreaded Google Chat spaces a
   quoted one reaches the quoted session. Teams `/help` moved topic detail behind `/help <topic>`
@@ -993,7 +1027,7 @@ each message back (`text`, `formattedText`, `annotations`).
 - **No "Message deleted" tombstone.** When the final edit of the working message fails and the
   answer is posted as a new message, the leftover working line is edited into
   `_Finished — the answer is below._` instead of being deleted, on surfaces declaring the new
-  `deleteTombstone` capability (Google Chat). Only if that edit fails too is it deleted.
+  `deleteTombstone` capability (Google Chat; Teams since 2026-12-02). Only if that edit fails too is it deleted.
 - **File sending is declared truthfully.** Google's `media.upload` accepts user authentication
   only (`chat.messages.create` / `chat.messages`), so the app's service account cannot attach a
   file. Google Chat now declares `fileUpload: false`; `share_file` and `/sendfile` keep posting

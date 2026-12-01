@@ -2,6 +2,16 @@
 
 ## 0.7.1 — in development
 
+- Teams and Google Chat: a reminder or schedule set to notify a person now really pings them
+  (on Teams inside the Acknowledge card too), and on Google Chat a channel-wide one pings the whole
+  space. Teams bots cannot mention a whole channel, so a channel-wide reminder there posts without
+  a ping instead of showing Slack's `<!channel>` text. Slack-style mention markup no longer
+  appears in Teams or Google Chat reminders.
+- Teams: a leftover "working" message is edited into "Finished — the answer is below." instead
+  of being deleted, so no "This message has been deleted." marker is left behind.
+- Teams and Google Chat: anyone who may talk in the conversation can now stop a loop with
+  `/loop stop`, `/stop`, `/cancel` or `/clear`, as on Slack. Stopping another person's running
+  request still needs that person or an administrator.
 - Security: with *Admin channels can access the host home* switched on, an admin's container no
   longer sees the gateway's own credential files inside the mounted home. The gateway
   configuration folder (`settings.json` with every platform token and service-account key, the
