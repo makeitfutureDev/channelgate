@@ -682,24 +682,25 @@ Pass: every file passes. Covered there:
   record through the caller's own Slack direct message.
 
 Live, once with Claude and once with Codex (the chat's engine for chat cases, the channel's engine
-for voice cases), Slack private test channel `#cg-qa-hubs` (Worker, Auto off) with two threads
-started by the tester and one started by a second approved member. Pending live execution.
-- [ ] Direct message: "What's open in #cg-qa-hubs?" then "Tell the <title> thread to add 'hub
+for voice cases): `cg-testing-claude-bash` / `cg-testing-codex-bash` (Worker, Auto off), the QA
+member Apps as the requester (two threads of theirs) and the QA admin Contact only as the starter of
+a third thread. QA Airtable cases HUB-01 … HUB-04. Pending live execution.
+- [ ] Direct message: "What's open in #<channel under test>?" then "Tell the <title> thread to add 'hub
   check' to notes.md." Pass: no card; a hub thread "💬 <you>'s chat with the agent" opens in the
   channel with a line linking the target; the target thread shows the request under your Slack
   name and picture ending "↪ from chat with the agent" (link opens the hub); the channel agent
   answers there; the outcome appears in the direct message and in the hub.
 - [ ] Same direct message thread: "Also ask the other thread for its status." Pass: the SAME hub
   gets the second line; both run in parallel.
-- [ ] In a thread of `#cg-qa-hubs`: "List my threads here" and "search everything here for
+- [ ] In a thread of the channel under test: "List my threads here" and "search everything here for
   <second member's title>". Pass: the first lists only your threads in this channel, the second
   includes the second member's thread. "Ask that thread for a one-line summary." Pass: the
   request is posted there linking back to THIS thread, the outcome comes back here, no new hub
   thread opens. "Send a request to #<another channel>." Pass: refused, pointing to the direct
   message.
-- [ ] Voice call started from the Activity page in `#cg-qa-hubs`: say something, ask for a task in
+- [ ] Voice call started from the Activity page in the channel under test: say something, ask for a task in
   a thread, switch to another channel and talk, come back and ask another task, hang up. Pass: a
-  record thread is in your direct message from the start; `#cg-qa-hubs` has ONE call hub (lines
+  record thread is in your direct message from the start; the channel under test has ONE call hub (lines
   for both tasks, both outcomes, "What was said" segments, a closing line linking the record);
   the other channel has its own hub with what was said there; the target threads hold only the
   spoken requests (your name and picture, "↪ from voice call"); the record ends with the summary
