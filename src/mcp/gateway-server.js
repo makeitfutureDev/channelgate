@@ -42,7 +42,7 @@ import { getProposal } from "../gateway/skills/catalog.js";
 import { proposalDecider } from "../gateway/skills/authoring.js";
 import { register as registerAgentDirectory } from "./tools/agent-directory.js";
 import { register as registerAgentMail } from "./tools/agent-mail.js";
-import { register as registerMyConversations, conversationRequestProblem } from "./tools/my-conversations.ts";
+import { register as registerMyConversations } from "./tools/my-conversations.ts";
 import { register as registerQuestions } from "./tools/questions.js";
 import { register as registerSshAccess } from "./tools/ssh-access.js";
 import { register as registerEgressHosts } from "./tools/egress-hosts.js";
@@ -484,16 +484,6 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
       `Ring your registered iPhone ${in_minutes ? `in ${in_minutes} minutes` : "now"} for this conversation: ${summarize(String(reason || ""), 160)}. The call can access only conversations you are currently allowed to open.` }],
     ["send_agent_message", { authz: "any", tier: "owner", details: ({ to, message }) =>
       `Send a message to the agent in ${summarize(String(to || ""))} on your behalf:\n${summarize(String(message || ""), 1200)}\nIts reply will be posted back into this thread.` }],
-    // A request from the person's own direct message into another of their conversations
-    // (gateway/dm-conversations.ts): it is posted under their name and answered on their access in
-    // ANOTHER channel, so they confirm the exact text first — the same reason as agent mail. The
-    // precheck asks the daemon whether it would be accepted at all (their own direct message, the
-    // Activity page's rule for the destination) before a card is posted. Listing, reading and
-    // marking Done reach only what the person's own Activity page shows them and post no card.
-    ["send_to_my_conversation", { authz: "any", tier: "owner",
-      precheck: (args) => conversationRequestProblem({ principalTrusted: principalTrusted === true, apiPrincipal, agentPrincipal, channelId, slug, threadKey, createdBy, daemon }, args),
-      details: ({ id, channel, request }) =>
-      `${id ? `Send this request into your conversation ${summarize(String(id))}` : `Start a new conversation in ${summarize(String(channel || ""))} with this request`}, under your name:\n${summarize(String(request || ""), 1200)}\nThat channel's agent answers there on your access; the outcome is posted back into this direct message.` }],
     ["archive_code_channel", { authz: "any", tier: "", details: ({ summary }) => `Archive this code channel${summary ? " after posting the wrap-up" : ""}. History and artifact tabs stay readable and searchable; the task branch stays on disk.` }],
   ]);
 }

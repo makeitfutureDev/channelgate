@@ -2,6 +2,16 @@
 
 ## 0.7.1 — in development
 
+- Calls and chat now manage several conversations at once from one place. Chat with the agent in
+  your direct message (all your conversations) or in a channel thread (that channel's
+  conversations): ask what is open, search everything in a channel, read a thread, or send work
+  into one. Your message is the approval: no confirmation card. Every request is posted in its
+  thread under your name and picture with a link back to where you asked. Everything a call or
+  chat sends into a channel is collected in one hub thread there, reused when you come back.
+  Every voice call also gets a record thread in your direct message with the full transcript,
+  every request with its outcome and links to each channel's hub; the call no longer posts
+  transcripts or "joined by voice call" notices into the threads it works with. Teams and Google
+  Chat show the request as a plain line from the agent instead of your name and picture.
 - Slack: a request you make by voice call, from your direct message with the agent or from the
   Activity page now appears in the thread under your own name and profile picture ("🎙️ …"), so
   the thread reads as a normal conversation between you and the agent. Slack adds its small "APP"

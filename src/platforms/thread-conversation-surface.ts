@@ -11,7 +11,7 @@
 // "group:<message>" session. The native reply address is derived from it by the connector.
 import { getChannelEntry, getChannelMeta, getUser } from "../config/store.js";
 import {
-  getPlatformThread, isPlatformThreadParticipant, listPlatformThreadsForUser, platformThreadIsLive, platformThreadUrl,
+  getPlatformThread, isPlatformThreadParticipant, listPlatformThreadsForUser, platformThreadIsLive, platformThreadsInChannel, platformThreadUrl,
   recordPlatformThreadOutcome, recordPlatformThreadRequest, setPlatformThreadDone,
 } from "../gateway/platform-threads.js";
 import { footerText } from "../gateway/reply-stats.js";
@@ -112,6 +112,30 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
       if (needle && !`${row.title} ${channelName}`.toLowerCase().includes(needle)) continue;
       if (!await ctx.allows({ ...entry, channelId: row.channel_id }, row.thread_ts)) continue;
       rows.push({ channel_id: row.channel_id, thread_ts: row.thread_ts, title: row.title, channelName, status: row.status,
+        last_message_ms: row.last_message_ms, isDM: isDirect(entry) });
+      if (rows.length >= size) break;
+    }
+    return { rows, unavailable: Boolean(ctx.unavailable) };
+  }
+
+  // Every agent thread in ONE conversation the account may see: it is a member of the
+  // conversation right now (the roster check), and a `/sudo` thread stays hidden from a non-admin.
+  // Writing in a thread is not required here, unlike the account's own Activity list.
+  async function channelThreads(_client: unknown, userId: string, channelId: string, requested: { filter?: string; search?: string; pageSize?: number; threadKey?: string } = {}) {
+    const ctx = await access(null, userId);
+    const entry = await getChannelEntry(channelId);
+    if (!entry || (!ctx.user.approved && !ctx.user.isAdmin) || !await ctx.allows({ ...entry, channelId }, "")) return { rows: [], unavailable: Boolean(ctx.unavailable) };
+    const filter = String(requested.filter || "all"), needle = String(requested.search || "").trim().toLowerCase();
+    const size = Math.min(Math.max(Number(requested.pageSize) || 1000, 1), 1000);
+    const channelName = String(entry.name || "Conversation");
+    const rows: ConversationRow[] = [];
+    for (const row of platformThreadsInChannel(channelId) as any[]) {
+      if (requested.threadKey && row.thread_ts !== requested.threadKey) continue;
+      if (row.slug !== entry.slug || row.platform !== platform) continue;
+      if (!(filter === "all-statuses" || (filter === "all" ? row.status !== "done" : row.status === filter))) continue;
+      if (needle && !`${row.title} ${channelName}`.toLowerCase().includes(needle)) continue;
+      if (!ctx.user.isAdmin && await getThreadSudo(entry.slug, row.thread_ts)) continue;
+      rows.push({ channel_id: channelId, thread_ts: row.thread_ts, title: row.title, channelName, status: row.status,
         last_message_ms: row.last_message_ms, isDM: isDirect(entry) });
       if (rows.length >= size) break;
     }
@@ -244,7 +268,7 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
 
   return {
     connection() { const connector = live(); return connector ? { client: connector } : null; },
-    access, snapshot, readThread, format, parseId, progress, deliver, recordRequest, indexOpenedThread, markDone,
+    access, snapshot, channelThreads, readThread, format, parseId, progress, deliver, recordRequest, indexOpenedThread, markDone,
     directory: async () => null,
     link: async (_client: unknown, channelId: string, threadKey: string) => platformThreadUrl(getPlatformThread(channelId, threadKey)),
     answer: ({ client, access: answerAccess, channelId, threadKey, authorId, slug, isDM, preview, placeholder, text, footer }) => {

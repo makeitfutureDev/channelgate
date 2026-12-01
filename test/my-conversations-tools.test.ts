@@ -1,6 +1,6 @@
-// The direct message's conversation tools, model side: what a turn sees and what crosses to the
-// daemon. The tools carry the verified run identity and nothing the model supplies about who is
-// asking; the request tool is saved behind the person's own confirmation card.
+// The chat conversation tools, model side: what a turn sees and what crosses to the daemon. The
+// tools carry the verified run identity and nothing the model supplies about who is asking. The
+// person's own message is the approval: the request tool posts no card.
 import assert from "node:assert/strict";
 import http from "node:http";
 import test from "node:test";
@@ -53,7 +53,12 @@ for (const engine of ["claude", "codex"]) {
       assert.match(listed, /1 of your conversation:/);
       assert.match(listed, /Pipeline review — #sales — waiting — last activity 2026-11-29 10:00 UTC — id `C_SALES:44\.000001`/);
       assert.match(listed, /7 match in total/);
-      assert.deepEqual(calls[0], { status: "waiting", channel: "#sales", query: "pipeline", limit: 3, action: "list", ...identity, slug });
+      assert.deepEqual(calls[0], { status: "waiting", channel: "#sales", query: "pipeline", limit: 3, everything: false, action: "list", ...identity, slug });
+
+      const everything = bodyText(await client.callTool({ name: "list_my_conversations", arguments: { channel: "#sales", everything: true } }));
+      assert.match(everything, /1 of the channel's conversation:/);
+      assert.equal(calls.at(-1).everything, true);
+      calls.pop();
 
       const read = bodyText(await client.callTool({ name: "read_my_conversation", arguments: { id: "C_SALES:44.000001", limit: 2 } }));
       assert.match(read, /Latest 2 messages of the conversation in #sales \(oldest first\):\n\nRequester: What is the pipeline\?\n\nAgent: 42 open deals\./);
@@ -65,72 +70,56 @@ for (const engine of ["claude", "codex"]) {
       assert.ok(!done.isError);
     }, { handlers: { [CONVERSATIONS_IPC]: (body) => {
       calls.push(body);
-      if (body.action === "list") return { ok: true, total: 7, more: true, conversations: [{ id: "C_SALES:44.000001", title: "Pipeline review", channel: "#sales", status: "waiting", lastActivity: "2026-11-29 10:00" }] };
+      if (body.action === "list") return { ok: true, total: 7, more: true, everything: body.everything === true, conversations: [{ id: "C_SALES:44.000001", title: "Pipeline review", channel: "#sales", status: "waiting", lastActivity: "2026-11-29 10:00" }] };
       if (body.action === "read") return { ok: true, conversation: "#sales", messages: [{ from: "Requester", text: "What is the pipeline?" }, { from: "Agent", text: "42 open deals." }] };
       return { ok: true, id: body.id, done: true };
     } } });
   });
 
-  test(`${engine}: a request is checked first, saved behind the person's card, and sent only on their click`, async () => {
+  test(`${engine}: a request is sent at once, with no card — the person's message is the approval`, async () => {
     const calls: any[] = [], approvals: any[] = [];
-    await withClient(engine, async (client, server) => {
+    await withClient(engine, async (client) => {
       const result = bodyText(await client.callTool({ name: "send_to_my_conversation", arguments: { id: "C_SALES:44.000001", request: "Also include last quarter.", createdBy: "U_FORGED" } }));
-      assert.match(result, /awaiting approval \(request dm-card\)/);
-      assert.deepEqual(calls.map((call) => call.action), ["check"], "the daemon is asked whether it would accept the request; nothing is sent");
-      assert.deepEqual(calls[0], { id: "C_SALES:44.000001", channel: undefined, request: "Also include last quarter.", action: "check", ...identity, slug });
-      assert.equal(approvals.length, 1);
-      assert.equal(approvals[0].toolName, "send_to_my_conversation");
-      assert.equal(approvals[0].approvalType, "agent", "never auto-approved, in Auto mode too");
-      assert.equal(approvals[0].requiredTier, "owner", "only the requester confirms");
-      assert.equal(approvals[0].durableAction.kind, "control_plane");
-      assert.equal(approvals[0].durableAction.authorId, actor);
-      assert.deepEqual(approvals[0].durableAction.args, { id: "C_SALES:44.000001", request: "Also include last quarter." });
-      assert.match(approvals[0].toolInput.details, /Send this request into your conversation C_SALES:44\.000001, under your name:\nAlso include last quarter\./);
-      assert.match(approvals[0].toolInput.details, /outcome is posted back into this direct message/);
-
-      const applied = await server.invokeApproved("send_to_my_conversation", approvals[0].durableAction.args);
-      assert.equal(applied.ok, true);
-      assert.match(applied.text, /Sent the request into the conversation in #sales \(id `C_SALES:44\.000001`\)/);
-      assert.equal(calls.at(-1).action, "send");
-      assert.equal(calls.at(-1).createdBy, actor);
-      assert.equal(calls.at(-1).request, "Also include last quarter.");
+      assert.match(result, /Sent the request into the conversation in #sales \(id `C_SALES:44\.000001`, https:\/\/chat\.example\/C_SALES\/44\.000001\)/);
+      assert.match(result, /collected in the channel's hub thread \(https:\/\/chat\.example\/C_SALES\/90\.000001\)/);
+      assert.equal(approvals.length, 0, "no approval card is posted");
+      assert.deepEqual(calls, [{ id: "C_SALES:44.000001", channel: undefined, request: "Also include last quarter.", action: "send", ...identity, slug }]);
 
       const opened = bodyText(await client.callTool({ name: "send_to_my_conversation", arguments: { channel: "#sales", request: "Start a forecast." } }));
-      assert.match(opened, /awaiting approval/);
-      assert.match(approvals[1].toolInput.details, /Start a new conversation in #sales with this request, under your name:\nStart a forecast\./);
+      assert.match(opened, /Started a new conversation in #sales/);
+      assert.equal(calls[calls.length - 1].channel, "#sales");
+      const tool = (await client.listTools()).tools.find((entry: any) => entry.name === "send_to_my_conversation")!;
+      assert.match(tool.description, /their message is the approval/);
+      assert.match(tool.description, /in a thread of a channel \(that channel's conversations only\)/);
     }, { handlers: {
       approval: (body) => { approvals.push(body); return { allow: false, pending: true, approvalId: "dm-card" }; },
-      [CONVERSATIONS_IPC]: (body) => { calls.push(body); return body.action === "check" ? { ok: true } : { ok: true, status: "started", id: "C_SALES:44.000001", conversation: "#sales", opened: false }; },
+      [CONVERSATIONS_IPC]: (body) => { calls.push(body); return { ok: true, status: "started", id: "C_SALES:44.000001", conversation: "#sales", opened: Boolean(body.channel),
+        link: "https://chat.example/C_SALES/44.000001", hub: "https://chat.example/C_SALES/90.000001" }; },
     } });
   });
 }
 
-test("a request the daemon would refuse posts no card, and every refusal is an error result", async () => {
+test("every refusal is an error result, and no card is ever posted", async () => {
   const approvals: any[] = [];
-  const refusal = "These tools work only in your own direct message with the agent.";
-  await withClient("claude", async (client, server) => {
+  const refusal = "These tools work in your own direct message with the agent, or in a thread of a channel (for that channel's conversations).";
+  await withClient("claude", async (client) => {
     const sent = await client.callTool({ name: "send_to_my_conversation", arguments: { id: "C_SALES:44.000001", request: "Hello" } });
     assert.equal(sent.isError, true);
-    assert.match(bodyText(sent), /Couldn't request `send_to_my_conversation`: These tools work only in your own direct message/);
-    assert.match(bodyText(sent), /No approval card was posted/);
+    assert.match(bodyText(sent), /🚫 Request not sent: These tools work in your own direct message/);
     assert.equal(approvals.length, 0);
     for (const [name, args] of [["list_my_conversations", {}], ["read_my_conversation", { id: "C_SALES:44.000001" }], ["mark_my_conversation_done", { id: "C_SALES:44.000001" }]] as const) {
       const out = await client.callTool({ name, arguments: args });
       assert.equal(out.isError, true, name);
-      assert.match(bodyText(out), /🚫 These tools work only in your own direct message/);
+      assert.match(bodyText(out), /🚫 These tools work in your own direct message/);
     }
-    // A saved call whose answer changed by the time of the click reports the refusal, never "sent".
-    const late = await server.invokeApproved("send_to_my_conversation", { id: "C_SALES:44.000001", request: "Hello" });
-    assert.equal(late.ok, false);
-    assert.match(late.text, /Request not sent: These tools work only in your own direct message/);
   }, { handlers: { approval: (body) => { approvals.push(body); return { allow: false, pending: true, approvalId: "x" }; }, [CONVERSATIONS_IPC]: () => ({ ok: false, status: 403, error: refusal }) } });
 
-  // No daemon service at all: said in words, with no card.
+  // No daemon service at all: said in words.
   await withClient("claude", async (client) => {
     const out = await client.callTool({ name: "list_my_conversations", arguments: {} });
     assert.equal(out.isError, true);
     assert.match(bodyText(out), /conversation service is not available to this run/);
-    assert.match(bodyText(await client.callTool({ name: "send_to_my_conversation", arguments: { id: "C_SALES:44.000001", request: "Hello" } })), /No approval card was posted/);
+    assert.match(bodyText(await client.callTool({ name: "send_to_my_conversation", arguments: { id: "C_SALES:44.000001", request: "Hello" } })), /conversation service is not available to this run/);
   });
 });
 
@@ -138,12 +127,12 @@ test("only the verified person reaches the daemon: API runs, unverified principa
   const calls: any[] = [];
   const handlers: Handlers = { approval: () => ({ allow: true }), [CONVERSATIONS_IPC]: (body) => { calls.push(body); return { ok: true, conversations: [] }; } };
   for (const claims of [{ principalTrusted: false }, { authorId: "api" }]) {
-    await withClient("claude", async (client, server) => {
+    await withClient("claude", async (client) => {
       const out = await client.callTool({ name: "list_my_conversations", arguments: {} });
       assert.equal(out.isError, true);
-      assert.match(bodyText(out), /only by the authenticated person this direct message belongs to/);
-      const late = await server.invokeApproved("send_to_my_conversation", { id: "C_SALES:44.000001", request: "Hello" });
-      assert.match(late.text, /only by the authenticated person/);
+      assert.match(bodyText(out), /only by the authenticated person chatting here/);
+      const sent = await client.callTool({ name: "send_to_my_conversation", arguments: { id: "C_SALES:44.000001", request: "Hello" } });
+      assert.match(bodyText(sent), /only by the authenticated person/);
     }, { claims, handlers });
   }
   assert.equal(calls.length, 0);

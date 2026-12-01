@@ -185,3 +185,24 @@ for (const system of SYSTEMS) {
     assert.equal(await f.surface.progress(null, null, system.channel, system.thread, {}), null, "no connection, no card: the turn still runs");
   });
 }
+
+for (const system of SYSTEMS) {
+  test(`${system.label}: a channel-wide search shows every agent thread of a conversation the account is a member of, not only its own`, async () => {
+    const f = await setup(system);
+    f.write(system.other, "root-other"); // a thread only the other person wrote in
+    const mine = await f.surface.snapshot(null, system.me, {});
+    assert.deepEqual(mine.rows, [], "the account's own list does not have it");
+    const all = await f.surface.channelThreads!(null, system.me, system.channel, {});
+    assert.deepEqual(all.rows!.map((row) => [row.thread_ts, row.title, row.channelName]), [[system.thread, "Quarter close", "finance"]]);
+    assert.deepEqual((await f.surface.channelThreads!(null, system.me, system.channel, { threadKey: system.thread })).rows!.length, 1);
+    assert.deepEqual((await f.surface.channelThreads!(null, system.me, system.channel, { threadKey: "elsewhere" })).rows, []);
+    assert.deepEqual((await f.surface.channelThreads!(null, system.me, system.channel, { search: "nothing like it" })).rows, []);
+    // Not a member right now: nothing.
+    f.members.delete(system.me);
+    assert.deepEqual((await f.surface.channelThreads!(null, system.me, system.channel, {})).rows, []);
+    f.members.add(system.me);
+    // A /sudo thread stays hidden from a non-admin, as everywhere else.
+    await setThreadSudo(f.entry.slug, system.thread, true);
+    assert.deepEqual((await f.surface.channelThreads!(null, system.me, system.channel, {})).rows, []);
+  });
+}

@@ -591,6 +591,10 @@ Live, once with Claude and once with Codex as the channel's engine, in a private
 
 ## 0.7.1 conversations from the direct message
 
+Hubs and channel reach (2026-12-01) replace the approval card: see "0.7.1 conversation hubs"
+below for the cases that now decide pass/fail; where this section still mentions a card, the
+hub section wins.
+
 Automated: `node --test test/dm-conversations.test.ts test/my-conversations-tools.test.ts test/dm-request-recovery.test.ts test/mcp-control-plane-approval.test.js`.
 Pass: every file passes. Covered there:
 - Identity: the handler serves only a verified author in a direct message whose stored owner is
@@ -633,13 +637,76 @@ off). Pending live execution.
   opened in that channel by the request and the note arrives in the direct message.
 - [ ] Deny a card. Pass: nothing is posted in the target thread.
 - [ ] "Mark the <title> thread done." Pass: the thread moves to Completed on your Activity page.
-- [ ] In a channel thread (not the direct message), ask the same list question. Pass: the bot
-  says the tools work only in your own direct message.
+- [ ] In a channel thread (not the direct message), ask the same list question. Pass: only that
+  channel's threads are listed (superseded by the hub section below).
 - [ ] As a second approved user with no access to the private test channel, ask your direct
   message to read the first user's thread by its id. Pass: refused as not authorized.
 
 Engine-independent (decided by the daemon before any engine starts): the identity rule, the
 access rule, the card and the report back.
+
+## 0.7.1 conversation hubs (calls and chat manage several conversations)
+
+Engine-independent for the reach rule, admission, hub creation and reuse, posting, links and the
+record: all decided by the daemon before an engine starts. The live chat cases still run once with
+Claude and once with Codex, because the tools are called by the model; the voice cases run once
+with each as the channel's engine.
+
+Automated: `node --test test/dm-conversations.test.ts test/my-conversations-tools.test.ts test/conversation-hubs.test.ts test/thread-conversation-surface.test.ts test/voice-calls.test.js test/mcp-control-plane-approval.test.js`.
+Pass: every file passes. Covered there:
+- Reach: in the person's own direct message every conversation of theirs; in a channel thread
+  only that channel's (read, send by id or channel, and Done for another channel are 403 "only
+  with that channel's conversations"); a channel the person may not work in is refused; the
+  channel's top level (no thread) is refused for a send with "inside a thread of this channel".
+- No card: `send_to_my_conversation` is in the open tool set; the `check` action no longer exists;
+  the tool result names the target link and, from a direct message, the hub link.
+- Everything: `everything: true` lists every agent thread of the channel (this channel, or the one
+  named from a direct message; none named from a direct message is 400) through the surface's
+  `channelThreads`; such a thread can be read and takes a request, admitted and re-checked at run
+  time by the channel-wide rule; an unknown thread stays 403. Teams and Google Chat: a member sees
+  a thread only another person wrote in, a non-member sees nothing, a `/sudo` thread is hidden.
+- Hubs: from a direct message the first request into a channel opens one hub there (owned by the
+  person, indexed, linking the direct message); two requests at once open one; later requests
+  from the same chat continue it; another session or channel gets its own; in a channel thread
+  that thread is the hub and nothing is opened. The request ends with "↪ from chat with the
+  agent" / "↪ from voice call" linking the hub, under the persona and in the plain fallback.
+  Outcomes are reported where the person asked and into the hub.
+- Voice: the record opens in the caller's direct message at start; nothing is posted into a
+  joined thread; speech in a channel goes into its hub when the call leaves the channel or ends;
+  returning continues the same hub; a hub lists "🎙️ Task n → [thread]: …" and "✅/⚠️" outcomes;
+  the record gets "📍 Hub in #channel" links and at the end the summary (channels with hub links,
+  tasks with thread links) and the full transcript; every hub gets a closing line linking the
+  record; simultaneous top-level tasks keep their spoken order; the receipt lists the visited
+  threads and the hubs; `search_conversations` with `everything` searches the current channel and
+  the call can switch into and task such a thread; Teams threads are posted through Teams and the
+  record through the caller's own Slack direct message.
+
+Live, once with Claude and once with Codex (the chat's engine for chat cases, the channel's engine
+for voice cases), Slack private test channel `#cg-qa-hubs` (Worker, Auto off) with two threads
+started by the tester and one started by a second approved member. Pending live execution.
+- [ ] Direct message: "What's open in #cg-qa-hubs?" then "Tell the <title> thread to add 'hub
+  check' to notes.md." Pass: no card; a hub thread "💬 <you>'s chat with the agent" opens in the
+  channel with a line linking the target; the target thread shows the request under your Slack
+  name and picture ending "↪ from chat with the agent" (link opens the hub); the channel agent
+  answers there; the outcome appears in the direct message and in the hub.
+- [ ] Same direct message thread: "Also ask the other thread for its status." Pass: the SAME hub
+  gets the second line; both run in parallel.
+- [ ] In a thread of `#cg-qa-hubs`: "List my threads here" and "search everything here for
+  <second member's title>". Pass: the first lists only your threads in this channel, the second
+  includes the second member's thread. "Ask that thread for a one-line summary." Pass: the
+  request is posted there linking back to THIS thread, the outcome comes back here, no new hub
+  thread opens. "Send a request to #<another channel>." Pass: refused, pointing to the direct
+  message.
+- [ ] Voice call started from the Activity page in `#cg-qa-hubs`: say something, ask for a task in
+  a thread, switch to another channel and talk, come back and ask another task, hang up. Pass: a
+  record thread is in your direct message from the start; `#cg-qa-hubs` has ONE call hub (lines
+  for both tasks, both outcomes, "What was said" segments, a closing line linking the record);
+  the other channel has its own hub with what was said there; the target threads hold only the
+  spoken requests (your name and picture, "↪ from voice call"); the record ends with the summary
+  (hub links, task links) and the full transcript.
+- [ ] Teams or Google Chat (approved limit): repeat the direct-message case there. Pass: the
+  request is the plain line "💬 *<name> (via chat):*" or "(via direct message)" posted by the
+  agent with the hub link; everything else as on Slack.
 
 ## 0.7.1 conversations across chat systems
 

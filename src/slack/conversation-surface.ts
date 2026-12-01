@@ -9,7 +9,9 @@ import { getDirectory } from "./directory.js";
 import { mdToMrkdwn } from "./format.js";
 import { forkPermalink } from "./fork-thread.js";
 import { completeThreadForCaller, recordVoiceThreadRequest } from "./thread-done-action.js";
-import { indexSlackVoiceThread } from "../gateway/slack-threads.js";
+import { indexSlackVoiceThread, slackThreadsInChannel } from "../gateway/slack-threads.js";
+import { getChannelEntry } from "../config/store.js";
+import { getThreadSudo } from "../gateway/thread-engine.js";
 import { transportManager } from "../platforms/live.js";
 import { slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
 import { slackPersonRequestAuthor } from "./person-requests.ts";
@@ -78,6 +80,29 @@ async function indexOpenedThread(client: unknown, { channelId, slug, threadKey, 
   if (bot) indexSlackVoiceThread({ channelId, slug, threadTs: threadKey, creatorId, botUserId: bot, title });
 }
 
+// Every agent thread in one channel the account may see: channel access is the Activity page's
+// rule without a thread (membership for private conversations), and a `/sudo` thread stays
+// hidden from a non-admin, as it is everywhere else.
+async function channelThreads(client: unknown, userId: string, channelId: string, requested: { filter?: string; search?: string; pageSize?: number; threadKey?: string } = {}) {
+  const ctx = await accessContext(client, userId);
+  const entry = await getChannelEntry(channelId);
+  if (!entry || (!ctx.user.approved && !ctx.user.isAdmin) || !await ctx.allows({ ...entry, channelId }, "")) return { rows: [], unavailable: Boolean(ctx.unavailable) };
+  const filter = String(requested.filter || "all"), needle = String(requested.search || "").trim().toLowerCase();
+  const size = Math.min(Math.max(Number(requested.pageSize) || 1000, 1), 1000);
+  const rows = [];
+  for (const row of slackThreadsInChannel(channelId) as any[]) {
+    if (requested.threadKey && row.thread_ts !== requested.threadKey) continue;
+    if (row.slug !== entry.slug) continue;
+    if (!(filter === "all-statuses" || (filter === "all" ? row.status !== "done" : row.status === filter))) continue;
+    if (needle && !`${row.title} ${entry.name || ""}`.toLowerCase().includes(needle)) continue;
+    if (!ctx.user.isAdmin && await getThreadSudo(entry.slug, row.thread_ts)) continue;
+    rows.push({ channel_id: channelId, thread_ts: row.thread_ts, title: row.title, channelName: String(entry.name || channelId), status: row.status,
+      last_message_ms: row.last_message_ms || row.updated_ms, isDM: Boolean(entry.isDM || entry.type === "im") });
+    if (rows.length >= size) break;
+  }
+  return { rows, unavailable: Boolean(ctx.unavailable) };
+}
+
 // The workspace's live client, as boot registered it (src/platforms/boot.js).
 function connection() {
   const manager = transportManager("slack");
@@ -90,6 +115,7 @@ export const slackConversationSurface = {
   connection,
   access: accessContext,
   snapshot: activityThreadSnapshot,
+  channelThreads,
   readThread,
   format: (markdown: string) => mdToMrkdwn(markdown),
   parseId(id: string) {
