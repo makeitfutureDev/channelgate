@@ -67,14 +67,20 @@ export function runTmpDir() {
 // by path, not just at its real target. One helper so the planter and the sandbox builder can
 // never drift onto different directories.
 export function claudeEngineHome() {
-  return path.join(gatewayRoot(), "engine-state", "claude", "home");
+  return path.join(engineStateDir(), "claude", "home");
+}
+// The parent of every gateway-owned engine home and license sign-in directory (claudeEngineHome,
+// codexEngineHome, license-state.js licenseLoginHome): login files live under it, so an operator-
+// home container mask hides it whole (src/runtimes/container/operator-home-masks.ts).
+export function engineStateDir() {
+  return path.join(gatewayRoot(), "engine-state");
 }
 // The stable CODEX_HOME every `codex` subprocess runs with — auth + rollout state only, kept
 // OUTSIDE the per-run grant root because Codex persists the rollout pathname in its thread index
 // (see run-grant-artifacts.stableCodexState). Same one-helper rule as claudeEngineHome(): the
 // link planter, the auth probe, and the health check must never drift onto different directories.
 export function codexEngineHome() {
-  return path.join(gatewayRoot(), "engine-state", "codex", "home", ".codex");
+  return path.join(engineStateDir(), "codex", "home", ".codex");
 }
 export function updateStateFile() {
   return path.join(gatewayRoot(), "update-state.json");
@@ -87,6 +93,11 @@ export function updateMarkerFile() {
 }
 export function updateBackupsDir() {
   return path.join(gatewayRoot(), "update-backups");
+}
+// The configuration-backup encryption key scripts/backup-config.sh generates once (the same
+// `${CHANNELGATE_DIR:-~/.channelgate}/.backup-key` the shell scripts resolve).
+export function backupKeyFile() {
+  return path.join(gatewayRoot(), ".backup-key");
 }
 
 export const WHISPER_CPP_VERSION = "v1.9.1";

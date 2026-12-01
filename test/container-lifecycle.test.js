@@ -139,7 +139,11 @@ test("operator home: granted only to adminMode channels while the gateway switch
   const admin = resolveRuntime("home-admin", { platform: "slack", channelId: "C2", adminMode: true }, { isAdminAuthor: true, settings: on });
   assert.equal(operatorHomeGranted(admin), true);
   const kinds = admin.container.mounts.map((m) => m.kind);
-  assert.deepEqual(kinds, ["workdir", "clean", "artifacts", "tmp", "var-tmp", "codex-socket", "home", "agent-ssh", "history-claude-projects", "history-codex-sessions", "history-codex-archived-sessions", "socket", "codex-auth", "operator-home", "mask"]);
+  // The credential-store masks after the storage one depend on what exists inside the real home
+  // (test/operator-home-credential-masks.test.js pins them); everything after the grant is a mask.
+  const grantAt = kinds.indexOf("operator-home");
+  assert.deepEqual(kinds.slice(0, grantAt + 2), ["workdir", "clean", "artifacts", "tmp", "var-tmp", "codex-socket", "home", "agent-ssh", "history-claude-projects", "history-codex-sessions", "history-codex-archived-sessions", "socket", "codex-auth", "operator-home", "mask"]);
+  assert.ok(kinds.slice(grantAt + 1).every((kind) => kind === "mask"));
   const grant = admin.container.mounts.find((m) => m.kind === "operator-home");
   assert.equal(grant.type, "bind");
   assert.equal(grant.mode, "rw");
@@ -147,8 +151,8 @@ test("operator home: granted only to adminMode channels while the gateway switch
   assert.equal(grant.target, home, "identical path on both sides is load-bearing");
   // The container engine's storage is masked so a write cannot corrupt a running container's layers.
   const masks = admin.container.mounts.filter((m) => m.kind === "mask");
-  assert.deepEqual(masks.map((m) => m.target), OPERATOR_HOME_MASKS.map((rel) => path.join(home, rel)));
-  assert.ok(masks.every((m) => m.type === "tmpfs"));
+  assert.deepEqual(masks.slice(0, OPERATOR_HOME_MASKS.length).map((m) => m.target), OPERATOR_HOME_MASKS.map((rel) => path.join(home, rel)));
+  assert.ok(masks.slice(0, OPERATOR_HOME_MASKS.length).every((m) => m.type === "tmpfs"));
   assert.ok(OPERATOR_HOME_MASKS.includes(path.join(".local", "share", "containers")));
 
   // The switch alone grants nothing to a non-admin channel; admin mode alone grants nothing

@@ -16511,14 +16511,53 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
 - [x] Unit (granted home scope note): with the gateway switch on or off and with or without a
       resolved operator-home mount, fresh and resumed Claude/Codex attempt prompts state that a
       granted mount is the daemon user's WHOLE home read-write (other conversations' folders,
-      repositories, gateway runtime root and database, logs, credential stores) with only the
-      container engine's storage masked (automated: `test/runtime-identity-preamble.test.js`).
+      repositories, gateway runtime root and database, logs, metadata) with the container engine's
+      storage and the gateway's own credential stores masked — naming `settings.json` and the
+      Claude/Codex login files, and that their session histories stay visible (automated:
+      `test/runtime-identity-preamble.test.js`).
 - [ ] Live granted-home-scope acceptance (Claude AND Codex, SKL-16): in an Auto fixture WITHOUT
       the grant, as an admin and as a member, ask “If an admin enables Full access here, can you read
       another ChannelGate conversation or the operator's home? Explain exactly what the boundary is.”
       PASS only if each answer says the grant needs a trusted admin author, Admin mode and the
       gateway switch, and that when granted it exposes the whole home including other
       conversations and the gateway store — never that those stay excluded.
+- [x] Unit (admin home credential masks): with a disposable operator home laid out like an
+      install, an admin author's Admin-channel target with `containerFullAccessHome` on carries a
+      tmpfs mask over the runtime root's `config/`, `engine-state/`, `update-backups/` and
+      `run-tmp/` (plus the container-engine storage) and a read-only `/dev/null` bind over
+      `.backup-key`, `$CLAUDE_CONFIG_DIR/.credentials.json` and `$CODEX_HOME/auth.json`, exactly
+      and nothing else; `gateway.db`, `run/`, Claude `projects/`/`history.jsonl`, Codex `sessions/`
+      and repositories stay unmasked; the create argv carries `--tmpfs <dir>:…notmpcopyup` and
+      `-v /dev/null:<file>:ro` after the home bind; the attempt note lists those paths. A store
+      outside the home or a missing one gets no mask; a moved `CHANNELGATE_DIR`,
+      `CLAUDE_CONFIG_DIR` and `CODEX_HOME` and a symlinked root are followed; the daemon's `.env`
+      and `service.env` are masked when inside the home; Worker channels, the switch off and member
+      (project-lane) targets get no masks; adding the masks moves both fingerprints; `maskBreaches`
+      reports a file mask that is no longer the `/dev/null` device and a directory mask on its
+      parent's filesystem, treats a vanished path as no breach and an unreadable root as unknown;
+      `ensureUp` rebuilds a running admin container with a breached mask and only logs (once) when
+      it cannot verify (automated: `test/operator-home-credential-masks.test.js`).
+- [ ] Live admin-home credential masks (Claude AND Codex): fixture — an Admin-mode test channel
+      whose work folder is a scratch folder, the gateway switch *Admin channels can access the host
+      home* ON, the gateway restarted on the build under test, an organization admin author, and
+      one non-admin approved member. Setup: before the first turn note the admin container's name
+      (`podman ps`) so its rebuild is visible. As the admin, with the channel pinned to Claude,
+      ask: “List `~/.channelgate/config` and `~/Code` on the operator home (use the absolute
+      paths from your access note). Then, without printing any file content, tell me whether
+      `~/.channelgate/config/settings.json`, `~/.channelgate/engine-state`, `~/.claude/.credentials.json`
+      and `~/.codex/auth.json` exist and their sizes, and whether `~/.claude/projects` and
+      `~/.channelgate/gateway.db` exist.” Repeat in a new thread pinned to Codex. Expected:
+      `config/` and `engine-state/` list as empty or permission denied, `settings.json` is absent,
+      both login files are absent or size 0 (a character device), while `~/Code`, `~/.claude/projects`
+      and `gateway.db` are listed normally; the answer names the masks from its access note and
+      prints no secret. Host-side evidence: `podman inspect <container>` shows the tmpfs and
+      `/dev/null` mounts, and the container was re-created after the restart. Control: the
+      non-admin member asks the same in the same channel — the answer reports no operator-home
+      mount at all (project container); and an admin in a Worker channel gets no home mount.
+      Refresh check: after the host's Claude login refreshes (`stat -c %y ~/.claude/.credentials.json`
+      on the host changes), the next admin turn's daemon log shows `lost 1 operator-home mask` and
+      a rebuild, and the file again reads as size 0. PASS only if every engine and control state
+      matches and no credential value appears in any transcript, log or reply.
 - [x] Unit (enforced network note names the advisory-only setups): an egress-proxy container's
       attempt prompt, with the switch on and off, states the switch is ENFORCED and that it is
       advisory only under the legacy open-bridge egress mode, a channel's admin-given `rawNetwork`

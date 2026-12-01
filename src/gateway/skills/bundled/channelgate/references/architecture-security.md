@@ -27,8 +27,12 @@ switch on (`containerFullAccessHome`, Settings → Container runtime, off by def
 organization admin's trusted run in an Admin/Full-access channel receives a read-write mount of
 the gateway user's whole home at its identical path. The trusted admin runtime scope, Admin
 channel mode and gateway switch must all apply. It includes other conversations' work folders and
-memory, repositories, gateway configuration, logs, metadata and credential stores; container-engine
-storage stays masked. It does not mount the whole host filesystem or grant host root.
+memory, repositories, the gateway runtime root and database, logs and metadata. Container-engine
+storage and the gateway's own credential stores stay masked: the gateway `config/` directory,
+`engine-state/` (engine homes, license sign-ins), update snapshots, `run-tmp/`, the backup key,
+the daemon's `.env`/`service.env`, and the operator's Claude `.credentials.json` and Codex
+`auth.json` (their session histories stay visible). It does not mount the whole host filesystem or
+grant host root.
 
 Non-admin members and guests run in a separate project container with only their resolved project
 mounts, including in an Admin channel; they receive no operator-home mount. Admin tool bypass is

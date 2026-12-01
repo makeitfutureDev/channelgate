@@ -20,6 +20,7 @@ import { sweepStaleRunCredentialFiles } from "./stale-run-files.js";
 import { extraFolderMounts } from "../../gateway/extra-folders.js";
 import { agentSshDir, ensureAgentSshIdentity } from "../../config/agent-ssh.js";
 import { describePidsUse, pidsPressure, readPidsCounters } from "./pids-pressure.js";
+import { maskBreaches, operatorHomeCredentialMasks } from "./operator-home-masks.ts";
 
 // Hardening flags adopted near-verbatim from the Hermes review (plan §10). They are part of the
 // fingerprint, so changing any of them recreates every container on the next run.
@@ -58,12 +59,15 @@ export const CONTAINER_COMMAND = Object.freeze(["cg-init", "sleep", "infinity"])
 export const SOCKET_MOUNT_TARGET = CONTAINER_SOCKET_DIR;
 
 // Full-access channels (adminMode) can be given the gateway user's WHOLE home directory
-// (Settings → Container runtime → "Full-access channels see the gateway home"): every agent's work
-// folder and memory, every repo, the gateway root with its logs and metadata — read-write, at the
-// identical path. That is the operator's explicit choice to trust those channels with everything
-// the daemon account can reach, credential stores included. The one thing masked out is the
-// container engine's own storage: a write into the overlay layers of a running container corrupts
-// it, and nothing an agent needs lives there. Relative to the home directory.
+// (Settings → Container runtime → "Admin channels can access the host home"): every agent's work
+// folder and memory, every repo, the gateway root with its database, logs and metadata —
+// read-write, at the identical path. That is the operator's explicit choice to trust those
+// channels with what the daemon account can reach. Two things are masked out of it. The container
+// engine's own storage (below, relative to the home directory): a write into the overlay layers of
+// a running container corrupts it, and nothing an agent needs lives there. And the gateway's OWN
+// credential stores — its config directory, engine homes and license sign-ins, update snapshots,
+// backup key, bootstrap env files and the operator's Claude/Codex login files — resolved from the
+// live configuration in operator-home-masks.ts.
 export const OPERATOR_HOME_MASKS = Object.freeze([path.join(".local", "share", "containers")]);
 // The tmpfs options a mask is created with (see mountArgs for why `notmpcopyup`).
 export const MASK_TMPFS_OPTIONS = "rw,noexec,nosuid,size=1m,notmpcopyup";
@@ -272,8 +276,10 @@ export function operatorHomeMounts(base) {
   const home = operatorHomeDir();
   return [
     { kind: "operator-home", type: "bind", source: home, target: home, mode: "rw" },
-    // Masks apply deepest-last, so they sit on top of the home bind inside the container.
-    ...OPERATOR_HOME_MASKS.map((rel) => ({ kind: "mask", type: "tmpfs", source: "", target: path.join(home, rel), mode: "rw" })),
+    // Masks apply deepest-last, so they sit on top of the home bind inside the container — and on
+    // top of a work folder or additional folder bind that contains one (always shallower).
+    ...OPERATOR_HOME_MASKS.map((rel) => ({ kind: "mask", type: "tmpfs", source: "", target: path.join(home, rel), mode: "rw", reason: "the container engine's storage" })),
+    ...operatorHomeCredentialMasks(home),
   ];
 }
 
@@ -404,8 +410,10 @@ export function createContainerLifecycle({
   recreatePollMs = DEFAULT_RECREATE_POLL_MS,
   readPids = readPidsCounters,
   pidAlive = hostPidAlive,
+  probeMasks = maskBreaches,
 } = {}) {
   const preparing = new Map(); // container → leases waiting for readiness, not running inside
+  const unverifiedMasks = new Set(); // containers whose masks could not be checked (logged once)
 
   // The process-limit counters of a RUNNING container, read from the host. Unknown (null) on any
   // failure — an unreadable cgroup must never fail a run or look like pressure.
@@ -672,14 +680,29 @@ export function createContainerLifecycle({
         throw new Error(`container ${name} is ${info.status} — the gateway will not use it. Inspect it by hand.`);
       }
 
+      // A mask is part of the create-time spec, but the kernel detaches a mount from a path the
+      // HOST renames over — and Claude Code rewrites its login file by rename on every refresh. A
+      // running container whose mask fell off now shows what the mask hid, so it is treated
+      // exactly like one whose mounts changed (operator-home-masks.ts). Unknown is logged, not
+      // acted on: an unreadable /proc must not rebuild a container on every turn.
+      let breaches = [];
+      if (info.exists && info.status === "running" && info.fingerprint === fingerprint) {
+        const found = probeMasks(info.pid, target.container.mounts);
+        if (found === null) {
+          if (!unverifiedMasks.has(name)) log(`[container] could not verify the operator-home masks of ${name} (its root is unreadable from the host)`);
+          unverifiedMasks.add(name);
+        } else breaches = found;
+        if (breaches.length) log(`[container] ${name} lost ${breaches.length} operator-home mask(s) to a host-side rewrite — rebuilding it`);
+      }
+
       let recreate = false;
-      if (info.exists && info.fingerprint !== fingerprint) {
+      if (info.exists && (info.fingerprint !== fingerprint || breaches.length)) {
         // What KIND of stale? A container whose mounts still match can keep running the jobs inside
         // it (the image is newer, nothing it can see moved). A container whose mounts do NOT match
         // is looking at the wrong host directories — possibly deleted ones — and no turn may be
         // exec'd into it. An unknown stored value (a container created before the `cg.mounts` label)
-        // counts as changed: fail closed.
-        const mountsChanged = info.mountFingerprint !== mountFingerprint;
+        // counts as changed: fail closed. A detached mask is a mount change too.
+        const mountsChanged = breaches.length > 0 || info.mountFingerprint !== mountFingerprint;
         if (info.status !== "running" || othersInside() === 0) {
           log(`[container] ${name} configuration changed — recreating (background state in it is lost)`);
           recreate = true;
@@ -688,7 +711,9 @@ export function createContainerLifecycle({
           // Wait until actual occupants finish; a user Stop cancels without rebuilding.
           target.container.recreatePending = true;
           log(`[container] ${name} workspace mounts changed — waiting for active runs before rebuilding`);
-          announceOnce(announce, "This channel's workspace changed, so its container has to be rebuilt — waiting for the runs still inside it to finish. Stop cancels this wait.");
+          announceOnce(announce, breaches.length
+            ? "This channel's container has to be rebuilt to hide the gateway's credential files again — waiting for the runs still inside it to finish. Stop cancels this wait."
+            : "This channel's workspace changed, so its container has to be rebuilt — waiting for the runs still inside it to finish. Stop cancels this wait.");
           let nextNotice = now() + recreateWaitMs;
           while (othersInside() > 0) {
             await waitPoll(signal);

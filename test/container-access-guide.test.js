@@ -37,8 +37,10 @@ test("the guide states the resolved home grant for every platform and refreshes 
         assert.match(admin, /containerFullAccessHome.*off by default/);
         assert.match(admin, /ONLY for a current organization admin[\s\S]*Admin\/Full-access/);
         assert.match(admin, /no MCP tool can flip it/);
-        assert.match(admin, /storage stays masked/);
-        assert.match(admin, /configuration,[\s\S]*logs, metadata and credential/);
+        assert.match(admin, /Masked inside it[\s\S]*container engine's storage and the gateway's own credential\s+stores/);
+        assert.match(admin, /settings\.json[\s\S]*\.credentials\.json[\s\S]*auth\.json/);
+        assert.match(admin, /Session histories beside those login\s+files stay visible/);
+        assert.match(admin, /runtime root\s+and `gateway\.db`, logs and metadata/);
         assert.doesNotMatch(admin, /whatever the mode|sees one host directory|they \*\*do not exist\*\*/);
       }
     }
