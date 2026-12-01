@@ -8318,8 +8318,10 @@ a Slack test channel `p4-codex` on engine Codex with *Allow network* OFF, and a 
       proxy) → 401. Pass: neither succeeds.
 - [ ] UNEXECUTED (Codex) — the refresh. When the host token is inside 48 h of `exp` (or on a scratch
       install signed in 8+ days earlier), send a Codex turn. Evidence: the daemon log shows the
-      refresh turn (or its `[codex-relay] host refresh turn exited …` warning), and either the host
-      file's `exp` moved forward, or it did not and no second refresh turn runs within 6 h while
+      refresh turn: one `[codex-relay] host refresh turn` record with `phase: "start"` and one
+      with `phase: "terminal"`, the same `attempt` ID, outcome and expiry before/after (no token
+      material). Either the host file's `exp` moved forward, or it did not and no second refresh
+      turn runs within 6 h while
       turns keep answering; after the real `exp` passes, the next turn refreshes (host `exp` moves)
       and answers. Pass: turns never fail because the relay went stale.
 - [ ] UNEXECUTED (Codex) — SSH before the first turn. On a new relay channel with SSH granted:
@@ -19009,3 +19011,33 @@ Live acceptance for Claude and Codex (the engine decides only how long the turn 
 - [ ] Mark the thread Done after it stops, then make a schedule or `/loop` tick run in that thread. Pass: the row goes back to Working, the ✅ root marker is removed, and after the tick ends the row stays open until Apps marks it Done again.
 - [ ] React ✅ on the root while a turn runs. Pass: the row shows Working until the run ends, then Done.
 
+
+
+## Relay refresh observability (CDX-05)
+
+- [x] Automated, engine-independent daemon lifecycle (`test/relay-refresh-turn.test.ts` plus
+      `test/{codex,claude}-token-relay.test.js`): both real relay entry points with fake children
+      and a captured logger emit one correlated start + terminal for renewed, unchanged,
+      unreadable-after-success, nonzero exit, synchronous spawn throw, child error followed by
+      close, and timeout followed by close. Duplicate close events cannot duplicate the terminal.
+      Expiry metadata matches daemon reads; records contain none of the sentinel access tokens,
+      stderr, exception text, account claims or paths. The fake timeout child is killed.
+- [x] Automated, Codex resolver: three concurrent callers with an unchanged valid token spawn
+      one child / two records; repeated requests through six hours minus one millisecond spawn
+      none; the six-hour boundary allows one new attempt. Existing renewal and expired-token
+      refusal tests remain required.
+- [ ] UNEXECUTED live (Codex, CDX-05): retain the full natural-expiry gate above, using an
+      exclusive QA-only ChatGPT sign-in in the natural 48-hour refresh window, a proxy fixture
+      with Allow network OFF, and only the selected source's mtime/parsed expiry. Send "reply
+      with the word pong". Capture the selected-license process provenance and the correlated
+      log pair. If unchanged, observe six hours of answering turns without another refresh;
+      then observe renewal and an answering turn after natural expiry. No artificial clock or
+      token editing. A unit pass does not close this live gate.
+- [ ] UNEXECUTED live (Claude): on a scratch install with an exclusive QA-only file login
+      naturally inside the 30-minute refresh window, proxy networking and Allow network OFF,
+      send "reply with the word pong" on Claude. Record only selected-source mtime and parsed
+      expiry plus selected-license process provenance. Require `pong`, one `[claude-relay]`
+      start/terminal pair with matching attempt ID, a truthful outcome/expiry, and no token,
+      claims or CLI output in those records. Observe the normal renewal policy; do not edit
+      production credentials or alter the clock. Configured setup-tokens and API keys do not
+      exercise this file-login refresh gate.

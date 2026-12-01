@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Daemon-owned Codex and Claude login refresh turns now log a correlated start and terminal
+  outcome, including successful renewal and unchanged tokens. Records include expiry metadata
+  without CLI output, account claims or token material.
+
 - `/pending` and follow-up digests keep verified threads when other checks fail, report how many
   could not be checked, and bound verification so a large backlog does not require checking every
   thread before answering. Unchecked threads remain eligible for a later request.
