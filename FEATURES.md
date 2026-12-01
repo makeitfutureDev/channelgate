@@ -1,5 +1,353 @@
 # ChannelGate — Features
 
+## Teams and Google Chat: `/home` and `/pending` (0.7.1, 2026-12-02)
+
+Slack App Home lists the conversations a person may use, and Slack's `/pending` lists the threads
+waiting on their decision. Teams and Google Chat had the scheduled digest but neither surface.
+
+- **One dispatcher, both surfaces:** `dispatchMessageText` (`src/gateway/chat-feature.ts`) hands
+  `/home` and `/pending` (bare, any case) to `src/gateway/chat-home.ts`, loaded on first use. The
+  surface decides through two new declared capabilities (`src/platforms/contract.js`):
+  `homeOverview` (`"app-home"` Slack — its App Home tab, no typed command; `"command"` Teams and
+  Google Chat; `"none"` answered as not available) and, for `/pending`, the existing
+  `followupDigests` (`"history"` Slack keeps its own slash command; `"turns"` Teams and Google
+  Chat; `"none"` answered as not available). On Slack both return false and the text continues
+  exactly as before.
+- **Private answers** (`privateReplies` capability, `src/platforms/private-reply.ts`): asked in the
+  person's direct message, answered there; otherwise `"viewer"` (Google Chat — a
+  `privateMessageViewer` message in the same space and thread, only the asker sees it),
+  `"direct-message"` (Teams — the asker's personal chat, opened through the source conversation's
+  service URL, and the room gets only "📬 I sent your `/home` answer to our personal chat."),
+  `"ephemeral"` (Slack, declared for completeness) or `"none"` (told to ask in a direct message).
+  A delivery that fails (no personal chat yet, a private post refused or returned public) never
+  falls back to the shared conversation: the room is told the answer was not given and how to get
+  it.
+- **`/home`** for the asking account, on its own surface only:
+  - *Conversations you can talk in* — Slack App Home's Channels rule, moved to the platform-neutral
+    `src/gateway/home-conversations.ts` (Slack's Channels tab now calls it too, unchanged): non-DM
+    conversations whose stored policy passes `isAuthorized()` (guest grants included), then a
+    fail-closed membership proof per conversation — on Teams/Google Chat the conversation
+    surface's `access().allows()` (the Activity rule: entry and settings not disabled/archived/
+    deleted, bot still a member, `isAuthorized()` again and the live roster). Every Teams channel,
+    group chat and Google Chat space needs the roster proof (no Slack-style public exemption). At
+    most 25 listed ("25+"), at most 60 roster reads per call; an unconfirmed roster is named, never
+    guessed. Each line shows the mode label and a pinned engine.
+  - *Your open conversations* — `conversationService().list()` (status open, 10), the Activity
+    list for this person (linked accounts included), each with its thread link and status.
+  - *Activity* — a fresh 10-minute sign-in link for this account
+    (`createOwnerActivityUrl`, `src/web/activity.js`; minted only while the Activity router
+    serves a connected workspace, otherwise "not available"). Open conversations and the link are
+    for approved users and admins; a guest sees only the conversations that admitted them.
+- **`/pending`** — `platformPendingFor` (the digest's own predicate), approved users and admins
+  only, follow-up reminders on. Delivered into the person's direct message (asked there, or the
+  Teams personal-chat route) it is the digest itself (`formatPlatformDigest` + the new shared
+  `recordPlatformDigest`): same header, links, previews and ✅ footer, it replaces the previous
+  digest in place, and ✅ on it dismisses exactly the listed threads. Shown in place (Google Chat
+  private message) the footer names reply/Activity Done instead of ✅. Nothing waiting is said
+  privately too. Typing `/home` or `/pending` in a tracked thread is not recorded as the person's
+  answer there (`ingest.js`). The in-session `/tasks` is unchanged.
+- Routing: both take the Teams control lane and Google Chat's (`GOOGLE_CHAT_CONTROL_COMMAND`, so a
+  registered Chat slash command bypasses the mention gate), never queued behind a running turn.
+  Teams `/help` (one-message guide ~3,000 characters; the card dropped redundant default
+  `spacing` to stay well inside its 24 KB budget), Google Chat help and the shared fallback help
+  list both. No schema change. Engine-independent (no engine runs).
+  → TEST-PLAN: Teams and Google Chat `/home` and `/pending`.
+
+## Teams: thread context on a fresh session (0.7.1, 2026-12-02)
+
+Google Chat (and Slack) show a session that starts inside an existing thread the thread's earlier
+messages; a Teams run mentioned in the middle of a reply chain or a group chat started blind unless
+the model chose to call `conversation_history`.
+
+- **Same excerpt, same bounds as Google Chat** (`src/platforms/thread-hydration.js`, called from
+  the shared turn in `src/platforms/conversation-turn.ts` after the session queue): the last 20
+  earlier messages, each collapsed to one line and capped at 1,000 characters, 8,000 in total
+  (newest kept), cut at the triggering message and anything after it, framed as quoted UNTRUSTED
+  conversation with defanged sentinels, prepended only when the session key has never had a
+  session (a resumed thread or one after `/clear` is never re-read), replayed through
+  `getFallbackContext` on a mid-turn heal, switch or failover.
+- **Teams scope** (`teamsHydrationScope`, `src/platforms/msteams/thread-hydration.ts`): a channel
+  REPLY reads its own reply chain (root + replies); a new top-level post, or an edit or reaction on
+  a root, has nothing earlier and reads nothing. A group-chat message that starts a new session
+  (every unquoted mention does, `src/platforms/reply-sessions.js`) reads the chat's recent
+  messages — the shared helper accepts a `{ threadKey: "", flat: true }` scope for this and says
+  "chat" instead of "thread" in the frame. Triggers are a person's message or edit (Bot Framework
+  activity or Graph event), a reaction (the reacted message is cut as well) or Ask ChannelGate; a
+  fork's opening request and a meeting-transcript summary are not hydrated.
+- **Same gate as history reads.** The transport installs `hydrationScope` only beside the Graph
+  `readHistory` (`src/platforms/msteams/history.js`), i.e. only with Teams all-message events, and
+  the read uses the subscription resource stored for THIS conversation — never another chat,
+  channel or team. **A personal (1:1) chat has no Graph history scope and is never hydrated** (it
+  has no subscription record, and the bot already receives every message there). No record or a
+  Graph 401/403 (`code: "ESCOPE"`) logs `thread hydration skipped (scope)` once per process; any
+  other failure or a read slower than 5 s leaves the turn unchanged and posts nothing.
+- **Senders** are named as in Google Chat: Graph's display name, the app's own and other apps'
+  messages labelled `[app]` (shown `(app)` in the excerpt; the bot's own earlier answers are kept
+  and labelled, as on Google Chat and Slack). A user message Graph returns without a display name
+  is named from the gateway's user record (roster Entra id → Teams user id → Users page name),
+  else the conversation roster, through one roster read per page (`createTeamsSenderNames`); this
+  also improves `conversation_history`. A refused roster leaves "unknown".
+- The Teams operating manual (`platforms/msteams/reading.md`, `platform.md`) explains the block.
+  → TEST-PLAN: Teams fresh-session thread context.
+
+## Teams and Google Chat: follow-up digests, done/reopen, nudges, reminder acknowledgements and replies to the bot's own posts (0.7.1, 2026-11-29)
+
+Slack's pending-response digest, ✅ done/reopen, quiet-thread nudge and reminder acknowledgement
+were driven by Slack's channel stream, Slack history and Slack reactions, and nothing equivalent
+ran on Teams or Google Chat. A reply under the bot's own schedule result there also needed a
+mention and started a blind session.
+
+- **Follow-up source per surface** (`followupDigests` capability, `src/platforms/contract.js`):
+  Slack `"history"` (unchanged `followups.js`/`nudges.js` path), Teams and Google Chat `"turns"`
+  (`src/gateway/platform-followups.ts`). Tracking reuses Slack's `followup_threads` /
+  `followup_done` / `followup_digest_messages` rows (qualified conversation id + native thread
+  root; no schema change): every admitted human message in a channel/space thread records a
+  participant and "who spoke last" (`ingest.js`, before access is decided, like Slack's passive
+  observer), every delivered answer records the gateway (Teams: its Bot Framework id; Google Chat:
+  `gateway:googlechat`), and an unaddressed channel message the surface delivers anyway (Teams
+  all-message delivery) still records that a person replied. DMs and flat group chats are never
+  tracked, as on Slack.
+- **Digest**: the same 08:00/14:00 slots and time zone, with a per-surface slot marker
+  (`followup_digest_last:<platform>:<hour>`) so each surface fires on its own transport's
+  readiness and catches up after an outage; Slack's markers are untouched. Approved/admin people
+  of that surface get one 1:1 message through `postNotice` (Markdown links built from the
+  Activity entry's source URL, bounded to the surface's message cap), listing only threads where
+  the gateway spoke last, the person took part, the Activity entry is not Done and the person has
+  not ✅-dismissed it since. A newer digest edits the previous one into "replaced" (one live list
+  per person).
+- **Done/reopen**: ✅ (Teams `2705_whiteheavycheckmark`/✅, Google Chat ✅) on a digest dismisses every
+  listed thread for its recipient and edits the digest to say so; removing it reopens exactly those
+  and restores the list. ✅ in a source thread keeps its Activity meaning (starter: Done for
+  everyone; participant: hidden for them) and now also dismisses it from that person's digest and
+  nudges; **removing the ✅ reopens it** (previously nothing). Removal arrives as the new
+  `reopen` reaction intent: Bot Framework `reactionsRemoved`, Graph history (a pure
+  `reactionRemoved` only, never an ambiguous flag or a ✅ still shown) and Workspace Events
+  `reaction.deleted`. Robot/activation reactions never count as an acknowledgement or dismissal.
+- **Nudges**: the in-memory nudge map now routes `"turns"` threads to the surface's live connector
+  (`sendPlatformNudge`), independent of Slack's connection; Activity Done or a ✅ since the last
+  answer suppresses it. The nudge names the requester with a native mention entity
+  (`postNotice` gained `mentions`); in a channel thread it asks for a mention, in a flat chat a
+  reply quoting it continues the same session (`conversation_reply_sessions`).
+- **Reminder acknowledgements** (`src/gateway/reminder-acks.ts`): on surfaces with native buttons
+  (`richCards` adaptive-cards/cards-v2 + `buttons`) a reminder with `ack` and its 2nd notice are one
+  card with an **Acknowledge** button carrying only the pre-minted ack id
+  (`addAck({ id })`). Teams (`msteams/reminder-ack-controls.ts`, verified `adaptiveCard/action`
+  invoke) and Google Chat (`googlechat/reminder-ack-controls.ts`) check the clicker with
+  `isAuthorized` for that conversation, refuse a click from another conversation or from a message
+  that is not one of the reminder's notices, delete the row (which ends the unchanged escalation
+  chain), log `ack_resolved` with `via: button`, and edit every notice to "Acknowledged by …".
+  ✅ keeps working where reactions arrive and edits the cards too. As on Slack, any admitted
+  participant may acknowledge.
+- **Replies to the bot's own posts** (`ownPostReplies` capability, `src/platforms/own-posts.ts`):
+  the ids of the bot's unattended posts on Teams/Google Chat (every `postNotice` except 1:1s,
+  schedule results and background reports through `deliverResult`) are kept per conversation in
+  `_meta` (`own_posts:<conversation>`; at most 200, 30 days). An ordinary new message that replies
+  under one — in a thread that post started, or quoting it in a flat chat — passes the mention gate;
+  `isAuthorized`, the sudo gate and everything else still apply. A post inside somebody else's
+  thread (a nudge, a report there) does not open that thread. A schedule result and its
+  announcement carry the fire's session key; the schedule's creator replying under it continues
+  that engine session (the thread adopts the row once, only when it has none), anyone else gets
+  the thread's own session. Slack keeps its mention gate and records nothing.
+  → TEST-PLAN: Teams and Google Chat follow-ups, reminder acknowledgements and own-post replies.
+
+## Teams: message actions — Ask ChannelGate, Browse files, Variables (0.7.1, 2026-11-28)
+
+Slack has message shortcuts (Browse channel files, Channel secrets); Teams had nothing on a
+message's own menu. Teams now has an action-based message extension
+(`src/platforms/msteams/message-actions.ts`), declared by the tenant in the app manifest's
+`composeExtensions` block (`teamsMessageActionsManifest()`, docs/PLATFORMS.md → Message actions),
+behind the new `messageActions` capability (Slack and Teams true; Google Chat false — Chat apps
+have no message menu).
+
+- **Ask ChannelGate** (`cgAskAboutMessage`): `composeExtension/fetchTask` answers with a private
+  window that previews the selected message (literal text runs, never card Markdown) and asks *What
+  should I do with it?*. **Send to agent** (`composeExtension/submitAction`) queues the invoker's
+  question as **their own** request in the selected message's session — a channel thread under its
+  root (the conversation's `;messageid=` suffix, else the message's parent, else the message), the
+  group-chat session the message already belongs to (else `group:<message id>`), or the personal
+  chat — through the bot's durable intake lane (`connector.enqueueMessageAction`, row id derived
+  from the verified invoke so a retry never queues twice; restart recovery, queue cards and Run
+  again work as for typed messages). The request text starts with the asker's words ("Question
+  about a selected Teams message: …", so it can never parse as a command or ask directive) and
+  fences the message as `<selected_message>` content labelled with its author and time, bounded to
+  12,000 characters, with a closing tag inside it neutralized and attachments left out.
+- **Browse files** (`cgBrowseFiles`) and **Variables** (`cgVariables`) open the existing `/files`
+  and `/secrets` windows privately, bound to the invoker and the selected message's session; their
+  later steps arrive as `composeExtension/submitAction` and run through the same dialog state checks
+  (actor, conversation, tenant, expiry, current access) as `task/submit`; a refusal is always a
+  window, never a plain message.
+- **Authority:** the JWT-verified webhook envelope is the only identity. The invoker must pass
+  `isAuthorized()` for that conversation when the window opens and again on submit; a sudo thread
+  refuses non-admins; an unknown conversation (the bot was never mentioned there) is refused with
+  the remedy. The Ask window is single-use, expires after 15 minutes and cannot be submitted by
+  anyone else. Only the agent's answer to Ask is posted in the conversation.
+- Teams `/help` gained a **Message actions** topic; the agent's Teams guide explains the request
+  shape. Engine-independent mechanism; the Ask request runs on whatever engine the session uses, so
+  live acceptance covers Claude and Codex. → TEST-PLAN: Teams message actions.
+
+## Teams and Google Chat: in-session loops, `/tasks`, `/context`, `/compact` (0.7.1, 2026-11-28)
+
+Teams and Google Chat already showed and paused loops in Settings → Automations, but a loop could
+not start there: their ingest dropped the harness's `/loop` pacing (`result.loopWakeup`) that
+Slack adopts, and their `/stop` and `/clear` left a loop's pending tick armed. The shared module
+`src/platforms/session-controls.ts` closes that gap for both surfaces.
+
+- **Loop creation:** after a delivered, non-aborted turn, ingest arms the turn's
+  ScheduleWakeup/CronCreate decision with `applyLoopWakeup` for that session (its native thread, a
+  group chat's synthetic `group:<root>` key or the personal chat's conversation key) and the loop
+  announces itself with the surface's stop control (`connector.loopStopHint`: "End it with
+  `/loop stop` …"; Slack keeps "Say `stop` …"). Codex emits no pacing and arms nothing.
+- **Ticks share the session lane:** a loop tick on a surface whose connector exposes
+  `conversationLanes` (Teams now too, besides Google Chat) waits in that lane
+  (`enterConversationLane`, `src/gateway/scheduler.js`) instead of Slack's run queue, so a tick and
+  a person's request never resume one session at once, and `/stop` reaches a running tick.
+- **`/loop`** (or `/loop status`) shows the session's loop — cadence, next tick, ticks left, who
+  started it; **`/loop stop`** ends it (and aborts a running tick). `/loop <interval> <task>` is a
+  request for the harness's own `/loop` and runs as a turn.
+- **`/stop`, `/cancel`, `/clear`** also drop the session's loop ticks (durably, before aborting
+  work) and say so; `/clear` forgets the session's context figure.
+- **`/tasks`** — the session's pending work: running request(s) and whose, queued requests and
+  whose, its loop, and the controls. **`/context`** — the last delivered turn's input tokens against
+  the harness-reported window (in memory per session, as Slack's `/context`). **`/compact`** — a
+  turn on engines that compact natively (Claude Code); otherwise answered with the harness's name
+  and `/clear`.
+- **Author rule:** only the person who started a loop (or an organization admin) may stop it; a
+  `/stop` that would drop another person's loop is refused like another person's running work.
+- Routing: `/tasks`, `/context`, `/loop`, `/loop status|stop` take the Teams control lane and
+  Google Chat's control lane (`GOOGLE_CHAT_CONTROL_COMMAND`); in unthreaded Google Chat spaces a
+  quoted one reaches the quoted session. Teams `/help` moved topic detail behind `/help <topic>`
+  so its one-message guide (now ~2,600 characters) lists every command; the card still holds every
+  topic. Google Chat help lists the new commands. Loops need Claude Code; `/tasks`, `/context`,
+  `/compact` behave per engine. → TEST-PLAN: Teams and Google Chat in-session loops and controls.
+## Google Chat HTTP endpoint (working card buttons)
+
+- A Chat app has one connection setting, and Google delivers card and button clicks only to an
+  **HTTP endpoint URL** connection — never to a Pub/Sub topic, and the Workspace Events API has no
+  click event type. With the topic connection every card button ends in Chat's "unable to process
+  your request". ChannelGate therefore serves `POST /api/googlechat/events` on its HTTPS listener,
+  mounted ahead of admin auth and the Host/Origin guard like the Teams webhook: it reads no cookie
+  and authenticates every request itself (`src/platforms/googlechat/verify.js`).
+- Verification fails closed: RS256 by a key in Google's published set (cached a day, one refresh
+  per minute for an unknown `kid`), issuer `accounts.google.com`, audience equal to the configured
+  endpoint URL (`<Public URL>/api/googlechat/events`), `email_verified`, and the sender exactly the
+  configured **Chat app service account** (an add-on's `service-<project-number>@gcp-sa-gsuiteaddons…`)
+  or Google's `chat@system.gserviceaccount.com`; a standalone app with the project-number audience
+  presents a JWT issued by that account, verified against its own key set with the configured
+  **project number** as audience. Anything else answers `401` with no detail (the reason is logged);
+  an endpoint without a Public URL or project number answers `503` naming the remedy; a connected
+  transport is required (`503` otherwise).
+- **Typed settings commands.** `/settings <option> <value>` changes General settings without a card
+  click: `mode read|worker|admin`, `auto|lean|network on|off`, `access approved|admins|none`,
+  `managers admins|members|custom`, `vpn on|off`, and `[thread|channel] engine|model|effort
+  <value|default>` (thread by default). Each maps onto the same `settings.access` /
+  `settings.vpn` / `settings.runtime` action the card buttons call (`settings-commands.js`), so
+  authorization, manager checks, mode policy and audit are unchanged; the reply is the policy's
+  own outcome. Named guests/managers, credentials and destructive actions stay on cards or the
+  private browser form. The `/settings` card ends with this command list, folded under
+  **Typed commands** (one visible line, the list behind *Show more*). This is what works
+  on a Pub/Sub-connected app, where Chat delivers no card clicks to the gateway.
+- **Click and ignored-event logging.** Every card click logs `card click received via
+  pubsub|http: <action>`; a click whose shape is not recognized logs `card click dropped`, and any
+  other unhandled event logs `event ignored`, each with a value-free shape (CloudEvent type,
+  legacy type and key names only — never text, names or ids; `eventShape` in `events.js`).
+- An add-on Chat app dispatches a click to the URL in the button's `action.function`, so the
+  connector rewrites every card action's function to the endpoint URL as it posts or edits a card
+  (`routeCardActions`, following the live Public URL); the action name rides the `cgAction`
+  parameter, which the click parser prefers. A short name there made Chat answer "unable to
+  process your request" before the click reached the gateway.
+- Accepted events feed the same transport handler the Pub/Sub puller feeds — messages, membership
+  (`addedToSpacePayload`/`removedFromSpacePayload` and the legacy `ADDED_TO_SPACE` types now parse
+  without CloudEvent attributes), app commands and `buttonClickedPayload` clicks — so gating,
+  authorization, dedupe (body hash for clicks, message name for messages), the durable inboxes
+  and the private control cards are unchanged. The endpoint acknowledges with an empty JSON
+  object as soon as the event is durably queued, inside Google's 30-second window; every reply,
+  card edit and private card still goes through the Chat REST API. The Pub/Sub subscription stays
+  connected and keeps delivering Workspace Events reactions.
+- Settings → Google Chat shows the endpoint URL once a Public URL exists and gains **Chat app
+  service account** (validated as a `…gserviceaccount.com` address, lower-cased) and **Google
+  Cloud project number** (numeric). Both are listed back; neither is a secret. The transport's
+  status line reports `endpoint <url>` or `endpoint off (set Public URL)`.
+- Automated coverage and the live gate: → TEST-PLAN: Google Chat HTTP endpoint.
+
+## Teams: membership and install events, onboarding welcome, subscription reconcile and the Teams doctor (0.7.1, 2026-11-28)
+
+Teams had no counterpart of Slack's join/leave handling or App Home, Graph subscriptions could
+drift from what Microsoft held without anyone noticing, and an operator had no way to tell which
+of the bot secret, the public endpoint or the Graph consent was wrong.
+
+- **Membership and install events** (`src/platforms/msteams/membership.ts`, wired in
+  `transport.js`). `conversationUpdate` (the bot or people added/removed, a channel or team renamed,
+  deleted or archived) and `installationUpdate` (add, remove, upgrades) arrive through the same
+  JWKS-verified webhook and durable, fingerprint-deduplicated intake as messages. Each is recorded
+  as `teams_conversation_lifecycle` (kind, scope, counts — never message content). A conversation
+  the gateway ALREADY serves gets its safe metadata refreshed: the name (a channel's
+  `<team>-<channel>` from the event, or the Bot Framework directory lookup; never an id over a
+  resolved name) and its kind only where the stored kind is still unknown (kind stays write-once).
+  An event never registers a conversation. The installer of the app, or the person opening its
+  personal chat, is recorded as a known **unapproved** user so an admin can find them; people added
+  to a team are not recorded. The bot removed or uninstalled retires the conversation's Graph
+  subscription (for a team, every channel of it); a deleted channel retires its own; a deleted or
+  archived team retires all of the team's. Membership never approves, never adds a guest, never
+  changes access.
+- **Onboarding welcome** (`src/platforms/msteams/onboarding.ts`). A personal-scope install sends ONE
+  concise welcome into that personal chat (through `postNotice`). It reads the person's current
+  role: admins and approved people get what to do here, in channels and group chats, and the
+  `/help`, `/settings`, `/model` commands; anyone else is told they are not approved, that
+  installing changed nothing, and to ask an administrator (Users). Exactly once per person per bot:
+  a durable claim in `inbound_events` (namespace `msteams-onboarding:<app>`, keyed by the person),
+  released when the post fails so the next install event retries. Display names are stripped of
+  formatting. No `/home` command: the Teams `/help` card is at its 8,000-character budget.
+- **Graph subscription reconcile** (`src/platforms/msteams/graph-reconcile.ts` plans,
+  `graph-events.js` acts). On connect (first maintenance tick), hourly and on demand the gateway
+  lists Graph's subscriptions for the app (v1.0 and beta, merged by id, Graph nextLinks only) and
+  compares them with `teams_graph_subscriptions`. A local subscription Graph no longer holds is
+  **missing** and is recreated (fresh clientState). A remote one no row names is **orphaned**: it is
+  deleted only when this app created it for this gateway's notification URL and it is a chat or
+  channel message subscription; another URL, another app or another resource kind (a future
+  transcripts subscription) is reported as "not ours" and left. Outcomes are logged as
+  `teams_graph_reconciled`, `teams_graph_subscription_missing` and
+  `teams_graph_subscription_orphaned`; a refused list is a status (`teams_graph_reconcile_failed`),
+  never a throw. Each subscription row now keeps the status Graph last refused it with.
+- **Teams doctor** (`src/platforms/msteams/doctor.ts`, admin routes `GET /api/teams/doctor` and
+  `POST /api/teams/doctor/reconcile` in `src/web/routes/teams-doctor.ts`, page
+  `public/admin-teams-doctor.js` under Settings → Microsoft Teams). Checks: configuration (a tenant
+  ID where Graph features are on), the live connection, a fresh Bot Framework token, the Public URL
+  (HTTPS; an unsigned POST to `/api/teams/messages` must come back 401 from this gateway, 503 means
+  reachable but disconnected, a redirect or another status is named), a fresh Graph token whose
+  `roles` claim is compared with what the ENABLED features need (all-message events: tenant-wide
+  chat/channel message roles or per-conversation RSC — a warning, not a failure; files:
+  `Sites.Selected` or a broader read role; meeting transcripts: `OnlineMeetings.Read.All` +
+  `OnlineMeetingTranscript.Read.All`), the Graph notification endpoint, and the subscriptions with
+  their last refusal and last reconcile. Every failure has a remedy; Entra `AADSTS` codes are
+  translated into the field to fix. No secret, token or clientState is ever in the response.
+- **Installer approval is an explicit admin action.** The doctor lists recent installers with
+  their current approval; **Approve** asks for confirmation and calls the ordinary
+  `PUT /api/users/:id { approved: true }` (source `manual`), exactly as the Users page would.
+  Nothing is approved automatically. → TEST-PLAN: Teams membership, onboarding, reconcile and doctor.
+
+## Teams: one Graph request path with Retry-After (0.7.1, 2026-11-28)
+
+Teams' Microsoft Graph calls (subscriptions, history reads, file metadata) each had their own
+fetch with no retry, and the Bot Framework client retried every 5xx — including a message send, so
+a 500/502/504 after Teams had already accepted the post could duplicate it.
+
+- `src/platforms/msteams/graph-request.ts` is the ONE Graph request path (`createGraphClient`):
+  absolute `https://graph.microsoft.com/` URLs only, redirects refused, a per-attempt timeout plus
+  the caller's signal. It retries only **429** (every method: a throttled request was not
+  processed) and **503** (only GET/HEAD/PUT/PATCH/DELETE or a POST its caller marks `retrySafe` —
+  a subscription create is never repeated), up to three attempts, waiting the server's
+  `Retry-After` (seconds or HTTP date) or a jittered backoff. A `Retry-After` beyond 30 s is not
+  slept in a request path: the error carries `retryAfterMs`. A 401 resets the cached token and is
+  retried exactly once. Errors carry the status and Graph's error code, never the token.
+- `graph-events.js` (subscription create/renew/delete and the notification message GET),
+  `history.js` and the Graph metadata reads of `files.js` go through it; the file byte download
+  still goes to the allow-listed download host without the bearer. The transport keeps one Graph
+  token cache for all three.
+- The Bot Framework client (`api.js`) applies the same rule: 429 with `Retry-After`, 503 only for
+  PUT/DELETE/GET and the repeat-safe POSTs (typing, the 1:1 conversation create), one 401 token
+  refresh; 500/502/504 and timeouts are no longer retried, so a send is never duplicated.
+  → TEST-PLAN: Teams Graph request helper.
+
 ## Inbound mentions carry names and tool identities
 
 Slack, Microsoft Teams and Google Chat give the engine a mentioned person's resolvable `@Name`
@@ -50,6 +398,178 @@ Slack, Teams and Google Chat check channel access and sudo-thread access in the 
 dispatcher. A thread keeps its queue slot while the agent's final reply is being delivered.
 Each completed Teams or Google Chat turn records its own interactive usage, including consecutive
 turns served by the same connector.
+
+The 0.7.1 Teams and Google Chat features run on that same dispatcher and turn lifecycle rather
+than on a second copy of it: replies to the app's own posts, follow-up digests and quiet-thread
+nudges, done and reopen reactions, `/tasks`, `/context`, `/compact` and `/loop`, Google Chat code
+spaces, and Teams meeting-transcript turns. A loop tick, a typed request and a foreground API run
+in one session share one queue on every surface, so `/stop` reaches all three. What a delivered
+answer starts (the session's context figure, a native loop's next wakeup, the follow-up record and
+the nudge timer) runs only when the answer was actually delivered: a stopped, steered, deferred
+or duplicate answer starts none of it.
+→ TEST-PLAN: 0.7.1 Teams and Google Chat features on the shared message flow.
+
+### One conversation service for voice, Activity and the direct message (0.7.1, 2026-11-29)
+
+Working with one person's own conversations from somewhere else has one implementation,
+`src/gateway/conversations.ts`: list, search, read, send a request into a thread and mark a
+thread Done. A voice call runs on it, and the Activity page takes its access rule and its list
+from the same place. Nothing about a call changes for the caller.
+
+The service knows no chat system. What differs per system (who may open what, reading a thread,
+message markup, the progress card, the final delivery, the gateway's own connection) is the
+conversation surface that chat system registers in `src/platforms/conversation-surface.ts`.
+Slack, Microsoft Teams and Google Chat each register one (see "Conversations across chat
+systems" below). A chat system without a surface is refused in words ("not available on …
+yet"), never routed through another one.
+
+Every operation is admitted by the Activity page's rule for that person, asked again when a
+conversation is opened, when a request leaves the thread's queue, and before an answer saved
+across a restart is delivered. A request is posted in the target thread under the person's name
+before anything runs, and its turn is authored by that person, in that channel's own container,
+mode, secrets and queue. On surfaces that declare `personaPosts` (Slack, through
+`chat:write.customize`) the request is shown as the person's own message: their Slack display
+name and profile picture, the text being the request after its origin icon (🎙️ voice call,
+💬 direct message), so the thread reads as a back-and-forth between that person and the agent.
+Slack still marks it with the "APP" tag. The post carries the message-metadata event
+`channelgate_person_request` with the person's id, and every reader of the thread attributes it
+to them: the conversation service's `readThread` (the voice call's `read_thread`), and a fresh
+session's thread replay ("Name (via Agent): …"). Without a confirmed Slack profile, on another
+surface, or when Slack refuses the customization (an app installed without the scope), the request
+is the previous plain line "🎙️ *Name (voice call):* …" posted once. Anchors:
+`src/gateway/conversations.ts` (`requestMessage`), `src/slack/person-requests.ts`,
+`src/platforms/slack.js` (connector `persona`), `src/platforms/notify.js`. The durable admission that lets a request survive a restart is
+`src/gateway/delegated-turn.ts`.
+
+Since 2026-12-01 a request also ends with "↪ from voice call" or "↪ from chat with the agent", a
+link to the hub thread of the call or chat that sent it (`via`), and the service opens hubs
+(`openNote`: a thread posted by the agent and owned by the person) and links threads (`link`).
+A channel-wide search (`listChannel`) reads the optional surface method `channelThreads`
+(Slack: `slack_threads`; Teams and Google Chat: `platform_threads`), and `admit(…, { channelWide })`
+admits a thread that is not the person's own when it is an agent thread of a channel they can
+see. A chat system without `channelThreads` refuses a channel-wide search in words.
+→ TEST-PLAN: 0.7.1 conversation service.
+
+### Conversations across chat systems (0.7.1, 2026-11-29)
+
+The conversation service, the direct-message tools and a voice call work with Slack, Microsoft
+Teams and Google Chat conversations alike, and it does not matter which chat system the person
+is writing or calling from.
+
+- **One person, several accounts.** An administrator links a person's Google Chat and Microsoft
+  Teams accounts to their main account (Users page, "This person's other chat accounts"). The
+  link is read from either side (`src/gateway/person-identities.ts`): asked for the main account
+  or a linked one, the gateway gets the same group. An account without a link is a group of one.
+- **What a link gives, and what it does not.** It gives reach: the person's list holds the
+  conversations of every linked account, and they can read, send a request into, or mark Done a
+  conversation that one of those accounts may open. It transfers nothing: every account keeps
+  its own approval, role, channel access and live membership, and each is checked on its own
+  every time it is used. A request into another chat system is posted, queued and answered as
+  the linked account of THAT chat system, so its role, personal connections and admin rights
+  apply, not those of the account the person is writing from. The log line of such a request
+  names both (`authorId` and `requestedBy`). Removing the link, or revoking either account,
+  ends the reach at once: the link is asked again every time the linked account's access is —
+  when a conversation is opened, when a waiting request leaves the queue, when a request is
+  resumed after a restart (its durable row keeps who asked), and on every read a voice call
+  makes in the thread it is in.
+- **A "no" and "could not ask" are different answers.** A chat system that decides the account
+  is not a member refuses (`code: "access_refused"` from its workspace check). A roster that
+  cannot be read (throttled, timed out, the connection down) is `unavailable`: the person is
+  told "<chat system> could not confirm your access right now. Try again in a moment." instead
+  of "not authorized", a waiting request fails with "access to this thread could not be
+  confirmed right now", and nothing is admitted on the unanswered question.
+- **The list.** One list across chat systems. Each channel is named with its chat system
+  ("finance · Microsoft Teams") when the person has more than one account, and the channel
+  filter accepts the same form. A channel name that exists on two chat systems is asked to be
+  named with its chat system instead of guessed. When one chat system cannot be asked (its
+  connection is down), the rest of the list is returned and marked `unavailable`; when none can,
+  the list is refused.
+- **Teams and Google Chat conversations.** Both use one implementation,
+  `src/platforms/thread-conversation-surface.ts`, over the gateway's own thread index
+  (`src/gateway/platform-threads.js`). A conversation is the person's when their account wrote in
+  it and is a member there right now (asked from the chat system on every pass, failing closed).
+  A request the gateway posts for a person counts as their message; a thread it opens for them is
+  theirs to mark Done. A host-access (`/sudo`) thread is never reachable this way. A turn shows
+  the chat system's working message, which becomes the answer.
+- **Restarts.** A request into a Teams or Google Chat conversation survives a gateway restart
+  (`src/gateway/delegated-recovery.ts`): it waits until that chat system is connected, the
+  account's access is checked again, an unstarted request runs once, a started one is reported
+  as unknown and never repeated, and the place it was asked from is told. The engine receives
+  the same text it would have received before the restart (the note that says where the request
+  came from is saved with it). Access that cannot be checked is waited for, never guessed, and a
+  recovery step that fails is tried again on the next pass; after 20 passes the request is ended
+  with a message in its thread and a report to where it was asked from, so nothing waits for
+  ever without saying so. A chat system that never connects keeps its requests waiting.
+- **Limits of the chat systems themselves.** Reading a Google Chat conversation uses the
+  administrator-approved app history scope; without it the read answers with the remedy.
+  Microsoft Teams has reply threads only in team channels, so a new conversation opened in a
+  group chat or a personal chat is continued by quoting the agent's message. A request line or a
+  note longer than one message of the target chat system is cut to fit. In a Teams or Google
+  Chat thread every message sent by an app is read as "Agent" (the chat system marks the sender
+  as an app; a person whose display name merely looks like one is still a person), so another
+  app's message in the same thread is not told apart from the gateway's own. The person's name
+  and picture on a request (`personaPosts`) exist on Slack only; Teams and Google Chat show the
+  plain line that names them.
+- **Harnesses.** Nothing here depends on the harness: the tools are gateway tools offered to
+  Claude Code and Codex alike, and admission, posting and queueing happen before an engine starts.
+→ TEST-PLAN: 0.7.1 conversations across chat systems.
+
+### Your other conversations from a chat with the agent (0.7.1, 2026-11-29; hubs 2026-12-01)
+
+In your own direct message with the agent, or in a thread of a channel, on Slack, Microsoft Teams
+or Google Chat, you can ask about and act on your other conversations with no personal chat
+account connected: "what is open?", "what did the pricing thread conclude?", "tell that thread to
+also update the README", "ask #sales for the pipeline", "search everything in this channel for
+the deploy", "mark it done". The agent uses four tools: `list_my_conversations`,
+`read_my_conversation`, `send_to_my_conversation` and `mark_my_conversation_done`.
+
+- **Where you chat decides the reach.** In your own direct message: all your conversations,
+  across channels and, with linked accounts, across chat systems. In a thread of a channel:
+  that channel's conversations only — a request, read or Done for another channel is refused
+  with a pointer to your direct message. In a channel you must be allowed to work there (the
+  Activity page's rule for the channel). The gateway decides all of this from the verified run
+  identity and the conversation's stored owner, never from what the model says; an API run or an
+  agent conversation gets the reason instead.
+- **Your list vs. everything.** By default the list is your Activity page's list: the open
+  threads you work on. Asked to search everything (`everything: true`), it covers every thread
+  the agent took part in within one channel — this channel, or the one you name from your direct
+  message — including threads other people started, because you can see that channel anyway
+  (Slack: the channel admission rule, membership for private conversations; Teams and Google
+  Chat: current membership of the conversation). A `/sudo` thread stays hidden from a non-admin.
+  Such a thread can then be read and can take your request, re-checked by the same rule when the
+  request leaves the queue.
+- **Sending a request.** The agent names an existing conversation or a channel (which starts a
+  new conversation). Your message is the approval: no card is posted, in a direct message or a
+  channel, and several requests into different threads run in parallel. The request is posted in
+  the target thread as your own message — your Slack name and picture, see "Conversations across
+  chat systems" — ending with "↪ from chat with the agent", a link to the chat's hub. That
+  channel's agent answers there in its own container, with its own mode, tools, memory and
+  secrets, as a turn authored by you (by your linked account, when the thread is on another chat
+  system). It waits on that thread's queue like a typed message.
+- **One hub per channel.** Everything a chat sends into a channel is collected in one hub thread
+  there (`src/gateway/conversation-hubs.ts`, table `conversation_hubs`, migration 68). Chatting in
+  a channel thread, that thread is the hub. Chatting in your direct message, the first request
+  into a channel opens a hub thread in it ("💬 **Your name's chat with the agent** — requests …
+  from [their direct message] are collected in this thread"), owned by you so it is in your
+  Activity list; every later request from the same direct-message thread into that channel
+  continues in the same hub. The hub gets a line per request ("💬 **Name** → [this
+  conversation](link): …") and the outcome of each.
+- **The outcome.** When the request finishes, a short note is posted back where you asked (your
+  direct message thread, or the channel thread you chat in) and into the hub: the first 1,500
+  characters of the answer, or the reason it did not finish, and a link to the thread. The note
+  does not start a new turn.
+- **Limits.** At most 5 of your requests run or wait at once. A request is up to 4,000
+  characters. The turn's own thread cannot be the target.
+- **Restarts.** An accepted request survives a gateway restart: one that had not started runs
+  under your current access, one that had started is reported as unknown and never repeated.
+  You are told where you asked either way (the hub's outcome line is not repeated after a
+  restart).
+- **Chat systems and harnesses.** Slack, Microsoft Teams and Google Chat, for where you chat and
+  for the conversations alike; Claude Code and Codex alike (gateway tools; admission, posting and
+  queueing happen before an engine starts). Approved limit (2026-12-01): Teams and Google Chat
+  cannot post a message under a person's name and picture, so there the request is the plain
+  line "💬 **Name (via chat):** …" posted by the agent, with the same hub link.
+→ TEST-PLAN: 0.7.1 conversations from the direct message.
 
 ### Thread ownership, stopping and recovery
 
@@ -137,6 +657,19 @@ The same-channel lookup and the guard that resets older private or unknown histo
 When a scheduled task has a Slack delivery thread, its background agents and shell jobs post
 their start notices, completion notices and reports there. A nested job or a report recovered
 after a daemon restart uses the same destination. Each fire retains its own engine session.
+
+## SSH sessions repair a group-readable channel host key (2026-11-27)
+
+A channel's SSH host key (`<artifact dir>/ssh/host_key`, generated by `cg-sshd` on the first
+session) that arrived group-readable — `0640` after a copy, a restore or a permissive umask — made
+OpenSSH refuse it (`UNPROTECTED PRIVATE KEY FILE`), so every SSH and VS Code session to that
+channel closed before the handshake. The daemon now puts an existing host key back to `0600` while
+it prepares each session (`materializeContainerSshFiles`, `src/gateway/ssh-access.js`), before
+`cg-sshd` starts sshd. The folder is writable from inside the container, so the check opens the
+key without following a link and only touches a regular file; a link or other non-file is left
+alone and reported as no host key. No image rebuild is needed; the fix applies after the gateway
+restarts. Engine-independent: host file handling before sshd, no engine involved.
+→ TEST-PLAN: SSH sessions repair a group-readable channel host key.
 
 ## A channel's own account is a license limited to it (2026-11-24)
 
@@ -343,6 +876,88 @@ Not possible yet: "Retry delivery" of a saved answer after a PERMANENT delivery 
 gateway discards it when the conversation can never accept it, so the fix is re-invite, then Run now.
 
 → TEST-PLAN: Automations health board (2026-11-24).
+
+## Google Chat delivery fixes (0.7.1, 2026-11-28)
+
+Six Google Chat delivery defects closed (`docs/GOOGLE-CHAT-PARITY.md`). A live probe on
+2026-11-28 posted Markdown into a threaded test space with the gateway's own REST client and read
+each message back (`text`, `formattedText`, `annotations`).
+
+- **Tables and headings render natively.** Google's *Format messages* reference (updated
+  2026-11-20) documents pipe tables and one to three `#` heading levels for
+  `MARKUP_SYNTAX_MARKDOWN`, and the probe showed Chat parsing both (pipes, separator and `#`
+  consumed, not shown as text). `markdownTables` and `markdownHeadings` are now true for Google
+  Chat with the new `markdownHeadingLevels: 3` capability: `degrade.js` clamps `####`–`######` to
+  `###` (`clampHeadings`), and a validator refuses `markdownHeadings` without a level count.
+  `chunkText` repeats a table's header and separator at the top of the next message when a long
+  table is split, so its remaining rows still render as a table. The `googlechat` guide overlay now
+  says tables and three heading levels render.
+- **Line breaks are kept.** The probe showed Chat's Markdown follows CommonMark: a single newline
+  inside a paragraph rendered as a space ("line A line B"), while a two-space hard break kept the
+  line. `formatChatOutbound` now turns every prose newline that is not a paragraph break into a
+  hard break (`hardLineBreaks`; fenced code, blank lines and existing hard breaks untouched).
+- **Visible mention defang.** A model-written `<users/…>` or `<chat-…>` sequence is now defanged
+  with a full-width `＜` (U+FF1C) instead of a zero-width space after `<`. The probe confirmed the
+  raw `<chat-user …>` and `<users/…>` forms create a real mention in Markdown mode and the
+  full-width form creates none; it reads as `＜users/…>` instead of an invisible character a client
+  may draw as a box. A backslash escape was rejected: it works only in Markdown mode, and a client
+  whose `markupSyntax` is refused falls back to Chat syntax.
+- **"Reply in thread" under the app's own DM answer is a side thread.** Every top-level DM message
+  opens its own Chat thread; the transport treats an unseen DM thread as main flow. Our own answers
+  never fed their thread back, so replying in thread under an answer was merged into the DM's flat
+  session. The transport now learns the thread of every message it creates (post, card, chunk,
+  private notice) through a wrapper on the REST client's `createMessage`, skips threads of
+  ordinary spaces (`spaceType` from the create response), and keeps the most recent 1,000 DM thread
+  names in `_meta` (`googlechat_dm_threads:<subscription>`, coalesced writes, flushed on stop), so
+  it survives a restart (`src/platforms/googlechat/seen-threads.ts`).
+- **Paced writes and safe retries.** `src/platforms/googlechat/write-pacer.ts`: every write
+  (`messages.create`/`patch`/`delete`) to a space reserves a slot one second after the previous one
+  (Google's per-space quota is 1 write/s, shared with every app in the space), in call order; a
+  backlog deeper than two minutes is refused with an error rather than waited on. 429 and 5xx are
+  retried (three attempts) with equal-jitter exponential backoff that honors `Retry-After`; a 429
+  slows every write to that space; a `Retry-After` above 30 s is not slept through — the error
+  names the wait. A create carries Google's `requestId` (random UUID, reused on every retry of the
+  same create), so a 5xx or a dropped connection is retried without posting twice; the corrected
+  create after a refused `markupSyntax` gets a fresh id. Every retry and every pacing wait of 5 s
+  or more is logged with its cause.
+- **No "Message deleted" tombstone.** When the final edit of the working message fails and the
+  answer is posted as a new message, the leftover working line is edited into
+  `_Finished — the answer is below._` instead of being deleted, on surfaces declaring the new
+  `deleteTombstone` capability (Google Chat). Only if that edit fails too is it deleted.
+- **File sending is declared truthfully.** Google's `media.upload` accepts user authentication
+  only (`chat.messages.create` / `chat.messages`), so the app's service account cannot attach a
+  file. Google Chat now declares `fileUpload: false`; `share_file` and `/sendfile` keep posting
+  private download controls, and the guide tells the agent not to claim the file was attached.
+  Native upload needs a per-user OAuth grant (open decision in `docs/GOOGLE-CHAT-PARITY.md`).
+
+→ TEST-PLAN: Google Chat delivery fixes.
+
+## API runs post into Google Chat spaces (0.7.1, 2026-11-25)
+
+`POST /api/runs` into a Google Chat space (or a Teams conversation) now behaves like a Slack
+channel run instead of running headless. `apiRunTarget()` (`src/gateway/api-runs.js`) resolves
+the conversation's OWN live connector through `automationTarget()` — the path schedules and
+background jobs already use — and keeps Slack on its WebClient exactly as before.
+
+- **Visible runs** post a kickoff that opens a thread in the space (Markdown through the
+  platform's outbound formatter, so a `<users/all>` or other mention markup in the request is
+  defanged and no Slack `<@…>` syntax appears), run with that thread name as the session key, and
+  post the final answer into it through `deliverResult`. There is no live progress card on Chat
+  (Slack-only); queue-position notices and the failure notice post into the thread.
+- **`on-failure`** posts its one alert into the space, in Markdown.
+- **Restart recovery** re-delivers a saved answer or interruption notice through the job's own
+  surface, never through Slack.
+- **Responses** (POST, GET, list, webhook) add `platform`, `chatThread` and `threadKey`.
+  `slackThread` and `threadTs` keep their Slack-only meaning (false/null for a Chat space), so
+  existing Slack clients read exactly what they did.
+- **`conversationKey`** works in a Chat space or Teams conversation too
+  (`resolveChatConversation`, `src/gateway/api-conversations.js`): the binding stores the thread
+  name the first kickoff opened; each later event posts its request into that thread and the turn
+  resumes the thread's session. Reuse is proven by the post itself — Chat answers a post into a
+  vanished thread with a new one, which replaces the binding (fresh session). Disconnected
+  transport or a failed post: 503, no run. No permalink.
+- **Unchanged:** an unkeyed run with the Chat transport disconnected proceeds headless, as a Slack
+  run does without Slack.
 
 ## Unattended work: visible, hidden, or only on failure (2026-11-24)
 
@@ -751,8 +1366,8 @@ Two Google Chat parity gaps with Slack closed (`docs/GOOGLE-CHAT-PARITY.md`).
   a failed read or a read slower than 5 s leaves the turn exactly as it was, with one log line per
   process and cause and nothing shown to the user.
 - **Platform-neutral, opt-in.** Hydration applies to any connector that declares
-  `hydrationScope(message)` beside `readHistory`; only Google Chat does. Teams turns are unchanged
-  (its connector has `readHistory` but no `hydrationScope`).
+  `hydrationScope(message)` beside `readHistory`; Google Chat does, and since 0.7.1 Teams does too
+  (see "Teams: thread context on a fresh session").
 - The Google Chat guide overlay (`platforms/googlechat/reading.md`) explains the excerpt and the
   file tool. → TEST-PLAN: Google Chat earlier files and fresh-session thread context.
 
@@ -768,7 +1383,7 @@ tracked reminder, and anywhere else answered "No pending Tick button reminder" �
   (`setPlatformThreadDone`), any other participant **dismisses it from their own list**
   (`setPlatformThreadHidden`), and a reactor with no entry is told there is nothing to mark. A new
   message in the session brings it back (the existing Activity rules); removing the reaction
-  reopens nothing.
+  reopens nothing (since 0.7.1 removing it reopens — see "follow-up digests, done/reopen …").
 - Runs after the ordinary reaction gates (conversation admission, reactor authorization, sudo
   thread). Audited as `platform_thread_done_reaction` (`scope`: `starter` or `participant`).
 - Teams and Google Chat share the path. Engine-independent: no engine runs.
@@ -1962,8 +2577,10 @@ The existing personal Activity dashboard also lists new Google Chat and Microsof
 conversations for explicitly linked accounts. An administrator selects existing approved native
 accounts with the searchable user picker under Users → Activity accounts. Search by name, email
 or account ID and remove linked accounts from their compact selections; exact account IDs establish the link, never names or
-email matching. Links combine presentation only and do not transfer roles, permissions, secrets,
-connector credentials or run authorship. Unlinking or revoking an account removes its access.
+email matching. A link transfers no role, permission, secret or connector credential between
+accounts. Since 0.7.1 it also lets the person work with a linked account's conversations from a
+direct message or a voice call, acting as that account ("Conversations across chat systems").
+Unlinking or revoking an account removes its access.
 
 Native threads retain opaque platform session keys and fresh platform membership/admission checks.
 The combined list supports status and working time, grouping, pins, private comments, personal Hide,
@@ -2240,6 +2857,71 @@ icon URLs and uncached manifest responses expose updates without changing app id
 Chrome controls installed icon updates; an existing Dock icon may need the app reopened or
 reinstalled to refresh. No macOS-specific update timing is promised.
 
+## Voice calls on a ChatGPT sign-in, task context and activity · Beta (2026-11-27)
+
+**ChatGPT voice (GPT-Live).** Besides Gemini, a call can be answered by OpenAI's GPT-Live on a
+ChatGPT sign-in the gateway already holds for Codex: the default Codex sign-in or any "ChatGPT
+sign-in" license, picked by an admin in Settings → Calls ("Also offer ChatGPT voice", sign-in,
+model `gpt-live-1.1-codex` or `gpt-live-1-codex`, and the default provider for callers). Each
+person picks Gemini, ChatGPT or the gateway default in Activity → Settings → Voice calls; only the
+providers an admin turned on are offered. Minutes come from that plan's voice allowance, so the
+`usage` row (`engine: "chatgpt-live"`, `taskKind: "voice-call"`) carries cost 0 and the measured
+audio duration, and the end summary says "ChatGPT plan voice". `src/gateway/voice/chatgpt-live.ts`
+reaches GPT-Live the way the Codex CLI does (Codex realtime v3, `openai-alpha: quicksilver=v2`):
+a ChatGPT sign-in cannot open the all-in-one realtime WebSocket, so the browser's WebRTC offer is
+posted to the gateway (`POST /activity/<session>/call/<id>/offer`), the gateway creates the call on
+`chatgpt.com/backend-api/codex/realtime/calls` with the sign-in's access token (from the same
+relay Codex container runs use; never the refresh token, never sent to a browser) and returns
+OpenAI's SDP answer; microphone and voice then travel over WebRTC between the browser and OpenAI,
+while the gateway holds the call's control WebSocket (`wss://api.openai.com/v1/live/<call id>`)
+for transcripts, delegations, context and usage. The browser reports `…/alive` every 20 seconds
+because no audio passes the gateway; a call whose offer never arrives is dropped after 30 seconds
+and records no usage. The iPhone app and browsers without WebRTC fall back to Gemini; with only
+ChatGPT on, such a client is refused with the remedy. GPT-Live has no function tools: everything it
+cannot answer arrives as one delegation, which `src/gateway/voice/delegation-router.ts` routes to
+the same actions Gemini calls as tools — list ("what am I working on?", numbered without routing
+ids), switch ("switch to the sales channel", "open the pipeline review", "open the second one";
+several matches come back as a numbered choice), task status, read the thread, mark this thread
+done, hang up — and everything else, including any request that mixes navigation with work, to
+`run_task`. A redelivered delegation id is answered once. The voice's spoken voice is a setting of
+the ChatGPT account itself and is not changed by the gateway. This is the Codex CLI's own internal
+endpoint, not a published API, and can change without notice.
+
+**ChatGPT voice-minute meter (2026-11-28).** OpenAI does not expose what is left of a plan's rolling
+voice allowance, so the gateway meters its own ChatGPT calls per sign-in
+(`src/gateway/voice/voice-minutes.ts`): each connected call writes one `voice_chatgpt_usage` event
+(sign-in, OpenAI's reported audio duration, connected time, plan type) and an allowance status other
+than ok writes one `voice_chatgpt_limit` event (status, renewal time); no schema change. The meter
+sums the last 5 hours and 7 days per sign-in, counting OpenAI's audio time when reported and the
+connected time otherwise, plus calls still running. It is shown in Activity → Settings → Voice calls
+(with the caller's own share), under the call panel when a ChatGPT call starts, and on the admin
+Calls card (with the 7-day total). An optional admin estimate, **Plan voice allowance (min per 5 h)**
+(`voiceChatgptAllowanceMinutes`, whole minutes 0–1440, 0 = unknown), adds "about N min left of M";
+a reported used-up allowance shows "renews in about N min" until it renews. Use of the same plan in
+the ChatGPT apps is not counted.
+
+**Voice note and spoken context on tasks (both providers).** A spoken task reaches the channel
+agent as the request followed by a marked "[Voice call note …]": the request was spoken (and, for
+ChatGPT, is the caller's own words as speech recognition heard them), names and numbers may be
+misheard and later words correct earlier ones, ask before acting when a misheard value would change
+an action, the answer is posted AND read aloud so its first sentence must state the outcome, and
+the last spoken exchanges (up to eight lines, 1,500 characters). The thread still shows only the
+request. **Task speed:** a person may set "Quick" in Activity → Settings → Voice calls; their
+spoken tasks then run with a `low` effort override on the thread's own engine and model (typed
+messages unaffected; an effort the model does not accept falls back as usual).
+
+**What the agent is doing.** While a voice task runs, its latest step (from the run's progress
+events) is kept as a short phrase — "reading a file: meta.json", "running a command", "searching
+the web" — never a command line or URL. `check_tasks` returns it with how long each task has run,
+the overlay's task list shows "Agent is …", and on a ChatGPT call the gateway also sends it as quiet
+commentary context (at most every 20 seconds per task, only for the conversation the call is in)
+so the voice can answer "how is it going?" without announcing it unprompted.
+
+**Whisper phantoms.** A voice clip whose whole local-Whisper transcript is only material Whisper
+invents from silence — "[BLANK_AUDIO]", "(music)", "Thanks for watching", subtitle credits — is
+treated as no speech (`src/gateway/whisper-phantoms.ts`); short real replies such as "okay",
+"thanks" or "bye" are kept.
+
 ## Voice calls with a channel's agent · Beta (2026-11-13, navigation 2026-11-14, relay and phone behaviour 2026-11-17)
 
 An approved user can talk to a channel's agent from a voice-call overlay on their personal
@@ -2291,16 +2973,41 @@ without a thread binds at the channel's **top level**: nothing is posted, and th
 `run_task` posts the spoken request as a NEW channel message ("🎙️ *Name (voice call):* …", what
 a typed top-level @mention would be) whose thread the agent answers in and the call follows, so
 members see the request, progress card and answer in the channel rather than inside a generic
-"Voice call" thread; a top-level segment left on a move is posted into the channel when
-something was said and skipped when nothing was, the end summary always posts. Tools:
+"Voice call" thread.
+
+**Where a call is written down (2026-12-01).** A call never posts its transcript or notices into
+the conversations it works with; those get only the spoken requests. Instead:
+- **The call record** — when a call starts, a thread opens in the caller's own direct message with
+  the agent ("📞 **Voice call with the agent** — started …"). It gets a "📍 Hub in #channel" link
+  each time a hub opens and, when the call ends, the whole call: duration, task count, voice
+  cost, the channels with links to their hubs, every request with its status, a link to its
+  thread and the start of its answer, and the full transcript (up to six messages).
+- **One hub per channel** (`src/gateway/conversation-hubs.ts`, the `conversation_hubs` table) —
+  the first time something is said in a channel or a request is sent to one of its threads, a
+  hub thread opens in that channel ("📞 **Voice call — Name**, time … · [call record]"), owned by
+  the caller. It gets a line per request ("🎙️ **Task 2** → [thread](link): …"), each outcome
+  ("✅ **Task 2 finished** — [open](link)" with the first 300 characters, or "⚠️ … did not
+  finish"), what was said in that channel when the call moves to another channel or ends ("🗣️
+  **What was said**"), and a closing line with a link to the record. Moving between threads of the
+  same channel continues the same hub segment ("📍 Now in [thread]"); coming back to a channel
+  later in the same call continues the same hub. For a conversation in the caller's own direct
+  message the record is the hub.
+- **Spoken requests** are posted in their thread under the caller's name and picture, ending with
+  "↪ from voice call", a link to the channel's hub. The hub is found or opened in the same queue as
+  the top-level thread, so simultaneous requests keep their spoken order.
+Without a record (the direct message could not be opened) the end summary goes to the current
+channel's hub. Tools:
 `list_conversations` (the caller's OWN conversations,
 exactly the Activity list, most recent first, filtered by status and channel, 8 by default and
-at most 20), `search_conversations` (title/channel words, optional channel filter; anything beyond
-the caller's own conversations is a task for the channel agent), `switch_conversation` (an id from
-the list, or a channel name to go to that channel's top level; re-authorized by `allows()`; the
-segment's transcript and tasks are posted to the thread being left as "📞 Voice call moved on",
-an existing thread gets "joined by voice call" and its recent messages come back to the voice),
-`run_task` (posts the spoken request into the current thread as "🎙️ *Name (voice call):* …" — or
+at most 20), `search_conversations` (title/channel words, optional channel filter; with
+`everything: true` every agent thread of the named channel or the current one that the caller
+can see, not only theirs — the same channel-wide rule as the chat tools; content inside messages
+is a task for the channel agent), `switch_conversation` (an id from the list or a channel-wide
+search, or a channel name to go to that channel's top level; re-authorized by `allows()` or the
+channel-wide rule; leaving a channel posts what was said there into its hub; nothing is posted
+into the conversation joined, and its recent messages come back to the voice),
+`run_task` (posts the spoken request into the current thread under the caller's own Slack name
+and picture as "🎙️ …", falling back to "🎙️ *Name (voice call):* …" — or
 as the new channel message above — and runs an ordinary engine turn there **authored by the
 caller**, origin `voice_call`, the thread's run queue, live progress, the usual footer, then
 reports the result back as a `[gateway]` message; when the call has since moved to another
@@ -2313,9 +3020,9 @@ at most eight per gateway; at most twenty tasks per call and three in flight per
 (2026-11-17: the cap is per thread, so a backlog in one conversation never holds back a task for
 another — those run in parallel, bounded only by the global run slots); a call ends after 60
 minutes, after five silent minutes, on hang-up,
-on `end_call`, or when the voice service drops. On every end the current thread receives the
-summary (duration, tasks, estimated voice cost, the other conversations visited and the last
-segment's transcript), the `usage` ledger gets a `gemini-live` / `voice-call` row priced from
+on `end_call`, or when the voice service drops. On every end the record receives the whole call
+and every hub a closing line (above), the call's receipt lists the threads visited and the call's
+hubs, the `usage` ledger gets a `gemini-live` / `voice-call` row priced from
 the Gemini audio and text rates, one line describing the call (date, duration, conversations,
 tasks) is saved to the caller's own DM channel memory when they have a DM folder, and
 `voice_call_started` / `voice_call_bound` / `voice_call_ended` events are logged. Gateway
@@ -2627,6 +3334,9 @@ Geist Mono, self-hosted under `public/fonts/`), built to stay readable in a corn
   date), with the full date on hover. The channel name links to the conversation in the Slack app
   (`slack://channel?team=…&id=…`; Ctrl/⌘-click opens `app.slack.com/client/…` in a new tab). Only a
   validated workspace id and a bare Slack conversation id are linked; Slack enforces access.
+  In Channel grouping, clicking a channel card's heading opens that channel the same way (the
+  heading underlines on hover and is keyboard-focusable); a heading whose conversation cannot be
+  linked, and a Status heading, stay plain text.
 - **Actions.** Three icon buttons with accessible names: the Slack logo opens the thread in the
   Slack app (Ctrl/⌘-click opens the same thread in the browser instead, replacing the separate ↗
   button), ✓ marks it done (↺ reopens), ⏸ moves it to Later (▶ resumes). They appear on hover or
@@ -3565,11 +4275,45 @@ their normal streaming behavior.
   Slack command; the gateway registers the same status report under `/status-cg` as well, so a
   shipped manifest registers `/status-cg` and supplies explicit HTTPS placeholder URLs
   for Socket Mode imports. `/model` replaces the retired `/engine` and `/effort` commands.
-- **Surfaces and declarations.** `codeChannels` is a Slack-only platform capability; the tools do
-  not register on other surfaces. The `gateway-usage` guide gains a Slack-only
+- **Surfaces and declarations.** `codeChannels` is declared `native` on Slack (Google Chat's
+  `space` kind is below; Teams declares `none` and the tools do not register there). The `gateway-usage` guide gains a Slack-only
   `references/code-channels.md` and a routing row. Memory review runs for threaded code-channel
   turns only; channel-level status writes skip the legacy thread bridge.
   → TEST-PLAN: Slack code channels.
+
+## Google Chat code spaces (0.7.1)
+
+- **The same three tools on Google Chat, over the closest Chat primitive.** Google Chat has no
+  code-channel product, so the platform declares `codeChannels: "space"` (Slack `native`, Teams
+  `none`): `open_code_channel`, asked for explicitly in a thread of a named space and approved by
+  the requester (or an admin) on the owner-tier card, creates a NEW named space with app
+  authentication (`spaces.create`, `customers/my_customer`, the task as description, a deterministic
+  request id so a retried approval returns the same space, a numeric suffix when the name is taken),
+  adds the requester (`spaces.members.create`, as space manager when Google accepts the role, else
+  as a member) and registers it as a child of the origin space through the shared core — the
+  origin's folder, access policy, guest list, secrets, skills and mode re-projected on every message
+  and spawn, a task branch `code/<slug>` in a worktree when the folder is a git repository. It posts
+  an opening message and starts the first turn there as the requester (with the origin thread's
+  earlier messages when the history scope is approved). DMs, group chats, synthetic session keys
+  and code spaces themselves cannot open one.
+- **One session per space.** Every message in a code space runs in the space's one session
+  (`code-channel`); each reply goes into the thread the person wrote in, and people mention the app
+  as in any space (Chat delivers apps only mentions). `/stop` stops the space's running work.
+- **No tabs on Chat.** `update_code_channel` renames the space (`title`), posts the pull request
+  (`pr_url`) or a per-file +/− summary of the task branch against its base (`refresh_diff`).
+- **Archive without deleting.** `archive_code_channel` (an open-tier card) posts the wrap-up in the
+  space and in the origin thread, records `archivedAt`, renames the space `Archived: …` and the
+  gateway refuses further work there with a pointer to the origin. The space, its history and the
+  task branch stay; deleting would need `chat.app.delete` and is not requested.
+- **Admin-approved scopes, off until declared.** The calls use `chat.app.spaces` and
+  `chat.app.memberships`, minted on their own token so an unapproved scope never touches
+  messaging. The operator switch (Settings → Google Chat → Code spaces, `googleChatCodeSpaces`;
+  `GOOGLE_CHAT_CODE_SPACES` when never saved) is off by default; off or disconnected, the request is
+  refused with the remedy before any card. An unapproved or revoked scope is reported with the
+  scopes to approve.
+- **Teams** declares `none`: a channel or chat per task needs Graph application permissions and
+  tenant consent the bot does not request; the tools do not register there.
+  → TEST-PLAN: Google Chat code spaces.
 
 ## Admin access to Slack controls
 
@@ -5377,8 +6121,27 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   public `/api/teams/messages` event endpoint, map the emitted credentials to Settings, and show
   how to obtain the generated app's Teams install link. The procedure covers device-code login,
   verifying the target tenant, private credential storage, and a real inbound/reply check; CLI
-  commands are checked against stable 3.0.3.
+  commands are checked against stable 3.1.0 (Node.js 22.12+), keep the app on the HTTP messaging
+  mode (ChannelGate does not implement the CLI's experimental Socket Mode) and update a changed
+  endpoint with `teams app update <id> --messaging-mode http --endpoint …`.
   → TEST-PLAN: Google Chat and Teams transports. Setup: `docs/PLATFORMS.md`.
+- **Teams meeting transcript summaries (opt-in, admin-only, off by default).** An admin lists
+  meeting organizers (Entra object IDs), an optional destination conversation (default: the
+  meeting's chat), a subject filter, the agent instruction and a transcript size cap. The gateway
+  holds one Graph subscription per organizer on `users/{id}/onlineMeetings/getAllTranscripts`
+  (no resource data; two-day lifetime with daily renewal; lifecycle `reauthorizationRequired`,
+  `subscriptionRemoved` and `missed` handled) on the shared `/api/teams/notifications` callback,
+  authenticates each notification (subscription, `clientState`, tenant, organizer resource) and
+  queues it durably by transcript identity (duplicates ignored). The worker fails closed — no
+  admin consent for `OnlineMeetingTranscript.Read.All`/`OnlineMeetings.Read.All`, a missing
+  application access policy, transcripts disabled by the tenant, an unknown destination, an
+  organizer who is not a member and an authorized gateway user there — before reading the
+  transcript, which it fetches with backoff while Graph reports it not ready, converts from WebVTT,
+  caps and never logs. It then posts a header through the bot and runs one normal agent turn via
+  the shared Teams ingest path as the organizer, with run origin `msteams_meeting_transcript`, as an
+  untrusted principal (no admin tier, no personal scope, no commands or directives from the text).
+  The admin settings show the live per-organizer state. Recording/speech-to-text fallback is not
+  implemented. → TEST-PLAN: Teams meeting transcript summaries. Setup: `docs/PLATFORMS.md`.
 
 - The operating guide covers host container-storage housekeeping: reading free space and per-image
   container counts, distinguishing a live runtime root from test leftovers, and the tag-versus-image-ID

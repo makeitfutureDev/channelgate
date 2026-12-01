@@ -9,6 +9,9 @@ import { logEvent } from "../util/logger.js";
 import { postNotice } from "../platforms/notify.js";
 import { threadIsComplete } from "./thread-completion.js";
 import { getSlackThread, slackThreadIsDone } from "./slack-threads.js";
+import { sendPlatformNudge } from "./platform-followups.ts";
+import { platformSupports } from "../platforms/registry.js";
+import { platformOfConversation } from "../platforms/ids.js";
 
 const threads = new Map(); // "<slug>::<threadKey>" -> { channelId, slug, threadKey, userId, lastBotTs, awaitingUser, reminded }
 const key = (slug, threadKey) => `${slug}::${threadKey}`;
@@ -27,9 +30,14 @@ export function pruneExpired(map, nowMs, ttlMs = TTL_MS) {
 }
 
 // The bot just replied in a thread → it's now (potentially) awaiting the user.
-export function noteBotReply(channelId, slug, threadKey, userId, { map = threads, nowMs = Date.now() } = {}) {
+// `replyThreadKey`/`userName`: on a surface whose session key is not its native reply address
+// (Teams, Google Chat), where the nudge is posted and whom its native mention names.
+export function noteBotReply(channelId, slug, threadKey, userId, { map = threads, nowMs = Date.now(), replyThreadKey = undefined, userName = "" } = {}) {
   if (!slug || !threadKey || !userId) return;
-  map.set(key(slug, threadKey), { channelId, slug, threadKey, userId, lastBotTs: nowMs, awaitingUser: true, reminded: false });
+  const rec = { channelId, slug, threadKey, userId, lastBotTs: nowMs, awaitingUser: true, reminded: false };
+  if (replyThreadKey !== undefined) rec.replyThreadKey = String(replyThreadKey || "");
+  if (userName) rec.userName = String(userName);
+  map.set(key(slug, threadKey), rec);
 }
 
 // The user posted in a thread → any pending reminder is answered; stop tracking it.
@@ -42,6 +50,9 @@ function client(slack) {
   return slack?.snapshot?.().connected ? slack.getClient?.() ?? null : null;
 }
 
+// Slack threads (`followupDigests: "history"`) are verified against Slack and posted through the
+// Slack client; Teams and Google Chat threads (`"turns"`) through their own live connector and
+// Activity completion (platform-followups.ts), so one surface being down never holds another.
 export async function sweepNudges(slack, {
   map = threads,
   nowMs = Date.now(),
@@ -49,11 +60,19 @@ export async function sweepNudges(slack, {
   loadUser = getUser,
   post = postNotice,
   log = logEvent,
+  platformNudge = sendPlatformNudge,
 } = {}) {
   pruneExpired(map, nowMs); // TTL first, even when Slack is disconnected
   const c = client(slack);
-  if (!c) return;
   for (const rec of map.values()) {
+    const source = platformSupports(platformOfConversation(rec.channelId), "followupDigests");
+    if (source === "turns") {
+      try {
+        await platformNudge(rec, { nowMs, thresholdMs, loadUser, log, isCurrent: () => map.get(key(rec.slug, rec.threadKey)) === rec });
+      } catch { /* one surface's failure never stops the sweep */ }
+      continue;
+    }
+    if (source !== "history" || !c) continue;
     if (!rec.awaitingUser || rec.reminded) continue;
     if (nowMs - rec.lastBotTs < thresholdMs) continue;
     let user;

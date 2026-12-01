@@ -1,5 +1,9 @@
+import { normalizeMeetingTranscriptSettings } from "../../platforms/msteams/meeting-transcript-settings.ts";
 import { normalizePrivateMcpHosts } from "../../config/private-mcp-hosts.js";
 import { parsePushKey } from "../../gateway/voice/apns.ts";
+import { CHATGPT_VOICE_MODELS, DEFAULT_CHATGPT_VOICE_LOGIN, VOICE_PROVIDERS, isChatgptVoiceLogin, isVoiceProvider } from "../../gateway/voice/providers.ts";
+import { licenseRecord } from "../../engines/license-state.js";
+import { MAX_ALLOWANCE_MINUTES } from "../../gateway/voice/voice-minutes.ts";
 import { normalizeLogoColor } from "../../config/appearance.js";
 import { assertEngineSelectable } from "../../engines/selection.js";
 import { assertNewMcpSelections } from "../../gateway/mcp-selection.js";
@@ -51,6 +55,7 @@ import {
   DRIVE_SYNC_CONFLICTS,
   COMPOSIO_MODES,
   hasGoogleChatConfig,
+  googleChatConfigMissing,
   resolveGoogleChatConfig,
   hasTeamsConfig,
   resolveTeamsConfig,
@@ -303,6 +308,29 @@ export function createSettingsRouter({
         if (!VOICE_CALL_MODELS.includes(body.voiceCallModel)) return res.status(400).json({ error: `voiceCallModel must be one of: ${VOICE_CALL_MODELS.join(", ")}` });
         patch.voiceCallModel = body.voiceCallModel;
       }
+      if (Object.hasOwn(body, "voiceChatgptEnabled")) {
+        if (typeof body.voiceChatgptEnabled !== "boolean") return res.status(400).json({ error: "voiceChatgptEnabled must be a boolean" });
+        patch.voiceChatgptEnabled = body.voiceChatgptEnabled;
+      }
+      if (Object.hasOwn(body, "voiceChatgptLogin")) {
+        const id = String(body.voiceChatgptLogin || "");
+        const record = id === DEFAULT_CHATGPT_VOICE_LOGIN ? null : licenseRecord(id);
+        if (!isChatgptVoiceLogin(id) || (id !== DEFAULT_CHATGPT_VOICE_LOGIN && record?.kind !== "codex-login")) return res.status(400).json({ error: "voiceChatgptLogin must be the default Codex sign-in or a ChatGPT sign-in license" });
+        patch.voiceChatgptLogin = id;
+      }
+      if (Object.hasOwn(body, "voiceChatgptModel")) {
+        if (!CHATGPT_VOICE_MODELS.includes(body.voiceChatgptModel)) return res.status(400).json({ error: `voiceChatgptModel must be one of: ${CHATGPT_VOICE_MODELS.join(", ")}` });
+        patch.voiceChatgptModel = body.voiceChatgptModel;
+      }
+      if (Object.hasOwn(body, "voiceChatgptAllowanceMinutes")) {
+        const minutes = body.voiceChatgptAllowanceMinutes;
+        if (!Number.isInteger(minutes) || minutes < 0 || minutes > MAX_ALLOWANCE_MINUTES) return res.status(400).json({ error: `voiceChatgptAllowanceMinutes must be a whole number from 0 (unknown) to ${MAX_ALLOWANCE_MINUTES}` });
+        patch.voiceChatgptAllowanceMinutes = minutes;
+      }
+      if (Object.hasOwn(body, "voiceDefaultProvider")) {
+        if (!isVoiceProvider(body.voiceDefaultProvider)) return res.status(400).json({ error: `voiceDefaultProvider must be one of: ${VOICE_PROVIDERS.join(", ")}` });
+        patch.voiceDefaultProvider = body.voiceDefaultProvider;
+      }
       if (Object.hasOwn(body, "voiceCallVoice")) {
         if (!VOICE_CALL_VOICES.includes(body.voiceCallVoice)) return res.status(400).json({ error: `voiceCallVoice must be one of: ${VOICE_CALL_VOICES.join(", ")}` });
         patch.voiceCallVoice = body.voiceCallVoice;
@@ -320,6 +348,12 @@ export function createSettingsRouter({
         patch.googleChatServiceAccountJson = raw;
       }
       if (body.clearGoogleChatServiceAccountJson === true) patch.googleChatServiceAccountJson = "";
+      // Which connection the Chat app's own Connection settings use (connection.ts): it decides
+      // whether buttons and dialogs exist, so it is stated, never guessed from a Public URL.
+      if (Object.hasOwn(body, "googleChatConnection")) {
+        if (!["pubsub", "http"].includes(body.googleChatConnection)) return res.status(400).json({ error: 'googleChatConnection must be "pubsub" or "http"' });
+        patch.googleChatConnection = body.googleChatConnection;
+      }
       if (typeof body.googleChatSubscription === "string") {
         const value = body.googleChatSubscription.trim();
         if (value && !isSubscriptionName(value)) {
@@ -340,6 +374,10 @@ export function createSettingsRouter({
           return res.status(400).json({ error: 'the Chat app service account must be a Google service-account address such as "service-<project-number>@gcp-sa-gsuiteaddons.iam.gserviceaccount.com"' });
         }
         patch.googleChatAppServiceAccount = value;
+      }
+      if (Object.hasOwn(body, "googleChatCodeSpaces")) {
+        if (typeof body.googleChatCodeSpaces !== "boolean") return res.status(400).json({ error: "googleChatCodeSpaces must be a boolean" });
+        patch.googleChatCodeSpaces = body.googleChatCodeSpaces;
       }
       if (typeof body.googleChatProjectNumber === "string") {
         const value = body.googleChatProjectNumber.trim();
@@ -363,6 +401,11 @@ export function createSettingsRouter({
       if (body.clearTeamsAppPassword === true) patch.teamsAppPassword = "";
       if (typeof body.teamsTenantId === "string") patch.teamsTenantId = body.teamsTenantId.trim();
       if (typeof body.teamsAllMessageEvents === "boolean") patch.teamsAllMessageEvents = body.teamsAllMessageEvents;
+      // Meeting transcript summaries: admin-only like every setting here, validated as a whole.
+      if (Object.hasOwn(body, "teamsMeetingTranscripts")) {
+        try { patch.teamsMeetingTranscripts = normalizeMeetingTranscriptSettings(body.teamsMeetingTranscripts); }
+        catch (error) { return res.status(400).json({ error: error.message }); }
+      }
       if (Object.hasOwn(body, "teamsFilesEnabled")) {
         if (typeof body.teamsFilesEnabled !== "boolean") return res.status(400).json({ error: "teamsFilesEnabled must be a boolean" });
         patch.teamsFilesEnabled = body.teamsFilesEnabled;
@@ -957,7 +1000,7 @@ export function createSettingsRouter({
   // credentials should not need a daemon restart. Resolved through the registry rather than an
   // if/else per platform — an unknown id is a 404, never a silent no-op.
   const PLATFORM_CONFIG = {
-    googlechat: { has: hasGoogleChatConfig, resolve: resolveGoogleChatConfig, missing: "Google Chat is not configured (service-account key + Pub/Sub subscription)" },
+    googlechat: { has: hasGoogleChatConfig, resolve: resolveGoogleChatConfig, missing: () => googleChatConfigMissing() || "Google Chat is not configured" },
     msteams: { has: hasTeamsConfig, resolve: resolveTeamsConfig, missing: "Teams is not configured (Azure app id + client secret)" },
   };
 
@@ -967,7 +1010,7 @@ export function createSettingsRouter({
       const manager = transports?.[id];
       const config = PLATFORM_CONFIG[id];
       if (!manager || !config) return res.status(404).json({ error: `unknown platform "${id}"` });
-      if (!config.has()) return res.status(400).json({ error: config.missing });
+      if (!config.has()) return res.status(400).json({ error: typeof config.missing === "function" ? config.missing() : config.missing });
       const snapshot = await manager.connect(config.resolve());
       await logEvent("platform_connect", { platform: id, status: snapshot.status });
       res.json({ ok: snapshot.connected, connection: snapshot });

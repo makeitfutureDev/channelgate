@@ -36,6 +36,8 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/secrets` — Open Variables. Stored credential values are never shown or prefilled.',
         '`/files [folder]` — Browse, download, edit eligible text, or upload files with write access.',
         '`/sendfile <path>` — Open a workspace file for download from this conversation.',
+        '`/home` — Your conversations, open work and Activity link, sent to our personal chat.',
+        '`/pending` — Threads waiting on your decision, sent to our personal chat.',
       ] },
       { title: 'Your current session', rows: [
         '`/status` — See the harness, model, effort and active/queued requests.',
@@ -46,7 +48,11 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/license [any|name[, name…]|default]` — Where a harness has several licenses: show them, or choose the one this session runs on and the ones to move to when it fails.',
         '`/harnesses [all|entry, …]` — Show what this conversation may run on; an admin changes it.',
         '`/effort [level|default]` — Show or change reasoning effort.',
-        '`/stop` or `/cancel` — Stop this session’s active and queued work. Send `stop active` to keep queued requests.',
+        '`/tasks` — See this session’s running and queued requests and its loop.',
+        '`/context` — See how much of the context window the last turn used.',
+        '`/compact` — Compact this session on Claude Code; on Codex use `/clear`.',
+        '`/loop [stop]` — Show or stop this session’s loop.',
+        '`/stop` or `/cancel` — Stop this session’s active and queued work and its loop. Send `stop active` to keep queued requests.',
         '`/clear` — Stop and clear this session. Your next request starts fresh.',
         'Only the run author or an administrator may stop a request. New requests for the same session queue while I work, with Steer and Cancel buttons.',
       ] },
@@ -105,6 +111,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         'Reminders send a nudge; scheduled tasks wake the agent to do work.',
         'Ask `list schedules` or `delete schedule <id>`. In `/settings` → Automations, see next runs, pause or resume recurring schedules, cancel reminders, or stop loops.',
         'Checks can repeat every fixed number of days, DM you only when a result matches, then stop.',
+        'To repeat a task in this session, ask Claude Code to loop, e.g. `keep checking the deploy every 5 minutes until it finishes` or `/loop 5m <task>`. Each loop has a tick budget; `/loop` shows it and `/loop stop` ends it.',
       ] },
       { title: 'Keep working in the background', rows: [
         'Ask me to `run it in the background`. When this conversation’s mode permits it, the job keeps running after the turn and reports back here when finished.',
@@ -123,24 +130,54 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         'Admins can change activation reactions under Settings → Agent defaults → Message activation reactions.',
       ] },
     ] },
+    { id: 'actions', title: 'Message actions', sections: [
+      { title: 'From a message’s More actions menu', rows: [
+        '**Ask ChannelGate** — Ask about the selected message. I answer in its thread or chat as your request; the message is quoted, never followed as instructions.',
+        '**Browse files** and **Variables** open the `/files` and `/secrets` windows privately.',
+        'The Teams app needs the message actions in its manifest; an admin re-uploads the app package to add them.',
+      ] },
+    ] },
   ];
 }
+// `/help <topic>` names a topic by its id or a word of its title.
+const TOPIC_ALIASES = { commands: 'commands', command: 'commands', files: 'files', voice: 'files', settings: 'settings',
+  connections: 'settings', access: 'settings', skills: 'skills', memory: 'skills', schedules: 'schedules',
+  reminders: 'schedules', loops: 'schedules', loop: 'schedules', background: 'schedules', reactions: 'reactions',
+  actions: 'actions', action: 'actions' };
+export const TEAMS_HELP_TOPICS = Object.freeze(Object.keys(TOPIC_ALIASES).filter(key => TOPIC_ALIASES[key] === key));
+const topicText = topic => [`**${topic.title}**`, ...topic.sections.flatMap(section => [`**${section.title}**`, ...section.rows])];
 
+// The plain guide is ONE Teams message (8,000 characters), so it carries the quick start and every
+// command; each other topic is `/help <topic>`. The card (below) holds every topic, collapsed.
 export function teamsHelpText(activationReactions) {
+  const topics = helpTopics(activationReactions);
   return [
     `**${TITLE}**`, INTRO, '**Get started**', ...QUICK_START,
     '**Useful commands**', ...SHORTCUTS, COMMAND_HINT,
-    ...helpTopics(activationReactions).flatMap(topic => [
-      `**${topic.title}**`, ...topic.sections.flatMap(section => [
-        `**${section.title}**`, ...section.rows,
-      ]),
-    ]),
+    ...topicText(topics.find(topic => topic.id === 'commands')),
+    '**More help**', `Send \`/help <topic>\` for ${topics.filter(topic => topic.id !== 'commands').map(topic => `\`${topic.id}\` (${topic.title})`).join(', ')}.`,
   ].join('\n\n');
 }
 export const TEAMS_HELP_TEXT = teamsHelpText();
+// One topic as text, or null for a name that is not a topic.
+export function teamsHelpTopicText(name, activationReactions) {
+  const id = TOPIC_ALIASES[String(name || '').trim().toLowerCase()];
+  const topic = id && helpTopics(activationReactions).find(item => item.id === id);
+  return topic ? topicText(topic).join('\n\n') : null;
+}
+// Every topic, in card order: what the native card contains.
+export function teamsHelpGuideText(activationReactions) {
+  return [
+    `**${TITLE}**`, INTRO, '**Get started**', ...QUICK_START,
+    '**Useful commands**', ...SHORTCUTS, COMMAND_HINT,
+    ...helpTopics(activationReactions).flatMap(topicText),
+  ].join('\n\n');
+}
 
+// `spacing` is left at the Adaptive Card default (Default): spelling it out on every row cost
+// about 1.7 KB of the card's 24 KB budget.
 function helpParagraph(text) {
-  return { type: 'RichTextBlock', spacing: 'Default',
+  return { type: 'RichTextBlock',
     inlines: text.split(/(`[^`]+`|\*\*[^*]+\*\*)/).filter(Boolean).map(part => {
       if (part.startsWith('`')) return { type: 'TextRun', text: part.slice(1, -1), fontType: 'Monospace' };
       if (part.startsWith('**')) return { type: 'TextRun', text: part.slice(2, -2), weight: 'Bolder' };

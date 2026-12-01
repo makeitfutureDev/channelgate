@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { slackThreadFor } from "../../slack/thread-keys.js";
 import { platformOfConversation } from "../../platforms/ids.js";
-import { platformSupports } from "../../platforms/registry.js";
+import { capabilitiesFor } from "../../platforms/registry.js";
 import { effectiveWorkDir } from "../../gateway/folders.js";
 import { getChannelEntry } from "../../config/store.js";
 import { isCodeChannelMeta, normalizeCodeChannelMode, sanitizeTask } from "../../gateway/code-channels.js";
@@ -19,7 +19,9 @@ const MODE_HELP = "\"auto\" (default: a task branch in a git worktree when the f
 
 export function register(server, ctx) {
   const { channelId, slug, createdBy, threadKey, text, loadMeta, daemon } = ctx;
-  if (!platformSupports(platformOfConversation(channelId), "codeChannels")) return;
+  // Slack's native code channels only; a surface that opens an ordinary new conversation for the
+  // task ("space") registers the same tool names from tools/code-spaces.ts.
+  if (capabilitiesFor(platformOfConversation(channelId)).codeChannels !== "native") return;
   const open = ctx.openCodeChannel || openCodeChannel;
   // Tests inject a fake Slack API; production uses the bot-token client.
   const api = ctx.codeChannelApi ? { api: ctx.codeChannelApi } : {};

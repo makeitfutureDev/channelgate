@@ -8,7 +8,9 @@ const plain = value => value && typeof value === "object" && !Array.isArray(valu
 // Action.Execute errors use an invoke response envelope, not a transport failure. Messages are
 // fixed at the call sites: never return submitted values or internal exception text to a client.
 export function teamsCardErrorResponse(activity, status, code, message) {
-  if (activity?.type === "invoke" && activity.name === "task/fetch") {
+  // A message action opens and continues its window with composeExtension invokes. Their errors
+  // are a window too: a renderable card, never a submitted value or a transport failure.
+  if (activity?.type === "invoke" && ["task/fetch", "composeExtension/fetchTask", "composeExtension/submitAction"].includes(activity.name)) {
     // Fetch opens a window: return a renderable card even when the controls expired.
     // A bare error/message response can leave the client showing its generic reachability error.
     return { status: 200, body: { task: { type: "continue", value: {

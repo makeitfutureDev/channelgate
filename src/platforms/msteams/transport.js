@@ -8,6 +8,7 @@ import { notifyThreadChanged } from "../../gateway/thread-changes.js";
 import { isStopActiveCommand } from "../stop-active-command.ts";
 import { createTeamsFileResolver } from "./files.js";
 import { createTeamsHistory } from "./history.js";
+import { createTeamsSenderNames, teamsHydrationScope } from "./thread-hydration.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { forkSessionHolds } from "../fork-session-holds.ts";
 import { teamsForkInbound } from "./thread-forks.ts";
@@ -28,6 +29,20 @@ import { getDb, fromJson, toJson } from "../../db/index.js";
 import { recordPlatformThreadOutcome } from "../../gateway/platform-threads.js";
 import { interruptedCard } from "./recovery-controls.js";
 import { logEvent } from "../../util/logger.js";
+import { postNotice } from "../notify.js";
+import { classifyLifecycle, recordInstaller, recordLifecycle, refreshConversationMetadata, retiresSubscriptions, retiresTeam } from "./membership.ts";
+import { sendWelcome, wantsWelcome } from "./onboarding.ts";
+import { SESSION_CONTROL_COMMAND } from "../session-controls.ts";
+import { PERSONAL_COMMAND } from "../../gateway/personal-commands.ts";
+import { createMeetingTranscripts, createTeamsGraphNotificationRouter } from "./meeting-transcripts.ts";
+import { createGraphClient } from "./graph-request.ts";
+import { readMeetingTranscriptSettings } from "./meeting-transcript-settings.ts";
+import { teamsServiceUrl } from "./service-routing.js";
+import { makeInbound } from "../inbound.js";
+import { parseConversationId } from "../ids.js";
+import { formatOutboundFor } from "../registry.js";
+import { getChannelEntry, getChannelMeta, getUser, isAdmin, isApproved } from "../../config/store.js";
+import { isAuthorized } from "../../gateway/modes.js";
 
 // The bot's own identity in an activity: Bot Framework prefixes the app id with the "28:" channel
 // marker. Mention entities and the bot half of a new 1:1 conversation both use this form.
@@ -39,6 +54,8 @@ export async function startTeams({
   tenantId = "",
   serviceUrl = DEFAULT_SERVICE_URL,
   allMessageEvents = false,
+  meetingTranscripts = null,
+  getMeetingTranscriptSettings = null,
   getActivationReactions = () => undefined,
   getActivationVersion = () => '',
   publicUrl = "",
@@ -59,8 +76,18 @@ export async function startTeams({
 
   const api = deps.api || createTeamsApi({ auth, serviceUrl });
   const botId = botIdFor(appId);
+  // Meeting transcript settings are read live; their stored subscriptions are needed both by the
+  // transcript service and by the message-event reconcile (which must not call them orphans).
+  const readMeetingSettings = typeof getMeetingTranscriptSettings === "function"
+    ? () => readMeetingTranscriptSettings(getMeetingTranscriptSettings())
+    : () => readMeetingTranscriptSettings(meetingTranscripts);
+  const meetingStore = deps.meetingStore || createTeamsEventStore({ appId: `meeting-transcripts:${appId}` });
+  const meetingsWanted = Boolean(publicUrl && tenantId && (readMeetingSettings().enabled || meetingStore.list().length));
+  // One Graph token cache for every Graph consumer of this bot (files, events, history, transcripts).
+  const graphAuth = filesEnabled === true || allMessageEvents === true || meetingsWanted
+    ? deps.graphAuth || createTeamsAuth({ clientId: appId, clientSecret: appPassword, tenantId, scope: GRAPH_SCOPE }) : null;
   const resolveFile = filesEnabled === true ? createTeamsFileResolver({
-    auth: deps.graphAuth || createTeamsAuth({ clientId: appId, clientSecret: appPassword, tenantId, scope: GRAPH_SCOPE }),
+    auth: graphAuth,
     allowedDriveIds: fileDriveIds,
   }) : null;
   const connector = deps.connector || createTeamsConnector({ auth, capabilities, api, apiForServiceUrl: deps.apiForServiceUrl, botId, tenantId, serviceUrl, log });
@@ -202,20 +229,23 @@ export async function startTeams({
     if (claimed.changes !== 1) return { ok: false, reason: "gone" };
     if (Date.now() - row.created_ms > RETRY_TTL_MS) return { ok: false, reason: "expired" };
     const target = held.lane === "graph" ? dispatchInbox : botInbox;
-    const inbound = held.payload?.inbound || normalizeActivity(held.payload?.activity, { botId, activationReactions: getActivationReactions() });
+    const inbound = held.lane === "graph" || held.payload?.inbound ? held.payload?.inbound : normalizeActivity(held.payload?.activity, { botId, activationReactions: getActivationReactions() });
     if (!target || !inbound) return { ok: false, reason: "gone" };
     const accepted = target.accept({ id: `retry:${id}`, conversationId: queueKey(inbound), payload: { ...held.payload, retryId: id } });
     return accepted?.accepted ? { ok: true } : { ok: false, reason: "gone" };
   };
   if (graphEventsEnabled) {
     if (!publicUrl || !tenantId) throw new Error("Teams all-message events require Public URL and tenant ID");
-    const graphAuth = deps.graphAuth || createTeamsAuth({ clientId: appId, clientSecret: appPassword, tenantId, scope: GRAPH_SCOPE });
     const normalizer = deps.normalizeGraphEvents || normalizeGraphEvents;
     eventStore = deps.eventStore || createTeamsEventStore({ appId });
     // History reads ride the same Graph permissions and per-conversation subscription record as
-    // these events; without them `conversation_history` is not offered on Teams at all.
-    const history = createTeamsHistory({ auth: graphAuth, store: eventStore, resolveFile, fetchImpl: deps.graphFetch || fetch });
+    // these events; without them `conversation_history` is not offered on Teams at all, and a
+    // fresh session is not shown the thread's earlier messages (thread-hydration.ts).
+    const senderNames = createTeamsSenderNames({ getUser,
+      listMembers: async conversationId => (typeof connector.api?.listMembers === "function" ? connector.api.listMembers(conversationId) : []) });
+    const history = createTeamsHistory({ auth: graphAuth, store: eventStore, resolveFile, senderNames, fetchImpl: deps.graphFetch || fetch });
     connector.readHistory = history.readHistory;
+    connector.hydrationScope = teamsHydrationScope;
     if (resolveFile) connector.historyFile = history.historyFile;
     const activeSubscription = async row => (await eventStore.list()).some(current =>
       current.conversationId === row.conversationId && current.startedAt === row.startedAt);
@@ -246,7 +276,7 @@ export async function startTeams({
     };
     dispatchInbox = deps.graphDispatchInbox || (deps.createInbox || createDurableInbox)({
       ...graphDispatchOptions, namespace: graphNamespace, isReady: sourceHolds.isReady,
-      queuedNamespace: ({ inbound }) => ["stop", "ack"].includes(inbound?.reactionAction) ? `msteams-graph-controls:${appId}` : null,
+      queuedNamespace: ({ inbound }) => ["stop", "ack", "reopen"].includes(inbound?.reactionAction) ? `msteams-graph-controls:${appId}` : null,
     });
     graphControlInbox = deps.graphControlInbox || (deps.createInbox || createDurableInbox)({
       ...graphDispatchOptions, namespace: `msteams-graph-controls:${appId}`, concurrencyGroup: "platform-controls",
@@ -268,7 +298,7 @@ export async function startTeams({
         };
         for (const inbound of await normalizer(message, row, { botId, resolveMember, activationReactions: getActivationReactions(), activationVersion: getActivationVersion() })) {
           if (!inbound.raw?.eventId) throw new Error("Teams Graph event requires stable identity");
-          const selectedInbox = ["stop", "ack"].includes(inbound.reactionAction) ? graphControlInbox : dispatchInbox;
+          const selectedInbox = ["stop", "ack", "reopen"].includes(inbound.reactionAction) ? graphControlInbox : dispatchInbox;
           const conversationId = queueKey(inbound);
           const position = selectedInbox === dispatchInbox ? queuePosition(conversationId) : 0;
           const accepted = selectedInbox.accept({ id: inbound.raw.eventId, conversationId,
@@ -297,8 +327,10 @@ export async function startTeams({
       log,
     });
     graph = (deps.createGraphEvents || createTeamsGraphEvents)({
-      auth: graphAuth, notificationUrl: `${publicUrl.replace(/\/$/, "")}/api/teams/notifications`, tenantId,
+      auth: graphAuth, appId, notificationUrl: `${publicUrl.replace(/\/$/, "")}/api/teams/notifications`, tenantId,
       store: eventStore, getActivationReactions, getActivationVersion,
+      // Transcript subscriptions share the app and callback; they are ours, not orphans.
+      isKnownRemote: sub => meetingStore.list().some(row => sub?.id && (row.subscriptionId === sub.id || row.retiredSubscriptionId === sub.id)),
       enqueueNotifications: async accepted => {
         for (const envelope of accepted) {
           notificationInbox.accept({ id: randomUUID(), conversationId: envelope.row.conversationId,
@@ -318,19 +350,41 @@ export async function startTeams({
     notificationInbox.start();
     graph.start();
   }
+  // Membership and installation events (verified and durably de-duplicated like every activity):
+  // refresh a known conversation's safe metadata, record the event and the installer, and send
+  // the one personal-scope welcome. Never grants access. Failures are logged, never retried as a
+  // turn: the event has no request to run again.
+  async function onLifecycle(activity, event, trustedService) {
+    try {
+      let slug = "";
+      try {
+        slug = (await refreshConversationMetadata(activity, event, {
+          resolveName: view => connector.conversationName?.({ kind: "channel", raw: { activity: view }, rawConversationId: event.targetId, conversationName: "" }) || "",
+        })).slug;
+      } catch (error) { log.warn?.(`[msteams] conversation metadata refresh failed: ${error?.message || error}`); }
+      await recordInstaller(event);
+      await (deps.recordLifecycle || recordLifecycle)(event, slug);
+      if (trustedService && wantsWelcome(event)) {
+        const outcome = await (deps.sendWelcome || sendWelcome)(event, { appId, post: message => postNotice(connector, message) });
+        if (outcome === "failed") log.warn?.("[msteams] welcome message could not be delivered; the next install event retries");
+      }
+    } catch (error) { log.warn?.(`[msteams] membership event handling failed: ${error?.message || error}`); }
+  }
   async function onActivity(activity) {
     const trustedService = validateServiceUrl(activity.serviceUrl);
     const nativeId = splitConversationId(activity.conversation?.id).conversationId;
     if (trustedService && isConversationId(nativeId)) connector.rememberServiceUrl?.(nativeId, trustedService);
+    const lifecycle = classifyLifecycle(activity, botId);
+    if (lifecycle) await onLifecycle(activity, lifecycle, trustedService);
     if (!graph || !["message", "messageUpdate", "conversationUpdate", "installationUpdate"].includes(activity?.type)) return;
     const activityTenant = activity.channelData?.tenant?.id || activity.conversation?.tenantId;
     if (!nativeId || !isConversationId(nativeId) || !trustedService || activityTenant !== tenantId) return;
-    const removed = activity.type === "installationUpdate" && ["remove", "remove-upgrade"].includes(activity.action)
-      || activity.type === "conversationUpdate" && activity.membersRemoved?.some(member => member.id === botId);
-    if (removed) {
+    if (retiresSubscriptions(lifecycle)) {
       const removedTeam = activity.channelData?.team || {};
-      const affected = new Set([`teams:${nativeId}`]);
-      if (activity.conversation?.conversationType === "channel" && (removedTeam.id || removedTeam.aadGroupId)) {
+      // A deleted channel retires only its own subscription; losing the bot retires the
+      // conversation it arrived in and, for a team, every channel of that team.
+      const affected = new Set([lifecycle.kind === "channel-deleted" ? lifecycle.conversationId : `teams:${nativeId}`]);
+      if (retiresTeam(lifecycle) && (removedTeam.id || removedTeam.aadGroupId)) {
         for (const row of await eventStore.list()) {
           const savedTeam = row.context?.channelData?.team;
           if (savedTeam && (removedTeam.id && savedTeam.id === removedTeam.id
@@ -379,8 +433,11 @@ export async function startTeams({
         const eventId = payload.retryId ? `retry:${payload.retryId}` : `fork:${payload.fork.id}`;
         return withWorking(namespace, eventId)(payload.inbound, { fork: payload.fork });
       }
-      const eventId = payload.retryId ? `retry:${payload.retryId}` : activityFingerprint(payload.activity);
+      const eventId = payload.retryId ? `retry:${payload.retryId}` : payload.inbound ? payload.eventId : activityFingerprint(payload.activity);
       connector.queuedEventStarted?.({ kind: "bot", eventId });
+      // A message action's request (message-actions.ts) is accepted already normalized: its
+      // verified invoke is not a message activity, and it never carries attachments.
+      if (payload.inbound) return withWorking(namespace, eventId)(payload.inbound, { serviceUrl: payload.serviceUrl });
       return createTeamsActivityDispatcher({ botId, onMessage: withWorking(namespace, eventId), resolveFile, onActivity, graphEventsEnabled, getActivationReactions })(payload);
     },
     interrupted: async payload => {
@@ -427,8 +484,9 @@ export async function startTeams({
   const handler = createTeamsWebhook({ appId, botId, onMessage, onInvoke, resolveFile, onActivity, graphEventsEnabled, jwks, log, getActivationReactions,
     acceptActivity: ({ activity, serviceUrl: sourceUrl }) => {
       const inbound = normalizeActivity(activity, { botId, activationReactions: getActivationReactions() });
-      const isControl = inbound && (inbound.trigger === "reaction" ? ["stop", "ack"].includes(inbound.reactionAction)
-        : isStopActiveCommand(inbound.text) || /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(inbound.text));
+      const isControl = inbound && (inbound.trigger === "reaction" ? ["stop", "ack", "reopen"].includes(inbound.reactionAction)
+        : isStopActiveCommand(inbound.text) || /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(inbound.text)
+          || SESSION_CONTROL_COMMAND.test(inbound.text) || PERSONAL_COMMAND.test(inbound.text));
       const selectedInbox = isControl ? controlInbox : botInbox;
       const conversationId = inbound ? queueKey(inbound)
         : splitConversationId(activity.conversation.id).conversationId;
@@ -442,19 +500,107 @@ export async function startTeams({
       return accepted;
     },
   });
+  // A message action ("Ask ChannelGate" on a selected message) becomes an ordinary request of the
+  // person who invoked it, queued in the same durable lane as their typed messages. The row id is
+  // derived from the verified invoke, so a retried invoke cannot queue the request twice.
+  connector.enqueueMessageAction = ({ id, inbound, serviceUrl: sourceUrl = "" }) => {
+    if (!id || !inbound?.conversationId || inbound.platform !== "msteams") throw new Error("Incomplete message action request");
+    const eventId = `action:${id}`;
+    const conversationId = queueKey(inbound);
+    const position = queuePosition(conversationId);
+    const accepted = botInbox.accept({ id: eventId, conversationId, payload: { inbound, eventId, serviceUrl: sourceUrl } });
+    if (position && accepted?.accepted) {
+      try { noticeInbox.accept({ id: eventId, conversationId, payload: { inbound, namespace: botNamespace, eventId, serviceUrl: sourceUrl, position } }); }
+      catch (error) { log.warn?.(`[msteams] queue notice could not be accepted: ${error?.message || error}`); }
+    }
+    return accepted;
+  };
   botInbox.start();
   controlInbox.start();
   noticeInbox.start();
+
+  // ── Meeting transcript summaries ─────────────────────────────────────────────────────────────
+  // Wired at connect when the setting is on, or when subscriptions from an earlier connection are
+  // still stored (so turning it off removes them). After that the setting is re-read live on every
+  // maintenance pass and every job; turning it ON takes effect at the next Teams connect.
+  let meetings = null;
+  let meetingInbox = null;
+  if (meetingsWanted) {
+    const meetingNamespace = `msteams-meeting-transcripts:${appId}`;
+    meetings = (deps.createMeetingTranscripts || createMeetingTranscripts)({
+      // The shared Graph client: Retry-After on 429/503, one token refresh on 401, Graph only.
+      graphFetch: deps.meetingGraphFetch || createGraphClient({ auth: graphAuth, fetchImpl: deps.graphFetch || fetch, timeoutMs: 30_000 }).fetch,
+      token: () => graphAuth.token(),
+      notificationUrl: `${publicUrl.replace(/\/$/, "")}/api/teams/notifications`, tenantId,
+      store: meetingStore,
+      getSettings: readMeetingSettings,
+      createInbox: handlers => {
+        meetingInbox = deps.meetingInbox || (deps.createInbox || createDurableInbox)({
+          namespace: meetingNamespace, concurrencyGroup: "msteams-meeting-transcripts", ...handlers, log,
+        });
+        return meetingInbox;
+      },
+      directory: {
+        async destination(qualifiedId) {
+          const { platform, id } = parseConversationId(qualifiedId);
+          if (platform !== "msteams" || !isConversationId(id)) return null;
+          const entry = await getChannelEntry(qualifiedId);
+          const kind = entry?.type === "channel" ? "channel" : entry?.type === "mpim" ? "group" : "";
+          if (!entry || entry.platform !== "msteams" || entry.isDM || !kind) return null;
+          // A remembered service URL is the proof the bot is installed and has been addressed there.
+          const sourceUrl = teamsServiceUrl(botId, id);
+          const meta = sourceUrl ? await getChannelMeta(entry.slug) : null;
+          if (!meta) return null;
+          return { conversationId: qualifiedId, rawConversationId: id, kind, name: entry.name || "", meta, serviceUrl: sourceUrl };
+        },
+        async members(destination) {
+          const rosterApi = deps.apiForServiceUrl?.(destination.serviceUrl) || createTeamsApi({ auth, serviceUrl: destination.serviceUrl });
+          return rosterApi.listMembers(destination.rawConversationId);
+        },
+        async authorized(destination, userId) {
+          const user = await getUser(userId);
+          if (!user) return { ok: false };
+          const ok = isAuthorized(destination.meta, userId, false, { isAdminUser: await isAdmin(userId), isApprovedUser: await isApproved(userId) });
+          return { ok, name: user.name || "" };
+        },
+      },
+      connector,
+      formatHeader: markdown => formatOutboundFor("msteams", markdown, { directory: null }).chunks?.[0]?.text || markdown,
+      makeInbound,
+      runTurn: (inbound, options) => onMessage(inbound, options),
+      markTurn: (eventId, turn) => {
+        const db = getDb();
+        const row = db.prepare("SELECT data FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'running'").get(meetingNamespace, eventId);
+        if (!row) return;
+        db.prepare("UPDATE inbound_events SET data = ? WHERE namespace = ? AND event_id = ? AND status = 'running'")
+          .run(toJson({ ...fromJson(row.data, {}), turn }), meetingNamespace, eventId);
+      },
+      observe: deps.observeGraph || logEvent,
+      log: (message, detail) => log.warn?.(`[msteams] ${message} ${JSON.stringify(detail || {})}`),
+    });
+    meetings.start();
+  }
+  const meetingStatus = () => {
+    if (meetings) return meetings.status();
+    const settings = readMeetingSettings();
+    if (!settings.enabled) return { enabled: false, state: "disabled", reason: "disabled", organizers: [], lastOutcome: null };
+    return { enabled: true, state: "error", reason: publicUrl ? "needs_tenant" : "needs_public_url",
+      message: publicUrl ? "Set the Teams tenant ID: transcript subscriptions need a single-tenant app." : "Set the gateway Public URL: Graph must reach /api/teams/notifications.",
+      organizers: [], lastOutcome: null };
+  };
 
   return {
     platform: "msteams",
     connector,
     handler,
-    graphHandler: graph?.handle || null,
+    graphHandler: meetings ? createTeamsGraphNotificationRouter({ graph, meetings }) : graph?.handle || null,
+    featureStatus: () => ({ meetingTranscripts: meetingStatus() }),
     graphEventsEnabled,
     onActivity,
     botId,
     detail: `bot ${appId}`,
-    async stop() { onStop?.(); botInbox.stop(); controlInbox.stop(); noticeInbox.stop(); notificationInbox?.stop(); inbox?.stop(); dispatchInbox?.stop(); graphControlInbox?.stop(); await graph?.stop(); },
+    // Graph subscription status and on-demand reconcile, for the admin Teams doctor.
+    graphSubscriptions: graph ? { status: graph.status, reconcile: graph.reconcile } : null,
+    async stop() { onStop?.(); botInbox.stop(); controlInbox.stop(); noticeInbox.stop(); notificationInbox?.stop(); inbox?.stop(); dispatchInbox?.stop(); graphControlInbox?.stop(); await graph?.stop(); await meetings?.stop(); },
   };
 }

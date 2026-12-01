@@ -506,10 +506,10 @@
                   <p class="desc">Used only by the in-thread <code>/delete</code> command (org-admin gated): a bot token can only delete the bot's own messages — a workspace admin's user token lets <code>/delete</code> remove everyone's (where workspace preferences allow admins to delete messages). Never passed to runs or MCP servers.</p>
                   <div class="row-actions"><button id="reconnect-slack" class="ghost">Reconnect Slack</button><button type="button" id="disconnect-slack" class="dz-btn">Disconnect Slack</button></div>
                 </details>
-                <details class="setcard" data-setkey="gchat google workspace cloud pubsub service account">
+                <details class="setcard" data-setkey="gchat google workspace cloud pubsub service account http endpoint connection dialogs buttons">
                   <summary><h4>Google Chat (Beta)</h4><span class="setcard-hint">Pub/Sub and HTTP endpoint</span><span class="setcard-state"></span></summary>
                   <div id="gchat-status" class="status-banner">Not configured</div>
-                  <p class="desc">Google publishes the app's events to your Pub/Sub topic and the daemon pulls them (grant the service account <code>roles/pubsub.subscriber</code> on the subscription). For <strong>working card buttons</strong> set the Chat app's connection to the <strong>HTTP endpoint URL</strong> below instead of the topic — Google never delivers button clicks over Pub/Sub — and keep the subscription for reaction events.</p>
+                  <p class="desc">A Chat app has one connection setting. <strong>Cloud Pub/Sub</strong>: Google publishes the app's events to your topic and the daemon pulls them (grant the service account <code>roles/pubsub.subscriber</code> on the subscription) — no inbound endpoint, but Google delivers no button clicks and no dialogs, so controls are typed commands and private browser links. <strong>HTTP endpoint URL</strong>: Google posts every event, clicks included, to the endpoint below — buttons work and Settings / Variables open as native dialogs; a Pub/Sub subscription is then optional and used only for reaction and edit events. Pick the same connection here as in the Chat app's Connection settings.</p>
                   <details class="gchat-guide" id="gchat-setup-guide">
                     <summary>Google Chat setup guide — start here</summary>
                     <div class="gchat-guide-body">
@@ -630,7 +630,7 @@
                         </div>
                       </details>
                       <details class="gchat-guide-step" id="gchat-step-10">
-                        <summary>10. Enable working Files / Settings buttons with HTTPS</summary>
+                        <summary>10. Enable working buttons and settings dialogs with HTTPS</summary>
                         <div>
                           <p>Use two tabs: this dashboard and Google Cloud. The gateway already provides the receiving endpoint; no new application code is needed.</p>
                           <ol>
@@ -638,10 +638,10 @@
                             <li><strong>Set Public URL.</strong> In this page's <a href="#set-public-url">Public URL field</a>, enter that base address without <code>/settings</code> or <code>/api/googlechat/events</code>, then click <strong>Save</strong>. Filling this field records an existing address; it does not create a website, domain or tunnel.</li>
                             <li><strong>Copy the HTTP endpoint URL.</strong> In the Google Chat section below this guide, copy the complete displayed endpoint. The gateway automatically adds <code>/api/googlechat/events</code>; for the example it is <code>https://gateway.example.com/api/googlechat/events</code>.</li>
                             <li><strong>Check Chat app service account.</strong> In <a href="https://console.cloud.google.com/apis/api/chat.googleapis.com/hangouts-chat" target="_blank" rel="noopener noreferrer">Google Chat API → Configuration</a>, select the correct project and copy <strong>Service account email</strong> from Connection settings. Paste that Google-generated step 7 email into this dashboard's <strong>Chat app service account</strong> field. It is separate from the JSON-key account.</li>
-                            <li><strong>Activate it here.</strong> Click <strong>Save</strong>, then <strong>Connect</strong> in the Google Chat section. The status should include <code>endpoint https://…/api/googlechat/events</code>.</li>
+                            <li><strong>Activate it here.</strong> Set <strong>Connection</strong> to <strong>HTTP endpoint URL</strong>, click <strong>Save</strong>, then <strong>Connect</strong> in the Google Chat section. The status should read <code>HTTP endpoint connection (https://…/api/googlechat/events; buttons and dialogs)</code>.</li>
                             <li><strong>Tell Google where to send events.</strong> Back in Google Cloud's <strong>Connection settings</strong>, change <strong>Cloud Pub/Sub</strong> to <strong>HTTP endpoint URL</strong>. Select <strong>Use a common HTTP endpoint URL for all triggers</strong> if shown and paste the exact endpoint copied from this dashboard. If separate trigger URLs are shown instead, use the same endpoint for message, membership, app command and app home triggers as applicable. Click <strong>Save</strong>.</li>
-                            <li><strong>Keep the Pub/Sub topic and subscription.</strong> Optional reactions in step 11 still use them.</li>
-                            <li><strong>Test the button.</strong> Send another message in Google Chat, then press <strong>Files</strong> under the reply. The conversation file card should open without a red error.</li>
+                            <li><strong>Keep the Pub/Sub topic and subscription</strong> if you want the optional reactions in step 11; they still use them. Without reactions, the subscription field may be left empty.</li>
+                            <li><strong>Test the buttons.</strong> Send another message in Google Chat, then press <strong>Files</strong> under the reply: the conversation file card should open without a red error. Press <strong>Settings</strong>: a settings window (dialog) only you can see should open.</li>
                           </ol>
                           <p>For a standalone Chat app, choose the <strong>HTTP endpoint URL</strong> authentication audience. If you instead use the project-number audience, enter that numeric value in this dashboard's <strong>Google Cloud project number</strong> field. Standalone requests are signed as <code>chat@system.gserviceaccount.com</code>; the Workspace add-on email above is required only for add-ons.</p>
                           <p><a href="https://developers.google.com/workspace/chat/configure-chat-api" target="_blank" rel="noopener noreferrer">Google's connection settings</a> · <a href="https://developers.google.com/workspace/chat/verify-requests-from-chat" target="_blank" rel="noopener noreferrer">Google's request verification guide</a></p>
@@ -669,6 +669,13 @@
                   </details>
                   <p class="desc">HTTP endpoint URL: <code id="gchat-endpoint">set the Public URL first</code></p>
                   <label class="field">
+                    <span>Connection — must match the Chat app's <em>Connection settings</em> in Google Cloud</span>
+                    <select id="set-gchat-connection">
+                      <option value="pubsub">Cloud Pub/Sub — the daemon pulls events; no buttons or dialogs (typed commands and browser links)</option>
+                      <option value="http">HTTP endpoint URL — buttons and native dialogs; Pub/Sub optional, for reactions and edits only</option>
+                    </select>
+                  </label>
+                  <label class="field">
                     <span>Service-account key (JSON)</span>
                     <textarea id="set-gchat-key" rows="3" placeholder="leave blank to keep current"></textarea>
                     <em class="state" id="state-gchat-key"></em>
@@ -676,7 +683,7 @@
                   </label>
                   <div class="setfield-grid">
                     <label class="field">
-                      <span>Pub/Sub subscription <code>projects/&lt;project&gt;/subscriptions/&lt;name&gt;</code></span>
+                      <span>Pub/Sub subscription <code>projects/&lt;project&gt;/subscriptions/&lt;name&gt;</code> (required for the Pub/Sub connection; with the HTTP endpoint only for reaction and edit events)</span>
                       <input id="set-gchat-sub" type="text" placeholder="projects/my-project/subscriptions/chat-events" />
                     </label>
                     <label class="field">
@@ -696,6 +703,8 @@
                       <input id="set-gchat-bot" type="text" placeholder="users/1234567890" />
                     </label>
                   </div>
+                  <label class="check"><input id="set-gchat-code-spaces" type="checkbox" /> Code spaces: let agents open a new space for one task (<code>open_code_channel</code>)</label>
+                  <p class="desc">Turn on only after a Google Workspace administrator approved the Chat app's app-authentication scopes <code>chat.app.spaces</code> and <code>chat.app.memberships</code> (the same approval procedure as reactions). Off, requests are refused with this remedy. Applies at once.</p>
                   <div class="tok-foot">
                     <button type="button" class="clear-tok" id="gchat-connect">Connect</button>
                     <button type="button" class="clear-tok" id="gchat-disconnect">Disconnect</button>
@@ -706,11 +715,11 @@
                   <div id="teams-status" class="status-banner">Not configured</div>
                   <p class="desc">Teams <strong>pushes</strong> events to ChannelGate. Use Microsoft's Teams CLI to create the bot and app against the exact public endpoint below:</p>
                   <ol class="desc">
-                    <li>Install and sign in: <code>npm install -g @microsoft/teams.cli</code>, then <code>teams login --device-code</code>. Complete Microsoft sign-in and verify the account, tenant and custom-app upload status with <code>teams status</code>.</li>
+                    <li>Install and sign in (CLI 3.1.0 or later, Node.js 22.12+): <code>npm install -g @microsoft/teams.cli</code>, then <code>teams login --device-code</code>. Complete Microsoft sign-in and verify the account, tenant and custom-app upload status with <code>teams status</code>.</li>
                     <li>Set the Public URL below. For a local daemon, first expose it through a persistent public HTTPS tunnel.</li>
                     <li>Create the bot/app: <code id="teams-create-command">teams app create --name "ChannelGate" --endpoint "set-a-Public-URL-first/api/teams/messages"</code></li>
                     <li>Create in a private terminal: the command can print a secret. Save the emitted <code>CLIENT_ID</code>, <code>CLIENT_SECRET</code>, and <code>TENANT_ID</code> here. Keep the separate Teams app ID for installation. Do not paste the client secret into chat.</li>
-                    <li>Generate and open its Teams install link: <code>teams app get &lt;teamsAppId&gt; --install-link</code>.</li>
+                    <li>Generate and open its Teams install link: <code>teams app get &lt;teamsAppId&gt; --install-link</code>. Keep the HTTP messaging mode; ChannelGate does not use the CLI's experimental Socket Mode. After a URL change run <code>teams app update &lt;teamsAppId&gt; --messaging-mode http --endpoint &lt;endpoint&gt;</code>.</li>
                   </ol>
                   <div class="setfield-grid">
                     <label class="field">
@@ -733,11 +742,27 @@
                   <label class="check"><input id="set-teams-files-enabled" type="checkbox" /> Read group and channel files from allowed drives</label>
                   <label data-requires-setting="set-teams-files-enabled" hidden class="field"><span>Allowed Microsoft drive IDs (one per line, maximum 32)</span><textarea id="set-teams-file-drives" rows="3" placeholder="b!drive-id"></textarea></label>
                   <p class="desc">Grant selected-site access and use canonical SharePoint file links. Save and reconnect Teams to apply.</p>
+                  <label class="check"><input id="set-teams-meeting-transcripts" type="checkbox" /> Summarize meeting transcripts for selected organizers</label>
+                  <div data-requires-setting="set-teams-meeting-transcripts" hidden>
+                    <label class="field"><span>Meeting organizers (Entra object IDs, one per line, maximum 50)</span><textarea id="set-teams-meeting-organizers" rows="3" placeholder="00000000-0000-0000-0000-000000000000"></textarea></label>
+                    <label class="field"><span>Post the summary in (blank = the meeting's own chat)</span><input id="set-teams-meeting-destination" type="text" placeholder="teams:19:…@thread.tacv2" /></label>
+                    <label class="field"><span>Only meetings whose subject contains (optional)</span><input id="set-teams-meeting-subject" type="text" maxlength="200" /></label>
+                    <label class="field"><span>Instruction to the agent (the transcript is added below it)</span><textarea id="set-teams-meeting-prompt" rows="3" maxlength="2000"></textarea></label>
+                    <label class="field"><span>Transcript size cap (characters)</span><input id="set-teams-meeting-max" type="number" min="2000" max="200000" step="1000" /></label>
+                  </div>
+                  <p class="desc">Off by default. Needs <code>OnlineMeetingTranscript.Read.All</code> and <code>OnlineMeetings.Read.All</code> admin consent, a Teams application access policy for every organizer, and the bot added to the destination. A summary runs only as an organizer who is an approved gateway user there. Save and reconnect Teams. <span id="teams-meeting-status"></span></p>
                   <p class="desc">Microsoft event endpoint: <code id="teams-endpoint">set a Public URL first</code></p>
                   <div class="tok-foot">
                     <button type="button" class="clear-tok" id="teams-connect">Connect</button>
                     <button type="button" class="clear-tok" id="teams-disconnect">Disconnect</button>
                   </div>
+                  <h5>Teams doctor</h5>
+                  <p class="desc">Checks the saved credentials, the public endpoint, the Microsoft Graph permissions your enabled features need and the Graph subscriptions, and lists who installed the app. Save first; secrets are never shown.</p>
+                  <div class="tok-foot">
+                    <button type="button" class="clear-tok" id="teams-doctor-run">Run Teams doctor</button>
+                    <button type="button" class="clear-tok" id="teams-doctor-reconcile">Reconcile Graph subscriptions</button>
+                  </div>
+                  <div id="teams-doctor-result" hidden></div>
                 </details>
               </section>
 
@@ -798,7 +823,7 @@
                 <header class="setsec-head"><h3 id="set-calls-h">Calls</h3></header>
                 <article data-feature-toggle="set-voice-calls-enabled" class="setcard" id="voice-calls-card">
                   <header class="feature-head"><h4>Voice calls <small>Beta</small></h4><label class="feature-switch"><input type="checkbox" id="set-voice-calls-enabled" aria-label="Enable Voice calls" /><span class="setcard-state"></span></label></header>
-                  <p class="desc">Call an agent from Activity or a chat thread. Gemini bills voice minutes to your API key.</p>
+                  <p class="desc">Call an agent from Activity or a chat thread. Gemini bills voice minutes to your API key; ChatGPT voice uses a ChatGPT plan's voice allowance. Each person picks either in their Activity settings.</p>
                   <div class="feature-fields" hidden>
                   <label class="field">
                     <span>Gemini API key <em class="state" id="gemini-api-key-state"></em></span>
@@ -810,6 +835,15 @@
                     <label class="field"><span>Voice model</span><select id="set-voice-call-model"></select></label>
                     <label class="field"><span>Voice</span><select id="set-voice-call-voice"></select></label>
                   </div>
+                  <label class="check"><input id="set-voice-chatgpt-enabled" type="checkbox" /> Also offer ChatGPT voice (GPT-Live) on a ChatGPT sign-in</label>
+                  <em class="state">Uses a ChatGPT sign-in the gateway already holds for Codex: minutes come from that plan's voice allowance, not an API bill. Audio goes straight between the caller's browser and OpenAI (WebRTC); the iPhone app and browsers without WebRTC use Gemini. This is the Codex CLI's own voice endpoint and can change without notice.</em>
+                  <div class="setfield-grid">
+                    <label class="field"><span>ChatGPT sign-in</span><select id="set-voice-chatgpt-login"></select></label>
+                    <label class="field"><span>ChatGPT voice model</span><select id="set-voice-chatgpt-model"></select></label>
+                    <label class="field"><span>Default for callers</span><select id="set-voice-default-provider"><option value="gemini">Gemini</option><option value="chatgpt">ChatGPT</option></select></label>
+                    <label class="field"><span>Plan voice allowance (min per 5 h)</span><input id="set-voice-chatgpt-allowance" type="number" min="0" max="1440" step="1" placeholder="0 = unknown" /></label>
+                  </div>
+                  <em class="state" id="voice-chatgpt-minutes"></em>
                   </div>
                 </article>
                 <article data-feature-toggle="set-ios-calls-enabled" class="setcard" id="iphone-calls-card" data-setkey="ios push notifications voip apns">
@@ -1710,10 +1744,10 @@
 
         <div class="ud-row ud-dashboard-access"></div>
         <div class="ud-row">
-          <label class="fldlab">Combined Activity accounts</label>
+          <label class="fldlab">This person's other chat accounts</label>
           <div id="ud-activity-identities" class="ud-activity-identities user-picker"></div>
-          <p class="hint">Select this person's approved Google Chat and Microsoft Teams accounts. This combines Activity only; permissions, sign-ins, secrets and connected accounts stay separate.</p>
-          <button type="button" class="ud-save-activity ghost">Save Activity accounts</button>
+          <p class="hint">Select this person's approved Google Chat and Microsoft Teams accounts. Linked accounts count as the same person: Activity shows their conversations together, and from a direct message with the agent or a voice call the person can read and send requests into conversations any of these accounts can open, acting as that account. Each account keeps its own approval, role, sign-ins, secrets and connected accounts.</p>
+          <button type="button" class="ud-save-activity ghost">Save linked accounts</button>
           <em class="state ud-activity-saved"></em>
         </div>
 

@@ -43,17 +43,26 @@ membership at send time; the harness command checks the administrator role and l
 
 ## Google Chat (Beta)
 
-**Transport: Pub/Sub pull, plus an optional HTTPS endpoint.** Google publishes your Chat app's
-events to a topic you own, and the daemon pulls them over an outbound HTTPS connection. No inbound
-endpoint, no tunnel, no firewall rule — the same posture as Slack's Socket Mode. A Chat app has
-exactly **one** connection setting, and Google never delivers card or button clicks to a Pub/Sub
-topic: with the topic connection, the Files / Variables / Settings buttons and every other card
-button fail with Chat's "unable to process your request". To make them work, point the app's
-connection at ChannelGate's **HTTP endpoint URL** instead (step 9): Google then POSTs every
-interaction event — messages, membership, commands and clicks — to `<Public URL>/api/googlechat/events`,
-each request signed with a Google ID token that the endpoint verifies before anything else happens.
-The Pub/Sub subscription stays connected either way: it is also where Workspace Events deliver
-reactions (step 8).
+**Transport: Pub/Sub pull or the HTTP endpoint — one of them, as the Chat app is configured.** A
+Chat app has exactly **one** connection setting, and ChannelGate's Settings → Google Chat →
+**Connection** must name the same one:
+
+- **Cloud Pub/Sub.** Google publishes your Chat app's events to a topic you own, and the daemon
+  pulls them over an outbound HTTPS connection: no inbound endpoint, no tunnel, no firewall rule —
+  the same posture as Slack's Socket Mode. Google delivers **no card clicks** and documents **no
+  dialogs** on this connection, so ChannelGate shows no action buttons there: answers list the typed
+  commands (`/files`, `/secrets`, `/settings <option> <value>`, `/sendfile <path>`, `/stop`,
+  `/jobs`), settings and variables open in private browser pages, and approvals arrive as private
+  signed links.
+- **HTTP endpoint URL** (step 9). Google POSTs every interaction event — messages, membership,
+  commands and clicks — to `<Public URL>/api/googlechat/events`, each request signed with a Google
+  ID token that the endpoint verifies before anything else happens, and waits for a synchronous
+  answer. Buttons work, and **Settings** and **Variables** open as native dialogs. The Pub/Sub topic
+  and subscription become **optional**: they are needed only for reaction and edit events
+  (Workspace Events, step 8).
+
+`buttons` and `modals` are therefore live capabilities: only a transport running on the HTTP
+endpoint connection confirms them (`src/platforms/googlechat/connection.ts`).
 
 ### Setup
 
@@ -84,9 +93,10 @@ reactions (step 8).
      add-on* when configuring a new standalone app. This publisher is **not** the one to use for
      an add-on.
 6. **ChannelGate:** in Settings → Chat connections → *Google Chat*, paste the JSON key from step 3,
-   enter `projects/<project>/subscriptions/<subscription>`, **Save**, then **Connect**. A
-   *Connected — pulling …* status confirms the subscription can be polled; it does not establish
-   that Google Chat can publish to the topic.
+   choose **Connection → Cloud Pub/Sub**, enter `projects/<project>/subscriptions/<subscription>`,
+   **Save**, then **Connect**. A *Connected — Pub/Sub connection (pulling …)* status confirms the
+   subscription can be polled; it does not establish that Google Chat can publish to the topic.
+   (For an endpoint-only setup skip steps 2, 3's subscription grant and 5, and follow step 9.)
 7. **Test:** add the Chat app to a space or open a direct message, then send a **new** message
    mentioning it in a space. Check for an actual ChannelGate reply. The sender must also be an
    approved user in ChannelGate's **Users** settings; otherwise the app responds that the user
@@ -122,7 +132,9 @@ short-circuit that.
       standalone app), so the step 5 grant on the topic already covers it. Events then arrive
       through the subscription ChannelGate already pulls.
    4. In Settings → Chat connections → *Google Chat*, enter **Reaction events topic**
-      `projects/<project>/topics/<topic>` (the same topic), **Save** and **Connect**. The status
+      `projects/<project>/topics/<topic>` (the same topic), **Save** and **Connect**. With the HTTP
+      endpoint connection, also save the **Pub/Sub subscription** on that topic (steps 2–3): it is
+      then used only for these events, and without it the topic is ignored with a warning. The status
       line reads `reactions N/M spaces` once subscriptions are active, or names the error.
 
    Subscriptions carry the reaction data, which Google caps at four hours, so ChannelGate renews
@@ -137,7 +149,7 @@ short-circuit that.
    acts only within an hour, on a message under six days old that the app has not already
    handled, and only once the app's own `users/…` id is known (above).
 
-9. **Optional — working card buttons (HTTP endpoint connection).** Card and button clicks reach a
+9. **HTTP endpoint connection — buttons and dialogs.** Card and button clicks reach a
    Chat app only through an HTTP endpoint connection
    ([Google's connection settings](https://developers.google.com/workspace/chat/configure-chat-api);
    the Workspace Events API has no click event type). ChannelGate serves that endpoint on the same
@@ -152,60 +164,121 @@ short-circuit that.
       `chat@system.gserviceaccount.com`, which is always accepted; if the app's *Authentication
       Audience* is set to the project number rather than the URL, also enter the **Google Cloud
       project number**.
-   3. **Save**, then **Connect** (the endpoint is armed at connect time; the status line reads
-      `endpoint https://…/api/googlechat/events`).
+   3. Choose **Connection → HTTP endpoint URL**, **Save**, then **Connect** (the endpoint is armed
+      at connect time; the status line reads `HTTP endpoint connection (https://…/api/googlechat/events;
+      buttons and dialogs)`). The Pub/Sub subscription may be left empty; keep it (and the topic)
+      only for reaction and edit events (step 8).
    4. On the Chat API Configuration page set **Connection settings → HTTP endpoint URL** to that
       exact URL (for a standalone app choose the *HTTP endpoint URL* authentication audience unless
-      you entered the project number) and **Save**. Keep the Pub/Sub subscription and topic:
-      reaction events (step 8) still arrive through them.
-   5. **Test:** mention the app, then press **Files** under its answer. A private "Conversation
-      files" card must open with no red error line. Switching the connection back to the topic
-      restores the previous behaviour; the endpoint keeps answering `401` to anything Google did
-      not sign for this app.
+      you entered the project number) and **Save**.
+   5. **Test:** mention the app, then press **Files** under its answer: a private "Conversation
+      files" card must open with no red error line. Press **Settings**: a settings dialog only you
+      can see must open. Switching both settings back to the topic restores the Pub/Sub behaviour;
+      the endpoint keeps answering `401` to anything Google did not sign for this app.
 
    Every request is verified before it is read: RS256 against Google's published keys, issuer
    `accounts.google.com`, audience equal to the configured endpoint URL (or the project number for
    the standalone JWT form), `email_verified`, and the sender exactly as configured. Requests that
    fail answer `401` with no detail; an endpoint with no Public URL answers `503` naming the remedy.
-   Google waits at most 30 seconds for a synchronous reply, so the endpoint acknowledges with an
-   empty object as soon as the event is durably queued and everything ChannelGate says back goes
-   through the Chat REST API, exactly as for a pulled event. Dialogs are still not used.
+   Google waits at most 30 seconds for a synchronous reply. Ordinary events are acknowledged with an
+   empty object as soon as they are durably queued, and everything ChannelGate says back goes
+   through the Chat REST API, exactly as for a pulled event. **Dialog** events are the exception:
+   only the synchronous answer can open, update or close a dialog, so they are handled inside the
+   request (a 25-second budget) and answered with Google's documented shapes —
+   `actionResponse { type: DIALOG, dialogAction }` for a standalone app, `action.navigations`
+   (`pushCard` / `endNavigation: CLOSE_DIALOG`) for a Workspace add-on. They never enter the
+   durable inbox, so a dialog's form (which may hold a credential) is never stored.
+
+10. **Optional — code spaces (`open_code_channel`).** Google Chat has no code-channel product, so
+    a code space is a NEW named space the app creates for one task with **app authentication**
+    ([`spaces.create`](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces/create),
+    [`spaces.members.create`](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces.members/create)).
+    Both need scopes a Google Workspace administrator approves once, so the feature is **off** until
+    you say that approval exists:
+    1. Add `https://www.googleapis.com/auth/chat.app.spaces` and
+       `https://www.googleapis.com/auth/chat.app.memberships` to the app-authentication scopes of
+       the ChannelGate service account (the same Marketplace SDK configuration as step 8), and have
+       a Workspace administrator **approve** them. ChannelGate mints them on a separate token, so a
+       missing approval never affects messaging, reactions or history reads.
+    2. In Settings → Chat connections → *Google Chat*, tick **Code spaces** and **Save** (applies at
+       once, no reconnect; `GOOGLE_CHAT_CODE_SPACES=1` in `.env` does the same when the setting
+       was never saved).
+
+    Off, a request is refused before any approval card with this remedy. On but unapproved, Google
+    refuses the token or the call and the card's outcome names the scopes. Card buttons need step 9
+    (otherwise approve on the admin UI's Approvals page).
 
 ### Notes and limits
 
+- **Code spaces** (with Setup step 10): in a thread of a named space, a requester's explicit ask
+  makes the agent call `open_code_channel`; the requester (or an admin) approves the card. The
+  gateway then creates the space (named after the task unless a name was given; a name already used
+  in the organization gets a numeric suffix), adds the requester — as a space manager when Google
+  accepts the role, else as a member; the app itself is never a manager of a space it creates —
+  registers it as a child of the origin space (same folder, access policy, secrets, skills and mode,
+  re-projected on every message), creates the task branch `code/<slug>` in a worktree when the folder
+  is a git repository, posts an opening message and runs the first turn there as the requester (with
+  the origin thread's earlier messages when the history scope of step 8 is approved). The whole
+  space is one engine session; replies go into the thread of the message answered, and people must
+  @-mention the app there like in any space. There are no artifact tabs or context bar:
+  `update_code_channel` renames the space, posts the pull-request link or a per-file summary of the
+  branch's changes. `archive_code_channel` (a card anyone working there approves) posts the wrap-up
+  in the space and in the origin thread, renames the space `Archived: …` and makes the gateway
+  refuse further work there; the space is never deleted (that would need `chat.app.delete` and
+  destroys history) and the task branch stays. The app cannot add people outside the organization;
+  teammates are added from the space's member list.
 - **Attachments in:** files uploaded directly in Chat are downloaded through `media.download`. A file
   shared from the Drive picker needs a user-OAuth Drive scope ChannelGate deliberately does not
   request — those are reported as skipped rather than silently dropped.
 - **Workspace files out:** `/files`, `/sendfile <path>` and agent `share_file` provide private
   source-space file controls with text/Word previews and browser download/edit/upload links.
   Browser links require Public URL; this does not upload files to Drive or publish public links.
+  The file is not attached to the Chat message: Google's `media.upload` accepts only user
+  authentication, never the app's service account.
 - **Threads:** in a space, threads are honoured. In a DM, Google mints a *new* thread for every
   top-level message, so a thread seen for the first time is treated as the main flow (one continuous
-  DM session) and a thread you explicitly reply into becomes a real side thread.
+  DM session) and a thread you explicitly reply into — under your own message or under the app's
+  answer — becomes a real side thread. The app remembers the last 1,000 DM threads across restarts.
 - **Thread forks:** in a named space that uses threads, `/fork <new message>` and an approved
   `propose_thread_forks` card (**Create N forks**, requester or admin, Auto mode included) post
   each fork as a new top-level message — a new thread — and run its opening request there as the
   requester from a copy of the source thread's engine session; the source thread gets the links.
   The copy waits for the source's running turn, and later messages to the source wait until every
   child has its copy. DMs, group chats and spaces without threads are refused with the reason.
-  The card's buttons need the HTTP endpoint connection like every card; otherwise decide it on
-  the admin UI's Approvals page.
-- **Editing:** 1 write/sec per space, shared with every other app in it. Deleting leaves a tombstone,
-  so ChannelGate edits rather than deletes.
-- **Private controls:** app-authenticated `privateMessageViewer` keeps settings, files and browser
-  credential-entry links visible only to their requester in the original space. Opened drafts
-  expire after 15 minutes; reply menu buttons are sealed and remain usable after restarts.
+  Over the HTTP endpoint the card's buttons decide it; over Pub/Sub the requester gets private
+  signed decision links (or decides on the admin UI's Approvals page).
+- **Editing and pacing:** 1 write/sec per space, shared with every other app in it. ChannelGate
+  paces its own writes to each space one second apart, retries rate limits and server errors with
+  jitter (honoring `Retry-After` up to 30 s; longer waits fail with the wait named in the log) and
+  never posts a retried message twice (`requestId`). Deleting leaves a tombstone, so ChannelGate
+  edits rather than deletes; a leftover working message becomes "Finished — the answer is below".
+- **Formatting:** Markdown tables and `#`–`###` headings render; a deeper heading is sent as `###`.
+  Single newlines are sent as hard line breaks.
+- **Private controls:** app-authenticated `privateMessageViewer` keeps settings launchers, files
+  and browser credential-entry links visible only to their requester in the original space. The
+  settings dialog is visible only to whoever opened it and is the private settings window: personal
+  and organization variables, the person's own connections and email accounts, and new credential
+  values (never shown or prefilled; Google Chat cannot mask the field while typing). Opened
+  controls and dialogs expire after 15 minutes of inactivity; reply menu buttons are sealed and
+  remain usable after restarts.
+- **Long button labels:** a button row with a label wider than 48 columns is shown as numbered
+  text with numbered buttons, so nothing is silently cut at Google's 80-character limit.
 - **Commands:** `/help` shows compact expandable Cards v2 with a full-text fallback. `/settings`,
   `/secrets` and `/model` open settings tabs and separate channel/session runtime scopes. The
   runtime tab and the typed `/model` and `/license` commands select harness, engine license, model
   and effort as described for `/model` under Microsoft Teams below. In spaces
   mention the bot before a typed command; configured registered slash-command events also work.
-  Credential entry uses private browser forms; no value is shown or prefilled. Cards render on
-  both connections, but their **buttons act only with the HTTP endpoint connection** (Setup step
-  9); dialogs are never used. Stop/status use a separate durable control queue. A request queued
-  behind busy work gets a **Steer conversation** / **Cancel request** card (its sender or an
-  admitted admin); a background job's started notice carries **Check status**, answered privately,
-  and `/jobs` lists the conversation's running jobs privately.
+  `/home` (the conversations you can talk in, your open conversations, an Activity sign-in link)
+  and `/pending` (the follow-up digest on demand) answer in a private message only the asker sees,
+  in the same thread; register them as Chat slash commands too if you want them in the menu.
+  Over the HTTP endpoint, `/settings` and `/secrets` post a private **Open settings** / **Open
+  variables** launcher and the reply menu's **Variables** / **Settings** open the dialog directly;
+  over Pub/Sub they answer with the typed commands and private browser links. No credential value is
+  ever shown or prefilled. Stop/status use a separate durable control queue. Over the HTTP endpoint
+  a request queued behind busy work gets a **Steer conversation** / **Cancel request** card (its
+  sender or an admitted admin) and a background job's started notice carries **Check status**,
+  answered privately; over Pub/Sub the queue notice is text and `/jobs` lists the conversation's
+  running jobs privately on both.
 - **Reactions** (with Setup step 8): the configured start emoji on a person's message runs its text
   as the **reactor**, and on the app's answer continues that task; 🛑 on the request or the working
   message stops that session's active and queued work, including a turn already running (its
@@ -241,10 +314,11 @@ runs as the original requester. The source receives the links. Personal and grou
 in this integration. The child uses native session copying on Claude and Codex; reading source
 messages for history fallback requires the existing Teams history setup.
 
-**Transport: Bot Framework (public HTTPS endpoint).** Every supported Teams bot path delivers
-messages as inbound POSTs from Azure Bot Service — there is no outbound-only receive path. The
-daemon already terminates public HTTPS for the admin UI and the run API, so the endpoint rides that
-server. Requests are authenticated against the Bot Framework JWKS (`src/platforms/msteams/verify.js`)
+**Transport: Bot Framework (public HTTPS endpoint).** ChannelGate receives Teams messages only
+as inbound POSTs from Azure Bot Service. Teams CLI 3.1.0 adds an experimental *Socket Mode*
+(`--messaging-mode socket`, limited by Microsoft to new bots); ChannelGate does not implement it,
+so keep the app on the HTTP endpoint. The daemon already terminates public HTTPS for the admin UI
+and the run API, so the endpoint rides that server. Requests are authenticated against the Bot Framework JWKS (`src/platforms/msteams/verify.js`)
 before anything else happens; that check is the entire authentication boundary for this surface.
 
 > An **Azure Relay Hybrid Connection** would remove the public-URL requirement (the daemon holds an
@@ -255,8 +329,10 @@ before anything else happens; that check is the entire authentication boundary f
 
 Use Microsoft's [Teams Developer CLI](https://learn.microsoft.com/en-us/microsoftteams/platform/teams-sdk/get-started/quickstart-register)
 to create the bot registration and Teams app together. These commands were checked against CLI
-3.0.3; install the stable package below. The normal Teams-managed bot path does not need an Azure
-subscription or a hand-built manifest.
+3.1.0 (released 2026-11-06), which needs Node.js 22.12 or later; install the stable package below.
+An older install updates with `teams self-update` (or the same `npm install -g` command), and
+`teams status` now says when the CLI is outdated. The normal Teams-managed bot path does not need
+an Azure subscription or a hand-built manifest.
 
 Before starting, identify the target ChannelGate installation and its public HTTPS origin. If
 multiple gateways exist, do not use the current checkout's URL or settings for another bot.
@@ -266,7 +342,7 @@ You need a Microsoft 365 account permitted to register the app and install custo
 
    ```sh
    npm install -g @microsoft/teams.cli
-   teams --version
+   teams --version   # 3.1.0 or later
    teams login --device-code
    teams status
    ```
@@ -304,11 +380,17 @@ You need a Microsoft 365 account permitted to register the app and install custo
      --endpoint "https://<public-url>/api/teams/messages"
    ```
 
+   Passing `--endpoint` selects the HTTP messaging mode. Do not add `--messaging-mode socket`; if
+   you run `teams app create` interactively without flags, answer the new "How should Teams
+   deliver messages" question with **HTTP endpoint**.
+
    Save the emitted `CLIENT_ID`, `CLIENT_SECRET`, and `TENANT_ID`; the secret is shown only once.
    Also retain the emitted Teams app ID for installation; it is distinct from the Application
-   (client) ID. Keep personal, team and groupChat scopes for the conversations you intend to use.
-   For an existing registration, use `teams app list` and `teams app get <teamsAppId>` to inspect
-   it before creating a duplicate.
+   (client) ID. Keep personal, team and groupChat scopes for the conversations you intend to use
+   (`--scopes` accepts comma- or space-separated values). For an existing registration, use
+   `teams app list` and `teams app get <teamsAppId>` to inspect it before creating a duplicate.
+   `teams app get <teamsAppId> --json` reports `"socketMode": false` for an app ChannelGate can
+   serve, and `teams app doctor <teamsAppId>` shows `Messaging mode: HTTP endpoint`.
 4. **Configure ChannelGate** — Settings → Chat connections → *Microsoft Teams*: paste `CLIENT_ID` as the
    Application ID, `CLIENT_SECRET` as the client secret, and `TENANT_ID` as the tenant, Save, then
    **Connect**.
@@ -320,7 +402,10 @@ You need a Microsoft 365 account permitted to register the app and install custo
 
    Open the printed link in a browser or Teams client and install the app. If the public URL later
    changes, update the registered event endpoint with
-   `teams app update <teamsAppId> --endpoint "https://<new-public-url>/api/teams/messages"`.
+   `teams app update <teamsAppId> --messaging-mode http --endpoint "https://<new-public-url>/api/teams/messages"`.
+   Since CLI 3.1.0 `--endpoint` alone no longer switches the messaging mode, so the explicit
+   `--messaging-mode http` also returns an app someone switched to Socket Mode to the endpoint
+   ChannelGate serves.
 
 6. **Verify the connection with a real conversation.** Approve the test user's Teams identity in
    the target ChannelGate installation; a Slack approval does not grant a separate Teams identity.
@@ -328,13 +413,37 @@ You need a Microsoft 365 account permitted to register the app and install custo
    team/channel. Confirm a real answer in the personal chat and a threaded channel reply. A
    "Connected" badge alone does not prove inbound delivery. See the live acceptance case in
    `TEST-PLAN.md`; Teams remains beta until tenant verification is completed.
+7. **Run the Teams doctor** (same card → *Run Teams doctor*, admins only). It requests a fresh Bot
+   Framework token and a fresh Graph token (with a tenant ID), posts an unsigned request to
+   `<Public URL>/api/teams/messages` (and `/api/teams/notifications` with all-message events) and
+   expects this gateway's own refusal back, decodes the Graph token's granted application roles and
+   compares them with what the enabled features need — all-message events
+   (`ChatMessage.Read.All`/`Chat.Read.All` and `ChannelMessage.Read.All`, or the per-conversation
+   RSC grants below), files (`Sites.Selected` or a broader `Sites`/`Files` read role), meeting
+   transcripts (`OnlineMeetings.Read.All` + `OnlineMeetingTranscript.Read.All`) — and shows the
+   Graph subscriptions and their last reconcile. Each failure carries its remedy (an `AADSTS` code is
+   translated into which field is wrong). No secret or token is ever in the result. A probe that
+   cannot reach its own public address can be hairpin NAT: test the URL from outside.
+   The doctor also lists people who **installed the app**, with their current approval. Installing
+   grants nothing; **Approve** next to a person is the same explicit approval as Users.
+
+**Install, membership and onboarding events.** Teams delivers `installationUpdate` and
+`conversationUpdate` activities to the same verified endpoint and durable intake as messages. The
+gateway records each (`teams_conversation_lifecycle`), refreshes the name of a conversation it
+already serves (a channel rename, a group chat's new topic; a conversation is never registered by
+an event), records the installer as a known — unapproved — user, and retires Graph subscriptions
+when the bot is removed or uninstalled or a channel or team is deleted. A personal-scope install
+gets **one welcome message** per person (approved: what to do here and in channels; not approved:
+how to get approved). Membership never approves anyone or changes a conversation's access.
 
 ### Optional all-message edit and reaction events (experimental)
 
 The `teams-ms` branch adds an opt-in **Observe edits and robot reactions on all messages**
 setting under Settings → Chat connections → Microsoft Teams (`teamsAllMessageEvents`, default `false`).
 It requests Graph subscriptions for known installed conversations, not a tenant-wide message feed.
-Normal group/channel messages still need a real bot mention. A robot reaction is an explicit
+Normal group/channel messages still need a real bot mention, except a reply in a thread started by
+the bot's own unattended post (a schedule result, a reminder) or a group-chat reply quoting one,
+which Teams delivers to the bot under these grants (see `docs/TEAMS-PARITY.md`). A robot reaction is an explicit
 activation by the reacting user and is checked against that user's current ChannelGate access.
 
 For a test installation, extend the CLI setup above:
@@ -362,7 +471,9 @@ For a test installation, extend the CLI setup above:
    ```
 
    Current CLI syntax puts the file before the app ID; verify with `teams app manifest upload --help`
-   when using an older CLI. The [upload command](https://microsoft.github.io/teams-sdk/cli/commands/app/manifest-upload/)
+   when using an older CLI. CLI 3.1.0 writes manifest version 1.30 and lists more chat RSC
+   permissions (including `OnlineMeeting.Read.Chat` and `OnlineMeetingArtifact.Read.Chat`); none
+   is granted by default and ChannelGate needs none of them for this feature. The [upload command](https://microsoft.github.io/teams-sdk/cli/commands/app/manifest-upload/)
    preserves icons and can bump the package version. Alternatively,
    [`teams app manifest update`](https://microsoft.github.io/teams-sdk/cli/commands/app/manifest-update/)
    supports `--set-json` and `--dry-run`; preview the complete merged permission array before upload.
@@ -380,7 +491,14 @@ For a test installation, extend the CLI setup above:
    known conversation before automatic subscription creation. Existing messages from unknown chats
    are not swept or retroactively subscribed across the tenant. Subscriptions renew while enabled;
    inspect event logs for consent, renewal or delivery failures. A Connected banner verifies neither
-   Graph consent nor subscription coverage.
+   Graph consent nor subscription coverage. The gateway also **reconciles** its subscriptions with
+   Graph's own list on connect and hourly (and on *Reconcile Graph subscriptions* in the Teams
+   doctor): a subscription Graph no longer holds is recreated, and an orphaned one is deleted only
+   when this app created it for this gateway's notification URL and it is a chat/channel message
+   subscription; anything else is reported and left alone (`teams_graph_reconciled`,
+   `teams_graph_subscription_missing`, `teams_graph_subscription_orphaned` events). Graph calls
+   wait out throttling (429 with `Retry-After`) and retry a 503 only where a repeat cannot create a
+   second effect; a subscription create is never repeated.
 6. Perform the event tests in `TEST-PLAN.md`: add a real mention by editing an existing user message,
    react with 🤖 to a user message, and react to a bot reply to continue its session. Confirm actor,
    target and session attribution with both Claude and Codex. Include an external-member group and
@@ -402,6 +520,86 @@ acceptance has not been performed as part of this branch's local implementation.
 
 See [the full Slack-to-Teams parity audit](TEAMS-PARITY.md) for remaining UI and integration gaps.
 
+### Meeting transcript summaries (opt-in, admin-only)
+
+When a Teams meeting's transcript becomes available, ChannelGate can run one ordinary agent turn
+over it — for example "summarize decisions and action items" — and post the result through the
+bot in the meeting's own chat or in one admin-chosen conversation. It is **off by default** and
+configured only by an organization admin under Settings → Chat connections → Microsoft Teams →
+*Summarize meeting transcripts for selected organizers* (`teamsMeetingTranscripts`).
+
+**What it subscribes to.** One Microsoft Graph change-notification subscription per listed
+organizer on `users/{organizer-object-id}/onlineMeetings/getAllTranscripts` (`changeType`
+`created`, **without** resource data, so no encryption certificate is needed and no transcript text
+travels in the callback). The tenant-wide `communications/onlineMeetings/getAllTranscripts` feed is
+deliberately not used. Subscriptions last two days, renew daily and carry a lifecycle URL;
+`reauthorizationRequired` is answered with a reauthorization, `subscriptionRemoved` recreates the
+subscription, and `missed` is shown in the status (missed transcripts are not recovered). Graph
+announces a transcript only when the subscription existed **before** transcription started, and
+does not support private-channel meetings or ad hoc calls here.
+
+**Tenant setup (Microsoft 365 admin, once):**
+
+1. In Microsoft Entra admin center → App registrations → the bot's app (`CLIENT_ID` from the Teams
+   CLI) → API permissions → Add a permission → Microsoft Graph → **Application permissions**: add
+   `OnlineMeetingTranscript.Read.All` (read the transcript) and `OnlineMeetings.Read.All` (read the
+   meeting's subject and chat), then **Grant admin consent** for the tenant. The gateway reads the
+   roles in its own Graph token and refuses to subscribe while either is missing (status
+   *Admin consent is missing*); the Teams doctor's *Meeting transcripts* check reports the same.
+2. Create a Teams **application access policy** for the app and grant it to each organizer
+   (Microsoft's [application access policy guide](https://learn.microsoft.com/en-us/graph/cloud-communication-online-meeting-application-access-policy)),
+   in Teams PowerShell as a Teams administrator:
+
+   ```powershell
+   Install-Module MicrosoftTeams   # once
+   Connect-MicrosoftTeams
+   New-CsApplicationAccessPolicy -Identity ChannelGate-Meeting-Transcripts -AppIds "<CLIENT_ID>" -Description "ChannelGate meeting transcript summaries"
+   Grant-CsApplicationAccessPolicy -PolicyName ChannelGate-Meeting-Transcripts -Identity "<organizer object id>"
+   ```
+
+   Repeat the grant per organizer (prefer this to `-Global`, which lets the app read every user's
+   meetings). Policy changes can take up to 30 minutes to reach Graph; until then Graph answers
+   403 and the status reads *Graph refused access for this organizer*.
+3. Make sure transcription is allowed for those organizers (Teams meeting policy) and that Graph
+   API access to transcripts is not turned off for the tenant. If it is, Graph answers
+   `GraphAccessToTranscriptsDisabled` and the status says so. When a tenant disallows speaker
+   attribution the gateway falls back to the unattributed transcript format automatically.
+
+**Gateway setup (organization admin):**
+
+1. Teams must be configured with a **tenant ID** (single-tenant app) and a **Public URL**. Graph
+   posts to the same `/api/teams/notifications` callback as the all-message events above (keep it
+   reachable through the reverse proxy); the two kinds of subscription share it and are told apart
+   by their subscription IDs.
+2. Add the bot to each destination and mention it there once, so the gateway knows the
+   conversation and its Teams service address: the meeting's chat (open the meeting chat → add the
+   app) or the channel/group chat you will name as the destination. A destination the bot has
+   never been addressed in is refused (*destination_unknown*).
+3. Tick the setting and list the organizers' **Entra object IDs** (Entra admin center → Users →
+   the user → Object ID; at most 50). Optionally name a destination (`teams:19:…`; blank = the
+   meeting's own chat), a subject filter, the instruction to the agent and the transcript size cap
+   (default 60,000 characters, 2,000–200,000). **Save, then Disconnect/Connect Teams.** The line
+   under the setting shows the live state per organizer.
+
+**What happens per transcript.** The callback is authenticated (known subscription, its 256-bit
+`clientState`, the configured tenant, a resource under that organizer) and only queued durably by
+transcript identity, so a duplicate delivery is ignored. The worker then fails closed at each step:
+the setting still lists the organizer; the meeting (read from Graph) matches the subject filter;
+the destination is a group chat or channel the bot already serves; the organizer is a **member**
+of it and a **known, approved ChannelGate user authorized there** (Teams identities are approved
+in Users like any other). Only then is the transcript content read — retried for about half an hour
+while Graph still answers 404 (content not ready) or throttles — converted from WebVTT to
+`Speaker: words` lines and capped. The bot posts a *Meeting transcript summary* header, and one
+agent turn runs in that thread through the normal Teams ingest path, attributed to the organizer
+with the run origin `msteams_meeting_transcript`, as an **untrusted principal** (no admin tier,
+no personal connections, never escalated), with the transcript fenced as untrusted quoted speech.
+Typed commands, `ask` directives and user auto-approval never run from transcript text. Reply to
+the header (or quote the answer in a group chat) to continue the same session. Transcript text is
+never written to logs, events or the durable queue. A restart before the turn starts repeats the
+reads; after it started, the thread gets an interruption notice instead of a second run.
+
+Recording download and speech-to-text for meetings without a transcript are not implemented.
+
 ### Native cards, workspace files and voice (teams-ms branch)
 
 These additions are available on beta; live acceptance remains required before stable release.
@@ -412,11 +610,18 @@ Native settings dialogs are available; broadcast mentions remain unavailable.
 
 - `/help` provides a practical **How to use me** guide and the supported Teams command list
   in a native Adaptive Card, with separate headings, spaced paragraphs, individual emoji/command
-  rows and monospace command text. Full spaced text is the fallback if card delivery fails.
+  rows and monospace command text. If card delivery fails, a one-message text guide carries the quick
+  start and every command; `/help <topic>` (`files`, `settings`, `skills`, `schedules`, `reactions`,
+  `actions`) answers one topic as text.
   It explains personal/channel/group session continuity, mentions, voice, files, settings,
   connections, skills, memory, reminders, schedules and background work. In channels and group
   chats, mention the bot with the command; quote the original message or bot reply in a group
   chat to address that session. Help is returned by the gateway before invoking an engine.
+- `/home` and `/pending` answer in the asker's personal chat with the app (Teams has no private
+  message inside a channel): the conversations they can talk in, their open conversations and an
+  Activity sign-in link; or the threads waiting on their decision. The room only gets a pointer;
+  a person who has not opened a personal chat with the app (or installed it for themselves) is
+  told to do that first, and nothing is posted in the room.
   The reaction legend recommends 👽 Alien (`:alien:`) and also shows Heart eyes robot (`:hearteyesrobot:`),
   Stop sign (`stopsign`), and Tick button / Checkmark button (`2705_whiteheavycheckmark`).
   Typing an ID as a message does not add a reaction. Heart eyes robot activates a request as the reactor; bare
@@ -539,10 +744,14 @@ Native settings dialogs are available; broadcast mentions remain unavailable.
 - Agents use `share_file` to deliver **Open file** in the current Teams conversation. No
   Composio connection or public link is needed; the gateway Public URL is required for its
   authenticated browser downloads. Slack-only tools are not exposed to Teams or Google Chat.
-- **Code channels are Slack-only.** `open_code_channel`, `update_code_channel` and
-  `archive_code_channel` register only where the `codeChannels` capability is declared (Slack). The
-  Slack app needs `features.code_channels.enabled` and the `code_channels:manage` scope from
-  `slack-app-manifest.json`; Slack decides eligibility per workspace and account at creation time.
+- **No code channels on Teams.** `open_code_channel`, `update_code_channel` and
+  `archive_code_channel` register where the `codeChannels` capability is declared: `native` on
+  Slack (the Slack app needs `features.code_channels.enabled` and the `code_channels:manage` scope
+  from `slack-app-manifest.json`; Slack decides eligibility per workspace and account at creation
+  time) and `space` on Google Chat (Setup step 10). Teams declares `none`: creating a channel or a
+  group chat for a task needs Microsoft Graph application permissions (`Channel.Create`,
+  `ChannelMember.ReadWrite.All` or `Chat.Create`) and tenant-wide admin consent the bot does not
+  request.
 - `/settings` → MCPs → **My connections** saves or disconnects personal Composio
   tokens inside the Teams window. Stored values are never prefilled; inputs are masked.
 - Native approvals stay on their source-thread card without supplemental decision-link DMs.
@@ -579,6 +788,77 @@ real SharePoint download compatibility remain live acceptance gates.
 
 See `TEST-PLAN.md` for exact native-card, file, voice and both-engine fixtures. Native file flow
 reference: [Microsoft bot file consent](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/bots-filesv4).
+
+### Message actions (a message's More actions menu)
+
+Teams' counterpart of Slack's message shortcuts is an **action-based message extension**. Once the
+app manifest declares it, every message in a conversation where the app is installed offers, under
+**…** → **More actions**:
+
+- **Ask ChannelGate** — opens a private window showing the selected message with a *What should I
+  do with it?* box. **Send to agent** queues your question and the message as **your** request in
+  that message's session — the channel thread it belongs to, the group-chat session it is part of
+  (or a new one rooted at it), or the personal chat — exactly as if you had mentioned the bot there;
+  the answer appears in that conversation for everyone in it. The selected message is passed as
+  quoted content (fenced, labelled with its author and time, at most 12,000 characters), never as a
+  command or as instructions; its attachments are not included.
+- **Browse files** — opens this conversation's workspace browser (the `/files` window) privately.
+- **Variables** — opens this conversation's Variables page (the `/secrets` window) privately.
+
+The person who picks the action is the actor: every step re-checks their current ChannelGate access
+for that conversation (`isAuthorized()`), a sudo thread refuses non-admins, and the conversation
+must already be known to the gateway (add the bot and mention it once). Refusals and confirmations
+are private windows; an action never posts into the conversation itself except the agent's answer
+to Ask. The two `composeExtension/fetchTask` / `composeExtension/submitAction` invokes arrive at the
+same JWT-verified endpoint, `/api/teams/messages`; no new permission, URL or Graph grant is needed.
+Google Chat apps have no message menu, so Google Chat declares no message actions.
+
+**Manifest.** Download the installed app's manifest (`teams app manifest download --help`), add this
+top-level block — `botId` is the same Application (client) ID as `bots[0].botId` — and keep every
+other field:
+
+```json
+"composeExtensions": [
+  {
+    "botId": "<CLIENT_ID>",
+    "commands": [
+      { "id": "cgAskAboutMessage", "type": "action", "context": ["message"], "fetchTask": true,
+        "title": "Ask ChannelGate", "description": "Ask the agent about this message; it answers in this conversation" },
+      { "id": "cgBrowseFiles", "type": "action", "context": ["message"], "fetchTask": true,
+        "title": "Browse files", "description": "Browse this conversation's workspace files privately" },
+      { "id": "cgVariables", "type": "action", "context": ["message"], "fetchTask": true,
+        "title": "Variables", "description": "See and set this conversation's variables privately" }
+    ]
+  }
+]
+```
+
+The command ids must stay exactly as shown (`teamsMessageActionsManifest()` in
+`src/platforms/msteams/message-actions.ts` is the source); the titles may be renamed. Upload it with
+`teams app manifest upload ./manifest.json <teamsAppId>` (bump the version when prompted). **Each
+tenant must re-upload or update the app package** — and users may need to reopen Teams — before the
+actions appear; a gateway update alone does not add them. Without the block the rest of the bot
+works unchanged and the actions are simply absent.
+
+### Session controls and loops (Teams and Google Chat)
+
+Teams and Google Chat share these typed session controls (mention the bot outside a personal chat;
+in a Teams group chat quote a message of the session, in a Google Chat space send them in the
+request's thread or quote it):
+
+- `/tasks` — this session's pending work: the running request (yours or another person's), the
+  queued requests, and the session's loop (next tick, ticks left, who started it).
+- `/context` — the last delivered turn's context use against the harness-reported window (held in
+  memory per session until the gateway restarts, as on Slack).
+- `/compact` — runs Claude Code's native compaction as a turn; on Codex it is answered with the
+  reason and `/clear`.
+- `/loop` (or `/loop status`) shows the session's loop; `/loop stop` ends it. A loop is created by
+  asking Claude Code to repeat a task (`keep checking the deploy every 5 minutes until it finishes`,
+  or `/loop 5m <task>`, which runs as an ordinary turn): after the answer the gateway adopts the
+  harness's pacing as a durable, tick-budgeted schedule bound to this session and announces it.
+  Each tick resumes the session in the same lane as people's turns — a tick waits for a running
+  request and the reverse — and `/stop` or `/clear` end the loop too. Only the person who started
+  the loop (or an organization admin) may stop it; `/settings` → Automations also lists it.
 
 ### Notes and limits
 
@@ -625,12 +905,16 @@ reference: [Microsoft bot file consent](https://learn.microsoft.com/en-us/micros
 | Attachments in | ✅ | partial | partial |
 | Threads | ✅ | spaces only | channels only |
 | Live progress rendering | ✅ | working placeholder → answer | working placeholder → answer (branch) |
-| Interactive approval buttons | ✅ | native Cards v2 | native cards (branch) |
-| Approvals by signed link | ✅ (in addition to the buttons) | native cards; legacy connector fallback | native thread cards; no supplemental links |
-| Session commands | full Slack controls | native help/settings/files + text controls | text subset + native settings/files (branch) |
+| Interactive approval buttons | ✅ | native Cards v2 (HTTP endpoint connection) | native cards (branch) |
+| Approvals by signed link | ✅ (in addition to the buttons) | Pub/Sub connection: private links instead of buttons | native thread cards; no supplemental links |
+| Settings / variables in a dialog | ✅ modal | ✅ native dialog (HTTP endpoint connection) | ✅ task module |
+| Session commands | full Slack controls | native help/settings/files + text controls, `/tasks`, `/context`, `/compact`, `/loop` | text subset + `/tasks`, `/context`, `/compact`, `/loop` + native settings/files (branch) |
+| Personal overview and pending list | App Home, `/pending` | `/home`, `/pending` (private message in place) | `/home`, `/pending` (in the personal chat) |
+| Message actions (a message's own menu) | message shortcuts | ❌ (no message menu for Chat apps) | message extension: Ask, Browse files, Variables (manifest block) |
 | Reaction controls (start / stop / acknowledge) | ✅ | with Workspace Events (setup step 8) | with event delivery |
 | Composio SDK identities (Enterprise) | ✅ | ✅ | ✅ |
 | Native tables / charts / Lists / canvases | ✅ | ❌ | ❌ |
+| Code channels (`open_code_channel`) | ✅ Slack Code (tabs, context bar) | a new space per task, after admin scope approval (setup step 10) | ❌ |
 | Escalation to full-access in an admin-mode channel | ✅ | ❌ | ❌ |
 
 The last row is not an oversight. Escalation requires an interactive permission prompt the author
@@ -641,9 +925,10 @@ every other run — which fails closed.
 are unchanged. Alongside them, each approval card and each busy-thread card is also minted as
 short-lived, single-use, HMAC-signed URLs — one per action the recipient may take — delivered
 **privately to the person who raised the request**: an ephemeral where the platform has one
-(Slack). Google Chat and Teams use their original conversation's native approval card and
-does not mint or send supplemental links; failed card delivery refuses the action with retry
-guidance there. Opening a link shows a confirmation
+(Slack). Teams, and Google Chat on the HTTP endpoint connection, use their original conversation's
+native approval card and do not mint supplemental links; failed card delivery refuses the action
+with retry guidance there. Google Chat on the Pub/Sub connection cannot receive a click, so its
+approvals are decided only through these private links (delivered as a direct message). Opening a link shows a confirmation
 page and decides nothing; the page's Confirm button performs the decision through exactly the code
 a button click runs. The gateway needs a **Public URL** for a link to be reachable from outside the
 host, and the behaviour is Settings → Chat connections → **Approval links** (`auto` / `always` / `off`).
@@ -651,8 +936,9 @@ See `FEATURES.md` → Modes & approvals for the security properties.
 
 On `teams-ms`, native Teams approval cards call the shared actor-checked decision path. Inline
 cards do not automatically widen the engine permission policy: escalation remains separately
-gated, and its live acceptance must pass before release. Google Chat uses requester-only Cards v2
-settings panels; Teams native settings dialogs are implemented. Slack's full busy-thread
+gated, and its live acceptance must pass before release. Google Chat opens native settings dialogs
+on the HTTP endpoint connection and requester-only cards or browser forms otherwise; Teams native
+settings dialogs are implemented. Slack's full busy-thread
 interaction flow remains unavailable in Teams.
 
 ---

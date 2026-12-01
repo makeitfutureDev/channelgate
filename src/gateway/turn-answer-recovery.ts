@@ -6,7 +6,7 @@ import { mdToMrkdwn } from "../slack/format.js";
 import { postChunkedReply } from "../slack/util.js";
 import { footerButtons } from "../slack/footer.js";
 import { assertChannelMembership } from "./channel-membership.js";
-import { canResumeVoice } from "./voice/turn-recovery.ts";
+import { canResumeDelegated } from "./delegated-turn.ts";
 import { assertQuestionAccess } from "./question-access.js";
 import { checkMessageAdmission } from "./message-flow.ts";
 import { recoverTurnAnswers, slackDeliveryIdentity, type SavedAnswer } from "./turn-answer.ts";
@@ -28,7 +28,9 @@ export async function recoverConnectedTurnAnswers(slack: Slack, now = Date.now()
     const { denial } = await checkMessageAdmission({ actorId: saved.authorId, isDM: saved.isDM,
       meta, slug: saved.slug, threadKey: saved.sessionKey });
     if (denial) return "cancel" as const;
-    if (saved.access === "voice" && !await canResumeVoice(client, saved)) return "cancel" as const;
+    // An answer to a request sent on a person's behalf (a call, their DM) needs their access again.
+    // Access is asked for the thread's session key; on some chat systems the reply address differs.
+    if ((saved.access === "voice" || saved.access === "delegated") && !await canResumeDelegated(client, { ...saved, threadKey: saved.sessionKey || saved.threadKey })) return "cancel" as const;
     if (saved.access === "question") await assertQuestionAccess(saved, client);
     const text = ambiguous || saved.preview ? `Recovered reply (an earlier copy may already be visible)\n\n${saved.text}` : saved.text;
     if (native) return async () => {

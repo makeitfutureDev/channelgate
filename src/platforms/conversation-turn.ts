@@ -19,10 +19,13 @@ import { effectiveWorkDir } from "../gateway/folders.js";
 import { handledMessage, type MessageTurn } from "../gateway/message-flow.ts";
 import type { makeInbound } from "./inbound.js";
 import type { createConversationControls } from "./conversation-controls.js";
+import { armSessionLoop, recordSessionContext } from "./session-controls.ts";
+import { recordPlatformFollowupAnswer } from "../gateway/platform-followups.ts";
+import { noteBotReply } from "../gateway/nudges.js";
 
 type Message = ReturnType<typeof makeInbound>;
 type Posted = { messageId: string; threadKey?: string; conversationId?: string };
-type Answer = { content?: string; engine?: string; cwd?: string; engineError?: unknown; isError?: boolean; error?: unknown };
+type Answer = { content?: string; engine?: string; cwd?: string; engineError?: unknown; isError?: boolean; error?: unknown; loopWakeup?: unknown };
 type VoicePrompt = Awaited<ReturnType<typeof prepareVoiceAttachments>>;
 type Prepared = { voicePrompt: VoicePrompt; skipped: string[]; threadContext: string };
 type Outcome = { result: Answer } | { skipped: string } | { error: unknown };
@@ -33,12 +36,14 @@ type Connector = {
   directory?: (conversationId: string) => Promise<MentionDirectory>;
   workingText?: string;
   deliveryIdentity?: string;
+  platform: string;
+  botId?: string;
 };
 type TurnOptions = {
   connector: Connector;
   adapter: { id: string };
   message: Message;
-  entry: { slug: string };
+  entry: { slug: string; name?: string };
   meta: Record<string, unknown>;
   sessionKey: string;
   controls: Pick<ReturnType<typeof createConversationControls>, "execute">;
@@ -46,6 +51,8 @@ type TurnOptions = {
   run: (args: Record<string, unknown>) => Promise<Answer>;
   voice: typeof prepareVoiceAttachments;
   fork?: { sourceSessionId: string; onSourceForked?: () => void; fallbackContext?: () => Promise<string> };
+  // A turn the daemon started for a known person from a provider event (ingest.js validates the origin).
+  automation?: { origin: string } | null;
   onWorking?: (posted: Posted) => void;
   rememberReply: (posted: Posted) => void;
   replyMenu: (result?: Answer) => object | null;
@@ -56,17 +63,33 @@ const detail = (error: unknown) => String(error && typeof error === "object" && 
 
 // Teams and Google Chat share queue controls, attachment preparation and editable final replies.
 export function conversationTurn({
-  connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork,
+  connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
   onWorking, rememberReply, replyMenu, reply,
 }: TurnOptions): Turn {
   const bankUsage = createUsageBank();
+  const origin = automation ? automation.origin : `${adapter.id}_foreground`;
   function noteWorking(placeholder: Posted) {
     try { onWorking?.(placeholder); }
     catch (error) { log.warn?.(`[${adapter.id}] working message not recorded: ${detail(error)}`); }
   }
+  // What a delivered answer starts, on every surface this turn serves. A stopped, steered,
+  // deferred or duplicate answer reaches none of it.
+  async function afterDelivered(result: Answer) {
+    recordSessionContext(message.conversationId, sessionKey, result);
+    // Native `/loop`: the harness paced itself with ScheduleWakeup/CronCreate, whose timers died
+    // with this turn. Adopt that decision durably for THIS session (or clear its loop when the
+    // model stopped).
+    if (result.loopWakeup) await armSessionLoop({ connector, message, slug: entry.slug, sessionKey, wakeup: result.loopWakeup, log });
+    // The gateway spoke last: the follow-up digest and the requester's quiet-thread nudge start here.
+    try {
+      recordPlatformFollowupAnswer({ connector, message, slug: entry.slug, channelName: entry.name });
+      const note = noteBotReply as (channelId: string, slug: string, threadKey: string, userId: string, options: { replyThreadKey?: string; userName?: string }) => void;
+      note(message.conversationId, entry.slug, sessionKey, message.userId, { replyThreadKey: message.threadKey, userName: message.userName });
+    } catch (error) { log.warn?.(`[${adapter.id}] follow-up tracking failed: ${detail(error)}`); }
+  }
   return {
     withQueue(_before, start) {
-      return controls.execute({ message, sessionKey, requestId: currentInboundRequestId(), origin: `${adapter.id}_foreground`, queued: reply, work: async (signal: AbortSignal) => {
+      return controls.execute({ message, sessionKey, requestId: currentInboundRequestId(), origin, queued: reply, work: async (signal: AbortSignal) => {
         // Remember the editable working message so the final answer or restart recovery can replace it.
         let placeholder = null;
         try {
@@ -167,7 +190,9 @@ export function conversationTurn({
         ...turnReplyCallbacks(signal, { onDelta: progress.activity, onEvent: progress.event, onRuntimeResolved: progress.runtime }),
         progressReport: false,
         // Permission escalation is bound to the authenticated surface.
-        origin: `${adapter.id}_foreground`,
+        origin,
+        // Nobody typed an automated turn's text: its author's rank and personal scope never apply.
+        ...(automation ? { untrustedPrincipal: true } : {}),
       });
     },
 
@@ -193,7 +218,7 @@ export function conversationTurn({
         threadKey: message.threadKey, sessionKey, authorId: message.userId, slug: entry.slug, isDM: message.isDM,
         text, footer, menu, placeholder, identity: connector.deliveryIdentity,
       }, currentInboundRequestId(), async () => {
-        await bankUsage({ channelId: message.conversationId, slug: entry.slug, authorId: message.userId, engine: result.engine, taskKind: "interactive", result });
+        await bankUsage({ channelId: message.conversationId, slug: entry.slug, authorId: message.userId, engine: result.engine, taskKind: automation ? "meeting-transcript" : "interactive", result });
         await progress.stop();
         return signal.aborted ? "cancel" : "send";
       }, async () => {
@@ -205,6 +230,7 @@ export function conversationTurn({
         await deliver(connector, message, placeholder, steered ? STEERED_TEXT : "Stopped.", rememberReply, "", replyMenu());
         return { skipped: steered ? "steered" : "cancelled" };
       }
+      if (outcome === "delivered") await afterDelivered(result);
       return { result };
     },
   };

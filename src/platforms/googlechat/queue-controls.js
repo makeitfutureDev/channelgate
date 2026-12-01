@@ -3,7 +3,8 @@
 // Cards v2 card offers Steer conversation and Cancel request.
 //
 // The decision (who may answer, what a steer may interrupt) is the shared one in
-// ../queue-choice.js. Clicks arrive through the ordinary card path (HTTP endpoint → verified event
+// ../queue-choice.js. The card is posted only where clicks can arrive (the HTTP endpoint connection).
+// Clicks arrive through the ordinary card path (HTTP endpoint → verified event
 // → control inbox → controls.onCard), so the conversation and the clicker come from Google's
 // envelope, never the card data, and every answer is written back through the Chat REST API: a
 // settled choice replaces the shared card's buttons with its outcome; a refusal, or "still queued",
@@ -36,6 +37,9 @@ export function createGoogleChatQueueControls({ connector, conversation, log = c
   connector.queuedEventStarted = event => cards.started(event);
 
   async function notice({ message, position, queuedEvent, isQueued }) {
+    // Without click delivery (the Pub/Sub connection) the buttons could never answer: the shared
+    // text notice is posted instead, and `/stop` still reaches the queued work.
+    if (connector.capabilities?.buttons !== true) return false;
     if (typeof connector.postCard !== "function" || !LANES.has(queuedEvent?.kind) || !QUEUE_EVENT_ID.test(queuedEvent?.eventId || "")) return false;
     const posted = await connector.postCard({ conversationId: message.rawConversationId, threadKey: message.threadKey,
       card: queuedMessageChatCard({ queuedEvent }), text: queuedNoticeText(position) });

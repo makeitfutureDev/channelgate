@@ -30,6 +30,7 @@ import { createPlatformTransports, connectConfiguredPlatforms } from "./platform
 import { startScheduler } from "./gateway/scheduler.js";
 import { searchAgentDirectory } from "./gateway/agent-directory.js";
 import { AgentMail, AgentMailError, setActiveAgentMail } from "./gateway/agent-mail.js";
+import { createDmConversations } from "./gateway/dm-conversations.ts";
 import { startAgentDirectoryRefresh } from "./gateway/agent-directory-refresh.js";
 import { handleCodeChannelIpc } from "./slack/code-channel-kickoff.js";
 import { requestSkillSwap } from "./gateway/skill-runtime.js";
@@ -48,11 +49,13 @@ import { pruneApprovalLinkTokens } from "./gateway/approval-link-tokens.js";
 import { startTurnAnswerRecovery } from "./gateway/turn-answer-recovery.ts";
 import { reconcileTurnReceipts } from "./gateway/thread-turn-owner.ts";
 import { takeStaleRuns, createRunRecovery } from "./gateway/active-runs.js";
+import { createDelegatedRecovery, takeStaleDelegatedRuns } from "./gateway/delegated-recovery.ts";
 import { recoverApiRuns } from "./gateway/api-runs.js";
 import { startThreadMarkerSync } from "./slack/thread-done-marker.js";
 import { startNudgeSweep } from "./gateway/nudges.js";
 import { startClaudeLoginWatch } from "./gateway/login-watch.js";
 import { startFollowupDigest } from "./gateway/followups.js";
+import { startPlatformFollowupDigest } from "./gateway/platform-followups.ts";
 import { startExternalUsageScan } from "./gateway/external-usage.js";
 import { startDriveSync, handleDriveSyncIpc } from "./gateway/drivesync.js";
 import { configDir } from "./config/paths.js";
@@ -429,6 +432,11 @@ async function main() {
       throw error;
     }
   };
+  // The agent in a person's own direct message works with that person's conversations
+  // (gateway/dm-conversations.ts): the daemon owns the identity check, the Activity page's access
+  // rule, the visible request and the report back into the direct message.
+  const dmConversations = createDmConversations();
+  const handleDmConversations = (body) => dmConversations.handle(body);
   Object.assign(daemonHandlers, {
     background: (body) => backgroundJobs.start(body),
     approval: (body) => requestApproval(slack, body),
@@ -438,8 +446,9 @@ async function main() {
     "agent-mail": sendAgentMail,
     "code-channel": (body) => handleCodeChannelIpc(body, { slack }),
     "skill-swap": (body) => requestSkillSwap(body),
+    conversations: handleDmConversations,
   });
-  const app = createWebApp({ slack, transports, backgroundJobs, restartCoordinator, containerRuntimeStatus: containerRuntimeHealth, sendAgentMail });
+  const app = createWebApp({ slack, transports, backgroundJobs, restartCoordinator, containerRuntimeStatus: containerRuntimeHealth, sendAgentMail, dmConversations: handleDmConversations });
   const server = app.listen(PORT, HOST);
   await new Promise((resolve, reject) => {
     server.once("listening", resolve);
@@ -468,6 +477,9 @@ async function main() {
   // arriving after reconnect get fresh rows and aren't mistaken for stale ones.
   const staleRuns = takeStaleRuns();
   const runRecovery = createRunRecovery(staleRuns, { slack });
+  // Requests a person sent into a Microsoft Teams or Google Chat conversation (from a call or
+  // their direct message) wait for that chat system's own connection, not for Slack.
+  createDelegatedRecovery(takeStaleDelegatedRuns()).start();
   // Replaying an interactive turn can take hours. Reserve it through the recovery coordinator,
   // but let independent boot services (cron, digests, API delivery) start while the agent runs.
   const resumeInterruptedTurns = () => {
@@ -541,6 +553,8 @@ async function main() {
 
   // Personal pending-response follow-up digests (DM each approved user at 08:00 & 14:00).
   startFollowupDigest({ slack });
+  // Teams and Google Chat digests run on their own transports' readiness (platform-followups.ts).
+  startPlatformFollowupDigest();
 
   // Scheduled two-way Google Drive ↔ channel-folder sync (dormant unless enabled + configured).
   startDriveSync({ slack }); // DMs admins when a channel's sync is wedged

@@ -8,6 +8,8 @@
 //
 // A file is fetched only through the existing drive-allowlisted resolver (files.js), and only when
 // the message that carries it belongs to this conversation.
+import { createGraphClient } from "./graph-request.ts";
+
 const GRAPH = "https://graph.microsoft.com/v1.0";
 const RESOURCE = /^\/(?:teams\/[A-Za-z0-9%._:@-]{1,200}\/channels\/[A-Za-z0-9%._:@-]{1,300}|chats\/[A-Za-z0-9%._:@-]{1,300})\/messages$/;
 const MESSAGE_ID = /^\d{1,20}$/;
@@ -15,6 +17,8 @@ const PAGE = 50;
 const MAX_LIMIT = 200;
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
+// Both refusals carry `code: "ESCOPE"`: the history scope is missing, not the read broken
+// (thread hydration logs them as a scope skip).
 export const HISTORY_UNAVAILABLE = "Earlier messages of this Teams conversation can't be read: the gateway reads Teams history through Microsoft Graph, which needs Teams all-message events turned on (Settings → Microsoft Teams) and this conversation to have been seen since. Personal chats have no readable history.";
 export const HISTORY_PERMISSION = "Microsoft Graph refused to read this conversation's messages. The Teams app needs the Graph permissions all-message events use (ChannelMessage.Read.All / Chat.Read.All, or the matching resource-specific consent) — an administrator grants them in Entra ID.";
 
@@ -35,23 +39,29 @@ export function teamsHtmlToText(html) {
     .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-const senderOf = from => from?.user?.displayName || (from?.application?.displayName ? `${from.application.displayName} [app]` : "") || "unknown";
+const scopeError = message => Object.assign(new Error(message), { code: "ESCOPE" });
+// A user's display name from the message, else the one `senderNames` found for their Entra id.
+const senderOf = (from, names) => from?.user?.displayName || names.get(String(from?.user?.id || "").toLowerCase())
+  || (from?.application?.displayName ? `${from.application.displayName} [app]` : "") || "unknown";
 const fileOf = attachment => attachment?.contentType === "reference" && attachment.name ? { name: String(attachment.name), type: "file" } : null;
 
-export function createTeamsHistory({ auth, store, resolveFile = null, fetchImpl = fetch } = {}) {
+// `senderNames(conversationId, entraIds)` (optional) names senders whose Graph message carries no
+// display name — the same fallback Google Chat's reader takes from the space's member list.
+export function createTeamsHistory({ auth, store, resolveFile = null, senderNames = null, fetchImpl = fetch, sleep } = {}) {
   if (typeof auth?.token !== "function" || typeof store?.list !== "function") throw new TypeError("Teams history needs Graph authentication and the subscription store");
+  const graph = createGraphClient({ auth, fetchImpl, timeoutMs: 15_000, ...(sleep ? { sleep } : {}) });
 
   async function resourceFor(conversationId) {
     const row = (await store.list()).find(item => item.conversationId === conversationId);
     const resource = row?.resource;
-    if (typeof resource !== "string" || !RESOURCE.test(resource)) throw new Error(HISTORY_UNAVAILABLE);
+    if (typeof resource !== "string" || !RESOURCE.test(resource)) throw scopeError(HISTORY_UNAVAILABLE);
     return { resource, channel: resource.startsWith("/teams/") };
   }
 
   async function get(url) {
-    const res = await fetchImpl(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(15_000),
-      headers: { authorization: `Bearer ${await auth.token()}` } });
-    if (res.status === 401 || res.status === 403) throw new Error(HISTORY_PERMISSION);
+    // Throttling (429 + Retry-After), a 503 and one expired-token 401 are retried by the helper.
+    const res = await graph.fetch(url);
+    if (res.status === 401 || res.status === 403) throw scopeError(HISTORY_PERMISSION);
     if (res.status === 404) throw Object.assign(new Error("That message is not in this Teams conversation."), { status: 404 });
     if (!res.ok) throw new Error(`Microsoft Graph could not read this conversation (${res.status}).`);
     const declared = Number(res.headers?.get?.("content-length"));
@@ -73,14 +83,23 @@ export function createTeamsHistory({ auth, store, resolveFile = null, fetchImpl 
   }
 
   const visible = message => message && message.messageType === "message" && !message.deletedDateTime;
-  const row = (message, { thread = "" } = {}) => ({
+  const row = (message, { thread = "", names = new Map() } = {}) => ({
     id: String(message.id || ""),
     thread,
     createTime: message.createdDateTime || "",
-    sender: senderOf(message.from),
+    sender: senderOf(message.from, names),
+    // A structured fact beside the "[app]" label, so no reader has to trust a display name.
+    ...(!message.from?.user?.displayName && message.from?.application?.displayName ? { fromApp: true } : {}),
     text: teamsHtmlToText(message.body?.contentType === "text" ? escapeText(message.body.content) : message.body?.content),
     attachments: (message.attachments || []).map(fileOf).filter(Boolean),
   });
+
+  // One roster read, only when some sender is unnamed; a failed one leaves "unknown".
+  async function namesFor(conversationId, messages) {
+    const ids = messages.filter(message => !message.from?.user?.displayName && message.from?.user?.id).map(message => String(message.from.user.id));
+    if (!ids.length || typeof senderNames !== "function") return new Map();
+    try { return (await senderNames(conversationId, ids)) || new Map(); } catch { return new Map(); }
+  }
 
   async function readHistory({ conversationId, threadKey = "", limit = 30 } = {}) {
     const { resource, channel } = await resourceFor(conversationId);
@@ -91,15 +110,17 @@ export function createTeamsHistory({ auth, store, resolveFile = null, fetchImpl 
       if (!MESSAGE_ID.test(thread)) throw new Error("That is not a Teams thread id (use one from an earlier result).");
       const root = await get(`${GRAPH}${resource}/${thread}`);
       const replies = await list(`${GRAPH}${resource}/${thread}/replies?$top=${PAGE}`, count);
-      return [root, ...replies].filter(visible)
-        .sort((a, b) => String(a.createdDateTime).localeCompare(String(b.createdDateTime)))
-        .slice(-count).map(message => row(message, { thread }));
+      const chain = [root, ...replies].filter(visible)
+        .sort((a, b) => String(a.createdDateTime).localeCompare(String(b.createdDateTime))).slice(-count);
+      const names = await namesFor(conversationId, chain);
+      return chain.map(message => row(message, { thread, names }));
     }
     const query = channel ? `?$top=${PAGE}` : `?$top=${PAGE}&$orderby=createdDateTime%20desc`;
     const messages = (await list(`${GRAPH}${resource}${query}`, count)).filter(visible)
       .sort((a, b) => String(a.createdDateTime).localeCompare(String(b.createdDateTime))).slice(-count);
+    const names = await namesFor(conversationId, messages);
     // A channel's top-level message is the root of its own reply chain.
-    return messages.map(message => row(message, { thread: channel ? String(message.id || "") : "" }));
+    return messages.map(message => row(message, { thread: channel ? String(message.id || "") : "", names }));
   }
 
   // The file named on one message of this conversation, as an attachment the ordinary intake can

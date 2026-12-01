@@ -12,13 +12,9 @@ const MAX_WORDS_CAP = 5; // upper bound on words in a name we'll try to match (b
 
 // Normalize a name for map keys AND lookups so both sides agree: NFC, lowercased, whitespace
 // collapsed to single spaces, trimmed. Exported so format.js keys lookups the identical way.
-export function normalizeName(s) {
-  return String(s || "")
-    .normalize("NFC")
-    .replace(/[\s ]+/g, " ")
-    .trim()
-    .toLowerCase();
-}
+// Platform-neutral (src/platforms/format/mentions.js); re-exported for the Slack modules that use it.
+import { normalizeName } from "../platforms/format/mentions.js";
+export { normalizeName };
 
 // The live snapshot: { map: Map<normName, userId>, maxWords }. Empty until the first load resolves.
 let snapshot = { map: new Map(), maxWords: 1, at: 0 };

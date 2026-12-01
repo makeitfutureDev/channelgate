@@ -22,7 +22,7 @@ import { randomUUID } from "node:crypto";
 import { addSchedule, listForChannel, deleteSchedule, updateSchedule, countEnabledForChannel } from "../config/schedules.js";
 import { cronValid, minIntervalMinutes } from "../util/cron.js";
 import { getScheduleMaxPerChannel } from "../config/settings.js";
-import { postNotice } from "../platforms/notify.js";
+import { asConnector, postNotice } from "../platforms/notify.js";
 
 // How many ticks one loop may fire before it retires itself. The model is asked to stop on its
 // own, and the user can stop the thread, but neither is guaranteed — this is the backstop that
@@ -174,6 +174,9 @@ export async function applyLoopWakeup({ client, channelId, slug = "", threadTs, 
   const outcome = armLoop({ channelId, slug, threadTs, authorId, wakeup });
 
   let notice = "";
+  // Slack's bare `stop` word ends a loop; a surface without it names its own control on the
+  // connector (`loopStopHint`, set where the transport is wired).
+  const stopHint = asConnector(client)?.loopStopHint || "Say `stop` in this thread to end it.";
   // A stop always names its cause when it has one — "the model asked" and "it hit the tick budget"
   // read identically to the user otherwise, and only one of them means the work may be unfinished.
   if (outcome.action === "stopped") {
@@ -184,11 +187,11 @@ export async function applyLoopWakeup({ client, channelId, slug = "", threadTs, 
     const left = outcome.schedule?.ticksRemaining;
     const budget = Number.isFinite(left) ? ` · ${left} tick${left === 1 ? "" : "s"} left` : "";
     if (wakeup.mode === "interval") {
-      notice = `🔁 _Looping on \`${wakeup.cron}\`${budget}. Say \`stop\` in this thread to end it._`;
+      notice = `🔁 _Looping on \`${wakeup.cron}\`${budget}. ${stopHint}_`;
     } else {
       const mins = Math.round(wakeup.delaySeconds / 60);
       const why = wakeup.reason ? ` — ${wakeup.reason}` : "";
-      notice = `🔁 _Next loop tick in ~${mins} min${why}${budget}. Say \`stop\` in this thread to end it._`;
+      notice = `🔁 _Next loop tick in ~${mins} min${why}${budget}. ${stopHint}_`;
     }
   }
 

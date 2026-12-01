@@ -6,6 +6,155 @@
   straight away instead of a question first; the agent then says it lasts 24 hours, that anyone
   with the URL can open it, and offers a different duration. A duration you name is used as given,
   48 hours remains the ceiling and the Approve card still names the file and the duration.
+- Teams and Google Chat: two new commands. `/home` shows the conversations you can talk in (the
+  same rule as Slack's App Home: only conversations you may use and are a member of), your open
+  conversations with links, and a private sign-in link to your Activity page. `/pending` lists the
+  threads waiting on your decision, with links — the twice-daily digest on demand. Both are
+  answered only to you: on Teams in your personal chat with the app (the channel just says where it
+  went), on Google Chat as a message only you can see. Asked in your personal chat, a `/pending`
+  list works like the digest: react ✅ to dismiss the threads it lists. Slack is unchanged.
+- Teams: when you mention the agent in the middle of a channel reply chain, or start a new request
+  in a group chat, its new session now starts with the earlier messages there (the last 20, each
+  shortened), as on Google Chat and Slack — no more "what are you talking about?". It needs the
+  same setup as reading Teams history (all-message events on); personal chats are not read. If
+  the messages can't be read, the agent answers as before.
+- Calls and chat now manage several conversations at once from one place. Chat with the agent in
+  your direct message (all your conversations) or in a channel thread (that channel's
+  conversations): ask what is open, search everything in a channel, read a thread, or send work
+  into one. Your message is the approval: no confirmation card. Every request is posted in its
+  thread under your name and picture with a link back to where you asked. Everything a call or
+  chat sends into a channel is collected in one hub thread there, reused when you come back.
+  Every voice call also gets a record thread in your direct message with the full transcript,
+  every request with its outcome and links to each channel's hub; the call no longer posts
+  transcripts or "joined by voice call" notices into the threads it works with. Teams and Google
+  Chat show the request as a plain line from the agent instead of your name and picture.
+- Slack: a request you make by voice call, from your direct message with the agent or from the
+  Activity page now appears in the thread under your own name and profile picture ("🎙️ …"), so
+  the thread reads as a normal conversation between you and the agent. Slack adds its small "APP"
+  tag. Apps installed without the `chat:write.customize` permission keep the previous
+  "🎙️ *Name (voice call):* …" line.
+- Slack, Teams and Google Chat: in your own direct message with the agent you can now ask about
+  your conversations in other channels without connecting a personal chat account: what is open,
+  what a thread concluded, "tell that thread to …", "ask #channel for …", "mark it done". Only
+  your own conversations are reachable, by the same rule as your Activity page. A request shows a
+  card in your direct message with the exact text first; after you approve it, it is posted in
+  that thread under your name ("via direct message"), the channel's agent answers there, and a
+  short note with the outcome and a link comes back to your direct message.
+- Across chat systems: when an administrator has linked your Teams or Google Chat account to your
+  main account (Users page), your conversation list, the direct-message tools and a voice call
+  cover all of them, whichever one you write or call from. A request into another chat system is
+  sent and answered as your account there, with that account's own approval, role and access.
+  **Changed meaning for administrators:** a linked account used to combine the Activity page
+  only; it now also lets the person act through that account from a direct message or a call.
+  Review existing links under Users. Removing a link takes effect at once, also for a request
+  that is still waiting and for a call that is still open. When a chat system cannot confirm
+  your access for a moment, you are told to try again instead of "not authorized".
+- Teams and Google Chat: the twice-daily "I'm waiting on your decision" digest and the quiet-thread
+  nudge now work there too, in your personal chat with the app. React ✅ on a digest to dismiss
+  every thread it lists (remove the ✅ to bring them back); a newer digest replaces the previous
+  one. Removing a ✅ you added in a conversation now brings it back to your Activity.
+- Teams and Google Chat: reminders that need an acknowledgement have an **Acknowledge** button;
+  only people allowed to talk in that conversation can use it, and every notice of the reminder
+  then shows who acknowledged it. ✅ keeps working where reactions arrive.
+- Teams and Google Chat: replying in the thread of the bot's own scheduled result or reminder, or
+  quoting it in a group chat, reaches the bot without a mention when the chat delivers it, and the
+  person the schedule ran as continues that result's session.
+- Teams meeting transcript summaries (opt-in, admin-only, off by default): when a listed
+  organizer's meeting transcript is ready, the bot posts a summary thread in the meeting chat (or
+  a chosen conversation) by running one normal agent turn as that organizer — only when the
+  organizer is an approved ChannelGate user there. Needs `OnlineMeetingTranscript.Read.All` and
+  `OnlineMeetings.Read.All` admin consent plus a Teams application access policy; the Teams
+  settings show what is missing. Setup: `docs/PLATFORMS.md`.
+- Teams setup docs and the admin UI are re-checked against Microsoft's Teams CLI 3.1.0 (Node.js
+  22.12+): keep the app on the HTTP messaging mode (ChannelGate does not use the CLI's new
+  experimental Socket Mode), update a changed endpoint with `teams app update <id>
+  --messaging-mode http --endpoint …`, and confirm the mode with `teams app get <id> --json`.
+- Teams: a message's **More actions** menu offers **Ask ChannelGate**, **Browse files** and
+  **Variables** once the tenant adds the `composeExtensions` block to the Teams app manifest and
+  re-uploads the app (docs/PLATFORMS.md). Ask queues your question about the selected message as
+  your request in its thread or chat; the message is passed as quoted content, never as
+  instructions. The windows are private to you.
+- Teams and Google Chat: asking Claude Code to loop (`/loop 5m <task>` or plain words) now creates
+  a durable loop in that session, as on Slack. `/loop` shows it and `/loop stop` ends it; `/stop`
+  and `/clear` end it too. New `/tasks` (the session's running and queued work and its loop),
+  `/context` and `/compact` (refused with the reason on Codex). Only the person who started a loop
+  or an admin can stop it.
+- Teams `/help` keeps every command in one message and moves the topic detail behind
+  `/help <topic>`; the help card still has every topic.
+- Google Chat can run on the HTTP endpoint connection alone: the Pub/Sub subscription is now
+  optional and only needed for reaction and edit triggers. Settings → Google Chat has a
+  **Connection** choice that must match the Chat app's own Connection settings.
+- Google Chat on the HTTP endpoint: **Settings** and **Variables** open as a native dialog only you
+  can see, where new variable values can be entered (never shown or prefilled).
+- Google Chat on the Pub/Sub connection no longer shows buttons that do nothing: answers list the
+  typed commands, settings and variables open in private browser pages, and approvals arrive as
+  private links.
+- Google Chat buttons with long labels (a long file name, for example) are listed as numbered
+  options with numbered buttons instead of being cut off.
+- Teams: installing the app in a personal chat now sends one welcome message — what you can do
+  if you are approved, how to get approved if not (installing never approves anyone). Renamed
+  channels and chats update their name in ChannelGate, and removing the app or deleting a channel
+  stops its message subscriptions.
+- Teams: Settings → Microsoft Teams has a **Teams doctor** for admins: it checks the bot
+  credentials, the public endpoint, the Microsoft Graph permissions your enabled features need and
+  the message subscriptions, with a fix for each problem, and lists who installed the app so you
+  can approve them explicitly. Subscriptions are also reconciled with Microsoft's list hourly.
+- Teams: Microsoft Graph calls (event subscriptions, history reads, file lookups) now wait and
+  retry when Microsoft throttles them (429, honouring `Retry-After`) or is briefly unavailable
+  (503, reads and updates only), and refresh an expired token once. Bot messages are no longer
+  re-sent after a server error, so a reply can no longer appear twice.
+- Google Chat: Markdown tables and `#`–`###` headings now render as real tables and headings
+  (deeper headings show as `###`); a long table split over several messages repeats its header.
+- Google Chat: line breaks in answers are kept. Before, Chat joined consecutive lines into one
+  paragraph.
+- Google Chat: a defanged `<users/…>` or `<chat-…>` sequence written by the agent now shows a
+  visible full-width `＜` instead of hiding a zero-width character after `<`.
+- Google Chat: "Reply in thread" under the app's own answer in a DM now continues a side
+  conversation, also after a restart. Before, it was merged into the DM's main conversation.
+- Google Chat: writes to a space are paced to Google's one-per-second quota, rate limits and
+  server errors are retried with jitter and `Retry-After`, and a retried message is never posted
+  twice.
+- Google Chat: a leftover working message is edited into "Finished — the answer is below" instead
+  of leaving a "Message deleted" marker.
+- Google Chat no longer claims native file upload: `share_file` and `/sendfile` post private
+  download controls (Google allows attachments only from signed-in users, not apps).
+- Activity dashboard: grouped by Channel, clicking a channel card's heading opens that channel in
+  the Slack app (Ctrl/⌘-click opens it in the browser), like the channel name on each row.
+- Slack: a 🤖 activation reaction on a thread's first message now starts the agent on the first try,
+  even when the message already has replies. Previously it was ignored until the agent had been
+  `@mentioned` once in that thread. Reactions on replies in threads the agent does not manage are
+  still ignored.
+- Voice calls can use ChatGPT voice (GPT-Live) on a ChatGPT sign-in the gateway already holds for
+  Codex, chosen per person in Activity → Settings → Voice calls. Audio goes over WebRTC between the
+  browser and OpenAI; the gateway keeps the transcript, tasks, Slack logging and accounting.
+- Tasks spoken on a call now reach the agent with a voice note (possible mishearings, answer first
+  in one spoken sentence) and the last spoken exchanges; an optional Quick task speed runs them at
+  low effort. The voice can tell what the agent is doing while a task runs.
+- ChatGPT voice shows how many minutes this gateway used on the plan in the last 5 hours (and
+  your share), in Activity settings, on the call panel and on the admin Calls card. With an
+  admin's allowance estimate it also shows the minutes left.
+- Voice clips whose transcript is only Whisper's silence artefacts ("Thanks for watching",
+  "[BLANK_AUDIO]") no longer start a turn.
+- An HTTP run API call into a Google Chat space (or a Teams conversation) now posts there: the
+  kickoff opens a thread in the space and the agent's answer follows in it, as in Slack. Before,
+  such a run was silently headless and its answer only reachable through the API. Responses add
+  `platform`, `chatThread` and `threadKey`; Slack's fields are unchanged.
+- `conversationKey` now works for Google Chat spaces and Teams conversations: later API events
+  with the same key post into the same thread and continue the same agent session.
+- Google Chat: code channels ("code spaces"). Asked in a thread of a space, the agent can open a
+  new Google Chat space for one task after the requester approves the card: the requester is added,
+  the space works in the same folder with the same access, secrets and skills, on its own branch
+  when the folder is a git repository, and the agent starts working there. `update_code_channel`
+  renames the space, posts the pull request or a summary of the branch's changes;
+  `archive_code_channel` posts the wrap-up here and in the origin thread and stops work in the
+  space (it is never deleted). Off until a Workspace administrator approves the Chat app's
+  `chat.app.spaces` and `chat.app.memberships` scopes and an admin ticks Settings → Google Chat →
+  Code spaces; before that a request is refused with the remedy. Teams has no code channels.
+- Teams and Google Chat: loops, `/tasks`, follow-ups, replies to the app's own posts, code spaces
+  and meeting-transcript turns now run on the same message handling as Slack. A loop tick, a typed
+  request and an API run in one session share one queue, so `/stop` reaches all of them.
+- Voice notes: silence is measured before transcription, an audible "you" is kept, and credits
+  Whisper invents from noise are still dropped.
 
 - Slack's first native running status now names the configured model as soon as the runtime is
   resolved, without briefly showing “AI agent” first. Later phase and fallback updates still
@@ -279,6 +428,10 @@
   Conversation defaults now live in Conversations → Templates, shared grants and skill templates
   in Skills, and organization variables in Variables. System health shows Slack and harness status.
   Existing organization-wide run tokens are managed on the API page.
+- SSH access: a channel whose SSH host key had become group-readable (`0640`, for example after
+  a copy or a restore) refused every SSH and VS Code session before the handshake, because
+  OpenSSH rejects an unprotected private key. The gateway now resets the key to `0600` before
+  each session; restart the gateway once after updating.
 - Composio script relay (SDK mode): scripts in a channel container can now call Composio tools
   without any Composio API key. Each turn gets a short-lived grant; the gateway runs every call as
   the requester's or the channel's identity, with app policy, account checks and the Slack

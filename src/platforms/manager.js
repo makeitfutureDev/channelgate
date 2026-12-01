@@ -92,6 +92,8 @@ export function createTransportManager({ platform, start, log = console } = {}) 
       connected: status === "connected",
       detail: current?.detail || "",
       error,
+      // Optional per-feature state a transport reports (Teams meeting transcripts), never secrets.
+      ...(status === "connected" && typeof current?.featureStatus === "function" ? { features: current.featureStatus() } : {}),
     };
   }
 

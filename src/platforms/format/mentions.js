@@ -42,6 +42,16 @@ function leadingWords(rest, maxWords) {
 // Index up to which `buf` is safe to emit: everything except a trailing "@…" that could still grow
 // into a name. Holds back from the last boundary-"@" unless the name window has clearly closed (a
 // newline follows, or enough whitespace-separated words have arrived that no longer name can match).
+// The one name normalization every mention directory and matcher uses, on every chat system:
+// NFC, whitespace (including no-break space) collapsed, trimmed, lower-cased.
+export function normalizeName(s) {
+  return String(s || "")
+    .normalize("NFC")
+    .replace(/[\s\u00a0]+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
 export function safeCut(buf, maxWords) {
   let p = -1;
   for (let i = buf.length - 1; i >= 0; i--) {

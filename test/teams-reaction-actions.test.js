@@ -94,7 +94,7 @@ test('administrator can stop another author while an unrelated group session con
   } finally { release.resolve(); await Promise.all([one, two]); }
 });
 
-test('Tick button closes original and escalation reminder messages; unauthorized, custom and removed reactions do not', async () => {
+test('Tick button closes original and escalation reminder messages; unauthorized, custom and removed reactions do not close or reopen it', async () => {
   let runs = 0;
   const f = fixture(async () => { runs++; return { content: 'done' }; });
   const conversation = { id: '19:rx-ack@thread.v2', conversationType: 'groupchat' };
@@ -115,7 +115,13 @@ test('Tick button closes original and escalation reminder messages; unauthorized
   addAck({ channelId: `teams:${conversation.id}`, messageTs: 'custom', ackEmoji: 'thumbsup' });
   await f.ingest(tick('custom'));
   assert.ok(findAckByMessage(`teams:${conversation.id}`, 'custom'));
-  assert.equal(normalized(activity(conversation, { type: 'messageReaction', replyToId: 'reminder', reactionsRemoved: [{ type: '2705_whiteheavycheckmark' }] })), null);
+  // Removing the ✅ is a reopen request; an acknowledged reminder stays closed and nothing runs.
+  const removal = normalized(activity(conversation, { type: 'messageReaction', id: 'ack-removed', replyToId: 'reminder', reactionsRemoved: [{ type: '2705_whiteheavycheckmark' }] }));
+  assert.equal(removal.reactionAction, 'reopen');
+  const before = f.posts.length;
+  assert.deepEqual(await f.ingest(removal), { command: true });
+  assert.equal(findAckByMessage(`teams:${conversation.id}`, 'reminder'), null);
+  assert.equal(f.posts.length, before, 'a reopen with nothing dismissed stays silent');
   assert.equal(runs, 0);
 });
 

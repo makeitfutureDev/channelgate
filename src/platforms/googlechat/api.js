@@ -4,7 +4,9 @@
 // first. These names arrive from an inbound event — i.e. from outside — and `spaces/${name}` with
 // an unvalidated `name` is a path-traversal primitive against our own API client (Hermes learned
 // the same lesson on the Teams side; their conversation-id regex is the direct precedent).
+import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { createSpacePacer, parseRetryAfter, retryDelay } from "./write-pacer.ts";
 import { MAX_CHAT_MESSAGE_CHARS } from '../format/gchat.js';
 
 const BASE = "https://chat.googleapis.com/v1";
@@ -36,25 +38,55 @@ function requireName(value, test, what) {
 // Retry only what is actually transient. A 403 means the app was removed from the space or its
 // permissions were revoked — retrying that three times just delays the truthful error.
 const RETRYABLE = new Set([429, 500, 502, 503, 504]);
+// A Retry-After beyond this is not slept through: the caller gets the error naming the wait.
+export const MAX_RETRY_AFTER_MS = 30_000;
+// Google's per-space write quota (1/s, shared by every app in the space).
+export const SPACE_WRITE_INTERVAL_MS = 1000;
 
-export function createChatApi({ auth, fetchImpl = fetch, sleep = delay, attempts = 3, baseDelayMs = 500 } = {}) {
+const spaceOf = (name) => /^spaces\/[A-Za-z0-9_-]+/.exec(String(name || ""))?.[0] || "";
+
+// `onWait({ reason, ms, method, space, status })` hears every wait the client takes (pacing or
+// retry) so the transport can log it; the waits themselves are bounded (see write-pacer.ts).
+export function createChatApi({ auth, fetchImpl = fetch, sleep = delay, attempts = 3, baseDelayMs = 500,
+  paceMs = SPACE_WRITE_INTERVAL_MS, maxRetryAfterMs = MAX_RETRY_AFTER_MS, now = Date.now, random = Math.random,
+  newRequestId = randomUUID, onWait = null } = {}) {
   if (!auth?.token) throw new TypeError("createChatApi requires a Google auth provider");
+  const pacer = createSpacePacer({ intervalMs: paceMs, now, sleep });
+  const announce = (info) => { if (info.ms > 0) try { onWait?.(info); } catch {} };
 
-  async function call(path, { method = "GET", query = null, body = null, raw = false } = {}) {
+  // `space` marks a WRITE against that space's shared quota: it is paced, and a 429 slows every
+  // write to the space, not just this one. `idempotent` says a replay cannot duplicate an effect:
+  // reads, patches and deletes are; a create is only when it carries a requestId (Google returns
+  // the existing message for a repeated requestId). A non-idempotent call is retried only when the
+  // failure proves nothing happened (a 429 or a 401 is refused before the request is processed).
+  async function call(path, { method = "GET", query = null, body = null, raw = false, space = "", idempotent = method !== "POST" } = {}) {
     const url = new URL(`${BASE}/${path}`);
     for (const [k, v] of Object.entries(query || {})) if (v != null) url.searchParams.set(k, String(v));
 
     let lastErr = null;
     for (let attempt = 1; attempt <= attempts; attempt++) {
+      if (space) announce({ reason: "pace", ms: await pacer.acquire(space), method, space });
       const token = await auth.token();
-      const res = await fetchImpl(url, {
-        method,
-        headers: {
-          authorization: `Bearer ${token}`,
-          ...(body ? { "content-type": "application/json" } : {}),
-        },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
+      let res;
+      try {
+        res = await fetchImpl(url, {
+          method,
+          headers: {
+            authorization: `Bearer ${token}`,
+            ...(body ? { "content-type": "application/json" } : {}),
+          },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+      } catch (error) {
+        // The connection failed: whether Google acted on the request is unknown, so only a call
+        // that cannot duplicate an effect goes again.
+        if (!idempotent || attempt >= attempts) throw error;
+        lastErr = error;
+        const ms = retryDelay({ attempt, baseMs: baseDelayMs, random });
+        announce({ reason: "retry", ms, method, space, status: 0 });
+        await sleep(ms);
+        continue;
+      }
       // `raw` hands back the Response itself (its body still unread) so an attachment can stream
       // into the channel folder under the shared cap instead of being buffered here.
       if (res.ok) return raw ? res : await res.json().catch(() => ({}));
@@ -67,8 +99,23 @@ export function createChatApi({ auth, fetchImpl = fetch, sleep = delay, attempts
       // error surfaces honestly.
       if (res.status === 401) auth.reset?.();
       if (!RETRYABLE.has(res.status) && res.status !== 401) throw err;
+      // A 5xx may have landed after the write took effect: replaying a non-idempotent create
+      // would post the message twice.
+      if (res.status >= 500 && !idempotent) throw err;
       lastErr = err;
-      if (attempt < attempts) await sleep(baseDelayMs * 2 ** (attempt - 1));
+      if (attempt >= attempts) break;
+      const retryAfterMs = parseRetryAfter(res.headers?.get?.("retry-after"), now());
+      if (retryAfterMs != null && retryAfterMs > maxRetryAfterMs) {
+        err.retryAfterMs = retryAfterMs;
+        err.message += ` (Google asked to wait ${Math.ceil(retryAfterMs / 1000)}s before retrying)`;
+        if (space) pacer.defer(space, retryAfterMs);
+        throw err;
+      }
+      const ms = retryDelay({ attempt, baseMs: baseDelayMs, retryAfterMs, random });
+      announce({ reason: "retry", ms, method, space, status: res.status });
+      // A paced write waits in its space's queue, so the other writes to that space slow too.
+      if (space && res.status === 429) pacer.defer(space, ms);
+      else await sleep(ms);
     }
     throw lastErr;
   }
@@ -86,6 +133,9 @@ export function createChatApi({ auth, fetchImpl = fetch, sleep = delay, attempts
       if (err?.status !== 400 || !/markup_?syntax/i.test(err.message)) throw err;
       markupRefused = true;
       delete opts.body.markupSyntax;
+      // The 400 proves nothing was created, so the corrected create gets a request id of its own:
+      // Google answers a repeated id with the FIRST request's outcome.
+      if (opts.query?.requestId) opts.query = { ...opts.query, requestId: newRequestId() };
       return call(path, opts);
     }
   }
@@ -101,7 +151,9 @@ export function createChatApi({ auth, fetchImpl = fetch, sleep = delay, attempts
       if (privateMessageViewer) body.privateMessageViewer = { name: requireName(
         typeof privateMessageViewer === 'string' ? privateMessageViewer : privateMessageViewer.name,
         isPrivateViewerName, 'private viewer') };
-      const query = {};
+      // requestId makes the create idempotent (a replay returns the message the first attempt made),
+      // which is what lets a 5xx or a dropped connection be retried without posting twice.
+      const query = { requestId: newRequestId() };
       if (threadName) {
         body.thread = { name: requireName(threadName, isThreadName, "thread") };
         if (!threadName.startsWith(`${parent}/threads/`)) throw new Error('Google Chat thread belongs to another space');
@@ -109,8 +161,10 @@ export function createChatApi({ auth, fetchImpl = fetch, sleep = delay, attempts
         // delivered answer in a new thread beats a dropped one.
         query.messageReplyOption = "REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD";
       }
-      const res = await callWithMarkup(`${parent}/messages`, { method: "POST", query, body });
-      return { messageId: res?.name || "", threadName: res?.thread?.name || "" };
+      const res = await callWithMarkup(`${parent}/messages`, { method: "POST", query, body, space: parent, idempotent: true });
+      // spaceType lets the caller tell a DM's thread from a space's (seen-threads.ts).
+      const spaceType = String(res?.space?.spaceType || (res?.space?.type === "DM" ? "DIRECT_MESSAGE" : res?.space?.type ? "SPACE" : ""));
+      return { messageId: res?.name || "", threadName: res?.thread?.name || "", spaceType };
     },
 
     // patch, not delete+create: Chat leaves a "Message deleted by its author" tombstone behind every
@@ -124,12 +178,13 @@ export function createChatApi({ auth, fetchImpl = fetch, sleep = delay, attempts
       if (text != null) { body.text = String(text).slice(0, MAX_CHAT_TEXT); body.markupSyntax = MARKUP_SYNTAX; mask.push("text"); }
       if (cardsV2) { body.cardsV2 = cardsV2; mask.push("cardsV2"); }
       if (!mask.length) return { messageId: name };
-      const res = await callWithMarkup(name, { method: "PATCH", query: { updateMask: mask.join(",") }, body });
+      const res = await callWithMarkup(name, { method: "PATCH", query: { updateMask: mask.join(",") }, body, space: spaceOf(name) });
       return { messageId: res?.name || name };
     },
 
     async deleteMessage(messageName) {
-      await call(requireName(messageName, isMessageName, "message"), { method: "DELETE" });
+      const name = requireName(messageName, isMessageName, "message");
+      await call(name, { method: "DELETE", space: spaceOf(name) });
     },
 
     async getSpace(space) {

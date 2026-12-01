@@ -1,13 +1,16 @@
 // Google Chat platform adapter.
 //
-// Connectivity model (why this is the cheaper second surface): a Chat app configured with a Cloud
-// Pub/Sub connection has Google publish interaction events to our topic, and the daemon consumes
-// them through a PULL subscription — outbound-only, explicitly documented for apps behind a
-// firewall. That matches our Socket Mode posture exactly, so no inbound endpoint and no tunnel.
-// Replies go out through the Chat REST API.
-//
-// Documented losses in Pub/Sub mode, encoded in the capabilities below: NO dialogs (modals) and no
-// synchronous card updates. Card BUTTON clicks do arrive on the topic, so `buttons` stays true.
+// Connectivity model: a Chat app has ONE connection setting, and the gateway supports both.
+//   • Cloud Pub/Sub — Google publishes interaction events to a topic we own and the daemon PULLS
+//     them: outbound-only, no inbound endpoint, the same posture as Slack's Socket Mode. Google
+//     delivers no card clicks there and documents no dialogs, so `buttons` and `modals` are off:
+//     every control degrades to typed commands and private browser links.
+//   • HTTP endpoint — Google POSTs every event, clicks included, to `<publicUrl>/api/googlechat/
+//     events` and waits for a synchronous answer, which is what opens and updates dialogs. A
+//     Pub/Sub subscription stays optional here, for reaction and edit triggers (Workspace Events).
+// Replies go out through the Chat REST API in both modes. Which mode is running is a fact of the
+// CONNECTION, so `buttons` and `modals` are live capabilities: the running transport's connector
+// confirms them (platforms/googlechat/connection.ts), and a disconnected surface has neither.
 //
 // Streaming: there is no streaming API. Progress rendering must be the edit-polling streamer,
 // coalesced to the `spaces.messages.patch` quota of 1 write/sec per space (shared with every other
@@ -43,38 +46,53 @@ export const googleChatAdapter = validatePlatformAdapter({
     mixedThreading: true,
     ephemeral: false,
     deleteMessage: true,
+    // Chat shows "Message deleted by its author" where a deleted message was.
+    deleteTombstone: true,
     reactions: true,
     // Reactions arrive through Google Workspace Events subscriptions (optional reaction topic).
     // Only the transport produces reaction triggers, and only for the configured emojis.
     reactionTriggers: true,
     maxMessageChars: MAX_CHAT_MESSAGE_CHARS,
     markdown: "standard",
-    // Standard Markdown went GA 2026-08-07 (`markup_syntax`), but tables and headings still do not
-    // render in a plain message — only in Cards v2. Both are degraded by the formatter.
-    markdownTables: false,
-    markdownHeadings: false,
+    // Standard Markdown (`markupSyntax: MARKUP_SYNTAX_MARKDOWN`, sent on every text write) renders
+    // pipe tables and one to three `#` heading levels in a plain message (Google's "Format
+    // messages" reference, updated 2026-11-20; a live probe on 2026-11-28 showed Chat parsing both).
+    // Deeper headings are clamped to `###`. Card text still renders neither.
+    markdownTables: true,
+    markdownHeadings: true,
+    markdownHeadingLevels: 3,
     markdownImages: false,
     markdownLists: true,
     blockQuotes: true,
     richCards: "cards-v2",
+    // Ceilings: live only over the HTTP endpoint connection (liveCapabilityKeys below).
     buttons: true,
-    modals: false, // explicitly unavailable in the Pub/Sub connection mode
+    modals: true, // native Cards v2 dialogs (actionResponse DIALOG / add-on pushCard)
     nativeTables: false,
     nativeCharts: false,
     lists: false,
     canvases: false,
-    fileUpload: true,
+    // media.upload accepts USER authentication only (chat.messages.create / chat.messages); the
+    // app's service account cannot attach a file. `share_file` / `/sendfile` post private
+    // download controls instead, so the surface does not claim native upload.
+    fileUpload: false,
     snippets: false,
     // media.download covers app-uploaded attachments; Drive-SHARED files need a Drive grant the bot
     // may not have, so ingest degrades gracefully rather than claiming full coverage.
     attachmentsIn: "partial",
     // Outside DMs a Chat app only receives messages it is @-mentioned in.
     seesUnmentionedMessages: false,
+    ownPostReplies: true,
     mentionSyntax: "gchat",
     mentionByEmail: true, // <chat-user data-email="…"> in Markdown mode
     broadcast: true, // <users/all>
     proactivePost: true,
     proactiveDm: true, // spaces.findDirectMessage / spaces.setup
+    followupDigests: "turns",
+    // A private message in the same space and thread that only its viewer and the app see
+    // (`privateMessageViewer`, app authentication).
+    privateReplies: "viewer",
+    homeOverview: "command",
     // spaces.get + the complete spaces.members.list roster (platforms/googlechat/agent-directory.js):
     // spaces join the agent directory and agent mail; DMs and group chats never do.
     agentDirectory: true,
@@ -82,10 +100,23 @@ export const googleChatAdapter = validatePlatformAdapter({
     // new thread (src/platforms/googlechat/thread-forks.js). DMs, group chats and unthreaded
     // spaces are refused per conversation — `mixedThreading` above.
     threadForks: true,
+    // `open_code_channel` creates a NEW named space with app authentication (spaces.create +
+    // spaces.members.create), adds the requester and runs the task's one session there. Needs the
+    // Workspace administrator's approval of extra app scopes, so it also stays off until the
+    // operator declares that approval (Settings → Google Chat → Code spaces); off = refused with
+    // the remedy, before any card (src/platforms/googlechat/code-spaces.ts).
+    codeChannels: "space",
   },
   // Reference files that describe capabilities this surface does not have. Shipping them would
   // teach the agent to reach for tools that are not registered here.
   guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
+  // Clicks and dialogs exist only while the transport runs on the HTTP endpoint connection. The
+  // running connector carries its connection's capability set; no connector = neither.
+  liveCapabilityKeys: ["buttons", "modals"],
+  liveCapabilities: () => {
+    const live = liveConnector("googlechat")?.capabilities;
+    return { buttons: live?.buttons === true, modals: live?.modals === true };
+  },
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities, requester = null } = {}) {
     return formatChatOutbound(markdown, { capabilities: capabilities || googleChatAdapter.capabilities, directory, normalizeName, requester });
   },
@@ -96,7 +127,7 @@ export const googleChatAdapter = validatePlatformAdapter({
     return liveConnector("googlechat") || createNullConnector(
       "googlechat",
       googleChatAdapter.capabilities,
-      "the Google Chat transport is not connected (service-account key + Pub/Sub subscription in Settings)",
+      "the Google Chat transport is not connected (service-account key plus a Pub/Sub subscription or the HTTP endpoint, in Settings)",
     );
   },
   validDeliveryThread: (key, conversationId) => {

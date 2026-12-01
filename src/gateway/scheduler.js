@@ -18,11 +18,14 @@ import { redactLogValue } from "../util/redact.js";
 import { normalizeUsage, createUsageBank } from "./usage.js";
 import { deliverResult, postNoticeWithMenu } from "../slack/deliver.js";
 import { runQueue } from "./thread-turn-owner.ts";
-import { postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
+import { asConnector, postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
+import { enterConversationLane } from "../platforms/session-controls.ts";
 import { platformSupports } from "../platforms/registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { nameConversationMentions } from "../platforms/automation-mentions.ts";
 import { isSlackTs } from "../slack/thread-keys.js";
+import { newAckId, reminderAckButtons, reminderAckCard, reminderAckChatCard } from "./reminder-acks.ts";
+import { rememberOwnPost } from "../platforms/own-posts.ts";
 
 const MAX_CONCURRENT_SCHED = 5; // most schedules allowed to run at once (runaway fan-out backstop)
 // How many times a one-time schedule may actually EXECUTE before we stop retrying it. Only a real
@@ -87,7 +90,9 @@ function loopWasRemoved(sched) {
     !threadLoops(sched.channelId, sched.threadTs).some(row => row.id === sched.id && row.enabled);
 }
 
-async function deliverScheduledResult(client, sched, result, threadTs, deliver) {
+// `ownPost` marks the posted result (and its thread) as the bot's own unattended report, carrying
+// the fire's session binding on surfaces that declare `ownPostReplies` (platforms/own-posts.ts).
+async function deliverScheduledResult(client, sched, result, threadTs, deliver, ownPost = { kind: "schedule" }) {
   if (loopWasRemoved(sched)) {
     updateScheduleRun(sched.activeRunId, { deliveryStatus: "suppressed" });
     return;
@@ -124,7 +129,12 @@ async function deliverScheduledResult(client, sched, result, threadTs, deliver) 
   const outcome = result.automationOutcome;
   const content = result.content?.trim() || (outcome ? `Automation ${outcome.status}: ${outcome.summary}` : "Automation task outcome was not reported.");
   await deliver(client, { channel: sched.channelId, threadKey: threadTs || undefined,
-    result: { ...result, content }, trustedPrefix: sched.delivery === "channel" ? notifyPrefix(sched) : "" });
+    result: { ...result, content }, trustedPrefix: sched.delivery === "channel" ? notifyPrefix(sched) : "", ownPost });
+  // The announcement that roots the result's thread continues the same session.
+  if (threadTs && ownPost?.sessionKey) {
+    try { rememberOwnPost({ conversationId: sched.channelId, messageId: threadTs, threadKey: threadTs, root: true, ...ownPost }); }
+    catch { /* best effort: the result itself is delivered */ }
+  }
   updateScheduleRun(sched.activeRunId, { deliveryStatus: "delivered", deliveryThread: threadTs || "" });
   appendScheduleRunEvent(sched.activeRunId, { kind: "delivered" });
 }
@@ -317,13 +327,22 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
       const body = reminderBody(raw) || raw;
       const ackTitle = reminderBody(title) || title;
       const ackHint = sched.ack ? `\n\n_React :${sched.ackEmoji || "white_check_mark"}: to acknowledge._` : "";
+      // Teams and Google Chat acknowledge with a native Acknowledge button (and ✅ where the
+      // reaction reaches the gateway); the card names the ack row, so its id is minted first.
+      const ackId = sched.ack && reminderAckButtons(sched.channelId) ? newAckId() : "";
       const posted = await postNotice(client, {
         conversationId: sched.channelId,
-        text: `${notifyPrefix(sched)}⏰ *Reminder:* ${body}${ackHint}`,
+        text: ackId ? `⏰ Reminder: ${body}` : `${notifyPrefix(sched)}⏰ *Reminder:* ${body}${ackHint}`,
+        ...(ackId ? {
+          card: reminderAckCard({ ackId, heading: "⏰ Reminder", body, ackEmoji: sched.ackEmoji }),
+          chatCard: reminderAckChatCard({ ackId, heading: "⏰ Reminder", body, ackEmoji: sched.ackEmoji }),
+        } : {}),
+        ownPost: { kind: "reminder" },
       });
       if (sched.ack && posted?.messageId) {
         const escalateAfterMin = sched.escalateAfterMin ?? 120;
         const ack = addAck({
+          ...(ackId ? { id: ackId } : {}),
           scheduleId: sched.id,
           channelId: sched.channelId,
           slug: sched.slug,
@@ -386,9 +405,16 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
     const loopRunKey = loopTick ? `${sched.slug}::${sched.threadTs}` : "";
     const loopHandle = loopTick ? { aborted: false, controller: new AbortController(), authorId: sched.createdBy, runId: `loop:${sched.activeRunId}`,
       origin: "loop_tick", channelId: sched.channelId, threadKey: sched.threadTs, loop: true } : null;
-    if (loopTick) await runQueue.acquire(loopRunKey, loopHandle);
+    // A surface whose ingest owns its session lanes (Teams, Google Chat) serializes the tick in that
+    // same lane instead, which is where its people's turns run and where its /stop looks.
+    const sessionLanes = loopTick ? asConnector(client)?.conversationLanes : null;
+    let leaveLane = null;
+    if (loopTick && typeof sessionLanes?.execute === "function") {
+      leaveLane = await enterConversationLane(sessionLanes, { conversationId: sched.channelId, sessionKey: sched.threadTs, authorId: sched.createdBy || "", handle: loopHandle });
+    } else if (loopTick) await runQueue.acquire(loopRunKey, loopHandle);
     let result;
     let stopDetails;
+    let fireSessionKey = "";
     try {
       // A `stop` in the thread while this tick waited its turn already deleted the loop row and
       // marked the handle aborted. Honor it rather than spending a turn nobody is waiting for.
@@ -403,13 +429,14 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
       // open it even when the run fails before anything is delivered.
       updateScheduleRun(run.id, { status: "running", engineStatus: "running", ...(threadTs ? { thread: String(threadTs) } : {}) });
       appendScheduleRunEvent(run.id, { kind: "agent_requested" });
+      fireSessionKey = loopTick ? sched.threadTs : scheduleSessionKey(sched);
       result = await runMessage({
         channelId: sched.channelId,
         authorId: sched.createdBy,
         text: loopTick ? savedPrompt : automationPrompt(savedPrompt, { successCriteria: sched.successCriteria }),
         onRuntimeResolved: (runtime) => updateScheduleRun(run.id, { engine: runtime.engine || "", model: runtime.model || "" }),
         onEvent: (event) => recordRunEvent(run.id, event),
-        threadKey: loopTick ? sched.threadTs : scheduleSessionKey(sched),
+        threadKey: fireSessionKey,
         // Session keys stay fresh per fire; billing follows a known delivery thread.
         // Silent first fires have no chat root yet: retain one logical identity per run.
         admissionThreadKey: threadTs || `schedule-fire-${run.id}`,
@@ -424,7 +451,8 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
       if (!loopHandle?.aborted) throw err;
       stopDetails = err.details;
     } finally {
-      if (loopTick) runQueue.release(loopRunKey, loopHandle);
+      if (leaveLane) leaveLane();
+      else if (loopTick) runQueue.release(loopRunKey, loopHandle);
     }
 
     if (loopHandle?.aborted) {
@@ -458,7 +486,10 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
     // as every unattended reply (deliverResult). The tokens are already spent, so the ledger is
     // written before delivery: a Slack failure must not erase the spend.
     await bankUsage({ channelId: sched.channelId, slug: sched.slug, authorId: sched.createdBy, engine: result.engine, taskKind: "scheduled", result });
-    await deliverScheduledResult(client, sched, result, threadTs, deliver);
+    // A reply under the result continues this fire's session for its creator (loop ticks already
+    // run on the thread's own session).
+    await deliverScheduledResult(client, sched, result, threadTs, deliver,
+      loopTick ? { kind: "schedule" } : { kind: "schedule", sessionKey: fireSessionKey, ownerId: sched.createdBy || "" });
     await finishScheduleDelivery(client, sched, result, threadTs);
 
   } catch (err) {
@@ -596,11 +627,15 @@ async function processAcks(now) {
         if (ack.stage === "sent1") {
           const prefix = ack.notify === "channel" ? "<!channel> " : ack.notify === "user" && ack.notifyUserId ? `<@${ack.notifyUserId}> ` : "";
           const msg = `${prefix}🔔 *Reminder — 2nd notice:* ${ack.title || ack.text} — still not acknowledged. React :${ack.ackEmoji}: when done.`;
+          const buttons = reminderAckButtons(ack.channelId);
+          const second = { ackId: ack.id, heading: "🔔 Reminder — 2nd notice", body: `${ack.title || ack.text} — still not acknowledged.`, ackEmoji: ack.ackEmoji };
           const repost = await postNotice(client, {
             conversationId: ack.channelId,
             clientMessageId,
             threadKey: ack.escalationStyle === "toplevel" ? "" : ack.threadTs,
-            text: msg,
+            text: buttons ? `🔔 Reminder — 2nd notice: ${ack.title || ack.text}` : msg,
+            ...(buttons ? { card: reminderAckCard(second), chatCard: reminderAckChatCard(second) } : {}),
+            ownPost: { kind: "reminder" },
           });
           // The 2nd notice invites a ✅, so make reacting on IT acknowledge too — not just the original.
           if (!repost?.messageId) throw new Error("Second reminder notice returned no message ID");

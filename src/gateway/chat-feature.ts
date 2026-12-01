@@ -4,6 +4,8 @@ import { runApprovedHarnessesCommand } from "./approved-harnesses.js";
 import { activeAgentMail, AgentMailError, parseAskDirective } from "./agent-mail.js";
 import { platformSupports } from "../platforms/registry.js";
 import { logEvent } from "../util/logger.js";
+import { PERSONAL_COMMAND } from "./personal-commands.ts";
+import type { PrivateReply } from "../platforms/private-reply.ts";
 
 type ChatFeatureRequest = { channelId: string; slug: string; actor: string } & (
   | { kind: "harnesses"; arg: string; meta: Record<string, unknown>; isAdmin: boolean; source: "slack-command" | "chat-command" }
@@ -40,8 +42,17 @@ export async function dispatchChatFeature(request: ChatFeatureRequest, reply: (t
 
 // Ordinary admitted text reaches this entry point on every chat surface. Each feature checks
 // its own capability here so adding another text handler requires no transport routing changes.
+// `personal` carries what the private personal commands need (`/home`, `/pending`,
+// gateway/chat-home.ts): the live connector and the private reply path for this message. A
+// surface that passes none gets the "ask in your direct message" answer, never a shared one.
 type MessageText = Omit<Extract<ChatFeatureRequest, { kind: "ask" }>, "kind">;
-export async function dispatchMessageText(message: MessageText, reply: (text: string) => Promise<unknown>): Promise<boolean> {
+type Personal = { connector?: unknown; privately?: PrivateReply | null; actorName?: string };
+export async function dispatchMessageText(message: MessageText, reply: (text: string) => Promise<unknown>, personal: Personal = {}): Promise<boolean> {
+  if (PERSONAL_COMMAND.test(String(message.text || "").trim())) {
+    // Loaded on use: the overview reaches the conversation service and every chat surface.
+    const { dispatchPersonalCommand } = await import("./chat-home.ts");
+    if (await dispatchPersonalCommand({ platform: message.platform, actor: message.actor, text: message.text, ...personal }, reply)) return true;
+  }
   if (platformSupports(message.platform, "agentDirectory") && await dispatchChatFeature({ ...message, kind: "ask" }, reply)) return true;
   return false;
 }

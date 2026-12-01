@@ -16,7 +16,8 @@ import { onThreadChanged } from "../gateway/thread-changes.js";
 import { onActiveRunsChanged } from "../gateway/active-runs.js";
 import { syncThreadDoneMarker } from "../slack/thread-done-marker.js";
 import { clearDone, markDone } from "../gateway/followups.js";
-import { accessContext, activityChannelName, activityThreadSnapshot, discoverSlackThreadHistory, homeThreadsRefreshKey, markAllSlackThreadsDone } from "../slack/home-threads.js";
+import { activityChannelName, discoverSlackThreadHistory, homeThreadsRefreshKey, markAllSlackThreadsDone } from "../slack/home-threads.js";
+import { conversationSurface } from "../platforms/conversation-surface.ts";
 import { createHomeThreadReader } from "../slack/home-thread-reader.js";
 import { isSlackTs } from "../slack/thread-keys.js";
 import { isLoopbackHost, timingSafeEqualStr } from "./security.js";
@@ -48,6 +49,12 @@ import { platformOfConversation } from '../platforms/ids.js';
 import { activityIdentityIds } from '../config/activity-identities.js';
 import { platformActivityAccess, platformActivityThread, platformActivitySnapshot } from './activity-platforms.js';
 import { listPlatformThreadsForUser, isPlatformThreadParticipant, setPlatformThreadHidden, setPlatformThreadDone, setPlatformThreadLater, platformThreadUrl, platformThreadIsLive } from '../gateway/platform-threads.js';
+
+// The access rule and the list of a person's own conversations are the ones a voice call and the
+// direct-message conversation tools use (src/gateway/conversations.ts): one registered surface.
+// Resolved per call: this module is loaded while the surface registry is still being built.
+const accessContext = (client, userId) => conversationSurface("slack").access(client, userId);
+const activityThreadSnapshot = (...args) => conversationSurface("slack").snapshot(...args);
 
 export const ACTIVITY_GRANT_TTL_MS = 10 * 60_000;
 export { ACTIVITY_SESSION_TTL_MS, ACTIVITY_PASSKEY_SESSION_TTL_MS } from "./activity-sessions.js";
@@ -101,6 +108,17 @@ export function createActivityGrantUrl({ baseUrl = getPublicUrl(), ownerId, team
   grants.set(hash(secret), { ownerId: String(ownerId), teamId: String(teamId), origin: base.origin, expiresAt: now + ACTIVITY_GRANT_TTL_MS, ...(next ? { next } : {}) });
   // The fragment never travels in HTTP requests, proxy logs or Slack link-unfurl requests.
   return `${base.origin}/activity/open#${secret}`;
+}
+
+// The workspace the running Activity router serves (set when it is created), so a person's
+// private `/home` answer on another chat system can carry their own sign-in link. "" while no
+// router is mounted or its workspace is not connected: the caller then says Activity is unavailable.
+let activityWorkspace = () => "";
+/** @param {string} ownerId @param {{ baseUrl?: string, now?: number }} [options] */
+export function createOwnerActivityUrl(ownerId, { baseUrl = getPublicUrl(), now = Date.now() } = {}) {
+  let teamId = "";
+  try { teamId = String(activityWorkspace() || ""); } catch { teamId = ""; }
+  return teamId ? createActivityGrantUrl({ baseUrl, ownerId, teamId, now }) : "";
 }
 
 // `worklet` admits the call page's same-origin AudioWorklet module: a nonce cannot cover a
@@ -222,6 +240,7 @@ export function createActivityRouter({
   const combinedRefreshKey = (ownerId) => JSON.stringify([refreshKey(ownerId), configVersion,
     ...(linkedIds.get(ownerId) || []).map(id => listPlatformThreadsForUser(id))]);
   if (typeof getClient !== "function" || typeof getTeamId !== "function") throw new Error("Activity requires its live Slack connection");
+  activityWorkspace = () => (getClient() ? getTeamId() : "");
   const router = express.Router({ caseSensitive: true });
   const reader = createHomeThreadReader();
   router.use((req, res, next) => {
@@ -235,8 +254,10 @@ export function createActivityRouter({
     next();
   });
   // Settings carries a variable value (up to 16 KB) or an email account; everything else is tiny.
-  const smallJson = express.json({ limit: "8kb" }), settingsJson = express.json({ limit: "48kb" });
-  router.use((req, res, next) => (req.method === "POST" && /^\/[^/]+\/api\/(?:settings|automations\/[^/]+\/[^/]+\/update)$/.test(req.path) ? settingsJson : smallJson)(req, res, next));
+  // A ChatGPT call's WebRTC offer (SDP) is a few kilobytes and can pass 8 KB with many candidates.
+  const smallJson = express.json({ limit: "8kb" }), settingsJson = express.json({ limit: "48kb" }), offerJson = express.json({ limit: "96kb" });
+  router.use((req, res, next) => (req.method === "POST" && /^\/[^/]+\/api\/(?:settings|automations\/[^/]+\/[^/]+\/update)$/.test(req.path) ? settingsJson
+    : req.method === "POST" && /^\/[^/]+\/call\/[^/]+\/offer$/.test(req.path) ? offerJson : smallJson)(req, res, next));
   const authorize = async (session) => {
     if (!session || session.expiresAt <= now() || session.origin !== baseFor(getBaseUrl())?.origin) throw Object.assign(new Error("Activity expired"), { status: 401 });
     const user = await getUser(session.ownerId);
@@ -503,7 +524,9 @@ export function createActivityRouter({
       const target = callTarget(req);
       if (!target) return res.status(400).json({ error: "That conversation reference is malformed." });
       const identity = getBotIdentity() || {};
-      const call = await callsFor().start({ ownerId: session.ownerId, channelId: target.channelId, threadTs: target.threadTs, client, teamId: session.teamId, botUserId: typeof identity.userId === "string" ? identity.userId : "" });
+      // `webrtc: true` = this browser can carry a ChatGPT (GPT-Live) call; the manager picks the
+      // caller's provider and, for ChatGPT, waits for the offer below.
+      const call = await callsFor().start({ ownerId: session.ownerId, channelId: target.channelId, threadTs: target.threadTs, client, teamId: session.teamId, botUserId: typeof identity.userId === "string" ? identity.userId : "", webrtc: req.body?.webrtc === true });
       await context(req);
       return res.json(call);
     } catch (error) {
@@ -540,6 +563,29 @@ export function createActivityRouter({
       if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: "audio body missing" });
       const accepted = callsFor().audio(req.params.callId, session.ownerId, req.body);
       return res.json({ ok: true, accepted });
+    } catch (error) { return unavailable(res, error.status || 404); }
+  });
+  // ChatGPT calls: the browser's WebRTC offer in, OpenAI's answer out. The gateway creates the call
+  // with its ChatGPT sign-in, so no credential ever reaches the browser.
+  router.post("/:id/call/:callId/offer", async (req, res) => {
+    try {
+      const { session } = await context(req);
+      if (!csrfOk(req, session)) return unavailable(res, 403);
+      const sdp = typeof req.body?.sdp === "string" ? req.body.sdp : "";
+      if (!sdp) return res.status(400).json({ error: "The call offer is missing." });
+      return res.json(await callsFor().offer(req.params.callId, session.ownerId, sdp));
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) return unavailable(res, error.status);
+      return res.status(error.status || 502).json({ error: error.message || "The call could not connect." });
+    }
+  });
+  // ChatGPT calls send no audio through the gateway; the browser says it is still there.
+  router.post("/:id/call/:callId/alive", async (req, res) => {
+    try {
+      const { session } = await context(req);
+      if (!csrfOk(req, session)) return unavailable(res, 403);
+      const calls = callsFor();
+      return res.json({ ok: typeof calls.heartbeat === "function" ? calls.heartbeat(req.params.callId, session.ownerId) : false });
     } catch (error) { return unavailable(res, error.status || 404); }
   });
   router.post("/:id/call/:callId/switch", async (req, res) => {

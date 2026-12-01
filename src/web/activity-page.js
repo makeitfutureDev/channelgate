@@ -559,7 +559,12 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
     actions.append(links, state, more);
     const cells = { conversation: titleCell, comment: commentCell, channel: channelCell, status: statusCell, last: timeCell, actions };
     placeCells(tr, cells);
-    const entry = { tr, cells, title, comment, saved: "", channel, channelPin, pill, statusText, elapsed, time, open, call, toggle, delay, hide, pin, since: 0, stamp: 0 };
+    // A channel card's heading is drawn by tr::before; this link lies over it so clicking the
+    // heading opens the channel in Slack, like the channel cell. It stays after the cells.
+    const groupOpen = node("a", "channel-link group-open");
+    groupOpen.hidden = true;
+    tr.append(groupOpen);
+    const entry = { tr, cells, title, comment, saved: "", channel, channelPin, groupOpen, pill, statusText, elapsed, time, open, call, toggle, delay, hide, pin, since: 0, stamp: 0 };
     comment.addEventListener("keydown", (event) => {
       if (event.key === "Enter") { event.preventDefault?.(); comment.blur?.(); }
       else if (event.key === "Escape") { comment.value = entry.saved; delete comment.dataset.state; commentFailed.delete(rowKey); comment.blur?.(); }
@@ -718,6 +723,9 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
       const sectionRows = saved ? pinned : ordinary, sizes = saved ? pinnedGroupSize : groupSize;
       if (currentGrouping !== "none" && (!saved || groupPinned) && (localIndex === 0 || groupKey(sectionRows[localIndex - 1]) !== groupKey(row))) entry.tr.dataset.group = (currentGrouping === "channel" ? channelName(row) : states[row.status]) + " · " + sizes.get(groupKey(row));
       else delete entry.tr.dataset.group;
+      entry.groupOpen.textContent = channelName(row);
+      channelLink(entry.groupOpen, row.channelId);
+      entry.groupOpen.hidden = !(currentGrouping === "channel" && entry.tr.dataset.group !== undefined && entry.groupOpen.dataset.web);
       // Channel groups render as cards: a per-channel hue, and the closing row rounds the card off.
       if (currentGrouping === "channel" && (!saved || groupPinned)) {
         entry.tr.dataset.hue = String(hues.get(saved ? "p" + row.channelId : row.channelId));
@@ -1457,23 +1465,31 @@ function settingsBrowser(config, browser, theme, connections) {
       return [account, appearance, reminders, mentions, voiceStart, keys];
     },
     voice() {
-      const v = data.voice || { language: "", style: "brief", patience: "normal", instructions: "", styles: ["brief", "conversational", "thinking-partner"], patience_options: ["quick", "normal", "patient"], limits: { language: 60, instructions: 2000 } };
+      const v = data.voice || { language: "", style: "brief", patience: "normal", instructions: "", provider: "", taskSpeed: "normal", styles: ["brief", "conversational", "thinking-partner"], patience_options: ["quick", "normal", "patient"], limits: { language: 60, instructions: 2000 } };
       const prefs = card("How the agent talks to you on a call", "Your voice calls only. Saved to your account; your next call uses it. The voice always knows who you are, which conversations you have open and what you did on recent calls.");
       if (!voiceCalls) prefs.append(node("p", "settings-copy", "Voice calls are not enabled on this gateway yet; an administrator turns them on under Settings → Calls. Your preferences are kept for when they are."));
       const styleLabels = { brief: "Brief — short answers, gets on with it", conversational: "Conversational — a little more, elaborates when asked", "thinking-partner": "Thinking partner — listens while you think aloud, asks one question at a time" };
       const patienceLabels = { quick: "Quick — answers as soon as you stop", normal: "Normal", patient: "Patient — waits through your pauses" };
+      const providers = v.providers || { gemini: true, chatgpt: false, defaultProvider: "gemini" };
+      const providerName = { gemini: "Gemini", chatgpt: "ChatGPT" };
+      const providerOptions = ["", ...["gemini", "chatgpt"].filter((id) => providers[id] || v.provider === id)];
+      const providerLabels = { "": "Gateway default (" + (providerName[providers.defaultProvider] || "Gemini") + ")", gemini: "Gemini — works everywhere, including the iPhone app", chatgpt: "ChatGPT (GPT-Live) — on the organization's ChatGPT plan; needs a browser with WebRTC" };
+      const speedLabels = { normal: "Normal — the agent thinks as hard as it does on typed messages", quick: "Quick — the agent answers spoken tasks with low reasoning effort" };
       const select = (name, options, current, labels) => {
         const item = node("select", "settings-input"); item.name = name; item.disabled = busy || ended;
         for (const value of options) { const option = node("option", "", labels[value] || value); option.value = value; option.selected = value === current; item.append(option); }
         item.value = current;
         return item;
       };
+      if (v.minutes && v.minutes.text) prefs.append(node("p", "settings-copy", "ChatGPT voice on this gateway's plan: " + v.minutes.text + ". Minutes used in the ChatGPT apps on the same plan are not counted here."));
       prefs.append(form([
         field("Language", input("language", { value: v.language, max: v.limits.language, placeholder: "e.g. Romanian, English" }), "Leave empty and it follows whatever language you speak."),
         field("Style", select("style", v.styles, v.style, styleLabels)),
         field("Patience", select("patience", v.patience_options, v.patience, patienceLabels), "How long it waits after you stop talking before it answers."),
+        field("Voice engine", select("provider", providerOptions, v.provider || "", providerLabels), "Which voice answers your calls. With ChatGPT, audio goes straight between your browser and OpenAI; the iPhone app always uses Gemini."),
+        field("Task speed", select("taskSpeed", v.task_speeds || ["normal", "quick"], v.taskSpeed || "normal", speedLabels), "How hard the channel agent thinks on tasks you ask for on a call. Typed messages are unaffected."),
         field("Your instructions", input("instructions", { multiline: true, value: v.instructions, max: v.limits.instructions, placeholder: "e.g. Call me Tibi. Confirm before starting anything that touches production. Keep summaries to one sentence." }), "Free text the voice reads at the start of every call, after the gateway's own rules."),
-      ], "Save", (values) => ({ action: "voice.save", language: values.language, style: values.style, patience: values.patience, instructions: values.instructions })));
+      ], "Save", (values) => ({ action: "voice.save", language: values.language, style: values.style, patience: values.patience, instructions: values.instructions, provider: values.provider, taskSpeed: values.taskSpeed })));
       return [prefs];
     },
     connections() {

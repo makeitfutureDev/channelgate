@@ -1,0 +1,110 @@
+// What a chat system must provide for a person to work with their own conversations from
+// somewhere else: a voice call, their direct message with the agent, the Activity page.
+//
+// The gateway core (src/gateway/conversations.ts) knows only this contract. Each chat system
+// implements it once, next to its own transport, and registers it here: Slack with its own
+// modules, Google Chat and Microsoft Teams with the one implementation for chat systems whose
+// threads the gateway indexes itself (./thread-conversation-surface.ts), each handed its own
+// roster check. A chat system without a registered surface is refused by the core with a plain
+// message; nothing falls back to Slack.
+//
+// A person may work from one chat system with a conversation in another (their accounts are
+// linked by an administrator, src/gateway/person-identities.ts). So no operation here assumes
+// the caller's chat client: `connection()` is how the core reaches THIS chat system.
+import { slackConversationSurface } from "../slack/conversation-surface.ts";
+import { googleChatWorkspaceContext } from "./googlechat/workspace-access.js";
+import { teamsWorkspaceContext } from "./msteams/workspace-access.js";
+import { createThreadConversationSurface } from "./thread-conversation-surface.ts";
+
+export type SurfaceClient = unknown;
+/** The gateway's own live connection to a chat system. */
+export type SurfaceConnection = { client: SurfaceClient; workspaceId?: string; botUserId?: string };
+export type PostedMessage = { messageId?: string; threadKey?: string; conversationId?: string } | null | undefined;
+
+export interface PersonAccess {
+  user: { approved?: boolean; isAdmin?: boolean; name?: string; [field: string]: unknown };
+  unavailable?: boolean;
+  /** True when this person may open the conversation (and, when given, that thread) right now. */
+  allows(entry: { channelId: string; [field: string]: unknown } | null | undefined, threadKey?: string): Promise<boolean> | boolean;
+}
+
+export interface ConversationRow {
+  channel_id: string; thread_ts: string; title?: string; channelName?: string; status?: string;
+  last_message_ms?: number; isDM?: boolean;
+}
+
+/** `from` is "agent" or a person id; `name` is the sender's display name where the chat system gives one. */
+export interface ThreadMessage { ts: string; from: string; text: string; name?: string }
+
+export interface DoneResult { done: boolean; alreadyDone?: boolean; markerPending?: boolean; title?: string }
+
+export interface ConversationSurface {
+  /** The gateway's live connection to this chat system, or null while it is down. */
+  connection(): SurfaceConnection | null;
+  /** The Activity page's access rule for one account of this chat system. */
+  access(client: SurfaceClient, userId: string): Promise<PersonAccess>;
+  /** The person's own conversations: the Activity page's list, never wider. */
+  snapshot(client: SurfaceClient, userId: string, requested: { filter?: string; search?: string; pageSize?: number }): Promise<{ rows?: ConversationRow[]; unavailable?: boolean }>;
+  /** Optional: every thread the agent took part in within ONE channel that this account may see
+   *  (it may see the channel), not only its own — what "search everything in this channel"
+   *  reads. `threadKey` narrows it to one thread (is that thread one of the channel's?). Without
+   *  it the core refuses a channel-wide search on this chat system. */
+  channelThreads?(client: SurfaceClient, userId: string, channelId: string, requested: { filter?: string; search?: string; pageSize?: number; threadKey?: string }): Promise<{ rows?: ConversationRow[]; unavailable?: boolean }>;
+  /** The most recent messages of one thread, oldest first. */
+  readThread(client: SurfaceClient, channelId: string, threadKey: string, options?: { limit?: number; botUserId?: string }): Promise<ThreadMessage[]>;
+  /** Markdown as one message in this chat system's own markup. */
+  format(markdown: string): string;
+  /** A conversation id as this surface hands it out: "<channel>:<thread>", or null. */
+  parseId(id: string): { channelId: string; threadKey: string } | null;
+  /** The live progress view of a turn (or a promise of it); null when the surface shows none. */
+  progress(view: unknown, client: SurfaceClient, channelId: string, threadKey: string, options: Record<string, unknown>): any;
+  /** Post a finished turn's answer in the thread. */
+  deliver(client: SurfaceClient, args: { channel: string; threadKey: string; result: unknown; footer?: boolean }): Promise<unknown>;
+  directory(client: SurfaceClient): Promise<unknown>;
+  /** Record a request posted on a person's behalf as that person's own message in the thread. */
+  recordRequest(client: SurfaceClient, args: { channelId: string; threadKey: string; messageId: string; userId: string; slug?: string; text?: string; assertCurrent?: () => void }): Promise<boolean>;
+  /** Remember who started a thread whose first message (`posted`) the gateway posted for them.
+   *  Returns the thread's key when it is not the posted message's id. */
+  indexOpenedThread(client: SurfaceClient, args: { channelId: string; slug: string; threadKey: string; creatorId: string; botUserId?: string; title: string; posted?: PostedMessage }): Promise<string | void>;
+  /** Mark a thread Done for its starter, with every access check re-run. */
+  markDone(client: SurfaceClient, args: { channelId: string; threadKey: string; userId: string; assertCurrent?: () => void }): Promise<DoneResult>;
+  /** A link a person can open to reach the thread; "" when the surface has none. */
+  link(client: SurfaceClient, channelId: string, threadKey: string): Promise<string>;
+  /** Optional: the name and picture a request posted for this person is shown under, or null
+   *  when the chat system cannot post under a person's name (then the plain line names them). */
+  persona?(client: SurfaceClient, userId: string, name: string): Promise<{ username: string; iconUrl?: string } | null>;
+  /** The saved-answer record for a turn's final reply (see gateway/turn-answer.ts). */
+  answer(args: { access: "voice" | "delegated"; client?: SurfaceClient; channelId: string; threadKey: string; authorId: string; slug: string; isDM: boolean; workspaceId?: string; botUserId?: string; preview?: boolean; placeholder?: unknown; text: string; footer?: string }): any;
+}
+
+const REQUIRED = ["connection", "access", "snapshot", "readThread", "format", "parseId", "progress", "deliver", "directory", "recordRequest", "indexOpenedThread", "markDone", "link", "answer"] as const;
+const surfaces = new Map<string, ConversationSurface>();
+
+// The chat systems this build ships are registered on first use, not while this file loads: the
+// chat systems' own modules reach back to the core, and whichever file of that cycle loads first
+// must not find another one half-initialized.
+let wired = false;
+function wire() {
+  if (wired) return;
+  wired = true;
+  registerConversationSurface("slack", slackConversationSurface);
+  registerConversationSurface("googlechat", createThreadConversationSurface({ platform: "googlechat", workspaceContext: googleChatWorkspaceContext }));
+  registerConversationSurface("msteams", createThreadConversationSurface({ platform: "msteams", workspaceContext: teamsWorkspaceContext }));
+}
+
+export function registerConversationSurface(platform: string, surface: ConversationSurface) {
+  wire();
+  for (const name of REQUIRED) if (typeof surface?.[name] !== "function") throw new Error(`conversation surface ${platform} is missing ${name}()`);
+  surfaces.set(platform, Object.freeze({ ...surface }));
+}
+
+export function hasConversationSurface(platform: string) { wire(); return surfaces.has(platform); }
+/** Every chat system with a surface, in registration order. */
+export function conversationPlatforms() { wire(); return [...surfaces.keys()]; }
+
+export function conversationSurface(platform: string): ConversationSurface {
+  wire();
+  const surface = surfaces.get(platform);
+  if (!surface) throw Object.assign(new Error(`Working with conversations from elsewhere is not available on ${platform} yet.`), { status: 501, code: "surface_unavailable" });
+  return surface;
+}

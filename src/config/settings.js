@@ -9,7 +9,7 @@ import { writeSecretFile } from "./harden.js";
 import { getDb } from "../db/index.js";
 import { stripDeadSettings } from "./dead-fields.js";
 import { ENGINE_IDS, adapterOr, harnessOf, isGatewayWideLicense, isRemovedLicense, modelsForEngine, syncLicenseAdapters } from "../engines/registry.js";
-import { licenseChannelOf, setBuiltinLicenseState } from "../engines/license-state.js";
+import { builtinLicenseName, licenseChannelOf, licenseRecords, setBuiltinLicenseState } from "../engines/license-state.js";
 // Value-only import (the default endpoint constant). qwen.js reads settings LAZILY, so this
 // direction carries no cycle.
 import { QWEN_PROVIDERS, qwenProvider } from "../engines/qwen.js";
@@ -20,12 +20,16 @@ import { terminalHarnessSetup } from "../engines/terminal-setup.js";
 import { CONTAINER_DEFAULT_IMAGE } from "../runtimes/container/image.js";
 import { CONTAINER_DEFAULT_PIDS_LIMIT, CONTAINER_LEGACY_PIDS_LIMIT } from "../runtimes/container/pids-pressure.js";
 import { logoColor } from "./appearance.js";
+import { CHATGPT_VOICE_MODELS, DEFAULT_CHATGPT_VOICE_LOGIN, isChatgptVoiceLogin, isVoiceProvider } from "../gateway/voice/providers.ts";
+import { MAX_ALLOWANCE_MINUTES, chatgptVoiceMeter, describeVoiceMeter } from "../gateway/voice/voice-minutes.ts";
 import { readPrivateMcpHosts } from "./private-mcp-hosts.js";
 import { modelShortcutsFromSettings } from "./model-shortcuts.js";
 import { normalizeComposioSdkPolicy } from "./composio-sdk-policy.js";
 import { enterpriseFeatureEnabled, requireEnterpriseFeature } from "../ee/feature-entitlements.js";
 // Dependency-free reaction normalization keeps reserved Teams controls out of activation lists.
 import { teamsReactionKey, teamsActivationFingerprint, DEFAULT_TEAMS_ACTIVATION_REACTIONS } from "../platforms/msteams/reactions.js";
+import { googleChatConnection, googleChatConfigured, googleChatConfigProblem, googleChatInteractive, googleChatConnectionSummary } from "../platforms/googlechat/connection.ts";
+import { readMeetingTranscriptSettings } from "../platforms/msteams/meeting-transcript-settings.ts";
 
 // settings.json key → environment variable it feeds.
 const ENV_MAP = {
@@ -237,17 +241,20 @@ export function hasSlackConfig() {
 }
 
 // ── Google Chat ─────────────────────────────────────────────────────────────
-// A Chat app with a Cloud Pub/Sub connection: Google publishes the app's events to a topic we own
-// and the daemon PULLS them, so there is no inbound endpoint and no tunnel — the same outbound-only
-// posture as Slack's Socket Mode. Three values are needed: the service-account key (auth for both
-// the Chat REST calls and the pull), the subscription to pull from, and — only for mention
-// detection before the app has ever been mentioned — the app's own users/NNN id, which the
-// transport learns by itself from the first membership event.
+// A Chat app's ONE connection setting is either a Cloud Pub/Sub topic (the daemon PULLS events
+// through a subscription — no inbound endpoint, no buttons, no dialogs) or the HTTP endpoint URL
+// (Google POSTs every event, clicks included, to `<publicUrl>/api/googlechat/events`; buttons and
+// dialogs work, and a subscription stays optional for reaction and edit events). The operator
+// states which (`googleChatConnection`; src/platforms/googlechat/connection.ts). Always needed: the
+// service-account key (the Chat REST calls, and the pull when there is one). Optional: the app's
+// own users/NNN id, which the transport learns by itself.
 export function resolveGoogleChatConfig() {
   const s = getSettings();
+  const subscription = String(s.googleChatSubscription || process.env.GOOGLE_CHAT_SUBSCRIPTION || "").trim();
   return {
+    connection: googleChatConnection({ connection: String(s.googleChatConnection || process.env.GOOGLE_CHAT_CONNECTION || "").trim().toLowerCase(), subscription }),
     serviceAccountJson: s.googleChatServiceAccountJson || process.env.GOOGLE_CHAT_SERVICE_ACCOUNT_JSON || "",
-    subscription: String(s.googleChatSubscription || process.env.GOOGLE_CHAT_SUBSCRIPTION || "").trim(),
+    subscription,
     botUserId: String(s.googleChatBotUserId || process.env.GOOGLE_CHAT_BOT_USER_ID || "").trim(),
     // Optional. Reaction controls need Google Workspace Events subscriptions publishing to this
     // topic — the one the subscription above is attached to. Empty = no reaction controls.
@@ -258,6 +265,10 @@ export function resolveGoogleChatConfig() {
     appServiceAccount: String(s.googleChatAppServiceAccount || process.env.GOOGLE_CHAT_APP_SERVICE_ACCOUNT || "").trim().toLowerCase(),
     projectNumber: String(s.googleChatProjectNumber || process.env.GOOGLE_CHAT_PROJECT_NUMBER || "").trim(),
     endpointUrl: googleChatEventsEndpoint(),
+    // Code spaces (`open_code_channel` on Google Chat) create spaces with app authentication, which
+    // needs a Workspace administrator's approval of extra scopes. Off until the operator says that
+    // approval exists; off refuses the request with the remedy (platforms/googlechat/code-spaces.ts).
+    codeSpaces: typeof s.googleChatCodeSpaces === "boolean" ? s.googleChatCodeSpaces : /^(1|true|yes|on)$/i.test(String(process.env.GOOGLE_CHAT_CODE_SPACES || "").trim()),
   };
 }
 
@@ -297,9 +308,13 @@ export function googleChatProjectId() {
   }
 }
 
+// Configured = the key plus what the chosen connection needs: the subscription for Pub/Sub, an
+// endpoint address (Public URL or project number) for the HTTP endpoint.
 export function hasGoogleChatConfig() {
-  const c = resolveGoogleChatConfig();
-  return Boolean(c.serviceAccountJson && c.subscription);
+  return googleChatConfigured(resolveGoogleChatConfig());
+}
+export function googleChatConfigMissing() {
+  return googleChatConfigProblem(resolveGoogleChatConfig());
 }
 
 // ── Microsoft Teams ─────────────────────────────────────────────────────────
@@ -318,6 +333,7 @@ export function resolveTeamsConfig() {
     appPassword: s.teamsAppPassword || process.env.TEAMS_APP_PASSWORD || "",
     tenantId: String(s.teamsTenantId || process.env.TEAMS_TENANT_ID || "").trim(),
     allMessageEvents: s.teamsAllMessageEvents === true,
+    meetingTranscripts: readMeetingTranscriptSettings(s.teamsMeetingTranscripts),
     filesEnabled: s.teamsFilesEnabled === true,
     fileDriveIds: (() => { try { return validateTeamsFileDriveIds(s.teamsFileDriveIds || []); } catch { return []; } })(),
     publicUrl: getPublicUrl(),
@@ -684,12 +700,43 @@ export function getVoiceCallConfig() {
   const stored = typeof s.geminiApiKey === "string" ? s.geminiApiKey.trim() : "";
   const env = typeof process.env.GEMINI_API_KEY === "string" ? process.env.GEMINI_API_KEY.trim() : "";
   const apiKey = isGeminiApiKey(stored) ? stored : isGeminiApiKey(env) ? env : "";
+  const chatgptEnabled = s.voiceChatgptEnabled === true;
   return {
     enabled: s.voiceCallsEnabled === true,
     apiKey,
     model: VOICE_CALL_MODELS.includes(s.voiceCallModel) ? s.voiceCallModel : VOICE_CALL_MODELS[0],
     voice: VOICE_CALL_VOICES.includes(s.voiceCallVoice) ? s.voiceCallVoice : VOICE_CALL_VOICES[0],
+    // GPT-Live on a ChatGPT sign-in the gateway already holds for Codex (gateway/voice/chatgpt-live.ts).
+    // Whether that sign-in still works is checked when a call starts, never on a listing.
+    chatgpt: {
+      enabled: chatgptEnabled,
+      login: isChatgptVoiceLogin(s.voiceChatgptLogin) ? s.voiceChatgptLogin : DEFAULT_CHATGPT_VOICE_LOGIN,
+      model: CHATGPT_VOICE_MODELS.includes(s.voiceChatgptModel) ? s.voiceChatgptModel : CHATGPT_VOICE_MODELS[0],
+      // The admin's estimate of the plan's 5-hour voice allowance, in minutes (0 = unknown); OpenAI
+      // does not publish or expose it, so it only turns "used" into "about N left".
+      allowanceMinutes: Number.isInteger(s.voiceChatgptAllowanceMinutes) && s.voiceChatgptAllowanceMinutes > 0 && s.voiceChatgptAllowanceMinutes <= MAX_ALLOWANCE_MINUTES ? s.voiceChatgptAllowanceMinutes : 0,
+    },
+    defaultProvider: isVoiceProvider(s.voiceDefaultProvider) ? s.voiceDefaultProvider : (apiKey || !chatgptEnabled ? "gemini" : "chatgpt"),
   };
+}
+// The ChatGPT sign-ins a voice call may use: the default Codex sign-in and every "ChatGPT
+// sign-in" license. Names only — never a token or a file path.
+export function voiceChatgptLoginOptions() {
+  return [{ id: DEFAULT_CHATGPT_VOICE_LOGIN, label: builtinLicenseName(DEFAULT_CHATGPT_VOICE_LOGIN) || "Default Codex sign-in" },
+    ...licenseRecords().filter((record) => record.kind === "codex-login").map((record) => ({ id: record.id, label: record.label }))];
+}
+// The voice-minute meter for the configured ChatGPT sign-in (all callers), for the admin card.
+export function voiceMinutesView({ ownerId = "" } = {}) {
+  const c = getVoiceCallConfig();
+  try {
+    const meter = chatgptVoiceMeter({ login: c.chatgpt.login, ownerId, allowanceMinutes: c.chatgpt.allowanceMinutes });
+    return { ...meter, text: describeVoiceMeter(meter, { own: Boolean(ownerId) }) };
+  } catch { return null; }
+}
+// Which voice providers can take a call right now (enabled and configured).
+export function voiceProviderState() {
+  const c = getVoiceCallConfig();
+  return { gemini: c.enabled && Boolean(c.apiKey), chatgpt: c.enabled && c.chatgpt.enabled, defaultProvider: c.defaultProvider };
 }
 // iPhone/APNs settings are private; listings expose presence only.
 export function getIosCallConfig() {
@@ -699,8 +746,8 @@ export function getIosCallConfig() {
     privateKey: String(s.apnsPrivateKey || "") };
 }
 export function voiceCallsAvailable() {
-  const c = getVoiceCallConfig();
-  return c.enabled && Boolean(c.apiKey);
+  const state = voiceProviderState();
+  return state.gemini || state.chatgpt;
 }
 // What the admin UI renders one card from, per provider. Presence and endpoint only — the key
 // itself is fetched one at a time from POST /api/secrets/reveal, like every other credential.
@@ -1366,8 +1413,13 @@ export function settingsForApi() {
       reactionTopic: resolveGoogleChatConfig().reactionTopic,
       appServiceAccount: resolveGoogleChatConfig().appServiceAccount,
       projectNumber: resolveGoogleChatConfig().projectNumber,
+      codeSpaces: resolveGoogleChatConfig().codeSpaces,
       eventsEndpoint: googleChatEventsEndpoint(),
+      connection: resolveGoogleChatConfig().connection,
+      interactive: googleChatInteractive(resolveGoogleChatConfig()),
+      connectionSummary: googleChatConnectionSummary(resolveGoogleChatConfig()),
       configured: hasGoogleChatConfig(),
+      missing: googleChatConfigMissing(),
     },
     teams: {
       appId: resolveTeamsConfig().appId,
@@ -1375,6 +1427,7 @@ export function settingsForApi() {
       appPasswordLast4: last4(resolveTeamsConfig().appPassword),
       tenantId: resolveTeamsConfig().tenantId,
       allMessageEvents: resolveTeamsConfig().allMessageEvents,
+      meetingTranscripts: resolveTeamsConfig().meetingTranscripts,
       filesEnabled: resolveTeamsConfig().filesEnabled,
       fileDriveIds: resolveTeamsConfig().fileDriveIds,
       configured: hasTeamsConfig(),
@@ -1404,6 +1457,8 @@ export function settingsForApi() {
       voice: getVoiceCallConfig().voice,
       models: [...VOICE_CALL_MODELS],
       voices: [...VOICE_CALL_VOICES],
+      defaultProvider: getVoiceCallConfig().defaultProvider,
+      chatgpt: { ...getVoiceCallConfig().chatgpt, models: [...CHATGPT_VOICE_MODELS], logins: voiceChatgptLoginOptions(), meter: voiceMinutesView() },
     },
     modelShortcuts: getModelShortcuts(),
     engineEnabled: getEngineEnabledMap(),

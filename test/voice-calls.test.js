@@ -39,7 +39,7 @@ const ROWS = [
 ];
 function fixture(overrides = {}) {
   FakeSession.instances = [];
-  const posted = [], records = [], delivered = [], runs = [], logs = [], memories = [], snapshots = [];
+  const posted = [], records = [], delivered = [], runs = [], logs = [], memories = [], snapshots = [], dms = [];
   const client = { chat: { postMessage: async () => ({ ts: "1.1" }) }, conversations: { replies: async () => ({ messages: [] }) } };
   const manager = createCallManager({
     getConfig: () => ({ enabled: true, apiKey: "AIzaTestKey_0123456789abc", model: "gemini-3.8-live", voice: "Kore" }),
@@ -47,7 +47,10 @@ function fixture(overrides = {}) {
     runner: async (args) => { runs.push(args); await tick(5); return { content: "Done: I built it and ran the tests.", engine: "claude", usage: { input_tokens: 10, output_tokens: 5 } }; },
     queue: createRunQueue(), progress: () => null,
     deliver: async (_client, args) => { delivered.push(args); }, record: async (row) => { records.push(row); },
-    post: async (_client, args) => { posted.push(args); return { messageId: `${posted.length}00.000100` }; },
+    post: async (_client, args) => { posted.push(args); const messageId = `${posted.length}00.000100`; Object.defineProperty(args, "id", { value: messageId, enumerable: false }); return { messageId }; },
+    // The call's record in the caller's own direct message, and the links between threads.
+    directMessage: async (_client, args) => { dms.push(args); return { messageId: "900.000001", conversationId: "D_MINE" }; },
+    link: async (_client, channelId, threadKey) => `https://chat.example/${channelId}/${threadKey}`,
     directory: async () => null, log: async (...args) => { logs.push(args); },
     readThread: async (_client, _channel, _thread, { limit } = {}) => [{ ts: "1", from: "U_MINE", text: "Earlier message" }, { ts: "2", from: "agent", text: "Earlier reply" }].slice(0, limit),
     snapshot: async (_client, _owner, requested) => {
@@ -60,12 +63,16 @@ function fixture(overrides = {}) {
     saveMemory: async (entry) => { memories.push(entry); return { saved: true, slug: "dm-u-mine" }; },
     endCallGraceMs: 5, idleMs: 60_000, ...overrides,
   });
-  return { manager, posted, records, delivered, runs, logs, memories, snapshots, client };
+  return { manager, posted, records, delivered, runs, logs, memories, snapshots, client, dms,
+    // The call's hub in a channel (its opening post), the posts in a thread, and the record's posts.
+    hub: (channelId) => posted.find((p) => p.conversationId === channelId && !p.threadKey && /Voice call — /.test(p.text)),
+    inThread: (channelId, threadKey) => posted.filter((p) => p.conversationId === channelId && p.threadKey === threadKey),
+    record: () => posted.filter((p) => p.conversationId === "D_MINE" && p.threadKey === "900.000001") };
 }
 
 beforeEach(async () => {
   resetActivityStateForTests();
-  for (const table of ["slack_threads", "sessions", "channels", "channel_meta", "usage", "events", "thread_overrides", "followup_done"]) getDb().exec(`DELETE FROM ${table}`);
+  for (const table of ["slack_threads", "sessions", "channels", "channel_meta", "usage", "events", "thread_overrides", "followup_done", "conversation_hubs"]) getDb().exec(`DELETE FROM ${table}`);
   await setUser("U_MINE", { approved: true, isAdmin: false, name: "Tiberiu" });
   await setUser("U_NOPE", { approved: false, isAdmin: false, name: "Stranger" });
   saveSettings({ voiceCallsEnabled: false, geminiApiKey: "" });
@@ -103,12 +110,15 @@ test("a call is refused without configuration, for an unknown conversation and f
   assert.equal(FakeSession.instances.length, 0);
 });
 
-test("a call without a thread binds at the channel's top level and posts nothing, with a thread announces itself there and reads the context, and the voice gets the caller's recent conversations", async () => {
+test("a call without a thread binds at the channel's top level and posts nothing there, with a thread reads the context without posting into it, opens its record in the caller's direct message, and the voice gets the caller's recent conversations", async () => {
   await channel();
   const f = fixture();
   const fresh = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", client: f.client, teamId: "T_WORK" });
   assert.equal(fresh.threadTs, "");
   assert.equal(f.posted.length, 0, "no placeholder root: the first task becomes the visible channel message");
+  assert.equal(f.dms.length, 1, "the call's record is opened in the caller's own direct message");
+  assert.equal(f.dms[0].userId, "U_MINE");
+  assert.match(f.dms[0].text, /^📞 \*Voice call with the agent\* — started \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\. The transcript, every request with how it ended and each channel's hub thread are collected here\.$/);
   assert.equal(fresh.channelName, "#c_work"); assert.equal(fresh.callerName, "Tiberiu"); assert.equal(fresh.model, "gemini-3.8-live");
   assert.deepEqual(fresh.bound, { channelId: "C_WORK", channelName: "#c_work", threadTs: "", title: "", topLevel: true });
   const session = FakeSession.instances[0];
@@ -128,8 +138,7 @@ test("a call without a thread binds at the channel's top level and posts nothing
   assert.equal(f.manager.size(), 1);
   assert.equal(f.manager.get(fresh.id), null);
   assert.equal(bound.threadTs, "55.000001");
-  const joined = f.posted.find((p) => p.threadKey === "55.000001");
-  assert.match(joined.text, /joined this thread by voice call/);
+  assert.equal(f.inThread("C_WORK", "55.000001").length, 0, "nothing of the call is posted into the conversation it works with");
   const second = FakeSession.instances[1];
   assert.match(second.options.systemInstruction, /Tiberiu: Earlier message\nAgent: Earlier reply/);
   assert.match(second.options.systemInstruction, /only knowledge of it; it may not be complete — use read_thread for more/);
@@ -164,12 +173,20 @@ test("at a channel's top level the first spoken task is posted as a new channel 
   session.emit("tool_call", { id: "c2", name: "run_task", args: { request: "Then deploy it" } });
   // Wait for both turns rather than a fixed 80 ms: on a loaded host the second can start later.
   for (const deadline = Date.now() + 10_000; (f.runs.length < 2 || f.delivered.length < 2) && Date.now() < deadline;) await tick(10);
-  // One root message carrying the request itself; the second request lands inside its thread.
-  const roots = f.posted.filter((p) => p.conversationId === "C_WORK" && !p.threadKey);
+  // The call's hub in #c_work, then one root message carrying the request itself, linking to the
+  // hub; the second request lands inside the request's thread.
+  const hub = f.hub("C_WORK");
+  assert.match(hub.text, /^📞 \*Voice call — Tiberiu\*, .* UTC\. What is said about #c_work during this call and every request sent to its threads are collected here · <https:\/\/chat\.example\/D_MINE\/900\.000001\|call record>\.$/);
+  const roots = f.posted.filter((p) => p.conversationId === "C_WORK" && !p.threadKey && p !== hub);
   assert.equal(roots.length, 1);
-  assert.match(roots[0].text, /^🎙️ \*Tiberiu \(voice call\):\* Build the export and run the tests$/);
+  assert.equal(roots[0].text, `🎙️ *Tiberiu (voice call):* Build the export and run the tests\n\n_↪ from <https://chat.example/C_WORK/${hub.id}|voice call>_`);
   assert.doesNotMatch(f.posted.map((p) => p.text).join("\n"), /Voice call\* — Tiberiu is talking/, "no placeholder root is ever posted");
-  const rootTs = "100.000100";
+  const rootTs = roots[0].id;
+  // The record links the hub; the hub lists each request with a link to its thread.
+  assert.match(f.record()[0].text, new RegExp(`📍 Hub in #c_work: <https://chat\\.example/C_WORK/${hub.id.replace(".", "\\.")}\\|open>`));
+  const lines = f.inThread("C_WORK", hub.id).map((p) => p.text);
+  assert.ok(lines.includes(`🎙️ *Task 1* → <https://chat.example/C_WORK/${rootTs}|a new conversation>: Build the export and run the tests`), lines.join("\n"));
+  assert.ok(lines.some((line) => line.startsWith(`✅ *Task 1 finished* — <https://chat.example/C_WORK/${rootTs}|open>`)));
   const inThread = f.posted.filter((p) => p.threadKey === rootTs && /voice call\)/.test(p.text));
   assert.equal(inThread.length, 1); assert.match(inThread[0].text, /Then deploy it/);
   assert.deepEqual(f.runs.map((r) => r.threadKey), [rootTs, rootTs]);
@@ -183,15 +200,19 @@ test("at a channel's top level the first spoken task is posted as a new channel 
   assert.deepEqual(seen.filter((e) => e.type === "bound").at(-1), { type: "bound", channelId: "C_WORK", channelName: "#c_work", threadTs: rootTs, title: "Build the export and run the tests", topLevel: false });
   assert.ok(f.logs.some(([name, data]) => name === "voice_call_bound" && data.topLevel === true && data.threadTs === ""));
   assert.ok(f.logs.some(([name, data]) => name === "voice_call_bound" && data.opened === true && data.threadTs === rootTs));
-  // Hang-up: one visit, so the summary lands in the task's thread and the receipt names it once.
+  // Hang-up: the hub gets the closing line; the record gets the whole call; the task's thread nothing more.
   await f.manager.end(call.id, "U_MINE", "the caller hung up");
-  const summary = f.posted.at(-1);
-  assert.equal(summary.threadKey, rootTs); assert.match(summary.text, /Voice call ended\* — 1 min · 2 tasks/);
-  assert.match(summary.text, /\*Tasks here:\* 1\. Build the export and run the tests — done · 2\. Then deploy it — done/);
-  assert.doesNotMatch(summary.text, /Also visited/);
+  assert.match(f.inThread("C_WORK", hub.id).at(-1).text, /^📞 \*Voice call ended\* — 1 min · 2 tasks here · ~\$0\.0000 voice · <https:\/\/chat\.example\/D_MINE\/900\.000001\|call record>$/);
+  const summary = f.record().find((p) => /Voice call ended/.test(p.text));
+  assert.match(summary.text, /Voice call ended\* — 1 min · 2 tasks/);
+  assert.match(summary.text, new RegExp(`\\*Channels:\\* #c_work \\(<https://chat\\.example/C_WORK/${hub.id.replace(".", "\\.")}\\|hub>\\)`));
+  assert.match(summary.text, /1\. Build the export and run the tests — done \(<https:\/\/chat\.example\/C_WORK\/[\d.]+\|thread>\) · #c_work/);
+  assert.match(summary.text, /2\. Then deploy it — done/);
+  assert.equal(f.inThread("C_WORK", rootTs).filter((p) => /Voice call/.test(p.text)).length, 0, "no call summary in the task's thread");
   const { readCallHistory } = await import("../src/gateway/voice/history.js");
   const saved = readCallHistory(call.id, "U_MINE", "T_WORK");
-  assert.equal(saved.threads.length, 1); assert.equal(saved.threads[0].threadTs, rootTs); assert.equal(saved.threads[0].title, "Build the export and run the tests");
+  assert.equal(saved.threads.length, 2); assert.equal(saved.threads[0].threadTs, rootTs); assert.equal(saved.threads[0].title, "Build the export and run the tests");
+  assert.deepEqual({ threadTs: saved.threads[1].threadTs, hub: saved.threads[1].hub }, { threadTs: hub.id, hub: true });
   assert.match(f.memories[0].text, /worked in #c_work "Build the export and run the tests"; tasks: "Build the export and run the tests" \(done\), "Then deploy it" \(done\)$/);
 });
 
@@ -216,7 +237,7 @@ test("the in-flight task cap is per conversation: a fourth task in one thread is
   await f.manager.end(call.id, "U_MINE");
 });
 
-test("a top-level segment with nothing said is left silently, one with speech is posted into the channel", async () => {
+test("leaving a channel with nothing said posts nothing; with speech, it goes into the call's hub there, and coming back continues the same hub", async () => {
   await channel(); await channel("C_SALES");
   const f = fixture();
   const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", client: f.client });
@@ -225,16 +246,27 @@ test("a top-level segment with nothing said is left silently, one with speech is
   await tick(20);
   const moved = session.responses.at(-1).response;
   assert.equal(moved.topLevel, true); assert.match(moved.note, /top level of the channel: the next run_task is posted as a new channel message/);
-  assert.equal(f.posted.length, 0, "leaving an empty top-level binding posts nothing");
+  assert.equal(f.posted.length, 0, "leaving a channel where nothing was said posts nothing");
   session.emit("input_transcript", { text: "Just thinking aloud here" }); session.emit("turn_complete");
   await f.manager.switchConversation(call.id, "U_MINE", { channelId: "C_WORK" });
-  assert.equal(f.posted.length, 1); assert.equal(f.posted[0].conversationId, "C_SALES"); assert.equal(f.posted[0].threadKey, "");
-  assert.match(f.posted[0].text, /Voice call moved on[\s\S]*Just thinking aloud here/);
+  const hub = f.hub("C_SALES");
+  assert.ok(hub, "the call's hub in #c_sales is opened for what was said there");
+  const said = f.inThread("C_SALES", hub.id);
+  assert.match(said[0].text, /^🗣️ \*What was said\* — 1 min\n> \*Tiberiu:\* Just thinking aloud here$/);
+  assert.match(f.record()[0].text, /📍 Hub in #c_sales/);
   assert.match(session.texts.at(-1), /now at the top level of #c_work: the next run_task is posted as a new channel message[\s\S]*You have read no messages here/);
+  // Back to #c_sales in the same call: the same hub continues.
+  session.emit("input_transcript", { text: "Back in work" }); session.emit("turn_complete");
+  await f.manager.switchConversation(call.id, "U_MINE", { channelId: "C_SALES" });
+  session.emit("input_transcript", { text: "And sales again" }); session.emit("turn_complete");
   await f.manager.end(call.id, "U_MINE", "the caller hung up");
-  const summary = f.posted.at(-1);
-  assert.equal(summary.conversationId, "C_WORK"); assert.equal(summary.threadKey, "", "the end summary is always posted, at the top level when no thread was opened");
-  assert.match(summary.text, /Voice call ended\* — 1 min · 0 tasks[\s\S]*\*Also visited:\* #c_sales/);
+  assert.equal(f.posted.filter((p) => p.conversationId === "C_SALES" && !p.threadKey).length, 1, "one hub per call and channel");
+  assert.ok(f.inThread("C_SALES", hub.id).some((p) => /And sales again/.test(p.text)));
+  assert.ok(f.inThread("C_WORK", f.hub("C_WORK").id).some((p) => /Back in work/.test(p.text)));
+  const summary = f.record().find((p) => /Voice call ended/.test(p.text));
+  assert.match(summary.text, /Voice call ended\* — 1 min · 0 tasks[\s\S]*\*Channels:\* #c_sales \(<[^>]+\|hub>\) · #c_work/);
+  const transcript = f.record().find((p) => /Transcript/.test(p.text));
+  assert.match(transcript.text, /> \*Tiberiu:\* Just thinking aloud here\n> \*Tiberiu:\* Back in work\n> \*Tiberiu:\* And sales again/);
 });
 
 test("a hidden phone suspends the call for a grace window that audio or a new event stream cancels", async () => {
@@ -263,7 +295,7 @@ test("a hidden phone suspends the call for a grace window that audio or a new ev
   assert.equal(seen.at(-1).type, "ended"); assert.match(seen.at(-1).reason, /device went away/);
 });
 
-test("an unbound call lists, searches and switches conversations, posting each segment where it happened", async () => {
+test("an unbound call lists, searches and switches conversations, posting each channel's segment into the call's hub there", async () => {
   await channel(); await channel("C_SALES");
   const f = fixture();
   const call = await f.manager.start({ ownerId: "U_MINE", client: f.client, teamId: "T_WORK" });
@@ -293,7 +325,7 @@ test("an unbound call lists, searches and switches conversations, posting each s
   session.emit("tool_call", { id: "t4", name: "search_conversations", args: { query: "   " } });
   await tick();
   assert.match(session.responses.at(-1).response.error, /what to search/);
-  // Switch to the sales thread: it is announced there and its context comes back to the voice.
+  // Switch to the sales thread: nothing is posted there and its context comes back to the voice.
   session.emit("input_transcript", { text: "Open the pipeline review" });
   session.emit("tool_call", { id: "t5", name: "switch_conversation", args: { id: "C_SALES:44.000001" } });
   await tick(20);
@@ -302,7 +334,7 @@ test("an unbound call lists, searches and switches conversations, posting each s
   assert.equal(switched.response.switched, true); assert.equal(switched.response.conversation, "#c_sales"); assert.equal(switched.response.title, "Pipeline review for Q4");
   assert.deepEqual(switched.response.recentMessages, [{ from: "Tiberiu", text: "Earlier message" }, { from: "Agent", text: "Earlier reply" }]);
   assert.deepEqual(seen.at(-1), { type: "bound", channelId: "C_SALES", channelName: "#c_sales", threadTs: "44.000001", title: "Pipeline review for Q4", topLevel: false });
-  assert.equal(f.posted.length, 1); assert.equal(f.posted[0].threadKey, "44.000001"); assert.match(f.posted[0].text, /joined this thread by voice call/);
+  assert.equal(f.posted.length, 0, "joining a thread posts nothing into it");
   // A task runs in the current conversation; then the call moves to a new thread in #c_work.
   session.emit("tool_call", { id: "t6", name: "run_task", args: { request: "Summarize the pipeline" } });
   await tick(40);
@@ -313,11 +345,13 @@ test("an unbound call lists, searches and switches conversations, posting each s
   await tick(20);
   const moved = session.responses.at(-1).response;
   assert.equal(moved.switched, true); assert.equal(moved.conversation, "#c_work"); assert.equal(moved.topLevel, true); assert.deepEqual(moved.recentMessages, []);
-  const segment = f.posted.find((p) => /Voice call moved on/.test(p.text));
-  assert.equal(segment.threadKey, "44.000001");
-  assert.match(segment.text, /moved on\* — 1 min here · 1 task/);
-  assert.match(segment.text, /\*Tasks here:\* 1\. Summarize the pipeline — done/);
-  assert.match(segment.text, /> \*Tiberiu:\* Open the pipeline review\n> \*Agent:\* Started the summary\./);
+  // What was said before and in #c_sales — the request to open it included — is in its hub, with the task's lines.
+  const salesHub = f.hub("C_SALES");
+  const hubPosts = f.inThread("C_SALES", salesHub.id).map((p) => p.text);
+  assert.ok(hubPosts.some((text) => /^🎙️ \*Task 1\* → <https:\/\/chat\.example\/C_SALES\/44\.000001\|Pipeline review for Q4>: Summarize the pipeline$/.test(text)), hubPosts.join("\n"));
+  assert.ok(hubPosts.some((text) => /^✅ \*Task 1 finished\* — <https:\/\/chat\.example\/C_SALES\/44\.000001\|open>\n> Done: I built it/.test(text)));
+  assert.ok(hubPosts.some((text) => /> \*Tiberiu:\* Open the pipeline review\n> \*Agent:\* Started the summary\./.test(text)));
+  assert.equal(f.inThread("C_SALES", "44.000001").filter((p) => !/voice call\)/.test(p.text)).length, 0, "only the request itself is posted in the thread");
   assert.equal(f.posted.filter((p) => p.conversationId === "C_WORK").length, 0, "a top-level binding posts nothing until a task or the summary");
   session.emit("tool_call", { id: "t8", name: "switch_conversation", args: { channel: "nowhere" } });
   await tick();
@@ -333,14 +367,15 @@ test("an unbound call lists, searches and switches conversations, posting each s
   session.emit("tool_call", { id: "t11", name: "switch_conversation", args: { channel: "c_private" } });
   await tick();
   assert.match(session.responses.at(-1).response.error, /not authorized/);
-  // Hang up: the final summary lands in the current thread, names the other places, and the DM memory gets one line.
+  // Hang up: the whole call is in the record, nothing was said in #c_work so it has no hub, and the DM memory gets one line.
   session.emit("usage", { delta: { audioIn: 1000, textIn: 100, audioOut: 500, textOut: 50 } });
   await f.manager.end(call.id, "U_MINE", "the caller hung up");
-  const summary = f.posted.at(-1);
-  assert.equal(summary.conversationId, "C_WORK"); assert.equal(summary.threadKey, "", "no thread was opened in #c_work, so the summary is a channel message");
+  assert.equal(f.hub("C_WORK"), undefined);
+  const summary = f.record().find((p) => /Voice call ended/.test(p.text));
   assert.match(summary.text, /Voice call ended\* — 1 min · 1 task · ~\$0\.0093 voice/);
-  assert.match(summary.text, /\*Also visited:\* #c_sales — Pipeline review for Q4/);
-  assert.doesNotMatch(summary.text, /Tasks here/);
+  assert.match(summary.text, /\*Channels:\* #c_sales \(<[^>]+\|hub>\)/);
+  assert.match(summary.text, /1\. Summarize the pipeline — done \(<https:\/\/chat\.example\/C_SALES\/44\.000001\|thread>\) · #c_sales/);
+  assert.match(f.inThread("C_SALES", salesHub.id).at(-1).text, /Voice call ended\* — 1 min · 1 task here/);
   assert.equal(f.memories.length, 1);
   assert.equal(f.memories[0].ownerId, "U_MINE");
   assert.match(f.memories[0].text, /^Voice call on \d{4}-\d{2}-\d{2} \(1 min\): worked in #c_sales "Pipeline review for Q4", #c_work; tasks: "Summarize the pipeline" \(done\)$/);
@@ -377,7 +412,14 @@ test("run_task posts the spoken request, runs a turn as the caller in the bound 
   assert.match(tasks.at(-1).summary, /Done: I built it/);
   session.emit("tool_call", { id: "c2", name: "check_tasks", args: {} });
   await tick();
-  assert.deepEqual(session.responses.at(-1).response.tasks, [{ task: 1, status: "done", conversation: "#c_work", request: "Build the voice page and run the tests", summary: "Done: I built it and ran the tests." }]);
+  const listed = session.responses.at(-1).response.tasks;
+  assert.equal(typeof listed[0].seconds, "number", "check_tasks says how long each task has run");
+  assert.deepEqual(listed.map(({ seconds: _seconds, ...rest }) => rest), [{ task: 1, status: "done", conversation: "#c_work", request: "Build the voice page and run the tests", summary: "Done: I built it and ran the tests." }]);
+  // The agent got the request as spoken plus the voice note: mishearings, the spoken-answer shape.
+  assert.match(f.runs[0].text, /^Build the voice page and run the tests\n\n\[Voice call note/);
+  assert.match(f.runs[0].text, /spoken by Tiberiu on a live voice call/);
+  assert.match(f.runs[0].text, /start with one plain sentence that states the outcome/);
+  assert.equal(f.runs[0].overrides, undefined, "normal task speed keeps the thread's own effort");
   session.emit("tool_call", { id: "c3", name: "read_thread", args: { limit: 1 } });
   await tick();
   assert.deepEqual(session.responses.at(-1).response, { conversation: "#c_work", messages: [{ from: "Tiberiu", text: "Earlier message" }] });
@@ -388,6 +430,40 @@ test("run_task posts the spoken request, runs a turn as the caller in the bound 
   await tick();
   assert.match(session.responses.at(-1).response.error, /Unknown tool/);
   unsubscribe();
+  await f.manager.end(call.id, "U_MINE", "test over");
+});
+
+test("where the chat system allows it, the spoken request is posted under the caller's own name and picture", async () => {
+  await channel();
+  const looked = [];
+  const f = fixture({ persona: async (_client, userId, name) => { looked.push([userId, name]); return { username: "Tiberiu Socaci", iconUrl: "https://avatars.example/t_192.png" }; } });
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client });
+  const session = FakeSession.instances[0]; session.live();
+  session.emit("tool_call", { id: "c1", name: "run_task", args: { request: "What did the deploy say?" } });
+  await tick(40);
+  const request = f.posted.find((p) => p.persona);
+  assert.ok(request, "the request carries the caller's persona");
+  assert.equal(request.threadKey, "55.000001");
+  const hubTs = f.hub("C_WORK").id;
+  assert.equal(request.text, `🎙️ What did the deploy say?\n\n_↪ from <https://chat.example/C_WORK/${hubTs}|voice call>_`, "the message reads as the caller's own words, the icon shows it was spoken, the link leads to the call");
+  assert.deepEqual(request.persona, { username: "Tiberiu Socaci", iconUrl: "https://avatars.example/t_192.png", userId: "U_MINE",
+    fallbackText: `🎙️ *Tiberiu (voice call):* What did the deploy say?\n\n_↪ from <https://chat.example/C_WORK/${hubTs}|voice call>_` });
+  assert.deepEqual(looked, [["U_MINE", "Tiberiu"]]);
+  assert.equal(f.runs[0].authorId, "U_MINE", "the turn is still authored by the caller");
+  assert.equal(f.delivered.length, 1, "the agent's answer is the bot's own reply below it");
+  await f.manager.end(call.id, "U_MINE", "test over");
+});
+
+test("without a confirmed profile the request keeps the plain line that names the caller", async () => {
+  await channel();
+  const f = fixture({ persona: async () => null });
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client });
+  const session = FakeSession.instances[0]; session.live();
+  session.emit("tool_call", { id: "c1", name: "run_task", args: { request: "Status?" } });
+  await tick(40);
+  const request = f.posted.find((p) => p.threadKey === "55.000001" && /Status\?/.test(p.text));
+  assert.match(request.text, /^🎙️ \*Tiberiu \(voice call\):\* Status\?\n\n_↪ from <https:\/\/chat\.example\/C_WORK\/[\d.]+\|voice call>_$/);
+  assert.equal(request.persona, undefined);
   await f.manager.end(call.id, "U_MINE", "test over");
 });
 
@@ -424,9 +500,31 @@ test("a failed task is reported in the thread and to the voice without an answer
   session.emit("tool_call", { id: "c1", name: "run_task", args: { request: "Do the thing" } });
   await tick(30);
   assert.equal(f.delivered.length, 0);
-  assert.match(f.posted.at(-1).text, /could not run: engine exploded/);
+  assert.match(f.inThread("C_WORK", "55.000001").at(-1).text, /could not run: engine exploded/);
+  assert.match(f.inThread("C_WORK", f.hub("C_WORK").id).at(-1).text, /^⚠️ \*Task 1 did not finish\* — <[^>]+\|open>: engine exploded$/);
   assert.match(session.texts[0], /^\[gateway\] Task 1 failed: engine exploded/);
   await f.manager.end(call.id, "U_MINE");
+});
+
+test("hanging up stops the call's running task and its queued one, and leaves no durable request behind", async () => {
+  await channel();
+  getDb().exec("DELETE FROM active_runs");
+  const signals = [];
+  const f = fixture({ runner: async (args) => { signals.push(args.signal); await new Promise((resolve) => args.signal.addEventListener("abort", resolve, { once: true })); throw new Error("aborted"); } });
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client });
+  const session = FakeSession.instances[0]; session.live();
+  session.emit("tool_call", { id: "c1", name: "run_task", args: { request: "Long job" } });
+  await tick(30);
+  session.emit("tool_call", { id: "c2", name: "run_task", args: { request: "Second job" } });
+  await tick(30);
+  assert.equal(signals.length, 1, "the second request waits behind the first");
+  assert.equal(getDb().prepare("SELECT COUNT(*) AS n FROM active_runs").get().n, 2);
+  await f.manager.end(call.id, "U_MINE", "hung up");
+  await tick(40);
+  assert.equal(signals[0].aborted, true, "the running task was stopped");
+  assert.equal(signals.length, 1, "the queued task never started");
+  assert.equal(getDb().prepare("SELECT COUNT(*) AS n FROM active_runs").get().n, 0);
+  assert.equal(f.delivered.length, 0);
 });
 
 test("transcript, audio, hang-up summary and accounting", async () => {
@@ -455,11 +553,10 @@ test("transcript, audio, hang-up summary and accounting", async () => {
   assert.equal(await f.manager.end(call.id, "U_MINE"), false);
   assert.equal(session.closed, true);
   assert.equal(seen.at(-1).type, "ended"); assert.equal(seen.at(-1).reason, "the caller hung up");
-  const summary = f.posted.at(-1);
-  assert.equal(summary.threadKey, call.threadTs);
+  const summary = f.record().find((p) => /Voice call ended/.test(p.text));
   assert.match(summary.text, /Voice call ended.*1 min · 0 tasks · ~\$0\.0093 voice/);
-  assert.doesNotMatch(summary.text, /Also visited/);
-  assert.match(summary.text, /> \*Tiberiu:\* Hello agent\n> \*Agent:\* Hi Tiberiu\n> \*Tiberiu:\* Wait/);
+  assert.match(f.record().at(-1).text, /^🗣️ \*Transcript\*\n> \*Tiberiu:\* Hello agent\n> \*Agent:\* Hi Tiberiu\n> \*Tiberiu:\* Wait$/);
+  assert.match(f.inThread("C_WORK", f.hub("C_WORK").id)[0].text, /> \*Tiberiu:\* Hello agent\n> \*Agent:\* Hi Tiberiu\n> \*Tiberiu:\* Wait/, "the channel's hub has what was said there");
   const usage = f.records.find((r) => r.engine === VOICE_ENGINE);
   assert.equal(usage.taskKind, "voice-call"); assert.equal(usage.model, "gemini-3.8-live"); assert.equal(usage.authorId, "U_MINE");
   assert.deepEqual(usage.result.usage, { input_tokens: 1100, output_tokens: 550 });
@@ -690,8 +787,9 @@ test("dashboard switches keep the voice session and reauthorize the caller and d
   assert.equal(session.closed, false); assert.equal(FakeSession.instances.length, 1);
   assert.match(session.texts.at(-1), /now in #c_sales, thread 44.000001/);
   assert.match(session.texts.at(-1), /Earlier message/);
-  const segment = f.posted.find(p => /Voice call moved on/.test(p.text));
-  assert.equal(segment.threadKey, "55.000001"); assert.match(segment.text, /First conversation/);
+  const segment = f.inThread("C_WORK", f.hub("C_WORK").id).find((p) => /What was said/.test(p.text));
+  assert.match(segment.text, /First conversation/);
+  assert.equal(f.inThread("C_WORK", "55.000001").length, 0);
   const count = f.posted.length;
   assert.equal((await f.manager.switchConversation(call.id, "U_MINE", { channelId: "C_SALES", threadTs: "44.000001" })).switched, false);
   assert.equal(f.posted.length, count);
@@ -795,27 +893,27 @@ test("Activity keeps a call in a docked side panel the header Call button shows 
 });
 
 test("queued switches finish in order and a failed join preserves the current binding", async (t) => {
-  await channel(); await channel("C_SALES");
-  const posted = [];
+  await channel(); await channel("C_SALES"); await channel("C_PRIVATE", { access: "admins" });
   let release, entered;
   const joined = new Promise(resolve => { entered = resolve; });
   const held = new Promise(resolve => { release = resolve; });
-  const f = fixture({ post: async (_client, args) => {
-    if (args.threadKey === "44.000001" && /joined/.test(args.text)) { entered(); await held; }
-    if (args.threadKey === "99.000001") throw new Error("Join failed");
-    posted.push(args); return { messageId: "1.1" };
+  const f = fixture({ readThread: async (_client, _channel, thread) => {
+    if (thread === "44.000001") { entered(); await held; }
+    return [];
   } });
   t.after(() => f.manager.endAll());
   const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client });
-  FakeSession.instances[0].live();
+  const session = FakeSession.instances[0]; session.live();
+  session.emit("input_transcript", { text: "Said in work" }); session.emit("turn_complete");
   const first = f.manager.switchConversation(call.id, "U_MINE", { channelId: "C_SALES", threadTs: "44.000001" });
   await joined;
   const second = f.manager.switchConversation(call.id, "U_MINE", { channelId: "C_WORK", threadTs: "33.000001" });
   assert.equal(f.manager.get(call.id).bound.threadTs, "55.000001");
   release(); await Promise.all([first, second]);
   assert.equal(f.manager.get(call.id).bound.threadTs, "33.000001");
-  assert.deepEqual(posted.filter(p => /Voice call moved on/.test(p.text)).map(p => p.threadKey), ["55.000001", "44.000001"]);
-  await assert.rejects(f.manager.switchConversation(call.id, "U_MINE", { channelId: "C_SALES", threadTs: "99.000001" }), /Join failed/);
+  assert.deepEqual(f.logs.filter(([name]) => name === "voice_call_bound").map(([, data]) => data.threadTs), ["55.000001", "44.000001", "33.000001"]);
+  assert.equal(f.posted.filter((p) => /What was said/.test(p.text)).length, 1, "the #c_work segment is posted once, into its hub");
+  await assert.rejects(f.manager.switchConversation(call.id, "U_MINE", { channelId: "C_PRIVATE", threadTs: "99.000001" }), { status: 403 });
   assert.equal(f.manager.get(call.id).bound.threadTs, "33.000001");
   await f.manager.switchConversation(call.id, "U_MINE", { channelId: "C_WORK", threadTs: "55.000001" });
   assert.equal(f.manager.get(call.id).bound.threadTs, "55.000001");
@@ -879,7 +977,7 @@ test("voice conversation lists use readable DM labels without channel prefixes",
   assert.equal(await f.manager.end(started.id, "U_MINE"), true);
 });
 
-test("completed calls persist caller-owned receipts with exact duration, voice cost and deduplicated segment posts", async () => {
+test("completed calls persist caller-owned receipts with exact duration, voice cost, the threads visited and the call's hubs", async () => {
   await channel(); await channel("C_SALES");
   let time = Date.now();
   const f = fixture({ now: () => time });
@@ -897,9 +995,10 @@ test("completed calls persist caller-owned receipts with exact duration, voice c
   const saved = readCallHistory(call.id, "U_MINE", "T_WORK");
   assert.equal(saved.durationMs, 75_250); assert.equal(saved.costUSD, 0.0093);
   assert.match(saved.summary, /Discuss the quarterly plan/);
-  assert.equal(saved.threads.length, 2);
+  assert.equal(saved.threads.length, 3, "two threads visited and the call's hub in #c_work");
   assert.equal(saved.threads[0].durationMs, 40_250); assert.equal(saved.threads[1].durationMs, 35_000);
-  assert.equal(saved.threads[0].messageTs, `${f.posted.length}00.000100`);
+  assert.equal(saved.threads[0].messageTs, "");
+  assert.deepEqual({ channelId: saved.threads[2].channelId, threadTs: saved.threads[2].threadTs, hub: saved.threads[2].hub }, { channelId: "C_WORK", threadTs: f.hub("C_WORK").id, hub: true });
   assert.equal(readCallHistory(call.id, "U_OTHER", "T_WORK"), null);
   assert.equal(readCallHistory(call.id, "U_MINE", "T_OTHER"), null);
   assert.ok(listCallHistory("U_MINE", "T_WORK").calls.some((row) => row.id === call.id));
@@ -911,7 +1010,8 @@ test("hangup duration excludes slow accounting and a failed summary post still s
   await channel();
   let time = Date.now();
   const f = fixture({ now: () => time, record: async () => { time += 9000; },
-    post: async (_client, args) => { if (/Voice call ended/.test(args.text)) throw new Error("post unavailable"); return { messageId: "100.000002" }; } });
+    post: async (_client, args) => { if (/Voice call ended/.test(args.text)) throw new Error("post unavailable"); return { messageId: "100.000002" }; },
+    directMessage: async () => ({ messageId: "900.000001", conversationId: "D_MINE" }) });
   const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", teamId: "T_WORK", client: f.client });
   time += 20_000;
   await f.manager.end(call.id, "U_MINE");
@@ -1123,5 +1223,272 @@ test("an answered incoming call greets with its recorded reason only once the ph
   assert.match(voice.texts[0], /Review this conversation/);
   f.manager.audio(call.id, "U_MINE", Buffer.alloc(320));
   assert.equal(voice.texts.length, 1, "later audio never repeats the opening");
+  await f.manager.end(call.id, "U_MINE");
+});
+
+// ── ChatGPT sign-in (GPT-Live): WebRTC offer, delegations, activity, accounting ──────────────
+class FakeChatgptSession extends EventEmitter {
+  constructor() { super(); this.ready = false; this.texts = []; this.context = []; this.responses = []; this.closed = false; }
+  sendText(text) { this.texts.push(text); return true; }
+  sendContext(text) { this.context.push(text); return true; }
+  sendToolResponse(response) { this.responses.push(response); return true; }
+  sendAudio() { return false; }
+  close() { this.closed = true; }
+  live() { this.ready = true; this.emit("ready"); }
+}
+function chatgptFixture(overrides = {}) {
+  const offers = [], minuteRecords = [], limitRecords = [];
+  let session = null;
+  const both = { enabled: true, apiKey: "AIzaTestKey_0123456789abc", model: "gemini-3.8-live", voice: "Kore", chatgpt: { enabled: true, login: "codex-lic-0a1b2c3d", model: "gpt-live-1.1-codex", allowanceMinutes: 30 }, defaultProvider: "chatgpt" };
+  const f = fixture({
+    getConfig: () => both,
+    startChatgpt: async (options) => { offers.push(options); session = new FakeChatgptSession(); return { session, answer: "v=0\r\nanswer", planType: "pro" }; },
+    meter: ({ login, ownerId, allowanceMinutes }) => ({ login, windowMs: 18_000_000, usedMs: 12 * 60_000, ownUsedMs: 3 * 60_000, weekMs: 40 * 60_000, calls: 2, allowanceMs: allowanceMinutes * 60_000, remainingMs: allowanceMinutes ? (allowanceMinutes - 12) * 60_000 : null, limit: null, ownerId }),
+    recordMinutes: async (row) => { minuteRecords.push(row); }, recordLimit: async (row) => { limitRecords.push(row); },
+    runner: async (args) => {
+      f.runs.push(args);
+      args.onEvent?.({ kind: "tool_use", name: "Bash", target: "npm test -- --token=sk-secret" });
+      await tick(25);
+      return { content: "Done: the export is built.", engine: "claude", usage: { input_tokens: 10, output_tokens: 5 } };
+    },
+    ...overrides,
+  });
+  return Object.assign(f, { offers, minuteRecords, limitRecords, session: () => session });
+}
+
+test("a ChatGPT call waits for the browser's WebRTC offer, routes delegations to the call's tools and is accounted to the plan", async () => {
+  await channel();
+  await channel("C_SALES", { name: "#c_sales" });
+  await setUser("U_MINE", { approved: true, isAdmin: false, name: "Tiberiu", voicePreferences: { style: "brief", patience: "normal", provider: "chatgpt", taskSpeed: "quick" } });
+  const f = chatgptFixture();
+  // A client without WebRTC (the iPhone app) gets Gemini even though ChatGPT is preferred.
+  const phone = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client });
+  assert.equal(phone.provider, "gemini"); assert.equal(phone.awaitingOffer, false);
+  await f.manager.end(phone.id, "U_MINE", "test");
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client, webrtc: true });
+  assert.equal(call.provider, "chatgpt"); assert.equal(call.awaitingOffer, true); assert.equal(call.model, "gpt-live-1.1-codex");
+  assert.equal(call.minutes.text, "12 min used in the last 5 hours (3 min by you) · about 18 min left of 30 min", "the caller sees the plan's recent voice use");
+  assert.equal(phone.minutes, undefined, "a Gemini call carries no ChatGPT meter");
+  await assert.rejects(f.manager.offer(call.id, "U_OTHER", "v=0"), (e) => e.status === 404, "only the caller's browser completes the call");
+  const answer = await f.manager.offer(call.id, "U_MINE", "v=0\r\noffer");
+  assert.deepEqual(answer, { sdp: "v=0\r\nanswer" });
+  assert.equal(f.offers[0].loginId, "codex-lic-0a1b2c3d"); assert.equal(f.offers[0].sdp, "v=0\r\noffer");
+  assert.match(f.offers[0].instructions, /Delegation policy/);
+  assert.match(f.offers[0].instructions, /1\. #c_work — Build the voice page/);
+  await assert.rejects(f.manager.offer(call.id, "U_MINE", "v=0"), (e) => e.status === 409, "one offer per call");
+  const session = f.session();
+  const seen = [];
+  f.manager.subscribe(call.id, "U_MINE", (event) => seen.push(event));
+  session.live();
+  assert.ok(f.manager.heartbeat(call.id, "U_MINE"));
+  assert.deepEqual(f.manager.liveChatgpt().map(({ login, ownerId }) => ({ login, ownerId })), [{ login: "codex-lic-0a1b2c3d", ownerId: "U_MINE" }], "a running call counts toward the meter");
+  // Listing and picking by number.
+  session.emit("delegation", { id: "d1", text: "What am I working on?" });
+  await tick();
+  const listed = session.responses.at(-1);
+  assert.equal(listed.id, "d1");
+  assert.deepEqual(listed.response.conversations.map((c) => c.number), [1, 2]);
+  assert.equal(listed.response.conversations[0].id, undefined, "GPT-Live gets numbers, never routing ids");
+  session.emit("delegation", { id: "d2", text: "Open the second one." });
+  await tick(20);
+  assert.equal(session.responses.at(-1).response.switched, true);
+  assert.equal(session.responses.at(-1).response.conversation, "#c_sales");
+  session.emit("delegation", { id: "d2", text: "Open the second one." });
+  await tick();
+  assert.equal(session.responses.filter((r) => r.id === "d2").length, 1, "a redelivered delegation is answered once");
+  // Work goes to the agent with the voice note, at quick effort; activity is tracked without the command line.
+  session.emit("input_transcript", { text: "Build the export and run the tests" });
+  session.emit("delegation", { id: "d3", text: "Build the export and run the tests" });
+  await tick(15);
+  assert.equal(session.responses.at(-1).response.status, "started");
+  assert.equal(f.runs.length, 1);
+  assert.match(f.runs[0].text, /^Build the export and run the tests\n\n\[Voice call note/);
+  assert.match(f.runs[0].text, /caller's own words as speech recognition heard them/);
+  assert.match(f.runs[0].text, /Tiberiu: Build the export and run the tests/);
+  assert.deepEqual(f.runs[0].overrides, { effort: "low" });
+  session.emit("delegation", { id: "d4", text: "How's it going?" });
+  await tick();
+  const status = session.responses.at(-1).response.tasks[0];
+  assert.equal(status.status, "running"); assert.equal(status.activity, "running a command");
+  assert.ok(seen.some((e) => e.type === "task" && e.activity === "running a command"), "the overlay shows the activity");
+  assert.deepEqual(session.context, ["[gateway] Task 1 is still running; the agent is running a command."]);
+  assert.ok(!JSON.stringify(seen).includes("sk-secret") && !session.context.join("").includes("sk-secret"));
+  await tick(40);
+  assert.match(session.texts.at(-1), /^\[gateway\] Task 1 finished\. Result: Done: the export is built\./);
+  // Unknown places are refused with a reason; goodbye hangs up.
+  session.emit("delegation", { id: "d5", text: "Switch to the nowhere channel" });
+  await tick();
+  assert.match(session.responses.at(-1).response.error, /No channel named|No conversation or channel/);
+  session.emit("usage", { audioMs: 125_000, limit: { status: "ok" } });
+  assert.equal(f.limitRecords.length, 0);
+  session.emit("usage", { audioMs: 125_000, limit: { status: "exceeded", resetSeconds: 900 } });
+  session.emit("usage", { audioMs: 125_000, limit: { status: "exceeded", resetSeconds: 890 } });
+  assert.deepEqual(f.limitRecords, [{ login: "codex-lic-0a1b2c3d", ownerId: "U_MINE", status: "exceeded", resetSeconds: 900 }], "a used-up allowance is recorded once");
+  session.emit("delegation", { id: "d6", text: "Goodbye" });
+  await tick(30);
+  assert.equal(f.manager.get(call.id), null, "the call ended");
+  assert.ok(session.closed);
+  assert.equal(f.minuteRecords.length, 1);
+  assert.equal(f.minuteRecords[0].login, "codex-lic-0a1b2c3d"); assert.equal(f.minuteRecords[0].ownerId, "U_MINE");
+  assert.equal(f.minuteRecords[0].audioMs, 125_000); assert.equal(f.minuteRecords[0].planType, "pro"); assert.ok(f.minuteRecords[0].connectedMs >= 0);
+  assert.equal(f.manager.liveChatgpt().length, 0);
+  const usage = f.records.find((r) => r.engine === "chatgpt-live");
+  assert.equal(usage.taskKind, "voice-call"); assert.equal(usage.result.costUSD, 0); assert.equal(usage.result.audioMs, 125_000); assert.equal(usage.model, "gpt-live-1.1-codex");
+  assert.match(f.record().filter((p) => /Voice call ended/.test(p.text)).at(-1).text, /Voice call ended\* — \d+ min · 1 task · ChatGPT plan voice/);
+});
+
+test("a ChatGPT call with no offer is dropped, and a failed offer ends the call with the reason", async () => {
+  await channel();
+  await setUser("U_MINE", { approved: true, isAdmin: false, name: "Tiberiu", voicePreferences: { provider: "chatgpt" } });
+  const quiet = chatgptFixture({ offerTimeoutMs: 15 });
+  const pending = await quiet.manager.start({ ownerId: "U_MINE", client: quiet.client, webrtc: true });
+  await tick(40);
+  assert.equal(quiet.manager.get(pending.id), null);
+  assert.equal(quiet.records.length, 0, "a call that never connected records no voice usage");
+  assert.equal(quiet.minuteRecords.length, 0, "and no voice minutes");
+  const failing = chatgptFixture({ startChatgpt: async () => { throw Object.assign(new Error("ChatGPT voice refused the call: HTTP 401"), { status: 502 }); } });
+  const call = await failing.manager.start({ ownerId: "U_MINE", client: failing.client, webrtc: true });
+  await assert.rejects(failing.manager.offer(call.id, "U_MINE", "v=0"), (e) => e.status === 502 && /HTTP 401/.test(e.message));
+  await tick();
+  assert.equal(failing.manager.get(call.id), null);
+  // Only ChatGPT on, and a client without WebRTC: refused with the remedy.
+  const only = chatgptFixture({ getConfig: () => ({ enabled: true, apiKey: "", chatgpt: { enabled: true, login: "codex", model: "gpt-live-1.1-codex" }, defaultProvider: "chatgpt" }) });
+  assert.equal(only.manager.available(), true);
+  await assert.rejects(only.manager.start({ ownerId: "U_MINE", client: only.client }), (e) => e.status === 503 && /WebRTC/.test(e.message));
+});
+
+test("the offer and alive routes are the session owner's, CSRF-protected, and take a full-size SDP offer", async (t) => {
+  await channel();
+  const offers = [], beats = [];
+  const f = await webFixture(t);
+  f.calls.offer = async (id, ownerId, sdp) => { offers.push([id, ownerId, sdp.length]); return { sdp: "v=0\r\nanswer" }; };
+  f.calls.heartbeat = (id, ownerId) => { beats.push([id, ownerId]); return true; };
+  const s = await f.login();
+  const sdp = "v=0\r\n" + "a=candidate:x\r\n".repeat(900);
+  assert.ok(Buffer.byteLength(sdp) > 8 * 1024, "larger than the default JSON limit");
+  const offer = await f.request(`${s.sessionBase}/call/call-1/offer`, { method: "POST", headers: { ...s.headers, "Content-Type": "application/json" }, body: JSON.stringify({ sdp }) });
+  assert.equal(offer.status, 200);
+  assert.deepEqual(await offer.json(), { sdp: "v=0\r\nanswer" });
+  assert.deepEqual(offers, [["call-1", "U_MINE", sdp.length]]);
+  assert.equal((await f.request(`${s.sessionBase}/call/call-1/offer`, { method: "POST", headers: { cookie: s.cookie, Origin: f.base, "Content-Type": "application/json" }, body: JSON.stringify({ sdp }) })).status, 403, "the offer needs the CSRF token");
+  assert.equal((await f.request(`${s.sessionBase}/call/call-1/offer`, { method: "POST", headers: { ...s.headers, "Content-Type": "application/json" }, body: "{}" })).status, 400);
+  const alive = await f.request(`${s.sessionBase}/call/call-1/alive`, { method: "POST", headers: { ...s.headers, "Content-Type": "application/json" }, body: "{}" });
+  assert.deepEqual(await alive.json(), { ok: true });
+  assert.deepEqual(beats, [["call-1", "U_MINE"]]);
+  // The start route passes the browser's WebRTC capability through.
+  await f.request(`${s.sessionBase}/call/start`, { method: "POST", headers: { ...s.headers, "Content-Type": "application/json" }, body: JSON.stringify({ channelId: "C_WORK", webrtc: true }) });
+  assert.equal(f.started.at(-1).webrtc, true);
+  const page = await (await f.request(s.sessionBase, { headers: { cookie: s.cookie } })).text();
+  assert.match(page, /data-call="minutes"/); assert.match(page, /"ChatGPT plan voice: " \+ data\.minutes\.text/);
+  assert.match(page, /RTCPeerConnection/); assert.match(page, /createDataChannel\("oai-events"\)/); assert.match(page, /\/call\/" \+ id \+ "\/offer"/);
+});
+
+test("a call started on one chat system works in a conversation on another through the caller's linked account", async () => {
+  const { recordPlatformThreadRequest } = await import("../src/gateway/platform-threads.js");
+  for (const table of ["platform_threads", "platform_thread_messages", "platform_thread_participants"]) getDb().exec(`DELETE FROM ${table}`);
+  const TEAMS = "teams:19:abc@thread.tacv2", THREAD = "1700000000001";
+  await channel(); await channel(TEAMS, { name: "finance" });
+  const teams = await getChannelEntry(TEAMS);
+  await setUser("29:me", { approved: true, isAdmin: false, name: "Tiberiu", platform: "msteams" });
+  recordPlatformThreadRequest({ channelId: TEAMS, slug: teams.slug, threadKey: THREAD, messageId: "root", userId: "29:me", title: "Quarter close", opened: true, threaded: true, at: 1_000 });
+  const teamsClient = { via: "msteams" }, posts = [], asked = [];
+  let stands = true;
+  const f = fixture({
+    identities: async (userId) => userId === "U_MINE" && stands ? [{ userId: "U_MINE", platform: "slack" }, { userId: "29:me", platform: "msteams" }] : [{ userId, platform: "slack" }],
+    connection: (platform) => platform === "msteams" ? { client: teamsClient } : null,
+    access: async (client, userId) => {
+      asked.push([client === teamsClient ? "msteams" : "slack", userId]);
+      // Each account answers for its own chat system only.
+      return { user: { approved: true, isAdmin: false }, allows: (entry) => String(entry.channelId).startsWith("teams:") ? userId === "29:me" : userId === "U_MINE" };
+    },
+    snapshot: async (_client, owner) => ({ rows: owner === "29:me" ? [{ channel_id: TEAMS, thread_ts: THREAD, title: "Quarter close", channelName: "finance", status: "idle", last_message_ms: 9_000 }] : ROWS.filter((row) => row.status !== "done"), unavailable: false }),
+    readThread: async (client) => [{ ts: "1", from: client === teamsClient ? "Tiberiu" : "U_MINE", name: "Tiberiu", text: "Please close the quarter" }],
+    post: async (client, args) => { posts.push({ via: client === teamsClient ? "msteams" : "slack", ...args }); return { messageId: `${posts.length}00.000100` }; },
+    deliver: async (client, args) => { posts.push({ via: client === teamsClient ? "msteams" : "slack", delivered: true, ...args }); },
+  });
+  const call = await f.manager.start({ ownerId: "U_MINE", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances[0];
+  session.live();
+  session.emit("tool_call", { id: "x1", name: "list_conversations", args: {} });
+  await tick();
+  assert.deepEqual(session.responses.at(-1).response.conversations.map((row) => [row.id, row.channel]).slice(0, 2), [[`${TEAMS}:${THREAD}`, "#finance · Microsoft Teams"], ["C_WORK:55.000001", "#c_work · Slack"]]);
+  session.emit("tool_call", { id: "x2", name: "switch_conversation", args: { id: `${TEAMS}:${THREAD}` } });
+  await tick(20);
+  const switched = session.responses.at(-1).response;
+  assert.equal(switched.switched, true); assert.equal(switched.title, "Quarter close");
+  assert.deepEqual(switched.recentMessages, [{ from: "Tiberiu", text: "Please close the quarter" }]);
+  assert.equal(posts.filter((post) => post.conversationId === TEAMS).length, 0, "joining a thread posts nothing into it");
+  assert.ok(asked.some(([via, userId]) => via === "msteams" && userId === "29:me"), "the linked account is the one admitted");
+  assert.ok(!asked.some(([via, userId]) => via === "msteams" && userId === "U_MINE"), "the calling account is never asked about another chat system's conversation");
+
+  session.emit("tool_call", { id: "x3", name: "run_task", args: { request: "Close the quarter" } });
+  await tick(40);
+  assert.deepEqual([f.runs[0].channelId, f.runs[0].threadKey, f.runs[0].authorId, f.runs[0].origin], [TEAMS, THREAD, "29:me", VOICE_CALL_ORIGIN], "the turn is authored by the linked account");
+  assert.equal(f.records.at(-1).authorId, "29:me");
+  const request = posts.find((post) => /voice call\)/.test(String(post.text)));
+  assert.deepEqual([request.via, request.conversationId, request.threadKey], ["msteams", TEAMS, THREAD]);
+  assert.ok(posts.some((post) => post.delivered && post.via === "msteams" && post.channel === TEAMS));
+
+  // The link is asked again for as long as the call lasts: once an administrator removes it, the
+  // call can no longer read the thread or run anything in it as the account it was admitted with.
+  session.emit("tool_call", { id: "x4", name: "read_thread", args: {} });
+  await tick(20);
+  assert.deepEqual(session.responses.at(-1).response.messages, [{ from: "Tiberiu", text: "Please close the quarter" }]);
+  stands = false;
+  session.emit("tool_call", { id: "x5", name: "read_thread", args: {} });
+  await tick(20);
+  assert.match(session.responses.at(-1).response.error, /not authorized/);
+  assert.equal(session.responses.at(-1).response.messages, undefined);
+  session.emit("tool_call", { id: "x6", name: "run_task", args: { request: "Reopen the quarter" } });
+  await tick(40);
+  assert.equal(f.runs.length, 1, "nothing more runs through a removed link");
+  assert.ok(posts.some((post) => /could not run: The caller no longer has access to this thread/.test(String(post.text))));
+  await f.manager.end(call.id, "U_MINE");
+  // The record is in the caller's own Slack direct message; everything in the Teams conversation
+  // — the hub, the request, the answer — went through Teams.
+  const summary = posts.find((post) => /Voice call ended/.test(String(post.text)) && post.conversationId === "D_MINE");
+  assert.deepEqual([summary.via, summary.threadKey], ["slack", "900.000001"]);
+  assert.ok(posts.filter((post) => post.conversationId === TEAMS || post.channel === TEAMS).every((post) => post.via === "msteams"), "nothing about a Teams thread is posted through another chat system");
+  assert.ok(posts.filter((post) => post.conversationId === "D_MINE").every((post) => post.via === "slack"));
+
+  // Without the link the same id is not the caller's.
+  const alone = fixture({ identities: async (userId) => [{ userId, platform: "slack" }], connection: () => null,
+    access: async () => ({ user: { approved: true, isAdmin: false }, allows: () => true }) });
+  await alone.manager.start({ ownerId: "U_MINE", client: alone.client, teamId: "T_WORK" });
+  const second = FakeSession.instances[0];
+  second.live();
+  second.emit("tool_call", { id: "y1", name: "switch_conversation", args: { id: `${TEAMS}:${THREAD}` } });
+  await tick(20);
+  assert.match(second.responses.at(-1).response.error, /not authorized/);
+  assert.equal(alone.posted.length, 0);
+});
+
+test("asked to search everything, the voice searches every agent thread of the channel and can switch into one that is not the caller's", async () => {
+  await channel();
+  const OTHERS = { channel_id: "C_WORK", thread_ts: "66.000001", title: "Ana's deploy", channelName: "#c_work", status: "idle", last_message_ms: 9_000 };
+  const asked = [];
+  const f = fixture({ channelThreads: async (_client, userId, channelId, requested) => {
+    asked.push({ userId, channelId, ...requested });
+    const rows = channelId === "C_WORK" ? [OTHERS] : [];
+    return { rows: requested.threadKey ? rows.filter((row) => row.thread_ts === requested.threadKey) : rows.filter((row) => !requested.search || /deploy/i.test(requested.search)) };
+  } });
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", client: f.client });
+  const session = FakeSession.instances[0]; session.live();
+  session.emit("tool_call", { id: "s1", name: "search_conversations", args: { query: "deploy" } });
+  await tick();
+  assert.deepEqual(session.responses.at(-1).response.conversations.map((c) => c.id), ["C_WORK:33.000001"], "the caller's own threads by default");
+  session.emit("tool_call", { id: "s2", name: "search_conversations", args: { query: "deploy", everything: true } });
+  await tick();
+  const everything = session.responses.at(-1).response;
+  assert.deepEqual(everything.conversations.map((c) => [c.id, c.title]), [["C_WORK:66.000001", "Ana's deploy"]]);
+  assert.equal(everything.everything, true);
+  assert.deepEqual(asked[0], { userId: "U_MINE", channelId: "C_WORK", filter: "all-statuses", search: "deploy", pageSize: 1000 }, "the channel the call is in");
+  assert.match(TOOL_DECLARATIONS.find((t) => t.name === "search_conversations").description, /EVERY thread the agent took part in within one channel/);
+  session.emit("tool_call", { id: "s3", name: "switch_conversation", args: { id: "C_WORK:66.000001" } });
+  await tick(20);
+  assert.equal(session.responses.at(-1).response.switched, true, "a thread of a channel the caller can see is open to the call");
+  session.emit("tool_call", { id: "s4", name: "run_task", args: { request: "What is blocking the deploy?" } });
+  await tick(40);
+  assert.deepEqual([f.runs[0].threadKey, f.runs[0].authorId], ["66.000001", "U_MINE"]);
   await f.manager.end(call.id, "U_MINE");
 });

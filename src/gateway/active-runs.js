@@ -8,7 +8,7 @@
 // busy-thread cards and remain pending across boot; every other row still present at boot was
 // interrupted, so startup auto-re-runs it, resuming the same thread/session when possible and posting
 // the answer into the thread. The user asked for auto re-run, so that's the policy.
-import { beginVoiceExecution, canResumeVoice } from "./voice/turn-recovery.ts";
+import { beginDelegatedExecution, canResumeDelegated, delegatedKind, isDelegatedOrigin, reportDelegatedResult } from "./delegated-turn.ts";
 import { getDb, toJson, fromJson } from "../db/index.js";
 import { EventEmitter } from "node:events";
 import { logEvent } from "../util/logger.js";
@@ -28,6 +28,8 @@ import { recordCompletedSlackMessage } from "../slack/message-receipts.js";
 import { runQueue, turnReceipt } from "./thread-turn-owner.ts";
 import { isForceStopping } from "./shutdown.js";
 import { postNotice } from "../platforms/notify.js";
+import { platformOfConversation } from "../platforms/ids.js";
+import { DEFAULT_PLATFORM } from "../platforms/registry.js";
 import { assertQuestionAccess } from "./question-access.js";
 import { getChannelMeta, getUser } from "../config/store.js";
 import { assertChannelMembership } from "./channel-membership.js";
@@ -331,6 +333,9 @@ export function takeStaleRuns() {
     for (const { id, rec } of rows) {
       if (rec?.replySaved || hasSavedTurnAnswer(id)) { finishActiveRun(id); continue; }
       if (rec?.awaitingChoice) continue;
+      // A request sent into a conversation on another chat system is resumed through that chat
+      // system's own connection (./delegated-recovery.ts), never by this client.
+      if (rec?.channelId && isDelegatedOrigin(rec.origin) && platformOfConversation(rec.channelId) !== DEFAULT_PLATFORM) continue;
       if (!rec?.channelId || !rec?.threadKey) {
         del.run(id); // unreplayable — keeping it would only leak rows
         dropped++;
@@ -502,10 +507,10 @@ export async function recoverRuns(stale, {
   const batch = reservations || reserveRecoveryRuns(stale);
   await logEvent("run_recover_begin", { count: batch.length });
   await Promise.all(batch.map(async ({ rec, id, runKey, handle, acquired }) => {
-    if (rec.origin === "voice_call" && ((rec.workspaceId && rec.workspaceId !== slack.snapshot().teamId)
+    if (isDelegatedOrigin(rec.origin) && ((rec.workspaceId && rec.workspaceId !== slack.snapshot().teamId)
       || (rec.botUserId && rec.botUserId !== slack.snapshot().botUserId))) {
       runQueue.release(runKey, handle);
-      await logEvent("run_recover_skip", { slug: rec.slug, threadKey: rec.threadKey, reason: "voice workspace unavailable" });
+      await logEvent("run_recover_skip", { slug: rec.slug, threadKey: rec.threadKey, reason: "delegated request workspace unavailable" });
       return;
     }
     if (rec.replySaved || hasSavedTurnAnswer(id) || handle.aborted || handle.controller.signal.aborted) {
@@ -535,7 +540,7 @@ export async function recoverRuns(stale, {
     // Heads-up so the dangling "Working…" placeholder above it is explained and the thread shows
     // the turn is being picked up again before the (possibly slow) re-run finishes.
     try {
-      if (rec.origin !== "voice_call") await postNotice(client, {
+      if (!isDelegatedOrigin(rec.origin)) await postNotice(client, {
         conversationId: rec.channelId,
         threadKey: rec.threadKey,
         text: "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…",
@@ -646,15 +651,15 @@ export async function recoverRuns(stale, {
       recordActiveRun(id, { ...rec, id, attempts, recoveryPending: undefined });
       await logEvent("run_recover", { slug: rec.slug, channel: rec.channelId, threadKey: rec.threadKey, attempts });
       stopRunningReaction = startRunningReaction(client, rec.channelId, rec.reactionThreadTs || rec.slackThreadTs || rec.threadKey);
-      if (rec.origin === "voice_call") {
-        const canRun = !rec.voiceExecutionStarted && await canResumeVoice(client, rec);
+      const delegated = delegatedKind(rec.origin);
+      if (delegated) {
+        const canRun = !rec.voiceExecutionStarted && await canResumeDelegated(client, rec);
         if (handle.aborted || handle.controller.signal.aborted) { markTerminal(); return; }
         if (forceStopping()) return;
-        if (!canRun || !beginVoiceExecution(id)) {
-          const text = rec.voiceExecutionStarted
-            ? "The gateway restarted after this voice task began. Its outcome is unknown. Check the thread before requesting it again."
-            : "The queued voice task could not resume under the caller's current access.";
+        if (!canRun || !beginDelegatedExecution(id)) {
+          const text = rec.voiceExecutionStarted ? delegated.unknownOutcome : delegated.accessLost;
           await postNotice(client, { conversationId: rec.channelId, threadKey: rec.threadKey, text });
+          await reportDelegatedResult(client, rec, { failure: text });
           markTerminal();
           return;
         }
@@ -663,7 +668,8 @@ export async function recoverRuns(stale, {
         channelId: rec.channelId,
         authorId: rec.authorId,
         workspaceId: rec.workspaceId || process.env.CG_SLACK_TEAM_ID || "",
-        text: rec.text,
+        // A delegated request keeps what the engine was to receive beside what the thread shows.
+        text: rec.engineText || rec.text,
         threadKey: rec.threadKey,
         forkSourceSessionId: await recoveryForkSessionId(rec),
         getForkFallbackContext: rec.forkFallback?.sourceThreadTs
@@ -673,7 +679,7 @@ export async function recoverRuns(stale, {
         attachments: Array.isArray(rec.attachments) ? rec.attachments : [],
         ...(rec.questionSubmissionId ? { questionSubmissionId: rec.questionSubmissionId,
           verifyQuestionAccess: () => assertQuestionAccess(rec, client) } : {}),
-        origin: rec.origin === "voice_call" ? "voice_call" : "recovery",
+        origin: delegated ? rec.origin : "recovery",
         signal: handle.controller.signal,
         onDelta: status?.onDelta,
         onEvent: status?.onEvent,
@@ -686,7 +692,7 @@ export async function recoverRuns(stale, {
         },
       });
       const bank = () => bankUsage({ channelId: rec.channelId, slug: rec.slug, authorId: rec.authorId,
-        engine: result.engine, taskKind: rec.origin === "voice_call" ? "voice-task" : "interactive", result });
+        engine: result.engine, taskKind: delegated ? delegated.taskKind : "interactive", result });
       const stopped = () => handle.aborted || (handle.controller.signal.aborted && !handle.steered && !forceStopping());
       if (stopped() || (handle.steered && (result.interrupted || isEmptyResult(result)))) {
         await bank();
@@ -698,7 +704,7 @@ export async function recoverRuns(stale, {
         await bank();
         throw new Error("resumed run returned an empty result (0 tokens — the session may be in a bad state)");
       }
-      const answer = slackAnswer({ ...rec, access: rec.origin === "voice_call" ? "voice" : rec.questionSubmissionId ? "question" : undefined, threadKey: rec.slackThreadTs ?? slackThreadFor(rec.threadKey) ?? "",
+      const answer = slackAnswer({ ...rec, access: delegated ? delegated.answerAccess : rec.questionSubmissionId ? "question" : undefined, threadKey: rec.slackThreadTs ?? slackThreadFor(rec.threadKey) ?? "",
         sessionKey: rec.threadKey, identity: slackDeliveryIdentity(rec.workspaceId || slack.snapshot().teamId, slack.snapshot().botUserId), preview: status?.answerPreviewStarted, text: result.content || "", footer: footerText(result) });
       const outcome = await deliverTurnAnswer(answer, id, async () => {
         await bank();
@@ -710,6 +716,7 @@ export async function recoverRuns(stale, {
         else await deliver(client, { channel: rec.channelId, threadKey: rec.threadKey, result });
       }, { signal: handle.controller.signal, cancelled: stopped });
       if (outcome !== "delivered") { markTerminal(); return; }
+      if (delegated) await reportDelegatedResult(client, rec, { result });
       recordSlackThreadOutcome(rec.channelId, rec.slackThreadTs || rec.threadKey, { error: Boolean(runAdmissionRefusalKind(result) || result.engineError) });
       markTerminal();
     } catch (err) {
@@ -738,6 +745,8 @@ export async function recoverRuns(stale, {
       } catch {
         /* ignore */
       }
+      // A request sent from a direct message is told there too, once the thread itself was told.
+      if (told && isDelegatedOrigin(rec.origin)) await reportDelegatedResult(client, rec, { failure: `it failed after a gateway restart: ${err.message}` });
       // Failed recoveries deserve the same self-diagnosis as failed interactive runs (the module
       // rate-limits and refuses recursion; fire-and-forget so recovery never stalls on it).
       maybeDiagnoseRunError({ client, err, channelId: rec.channelId, slug: rec.slug, threadKey: rec.threadKey, authorId: rec.authorId })
