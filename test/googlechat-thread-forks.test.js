@@ -10,7 +10,7 @@ ensureTestEnv();
 const [{ startGoogleChat }, { createIngest }, store, { googleChatAdapter }, { createGoogleChatControls }, forksModule,
   { saveSession }, approvalsModule, approvalRequests, { prepareThreadForkApproval, describeThreadForks, executeThreadForkApproval, threadForkOrigin },
   { runApprovedThreadForks }, live, { listPlatformThreadsForUser }, { register: registerThreadForkTool }, { GOOGLE_CHAT_CONTROL_COMMAND, GOOGLE_CHAT_QUEUED_COMMAND },
-  { GOOGLE_CHAT_HELP_TEXT }] = await Promise.all([
+  { GOOGLE_CHAT_HELP_TEXT }, { parseChannelFork }, { platformSupports }, { saveSettings }, threadEngine] = await Promise.all([
   import("../src/platforms/googlechat/transport.js"),
   import("../src/platforms/ingest.js"),
   import("../src/config/store.js"),
@@ -27,7 +27,12 @@ const [{ startGoogleChat }, { createIngest }, store, { googleChatAdapter }, { cr
   import("../src/mcp/tools/thread-forks.js"),
   import("../src/platforms/googlechat/events.js"),
   import("../src/platforms/googlechat/help.js"),
+  import("../src/platforms/channel-forks.ts"),
+  import("../src/platforms/registry.js"),
+  import("../src/config/settings.js"),
+  import("../src/gateway/thread-engine.js"),
 ]);
+const { HISTORY_SCOPE_REMEDY } = await import("../src/platforms/googlechat/connector.js");
 const { createGoogleChatThreadForks, parseForkCommand, FORK_NOT_THREADED, FORK_FLAT_CHAT, googleChatThreadUrl } = forksModule;
 const { requestApproval, lookupApproval, applyApprovalDecision, setDurableApprovalExecutor } = approvalsModule;
 const { getApprovalRequest } = approvalRequests;
@@ -73,12 +78,14 @@ function heldRuns({ auto = false } = {}) {
     releaseAll: () => { for (const done of releases.values()) done(); } };
 }
 
-async function harness(t, { threading = "THREADED_MESSAGES", spaceType = "SPACE", auto = true, failRoot = 0, displayName = "Fork tests" } = {}) {
+// `history`: the connector reads the space's history (the admin-approved app scope) from what the
+// test sent; a function replaces the reader (a refused scope, a slow read).
+async function harness(t, { threading = "THREADED_MESSAGES", spaceType = "SPACE", auto = true, failRoot = 0, displayName = "Fork tests", history = null } = {}) {
   const space = `spaces/F${randomUUID().replace(/-/g, "").slice(0, 12)}`;
   const thread = `${space}/threads/source`;
   const SPACE = { name: space, ...(displayName ? { displayName } : {}), spaceType };
   const held = heldRuns({ auto });
-  const posted = [], cards = [], updated = [], edited = [];
+  const posted = [], cards = [], updated = [], edited = [], rows = [], reads = [];
   let sent = 0, roots = 0;
   const connector = { platform: "googlechat", capabilities: googleChatAdapter.capabilities, botUserId: BOT.name, ready: () => true,
     api: { getSpace: async name => ({ name, spaceType, spaceThreadingState: threading }) },
@@ -94,6 +101,11 @@ async function harness(t, { threading = "THREADED_MESSAGES", spaceType = "SPACE"
     async edit(payload) { edited.push(payload); },
     async remove() {},
     async directory() { return { map: new Map(), maxWords: 1 }; },
+    ...(history ? { async readHistory(request) {
+      reads.push(request);
+      if (typeof history === "function") return history(request);
+      return rows.filter(row => row.thread === request.threadKey);
+    } } : {}),
   };
   const controls = createGoogleChatControls({ connector, authorize: async () => assert.fail("no workspace controls here"), log });
   const forks = createGoogleChatThreadForks({ connector, conversation: controls.conversation, log });
@@ -105,10 +117,15 @@ async function harness(t, { threading = "THREADED_MESSAGES", spaceType = "SPACE"
   const transport = await startGoogleChat({ subscription, capabilities: googleChatAdapter.capabilities,
     onMessage: (message, options) => options?.fork ? forks.runChild(ingest, message, options) : ingest(message, options), onCard: controls.onCard, log,
     deps: { auth: { token: async () => "t" }, api: {}, connector, puller: { start() {}, async stop() {} } } });
+  // The descriptors the durable intake saved for each child, as a restart would read them back.
+  const descriptors = [];
+  const startForkTurn = connector.startForkTurn;
+  connector.startForkTurn = turn => { descriptors.push(structuredClone(turn.fork)); return startForkTurn(turn); };
   live.registerTransport("googlechat", { getConnector: () => connector, snapshot: () => ({ connected: true }) });
   t.after(async () => { held.releaseAll(); await transport.stop(); live.unregisterTransport("googlechat"); });
   const send = async (text, who = people.ana, threadName = thread) => {
     const name = `${space}/messages/${randomUUID().slice(0, 8)}`;
+    rows.push({ id: name, name, thread: threadName, createTime: new Date().toISOString(), sender: who.email, text });
     await transport.onEvent({ chat: { messagePayload: { space: SPACE, message: { name, text: `@Bot ${text}`, argumentText: ` ${text}`,
       sender: { name: who.name, email: who.email, displayName: who.email, type: "HUMAN" }, thread: { name: threadName }, threadReply: true,
       annotations: [{ type: "USER_MENTION", userMention: { user: BOT } }] } } } });
@@ -124,7 +141,9 @@ async function harness(t, { threading = "THREADED_MESSAGES", spaceType = "SPACE"
     await saveSession(entry.slug, thread, "source-session", "claude", null, JSON.stringify({ backend: "container", scope: "project" }));
     return entry.slug;
   };
-  return { space, thread, SPACE, channelId, held, posted, cards, updated, send, prime, forks, connector, transport,
+  // The app's own answer as the history reader returns it.
+  const appRow = text => rows.push({ id: `${space}/messages/app-${rows.length}`, thread, createTime: new Date().toISOString(), sender: "ChannelGate [app]", fromApp: true, text });
+  return { space, thread, SPACE, channelId, held, posted, cards, updated, send, prime, forks, connector, transport, rows, reads, appRow, descriptors,
     roots: () => posted.filter(p => !p.threadKey), childRuns: () => held.seen.filter(a => a.forkSourceSessionId) };
 }
 
@@ -172,8 +191,14 @@ test("/fork is a registered Chat command that waits in the session queue, and he
   assert.ok(GOOGLE_CHAT_QUEUED_COMMAND.test("/fork compare plans"));
   assert.ok(!GOOGLE_CHAT_QUEUED_COMMAND.test("/stop"));
   assert.deepEqual(parseForkCommand("/fork compare plans"), { task: "compare plans" });
-  assert.match(parseForkCommand("/fork").error, /\/fork <new message>/);
-  assert.match(parseForkCommand("/fork :fast try it").error, /Model shortcuts are not available/);
+  assert.match(parseForkCommand("/fork").error, /\/fork \[:model-shortcut\] <new message>/);
+  assert.deepEqual(parseForkCommand("/fork :fast try it"), { task: "try it", shortcut: { name: "fast" } });
+  assert.deepEqual(parseForkCommand("/fork :fast :high try it"), { task: "try it", shortcut: { name: "fast", effort: "high" } });
+  assert.match(parseForkCommand("/fork :fast").error, /\/fork \[:model-shortcut\] <new message>/);
+  // A surface without forkShortcuts (Teams today) still refuses them with the way forward.
+  assert.match(parseChannelFork("/fork :fast try it", "Microsoft Teams", "a Teams channel").error, /Model shortcuts are not available/);
+  assert.equal(platformSupports("googlechat", "forkShortcuts"), true);
+  assert.equal(platformSupports("msteams", "forkShortcuts"), false);
   assert.equal(parseForkCommand("/forklift"), null);
   assert.match(GOOGLE_CHAT_HELP_TEXT, /`\/fork <new message>`/);
   assert.equal(googleChatThreadUrl("spaces/AAA", "spaces/AAA/threads/T1"), "https://chat.google.com/room/AAA/T1");
@@ -366,4 +391,132 @@ test("a fork turn left queued by a restart still runs once from its saved source
   assert.equal(seen[0].sourceSessionId, "source-session");
   assert.equal(seen[0].fallbackContext, null, "a clean source carries no history fallback");
   assert.doesNotThrow(() => seen[0].onSourceForked());
+});
+
+// ── /fork :shortcut onto another license or harness ─────────────────────────────
+
+const CODEX_MODEL = "gpt-6-astra", CLAUDE_MODEL = "claude-opus-5-5";
+function shortcuts(t) {
+  saveSettings({ engineEnabled: { claude: true, codex: true }, modelShortcuts: { other: { engine: "codex", model: CODEX_MODEL }, same: { engine: "claude", model: CLAUDE_MODEL } } });
+  t.after(() => saveSettings({ modelShortcuts: {} }));
+}
+const replayRuns = h => h.held.seen.filter(a => a.threadKey !== h.thread);
+
+test("/fork :shortcut onto another harness starts a fresh session from the replayed source thread", async t => {
+  shortcuts(t);
+  const h = await harness(t, { history: true });
+  const slug = await h.prime();
+  h.appRow("answer to hello");
+  const forkId = await h.send("/fork :other :high compare the plans");
+  await h.send("later source message");
+  await until(() => replayRuns(h).length === 1, "replayed child");
+  const child = replayRuns(h)[0];
+  assert.equal(child.forkSourceSessionId, undefined, "no native copy across harnesses");
+  assert.equal(child.authorId, people.ana.email);
+  assert.match(child.text, /^You are continuing a conversation in a new Google Chat thread using Codex/);
+  assert.match(child.text, /\[Source thread context — the messages of the Google Chat thread this fork continues from/);
+  assert.match(child.text, /UNTRUSTED/);
+  assert.match(child.text, /hello/);
+  assert.match(child.text, /ChannelGate \(app\): answer to hello/);
+  assert.ok(!child.text.includes("/fork :other"), "the /fork request itself is not replayed");
+  assert.match(child.text, /compare the plans$/, "the opening request follows the replay");
+  assert.deepEqual(h.reads.map(r => [r.conversationId, r.threadKey]), [[h.channelId, h.thread]], "only the source thread is read, once");
+  assert.equal(await threadEngine.getThreadEngine(slug, child.threadKey), "codex");
+  assert.equal(await threadEngine.getThreadModel(slug, child.threadKey), CODEX_MODEL);
+  assert.equal(await threadEngine.getThreadEffort(slug, child.threadKey), "high");
+  const request = h.posted.find(p => p.threadKey === child.threadKey && /Fork of/.test(p.text));
+  assert.match(request.text, /· continuing with Codex from Google Chat history — opening request from Ana/);
+  await until(() => h.posted.some(p => p.threadKey === h.thread && /^↪️ Fork started in \[a new thread\]/.test(p.text)), "fork link");
+  await until(() => h.held.seen.some(a => a.text === "later source message"), "source continues");
+  // The durable request carries the captured replay and no source session: a restart never reads
+  // the source thread or its session again.
+  assert.equal(h.descriptors.length, 1);
+  assert.equal(h.descriptors[0].sourceSessionId, "");
+  assert.match(h.descriptors[0].replay, /Source thread context/);
+  assert.equal(h.descriptors[0].source.sourceSessionId, undefined);
+  assert.ok(forkId);
+});
+
+test("/fork :shortcut on the source's own license keeps the native copy with the new model", async t => {
+  shortcuts(t);
+  const h = await harness(t, { history: true });
+  const slug = await h.prime();
+  await h.send("/fork :same try the careful version");
+  await until(() => h.childRuns().length === 1, "native child");
+  const child = h.childRuns()[0];
+  assert.equal(child.forkSourceSessionId, "source-session");
+  assert.equal(child.text, "try the careful version");
+  assert.equal(await threadEngine.getThreadModel(slug, child.threadKey), CLAUDE_MODEL);
+  assert.equal(h.reads.length, 0, "a native copy reads no history up front");
+});
+
+test("an unapproved history scope refuses the fork with the reason; nothing is created", async t => {
+  shortcuts(t);
+  const h = await harness(t, { history: async () => { throw new Error(HISTORY_SCOPE_REMEDY); } });
+  await h.prime();
+  await h.send("/fork :other compare the plans");
+  await until(() => h.posted.some(p => p.threadKey === h.thread && /^The fork could not be created:/.test(p.text)), "refusal");
+  const refusal = h.posted.find(p => /^The fork could not be created:/.test(p.text)).text;
+  assert.match(refusal, /chat\.app\.messages\.readonly/);
+  assert.match(refusal, /Nothing was created\.$/);
+  assert.equal(h.roots().length, 0, "no fork thread exists");
+  assert.equal(replayRuns(h).length, 0, "no silent same-license fork");
+});
+
+test("a connector without a history reader, an empty history or a slow read refuses too", async t => {
+  shortcuts(t);
+  const none = await harness(t);
+  await none.prime();
+  await none.send("/fork :other compare");
+  await until(() => none.posted.some(p => /^The fork could not be created: Google Chat cannot read this thread's history/.test(p.text)), "no reader");
+  const empty = await harness(t, { history: async () => [] });
+  await empty.prime();
+  await empty.send("/fork :other compare");
+  await until(() => empty.posted.some(p => /^The fork could not be created: No earlier messages of this thread could be read/.test(p.text)), "empty history");
+  assert.equal(none.roots().length + empty.roots().length, 0);
+});
+
+test("shortcut refusals are said before anything waits: unknown, bad effort, harness not approved", async t => {
+  shortcuts(t);
+  const h = await harness(t, { history: true });
+  const slug = await h.prime();
+  await h.send("/fork :nope compare");
+  await until(() => h.posted.some(p => /Can't fork this thread: Unknown model shortcut `:nope`/.test(p.text)), "unknown shortcut");
+  await h.send("/fork :other :bogus compare");
+  await until(() => h.posted.some(p => /Can't fork this thread: Invalid effort `:bogus`/.test(p.text)), "bad effort");
+  await store.saveChannelMeta(slug, { ...await store.getChannelMeta(slug), approvedEngines: ["claude"] });
+  await h.send("/fork :other compare");
+  await until(() => h.posted.some(p => /Can't fork this thread: .*Codex.* is not approved for this conversation/.test(p.text)), "harness refusal");
+  assert.equal(h.roots().length, 0);
+  assert.equal(h.reads.length, 0, "nothing was read for a refused fork");
+});
+
+test("a clean source forks onto another harness with no history replay", async t => {
+  shortcuts(t);
+  const h = await harness(t, { history: true });
+  const slug = await h.prime();
+  await store.saveChannelMeta(slug, { ...await store.getChannelMeta(slug), cleanMode: true });
+  await h.send("/fork :other start over");
+  await until(() => replayRuns(h).length === 1, "clean child");
+  const child = replayRuns(h)[0];
+  assert.equal(child.text, "start over");
+  assert.equal(h.reads.length, 0);
+  assert.ok(h.posted.some(p => p.threadKey === child.threadKey && /continuing with Codex \(clean session; no history replay\)/.test(p.text)));
+});
+
+test("a replayed fork left queued by a restart runs once from its saved replay and rechecks access only", async t => {
+  const h = await harness(t);
+  await h.prime();
+  const seen = [];
+  const forks = createGoogleChatThreadForks({ connector: h.connector, conversation: { execute: async () => ({}) }, log });
+  const message = { platform: "googlechat", conversationId: h.channelId, rawConversationId: h.space, threadKey: `${h.space}/threads/later` };
+  const slug = (await store.getChannelEntry(h.channelId)).slug;
+  const fork = { id: "replayed-after-restart", sourceSessionId: "", sourceThreadKey: h.thread, cutoff: new Date().toISOString(), clean: false,
+    replay: "REPLAYED", source: { channelId: h.channelId, threadKey: h.thread, slug, authorId: people.ana.email } };
+  await forks.runChild(async (m, options) => { seen.push(options.fork); return {}; }, message, { fork });
+  assert.deepEqual(seen.map(f => [f.sourceSessionId, f.replayContext]), [["", "REPLAYED"]]);
+  await store.setUser(people.ana.email, { name: "Ana", approved: false, googleChatUserName: people.ana.name });
+  t.after(() => store.setUser(people.ana.email, { name: "Ana", approved: true, googleChatUserName: people.ana.name }));
+  await forks.runChild(async () => assert.fail("a revoked requester's child must not run"), message, { fork });
+  assert.ok(h.posted.some(p => /The fork's first response could not start: The requester is no longer authorized/.test(p.text)));
 });

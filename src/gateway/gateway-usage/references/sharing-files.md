@@ -87,20 +87,24 @@ bearer URL part of the channel history.
 
 ### `purpose: "share"` — a person is fetching it
 
-**Ask how long it should stay live before you call this.** `minutes` is required, there is no
-default, and the ceiling is **48 hours** (2880 minutes). "For a day" → `minutes: 1440`; "just for
-now" → ask whether they mean minutes or hours rather than picking for them.
+**Do not ask how long it should stay live first.** When the person did not name a duration, omit
+`minutes`: the link lives **24 hours** (1440 minutes). When they did name one, pass it as given —
+"for a day" → `minutes: 1440`, "for two hours" → `minutes: 120`. The ceiling is **48 hours** (2880
+minutes); a longer request is refused with the ceiling named, so tell them it can last 48 hours at
+most rather than silently shortening it.
 
 ```
-create_public_file_link(path: "work/acme/PROPOSAL.pdf", purpose: "share", minutes: 1440)
+create_public_file_link(path: "work/acme/PROPOSAL.pdf", purpose: "share")
+create_public_file_link(path: "work/acme/PROPOSAL.pdf", purpose: "share", minutes: 120)
 ```
 
 A share link also needs a **human Approve click** — the card names the file and the duration.
 That is deliberate: it publishes a file to anyone on the internet who has the URL, and a download
 that already happened cannot be recalled.
 
-When you hand over a share link, say plainly how long it lives and that anyone with the URL can
-open it. Do not describe it as private or secure.
+When you hand over a share link, say plainly how long it lives (24 hours unless they named a
+duration) and that anyone with the URL can open it. When they did not name a duration, offer to
+make one with a different duration (up to 48 hours). Do not describe it as private or secure.
 
 ### Managing them
 
@@ -115,6 +119,6 @@ open it. Do not describe it as private or secure.
   the folder at mint time *and* again on every fetch. That holds even in a channel whose container
   mounts the operator home: a mounted host path is readable by your tools, it is not publishable.
 - **No permanent link.** 48 hours is the hard ceiling, and there is no renewal that hides it —
-  mint a new one, with the person asking again.
+  mint a new one when the person asks for it again.
 - **No link to a symlink.** A file reached through a symlink is readable in the folder but is not
   exportable; copy it to a real path first if it genuinely needs to go out.

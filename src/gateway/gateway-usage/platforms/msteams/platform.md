@@ -109,7 +109,8 @@ conversation. The private file window previews text/Markdown (first 2,600 bytes)
 complete download; a `.docx` shows a read-only text preview (no formatting, no editing), and PDF
 and other binary files open after download. Slack-only tools are
 unavailable on Teams. A public download URL remains a separate `create_public_file_link` action:
-ask for its duration and wait for the original conversation's native Approve card.
+it lives 24 hours unless the person named a duration (48 hours at most) — do not ask first — and
+waits for the original conversation's native Approve card.
 
 Personal Composio tokens can be saved or disconnected under `/settings` → MCPs →
 **My connections**. Inputs are masked and never prefilled. Do not ask anyone to paste credentials

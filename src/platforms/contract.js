@@ -134,6 +134,10 @@ export const CAPABILITY_SPEC = Object.freeze({
   //              Chat, behind an operator prerequisite — see platforms/googlechat/code-spaces.ts)
   codeChannels: { default: "none", values: ["none", "native", "space"] },
   threadForks: { default: false },
+  // `/fork :shortcut …` onto another license or harness: the new thread starts a fresh session on
+  // the shortcut's runtime from a bounded replay of the source thread's history, read with the
+  // surface's own history reader. Without it a typed fork keeps the source license and says why.
+  forkShortcuts: { default: false },
   // Actions people pick on a message from its own menu (Slack message shortcuts, a Teams
   // action-based message extension). Google Chat apps have no message menu.
   messageActions: { default: false },

@@ -11,6 +11,10 @@
   stay visible. Existing admin containers are rebuilt on their next turn, and a container whose
   hidden login file was replaced by a token refresh is rebuilt before its next turn. Takes effect
   after a gateway restart; no image rebuild is needed.
+- Asking for a share link to a file without naming a duration now produces a 24-hour public link
+  straight away instead of a question first; the agent then says it lasts 24 hours, that anyone
+  with the URL can open it, and offers a different duration. A duration you name is used as given,
+  48 hours remains the ceiling and the Approve card still names the file and the duration.
 - Teams and Google Chat: two new commands. `/home` shows the conversations you can talk in (the
   same rule as Slack's App Home: only conversations you may use and are a member of), your open
   conversations with links, and a private sign-in link to your Activity page. `/pending` lists the
@@ -23,6 +27,13 @@
   shortened), as on Google Chat and Slack — no more "what are you talking about?". It needs the
   same setup as reading Teams history (all-message events on); personal chats are not read. If
   the messages can't be read, the agent answers as before.
+- Google Chat: `/fork :shortcut <message>` now forks onto the runtime a model shortcut names, as on
+  Slack. On another license or harness the new thread starts fresh from this thread's recent
+  messages; that needs the Workspace administrator's approval of the app's message-history scope,
+  and without it the fork is refused with the reason instead of quietly keeping the old license.
+- Google Chat on the HTTP endpoint: `/files` and `/model` open as windows only you can see, like
+  Settings and Variables. Browse folders and open files inside the window; for the model, pick the
+  model, then its effort, then whether it applies to this thread or the whole conversation.
 - Calls and chat now manage several conversations at once from one place. Chat with the agent in
   your direct message (all your conversations) or in a channel thread (that channel's
   conversations): ask what is open, search everything in a channel, read a thread, or send work

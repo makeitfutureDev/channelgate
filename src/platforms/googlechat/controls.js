@@ -18,9 +18,10 @@ import { chatText, chatButtons, chatAction, chatDialogAction, chatLink, chatCard
 import { googleChatHelpText, createGoogleChatHelpCard } from './help.js';
 import { buildGoogleChatSettings, handleGoogleChatSettings, createGoogleChatSettingsContext } from './settings.js';
 import { parseSettingsCommand, GOOGLE_CHAT_SETTINGS_USAGE } from './settings-commands.js';
-import { handleGeneral } from '../msteams/settings-general.js';
+import { handleGeneral, generalRuntimeScopes } from '../msteams/settings-general.js';
 import { verifyMenuAction, menuActionData } from './reply-menu.js';
 import { createGoogleChatDialogs } from './dialogs.ts';
+import { createGoogleChatModelDialog } from './model-dialog.ts';
 import { handlePlatformApproval } from '../../slack/approvals.js';
 import { createConversationControls } from '../conversation-controls.js';
 import { createGoogleChatQueueControls } from './queue-controls.js';
@@ -75,7 +76,6 @@ export function createGoogleChatControls({ connector, conversation = createConve
   const states = new Map();
   const queue = createGoogleChatQueueControls({ connector, conversation, log });
   const background = createGoogleChatBackgroundControls({ connector, log });
-  const dialogs = createGoogleChatDialogs({ connector, authorize, actionData: googleChatActionData, controlMessage: googleChatControlMessage, now, log });
   // What this CONNECTION delivers (connection.ts): clicks and dialogs over the HTTP endpoint only.
   const interactive = () => connector.capabilities?.buttons === true;
   const dialogsOpen = () => interactive() && connector.capabilities?.modals === true;
@@ -135,6 +135,49 @@ export function createGoogleChatControls({ connector, conversation = createConve
     widgets.push(chatButtons(actions));
     return chatCard('File preview', widgets);
   }
+  // One file-browser click, on a posted card (onCard) or inside the files dialog: the listing, a
+  // file's preview, or the uploader link — each against the freshly authorized workspace.
+  async function fileCard(action, data, state, id, context) {
+    if (action === 'files.browse' || action === 'files.preview') {
+      state.relative = normalizeRelativePath(data.relative || '');
+      if (data.page != null && (!Number.isSafeInteger(data.page) || data.page < 0)) throw controlError('Invalid file page.');
+      state.page = data.page || 0;
+      return action === 'files.preview' ? preview(state, id, context) : files(state, id, context);
+    }
+    if (action === 'files.upload') {
+      if (!canEditChannelFiles(effectiveMeta(context.meta), { isAdminUser: context.userIsAdmin })) throw controlError('This workspace is read-only for you.');
+      const relative = normalizeRelativePath(data.relative || '');
+      await resolveVisiblePath(context.root, relative, { kind: 'directory' });
+      return chatCard('Upload files', [chatText('Files will be saved into this conversation workspace.'), chatButtons([
+        chatLink('Open uploader', createFileUploadGrantUrl({ ...grant(state), baseUrl: linkBase(), relative })), fileAction('Back to files', 'browse', id, { relative }),
+      ])]);
+    }
+    throw new Error('Unsupported card action.');
+  }
+  // The dialog windows (HTTP endpoint connection, dialogs.ts): the file browser and the model
+  // picker beside the built-in settings window. Their clicks are answered inside the request and
+  // never queued; each one re-authorizes the opener against the conversation's workspace.
+  const filesView = {
+    prefix: 'files.',
+    kinds: {
+      files: sealed => ({ kind: 'files', relative: normalizeRelativePath(sealed.relative || '') }),
+      file: sealed => ({ kind: 'file', relative: normalizeRelativePath(sealed.relative || '') }),
+    },
+    async open(state, id) {
+      await rememberIdentity(state.message.userId, state.message.raw?.senderName);
+      const context = await authorize(grant(state), { connector });
+      state.meta = context.meta;
+      return state.kind === 'file' ? preview(state, id, context) : files(state, id, context);
+    },
+    async handle(action, data, state, id) {
+      const context = await authorize(grant(state), { connector });
+      state.meta = context.meta;
+      return fileCard(action, data, state, id, context);
+    },
+    back: (state, id) => fileAction('Back to files', 'browse', id, { relative: '' }),
+  };
+  const modelView = createGoogleChatModelDialog({ connector, authorize, runtimeScopes: generalRuntimeScopes, handleGeneral });
+  const dialogs = createGoogleChatDialogs({ connector, authorize, actionData: googleChatActionData, controlMessage: googleChatControlMessage, now, log, views: [filesView, modelView] });
   async function open(state, kind) {
     prune(); const id = randomUUID();
     state = { ...state, expires: now() + 15 * 60_000, kind, messageId: '' };
@@ -180,20 +223,25 @@ export function createGoogleChatControls({ connector, conversation = createConve
     }
     return chatCard('Conversation files', widgets);
   }
-  // HTTP endpoint connection: /settings and /secrets post a private launcher whose button opens the
-  // settings DIALOG. The button is a sealed reply-menu action: it carries no state and survives a
-  // restart, and the dialog re-authorizes whoever opens it.
-  async function launcher(args, kind) {
+  // HTTP endpoint connection: /settings, /secrets, /files and /model post a private launcher whose
+  // button opens the matching DIALOG. The button is a sealed reply-menu action: it carries no state
+  // and survives a restart, and the dialog re-authorizes whoever opens it.
+  const LAUNCHERS = {
+    settings: { title: 'Conversation settings', button: 'Open settings', text: 'Opens a settings window only you can see. Variable values are write-only: they are never shown or prefilled.', typed: true },
+    secrets: { title: 'Conversation variables', button: 'Open variables', text: 'Opens a settings window only you can see. Variable values are write-only: they are never shown or prefilled.', typed: true },
+    files: { title: 'Conversation files', button: 'Open files', text: 'Opens a file browser only you can see: open folders and files, download, edit eligible text, or upload with write access.' },
+    model: { title: 'Session model', button: 'Choose model', text: 'Opens a window only you can see: choose a model, then its effort, then whether it applies to this thread or the whole conversation.' },
+  };
+  async function launcher(args, kind, relative = '') {
     await rememberIdentity(args.message.userId, args.message.raw?.senderName);
-    const button = chatDialogAction(kind === 'secrets' ? 'Open variables' : 'Open settings', `menu.${kind}`, '', menuActionData({ kind,
-      conversationId: args.message.rawConversationId, sessionKey: args.sessionKey, authorId: args.message.userId }));
-    const opened = chatCard(kind === 'secrets' ? 'Conversation variables' : 'Conversation settings', [
-      chatText('Opens a settings window only you can see. Variable values are write-only: they are never shown or prefilled.'),
-      chatButtons([button])]);
-    const card = validateChatCard({ ...opened, sections: [...opened.sections,
+    const shown = LAUNCHERS[kind];
+    const button = chatDialogAction(shown.button, `menu.${kind}`, '', menuActionData({ kind,
+      conversationId: args.message.rawConversationId, sessionKey: args.sessionKey, authorId: args.message.userId, relative }));
+    const opened = chatCard(shown.title, [chatText(relative ? `${shown.text} Opens on /${relative}.` : shown.text), chatButtons([button])]);
+    const card = !shown.typed ? opened : validateChatCard({ ...opened, sections: [...opened.sections,
       { header: 'Typed commands', collapsible: true, uncollapsibleWidgetsCount: 0, widgets: [chatText(GOOGLE_CHAT_SETTINGS_USAGE)] }] });
     const sent = await connector.postCard({ conversationId: args.message.rawConversationId, threadKey: args.message.threadKey,
-      card, text: kind === 'secrets' ? 'Conversation variables' : 'Conversation settings', privateTo: args.message.raw?.senderName || args.message.userId });
+      card, text: shown.title, privateTo: args.message.raw?.senderName || args.message.userId });
     rememberReplySession(args.message.conversationId, sent?.messageId, args.sessionKey);
     return sent;
   }
@@ -225,7 +273,7 @@ export function createGoogleChatControls({ connector, conversation = createConve
     }
     try {
       if (name === 'sendfile' && !command[2]?.trim()) throw controlError('Use /sendfile followed by a workspace-relative file path.');
-      if ((name === 'settings' || name === 'secrets') && dialogsOpen()) { await launcher(args, name); return true; }
+      if (name !== 'sendfile' && dialogsOpen()) { await launcher(args, name, name === 'files' ? normalizeRelativePath(command[2]?.trim() || '') : ''); return true; }
       await open({ ...args, tab: name === 'secrets' ? 'secrets' : 'general', relative: normalizeRelativePath(command[2]?.trim() || '') },
         name === 'sendfile' ? 'file' : name === 'files' ? 'files' : 'settings');
     } catch (error) { await args.reply(googleChatControlMessage(error)); }
@@ -272,19 +320,7 @@ export function createGoogleChatControls({ connector, conversation = createConve
         const url = createConversationSettingsGrantUrl({ ...grant(state), baseUrl: linkBase(), tab: ['mcp', 'you'].includes(data.page) ? 'mcp' : 'secrets' });
         card = chatCard('Private settings', [chatText('Enter credentials only in this private browser form.'), chatButtons([chatLink('Open private settings', url), chatAction('Back to settings', 'settings.page', data.stateId, { page: ['mcp', 'you'].includes(data.page) ? data.page : 'secrets' })])]);
       } else if (action.startsWith('settings.')) card = await handleGoogleChatSettings(action, data, state, data.stateId, { connector, authorize });
-      else if (action === 'files.browse' || action === 'files.preview') {
-        state.relative = normalizeRelativePath(data.relative || '');
-        if (data.page != null && (!Number.isSafeInteger(data.page) || data.page < 0)) throw controlError('Invalid file page.');
-        state.page = data.page || 0;
-        card = action === 'files.preview' ? await preview(state, data.stateId, context) : await files(state, data.stateId, context);
-      } else if (action === 'files.upload') {
-        if (!canEditChannelFiles(effectiveMeta(context.meta), { isAdminUser: context.userIsAdmin })) throw controlError('This workspace is read-only for you.');
-        const relative = normalizeRelativePath(data.relative || '');
-        await resolveVisiblePath(context.root, relative, { kind: 'directory' });
-        card = chatCard('Upload files', [chatText('Files will be saved into this conversation workspace.'), chatButtons([
-          chatLink('Open uploader', createFileUploadGrantUrl({ ...grant(state), baseUrl: linkBase(), relative })), fileAction('Back to files', 'browse', data.stateId, { relative }),
-        ])]);
-      } else throw new Error('Unsupported card action.');
+      else card = await fileCard(action, data, state, data.stateId, context);
       await connector.updateCard({ conversationId: event.rawConversationId, messageId: state.messageId, card, text: 'Conversation controls' });
     } catch (error) {
       log.warn?.('[googlechat] card action could not be completed');

@@ -57,7 +57,8 @@ Chat app has exactly **one** connection setting, and ChannelGate's Settings → 
 - **HTTP endpoint URL** (step 9). Google POSTs every interaction event — messages, membership,
   commands and clicks — to `<Public URL>/api/googlechat/events`, each request signed with a Google
   ID token that the endpoint verifies before anything else happens, and waits for a synchronous
-  answer. Buttons work, and **Settings** and **Variables** open as native dialogs. The Pub/Sub topic
+  answer. Buttons work, and **Settings**, **Variables**, **Files** and `/model` open as native
+  dialogs. The Pub/Sub topic
   and subscription become **optional**: they are needed only for reaction and edit events
   (Workspace Events, step 8).
 
@@ -171,9 +172,9 @@ short-circuit that.
    4. On the Chat API Configuration page set **Connection settings → HTTP endpoint URL** to that
       exact URL (for a standalone app choose the *HTTP endpoint URL* authentication audience unless
       you entered the project number) and **Save**.
-   5. **Test:** mention the app, then press **Files** under its answer: a private "Conversation
-      files" card must open with no red error line. Press **Settings**: a settings dialog only you
-      can see must open. Switching both settings back to the topic restores the Pub/Sub behaviour;
+   5. **Test:** mention the app, then press **Files** under its answer: a "Conversation files"
+      dialog only you can see must open with no red error line. Press **Settings**: a settings
+      dialog must open. Switching both settings back to the topic restores the Pub/Sub behaviour;
       the endpoint keeps answering `401` to anything Google did not sign for this app.
 
    Every request is verified before it is read: RS256 against Google's published keys, issuer
@@ -245,6 +246,10 @@ short-circuit that.
   requester from a copy of the source thread's engine session; the source thread gets the links.
   The copy waits for the source's running turn, and later messages to the source wait until every
   child has its copy. DMs, group chats and spaces without threads are refused with the reason.
+  `/fork :shortcut <new message>` forks onto the runtime an admin model shortcut names; onto
+  another license or harness the new thread starts fresh from the source thread's recent messages,
+  which needs the `chat.app.messages.readonly` app-scope approval (refused with the reason
+  without it).
   Over the HTTP endpoint the card's buttons decide it; over Pub/Sub the requester gets private
   signed decision links (or decides on the admin UI's Approvals page).
 - **Editing and pacing:** 1 write/sec per space, shared with every other app in it. ChannelGate

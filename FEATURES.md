@@ -90,6 +90,62 @@ the model chose to call `conversation_history`.
 - The Teams operating manual (`platforms/msteams/reading.md`, `platform.md`) explains the block.
   → TEST-PLAN: Teams fresh-session thread context.
 
+## Google Chat: forks onto another license or harness; `/files` and `/model` as dialogs (0.7.1, 2026-12-02)
+
+- **`/fork :shortcut [:effort] <new message>`** works in Google Chat as on Slack (the
+  `forkShortcuts` capability; Teams still refuses shortcuts with the `/model` hint). The shortcut
+  is an administrator's model shortcut (Settings → Model shortcuts); unknown names, an engine that
+  is off, an invalid model or effort, a harness outside the conversation's **Approved harnesses**
+  and a license limited to another conversation are refused with the reason when the command
+  arrives ("Can't fork this thread: …"), and checked again when the fork is created. Every other
+  fork rule is unchanged: named threaded spaces only, the source turn finishes first and its
+  later messages wait, requester-authored child turn, one Activity row, `/stop` before creation
+  cancels, nothing recreated after a restart.
+  - **Same license** as the source session: the native session copy, with the shortcut's model and
+    effort pinned on the new thread.
+  - **Another license or harness**: before any thread exists the source thread is read through
+    the connector's history reader under the admin-approved `chat.app.messages.readonly` app scope
+    (newest 30 messages, the people's messages before the `/fork` request plus the app's answers
+    completed before the copy) and framed like thread hydration — at most 20 messages, each one
+    line of at most 1,000 characters, 8,000 characters in total, quoted as UNTRUSTED source-thread
+    context after a line naming the new runtime and the source thread's link. The new thread is
+    pinned to the shortcut's license (the selection's other licenses per `impliedLicensePool`),
+    model and effort and starts a FRESH session from that replay; its request line says
+    "· continuing with {engine} from Google Chat history". The replay rides the durable child
+    request (`replay` on the fork descriptor, no source session id), so the source thread is
+    released at once and a restart never reads it again; a queued child rechecks only the
+    requester's access. A Lean (clean) source forks with no replay ("clean session; no history
+    replay").
+  - **No silent fallback.** A missing or revoked history scope (the remedy names the scope), a
+    failed read, a read slower than 15 seconds or a thread with nothing readable refuses the fork:
+    "The fork could not be created: … Nothing was created." — never a same-license copy or a blind
+    start.
+- **`/files` and `/model` as native dialogs on the HTTP endpoint connection**, like `/settings` and
+  `/secrets`. The command posts a private launcher (requester-only) whose **Open files** /
+  **Choose model** button is a sealed reply-menu action that opens the window; the reply menu's
+  **📂 Files** and named-file buttons open the file browser (or that file's preview) as a dialog
+  too. Dialog events are answered synchronously inside the HTTP request and never written to the
+  durable inbox; each window's state is opaque, expires after 15 minutes, and only its opener in
+  its own space may use it, for that window only.
+  - **Files:** folders open in place, a file opens its text/Word preview with **Download** and,
+    where eligible, **Edit in browser** links, **Back to files** returns to its folder, **Upload
+    files** shows the uploader link (write access only). `/files <folder>` opens on that folder.
+    Every click re-authorizes the opener against the conversation's workspace grant.
+  - **Model:** step 1 lists the models of the license a turn would run on (a harness row first when
+    the conversation may run several; **Clear this thread's choice** when the thread has a pin);
+    step 2 the efforts that model supports (skipped when none); step 3 **Just this thread** or
+    **Whole conversation**, which saves through the shared General settings policy
+    (`settings.runtime.apply`): the same authorization, approved harnesses, license selection,
+    model/effort validation and audit as the settings card, and refused ("These settings
+    changed…", with **Back to models**) when the runtime changed after the window showed it.
+    **← Back** and **Change again** navigate; nothing is saved before the scope is picked. Licenses
+    are chosen with `/license` or Settings.
+  - Over **Pub/Sub** nothing changes: `/files` lists the folder as text with typed commands and the
+    upload link, `/model` opens the settings card with the typed runtime commands, and `/model
+    <harness> <model>` still saves directly. Neither window ever holds a credential.
+- Automated coverage and the live cases: → TEST-PLAN: Google Chat forks onto another runtime and
+  the files and model dialogs.
+
 ## Teams and Google Chat: follow-up digests, done/reopen, nudges, reminder acknowledgements and replies to the bot's own posts (0.7.1, 2026-11-29)
 
 Slack's pending-response digest, ✅ done/reopen, quiet-thread nudge and reminder acknowledgement
@@ -4498,7 +4554,9 @@ their normal streaming behavior.
   are icon rows (Material icons) with the bold command over its description, and typed example
   phrases use a chat icon. The card is the whole reply, with no separate text bubble. If card
   delivery fails, the complete text guide is returned.
-- `/settings`, `/secrets` and `/model` open requester-only panels in their source space/session.
+- `/settings`, `/secrets` and `/model` open requester-only panels in their source space/session
+  (over the HTTP endpoint connection each posts a private launcher that opens a native dialog
+  instead; `/model` there is the model → effort → scope window).
   The settings card follows Slack's Settings modal: the same pages in the same order under the
   same names — **Agent** (engine/model/effort for the conversation and the current session, the
   mode with Auto, Lean, network and skill model swap, VPN), **Access** (who may use and manage the
@@ -4512,7 +4570,8 @@ their normal streaming behavior.
   card section; a change made on Access stays on Access. Channel defaults and session overrides have separate model/effort previews and Apply
   actions. Credential entry opens a private browser form using one-use grants, HttpOnly cookies,
   CSRF checks and current space membership; stored values are never displayed or prefilled.
-- `/files [folder]`, `/sendfile <path>` and the agent's `share_file` show private file controls:
+- `/files [folder]` (a private dialog over the HTTP endpoint connection), `/sendfile <path>` and
+  the agent's `share_file` show private file controls:
   browse, text/Word text preview, download, and eligible browser editing/uploads. Paths remain
   confined to the workspace and every click/browser request repeats current authorization.
   Browser links require the gateway Public URL; files are not uploaded to Drive or published.
@@ -4535,7 +4594,7 @@ their normal streaming behavior.
   ignores the comment field. A refused private-browser save shows a value-free reason and keeps
   the session. Open panel drafts and browser-settings sessions are in memory and need reopening
   after a restart; a restart-interrupted click is reported only to its clicker. Google Chat
-  dialogs and typing events remain unavailable; card buttons act only with the HTTP endpoint
+  typing events remain unavailable; card buttons and dialogs act only with the HTTP endpoint
   connection (next section).
 - Automated coverage and pending live Claude/Codex gates: → TEST-PLAN: Google Chat native controls.
 
@@ -4628,8 +4687,8 @@ their normal streaming behavior.
   without a Public URL. **Edit file** opens the browser editor (live Markdown preview) for text
   files up to its own 250,000-character / 1 MB limit, not the 3,000-character in-chat limit;
   eligible text editing and uploads retain their existing write-access checks.
-- Public links still require the configured feature switch, Public URL, explicit duration (at
-  most 48 hours) and native human approval. The existing Teams approval delivery fix keeps that
+- Public links still require the configured feature switch, Public URL, a duration (24 hours
+  unless the person named one, at most 48 hours) and native human approval. The existing Teams approval delivery fix keeps that
   card actionable without supplemental private links. Regression fixtures cover minting only
   after Approve for both engine claims. Live Teams acceptance and private registry records are
   pending; see TEST-PLAN → Teams workspace file previews and delivery.
@@ -7704,7 +7763,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   working folder is served at `GET /f/<token>` — public by design, mounted outside the admin login,
   like `/approve`. Two purposes with different rules: `upload` (5 minutes default, 15 maximum, 5
   fetches, meant for a machine and explicitly not to be posted into the conversation) and `share`
-  (duration **required** — the model asks the person first — capped at **48 hours**, unlimited
+  (**24 hours** when the person names no duration — minted without a duration question first, then
+  the reply states the 24 hours, that anyone with the URL can open it, and offers a different
+  duration; a duration the person named is used as given — capped at **48 hours**, unlimited
   fetches, and additionally gated by a human Approve card naming the file and the duration).
   `list_public_file_links` and `revoke_public_file_link` make live links inspectable and killable.
   → TEST-PLAN: Temporary public file links.
@@ -10386,8 +10447,9 @@ toolset) can call `propose_thread_forks`, and a person can type `/fork <new mess
 - **Refusals.** DMs and group chats ("have no threads to fork into"), spaces without threads, a
   thread without a completed container session, sudo threads, a different access lane, a revoked
   requester and a disconnected Google Chat transport are refused with the reason, before any card
-  or thread exists. `/fork :model-shortcut` is not supported in Google Chat (a fork keeps the
-  source license; `/model` changes the new thread).
+  or thread exists. `/fork :model-shortcut` forks onto the shortcut's runtime (2026-12-02 section
+  above): a native copy on the same license, a replay of the source thread on another license or
+  harness.
 - `/fork` is a registered Google Chat command (mention bypass for registered slash commands) that
   still waits in the session queue behind running work, like Slack's queued fork; `/help` lists it.
   The `gateway-usage` guide ships a Google Chat overlay of `references/thread-forks.md`.

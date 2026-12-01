@@ -37,9 +37,11 @@ export const UPLOAD_LINK_DEFAULT_MINUTES = 5;
 export const UPLOAD_LINK_MAX_MINUTES = 15;
 export const UPLOAD_LINK_MAX_DOWNLOADS = 5;
 
-// A share link is handed to a person, so the duration is theirs to choose — but 48h is the hard
-// ceiling the operator asked for, and an unbounded link is a credential nobody can remember to
-// revoke.
+// A share link is handed to a person. When they did not name a duration it lives 24 hours — the
+// operator's rule is to mint it without a duration question first and then say how long it lasts,
+// offering another duration. A duration they did name is used as given, up to 48h, the hard
+// ceiling the operator asked for: an unbounded link is a credential nobody can remember to revoke.
+export const SHARE_LINK_DEFAULT_MINUTES = 24 * 60;
 export const SHARE_LINK_MAX_MINUTES = 48 * 60;
 
 // How long a dead row is kept for the audit trail.
@@ -73,17 +75,16 @@ function rowToRecord(row) {
 /**
  * Turn a caller-supplied duration into the minutes this purpose actually allows.
  *
- * `share` requires an explicit duration on purpose: the operator's rule is that a human-facing
- * link is only ever minted after someone said how long it should live, so there is no default to
- * fall back on. Over-long is an error rather than a silent clamp — a caller who asked for a week
- * should be told it got 48 hours, not discover it later.
+ * An omitted duration takes the purpose's default: 5 minutes for `upload`, 24 hours for `share`
+ * (the operator's rule: a person who asked for a link without naming a duration gets a 24-hour
+ * link, told afterwards, rather than a question first). Over-long is an error rather than a silent
+ * clamp — a caller who asked for a week should be told it got 48 hours, not discover it later.
  */
 export function resolveLinkMinutes(purpose, minutes) {
   if (!PUBLIC_FILE_LINK_PURPOSES.includes(purpose)) throw new Error(`unknown public link purpose "${purpose}"`);
   const max = purpose === "share" ? SHARE_LINK_MAX_MINUTES : UPLOAD_LINK_MAX_MINUTES;
   if (minutes === undefined || minutes === null || minutes === "") {
-    if (purpose === "share") throw new Error("a share link needs an explicit duration in minutes — ask how long it should stay live");
-    return UPLOAD_LINK_DEFAULT_MINUTES;
+    return purpose === "share" ? SHARE_LINK_DEFAULT_MINUTES : UPLOAD_LINK_DEFAULT_MINUTES;
   }
   const value = Number(minutes);
   if (!Number.isFinite(value) || value <= 0) throw new Error("the link duration must be a positive number of minutes");

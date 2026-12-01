@@ -18,6 +18,7 @@
 import { parseChannelFork, channelForks } from '../channel-forks.ts';
 import { googleChatAdapter } from '../googlechat.js';
 import { isSpaceName, isThreadName, isMessageName } from './api.js';
+import { platformSupports } from '../registry.js';
 
 const SPACE_TTL_MS = 10 * 60_000;
 // Named spaces with real threads (THREADED_MESSAGES) or topics (GROUPED_MESSAGES, the legacy
@@ -32,7 +33,7 @@ export function googleChatThreadUrl(space, thread) {
   if (!s || !t || t[1] !== s[1]) return '';
   return `https://chat.google.com/room/${encodeURIComponent(s[1])}/${encodeURIComponent(t[2])}`;
 }
-export const parseForkCommand = text => parseChannelFork(text, 'Google Chat', 'a named, threaded space');
+export const parseForkCommand = text => parseChannelFork(text, 'Google Chat', 'a named, threaded space', { shortcuts: platformSupports('googlechat', 'forkShortcuts') === true });
 
 export function createGoogleChatThreadForks({ connector, conversation, formatText = null, now = Date.now, log = console } = {}) {
   if (!connector || !conversation?.execute) throw new TypeError('Google Chat thread forks need the connector and the conversation lanes');

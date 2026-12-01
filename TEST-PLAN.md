@@ -9951,8 +9951,9 @@ HTTP MCP server reached through an https URL plus a rewriting `fetch`. Token fix
 ## Temporary public file links
 
 - [x] `test/public-file-links.test.js`: the duration rules per purpose (upload defaults to 5 and is
-      capped at 15; share has NO default and is capped at 2880, with an over-long request refused
-      rather than clamped); only the token's SHA-256 is stored; a share link has no fetch cap while
+      capped at 15; share defaults to 1440 (24 hours) when no duration is given, uses a named
+      duration as given and is capped at 2880, with an over-long request refused rather than
+      clamped); only the token's SHA-256 is stored; a share link has no fetch cap while
       an upload link is exhausted after five; expiry, revocation and an unknown token are each
       refused and revocation is idempotent and channel-scoped; the fetch cap is claimed atomically
       under concurrent claims; listing is channel-scoped and the sweeper keeps dead rows for a week.
@@ -9964,15 +9965,23 @@ HTTP MCP server reached through an https URL plus a rewriting `fetch`. Token fix
       channel all fail closed; unknown, expired and revoked tokens return one byte-identical 404.
 - [x] `test/file-sharing-tools.test.js`: the tool is refused entirely while the switch is off or no
       Public URL is set, an upload link's reply states the 5-minute life, the fetch cap and "do not
-      post it", a share link with no duration is told to ask and one over 48 hours is told the
-      ceiling, and the listing never reprints a minted URL. The control-plane gate cards a `share`
-      link (naming the file and the duration) and returns null for `upload`.
+      post it", a share link with no duration is minted at once for exactly 24 hours (no "ask how
+      long" refusal), a named duration (120 minutes) is minted as given, one over 48 hours is told
+      the ceiling, the tool description and `minutes` schema tell the model not to ask first, to
+      state the 24 hours and to offer another duration, and the listing never reprints a minted
+      URL. The control-plane gate cards a `share` link (naming the file and the duration — "24
+      hours" when the call names none) and returns null for `upload`.
 - [x] `test/file-download.test.js` still passes with the Slack download router refactored onto the
       shared confined open — the symlink-race behaviour it pins is unchanged.
-- [ ] Live acceptance, Claude and Codex: with the gateway switch ON and a Public URL set, ask for a
-      link to a file in the channel folder. Require the agent to ask how long it should live before
-      minting, require an Approve card naming the file and duration, and require the posted link to
-      download the file from a browser with no gateway session. Then ask for 5 days and require the
+- [ ] Live acceptance, Claude and Codex (FSHARE-04, owner decision 2026-12-01): with the gateway
+      switch ON and a Public URL set, the Apps tester asks for a share link to a PDF it owns in the
+      channel folder WITHOUT naming a duration. Pass only when the agent asks no duration question,
+      exactly one Approve card appears naming the file and "24 hours", and after Approve the reply
+      states the link lasts 24 hours, that anyone with the URL can open it, and offers a different
+      duration; `list_public_file_links` shows one share link expiring ~24 hours after creation.
+      Then ask for a link "for 2 hours": pass only when the card and reply say 2 hours (used as
+      given, no question). Require the posted link to download the file from a browser with no
+      gateway session. Then ask for 5 days and require the
       48-hour ceiling to be stated, not silently applied. Revoke it with `revoke_public_file_link`
       and require the URL to 404 immediately. Finally turn the Settings switch off and require the
       same URL to 404 while the file is still perfectly readable inside the channel.
@@ -19788,8 +19797,9 @@ Run cases 1–4 once with the channel's runtime on Claude and once on Codex (`/m
 3. **GCHAT-FORK-CMD-CLAUDE-01 / GCHAT-FORK-CMD-CODEX-01 — typed `/fork`.** In the source thread A
    sends "@app /fork What is our project marker, and what should we name the beta?". Pass: one new
    thread "↪️ A Fork: What is our project marker…", the source thread answers "↪️ Fork started in a
-   new thread" with a working link, and the fork's answer names the marker. "@app /fork :fast hi"
-   is refused with the model-shortcut sentence and creates nothing.
+   new thread" with a working link, and the fork's answer names the marker. "@app /fork :nosuch hi"
+   is refused with "Unknown model shortcut `:nosuch`" and creates nothing (shortcut forks:
+   GCHAT-FORK-MODEL-* below).
 4. **GCHAT-FORK-STOP-CLAUDE-01 / GCHAT-FORK-STOP-CODEX-01 — stop before the copy.** A starts a long
    count, approves a two-fork card, then sends "@app /stop" in the source thread. Pass: the count
    stops, the source thread says the forks were stopped before creation and nothing was created;
@@ -19805,6 +19815,93 @@ Run cases 1–4 once with the channel's runtime on Claude and once on Codex (`/m
 
 Record message links, card screenshots, footers and Activity evidence per engine in the private QA
 registry. Automated fakes do not establish live acceptance.
+
+## Google Chat forks onto another runtime and the files and model dialogs (0.7.1, 2026-12-02)
+
+Automated:
+
+```sh
+node --test test/googlechat-thread-forks.test.js test/googlechat-http-connection.test.js \
+  test/googlechat-controls.test.js test/teams-thread-forks.test.ts test/slack-fork.test.js
+```
+
+- [x] `googlechat-thread-forks`: `/fork :name [:effort] task` parses on Google Chat
+  (`forkShortcuts`), its usage names the shortcut form, Teams (no capability) still refuses with
+  the `/model` hint; `/fork :other :high …` onto Codex from a Claude source starts ONE child with
+  no `forkSourceSessionId`, whose text is the runtime line, the `[Source thread context …]`
+  UNTRUSTED block with the earlier human message and the app's answer (`(app)`), without the
+  `/fork` request, followed by the opening request; only the source thread is read, once; the
+  child thread is pinned to codex / the shortcut model / `high`; the request line says
+  "continuing with Codex from Google Chat history"; the source link is posted and a later source
+  message runs at once; the saved descriptor carries the replay, an empty `sourceSessionId` and a
+  session-free source snapshot. `/fork :same …` (same license) is the native copy with the
+  shortcut model and reads no history. An unapproved history scope, a connector without a history
+  reader and an empty history each refuse with the reason and "Nothing was created." and create no
+  root or child. Unknown shortcut, invalid effort and a harness outside Approved harnesses are
+  refused before anything is read. A Lean source forks with no replay. A replayed child left
+  queued by a restart runs once from its saved replay and is refused when the requester lost
+  access.
+- [x] `googlechat-http-connection`: `/files` over HTTP posts one private launcher whose
+  **Open files** button is OPEN_DIALOG; inside the dialog a folder opens, a file previews with a
+  Download link, **Back to files** returns, a stranger is refused and nothing is posted;
+  `/files docs` opens on that folder; a reply-menu file button opens its preview as a dialog.
+  `/model` over HTTP posts a private **Choose model** launcher; the dialog walks Step 1 → 2
+  (← Back returns) → 3, saves nothing before the scope, **Just this thread** pins the thread's
+  engine/model/effort, **Change again** → **Whole conversation** saves the channel model, a
+  stranger is refused and nothing is posted; a runtime changed after the window opened is
+  refused with "These settings changed" and **Back to models**; a forged model is refused. Over
+  Pub/Sub `/model` keeps the typed settings card. The reply menu opens Files, Variables, Settings
+  and named files as dialogs over HTTP.
+- [x] Unchanged: `googlechat-controls` (posted file/settings cards where the connection has no
+  dialogs), `slack-fork` (Slack shortcut forks), `teams-thread-forks`.
+
+Live acceptance (pending; nothing below has been executed). Fixture: the QA Google Chat app on the
+**HTTP endpoint** connection, a named QA space with threaded replies on a gateway serving this
+candidate, the Workspace administrator's approval of `chat.app.messages.readonly` granted (case 3
+needs a second, unapproved deployment or a temporarily revoked approval), the space's channel on
+Worker + Auto with Approved harnesses unset, both Claude and Codex enabled, and model shortcuts
+`:opus` → a Claude model and `:astra` → a Codex model (Settings → Model shortcuts). A is an
+approved member, B another approved member.
+
+1. **GCHAT-FORK-MODEL-CLAUDE-01 — Codex source, fork onto Claude.** In a new thread on Codex (`/model
+   codex` first) A sends "@app Remember the marker HERON-{date} and the colour teal. Reply READY."
+   After READY: "@app /fork :opus What marker and colour did we agree on?". Pass: one new thread
+   "↪️ A Fork: What marker…"; its request line reads "· continuing with Claude … from Google Chat
+   history"; the answer names HERON-{date} and teal with a Claude footer and the shortcut's model;
+   the source thread says "↪️ Fork started in a new thread"; a follow-up in the fork stays on
+   Claude; a message sent in the source right after the fork starts is answered without waiting
+   for the fork.
+2. **GCHAT-FORK-MODEL-CODEX-01 — Claude source, fork onto Codex.** Same as case 1 with the source on
+   Claude and "@app /fork :astra :high What marker and colour did we agree on?". Pass: the answer
+   names both with a Codex footer, the shortcut model and effort high; `/status` in the fork shows
+   Codex.
+3. **GCHAT-FORK-MODEL-SCOPE-01 (engine-independent) — no history scope, no fork.** With the history
+   scope not approved, A sends "@app /fork :astra hi" in a thread with an answer. Pass: the source
+   thread says "The fork could not be created: Reading earlier Google Chat messages needs … approval
+   for the scope https://www.googleapis.com/auth/chat.app.messages.readonly … Nothing was created."
+   and no new thread appears (not even a same-license fork).
+4. **GCHAT-FORK-MODEL-POLICY-01 (engine-independent) — refused runtimes.** With Approved harnesses
+   set to Claude only, "@app /fork :astra hi" → "Can't fork this thread: Codex … is not approved for
+   this conversation …"; "@app /fork :nosuch hi" → "Unknown model shortcut"; "@app /fork :opus :bogus
+   hi" → "Invalid effort". Pass: no thread for any of them.
+5. **GCHAT-DIALOG-FILES-01 (engine-independent) — files dialog.** A asks "@app create notes/qa.md
+   containing DIALOG-FILES-OK" (either engine), then sends "@app /files" and presses **Open
+   files**. Pass: a dialog opens and no new message appears in the space; **📁 notes** opens the
+   folder in the same dialog, **📄 qa.md** shows DIALOG-FILES-OK with **Download** (opens the
+   browser download) and **Edit in browser**, **Back to files** returns to `notes`; **📂 Files**
+   under an answer opens the same window; B pressing A's launcher sees "belong to the original
+   requester". Repeat once on the standalone app.
+6. **GCHAT-DIALOG-MODEL-01 — model dialog, Claude and Codex.** In a new thread A sends "@app /model"
+   and presses **Choose model**. Pass: Step 1 shows "Now: …" and the harness row; pick Codex, a
+   Codex model, effort high, **Just this thread**: the dialog says "Thread overrides updated";
+   "@app reply MODEL-DIALOG-OK" answers with the Codex footer and that model. **Change again** →
+   Claude, a Claude model, **Inherited default**, **Just this thread**: the next answer has a Claude
+   footer. **← Back** from step 2 returns to step 1 without saving. B pressing A's launcher is
+   refused. No message is posted by any step. Repeat **Whole conversation** once: a new thread's
+   `/status` shows the conversation default.
+7. **GCHAT-DIALOG-PUBSUB-01 (engine-independent) — Pub/Sub unchanged.** With the Pub/Sub connection,
+   "@app /files" lists the folder as text with typed commands and "@app /model" shows the settings
+   card's typed runtime commands; no OPEN_DIALOG launcher is posted.
 
 ### Startup rename migration admission (engine-independent)
 

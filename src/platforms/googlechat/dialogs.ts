@@ -1,4 +1,5 @@
-// Native Google Chat dialogs for conversation settings and variables (HTTP endpoint connection).
+// Native Google Chat dialogs (HTTP endpoint connection): conversation settings and variables, the
+// file browser (`/files`) and the session model picker (`/model`).
 //
 // Where Slack opens a modal, Google Chat opens a dialog: a button whose action carries
 // `interaction: "OPEN_DIALOG"` makes Chat send a REQUEST_DIALOG event, and the card in the
@@ -18,8 +19,13 @@
 //
 // Authority: the opening button is a sealed reply-menu action (reply-menu.js) bound to the space,
 // the session and the requester; Google's verified envelope names the clicker and the space. Each
-// later click names an opaque dialog state that only its opener, in its own space, may use, and the
-// shared settings policy re-authorizes the clicker on every action.
+// later click names an opaque dialog state that only its opener, in its own space, may use, and only
+// for the window that state belongs to; every view re-authorizes the clicker on every action (the
+// shared settings policy, the workspace grant of the file browser, the runtime policy of /model).
+//
+// A view (DialogView) is one kind of window: the reply-menu kinds that open it, the action prefix its
+// clicks use, its first page and its click handler. Settings is built in; the controls supply the
+// file browser and the model picker, which share their posted-card fallbacks with the Pub/Sub path.
 import { randomUUID } from "node:crypto";
 import { getChannelEntry, getChannelMeta } from "../../config/store.js";
 import { acquireKeyedLock } from "../../util/keyed-lock.js";
@@ -36,7 +42,7 @@ export type DialogEventType = "REQUEST_DIALOG" | "SUBMIT_DIALOG" | "CANCEL_DIALO
 export const DIALOG_DEADLINE_MS = 25_000;
 export const DIALOG_TTL_MS = 15 * 60_000;
 // The reply-menu kinds that open the settings window, and the page each opens on.
-const DIALOG_KINDS: Record<string, string> = { settings: "general", secrets: "secrets" };
+const SETTINGS_KINDS: Record<string, string> = { settings: "general", secrets: "secrets" };
 // Input names whose submitted strings are credentials: redacted out of any message we show.
 const SECRET_INPUTS = ["variableValue", "composioToken", "makeToolboxKey", "personalComposioToken", "imapPassword", "smtpPassword"];
 
@@ -51,7 +57,7 @@ export function closeDialogResponse({ addOn = false, text = "", ok = true }: { a
   return { actionResponse: { type: "DIALOG", dialogAction: { actionStatus: { statusCode: ok ? "OK" : "INVALID_ARGUMENT", ...(message ? { userFacingMessage: message } : {}) } } } };
 }
 
-interface DialogState {
+export interface DialogState {
   message: Json;
   entry: Json;
   meta: Json;
@@ -59,7 +65,20 @@ interface DialogState {
   tab: string;
   dialog: true;
   expires: number;
+  // The view this window belongs to (its action prefix); a click for another view is refused.
+  view: string;
   [key: string]: unknown;
+}
+
+export interface DialogView {
+  // The action prefix of every click inside this window ("files." → files.browse, files.preview…).
+  prefix: string;
+  // The reply-menu kinds that open it → the state fields the window starts with.
+  kinds: Record<string, (sealed: { kind: string; relative: string }) => Json>;
+  open: (state: DialogState, stateId: string) => Promise<Json>;
+  handle: (action: string, data: Json, state: DialogState, stateId: string) => Promise<Json>;
+  // The way back shown under a refusal inside the window.
+  back?: (state: DialogState, stateId: string) => Json | null;
 }
 
 export interface GoogleChatDialogOptions {
@@ -70,6 +89,7 @@ export interface GoogleChatDialogOptions {
   now?: () => number;
   deadlineMs?: number;
   log?: { warn?: (message: string) => void };
+  views?: DialogView[];
 }
 
 // The verified, normalized dialog event names a real space, an optional message and thread in it,
@@ -81,21 +101,36 @@ function verifiedEvent(event: Json): boolean {
     && (!event.threadKey || (isThreadName(event.threadKey) && String(event.threadKey).startsWith(`${space}/threads/`)));
 }
 
-export function createGoogleChatDialogs({ connector, authorize, actionData, controlMessage, now = Date.now, deadlineMs = DIALOG_DEADLINE_MS, log = console }: GoogleChatDialogOptions) {
+export function createGoogleChatDialogs({ connector, authorize, actionData, controlMessage, now = Date.now, deadlineMs = DIALOG_DEADLINE_MS, log = console, views = [] }: GoogleChatDialogOptions) {
   const states = new Map<string, DialogState>();
+  const settingsView: DialogView = {
+    prefix: "settings.",
+    kinds: Object.fromEntries(Object.entries(SETTINGS_KINDS).map(([kind, tab]) => [kind, () => ({ tab })])),
+    open: (state, id) => buildGoogleChatSettings(state, id, { connector, authorize }),
+    handle: (action, data, state, id) => {
+      // The browser form is the card's way to a credential; the window takes it directly.
+      if (action === "settings.private") throw new Error("Unsupported settings action.");
+      return handleGoogleChatSettings(action, data, state, id, { connector, authorize });
+    },
+    back: (state, id) => chatAction("Back to settings", "settings.page", id, { page: String(state.tab || "agent") }),
+  };
+  const allViews = [settingsView, ...views];
+  const viewForKind = (kind: string) => allViews.find(view => Object.hasOwn(view.kinds, kind)) || null;
+  const viewForAction = (action: string) => allViews.find(view => action.startsWith(view.prefix)) || null;
   const prune = () => {
     for (const [id, state] of states) if (state.expires <= now()) states.delete(id);
     while (states.size >= 500) states.delete(states.keys().next().value as string);
   };
   const render = (addOn: boolean, card: Json) => {
     const body = typeof connector.renderCard === "function" ? connector.renderCard(card) : card;
-    if (!body) throw new Error("The settings window could not be rendered.");
+    if (!body) throw new Error("This window could not be rendered.");
     return dialogResponse({ addOn, card: body });
   };
 
-  async function open(event: Json, action: string, data: Json): Promise<{ id: string; state: DialogState }> {
+  async function open(event: Json, action: string, data: Json): Promise<{ id: string; state: DialogState; view: DialogView }> {
     const sealed = verifyMenuAction(action, data);
-    if (!sealed || !DIALOG_KINDS[sealed.kind] || sealed.conversationId !== event.rawConversationId
+    const view = sealed ? viewForKind(sealed.kind) : null;
+    if (!sealed || !view || sealed.conversationId !== event.rawConversationId
       || (sealed.authorId && sealed.authorId !== event.userId)) throw controlError("These buttons belong to the original requester and conversation.");
     const entry = await getChannelEntry(event.conversationId);
     const meta = entry && await getChannelMeta(entry.slug);
@@ -104,9 +139,10 @@ export function createGoogleChatDialogs({ connector, authorize, actionData, cont
     const id = randomUUID();
     const state: DialogState = {
       message: { ...event, isDM: Boolean(meta.isDM), raw: { senderName: event.raw?.senderName || event.userResourceName || "" } },
-      entry, meta, sessionKey: sealed.sessionKey, tab: DIALOG_KINDS[sealed.kind], dialog: true, expires: now() + DIALOG_TTL_MS,
+      entry, meta, sessionKey: sealed.sessionKey, tab: "", dialog: true, expires: now() + DIALOG_TTL_MS, view: view.prefix,
+      ...view.kinds[sealed.kind](sealed),
     };
-    return { id, state };
+    return { id, state, view };
   }
 
   async function answer(event: Json, { type, addOn }: { type: DialogEventType; addOn: boolean }, scope: { submitted: Json; release: (() => void) | null; stateId: string }): Promise<Json> {
@@ -119,27 +155,28 @@ export function createGoogleChatDialogs({ connector, authorize, actionData, cont
     const { action, data } = actionData(event, { dialog: true });
     scope.submitted = data;
     if (action.startsWith("menu.")) {
-      const { id, state } = await open(event, action, data);
-      const card = await buildGoogleChatSettings(state, id, { connector, authorize });
+      const { id, state, view } = await open(event, action, data);
+      const card = await view.open(state, id);
       states.set(id, state);
       scope.stateId = id;
       return render(addOn, card);
     }
-    if (!action.startsWith("settings.") || action === "settings.private") throw new Error("Unsupported settings action.");
+    const view = viewForAction(action);
+    if (!view) throw new Error("Unsupported settings action.");
     scope.stateId = String(data.stateId || "");
     scope.release = await acquireKeyedLock("googlechat-dialogs", scope.stateId);
     prune();
     const state = states.get(scope.stateId);
-    if (!state || state.message.userId !== event.userId || state.message.conversationId !== event.conversationId) {
-      throw controlError("This settings window expired or belongs to another requester. Close it and open settings again.");
+    if (!state || state.view !== view.prefix || state.message.userId !== event.userId || state.message.conversationId !== event.conversationId) {
+      throw controlError("This window expired or belongs to another requester. Close it and open it again from the conversation.");
     }
     state.expires = now() + DIALOG_TTL_MS;
-    return render(addOn, await handleGoogleChatSettings(action, data, state, scope.stateId, { connector, authorize }));
+    return render(addOn, await view.handle(action, data, state, scope.stateId));
   }
 
   // Never throws: every outcome is an answer Chat can show inside the dialog.
   async function onDialog(event: Json, { type = "SUBMIT_DIALOG", addOn = false }: { type?: DialogEventType; addOn?: boolean } = {}): Promise<Json> {
-    if (!verifiedEvent(event)) return closeDialogResponse({ addOn, text: "This window is unavailable. Open settings again from the conversation.", ok: false });
+    if (!verifiedEvent(event)) return closeDialogResponse({ addOn, text: "This window is unavailable. Open it again from the conversation.", ok: false });
     const scope = { submitted: {} as Json, release: null as (() => void) | null, stateId: "" };
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<"timeout">(resolve => { timer = setTimeout(() => resolve("timeout"), deadlineMs); });
@@ -150,17 +187,18 @@ export function createGoogleChatDialogs({ connector, authorize, actionData, cont
       work.catch(() => {});
       const outcome = await Promise.race([work, deadline]);
       if (outcome === "timeout") {
-        log.warn?.("[googlechat] settings window answer exceeded its deadline");
-        return closeDialogResponse({ addOn, ok: false, text: "Settings took too long to answer. Reopen settings and check the current values before trying again." });
+        log.warn?.("[googlechat] dialog answer exceeded its deadline");
+        return closeDialogResponse({ addOn, ok: false, text: "This window took too long to answer. Reopen it and check the current values before trying again." });
       }
       return outcome;
     } catch (error) {
-      log.warn?.("[googlechat] settings window action could not be completed");
+      log.warn?.("[googlechat] dialog action could not be completed");
       const secrets = SECRET_INPUTS.map(name => scope.submitted?.[name]).filter((value): value is string => typeof value === "string");
       const reason = redactSecretValues(controlMessage(error), secrets);
       const state = scope.stateId ? states.get(scope.stateId) : null;
       const widgets: Json[] = [chatText(reason)];
-      if (state) widgets.push(chatButtons([chatAction("Back to settings", "settings.page", scope.stateId, { page: String(state.tab || "agent") })]));
+      const back = state ? allViews.find(view => view.prefix === state.view)?.back?.(state, scope.stateId) : null;
+      if (back) widgets.push(chatButtons([back]));
       try { return render(addOn, chatCard("Action unavailable", widgets)); }
       catch { return closeDialogResponse({ addOn, ok: false, text: reason }); }
     } finally {
