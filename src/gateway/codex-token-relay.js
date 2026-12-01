@@ -30,6 +30,7 @@ import { spawn } from "node:child_process";
 import { codexEngineHome, gatewayRoot } from "../config/paths.js";
 import { codexAuthCandidates } from "../engines/codex-auth.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
+import { runRelayRefreshTurn } from "./relay-refresh-turn.ts";
 import { jwtClaimSegments } from "./egress/placeholders.js";
 import { codexAuthProcessEnv } from "./channel-codex-paths.js";
 import { CODEX_NO_TELEMETRY } from "../engines/codex-telemetry.js";
@@ -115,7 +116,7 @@ export function readDaemonCodexApiKey(login, { readFileImpl = readFileSync } = {
 // One cheap turn in the login's own CODEX_HOME. Its answer is irrelevant; the side effect — the CLI
 // refreshing and persisting a fresh pair in THAT auth.json — is the point. Ephemeral (no session
 // files), the operator's config.toml ignored (no MCP servers, no profiles), read-only sandbox.
-export async function refreshDaemonCodexToken({ login = resolveCodexLogin(), spawnImpl = spawn, timeoutMs = 120_000, log = console } = {}) {
+export async function refreshDaemonCodexToken({ login = resolveCodexLogin(), spawnImpl = spawn, timeoutMs = 120_000, log = console, read = readDaemonCodexAccessToken } = {}) {
   const codexHome = login?.home || "";
   if (!codexHome) {
     log?.warn?.("[codex-relay] no resolved Codex login to refresh");
@@ -124,33 +125,15 @@ export async function refreshDaemonCodexToken({ login = resolveCodexLogin(), spa
   // Scratch cwd under the gateway root, never the login's own directory.
   const cwd = path.join(gatewayRoot(), "tmp", "codex-relay");
   mkdirSync(cwd, { recursive: true, mode: 0o700 });
-  await new Promise((resolve) => {
-    let child;
-    try {
-      child = spawnImpl(
+  await runRelayRefreshTurn({
+    harness: "codex", log, timeoutMs,
+    read: () => read(login),
+    spawn: () => spawnImpl(
         "codex",
         ["exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "-m", CODEX_RELAY_REFRESH_MODEL,
           "-c", 'model_reasoning_effort="low"', "-c", 'cli_auth_credentials_store="file"', "-c", CODEX_NO_TELEMETRY, "-s", "read-only", "Reply with exactly OK"],
         { cwd, env: codexAuthProcessEnv(codexHome), stdio: ["ignore", "ignore", "pipe"] },
-      );
-    } catch (e) {
-      log?.warn?.(`[codex-relay] host refresh turn could not start: ${e?.message || e}`);
-      return resolve();
-    }
-    let stderr = "";
-    child.stderr?.on("data", (chunk) => { stderr = `${stderr}${chunk}`.slice(-4000); });
-    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
-    timer.unref?.();
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      if (code !== 0) log?.warn?.(`[codex-relay] host refresh turn exited ${code}: ${stderr.trim().slice(-240).replace(/eyJ[A-Za-z0-9_.-]{20,}/g, "<jwt>")}`);
-      resolve();
-    });
-    child.on("error", (e) => {
-      clearTimeout(timer);
-      log?.warn?.(`[codex-relay] host refresh turn failed: ${e?.message || e}`);
-      resolve();
-    });
+      ),
   });
 }
 

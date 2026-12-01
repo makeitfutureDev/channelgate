@@ -8071,6 +8071,15 @@ are retired, bullet by bullet; everything else stands.
   container env raw. Spike: codex-cli 0.156.1 runs a turn on an access-only file, does not refresh on
   `last_refresh` age, and a refresh attempt with the empty refresh token is rejected (400
   `empty_string`). → TEST-PLAN: Codex login relay, strict secrets, static check (container-secrets P4).
+- **Daemon login refresh attempts are observable for Codex and Claude.** Both relay refresh
+  paths emit one `[codex-relay]` / `[claude-relay]` `host refresh turn` start record immediately
+  before spawn and one terminal record with the same random attempt ID. Records carry only
+  phase, outcome and expiry before/after when available. Outcomes distinguish `renewed`,
+  `unchanged`, `unreadable`, `nonzero-exit`, `spawn-error` and `timeout`; error followed by close
+  produces only one terminal record. CLI stdout/stderr, exception messages, account claims,
+  file paths and tokens are never included. Existing refresh thresholds, serialization and
+  Codex's six-hour unchanged-valid-token backoff remain in force. → TEST-PLAN: Relay refresh
+  observability; Codex login relay live refresh gate (CDX-05).
 - **Unruled secrets are withheld by default on new installs (container-secrets P4).**
   `containerEgressSecretsStrict` reads an absent value as ON, and the daemon stores it once at boot:
   `true` for a brand-new install, `false` for an install whose operator had configured it before

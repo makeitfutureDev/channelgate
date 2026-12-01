@@ -23,6 +23,7 @@ import { gatewayRoot } from "../config/paths.js";
 import { hasClaudeApiKey, resolveClaudeLogin } from "./claude-login.js";
 import { buildChildEnv } from "../engines/child-env.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
+import { runRelayRefreshTurn } from "./relay-refresh-turn.ts";
 
 export const RELAY_MIN_FRESH_MS = 30 * 60 * 1000;
 // The cheapest model that still exercises a real authenticated turn (≈ $0.001).
@@ -76,7 +77,7 @@ export function readDaemonClaudeAccount(source = resolveClaudeLogin()) {
 // side effect — Claude Code refreshing and persisting a fresh pair in THAT credentials file — is
 // the point. Running it in the operator's own config dir is the only way to renew the operator's
 // session, and it is byte-for-byte what their own shell does.
-export async function refreshDaemonClaudeToken({ source = resolveClaudeLogin(), spawnImpl = spawn, timeoutMs = 120_000, log = console } = {}) {
+export async function refreshDaemonClaudeToken({ source = resolveClaudeLogin(), spawnImpl = spawn, timeoutMs = 120_000, log = console, read = readDaemonClaudeAccessToken } = {}) {
   const home = source?.home || "";
   const configDir = source?.configDir || "";
   if (!home || !configDir) {
@@ -93,33 +94,15 @@ export async function refreshDaemonClaudeToken({ source = resolveClaudeLogin(), 
       if (/^(?:ANTHROPIC_|AWS_|CLAUDE_CODE_USE_|CLAUDE_CODE_OAUTH_TOKEN$)/.test(name)) delete env[name];
     }
   }
-  await new Promise((resolve) => {
-    let child;
-    try {
-      child = spawnImpl(
+  await runRelayRefreshTurn({
+    harness: "claude", log, timeoutMs,
+    read: () => read(source),
+    spawn: () => spawnImpl(
         "claude",
         ["-p", "Reply with exactly OK", "--max-turns", "1", "--model", RELAY_REFRESH_MODEL, "--output-format", "json", "--mcp-config", '{"mcpServers":{}}', "--strict-mcp-config",
           ...(source.isolatedProvider ? ["--setting-sources", "", "--tools", "", "--no-session-persistence"] : [])],
         { cwd, env, stdio: ["ignore", "ignore", "pipe"] },
-      );
-    } catch (e) {
-      log?.warn?.(`[claude-relay] host refresh turn could not start: ${e?.message || e}`);
-      return resolve();
-    }
-    let stderr = "";
-    child.stderr?.on("data", (chunk) => { stderr += chunk; });
-    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
-    timer.unref?.();
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      if (code !== 0) log?.warn?.(`[claude-relay] host refresh turn exited ${code}: ${stderr.trim().slice(0, 240)}`);
-      resolve();
-    });
-    child.on("error", (e) => {
-      clearTimeout(timer);
-      log?.warn?.(`[claude-relay] host refresh turn failed: ${e?.message || e}`);
-      resolve();
-    });
+      ),
   });
 }
 
