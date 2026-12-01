@@ -9,7 +9,7 @@ import { describeLicenseSelection, describeSelectionText, harnessSelection, lice
 import { licenseListText, readLicenseChoice } from './license-choice.js';
 import { dispatchChatFeature } from '../gateway/chat-feature.ts';
 import { loopStopNotice } from '../gateway/loops.js';
-import { forgetSessionContext, loopsStoppableBy, stopSessionLoops } from './session-controls.ts';
+import { forgetSessionContext, sessionLoopRows, stopSessionLoops } from './session-controls.ts';
 
 // How a saved /model reply starts. The native pickers that drive /model and then /effort read it
 // to tell a saved selection from a refusal, so the wording lives in one place.
@@ -80,18 +80,21 @@ export function createConversationControls() {
       {
         if (command === 'help') return await respond('Commands: /help, /home, /pending, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.');
         if (['stop', 'cancel', 'clear'].includes(command)) {
-          // A session's loop is that person's pending work too: its ticks resume this session.
-          const loops = loopsStoppableBy(message.conversationId, sessionKey, message.userId, authorIsAdmin);
-          if (!authorIsAdmin && (runQueue.handles(key).some(handle => handle.authorId !== message.userId)
-            || pending.authors.some(author => author !== message.userId) || loops.refused)) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
+          // The session's loop ends too. As on Slack, any admitted participant may stop a loop (its
+          // ticks, running or waiting, included); another person's REQUEST still needs its author
+          // or an administrator.
+          const loops = sessionLoopRows(message.conversationId, sessionKey);
+          const othersRequest = () => runQueue.handles(key).some(handle => handle.kind !== 'loop' && handle.authorId !== message.userId);
+          if (!authorIsAdmin && (othersRequest()
+            || pending.authors.some(author => author !== message.userId))) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
           if (runQueue.isClearing(key)) return await respond('This session is already being cleared.');
           const cancelled = await cancelPendingForSession?.({ conversationId: message.conversationId, sessionKey, authorId: message.userId, authorIsAdmin });
           if (cancelled?.changed) return await respond('This session’s queue changed while checking it. Please repeat the command.');
           if (cancelled?.allowed === false) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
-          if (!authorIsAdmin && runQueue.handles(key).some(handle => handle.authorId !== message.userId)) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
+          if (!authorIsAdmin && othersRequest()) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
           if (command === 'clear' && !runQueue.beginClear(key)) return await respond('This session is already being cleared.');
           // Durable first (as Slack's stop does): a tick waiting for the session finds its row gone.
-          const droppedLoops = loops.rows.length ? stopSessionLoops(message.conversationId, sessionKey) : 0;
+          const droppedLoops = loops.length ? stopSessionLoops(message.conversationId, sessionKey) : 0;
           const loopNote = droppedLoops ? ` ${loopStopNotice(droppedLoops)}` : '';
           const stopped = runQueue.abort(key);
           stopped?.active.controller?.abort();

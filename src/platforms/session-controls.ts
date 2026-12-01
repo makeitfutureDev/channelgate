@@ -2,8 +2,10 @@
 // counterparts of Slack's `/context`, `/compact`, the pending-work view and native `/loop`
 // pacing. Everything here is scoped to ONE session — the conversation plus the session key
 // ingest derived for the message (a native thread, a group chat's synthetic `group:<root>` key or
-// the conversation itself for a personal chat) — and follows the non-Slack author rule: only the
-// person who started a piece of work, or an organization admin, may stop it.
+// the conversation itself for a personal chat). A person's request follows the non-Slack author
+// rule: only its author, or an organization admin, may stop it. A loop follows Slack's rule: any
+// participant admitted to the conversation (`isAuthorized`, checked before any command) may stop
+// it, exactly as Slack's `stop`, 🛑, `/stop` and `/clear` drop a thread's loop for whoever sends them.
 //
 // Loops are the harness's own `/loop` (gateway/loops.js adopts its ScheduleWakeup/CronCreate
 // pacing as durable schedule rows). This module arms them after a delivered foreground turn,
@@ -111,11 +113,10 @@ export async function armSessionLoop({ connector, message, slug, sessionKey, wak
   }
 }
 
-// Every loop row of the session the actor may stop: their own, or all of them for an admin. A row
-// without a recorded creator belongs to nobody in particular, so only an admin may drop it.
-export function loopsStoppableBy(conversationId: string, sessionKey: string, actorId: string, actorIsAdmin: boolean): { rows: LoopRow[]; refused: boolean } {
-  const rows = threadLoops(conversationId, sessionKey) as LoopRow[];
-  return { rows, refused: !actorIsAdmin && rows.some((row) => !row.createdBy || row.createdBy !== actorId) };
+// Every loop row of the session. Any admitted participant may stop them all (Slack parity): the
+// loop's starter is shown by `/loop` and `/tasks`, but is not a precondition for stopping it.
+export function sessionLoopRows(conversationId: string, sessionKey: string): LoopRow[] {
+  return threadLoops(conversationId, sessionKey) as LoopRow[];
 }
 
 // Drop the session's pending ticks (durably, first) and abort a tick already running in its lane.
@@ -156,7 +157,6 @@ export function enterConversationLane(lanes: SessionLanes, { conversationId, ses
 }
 
 // ── the commands ──────────────────────────────────────────────────────────────────────────────
-const REFUSED = "Only the person who started it or an administrator may stop another person’s loop.";
 
 async function compactCommand({ slug, sessionKey, meta, reply }: { slug: string; sessionKey: string; meta: Record<string, unknown>; reply: Reply }): Promise<boolean> {
   const engine = await resolveThreadEngine(slug, sessionKey, meta);
@@ -181,7 +181,7 @@ function tasksText({ message, sessionKey, lanes, pending }: { message: Message; 
     : "⏳ Queued: nothing.");
   const loops = sessionLoopLines(message.conversationId, sessionKey, message.userId);
   lines.push(...(loops.length ? loops : ["🔁 Loop: none."]));
-  lines.push("Controls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Only the person who started a piece of work or an administrator may stop it.");
+  lines.push("Controls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Only a request’s author or an administrator may stop another person’s request; anyone here may stop the loop.");
   return lines.join("\n\n");
 }
 
@@ -210,9 +210,7 @@ export async function sessionControlCommand({ message, sessionKey, slug, meta, a
     await reply(lines.length ? `${lines.join("\n\n")}\n\n${LOOP_STOP_HINT}` : NO_LOOP);
     return true;
   }
-  const { rows, refused } = loopsStoppableBy(message.conversationId, sessionKey, message.userId, authorIsAdmin);
-  if (!rows.length) { await reply("No loop is running in this session."); return true; }
-  if (refused) { await reply(REFUSED); return true; }
+  if (!sessionLoopRows(message.conversationId, sessionKey).length) { await reply("No loop is running in this session."); return true; }
   await reply(loopStopNotice(stopSessionLoops(message.conversationId, sessionKey, lanes)));
   return true;
 }

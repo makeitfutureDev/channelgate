@@ -1,6 +1,7 @@
 // The session controls Teams and Google Chat share (src/platforms/session-controls.ts): /tasks,
 // /context, /compact, /loop [status|stop], loop arming from a delivered turn, loop cleanup on
-// /stop and /clear with the non-Slack author rule, and a scheduled loop tick serialized in the
+// /stop and /clear — any admitted participant may stop a loop (Slack's rule), while another
+// person's request keeps the non-Slack author rule — and a scheduled loop tick serialized in the
 // same session lane as people's turns.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -86,7 +87,7 @@ test("/compact is a turn on Claude Code and a named refusal on Codex", async () 
   assert.equal(await sessionControlCommand({ ...base, message: { ...base.message, trigger: "reaction" }, meta: { engine: "codex" } }), false, "reaction content is never a command");
 });
 
-test("/loop shows the session's loop and /loop stop follows the author rule", async () => {
+test("/loop shows the session's loop and any participant's /loop stop ends it, as on Slack", async () => {
   const channel = "teams:19:loopcmd@thread.v2", session = "group:loop-root";
   const replies = [];
   const run = (userId, text, authorIsAdmin = false) => sessionControlCommand({ message: { conversationId: channel, userId, text }, sessionKey: session, slug: "loops", meta: {}, authorIsAdmin, reply: async value => replies.push(value) });
@@ -100,33 +101,44 @@ test("/loop shows the session's loop and /loop stop follows the author rule", as
   await run("29:other", "/loop");
   assert.match(replies.at(-1), /started by another participant/);
   await run("29:other", "/loop stop");
-  assert.match(replies.at(-1), /Only the person who started it or an administrator/);
-  assert.equal(threadLoops(channel, session).length, 1);
-  await run("29:creator", "/loop stop");
-  assert.match(replies.at(-1), /Loop stopped — removed 1 pending loop tick/);
+  assert.match(replies.at(-1), /Loop stopped — removed 1 pending loop tick/, "another admitted participant stops it, like Slack's stop");
   assert.equal(threadLoops(channel, session).length, 0);
+  await run("29:creator", "/loop stop");
+  assert.match(replies.at(-1), /No loop is running in this session/);
   assert.equal(threadLoops(channel, "group:another-session").length, 1, "another session's loop is untouched");
   await run("29:admin", "/loop stop", true);
   assert.match(replies.at(-1), /No loop is running in this session/);
   stopThreadLoops(channel, "group:another-session");
 });
 
-test("/stop and /clear drop the session's loop, refusing another person's loop for non-admins", async () => {
+test("/stop, /cancel and /clear drop the session's loop for any admitted participant, as on Slack", async () => {
   const controls = createConversationControls();
   const channel = "teams:19:stoploop@thread.v2", session = "group:stop-root";
   const replies = [];
   const command = (userId, text, authorIsAdmin = false) => controls.command({ message: { conversationId: channel, userId, text, trigger: "message" }, sessionKey: session, slug: "stoploop", meta: {}, authorIsAdmin, reply: async value => replies.push(value) });
+  for (const text of ["/stop", "/cancel"]) {
+    arm(channel, session);
+    await command("29:other", text);
+    assert.match(replies.at(-1), /Loop stopped — removed 1 pending loop tick/, `${text} by a non-admin who did not start the loop`);
+    assert.equal(threadLoops(channel, session).length, 0);
+  }
+  arm(channel, session);
+  await command("29:other", "/clear");
+  assert.match(replies.at(-1), /Session cleared.*Its loop was stopped too/);
+  assert.equal(threadLoops(channel, session).length, 0);
+
+  // Another person's REQUEST still needs its author or an admin; the loop stays until then.
+  const hold = Promise.withResolvers(), started = Promise.withResolvers();
+  const running = controls.execute({ message: { conversationId: channel, userId: "29:creator" }, sessionKey: session, queued: async () => {}, work: async () => { started.resolve(); await hold.promise; } });
+  await started.promise;
   arm(channel, session);
   await command("29:other", "/stop");
   assert.match(replies.at(-1), /Only the run author or an administrator/);
   assert.equal(threadLoops(channel, session).length, 1);
-  await command("29:creator", "/stop");
-  assert.match(replies.at(-1), /Loop stopped — removed 1 pending loop tick/);
+  await command("29:admin", "/stop", true);
+  assert.match(replies.at(-1), /Stop requested.*Loop stopped/);
   assert.equal(threadLoops(channel, session).length, 0);
-  arm(channel, session);
-  await command("29:admin", "/clear", true);
-  assert.match(replies.at(-1), /Session cleared.*Its loop was stopped too/);
-  assert.equal(threadLoops(channel, session).length, 0);
+  hold.resolve(); await running;
 });
 
 test("/tasks lists running and queued work and the loop of this session", async () => {
@@ -203,7 +215,7 @@ test("a scheduled loop tick waits in the session lane and the creator's /stop re
   assert.equal(ran, 1);
   assert.ok(connector.posted.some(item => item.text.includes(LOOP_STOP_HINT)), "a re-armed Teams loop names the Teams stop control");
 
-  // A tick in progress: another participant may not stop it, its creator can.
+  // A tick in progress: any admitted participant may stop it (Slack's rule for loops).
   const entered = Promise.withResolvers();
   const second = runSchedule(threadLoops(channel, session)[0], { runner: async ({ signal }) => {
     entered.resolve();
@@ -213,8 +225,6 @@ test("a scheduled loop tick waits in the session lane and the creator's /stop re
   const replies = [];
   const stop = (userId) => controls.command({ message: { conversationId: channel, userId, text: "/stop", trigger: "message" }, sessionKey: session, slug: "loops", meta: {}, authorIsAdmin: false, reply: async value => replies.push(value) });
   await stop("29:other");
-  assert.match(replies.at(-1), /Only the run author or an administrator/);
-  await stop("29:creator");
   await second;
   assert.match(replies.at(-1), /Stop requested.*Loop stopped/);
   assert.equal(threadLoops(channel, session).length, 0);
