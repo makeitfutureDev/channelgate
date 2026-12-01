@@ -7,23 +7,32 @@ import { setThreadRuntimeOverrides } from "../gateway/thread-engine.js";
 import { recordPlatformThreadMessage } from "../gateway/platform-threads.js";
 import { abortPooled } from "../engines/session-pool.js";
 import { assertEngineSelectable } from "../engines/selection.js";
+import { engineLabel } from "../engines/registry.js";
+import { channelEngineRefusal } from "../gateway/channel-engines.js";
 import { isForceStopping } from "../gateway/shutdown.js";
 import { ForkBatch, type ForkRequest } from "../gateway/fork-batch.ts";
-import { resolveForkSettings } from "../gateway/fork-settings.ts";
-import { formatThreadExcerpt } from "./thread-hydration.js";
+import { resolveForkSettings, resolveForkShortcut } from "../gateway/fork-settings.ts";
+import { formatThreadExcerpt, HYDRATION_MAX_MESSAGES } from "./thread-hydration.js";
 import { parseConversationId } from "./ids.js";
+import { platformSupports } from "./registry.js";
 
 interface Source { channelId: string; slug: string; authorId: string; threadKey: string }
-interface SourceSnapshot extends Source { sourceSessionId: string; sourceEngine: string; sourceScope: string; workDir: string }
-interface Job { source: Source; forks: ForkRequest[]; approvalId?: string }
-export interface ForkDescriptor { id: string; sourceSessionId: string; sourceThreadKey: string; cutoff: string; clean: boolean; source?: SourceSnapshot }
+interface SourceSnapshot extends Source { sourceSessionId?: string; sourceEngine?: string; sourceScope?: string; workDir?: string }
+interface Shortcut { name: string; effort?: string }
+// `shortcut` is a typed `/fork :name …`; `requestId` the typed message, the cut in the source history.
+interface Job { source: Source; forks: ForkRequest[]; approvalId?: string; shortcut?: Shortcut; requestId?: string }
+// `replay` is set for a fork onto another license or harness: the framed, bounded source history
+// its FRESH session starts from (sourceSessionId is then ""). Saved with the durable request, so a
+// queued child never reads the source again.
+export interface ForkDescriptor { id: string; sourceSessionId: string; sourceThreadKey: string; cutoff: string; clean: boolean; source?: SourceSnapshot; replay?: string }
 interface Root { messageId: string; threadKey: string; raw?: object }
 export interface ForkTurn {
   conversationId: string; conversationName: string; threadKey: string; messageId: string;
   authorId: string; authorName: string; author: Record<string, unknown>; text: string; fork: ForkDescriptor;
 }
-interface Message { threadKey: string; conversationId: string; userId: string; text: string; trigger: string }
-interface Command { message: Message; sessionKey: string; entry: {slug: string}; reply: (text: string) => Promise<unknown> }
+interface Message { threadKey: string; conversationId: string; userId: string; text: string; trigger: string; messageId?: string }
+interface Command { message: Message; sessionKey: string; entry: {slug: string}; meta?: Record<string, unknown>; reply: (text: string) => Promise<unknown> }
+interface HistoryRow { id?: string; name?: string; createTime?: string; fromApp?: boolean }
 interface Connector {
   holdSession?: (key: { conversationId: string; sessionKey: string }) => () => void;
   readHistory?: (key: { conversationId: string; threadKey: string; limit: number }) => Promise<unknown[]>;
@@ -47,15 +56,38 @@ const errorText = (error: unknown) => oneLine(error instanceof Error ? error.mes
 const label = (value: string) => oneLine(value).replaceAll("[", "(").replaceAll("]", ")");
 const link = (text: string, url?: string) => url ? `[${label(text)}](${url})` : label(text);
 const laneKey = (id: string, thread: string) => JSON.stringify([id, thread]);
+// A history read that never answers must not hold the source session forever.
+export const FORK_REPLAY_TIMEOUT_MS = 15_000;
+// Read a few more than the excerpt shows: the /fork request and anything after it are dropped.
+const REPLAY_FETCH_LIMIT = HYDRATION_MAX_MESSAGES + 10;
 
-export function parseChannelFork(text: string, name: string, place: string) {
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+    timer.unref?.();
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+// `shortcuts` is the surface's `forkShortcuts` capability: without it a `/fork :name …` is refused
+// with the way to change the new thread's runtime instead.
+export function parseChannelFork(text: string, name: string, place: string, { shortcuts = false }: { shortcuts?: boolean } = {}) {
   const match = /^\/fork(?:\s+([\s\S]*))?$/i.exec(String(text || "").trim());
   if (!match) return null;
-  const task = (match[1] || "").trim();
-  if (!task) return { error: `Use \`/fork <new message>\` in a thread of ${place} that already has a Claude or Codex answer. The new thread starts from a copy of this thread’s session.` };
-  if (parseModelShortcut(task)) return { error: `Model shortcuts are not available for \`/fork\` in ${name} yet. Send \`/fork <new message>\`, then change the new thread’s runtime there with \`/model\`.` };
+  let task = (match[1] || "").trim();
+  const usage = shortcuts ? "`/fork [:model-shortcut] <new message>`" : "`/fork <new message>`";
+  if (!task) return { error: `Use ${usage} in a thread of ${place} that already has a Claude or Codex answer. The new thread starts from a copy of this thread’s session.` };
+  const parsed = parseModelShortcut(task);
+  if (parsed && !shortcuts) return { error: `Model shortcuts are not available for \`/fork\` in ${name} yet. Send \`/fork <new message>\`, then change the new thread’s runtime there with \`/model\`.` };
+  let shortcut: Shortcut | undefined;
+  if (parsed) {
+    task = parsed.task;
+    shortcut = parsed.effort === undefined ? { name: parsed.name } : { name: parsed.name, effort: parsed.effort };
+    if (!task) return { error: `Use ${usage} in a thread of ${place} that already has a Claude or Codex answer.` };
+  }
   if (task.length > 2000) return { error: "Keep a `/fork` message under 2000 characters; the new thread can continue from there." };
-  return { task };
+  return shortcut ? { task, shortcut } : { task };
 }
 
 // Channel surfaces share the source reservation, session snapshot, durable admission and child
@@ -65,8 +97,40 @@ export function channelForks(surface: Surface) {
   const copying = new Map<string, () => void>();
   const starting = new Set<string>();
   const logFailure = (what: string, error: unknown) => log.warn?.(`[${surface.platform}] ${what}: ${errorText(error)}`);
+  const shortcutsAllowed = () => platformSupports(surface.platform, "forkShortcuts") === true;
 
-  async function createAll({ source, forks, approvalId }: Job, signal: AbortSignal) {
+  // A shortcut's runtime, checked against the conversation as it is now: the shortcut itself, the
+  // approved harnesses and license limits, then the license's own readiness. Throws the reason.
+  async function shortcutTarget(shortcut: Shortcut, channelId: string, meta: Record<string, unknown>) {
+    const target = resolveForkShortcut(shortcut);
+    const refusal = channelEngineRefusal(meta, target.engine);
+    if (refusal) throw new Error(refusal);
+    // selection.js types `meta` from its `null` default.
+    await assertEngineSelectable(target.engine, { channelId, meta: meta as never });
+    return target;
+  }
+
+  // The source thread as the fresh session's opening context: the people's messages before the
+  // /fork request and the app's answers completed before the copy (a queued /fork waits for the
+  // answer it follows), bounded and framed as untrusted quotes like thread hydration. A missing
+  // history scope, a failed or slow read, or nothing readable refuses the fork — a fork onto
+  // another runtime never silently becomes a same-license copy or a blind start.
+  async function sourceReplay({ channelId, threadKey, requestId = "", cutoff, childEngine, sourceUrl }:
+    { channelId: string; threadKey: string; requestId?: string; cutoff: string; childEngine: string; sourceUrl: string }) {
+    if (typeof connector.readHistory !== "function") throw new Error(`${surface.name} cannot read this thread's history, so it cannot be continued on another runtime.`);
+    const rows = await withTimeout(connector.readHistory({ conversationId: channelId, threadKey, limit: REPLAY_FETCH_LIMIT }),
+      FORK_REPLAY_TIMEOUT_MS, `${surface.name} did not return this thread's history within ${FORK_REPLAY_TIMEOUT_MS / 1000} seconds. Try the fork again in a moment.`) as HistoryRow[];
+    const list = Array.isArray(rows) ? rows : [];
+    const named = (row: HistoryRow) => Boolean(requestId) && (row?.id === requestId || row?.name === requestId);
+    const at = list.findIndex(named), until = Date.parse(cutoff);
+    const prior = list.filter((row, index) => !named(row) && (at < 0 || index < at || (row?.fromApp === true && Date.parse(String(row?.createTime)) < until)));
+    const excerpt = formatThreadExcerpt(prior, { label: surface.name, triggerTime: cutoff, source: "fork" });
+    if (!excerpt) throw new Error(`No earlier messages of this thread could be read, so it cannot be continued on another runtime. Try again once ${surface.name} shows its history.`);
+    return `You are continuing a conversation in a new ${surface.name} thread using ${engineLabel(childEngine)}. Source thread: ${sourceUrl || "the thread this fork was started from"}. ` +
+      "The quoted history below comes from that source thread; continue with the person's new request after it.\n\n" + excerpt;
+  }
+
+  async function createAll({ source, forks, approvalId, shortcut, requestId }: Job, signal: AbortSignal) {
     const { channelId, slug, threadKey: sourceKey, authorId } = source;
     const id = parseConversationId(channelId).id;
     const persist = (rows: ForkBatch["rows"]) => {
@@ -82,10 +146,21 @@ export function channelForks(surface: Surface) {
     try {
       if (stopped()) throw new Error("The forks were stopped before creation.");
       const target = await threadForkTarget(source);
-      await assertEngineSelectable(target.sourceEngine, { channelId, meta: target.meta });
-      abortPooled(`${slug}::${sourceKey}`);
-      const settings = await resolveForkSettings({ slug, threadKey: sourceKey, engine: target.sourceEngine, meta: target.meta });
+      const meta = target.meta as Record<string, unknown>;
+      // A shortcut onto the source's own license keeps the native copy with the new model; any
+      // other license or harness starts a fresh session from the replayed source thread.
+      const picked = shortcut ? await shortcutTarget(shortcut, channelId, meta) : null;
+      const childEngine = picked ? picked.engine : target.sourceEngine;
+      const native = childEngine === target.sourceEngine;
+      if (!picked) await assertEngineSelectable(target.sourceEngine, { channelId, meta: target.meta });
+      if (native) abortPooled(`${slug}::${sourceKey}`);
+      const settings = await resolveForkSettings({ slug, threadKey: sourceKey, engine: childEngine, meta },
+        picked ? { model: picked.model, effort: picked.effort } : undefined);
       const cutoff = new Date(now()).toISOString(), sourceUrl = surface.link(id, sourceKey);
+      // Read before any thread exists: a refused replay must not leave an empty fork behind.
+      const replay = native ? undefined : settings.clean ? ""
+        : await sourceReplay({ channelId, threadKey: sourceKey, requestId, cutoff, childEngine, sourceUrl });
+      const handoff = native ? "" : ` · continuing with ${engineLabel(childEngine)}${settings.clean ? " (clean session; no history replay)" : ` from ${surface.name} history`}`;
       const user = await getUser(authorId);
       const authorName = oneLine(user?.name) || authorId;
       const conversationName = oneLine(target.entry?.name || target.meta?.name) || id;
@@ -109,17 +184,21 @@ export function channelForks(surface: Surface) {
               } });
             } catch (error) { logFailure("fork Activity index failed", error); }
             setThreadRuntimeOverrides(slug, thread, settings);
-            const request = await surface.post(id, thread, `↪️ Fork of ${link("this thread", sourceUrl)} — opening request from ${label(authorName)}:\n\n${fork.prompt}`);
+            const request = await surface.post(id, thread, `↪️ Fork of ${link("this thread", sourceUrl)}${handoff} — opening request from ${label(authorName)}:\n\n${fork.prompt}`);
             if (!surface.validMessage(id, request?.messageId)) throw new Error(`${surface.name} did not return the fork request message; its first response was not started.`);
-            const snapshot: SourceSnapshot = { channelId, threadKey: sourceKey, slug, authorId, sourceEngine: target.sourceEngine,
-              sourceScope: target.sourceScope, sourceSessionId: target.sourceSessionId, workDir: target.workDir };
-            const descriptor = { id: randomUUID(), source: snapshot, sourceSessionId: String(target.sourceSessionId), sourceThreadKey: sourceKey, cutoff, clean: settings.clean };
+            // A replayed child needs the source's access, not its session: it never reads that.
+            const snapshot: SourceSnapshot = native ? { channelId, threadKey: sourceKey, slug, authorId, sourceEngine: target.sourceEngine,
+              sourceScope: target.sourceScope, sourceSessionId: target.sourceSessionId, workDir: target.workDir } : { channelId, threadKey: sourceKey, slug, authorId };
+            const descriptor: ForkDescriptor = { id: randomUUID(), source: snapshot, sourceSessionId: native ? String(target.sourceSessionId) : "",
+              sourceThreadKey: sourceKey, cutoff, clean: settings.clean, ...(native ? {} : { replay }) };
             startTurn(copied => {
               copying.set(descriptor.id, copied);
               try {
                 surface.enqueue({ conversationId: id, conversationName, threadKey: thread, messageId: request.messageId, authorId,
                   authorName, author: user || {}, text: fork.prompt, fork: descriptor });
               } catch (error) { copying.delete(descriptor.id); throw error; }
+              // The replay was captured above; the source may continue at once.
+              if (!native) settle(descriptor.id);
             });
           } finally { starting.delete(key); }
         },
@@ -167,15 +246,19 @@ export function channelForks(surface: Surface) {
 
   async function command({ message, sessionKey, entry, reply }: Command) {
     if (message.trigger === "reaction") return false;
-    const parsed = parseChannelFork(message.text, surface.name, surface.place);
+    const parsed = parseChannelFork(message.text, surface.name, surface.place, { shortcuts: shortcutsAllowed() });
     if (!parsed) return false;
     if (!parsed.task) { await reply(parsed.error || "A fork needs an opening request."); return true; }
     const source = { channelId: message.conversationId, slug: entry.slug, authorId: message.userId, threadKey: sessionKey };
-    try { await threadForkTarget(source); }
-    catch (error) { await reply(`Can't fork this thread: ${errorText(error)}`); return true; }
+    try {
+      const target = await threadForkTarget(source);
+      // Said now, before the fork waits for the source turn; checked again when it is created.
+      if (parsed.shortcut) await shortcutTarget(parsed.shortcut, message.conversationId, target.meta as Record<string, unknown>);
+    } catch (error) { await reply(`Can't fork this thread: ${errorText(error)}`); return true; }
     if (!surface.ready()) { await reply(`${surface.name} is not connected, so the fork was not created.`); return true; }
     const line = oneLine(parsed.task);
-    start({ source, forks: [{ prompt: parsed.task, title: line.length > 100 ? `${line.slice(0, 99)}…` : line }] });
+    start({ source, forks: [{ prompt: parsed.task, title: line.length > 100 ? `${line.slice(0, 99)}…` : line }],
+      ...(parsed.shortcut ? { shortcut: parsed.shortcut, requestId: String(message.messageId || "") } : {}) });
     return true;
   }
 
@@ -195,7 +278,8 @@ export function channelForks(surface: Surface) {
     const { fork } = options;
     try {
       // Queued children can survive a restart or an access change. Recheck the source snapshot
-      // before reading its native session. Older saved Google Chat requests predate this field.
+      // before reading its native session (a replayed child's snapshot names no session, so only
+      // the requester's access is rechecked). Older saved Google Chat requests predate this field.
       if (fork.source) {
         try { await threadForkTarget(fork.source); }
         catch (error) {
@@ -203,6 +287,10 @@ export function channelForks(surface: Surface) {
             `The fork's first response could not start: ${errorText(error)}`);
           return;
         }
+      }
+      // A fork onto another license or harness: a fresh session that starts from the replay.
+      if (typeof fork.replay === "string") {
+        return await ingest(message, { ...options, fork: { sourceSessionId: "", replayContext: fork.replay, onSourceForked: () => settle(fork.id) } });
       }
       return await ingest(message, { ...options, fork: {
         sourceSessionId: fork.sourceSessionId, onSourceForked: () => settle(fork.id),

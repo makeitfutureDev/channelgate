@@ -138,6 +138,7 @@ export const slackAdapter = validatePlatformAdapter({
     agentDirectory: true,
     codeChannels: "native",
     threadForks: true,
+    forkShortcuts: true, // `/fork :shortcut` (src/slack/message-pipeline.js)
     messageActions: true, // message shortcuts: Browse channel files, Channel secrets
   },
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities } = {}) {

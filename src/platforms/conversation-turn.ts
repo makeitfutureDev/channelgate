@@ -50,7 +50,9 @@ type TurnOptions = {
   log: Console;
   run: (args: Record<string, unknown>) => Promise<Answer>;
   voice: typeof prepareVoiceAttachments;
-  fork?: { sourceSessionId: string; onSourceForked?: () => void; fallbackContext?: () => Promise<string> };
+  // A native fork copies `sourceSessionId`; a fork onto another license or harness has none and
+  // starts a fresh session from `replayContext`, the framed source-thread history.
+  fork?: { sourceSessionId: string; onSourceForked?: () => void; fallbackContext?: (() => Promise<string>) | null; replayContext?: string };
   // A turn the daemon started for a known person from a provider event (ingest.js validates the origin).
   automation?: { origin: string } | null;
   onWorking?: (posted: Posted) => void;
@@ -164,7 +166,9 @@ export function conversationTurn({
       // A fresh session inside an existing thread starts with the thread's earlier messages
       // (connectors that declare hydrationScope; bounded, best effort, never an error). Read here,
       // after the session queue and behind the placeholder, like Slack's first-turn replay.
-      const threadContext = await hydrateFreshThread({ connector, message, slug: entry.slug, sessionKey, log });
+      // A replayed fork's opening turn starts from its source thread instead (channel-forks.ts).
+      const threadContext = typeof fork?.replayContext === "string" ? fork.replayContext
+        : await hydrateFreshThread({ connector, message, slug: entry.slug, sessionKey, log });
       signal.throwIfAborted();
       return { voicePrompt, skipped: saved.skipped, threadContext };
     },

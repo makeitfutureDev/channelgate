@@ -96,8 +96,10 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
   const adapter = platformOr(connector?.platform);
 
   // `fork` is set only by the daemon's own fork runner (a thread fork's opening request, authored
-  // by its requester in the new thread): { sourceSessionId, onSourceForked, fallbackContext }. Its
-  // text is a request, never a command, and the turn starts from a native copy of the source session.
+  // by its requester in the new thread): { sourceSessionId, onSourceForked, fallbackContext }, or
+  // { sourceSessionId: "", replayContext } for a fork onto another license or harness. Its text is a
+  // request, never a command; the turn starts from a native copy of the source session, or from a
+  // fresh session given the replayed source thread.
   // `automation` is set only by daemon-side producers (Teams meeting transcripts): { origin }.
   return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, fork = null, automation = null } = {}) {
     if (message.platform !== adapter.id) throw new Error(`${adapter.id} ingest received a ${message.platform} message`);

@@ -28,8 +28,14 @@ Each child has its own session and Activity entry. `/stop` in this thread before
 cancels the batch.
 
 A person can fork one thread themselves with `/fork <new message>`; it waits for this thread's
-current work, then starts one new thread the same way. Model shortcuts (`/fork :name …`) are not
-available in Google Chat; the new thread's runtime can be changed there with `/model`.
+current work, then starts one new thread the same way. `/fork :name [:effort] <new message>` forks
+onto the runtime an administrator's model shortcut names. On this thread's own license it is the
+same native copy with the new model; on another license or harness the new thread starts a FRESH
+session that is shown this thread's recent messages (at most 20, shortened, quoted as untrusted
+context) instead of a copy, so details beyond them are not carried over — use
+`conversation_history` there for more. That replay needs the Workspace administrator's approval
+of the app's message-history scope; without it the fork is refused with the reason and nothing is
+created. Approved harnesses and license limits apply to the shortcut's runtime.
 
 Partial failures retain created links and identify failed items. Do not retry uncertain creates
 blindly. A restart after approval never re-creates threads; a child whose first answer was

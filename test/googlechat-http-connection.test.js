@@ -290,11 +290,11 @@ test("a Workspace add-on gets pushCard answers, and another person or an expired
   assert.match(JSON.stringify(afterClose), /expired/);
 });
 
-test("the reply menu opens Variables and Settings as dialogs over the endpoint, and lists typed commands over Pub/Sub", () => {
+test("the reply menu opens Files, Variables, Settings and named files as dialogs over the endpoint, and lists typed commands over Pub/Sub", () => {
   const menu = { conversationId: "spaces/M", sessionKey: "spaces/M/threads/t", authorId: "a@example.com", files: [{ name: "report.md", relative: "out/report.md" }] };
   const http = replyMenuCard({ menu, capabilities: HTTP });
   const byLabel = Object.fromEntries(buttonsOf(http).map(button => [button.text, button.onClick.action.interaction || ""]));
-  assert.deepEqual([byLabel["⚙️ Settings"], byLabel["🔑 Variables"], byLabel["📂 Files"]], ["OPEN_DIALOG", "OPEN_DIALOG", ""]);
+  assert.deepEqual([byLabel["⚙️ Settings"], byLabel["🔑 Variables"], byLabel["📂 Files"], byLabel["📄 report.md"]], ["OPEN_DIALOG", "OPEN_DIALOG", "OPEN_DIALOG", "OPEN_DIALOG"]);
   const pubsub = replyMenuCard({ footer: "stats", menu, capabilities: PUBSUB });
   assert.equal(buttonsOf(pubsub).length, 0);
   assert.match(JSON.stringify(pubsub), /\/files .*\/secrets .*\/settings/);
@@ -394,4 +394,107 @@ test("long file names in the reply menu are numbered instead of silently cut", a
   await connector.post({ conversationId: "spaces/L", text: "Pick", buttons: [{ text: "Yes" }, { text: name }] });
   assert.match(posts[1].text, /Reply with one of:_\n1\. Yes\n2\. quarterly/);
   assert.ok(menuActionData({ kind: "settings", conversationId: "spaces/L" }).s);
+});
+
+// ── the files and model dialogs ───────────────────────────────────────────────
+
+const { getThreadEngine, getThreadModel, getThreadEffort, setThreadModel } = await import("../src/gateway/thread-engine.js");
+const { modelsForEngine, effortsForModel } = await import("../src/engines/registry.js");
+const textOf = card => JSON.stringify(card);
+const stranger = { name: "users/stranger", email: "stranger@example.com", type: "HUMAN" };
+
+test("/files over the HTTP endpoint opens a private file-browser DIALOG: folders, a file and back, nothing posted", async () => {
+  const f = await dialogFixture();
+  const { root } = await googleChatWorkspaceContext({ channelId: f.channelId, slug: f.entry.slug, ownerId: f.owner }, { connector: f.connector });
+  await mkdir(`${root}/docs`, { recursive: true });
+  await writeFile(`${root}/docs/notes.md`, "dialog preview body");
+  await f.command("/files");
+  assert.equal(f.posts.length, 1);
+  assert.deepEqual(f.posts[0].privateMessageViewer, { name: f.resource }, "the launcher is private to its requester");
+  const open = findButton(f.posts[0].cardsV2[0].card, /Open files/);
+  assert.equal(open.onClick.action.interaction, "OPEN_DIALOG");
+  const listing = bodyOf(await f.click(open, { type: "REQUEST_DIALOG" }));
+  assert.match(textOf(listing), /Conversation files/);
+  const folder = bodyOf(await f.click(findButton(listing, /📁 docs/)));
+  const file = findButton(folder, /📄 notes\.md/);
+  assert.ok(file, "the folder opens inside the dialog");
+  const preview = bodyOf(await f.click(file));
+  assert.match(textOf(preview), /dialog preview body/);
+  assert.ok(buttonsOf(preview).some(button => button.text === "Download" && button.onClick.openLink?.url), "the download opens in the browser");
+  const back = bodyOf(await f.click(findButton(preview, /Back to files/)));
+  assert.ok(findButton(back, /📄 notes\.md/), "Back returns to the folder");
+  const refused = bodyOf(await f.click(file, { user: stranger }));
+  assert.match(textOf(refused), /expired or belongs to another requester/);
+  assert.equal(f.posts.length, 1, "navigation never posts into the conversation");
+  // /files <folder> opens the window on that folder; the folder is sealed into the button.
+  await f.command("/files docs");
+  const atDocs = bodyOf(await f.click(findButton(f.posts.at(-1).cardsV2[0].card, /Open files/), { type: "REQUEST_DIALOG" }));
+  assert.ok(findButton(atDocs, /📄 notes\.md/));
+  // A named file on a reply opens its preview as a dialog too.
+  const menu = replyMenuCard({ menu: { conversationId: f.raw, sessionKey: `${f.raw}/threads/t`, authorId: f.owner, files: [{ name: "notes.md", relative: "docs/notes.md" }] }, capabilities: HTTP });
+  const direct = bodyOf(await f.click(findButton(menu, /📄 notes\.md/), { type: "REQUEST_DIALOG" }));
+  assert.match(textOf(direct), /dialog preview body/);
+});
+
+test("/model over the HTTP endpoint walks model → effort → scope inside a DIALOG and saves through the shared policy", async () => {
+  const f = await dialogFixture();
+  const session = `${f.raw}/threads/t`;
+  await f.command("/model");
+  assert.equal(f.posts.length, 1);
+  assert.deepEqual(f.posts[0].privateMessageViewer, { name: f.resource });
+  const open = findButton(f.posts[0].cardsV2[0].card, /Choose model/);
+  assert.equal(open.onClick.action.interaction, "OPEN_DIALOG");
+  const step1 = bodyOf(await f.click(open, { type: "REQUEST_DIALOG" }));
+  assert.match(textOf(step1), /Step 1 of 3/);
+  const model = modelsForEngine("claude").find(item => effortsForModel("claude", item.value).length);
+  assert.ok(model, "the claude catalog lists a model with efforts");
+  const pick = buttonsOf(step1).find(button => button.onClick.action.parameters.some(p => p.key === "model" && p.value === JSON.stringify(model.value)));
+  const step2 = bodyOf(await f.click(pick));
+  assert.match(textOf(step2), /Step 2 of 3/);
+  const backed = bodyOf(await f.click(findButton(step2, /Back/)));
+  assert.match(textOf(backed), /Step 1 of 3/, "Back returns to the model step");
+  const again = bodyOf(await f.click(pick));
+  const effort = effortsForModel("claude", model.value)[0];
+  const step3 = bodyOf(await f.click(buttonsOf(again).find(button => button.text === effort)));
+  assert.match(textOf(step3), /Step 3 of 3/);
+  assert.equal(await getThreadModel(f.entry.slug, session), "", "nothing is saved before the scope is chosen");
+  const done = bodyOf(await f.click(findButton(step3, /Just this thread/)));
+  assert.match(textOf(done), /Thread overrides updated/);
+  assert.equal(await getThreadEngine(f.entry.slug, session), "claude");
+  assert.equal(await getThreadModel(f.entry.slug, session), model.value);
+  assert.equal(await getThreadEffort(f.entry.slug, session), effort);
+  // Change again → the whole conversation.
+  const restart = bodyOf(await f.click(findButton(done, /Change again/)));
+  const second = bodyOf(await f.click(buttonsOf(restart).find(button => button.onClick.action.parameters.some(p => p.key === "model" && p.value === JSON.stringify(model.value)))));
+  const scope = bodyOf(await f.click(findButton(second, /Inherited default/)));
+  const saved = bodyOf(await f.click(findButton(scope, /Whole conversation/)));
+  assert.match(textOf(saved), /Channel defaults updated/);
+  assert.equal((await getChannelMeta(f.entry.slug)).model, model.value);
+  const refused = bodyOf(await f.click(findButton(saved, /Change again/), { user: stranger }));
+  assert.match(textOf(refused), /expired or belongs to another requester/);
+  assert.equal(f.posts.length, 1, "the walk never posts into the conversation");
+});
+
+test("the model dialog refuses a save when the runtime changed after it was shown, and offers the way back", async () => {
+  const f = await dialogFixture();
+  await f.command("/model");
+  const step1 = bodyOf(await f.click(findButton(f.posts[0].cardsV2[0].card, /Choose model/), { type: "REQUEST_DIALOG" }));
+  const model = modelsForEngine("claude").find(item => effortsForModel("claude", item.value).length);
+  const pick = buttonsOf(step1).find(button => button.onClick.action.parameters.some(p => p.key === "model" && p.value === JSON.stringify(model.value)));
+  const step3 = bodyOf(await f.click(findButton(bodyOf(await f.click(pick)), /Inherited default/)));
+  await setThreadModel(f.entry.slug, `${f.raw}/threads/t`, model.value);
+  const refused = bodyOf(await f.click(findButton(step3, /Just this thread/)));
+  assert.match(textOf(refused), /These settings changed/);
+  assert.ok(findButton(refused, /Back to models/));
+  // A forged model value is refused inside the window.
+  const forged = { onClick: { action: { function: "model.pick", parameters: [...pick.onClick.action.parameters.filter(p => p.key !== "model"), { key: "model", value: JSON.stringify("not-a-model") }] } } };
+  assert.match(textOf(bodyOf(await f.click(forged))), /Choose a model from the list/);
+});
+
+test("over Pub/Sub /model keeps the settings card (no dialog launcher)", async () => {
+  const f = await dialogFixture({ capabilities: PUBSUB });
+  await f.command("/model");
+  const card = f.posts.at(-1).cardsV2[0].card;
+  assert.ok(!buttonsOf(card).some(button => button.onClick.action?.interaction === "OPEN_DIALOG"));
+  assert.match(textOf(card), /harness\|model\|effort/, "the typed runtime commands stand in for the buttons");
 });
