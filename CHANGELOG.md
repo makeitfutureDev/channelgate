@@ -18,6 +18,13 @@
   shortened), as on Google Chat and Slack — no more "what are you talking about?". It needs the
   same setup as reading Teams history (all-message events on); personal chats are not read. If
   the messages can't be read, the agent answers as before.
+- Google Chat: `/fork :shortcut <message>` now forks onto the runtime a model shortcut names, as on
+  Slack. On another license or harness the new thread starts fresh from this thread's recent
+  messages; that needs the Workspace administrator's approval of the app's message-history scope,
+  and without it the fork is refused with the reason instead of quietly keeping the old license.
+- Google Chat on the HTTP endpoint: `/files` and `/model` open as windows only you can see, like
+  Settings and Variables. Browse folders and open files inside the window; for the model, pick the
+  model, then its effort, then whether it applies to this thread or the whole conversation.
 - Calls and chat now manage several conversations at once from one place. Chat with the agent in
   your direct message (all your conversations) or in a channel thread (that channel's
   conversations): ask what is open, search everything in a channel, read a thread, or send work

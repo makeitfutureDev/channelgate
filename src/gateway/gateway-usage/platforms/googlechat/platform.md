@@ -19,9 +19,10 @@ knowing what degrades keeps you from writing a reply that arrives looking broken
   the final answer. Google Chat permits **one edit per second per space**; do not add extra
   progress posts. Completed space/group answers mention their requester.
 - Answers have **Files**, **Variables**, **Settings** and referenced-file buttons. `/help` opens
-  an expandable guide; `/model` and `/files` open requester-only cards in this conversation;
-  `/settings` and `/secrets` open a settings window (a dialog only the requester sees) that also
-  takes new variable values. Never ask for a credential in a space message.
+  an expandable guide; `/settings` and `/secrets` open a settings window (a dialog only the
+  requester sees) that also takes new variable values; `/files` opens a file browser window and
+  `/model` a model → effort → scope picker the same way (requester-only cards where the
+  connection has no dialogs). Never ask for a credential in a space message.
 - A message sent while its session is busy is queued and runs on its own; its card offers
   **Steer conversation** (interrupt the sender's own running request and answer this one next) and
   **Cancel request** (drop only this message). Only the sender or an admitted admin can use them.
