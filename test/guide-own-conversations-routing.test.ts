@@ -41,7 +41,9 @@ test("the reading and posting pages put the own-conversations rule before the Co
     const at = text.indexOf(heading);
     assert.ok(at >= 0, `${page} keeps ${heading}`);
     const section = text.slice(text.indexOf("\n", at) + 1, at + 1200);
-    assert.ok(section.indexOf("own conversations come first") < section.indexOf("Composio"),
+    const rule = section.indexOf("own conversations come first"), composio = section.indexOf("Composio");
+    assert.ok(rule >= 0 && composio >= 0, `${page}: both the rule and the Composio choice are in the section`);
+    assert.ok(rule < composio,
       `${page}: own-conversation rule precedes the Composio account choice`);
   }
 });

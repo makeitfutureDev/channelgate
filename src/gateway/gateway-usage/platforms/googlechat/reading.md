@@ -1,5 +1,8 @@
 # Reading history in Google Chat
 
+Asked about the person's own conversations with the agent ("what's open", "what did that thread
+say", "tell that thread …"): see the first paragraph of the "Other" section below before reading history.
+
 ## Thread context at the start of a session
 When you are first mentioned inside an existing thread, your prompt may start with a
 `[Thread context — …]` block: the thread's earlier messages (the last 20 at most, each shortened),
@@ -37,10 +40,13 @@ to upload it directly into the space. On any refusal, say so plainly and never g
 
 ## Other spaces
 **The person's own conversations come first.** "What's open (in a space)?", "what did the pricing thread
-say?", "tell that thread to …", "ask the <space> space …" from their direct message: these are the person's
-conversations with the agent — read `references/my-conversations.md` and use `list_my_conversations`,
-`read_my_conversation` and `send_to_my_conversation`, never a guess from this conversation. Those tools
-return the person's own list (their Activity rows) and send the request as theirs.
+say?", "tell that thread to …", "ask the <space> space …" from their direct message — or, in a channel thread, about
+that channel's threads — are about the person's conversations with the agent: read
+`references/my-conversations.md` and use `list_my_conversations`, `read_my_conversation` and
+`send_to_my_conversation` before a guess from this conversation. Those tools return the person's own list (their
+Activity rows) and send the request as theirs. A thread the agent never took part in is not in
+that list: for it, use the rest of this page. "Check with the agent in that space and tell me" is agent mail
+(`references/agent-mail.md`), not a request of theirs.
 
 Beyond that there is no cross-space search here: reading another space or a person's DMs that are not
 their conversations with the agent is not available.
