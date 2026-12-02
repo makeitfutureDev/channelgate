@@ -4,6 +4,35 @@
 
 - SSH: first-use channel host keys are set to `0600` before OpenSSH starts, including when a
   bind-mount ACL makes the generated key group-readable and closes the connection.
+- Hidden variables: when two or more conversations are running in the same channel and one of
+  them uses a hidden variable on a server that has not been approved yet, the gateway no longer
+  posts the approval card. Before, the card went to the conversation that started most recently,
+  which might not be the one that made the request, and after Allow the agent continued in that
+  thread under that person's name. The agent now hears that several conversations are active so no
+  card was posted, and that an admin can approve the server for that variable
+  (`allow_secret_host`) and the request can then be retried. The same applies when one
+  conversation runs beside other work in the channel (another thread's background job, a memory
+  review, an SSH session or an editor window), and when no conversation is running the 403 now
+  says no card was posted instead of pointing to one. With a single conversation running alone
+  (or with its own background jobs), the card appears in its thread as before. A request refused
+  for several reasons now explains each one separately.
+- Voice calls: saying "my direct messages", "my DM" or "mesajele directe" now moves the call
+  into your own direct message with the agent, and a new spoken task starts a thread there.
+  Before, the voice said it could not find any direct message conversation, because a direct
+  message has no channel name and switching by name skipped direct messages.
+- Chat with the agent: in your direct message, "What's open in #channel?" and "tell that thread
+  to …" now use your own conversation list and send the request into the thread as yours, with
+  the hub and the outcome note. Before, the agent (seen with Codex) could follow the guide's
+  reading and posting pages to the channel's history and a Composio Slack post instead. Guide
+  text only; applies to Slack, Teams and Google Chat and to Claude and Codex.
+
+- Voice notes: a system-service install now installs local Whisper for the account the gateway
+  runs as. Before, `npm run setup` saved the answer and the downloads under the home of whoever
+  ran it (usually root), so the service had voice notes "on" with nothing installed and every
+  clip failed. Settings → Voice notes now says when the switch is on but Whisper, its model or
+  `ffmpeg` is missing, the gateway logs it at startup, and a voice note that cannot be transcribed
+  names what is missing and how to install it instead of "disabled or unavailable". To repair an
+  existing service install, run `sudo bash scripts/install-systemd.sh --with-whisper`.
 
 - Slack: a message sent while the gateway is reconnecting to Slack is no longer lost. Until the
   gateway has confirmed it is still in the channel, it now replies "I'm reconnecting to Slack…
@@ -66,6 +95,11 @@
 - Activity dashboard: when grouped by channel, each channel card has a **✓ Close all** button that
   marks every open thread you started in that channel done, after a confirmation that says how
   many threads it will close. Works for Slack, Microsoft Teams and Google Chat channels.
+- Activity dashboard: **✓ Close all** stays visible when wide columns make the table scroll
+  sideways, and row action icons keep the same positions on every row, including rows without
+  Done or Later.
+- Activity dashboard: a channel's **✓ Close all** leaves pinned conversations open, and the
+  Pinned section's cards no longer offer it.
 - Activity: when the subscription meters do not fit in the header, they now collapse to a
   **Claude** label with one usage circle per Claude subscription and a **Codex** label with its
   circles, without names. Hover, focus or tap a circle for the account name and every limit with

@@ -1,4 +1,5 @@
 import { normalizeMeetingTranscriptSettings } from "../../platforms/msteams/meeting-transcript-settings.ts";
+import { whisperStatus } from "../../gateway/whisper-status.ts";
 import { normalizePrivateMcpHosts } from "../../config/private-mcp-hosts.js";
 import { parsePushKey } from "../../gateway/voice/apns.ts";
 import { CHATGPT_VOICE_MODELS, DEFAULT_CHATGPT_VOICE_LOGIN, VOICE_PROVIDERS, isChatgptVoiceLogin, isVoiceProvider } from "../../gateway/voice/providers.ts";
@@ -144,6 +145,8 @@ export function createSettingsRouter({
     ...settingsForApi(),
     engines: engineUiManifest(),
     composioSdk: { tier: "enterprise", status: "beta", entitled: hasComposioSdkEntitlement() },
+    // "Voice notes" on is not "installed": the card names what is missing on this host.
+    whisperStatus: whisperStatus(),
     // Live connection state per non-Slack surface, next to its stored credentials. The manifest
     // comes from the platform registry so a newly added adapter appears here without another
     // edit in this file.

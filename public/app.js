@@ -4151,6 +4151,16 @@ function readSettingsForm() {
   };
 }
 
+// "On" is not "installed": name the missing pieces instead of letting the switch look healthy.
+function paintWhisperStatus(status) {
+  const note = document.getElementById("set-whisper-status");
+  if (!note) return;
+  const missing = status?.enabled && !status.ready ? (status.missing || []) : [];
+  note.hidden = missing.length === 0;
+  note.textContent = missing.length
+    ? `Turned on, but not installed on this server — missing ${missing.join(", ")}. Voice notes fall back to Slack's own transcript until it is. Run \`npm run whisper:install\` as the account the gateway runs as (ffmpeg needs root: \`apt-get install -y ffmpeg\`), or re-run \`sudo bash scripts/install-systemd.sh --with-whisper\` on a system-service install.`
+    : "";
+}
 function paintSettings(s) {
   const iphone = s.iosCalls || {};
   document.getElementById("set-ios-calls-enabled").checked = iphone.enabled === true;
@@ -4291,6 +4301,7 @@ function paintSettings(s) {
   document.getElementById("set-engine-fallback-mode").value = s.engineFallbackMode || "auto";
   document.getElementById("set-show-message-cost").checked = s.showMessageCost !== false;
   document.getElementById("set-whisper-enabled").checked = s.whisperEnabled !== false;
+  paintWhisperStatus(s.whisperStatus);
   document.getElementById("set-max-concurrent-runs").value = s.maxConcurrentRuns ?? 8;
   document.getElementById("set-reserved-interactive-runs").value = s.reservedInteractiveRuns ?? 2;
   // Container runtime. The token follows the write-only rule: has*/last4 here, value on demand.

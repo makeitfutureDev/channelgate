@@ -670,6 +670,16 @@ the deploy", "mark it done". The agent uses four tools: `list_my_conversations`,
   the agent's own task needs, and from a channel thread another channel is reached only with
   agent mail (one instruction text serves both, so it says both). Codex reads tool
   descriptions directly and was already correct.
+- **The reading and posting pages point to these tools first (2026-12-02).** Asked "What's open in
+  #<channel>?" and "tell the <title> thread to …" in a direct message, Codex opened the guide's
+  reading and posting pages (`references/reading.md`, `references/messages.md`), which only named
+  channel history and Composio Slack: it listed channel history and posted with Composio's Slack
+  send, so no hub, no request under the person's name and no outcome. Those pages, the Teams and
+  Google Chat reading pages and the two matching `SKILL.md` routing rows now say first that the
+  person's own conversations ("what's open", "what did that thread say", "tell that thread …",
+  "ask #sales …") go to `list_my_conversations`, `read_my_conversation` and
+  `send_to_my_conversation`; Composio Slack stays for messages that are not the person's
+  conversations with the agent. Guide text only, every chat system and harness.
 - **Sending a request.** The agent names an existing conversation or a channel (which starts a
   new conversation). Your message is the approval: no card is posted, in a direct message or a
   channel, and several requests into different threads run in parallel. The request is posted in
@@ -3014,6 +3024,25 @@ icon URLs and uncached manifest responses expose updates without changing app id
 Chrome controls installed icon updates; an existing Dock icon may need the app reopened or
 reinstalled to refresh. No macOS-specific update timing is promised.
 
+## A voice call reaches the caller's own direct message · Beta (2026-12-02)
+
+A voice caller can say "my direct messages", "my DM", "private messages", "mesajele directe" (or
+the list's own label, "Personal conversation with <name>") to move the call into their own direct
+message with the agent. A direct message has no channel name, and before this the call agent
+answered "I don't see any direct message conversation": the list filter matched only channel
+names, and switching by name skipped every direct message on purpose. Now
+`isDirectRequest()` in `src/gateway/conversations.ts` recognizes those words, `resolveChannel()`
+answers with the person's OWN direct message, whose stored owner (`dmUserId`) is the account
+they hold on that chat system, never another person's. The call opens it at its top level, so
+the next spoken task starts a new thread there, and `list_conversations` narrowed to
+"direct messages" lists its threads. Admission is unchanged: binding still goes through the
+Activity rule, so Slack membership of the direct message is still checked. A real channel named
+`personal` or `dm` keeps its name. A person with a direct message on two chat systems is asked
+to name the chat system ("direct messages on Teams"). A person who has never messaged the agent
+directly is told so. Both voice providers get it: the Gemini instructions and tool descriptions
+name it, and the ChatGPT spoken router turns "switch to my direct messages" into the same switch.
+Works on Slack, Microsoft Teams and Google Chat, through the shared conversation service.
+
 ## Mute and unmute a voice call by voice · Beta (2026-12-02)
 
 A caller who says only a mute phrase ("mute", "mute the microphone", "oprește microfonul", …) is
@@ -3539,7 +3568,7 @@ Geist Mono, self-hosted under `public/fonts/`), built to stay readable in a corn
   Slack app (Ctrl/⌘-click opens the same thread in the browser instead, replacing the separate ↗
   button), ✓ marks it done (↺ reopens), ⏸ moves it to Later (▶ resumes). They appear on hover or
   keyboard focus, stay visible on Waiting and Error rows, and are always visible on touch screens.
-- **Responsive.** Below 980 px the Channel column is dropped. Below 640 px rows become two lines
+- **Responsive.** Below 980 px the Channel column narrows (90–125 px) and stays visible; below 1100 px a row shows Open and Done plus a More button for the other actions. Below 640 px rows become two lines
   (title and time, then status, channel and actions), the search moves above the tabs, and the
   navigation moves under the header. Group order, Mark All Done and Load older threads are in the
   footer.
@@ -3677,7 +3706,9 @@ that first asks the server how many threads it will close and then says so — "
 #channel?" with a "Close 5 threads" button — or reports that nothing is left to close. The count
 and the close itself cover every open thread the viewer started in that channel, including other
 pages and threads outside the current filter or search; hidden threads, threads they already
-marked done and conversations started by someone else stay unchanged. Confirming runs the same
+marked done, conversations started by someone else and **pinned** conversations (a pinned thread,
+or every thread of a pinned channel, which sit in the Pinned section) stay unchanged; Pinned cards
+carry no Close all button, and pins are re-read when the close runs. Confirming runs the same
 checks and the same shared Done state as **Mark All Done**, limited to that one channel
 (`POST /activity/<session>/api/completion-channel` with `preview` or `confirmed`; same-origin,
 CSRF and the live session are required, and a supplied owner or thread list is ignored). The
@@ -3685,6 +3716,10 @@ result reports marked, skipped and failed counts and can be retried. Cancel and 
 nothing, and the two bulk actions never run at the same time. It works for Slack, Microsoft Teams
 and Google Chat channel cards alike; on Slack the root ✅ follows through the existing durable
 queue. Running work continues, and its row stays Working until the run ends.
+The button stays on screen: it sticks to the table's visible right edge when saved column widths
+make the table scroll sideways. Row actions keep fixed slots — a row that cannot offer Done or
+Later (a conversation someone else started, a hidden one) leaves those slots empty instead of
+shifting Open and Call — on desktop, and for Done in the collapsed tablet/phone row.
 
 ## Green check on liked Slack answers (2026-11-12)
 
@@ -6584,7 +6619,16 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   `large-v3-turbo`) is tried first. Disabled/unavailable local transcription falls back per clip to
   Slack's completed full VTT transcript; absent transcripts prompt the user to click **Generate
   transcript** and re-trigger. Fresh installers ask whether to provision Whisper, updates honor the
-  stored setting, and disabled mode never downloads raw audio. Typed text remains instructions and
+  stored setting, and disabled mode never downloads raw audio. A system-service install
+  (`scripts/install-systemd.sh`) provisions Whisper where the daemon reads it: setup only records
+  the choice in the invoking account's runtime root, the service installer carries it over
+  (`scripts/service-whisper-choice.ts`: flag > `CG_INSTALL_WHISPER` > the service's own setting >
+  setup's choice > on), installs `ffmpeg` as root and provisions the runtime and models as the
+  service account. "On" is not "installed": `src/gateway/whisper-status.ts` checks `ffmpeg`,
+  `whisper.cpp` and the speech model, and when the switch is on with any missing, Settings → Voice
+  notes names the missing pieces, the daemon warns at boot, local transcription is skipped (no raw
+  audio download), and a clip that cannot be transcribed is answered with what is missing and how
+  to install it — on Slack, Teams and Google Chat — instead of "disabled or unavailable". Typed text remains instructions and
   raw audio is excluded from Claude/Codex. Successfully resolved downloaded audio is removed from
   the channel's `uploads/` folder, including when Slack transcript fallback completes after a local
   failure; unresolved audio is retained for retry. Successful transcripts are posted in the source
@@ -9005,8 +9049,26 @@ are retired, bullet by bullet; everything else stands.
   later run, schedule and SSH session. Never for a model API (the engines' and any configured Qwen
   endpoint; checked even for an approved host, since a swapped value there would land in the model's
   context), never for a wildcard, and a channel binding or liveness denial still wins over asking.
-  With no live thread (an SSH session or a job alone) no card is posted; an admin uses
-  `allow_secret_host` from the conversation's chat. `set_secret_mode` (hidden/readable/auto;
+  With no live thread (an SSH session or a job alone) no card is posted and the 403 says "No
+  conversation is active in this channel to post an approval card in, so none was posted"; an admin
+  uses `allow_secret_host` from the conversation's chat. **Card only for an attributable request
+  (2026-12-02):** the egress socket identifies only the channel and the channel's placeholders are
+  shared by every process in its container, so the proxy cannot tell which live work made the
+  request. The card goes in a turn's thread under its person only when that turn is the ONLY live
+  work in the channel (its own background jobs — same thread and person — aside). With two or more
+  live turns NO card is posted (it used to go to the most recently started turn, so the card and
+  the automatic continuation after Allow could land in another person's thread under their name),
+  and the 403 says "Several conversations are active in this channel, so no approval card was
+  posted … An admin can approve <host> for this variable with allow_secret_host; retry the request
+  once it is approved." With one turn beside other live work — another thread's or another
+  person's background job, a memory review, any SSH session, an attached editor window — no card
+  either, and the 403 says "Other work is running in this channel besides one conversation … so no
+  approval card was posted" with the same advice. The proxy reads that decision once per refusal
+  and hands it to the card request (`egress/service.js secretHostApprovalHooks`,
+  `liveness.approvalTurnIn`), so the 403 text and the card always agree. A request refused for
+  several reasons gets one sentence per reason (the approval sentence, then e.g. "The credential
+  MY_TOKEN may not be used right now (owner-not-live).").
+  → TEST-PLAN: SECRET-HOST-CONCURRENT-01. `set_secret_mode` (hidden/readable/auto;
   conversation = its managers, organization = admins, personal = the owner — but making a personal
   secret READABLE needs an admin's click, so a recruited bystander cannot approve it) overrides the
   kind; `list_secrets` and the admin secrets page show "hidden (placeholder); approved servers: …" /

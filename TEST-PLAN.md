@@ -967,7 +967,14 @@ record: all decided by the daemon before an engine starts. The live chat cases s
 Claude and once with Codex, because the tools are called by the model; the voice cases run once
 with each as the channel's engine.
 
-Automated: `node --test test/dm-conversations.test.ts test/my-conversations-tools.test.ts test/conversation-hubs.test.ts test/thread-conversation-surface.test.ts test/voice-calls.test.js test/mcp-control-plane-approval.test.js`.
+Automated: `node --test test/dm-conversations.test.ts test/my-conversations-tools.test.ts test/conversation-hubs.test.ts test/thread-conversation-surface.test.ts test/voice-calls.test.js test/mcp-control-plane-approval.test.js test/guide-own-conversations-routing.test.ts`.
+Guide routing (2026-12-02, `test/guide-own-conversations-routing.test.ts`): the reading and posting
+pages (`references/reading.md`, `references/messages.md`, the Teams and Google Chat `reading.md`)
+state, before any Composio account choice, that the person's own conversations go to
+`list_my_conversations` / `read_my_conversation` / `send_to_my_conversation`, and the `SKILL.md`
+reading and posting rows defer to the my-conversations row. Live check: HUB-01 Codex, step 1 and
+2 — the trace shows `list_my_conversations` and `send_to_my_conversation`, no Composio Slack
+history, search or send.
 Pass: every file passes. Covered there:
 - Reach: in the person's own direct message every conversation of theirs; in a channel thread
   only that channel's (read, send by id or channel, and Done for another channel are 403 "only
@@ -4445,6 +4452,27 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
   distinct Dock icons after Chrome refreshes them (reopen or reinstall if needed). Linux Chromium
   evidence proves supplied assets and settings; it does not establish macOS Dock refresh timing.
 
+## A voice call reaches the caller's own direct message (2026-12-02)
+
+- Automated (engine-independent: resolution and listing happen before any engine runs):
+  `test/conversation-service.test.ts` ("direct messages" opens the person's OWN DM and never
+  another's; a real channel named `personal` keeps its name; the list narrowed to "direct
+  messages" shows only the DM's threads; a person with a DM on Slack and Teams is asked which)
+  and `test/voice-calls.test.js` (a Gemini call lists and switches into the caller's DM at top
+  level; the ChatGPT spoken "Switch to my direct messages" switches there).
+- Live, Claude and Codex (the dispatched task reaches the engine), on Slack, Teams and Google Chat
+  where a direct message with the agent exists. Fixture: an approved user who has messaged the
+  agent directly at least once; voice calls on. Start a call from the Activity page without a
+  conversation. Say "open my direct messages" (also once in Romanian, "deschide mesajele
+  directe"). Expected: the call panel shows "your direct messages", and the voice confirms it is
+  there. Then say "check whether I have an urgent email". Expected: a new top-level thread in the
+  caller's DM with "🎙️ <name>" and the request, the selected engine answers in that thread, and
+  the voice relays the result. Then say "what's in my direct messages?". Expected: the voice lists
+  the DM's threads, labelled "Personal conversation with <name>". Negative: a user with no DM
+  hears that they have no direct message with the agent yet, and no thread is opened anywhere.
+  Pass: the call binds only to the caller's own DM, the request is posted once, and the answer
+  comes from the selected engine.
+
 ## Mute and unmute a voice call by voice (2026-12-02)
 
 - Automated (engine-independent: no task is dispatched): `test/voice-mute-words.test.js` (whole
@@ -6011,6 +6039,46 @@ for every continuation. Duplicate clicks, denial, stale/rotated tokens, unauthor
 revoked requester access and Stop while queued must cause no additional execution. Queued wakeups
 survive restart; an interrupted running wakeup produces a notice without replaying unknown effects.
 Never expose token values. Live engine acceptance remains separate from automated regression.
+
+## Variable server approval with several conversations active (2026-12-02)
+
+Regression for a live defect: two people had turns running in one channel, and the approval card
+for a hidden variable used by one turn was posted in the OTHER (more recently started) turn's
+thread, with that person as the continuation's requester. The egress socket names only the
+channel, so the request cannot be traced to a turn.
+
+Automated: `node scripts/run-tests.mjs test/secret-host-concurrent-turns.test.ts` (real egress
+service, socket and TLS): one live turn → 403 with the usual text and ONE card whose thread and
+author (and the durable action's `threadKey`/`authorId`) are that turn's — also beside a
+background job of the same thread and person; two live turns in different threads → 403 "Several
+conversations are active in this channel, so no approval card was posted … allow_secret_host …",
+no card, the approval module called directly also posts nothing, and once one turn is left the
+next refusal asks in that turn's thread; one turn beside another thread's background job, another
+person's job in the same thread, a memory review or an SSH session → 403 "Other work is running in
+this channel besides one conversation … no approval card was posted …" and no card; a background
+job alone → 403 "No conversation is active in this channel to post an approval card in" and no
+card; through the service's real hooks (`secretHostApprovalHooks`), the card follows the liveness
+at refusal time even when a turn starts or ends right after it; `liveness.approvalTurnIn` treats
+the same thread and person twice as one turn. `test/egress-proxy.test.js`: a request refused both
+for approval and for another reason (owner-not-live) gets one sentence per reason, and each
+no-card reason has its own 403 text.
+Related: `test/egress-secret-approval.test.js`, `test/secret-host-continuation.test.js`,
+`test/egress-proxy.test.js`, `test/egress-service.test.js`.
+
+Live SECRET-HOST-CONCURRENT-01: run separately for Claude and for Codex, in a worker channel with
+network ON and a disposable hidden conversation variable `CG_QA_HIDDEN_TOKEN` (dummy value, no
+approved server). In thread T2, Apps asks for a long task that, after about 60 seconds (`sleep 60`),
+runs `curl -sS -w ' %{http_code}' -H "Authorization: Bearer $CG_QA_HIDDEN_TOKEN"
+https://api.github.com/user`. While T2 is still sleeping, contact starts thread T1 with a task that
+also runs a while (`sleep 120`, no secret). Pass: T2's curl gets 403 `secret-refused` with
+"Several conversations are active in this channel, so no approval card was posted" and the
+allow_secret_host advice; NO approval card appears in T1 or T2; T1 finishes normally. Variant
+(other work): with only T2 active plus a background job started from another thread T3
+(`run_in_background`, `sleep 120`), the curl in T2 gets 403 "Other work is running in this channel
+besides one conversation (…), so no approval card was posted" and no card appears. Then, with
+only T2 active, Apps asks for the same curl again in T2 → the usual 403 and ONE card in T2 naming the
+variable and api.github.com; Allow → the automatic continuation runs in T2 as Apps. Clean up:
+remove the variable and any approved server. Never print token values.
 
 ## Network tool description and direct-host policy
 
@@ -13347,6 +13415,31 @@ structural invariants are automated; rendered navigation and feature claims also
       start the chosen engine. Repeat completed Slack VTT fallback with local transcription
       disabled, then restore the captured setting. A unit or synthetic-codec pass does not close
       this native-client gate.
+- [x] Regression, Whisper on but not installed (`test/whisper-service-install.test.ts`,
+      `test/slack-voice-delivery.test.js`): the status check names each missing piece (`ffmpeg`,
+      `whisper.cpp`, speech model) and finds `ffmpeg` only as an executable on PATH or the
+      absolute override; Slack skips the local attempt without downloading raw audio and answers
+      "turned on but not installed on this server (missing: …)" with the install command and the
+      Generate-transcript fallback, starting no engine; Teams/Google Chat name the same pieces;
+      Settings → Voice notes paints them. The service-install choice resolves flag >
+      `CG_INSTALL_WHISPER` > service setting > setup's choice > on; setup in service mode records
+      without provisioning; `install-systemd.sh` installs `ffmpeg` as root and runs
+      `configure-whisper.mjs` only as the service account.
+- [ ] Live, engine-independent (no engine runs: the reply is sent before any spawn), **Whisper
+      not installed**: on a disposable system-service install (or the beta gateway with
+      `WHISPER_MODEL_PATH` pointed at a missing file in `service.env`, then restarted), confirm
+      Settings → Voice notes shows "Turned on, but not installed … missing speech model" and the
+      boot log has the matching WARNING. In a DM, record a short voice note without clicking
+      Generate transcript and send it with no text: require the reply to name the missing piece
+      and `npm run whisper:install`, no engine `run_start`, and no `uploads/` audio file. Restore
+      the setting, restart, resend: the clip transcribes locally.
+- [ ] Live, engine-independent, **service-install provisioning**: on a fresh Debian/Ubuntu VM run
+      `sudo npm run setup -- --with-whisper` then `sudo bash scripts/install-systemd.sh`. Require
+      `ffmpeg` on PATH, `/var/lib/channelgate/tools/whisper/v1.9.1/bin/whisper-cli` and
+      `/var/lib/channelgate/models/whisper/ggml-large-v3-turbo.bin` owned by `channelgate`,
+      `whisperEnabled: true` in `/var/lib/channelgate/config/settings.json`, no Whisper model under
+      `/root/.channelgate/models`, and Settings → Voice notes without a warning. Repeat with
+      `--without-whisper` at setup: the service records `false` and installs nothing.
 - [x] Regression: Slack awaits the transcript post before spawning either Claude or Codex; an
       unsuccessful post reports the failure and starts no engine. Plain-text blocks suppress Slack
       mention/link markup, redact credential-shaped text, preserve clip order and Unicode, and split
@@ -20520,6 +20613,18 @@ threads from both):
   dialog says 2 threads. Repeat at 390 px width: the button fits the heading. Where a Teams or
   Google Chat test space is linked to Apps, repeat on its card: only that space's owned threads
   close. Restore by Reopening the fixtures.
+- [ ] ACTIVITY-CHANNEL-CLOSE-01 pinned: pin one of Apps' Claude-channel threads (it moves to the
+  Pinned section) and pin the Codex channel. Pass: the Pinned cards show no Close all; the Claude
+  card's dialog counts only the unpinned threads, and confirming leaves the pinned thread open in
+  Pinned; the Codex channel offers no Close all. Regression: `test/activity.test.js` "channel
+  Close all leaves pinned threads…" and `test/activity-page.test.js` "Close all skips pinned…".
+- [ ] ACTIVITY-CHANNEL-CLOSE-01 layout: with the Actions column moved first and wide saved column
+  widths, narrow the window until the table scrolls sideways. Pass: ✓ Close all stays visible at
+  the window's right edge in the card heading; on a row started by someone else, the Slack, Call,
+  Pin and Hide icons sit in the same columns as on owned rows (blank Done/Later slots). At 390 px
+  the button sits inside the heading and the collapsed row keeps a blank Done slot.
+  Automated pin: `test/activity-page.test.js` "Close all stays on screen and absent row actions
+  keep their slot"; geometry measured in Chromium at 1800/1500/1300/1000/390 px.
 
 ## Relay refresh observability (CDX-05)
 

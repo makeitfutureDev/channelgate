@@ -285,7 +285,8 @@ requests for call history continue to use the caller’s Activity session.
   message, binding and switching (the segment said in a channel posted into the call's hub there,
   `src/gateway/conversation-hubs.ts`), the system instruction with the caller's
   recent conversations and the current thread's messages, the voice's tools (`list_conversations`
-  and `search_conversations` over the caller's Activity snapshot, `switch_conversation`,
+  and `search_conversations` over the caller's Activity snapshot, `switch_conversation` (a
+  thread id, a channel name, or "direct messages" for the caller's own DM at its top level),
   `run_task` as a `runMessage` turn with `origin: "voice_call"` behind the thread's run queue with
   live progress, `check_tasks`, `read_thread`, `end_call`), hang-up summary, accounting and the
   DM memory line.

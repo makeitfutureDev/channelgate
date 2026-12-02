@@ -20,7 +20,7 @@
 // and its turn is authored by the acting account — exactly what a message typed there would be,
 // in that channel's own container, mode, secrets and queue.
 import { getProgressView } from "../config/settings.js";
-import { getChannelEntry, getUser, listChannels } from "../config/store.js";
+import { getChannelEntry, getChannelMeta, getUser, listChannels } from "../config/store.js";
 import { userReplyMentionsEnabled } from "../config/user-preferences.js";
 import { postNotice } from "../platforms/notify.js";
 import { conversationPlatforms, conversationSurface, hasConversationSurface, type ConversationRow, type SurfaceConnection } from "../platforms/conversation-surface.ts";
@@ -93,6 +93,8 @@ type Deps = {
   record: (row: Record<string, unknown>) => Promise<unknown>;
   post: (client: unknown, message: { conversationId: string; threadKey?: string; text: string; persona?: Persona | null }) => Promise<Posted>;
   loadEntry: (channelId: string) => Promise<any>; loadUser: (userId: string) => Promise<any>; channels: () => Promise<any[]>; now: () => number;
+  /** A conversation's stored metadata (the direct message's owner is `dmUserId`). */
+  loadMeta: (slug: string) => Promise<any>;
   /** Every account of the person, the asked one first. */
   identities: (userId: string) => Promise<PersonIdentity[]>;
   /** The gateway's live connection to one chat system, or null while it is down. */
@@ -116,6 +118,27 @@ const bare = (name: unknown) => String(name || "").replace(/^#/, "");
 const isDirect = (entry: any) => Boolean(entry?.isDM || entry?.type === "im");
 
 export const channelLabel = (entry: any, channelId: string) => isDirect(entry) ? "your direct messages" : `#${bare(entry?.name || channelId)}`;
+
+// "direct messages", "my DM", "personal conversation", "mesajele directe": the person's own direct
+// message with the agent, asked for by what it is rather than by a name. A direct message has no
+// channel name, and the Activity page labels it "Personal conversation with <name>", so a voice
+// caller who says "my direct messages" must still reach it.
+const DIRECT_WORDS = [
+  /^(?:direct|private|personal)(?: (?:messages?|chats?|conversations?|dms?))?$/,
+  /^(?:dms?|ims?)$/,
+  /^personal conversation with .+$/,
+  /^(?:messages?|chats?|conversations?|dms?) with (?:you|the agent|the bot|the assistant|me)$/,
+  /^(?:mesaj|mesaje|mesajele|mesajul)(?: (?:direct|directe|privat|private|personal|personale))$/,
+  /^(?:conversatia|conversatie|conversatii|conversatiile|discutia|discutie)(?: (?:personala|privata|directa))$/,
+];
+export function isDirectRequest(wanted: unknown): boolean {
+  const text = String(wanted ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[#"'“”‘’.!?]/g, " ").replace(/\s+/g, " ").trim()
+    .replace(/^(?:in |to |into )?(?:the |my |your |our |me |mele |mea |meu )*/, "")
+    .replace(/ (?:channel|thread|conversation|chat|inbox|cu tine|mele|mea|meu)$/, "").trim();
+  return Boolean(text) && DIRECT_WORDS.some((re) => re.test(text));
+}
+
 export const sameChannel = (needle: unknown, channelId: unknown, name: unknown) => {
   const wanted = bare(String(needle || "").trim()).toLowerCase();
   if (!wanted) return true;
@@ -135,7 +158,7 @@ function splitSystem(wanted: string): { name: string; platform: string } {
 
 export function createConversationService(overrides: Partial<Deps> = {}) {
   const deps: Deps = { runner: runMessage as Deps["runner"], queue: runQueue, record: recordUsage as Deps["record"], post: postNotice as Deps["post"],
-    loadEntry: getChannelEntry, loadUser: getUser, channels: listChannels, now: Date.now,
+    loadEntry: getChannelEntry, loadUser: getUser, channels: listChannels, loadMeta: getChannelMeta, now: Date.now,
     identities: personIdentities, connection: (platform) => conversationSurface(platform).connection(),
     // An option passed as undefined means "the default", as it does for a function parameter.
     ...Object.fromEntries(Object.entries(overrides).filter(([, value]) => value !== undefined)) };
@@ -217,7 +240,8 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     }
     // One chat system failing never hides the others; when every one failed, the failure is the answer.
     if (errors.length && !answered) throw errors[0];
-    const rows = [...found.values()].filter((row) => sameChannel(wanted.name, row.channel_id, row.channelName))
+    const direct = isDirectRequest(wanted.name);
+    const rows = [...found.values()].filter((row) => (direct && row.isDM) || sameChannel(wanted.name, row.channel_id, row.channelName))
       .sort((a, b) => (b.last_message_ms || 0) - (a.last_message_ms || 0) || (Number(b.thread_ts) || 0) - (Number(a.thread_ts) || 0));
     const size = Math.min(Math.max(Number(limit) || INITIAL_CONVERSATIONS, 1), MAX_LISTED_CONVERSATIONS);
     const where = (row: ConversationRow & { platform: string }) => `${row.isDM ? String(row.channelName || "") : `#${bare(row.channelName)}`}${several ? ` · ${platformLabel(row.platform)}` : ""}`;
@@ -311,6 +335,9 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     const platforms = person ? new Set((await deps.identities(person.userId)).map((identity) => identity.platform)) : null;
     const channels = (await deps.channels()).filter((entry: any) => entry && !isDirect(entry) && !entry.archived && !entry.disabled
       && (!platforms || platforms.has(platformOfConversation(entry.channelId))));
+    // A real channel named "personal" or "dm" keeps its name; otherwise those words mean the DM.
+    const named = splitSystem(asked).name;
+    if (isDirectRequest(named) && !channels.some((entry: any) => bare(entry.name).toLowerCase() === bare(named).toLowerCase())) return ownDirect(asked, person);
     const search = (name: string, platform = "") => channels.filter((entry: any) => (!platform || platformOfConversation(entry.channelId) === platform) && sameChannel(name, entry.channelId, entry.name));
     const split = splitSystem(asked);
     const narrowed = split.platform ? search(split.name, split.platform) : [];
@@ -324,6 +351,26 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     const mixed = new Set(shown.map((e: any) => platformOfConversation(e.channelId))).size > 1;
     throw new Error(`Several channels match "${asked}": ${shown.slice(0, 5).map((e: any) => `#${bare(e.name)}${mixed ? ` · ${platformLabel(platformOfConversation(e.channelId))}` : ""}`).join(", ")}.`
       + (mixed ? " Name the chat system too." : ""));
+  }
+
+  /** The person's OWN direct message with the agent on one of their chat systems: the stored owner
+   *  (`dmUserId`) is the account they hold there. Never another person's direct message. */
+  async function ownDirect(asked: string, person?: Person) {
+    if (!person) throw new Error("Give a conversation id or a channel name.");
+    const split = splitSystem(asked);
+    const accounts = (await deps.identities(person.userId)).filter((identity) => !split.platform || identity.platform === split.platform);
+    const owners = new Map(accounts.map((identity) => [identity.platform, identity.userId]));
+    const mine: any[] = [];
+    for (const entry of await deps.channels()) {
+      if (!entry || !isDirect(entry) || entry.archived || entry.disabled || !entry.slug) continue;
+      const owner = owners.get(platformOfConversation(entry.channelId));
+      if (!owner) continue;
+      const meta = await deps.loadMeta(entry.slug).catch(() => null);
+      if (meta?.dmUserId && meta.dmUserId === owner) mine.push(entry);
+    }
+    if (mine.length === 1) return mine[0];
+    if (!mine.length) throw new Error(`You have no direct message with the agent${split.platform ? ` on ${platformLabel(split.platform)}` : ""} yet. Send it a message there first.`);
+    throw new Error(`You have a direct message with the agent on ${mine.map((entry) => platformLabel(platformOfConversation(entry.channelId))).join(" and ")}. Name the chat system too.`);
   }
 
   /** The most recent messages of an already admitted thread, oldest first, with people named. */

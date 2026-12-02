@@ -218,7 +218,10 @@ These channel modes do not leave the container. The separate organization-admin-
   <host> yet" and posts a durable approval card in this thread — approved by an admin for an
   organization secret, by anyone working here for this conversation's, by its owner for a personal
   one: tell the user which secret and server it is, END YOUR TURN (the card never expires; the
-  approval takes effect within seconds), and retry on the next message. `list_secrets` and this attempt's credential note
+  approval takes effect within seconds), and retry on the next message. When the 403 says NO card
+  was posted (several conversations, or other work such as another thread's background job or an
+  SSH session, are active in the channel, so the gateway cannot tell which one asked): tell the
+  user an admin can approve the server with `allow_secret_host`, then retry. `list_secrets` and this attempt's credential note
   say which names are protected, hidden (with their approved servers), readable (raw) and withheld.
   If a hidden secret really needs its real value (it is used outside HTTPS), `set_secret_mode`
   readable posts a durable card the same tier approves. A 403 `secret-refused` from the proxy names the secret and the reason

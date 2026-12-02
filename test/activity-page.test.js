@@ -638,6 +638,18 @@ test("subscription strip groups meters by harness and carries every window in it
   assert.doesNotMatch(quick, / title="/, "the page's own tooltip replaces the slow native one");
 });
 
+test("Close all stays on screen and absent row actions keep their slot", () => {
+  // Layout itself is verified in Chromium (TEST-PLAN); these pin the rules that produce it.
+  const css = readFileSync(new URL("../public/activity/dashboard.css", import.meta.url), "utf8");
+  assert.match(css, /tbody tr \.group-close\{grid-row:1;grid-column:1\/-1;justify-self:end;align-self:start;position:sticky;right:10px;/,
+    "sticks to the table's visible right edge when wide columns scroll it sideways");
+  assert.doesNotMatch(css, /\.group-close\{position:absolute/);
+  assert.match(css, /tbody\[data-cards\] tr\[data-group\]::before\{grid-row:1\}/, "the heading keeps row 1 beside the button");
+  assert.match(css, /--head:38px;--head-lift:9px;/, "phones lift the button by the row's top padding");
+  assert.match(css, /@media\(min-width:1101px\)\{\.actions \.action-state>\.toggle\[hidden\]\{display:inline-grid!important;visibility:hidden;pointer-events:none\}\}/);
+  assert.match(css, /@media\(max-width:1100px\)\{tbody tr:not\(\[data-more\]\) \.actions \.action-state>\.toggle:not\(\[data-operation\]\)\[hidden\]\{display:inline-grid!important;visibility:hidden;pointer-events:none\}\}/);
+});
+
 test("subscription strip switches to compact rings only when the header does not fit on one row", () => {
   const source = activityPage({ sessionId: "s", csrf: "c" }).html;
   assert.match(source, /quickRoot\.dataset\.fit = "full"/);
@@ -802,6 +814,23 @@ test("channel cards offer Close all, confirm with the server's thread count and 
   assert.equal(e["channel-done-dialog"].open, false);
   assert.equal(e.notice.textContent, "Closed 4 threads in Alpha. 1 skipped. 0 failed.");
   assert.deepEqual(e.threads.children.map((tr) => tr.children[0].textContent), ["beta theirs"]);
+});
+
+test("Close all skips pinned conversations: no button on the Pinned card or for a fully pinned channel", async () => {
+  const fixtures = [
+    { ...row("idle", "alpha pinned"), channelId: "C1", channelName: "Alpha", threadTs: "1", pinned: true },
+    { ...row("idle", "alpha open"), channelId: "C1", channelName: "Alpha", threadTs: "2" },
+    { ...row("idle", "beta pinned only"), channelId: "C2", channelName: "Beta", threadTs: "3", pinned: true },
+    { ...row("idle", "gamma channel pin"), channelId: "C3", channelName: "Gamma", threadTs: "4", channelPinned: true },
+  ];
+  const { elements: e, stream } = browser(() => new Promise(() => {}));
+  stream.snapshot(fixtures, { groupBy: "channel", groupByVersion: 1, pinnedChannels: [{ channelId: "C3", channelName: "Gamma" }] });
+  const closeOf = (tr) => tr.children.find((c) => c.className === "group-close");
+  const heads = (body) => body.children.filter((tr) => tr.dataset.group !== undefined).map((tr) => [tr.dataset.group, closeOf(tr).hidden]);
+  assert.deepEqual(heads(e["pinned-threads"]), [["Alpha · 1", true], ["Beta · 1", true], ["Gamma · 1", true]], "pinned cards never offer Close all");
+  assert.deepEqual(heads(e.threads), [["Alpha · 1", false]], "the ordinary card offers it for its unpinned thread");
+  closeOf(e.threads.children[0]).fire("click");
+  assert.match(e["channel-done-description"].textContent, /Counting/);
 });
 
 test("channel Close all says when nothing is left, keeps the dialog on errors and hides in Completed", async () => {

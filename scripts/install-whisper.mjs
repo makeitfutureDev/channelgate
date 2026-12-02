@@ -93,7 +93,7 @@ function ensureLinuxFfmpeg() {
   ];
   const found = managers.find(([command]) => commandWorks(command, ["--version"]));
   if (!found || !prefix) {
-    throw new Error("FFmpeg is required for Slack voice clips. Install it with your Linux package manager, then re-run npm run whisper:install.");
+    throw new Error("FFmpeg is required for voice notes and could not be installed automatically (no supported package manager, or this account cannot install packages). As root, install it with the system package manager (for example: apt-get install -y ffmpeg), then re-run npm run whisper:install as the account the gateway runs as.");
   }
   const [manager, args] = found;
   console.log(`→ Installing FFmpeg with ${manager}…`);
@@ -254,7 +254,19 @@ export async function provisionWhisper({
   return { cliPath, modelPath, listenerModelPath, vadModelPath, changed };
 }
 
-async function main() {
+// Exported for the system-service installer, which runs as root: it installs the host package
+// (ffmpeg) here, then provisions the runtime and models AS the service account, into that
+// account's runtime root. Running the whole provisioner as root would fill root's ~/.channelgate.
+export function ensureWhisperDependencies() {
+  ensureDependencies();
+}
+
+async function main(args = process.argv.slice(2)) {
+  if (args.includes("--deps-only")) {
+    ensureWhisperDependencies();
+    console.log("✅ Local Whisper host dependencies present (ffmpeg, tar).");
+    return;
+  }
   console.log("\nChannelGate — local Whisper setup");
   await provisionWhisper();
 }

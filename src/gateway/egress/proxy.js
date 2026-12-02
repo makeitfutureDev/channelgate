@@ -136,6 +136,10 @@ export function createEgressProxy({
   // is not yet approved for this server (reason "approval-required"). Fire-and-forget; the service
   // posts the admin approval card. Never awaited, never allowed to throw into the request path.
   onApprovalNeeded = null,
+  // (ctx) → "" | "concurrent-turns" | "other-work" | "no-turn": read ONCE, synchronously, when such
+  // a refusal is answered — "" when an approval card will be posted, otherwise why none will be.
+  // The 403 text says it, and onApprovalNeeded receives the same answer as `unavailable`.
+  approvalUnavailable = null,
   lookup,
   connectTimeoutMs = 15_000,
   headTimeoutMs = 10_000,
@@ -307,31 +311,61 @@ export function createEgressProxy({
     };
   }
 
-  function askApproval(refused, ctx, hostname) {
+  function askApproval(refused, ctx, hostname, unavailable) {
     const pending = refused.filter((r) => r.denied && r.reason === "approval-required");
     if (!pending.length || typeof onApprovalNeeded !== "function") return;
     try {
-      const result = onApprovalNeeded(pending, { ctx, hostname });
+      const result = onApprovalNeeded(pending, { ctx, hostname, ...(unavailable === undefined ? {} : { unavailable }) });
       if (result && typeof result.catch === "function") result.catch((err) => log?.warn?.(`[egress] approval request failed: ${err?.message || err}`));
     } catch (err) {
       log?.warn?.(`[egress] approval request failed: ${err?.message || err}`);
     }
   }
 
-  function deniedDetail(refused) {
+  // → undefined without the hook (the caller decides alone), else "" or the reason no card is posted.
+  function cardUnavailable(refused, ctx) {
+    if (typeof approvalUnavailable !== "function") return undefined;
+    if (!refused.some((r) => r.denied && r.reason === "approval-required")) return undefined;
+    // A failing check must never let the 403 claim a card was posted: fall back to "no card".
+    try { return String(approvalUnavailable(ctx) || ""); } catch { return "unknown"; }
+  }
+
+  // Why no approval card is posted, as the 403 says it.
+  const NO_CARD = {
+    "concurrent-turns": "Several conversations are active in this channel, so no approval card was posted (the gateway cannot tell which one made this request).",
+    "other-work": "Other work is running in this channel besides one conversation (a background job, a memory review, an SSH session or an editor window), so no approval card was posted (the gateway cannot tell which one made this request).",
+    "no-turn": "No conversation is active in this channel to post an approval card in, so none was posted.",
+    unknown: "The gateway could not tell which conversation made this request, so no approval card was posted.",
+  };
+
+  // One sentence per refusal reason: a request can be refused for several (a hidden secret awaiting
+  // approval for this server beside a personal one whose owner is not working here), and each
+  // needs its own remedy — only the approval one has a card.
+  function deniedDetail(refused, unavailable) {
     const denied = refused.filter((r) => r.denied);
     if (!denied.length) return null;
     // A placeholder presented from the wrong channel is not this channel's to know about: never
     // confirm which secret it stands for.
     if (denied.some((r) => r.reason === "other-channel")) return "A credential in this request is not valid from this channel.";
+    const namesOf = (list) => [...new Set(list.map((r) => r.secretName || "a secret"))].join(", ");
+    const sentences = [];
     const pending = denied.filter((r) => r.reason === "approval-required");
-    if (pending.length && pending.length === denied.length) {
-      const names = [...new Set(pending.map((r) => r.secretName || "a secret"))].join(", ");
-      return `The variable ${names} has not been approved for ${pending[0].host} yet, so nothing was sent. An admin approves it with the card posted in this conversation's active thread (or with allow_secret_host); retry once it is approved.`;
+    if (pending.length) {
+      const host = pending[0].host;
+      const names = namesOf(pending);
+      const noCard = unavailable ? NO_CARD[unavailable] || "No approval card was posted." : "";
+      sentences.push(noCard
+        ? `The variable ${names} has not been approved for ${host} yet, so nothing was sent. ${noCard} An admin can approve ${host} for this variable with allow_secret_host; retry the request once it is approved.`
+        : `The variable ${names} has not been approved for ${host} yet, so nothing was sent. An admin approves it with the card posted in this conversation's active thread (or with allow_secret_host); retry once it is approved.`);
     }
-    const names = [...new Set(denied.map((r) => r.secretName || "a secret"))].join(", ");
-    const reasons = [...new Set(denied.map((r) => r.reason))].join(", ");
-    return `The credential ${names} may not be used right now (${reasons}).`;
+    const byReason = new Map();
+    for (const r of denied) {
+      if (r.reason === "approval-required") continue;
+      if (!byReason.has(r.reason)) byReason.set(r.reason, []);
+      byReason.get(r.reason).push(r);
+    }
+    for (const [reason, list] of byReason) sentences.push(`The credential ${namesOf(list)} may not be used right now (${reason}).`);
+    return sentences.join(" ");
   }
 
   // ── HTTP forwarding (inside a terminated TLS connection, or plain absolute-form http) ─────────
@@ -372,9 +406,10 @@ export function createEgressProxy({
     const prepared = await prepareSwap(ctx, headers, path, hostname);
     if (finished) return; // the client left while grants were resolved: send nothing upstream
     swap = swapRequest({ headers, path, hostname, ...prepared, plainHttp: !secure });
-    const denied = deniedDetail(swap.refused);
+    const unavailable = cardUnavailable(swap.refused, ctx);
+    const denied = deniedDetail(swap.refused, unavailable);
     if (denied) {
-      askApproval(swap.refused, ctx, hostname);
+      askApproval(swap.refused, ctx, hostname, unavailable);
       status = 403;
       swap = { swapped: [], refused: swap.refused }; // nothing was sent, so nothing was swapped
       req.resume();
@@ -460,9 +495,10 @@ export function createEgressProxy({
     const prepared = await prepareSwap(ctx, headers, path, hostname);
     if (socket.destroyed) return;
     swap = swapRequest({ headers, path, hostname, ...prepared, plainHttp: !secure });
-    const denied = deniedDetail(swap.refused);
+    const unavailable = cardUnavailable(swap.refused, ctx);
+    const denied = deniedDetail(swap.refused, unavailable);
     if (denied) {
-      askApproval(swap.refused, ctx, hostname);
+      askApproval(swap.refused, ctx, hostname, unavailable);
       return refuse(403, "secret-refused", denied, { refused: swap.refused });
     }
     const outHeaders = { ...swap.headers, host: authorityOf(hostname, port, secure) };

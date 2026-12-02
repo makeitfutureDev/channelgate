@@ -66,6 +66,12 @@ export async function runWhisperSetup({
     write("→ Local Whisper disabled — skipping runtime and model installation.");
     return false;
   }
+  if (args.includes("--record-only")) {
+    // A system-service install: this runtime root belongs to whoever ran setup, not to the daemon.
+    // scripts/install-systemd.sh carries the choice over and provisions for the service account.
+    write("→ Local Whisper on — the service installer (scripts/install-systemd.sh) provisions it for the service account.");
+    return true;
+  }
 
   write("→ Installing local Whisper + multilingual model…");
   await provision();

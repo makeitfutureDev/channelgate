@@ -1,5 +1,8 @@
 # Reading history & searching Slack
 
+Asked about the person's own conversations with the agent ("what's open", "what did that thread
+say", "tell that thread …"): see the first paragraph of the "Other" section below before reading history.
+
 ## This channel — always available (gateway, bot token)
 For "catch me up" / "summarize this channel" / "what did the thread say":
 
@@ -31,6 +34,16 @@ suppresses automatic downloads even if the local copy is later removed. Use `sla
 to re-fetch that previously delivered file when needed; do not ask for a re-upload.
 
 ## Other channels / workspace search — select the account
+**The person's own conversations come first.** "What's open (in #channel)?", "what did the pricing thread
+say?", "tell that thread to …", "ask #sales …" from their direct message — or, in a channel thread, about
+that channel's threads — are about the person's conversations with the agent: read
+`references/my-conversations.md` and use `list_my_conversations`, `read_my_conversation` and
+`send_to_my_conversation` before channel history or a Composio Slack search. Those tools return the person's own list (their
+Activity rows) and send the request as theirs. A thread the agent never took part in is not in
+that list: for it, use the account rules below. "Check with the agent in #sales and tell me" is agent mail
+(`references/agent-mail.md`), not a request of theirs.
+
+For everything else beyond this channel:
 To search or read **beyond this channel**, choose the Composio account per `SKILL.md` → “Tool
 identities”: `composio-user` for “my Slack” (the requester's), `composio-agent` for “your Slack”
 (your own). With no account restriction, reads and searches may use either or both identities

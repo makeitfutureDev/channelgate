@@ -62,7 +62,8 @@ import { noteBotReply, noteUserActivity } from "../gateway/nudges.js";
 import { applyLoopWakeup, loopStopNotice, stopLoops, stopThreadLoops } from "../gateway/loops.js";
 import { buildPendingReportForUser, recordGatewayReply } from "../gateway/followups.js";
 
-import { resolveSlackConfig, getProgressView, getTrustedBotApps, getDefaultChannelAccess, applyChannelTemplate, getDefaultNudges, getSlackAdminUserToken, getWhisperEnabled, getEngineFallbackMode, getModelShortcuts, isEngineEnabled, getDefaultModel } from "../config/settings.js";
+import { WHISPER_REPAIR_HINT, whisperStatus, whisperUnavailableReason } from "../gateway/whisper-status.ts";
+import { resolveSlackConfig, getProgressView, getTrustedBotApps, getDefaultChannelAccess, applyChannelTemplate, getDefaultNudges, getSlackAdminUserToken, getEngineFallbackMode, getModelShortcuts, isEngineEnabled, getDefaultModel } from "../config/settings.js";
 import { parseModelShortcut, liftMentionSelector, effortShortcut, EFFORT_SHORTCUT_NAMES } from "../config/model-shortcuts.js";
 import { mdToMrkdwn, resolveMentions } from "./format.js";
 import { answerImageBlocks, shareAnswerImageFiles } from "./images.js";
@@ -1541,7 +1542,19 @@ const slackMessages = {
       const failed = saved.filter((s) => s.skipped);
       let note = "";
       if (audio.length) {
-        const localEnabled = getWhisperEnabled();
+        // "On" is not "installed": with a missing ffmpeg, runtime or model, skip the doomed local
+        // attempt (and its raw-audio download) and say exactly what is missing if Slack has no
+        // transcript either.
+        const whisper = whisperStatus();
+        const localEnabled = whisper.ready;
+        if (whisper.enabled && !whisper.ready) {
+          await logEvent("local_transcription_unavailable", {
+            channel: event.channel,
+            author: event.user,
+            slug: entry.slug,
+            reasons: `missing: ${whisper.missing.join(", ")}`,
+          });
+        }
         setAssistantStatus(
           client,
           event.channel,
@@ -1552,7 +1565,7 @@ const slackMessages = {
         let voice;
         try {
           voice = await resolveAudioTranscripts(audio, {
-            localEnabled: getWhisperEnabled(),
+            localEnabled,
             downloadLocal: async (file) => {
               const [local] = await downloadSlackFiles([file], botToken, dest);
               if (!local?.path) throw new Error(local?.skipped || "Slack audio download failed.");
@@ -1595,7 +1608,7 @@ const slackMessages = {
             ...threadOpts,
             text: voice.failed.some((item) => item.code === "NO_SPEECH")
               ? "🎙️ No speech detected in the audio clip. Record a new clip with audible speech, or send your request as text."
-              : "🎙️ Local voice transcription is disabled or unavailable, and Slack has no completed transcript yet. Click *Generate transcript* on the voice note, then mention me again or react 🤖.",
+              : `🎙️ ${whisperUnavailableReason(whisper)}${whisper.enabled && !whisper.ready ? ` ${WHISPER_REPAIR_HINT}` : ""} Slack has no completed transcript yet either: click *Generate transcript* on the voice note, then mention me again or react 🤖.`,
           });
           return handledMessage();
         }
