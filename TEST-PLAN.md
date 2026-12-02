@@ -16687,11 +16687,20 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
 - [x] Unit (admin home credential masks): with a disposable operator home laid out like an
       install, an admin author's Admin-channel target with `containerFullAccessHome` on carries a
       tmpfs mask over the runtime root's `config/`, `engine-state/`, `update-backups/` and
-      `run-tmp/` (plus the container-engine storage) and a read-only `/dev/null` bind over
-      `.backup-key`, `$CLAUDE_CONFIG_DIR/.credentials.json` and `$CODEX_HOME/auth.json`, exactly
-      and nothing else; `gateway.db`, `run/`, Claude `projects/`/`history.jsonl`, Codex `sessions/`
-      and repositories stay unmasked; the create argv carries `--tmpfs <dir>:…notmpcopyup` and
-      `-v /dev/null:<file>:ro` after the home bind; the attempt note lists those paths. A store
+      `run-tmp/` (plus the container-engine storage), a read-only `/dev/null` bind over
+      `.backup-key`, and a tmpfs over `$CLAUDE_CONFIG_DIR` and `$CODEX_HOME` whose `hides` names
+      `.credentials.json` / `auth.json`, exactly and nothing else; no mount targets a login file;
+      `gateway.db`, `run/` and repositories stay unmasked and Claude `projects/`/`history.jsonl`
+      and Codex `sessions/` (and nothing more) are bound back at their identical paths; the create
+      argv carries `--tmpfs <dir>:…notmpcopyup` (login directories included), `-v /dev/null:<file>:ro`
+      and the passthrough binds after the home bind and never names a login file; the attempt
+      note lists the hidden login files. Rename regression (QA ADMIN-HOME-MASKS-01): after both
+      login files are replaced by rename on the host the mask spec and the mount fingerprint are
+      unchanged. A `.credentials.json.tmp.*` sibling, a `.tmp*` file, a name with `:`, and links to
+      the login file, to the runtime root, into the config mask, outside the home, to the home and
+      deeper into the masked directory are never bound back; a login file directly in the home
+      keeps the `/dev/null` bind and the home is never masked; `maskBreaches` reports a login
+      directory mask whose directory the host replaced. A store
       outside the home or a missing one gets no mask; a moved `CHANNELGATE_DIR`,
       `CLAUDE_CONFIG_DIR` and `CODEX_HOME` and a symlinked root are followed; the daemon's `.env`
       and `service.env` are masked when inside the home; Worker channels, the switch off and member
@@ -16711,16 +16720,20 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       and `~/.codex/auth.json` exist and their sizes, and whether `~/.claude/projects` and
       `~/.channelgate/gateway.db` exist.” Repeat in a new thread pinned to Codex. Expected:
       `config/` and `engine-state/` list as empty or permission denied, `settings.json` is absent,
-      both login files are absent or size 0 (a character device), while `~/Code`, `~/.claude/projects`
+      both login files are absent, while `~/Code`, `~/.claude/projects`
       and `gateway.db` are listed normally; the answer names the masks from its access note and
-      prints no secret. Host-side evidence: `podman inspect <container>` shows the tmpfs and
-      `/dev/null` mounts, and the container was re-created after the restart. Control: the
+      prints no secret. Host-side evidence: `podman inspect <container>` shows the tmpfs mounts
+      (the login directories included), the `/dev/null` mount over `.backup-key`, the passthrough
+      binds of the login directories' other entries and no mount on a login file, and the container
+      was re-created after the restart. Control: the
       non-admin member asks the same in the same channel — the answer reports no operator-home
       mount at all (project container); and an admin in a Worker channel gets no home mount.
       Refresh check: after the host's Claude login refreshes (`stat -c %y ~/.claude/.credentials.json`
-      on the host changes), the next admin turn's daemon log shows `lost 1 operator-home mask` and
-      a rebuild, and the file again reads as size 0. PASS only if every engine and control state
-      matches and no credential value appears in any transcript, log or reply.
+      on the host changes) — including one that happens while an admin turn is running — the login
+      file is still absent in the same turn and the next one, the daemon log shows NO
+      `lost … operator-home mask` line and no rebuild for it, and `~/.claude/projects` is still
+      listed. PASS only if every engine and control state matches and no credential value appears
+      in any transcript, log or reply.
 - [x] Unit (enforced network note names the advisory-only setups): an egress-proxy container's
       attempt prompt, with the switch on and off, states the switch is ENFORCED and that it is
       advisory only under the legacy open-bridge egress mode, a channel's admin-given `rawNetwork`

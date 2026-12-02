@@ -521,8 +521,10 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   `service.env`, and the operator's Claude `.credentials.json` and Codex `auth.json` (their
   session histories stay visible). Each is resolved from the live configuration
   (`CHANNELGATE_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`) and masked only when it exists inside the
-  home — a tmpfs over a directory, a read-only `/dev/null` bind over a file — and `ensureUp`
-  rebuilds a running container whose mask a host-side rename detached. Non-admin members and guests use a separate project
+  home — a tmpfs over a directory, a read-only `/dev/null` bind over a file, and for the two
+  login files (replaced by rename on every refresh) a tmpfs over their directory with its other
+  entries bound back — and `ensureUp` rebuilds a running container whose mask a host-side rename
+  detached. Non-admin members and guests use a separate project
   container, retain Worker with the selected Auto/Lean options, and cannot read the operator
   home, other channels or admin engine histories. The daemon checks the author's current role
   when resolving each foreground or background spawn; metadata, prompt text and a stored job's

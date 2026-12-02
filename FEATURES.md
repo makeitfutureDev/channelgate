@@ -8351,6 +8351,17 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   `.backup-key`, the daemon's `.env` (its working directory) and `~/service.env`, and the
   operator's Claude `.credentials.json` and Codex `auth.json` are masked — a directory by an empty
   tmpfs, a file by a read-only `/dev/null` bind (`src/runtimes/container/operator-home-masks.ts`).
+  The two login files, which their CLIs replace by rename on every refresh, are hidden by masking
+  their DIRECTORY (`$CLAUDE_CONFIG_DIR`, `$CODEX_HOME`) with an empty tmpfs and binding every other
+  entry of it back at its identical path (`mask-passthrough`), so no mount sits on the login
+  file's own dentry and a host refresh during a turn cannot bring the file back (2026-12-02, QA
+  ADMIN-HOME-MASKS-01: the file bind fell off mid-turn after a refresh). The login file's name
+  prefix (`.tmp`/`.lock` siblings), tempfile-style names, names a `-v` argument cannot carry, and
+  any entry that resolves outside the home, onto a hidden login file or into, onto or above
+  another mask are never bound back. A bound-back entry the host later replaces by rename shows
+  its previous content, and an entry created after the container started appears at its next
+  rebuild (the listing is part of the mount fingerprint). A login file directly in the home keeps
+  the `/dev/null` bind (the home cannot be masked).
   Paths come from the live configuration (`CHANNELGATE_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
   the daemon's working directory), follow symlinks, and are masked only when they exist strictly
   inside the mounted home; a mask under a work folder or additional folder bind still applies
@@ -8358,8 +8369,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   `gateway.db`, the control-socket directory and repositories stay visible. The masks are part of
   both create-time fingerprints, so an existing admin container is rebuilt on its next turn (after
   the runs inside finish). Because the kernel detaches a file mask when the host replaces that
-  file by rename — Claude Code does on every token refresh — `ensureUp` checks a running
-  container's masks through `/proc/<pid>/root` before each turn and rebuilds it when one fell off.
+  file by rename — Claude Code does on every token refresh — `ensureUp` also checks a running
+  container's masks through `/proc/<pid>/root` before each turn and rebuilds it when one fell off
+  (the backstop for the remaining file masks and for a replaced masked directory).
   Members, guests, Worker channels and admin channels without the switch are unchanged. Known
   limits: the masks stop accidental disclosure, not a determined admin run, which can still write
   the gateway checkout or shell startup files in the home; `gateway.db`, its backups and replicas

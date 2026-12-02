@@ -2,6 +2,15 @@
 
 ## 0.7.1 — in development
 
+- Admin containers with the host home: the operator's Claude and Codex login files now stay
+  hidden for the whole turn. Both CLIs replace their login file by renaming a new one over it on
+  every refresh, and that rename silently removed the file's empty-file mask inside a running
+  container, so a refresh in the middle of a turn could show the real file until the next turn.
+  The login DIRECTORY (`~/.claude`, `~/.codex`, or `CLAUDE_CONFIG_DIR`/`CODEX_HOME`) is now masked
+  instead and every other entry in it is mounted back, so session histories stay visible and a
+  refresh no longer changes anything the container sees. A new entry the host creates in those
+  directories appears when the container is next rebuilt. Existing admin containers are rebuilt
+  once, after the runs inside them finish.
 - Channel secrets: the Supabase CLI now works with a channel's `SUPABASE_ACCESS_TOKEN` behind the
   egress proxy. The CLI refused the protected placeholder with "Invalid access token format"
   before sending anything, because it only accepts tokens shaped `sbp_` + 40 hex digits. The
