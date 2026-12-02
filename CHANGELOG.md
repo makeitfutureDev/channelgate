@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Voice calls: saying "my direct messages", "my DM" or "mesajele directe" now moves the call
+  into your own direct message with the agent, and a new spoken task starts a thread there.
+  Before, the voice said it could not find any direct message conversation, because a direct
+  message has no channel name and switching by name skipped direct messages.
 - Chat with the agent: in your direct message, "What's open in #channel?" and "tell that thread
   to …" now use your own conversation list and send the request into the thread as yours, with
   the hub and the outcome note. Before, the agent (seen with Codex) could follow the guide's
