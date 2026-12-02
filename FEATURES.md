@@ -2989,7 +2989,9 @@ behaviour); no task is dispatched, so the engine (Claude or Codex) cannot affect
   logs `voice_call_muted` / `voice_call_unmuted` with `by: voice | button`. Both voices are told
   to answer a mute phrase with the single word "Muted" and never treat it as a task; a voice unmute
   sends "[gateway] The caller unmuted…" so the voice says it is listening again.
-  `POST /activity/:id/call/:callId/unmute` (session owner, CSRF) is the panel's Unmute button.
+  `POST /activity/:id/call/:callId/unmute` (session owner, CSRF) is the panel's Unmute button. A
+  mute phrase a voice passes on anyway (Gemini `run_task`, a ChatGPT delegation) is handled by the
+  gateway and never reaches the channel agent.
 - **Local unmute listener** (`src/gateway/voice/unmute-listener.ts`): while muted by voice the
   audio reaches only the gateway. An energy gate cuts it into utterances of 0.2–5 s (longer is
   conversation and is never transcribed); each one is written as a WAV into a private temporary
