@@ -9,6 +9,10 @@
   phrase on its own server with a small local speech model and discards the audio. The Mute button
   is unchanged: a full mute that only the button lifts. Unmute by voice needs
   `npm run whisper:install` (adds a 75 MB and a 0.9 MB model).
+- Slack: an HTTP API run started with the organization API key no longer tries to stream its
+  answer to a non-user author. Slack refused each attempt and the retries slowed every other Slack
+  request of the gateway, including the dashboard's Activity and ROI pages, until a restart. These
+  runs now post their answer as a normal message; channel-token runs still stream live.
 - Activity dashboard: when grouped by channel, each channel card has a **✓ Close all** button that
   marks every open thread you started in that channel done, after a confirmation that says how
   many threads it will close. Works for Slack, Microsoft Teams and Google Chat channels.
