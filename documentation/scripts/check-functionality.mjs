@@ -22,9 +22,15 @@ export async function checkFunctionalityCoverage() {
   const toolsDirectory = resolve(root, 'src/mcp/tools');
   const files = (await readdir(toolsDirectory)).filter((name) => /\.(?:js|ts)$/.test(name)).map((name) => resolve(toolsDirectory, name));
   files.push(resolve(root, 'src/web/skills-mcp.js'));
+  // Platform alternatives: modules that register the SAME controls for different chat surfaces,
+  // each behind its own capability gate, so a conversation only ever sees one of them. Each
+  // documented control is still one control. Any other repeated name is a real duplicate.
+  const platformAlternatives = [['code-channels.js', 'code-spaces.ts']].map((pair) => pair.map((name) => resolve(toolsDirectory, name)));
+  const areAlternatives = (a, b) => platformAlternatives.some(([x, y]) => (a === x && b === y) || (a === y && b === x));
   for (const file of files) {
     const source = await readFile(file, 'utf8');
     for (const [, name] of source.matchAll(/registerTool\(\s*["']([^"']+)["']/g)) {
+      if (expected.has(name) && areAlternatives(expected.get(name), file)) continue;
       assert.ok(!expected.has(name), `Duplicate source tool ${name}`);
       expected.set(name, file);
     }
@@ -39,7 +45,8 @@ export async function checkFunctionalityCoverage() {
       documented.set(name, page.slug);
     }
   }
-  for (const name of expected.keys()) assert.ok(documented.has(name), `Missing control reference: ${name}`);
+  const missing = [...expected.keys()].filter((name) => !documented.has(name));
+  assert.deepEqual(missing, [], `Missing control reference: ${missing.join(', ')}`);
   const libraryCount = [...expected.keys()].filter((name) => name.startsWith('library_')).length;
   const gatewayCount = expected.size - libraryCount;
   const directory = await readFile(resolve(sourceRoot, 'controls.mdx'), 'utf8');
