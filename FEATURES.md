@@ -651,6 +651,16 @@ the deploy", "mark it done". The agent uses four tools: `list_my_conversations`,
   BEGINS with the typed directive `ask #sales <text>` is unchanged: the gateway catches it before
   any model turn and sends it as agent mail without a card (`src/gateway/chat-feature.ts`), in a
   direct message too; only phrasings the agent itself reads reach `send_to_my_conversation`.
+- **The routing rule is in every full-toolset turn's system prompt (2026-12-02).** Claude Code defers the
+  gateway's tools, so before a tool search it sees only their names and never read the rule in
+  their descriptions: in a direct message it loaded `search_agents` + `send_agent_message` by name
+  and posted an agent-mail card for "Ask the <channel> channel …". The `gateway` MCP server's
+  instructions, which every full-toolset turn receives up front, now state the same rule
+  (`DM_ASK_ROUTING` in `src/mcp/gateway-server.js`): in the person's own direct message their
+  "ask #sales …" goes to `send_to_my_conversation` with `channel`; agent mail is for an answer
+  the agent's own task needs, and from a channel thread another channel is reached only with
+  agent mail (one instruction text serves both, so it says both). Codex reads tool
+  descriptions directly and was already correct.
 - **Sending a request.** The agent names an existing conversation or a channel (which starts a
   new conversation). Your message is the approval: no card is posted, in a direct message or a
   channel, and several requests into different threads run in parallel. The request is posted in

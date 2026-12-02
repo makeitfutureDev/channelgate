@@ -8,6 +8,9 @@
   a card first. Agent mail is still used when the agent itself needs another channel's answer,
   and a message that begins with the typed directive `ask #sales <text>` is still sent as agent
   mail without a card, exactly as before.
+- Direct messages, Claude: the same "ask the <channel> channel …" rule is now part of what
+  Claude reads before it picks a tool, so it no longer chooses agent mail (and a card) just from
+  the tool names. Codex already behaved correctly.
 - Composio: "use your account, not mine" now works when the agent's connected account happens to
   be signed in as you. The agent uses its own identity as asked and says the account is yours,
   instead of refusing; it still never switches to your personal identity.
