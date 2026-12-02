@@ -104,6 +104,11 @@ const sameOrInside = (root: string, candidate: string) => candidate === root || 
 const UNBINDABLE_NAME = /[:,\n]/;
 // Transient siblings of an atomic write (Rust `tempfile`, editors) can hold a login's bytes.
 const TEMP_NAME = /^\.tmp|\.tmp$|\.tmp\.|\.lock$|~$/;
+// SQLite databases and their sidecars are never bound back. A `-wal`/`-shm` exists only while a
+// process has the database open, so binding them would make the mount list churn with every host
+// Codex session; and binding a database apart from its sidecars lets the two sides use different
+// WAL/SHM files, which can corrupt the operator's state. Codex in the container uses its own HOME.
+const SQLITE_NAME = /\.(sqlite3?|db)(-wal|-shm|-journal)?$/i;
 
 /**
  * The masks for one operator-home mount at `home` (its identical container path). A candidate is
@@ -113,7 +118,7 @@ const TEMP_NAME = /^\.tmp|\.tmp$|\.tmp\.|\.lock$|~$/;
  * dropped (the directory already hides it). A `renamed` file whose directory is strictly inside the
  * home becomes a tmpfs over that directory plus `mask-passthrough` binds of its other entries.
  */
-export function operatorHomeCredentialMasks(home: string, { candidates = credentialMaskCandidates({ home }), fs = realFs }: { candidates?: MaskCandidate[]; fs?: FsImpl } = {}): MaskMount[] {
+export function operatorHomeCredentialMasks(home: string, { candidates = credentialMaskCandidates({ home }), fs = realFs, alsoMasked = [] }: { candidates?: MaskCandidate[]; fs?: FsImpl; alsoMasked?: string[] } = {}): MaskMount[] {
   let realHome: string;
   try { realHome = fs.realpath(home); } catch { return []; }
   const toTarget = (real: string) => path.join(home, path.relative(realHome, real));
@@ -122,6 +127,38 @@ export function operatorHomeCredentialMasks(home: string, { candidates = credent
   const groups = new Map<string, Kept>(); // directory masks standing in for renamed login files
   for (const candidate of candidates) {
     if (!candidate?.path || !path.isAbsolute(candidate.path)) continue;
+    if (!candidate.dir && candidate.renamed) {
+      // The login DIRECTORY is masked whenever it exists inside the home, whether or not the file
+      // does yet (a first `claude`/`codex login` on the host, or a logout then login, must not
+      // appear mid-turn). The directory is the one the rename happens in — the LEXICAL parent —
+      // so a symlinked login file that a refresh replaces with a regular file stays hidden; the
+      // link's target, when it is elsewhere in the home, keeps its own /dev/null bind below.
+      let parent: string | null = null;
+      try {
+        const realParent = fs.realpath(path.dirname(candidate.path));
+        if (fs.stat(realParent).isDirectory() && within(realHome, realParent)) parent = realParent;
+      } catch { /* no login directory: nothing to hide */ }
+      if (parent) {
+        const hidden = path.join(parent, path.basename(candidate.path));
+        const group = groups.get(parent);
+        if (group) {
+          group.hides!.push(toTarget(hidden));
+          group.hiddenReal!.push(hidden);
+          group.reason = `${group.reason}; ${candidate.reason}`;
+        } else {
+          const mask: Kept = { kind: "mask", type: "tmpfs", source: "", target: toTarget(parent), mode: "rw", reason: candidate.reason, hides: [toTarget(hidden)], real: parent, hiddenReal: [hidden] };
+          groups.set(parent, mask);
+          kept.push(mask);
+        }
+        let target: string | null = null;
+        try {
+          const realFile = fs.realpath(candidate.path);
+          if (fs.stat(realFile).isFile() && within(realHome, realFile) && path.dirname(realFile) !== parent) target = realFile;
+        } catch { /* absent or dangling */ }
+        if (target) kept.push({ kind: "mask", type: "bind-file", source: MASK_FILE_SOURCE, target: toTarget(target), mode: "ro", reason: candidate.reason, real: target });
+        continue;
+      }
+    }
     let real: string;
     let stat: StatLike;
     try {
@@ -161,13 +198,21 @@ export function operatorHomeCredentialMasks(home: string, { candidates = credent
   // Bind every other entry of a login directory back on top of its tmpfs. Never an entry that
   // resolves into, onto or above any mask (a bind would alias the masked bytes under a path no
   // mask covers), a hidden login file or one of its siblings, or a path outside the home.
+  // The alias check runs against EVERY mask before dedupe — a store inside a login directory is
+  // dropped from `masks` (the login tmpfs already covers it) but must still never be bound back —
+  // plus the masks the caller applies itself (the container-engine storage).
+  const guarded: string[] = [...kept.map((mask) => mask.real)];
+  for (const extra of alsoMasked) {
+    if (!path.isAbsolute(extra)) continue;
+    try { guarded.push(fs.realpath(extra)); } catch { guarded.push(path.join(realHome, path.relative(home, extra))); }
+  }
   const passthrough: MaskMount[] = [];
   for (const group of masks) {
     if (!group.hiddenReal || !fs.readdir) continue;
     let names: string[];
     try { names = fs.readdir(group.real).sort(); } catch { continue; }
     for (const name of names) {
-      if (UNBINDABLE_NAME.test(name) || TEMP_NAME.test(name)) continue;
+      if (UNBINDABLE_NAME.test(name) || TEMP_NAME.test(name) || SQLITE_NAME.test(name)) continue;
       if (group.hiddenReal.some((hidden) => name.startsWith(path.basename(hidden)))) continue;
       let real: string;
       let stat: StatLike;
@@ -180,7 +225,7 @@ export function operatorHomeCredentialMasks(home: string, { candidates = credent
       if (!stat.isDirectory() && !stat.isFile()) continue;
       if (!within(realHome, real) || group.hiddenReal.includes(real)) continue;
       if (path.dirname(real) !== group.real && sameOrInside(group.real, real)) continue; // a link deeper into the masked directory
-      if (masks.some((mask) => mask !== group && (sameOrInside(mask.real, real) || sameOrInside(real, mask.real)))) continue;
+      if (guarded.some((masked) => masked !== group.real && (sameOrInside(masked, real) || sameOrInside(real, masked)))) continue;
       if (sameOrInside(real, group.real)) continue;
       passthrough.push({
         kind: "mask-passthrough",

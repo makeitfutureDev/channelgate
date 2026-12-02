@@ -8358,10 +8358,20 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   ADMIN-HOME-MASKS-01: the file bind fell off mid-turn after a refresh). The login file's name
   prefix (`.tmp`/`.lock` siblings), tempfile-style names, names a `-v` argument cannot carry, and
   any entry that resolves outside the home, onto a hidden login file or into, onto or above
-  another mask are never bound back. A bound-back entry the host later replaces by rename shows
-  its previous content, and an entry created after the container started appears at its next
-  rebuild (the listing is part of the mount fingerprint). A login file directly in the home keeps
-  the `/dev/null` bind (the home cannot be masked).
+  another mask (checked against every mask before deduplication, and against the container-engine
+  storage) are never bound back; neither are SQLite databases and their `-wal`/`-shm`/`-journal`
+  sidecars (they churn with every host Codex session, and binding them apart risks corrupting the
+  operator's state). The login directory is masked whenever it exists, with or without the login
+  file, so a first login or a logout-then-login on the host never appears in a running container;
+  a symlinked login file is hidden in the directory the refresh renames into, and its target
+  elsewhere in the home keeps a `/dev/null` bind. The bound-back list is left out of both
+  fingerprints (a change in it is a stale view, never a leak), so it is refreshed at the next
+  rebuild for any other reason; a listed entry that vanished before create is dropped, never
+  recreated. Known limits inside the container: a new top-level entry written into the login
+  directory lands in the 1 MiB mask and is lost at the next rebuild, an atomic rename over a
+  bound-back top-level file fails (EBUSY), and a bound-back entry the host later replaces by
+  rename shows its previous content. A login file directly in the home keeps the `/dev/null` bind
+  (the home cannot be masked).
   Paths come from the live configuration (`CHANNELGATE_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
   the daemon's working directory), follow symlinks, and are masked only when they exist strictly
   inside the mounted home; a mask under a work folder or additional folder bind still applies

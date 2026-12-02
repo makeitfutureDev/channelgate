@@ -279,7 +279,7 @@ export function operatorHomeMounts(base) {
     // Masks apply deepest-last, so they sit on top of the home bind inside the container — and on
     // top of a work folder or additional folder bind that contains one (always shallower).
     ...OPERATOR_HOME_MASKS.map((rel) => ({ kind: "mask", type: "tmpfs", source: "", target: path.join(home, rel), mode: "rw", reason: "the container engine's storage" })),
-    ...operatorHomeCredentialMasks(home),
+    ...operatorHomeCredentialMasks(home, { alsoMasked: OPERATOR_HOME_MASKS.map((rel) => path.join(home, rel)) }),
   ];
 }
 
@@ -322,6 +322,15 @@ function mountArgs(mounts, caps) {
 // container can reach is part of what it can see, and a deferred switch would leave a bridged
 // container — say, one whose `rawNetwork` was just cleared — serving turns that every surface
 // reports as proxy-enforced. So a network change is never deferred either.
+// The entries bound back over a login-directory mask ("mask-passthrough") are left out of both
+// fingerprints: that list follows the operator's own login directories (a new top-level entry, a
+// host session opening or closing), and a change in it is a stale view, never a leak — the mask
+// itself is in the fingerprint. Without this, every host Codex or Claude session rebuilt every
+// admin home container.
+function fingerprintMounts(mounts) {
+  return (mounts || []).filter((m) => m?.kind !== "mask-passthrough").map((m) => `${m.kind}:${m.type}:${m.source}:${m.target}:${m.mode}`).sort();
+}
+
 export function containerMountFingerprint(target) {
   const c = target?.container || {};
   const canonical = JSON.stringify({
@@ -331,7 +340,7 @@ export function containerMountFingerprint(target) {
     artifactDir: target?.artifactDir || "",
     homeVolume: c.homeVolume || "",
     network: c.network || "",
-    mounts: (c.mounts || []).map((m) => `${m.kind}:${m.type}:${m.source}:${m.target}:${m.mode}`).sort(),
+    mounts: fingerprintMounts(c.mounts),
   });
   return `m1-${createHash("sha256").update(canonical).digest("hex").slice(0, 32)}`;
 }
@@ -357,7 +366,7 @@ export function containerFingerprint(target) {
     securityOpts: [...SECURITY_OPTS],
     limits: c.appliedLimits || null,
     credentialMode: c.credentialMode || {},
-    mounts: (c.mounts || []).map((m) => `${m.kind}:${m.type}:${m.source}:${m.target}:${m.mode}`).sort(),
+    mounts: fingerprintMounts(c.mounts),
     packages: [], // reserved: the declared-packages list (P3)
   });
   return `c1-${createHash("sha256").update(canonical).digest("hex").slice(0, 32)}`;
@@ -524,7 +533,13 @@ export function createContainerLifecycle({
   // the turn (socket dir, clean workspace, artifact dir), but the backend must not depend on that
   // ordering — a host where the socket server could not bind still has a socket DIR to mount.
   function ensureBindSources(target) {
+    // A passthrough entry that vanished on the host since it was listed is dropped, never
+    // recreated: mkdir would invent a host path, and a missing source would fail the create.
+    if (Array.isArray(target.container?.mounts)) {
+      target.container.mounts = target.container.mounts.filter((mount) => mount.kind !== "mask-passthrough" || existsSync(mount.source));
+    }
     for (const mount of target.container?.mounts || []) {
+      if (mount.kind === "mask-passthrough") continue;
       if (mount.type !== "bind" || !mount.source) continue;
       assertSafeBindSource(mount.source);
       mkdirSync(mount.source, { recursive: true, mode: 0o700 });

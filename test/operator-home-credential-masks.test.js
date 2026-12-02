@@ -3,7 +3,7 @@
 // proves what is masked inside it, where the paths come from, and that nothing else changes.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createFakeCli, inspectLine } from "./container-fake-cli.js";
 import { ensureTestEnv, tempDir } from "./helpers.js";
@@ -391,4 +391,85 @@ test("maskBreaches covers a login-directory mask: intact while the directory is 
   assert.deepEqual(maskBreaches(7, mounts, { stat }), []);
   table[`${root}/h/.claude`] = dir(3); // the host replaced the whole directory
   assert.deepEqual(maskBreaches(7, mounts, { stat }), ["/h/.claude"]);
+});
+
+// PR #447 review, finding 1: a credential store INSIDE a login directory is dropped from the
+// deduped list (the login tmpfs covers it) but must never be bound back over that tmpfs, and
+// neither may a link to the container-engine storage mask.
+test("a store inside a login directory, or a link to the container storage, is never bound back", async () => {
+  await withHome((home) => {
+    const env = standardLayout(home, { root: path.join(home, ".claude", "cg") });
+    mkdirSync(path.join(home, ".local", "share", "containers", "storage"), { recursive: true });
+    symlinkSync(path.join(home, ".local", "share", "containers"), path.join(env.CODEX_HOME, "store-link"));
+    return env;
+  }, (home, env) => {
+    const t = adminTarget("cred-nested-store");
+    const sources = passthroughOf(t).map((m) => m.source);
+    assert.ok(!sources.some((s) => s === env.CHANNELGATE_DIR || s.startsWith(`${env.CHANNELGATE_DIR}${path.sep}`)), "the runtime root under ~/.claude is not bound back");
+    assert.ok(!sources.some((s) => s.includes(path.join(".local", "share", "containers"))), "the container storage is not bound back");
+    assert.ok(masksOf(t).some((m) => m.target === env.CLAUDE_CONFIG_DIR && m.type === "tmpfs"), "the login directory is masked");
+    assert.ok(sources.includes(path.join(env.CLAUDE_CONFIG_DIR, "projects")), "ordinary entries are still bound back");
+  });
+});
+
+// Finding 2: the login directory is masked whether or not the login file exists yet, so a first
+// login (or a logout then login) on the host never appears inside a running container.
+test("a login directory without its login file is still masked", async () => {
+  await withHome((home) => {
+    const env = standardLayout(home);
+    rmSync(path.join(env.CODEX_HOME, "auth.json"));
+    rmSync(path.join(env.CLAUDE_CONFIG_DIR, ".credentials.json"));
+    return env;
+  }, (home, env) => {
+    const before = adminTarget("cred-first-login");
+    for (const login of [path.join(env.CLAUDE_CONFIG_DIR, ".credentials.json"), path.join(env.CODEX_HOME, "auth.json")]) {
+      const hider = masksOf(before).find((m) => m.hides?.includes(login));
+      assert.equal(hider?.target, path.dirname(login), `${login} is hidden before it exists`);
+    }
+    touch(path.join(env.CODEX_HOME, "auth.json"));
+    touch(path.join(env.CLAUDE_CONFIG_DIR, ".credentials.json"));
+    const after = adminTarget("cred-first-login");
+    assert.equal(containerMountFingerprint(after), containerMountFingerprint(before), "a first login changes nothing the container mounts");
+  });
+});
+
+// Finding 3: SQLite sidecars come and go with every host Codex session; they are never bound
+// back, and the passthrough list is not part of either fingerprint (a stale view, not a leak).
+test("Codex SQLite churn and new top-level entries do not move either fingerprint", async () => {
+  await withHome((home) => {
+    const env = standardLayout(home);
+    touch(path.join(env.CODEX_HOME, "state_5.sqlite"));
+    return env;
+  }, (home, env) => {
+    const before = adminTarget("cred-wal");
+    touch(path.join(env.CODEX_HOME, "state_5.sqlite-wal"));
+    touch(path.join(env.CODEX_HOME, "state_5.sqlite-shm"));
+    mkdirSync(path.join(env.CLAUDE_CONFIG_DIR, "skills"), { recursive: true });
+    const after = adminTarget("cred-wal");
+    const names = passthroughOf(after).map((m) => path.basename(m.target));
+    for (const name of ["state_5.sqlite", "state_5.sqlite-wal", "state_5.sqlite-shm"]) assert.ok(!names.includes(name), `${name} is not bound back`);
+    assert.ok(names.includes("skills"), "a new ordinary entry is listed for the next create");
+    assert.equal(containerMountFingerprint(after), containerMountFingerprint(before));
+    assert.equal(containerFingerprint(after), containerFingerprint(before));
+  });
+});
+
+// Finding 6: a symlinked login file is hidden in the directory the refresh renames into, and
+// its target elsewhere in the home keeps its own /dev/null bind.
+test("a symlinked login file stays hidden after a refresh replaces the link", async () => {
+  await withHome((home) => {
+    const env = standardLayout(home);
+    const login = path.join(env.CLAUDE_CONFIG_DIR, ".credentials.json");
+    rmSync(login);
+    touch(path.join(home, "secrets", "claude.json"));
+    symlinkSync(path.join(home, "secrets", "claude.json"), login);
+    return env;
+  }, (home, env) => {
+    const t = adminTarget("cred-symlink-login");
+    const login = path.join(env.CLAUDE_CONFIG_DIR, ".credentials.json");
+    assert.equal(masksOf(t).find((m) => m.hides?.includes(login))?.target, env.CLAUDE_CONFIG_DIR);
+    const target = byTarget(masksOf(t))[path.join(home, "secrets", "claude.json")];
+    assert.equal(target?.type, "bind-file");
+    assert.equal(target?.source, MASK_FILE_SOURCE);
+  });
 });

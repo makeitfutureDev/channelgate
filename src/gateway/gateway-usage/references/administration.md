@@ -268,7 +268,7 @@ snapshots, the backup key, the daemon's `.env`/`service.env`, and the operator's
 `.credentials.json` and Codex `auth.json` login files, which do not exist inside the container
 at all (their directory is masked and its other entries are bound back, so a login refresh on
 the host cannot bring the file back). Session histories beside those login files stay visible;
-an entry created there after the container started appears when the container is next rebuilt. Read gateway settings, guide overrides, the MCP catalog and licenses through
+an entry created there after the container started appears when the container is next rebuilt. SQLite databases in those directories are not visible, a new top-level entry you write there is lost at the next rebuild, and an atomic rename over a top-level file there fails; write such files in a subdirectory (projects/, sessions/) or elsewhere. Read gateway settings, guide overrides, the MCP catalog and licenses through
 the gateway tools, never by opening those files. This does not mount the whole host filesystem
 or provide host root access. The switch is gateway-wide and no MCP tool can flip it; Auto, Lean
 or a claimed role cannot enable the grant.
