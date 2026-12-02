@@ -33,10 +33,20 @@
 // visible and writable. A rename on the host now swaps a dentry that the container no longer
 // looks at: the login file simply does not exist inside the container, before or after a refresh.
 // A passthrough bind holds the entry's inode, so an entry the host later replaces by rename shows
-// its old content until the next create (stale, never a leak), and an entry created after the
-// container is not visible until the next create (the listing is part of the mount fingerprint).
-// The login file's name prefix (its `.tmp`/`.lock` siblings, which can hold the same bytes) and
-// anything that would alias a masked path is never bound back.
+// its old content, and an entry created after the container is not visible at all, until the
+// container is next RECREATED for another reason (stale, never a leak). The passthrough list is
+// deliberately NOT part of either fingerprint (lifecycle.js fingerprintMounts), so a new entry
+// alone never triggers that recreate, and a stop/start keeps the create-time list.
+// The login file's name prefix (its `.tmp`/`.lock` siblings, which can hold the same bytes), the
+// login file's resolved target when it is a link to a sibling, and anything that would alias a
+// masked path is never bound back.
+//
+// A login directory that does not exist when the container is created could not be masked, and a
+// later first `claude login`/`codex login` on the host would then appear inside the running
+// container. `ensureOperatorLoginDirs` closes that: while the home grant is on, the gateway
+// creates a missing login directory (empty, 0700 — what both CLIs create themselves) when it lies
+// inside the home, so it always exists to be masked. It never creates anything outside the home
+// or through a link that leaves it.
 //
 // Files whose directory cannot be masked (the daemon's `.env` in its checkout, `service.env` in
 // the home itself, the backup key next to `gateway.db`) keep the `/dev/null` bind, and
@@ -44,7 +54,7 @@
 // container's own root (`/proc/<pid>/root`) before every exec and rebuilds a container whose mask
 // fell off (a directory mask whose directory was replaced included); a stop/start re-applies
 // every mask from the create-time spec.
-import { readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { backupKeyFile, configDir, engineStateDir, runTmpDir, updateBackupsDir } from "../../config/paths.js";
@@ -150,12 +160,24 @@ export function operatorHomeCredentialMasks(home: string, { candidates = credent
           groups.set(parent, mask);
           kept.push(mask);
         }
-        let target: string | null = null;
+        // The login file's RESOLVED path is hidden too. A link to a sibling in the same directory
+        // (`.credentials.json -> .credentials.work.json`) is hidden by the directory mask, and must
+        // be recorded so the passthrough loop never binds that sibling back; a target elsewhere
+        // in the home keeps its own /dev/null bind (and is guarded through `kept`).
+        let realFile: string | null = null;
         try {
-          const realFile = fs.realpath(candidate.path);
-          if (fs.stat(realFile).isFile() && within(realHome, realFile) && path.dirname(realFile) !== parent) target = realFile;
+          const resolved = fs.realpath(candidate.path);
+          if (fs.stat(resolved).isFile() && within(realHome, resolved)) realFile = resolved;
         } catch { /* absent or dangling */ }
-        if (target) kept.push({ kind: "mask", type: "bind-file", source: MASK_FILE_SOURCE, target: toTarget(target), mode: "ro", reason: candidate.reason, real: target });
+        const owner = groups.get(parent)!;
+        if (realFile && path.dirname(realFile) === parent) {
+          if (!owner.hiddenReal!.includes(realFile)) {
+            owner.hiddenReal!.push(realFile);
+            owner.hides!.push(toTarget(realFile));
+          }
+        } else if (realFile) {
+          kept.push({ kind: "mask", type: "bind-file", source: MASK_FILE_SOURCE, target: toTarget(realFile), mode: "ro", reason: candidate.reason, real: realFile });
+        }
         continue;
       }
     }
@@ -241,6 +263,32 @@ export function operatorHomeCredentialMasks(home: string, { candidates = credent
     ...masks.map(({ real: _real, hiddenReal: _hidden, ...mask }) => mask),
     ...passthrough,
   ];
+}
+
+/**
+ * Create every missing login DIRECTORY of a `renamed` candidate (the operator's Claude config dir
+ * and Codex home) so that it exists to be masked before the host's first sign-in. Only a
+ * directory lexically inside `home` whose nearest existing ancestor really is inside the real home
+ * is created, mode 0700; anything else — and any failure — is left alone (no mask then, as before).
+ * Returns the directories it created.
+ */
+export function ensureOperatorLoginDirs(home: string, { candidates = credentialMaskCandidates({ home }), mkdir = (p: string) => { mkdirSync(p, { recursive: true, mode: 0o700 }); }, exists = (p: string) => existsSync(p), realpath = (p: string) => realpathSync(p) }: { candidates?: MaskCandidate[]; mkdir?: (p: string) => void; exists?: (p: string) => boolean; realpath?: (p: string) => string } = {}): string[] {
+  let realHome: string;
+  try { realHome = realpath(home); } catch { return []; }
+  const created: string[] = [];
+  for (const candidate of candidates) {
+    if (candidate?.dir || !candidate?.renamed || !candidate.path || !path.isAbsolute(candidate.path)) continue;
+    const dir = path.dirname(path.resolve(candidate.path));
+    if (!within(path.resolve(home), dir) || exists(dir)) continue;
+    let ancestor = path.dirname(dir);
+    while (!exists(ancestor) && ancestor !== path.dirname(ancestor)) ancestor = path.dirname(ancestor);
+    try {
+      if (!sameOrInside(realHome, realpath(ancestor))) continue;
+      mkdir(dir);
+      created.push(dir);
+    } catch { /* not creatable: left unmasked, exactly as before */ }
+  }
+  return created;
 }
 
 type MountLike = { kind?: string; type?: string; source?: string; target?: string };

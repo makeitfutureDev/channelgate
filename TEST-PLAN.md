@@ -16740,7 +16740,19 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       reports a file mask that is no longer the `/dev/null` device and a directory mask on its
       parent's filesystem, treats a vanished path as no breach and an unreadable root as unknown;
       `ensureUp` rebuilds a running admin container with a breached mask and only logs (once) when
-      it cannot verify (automated: `test/operator-home-credential-masks.test.js`).
+      it cannot verify. Review 2 regressions (PR #447): a login file linked to a sibling in its own
+      directory (`.credentials.json -> .credentials.work.json`, `auth.json -> auth.work.json`) has
+      that sibling in the directory mask's `hides`, as no mount source or target, and in no create
+      argument (fails on 1fc66a46); with no login directories in the home, `~/.claude` and
+      `~/.codex` are created empty with mode 0700 and masked while no gateway store is created;
+      `ensureOperatorLoginDirs` creates only login directories, only inside the home, never
+      through a link that leaves it, and is idempotent; a first host sign-in into a directory the
+      gateway created moves no fingerprint (automated: `test/operator-home-credential-masks.test.js`).
+- [x] Unit (work folder vs. a moved login directory, PR #447 review 2): with `CLAUDE_CONFIG_DIR`
+      and `CODEX_HOME` moved to `<base>/claude-cfg` and `<base>/codex-home`, a work folder equal
+      to, inside (`claude-cfg/skills`, `codex-home/sessions`) or above either is refused with the
+      CLAUDE_CONFIG_DIR / CODEX_HOME reason, and a sibling project folder stays allowed
+      (automated: `test/workdir-boundary.test.js`; additional folders share the same roots).
 - [ ] Live admin-home credential masks (Claude AND Codex): fixture — an Admin-mode test channel
       whose work folder is a scratch folder, the gateway switch *Admin channels can access the host
       home* ON, the gateway restarted on the build under test, an organization admin author, and

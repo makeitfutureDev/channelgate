@@ -260,3 +260,25 @@ test("default workspace activity follows fresh canonical assignments, including 
     try { unlinkSync(alias); } catch { /* the assertion may precede alias creation */ }
   }
 });
+
+// PR #447 review 2, finding 3: a moved CLAUDE_CONFIG_DIR / CODEX_HOME is refused like ~/.claude and
+// ~/.codex — a work folder there collides with the operator-home login-directory mask.
+test("a moved CLAUDE_CONFIG_DIR or CODEX_HOME is not a valid work folder, nor inside or above one", () => {
+  const saved = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME };
+  const base = tempDir("cg-moved-login-");
+  process.env.CLAUDE_CONFIG_DIR = path.join(base, "claude-cfg");
+  process.env.CODEX_HOME = path.join(base, "codex-home");
+  try {
+    const opts = { channels: [] };
+    assert.match(forbiddenWorkDirReason(path.join(base, "claude-cfg"), opts), /Claude Code home \(CLAUDE_CONFIG_DIR\)/);
+    assert.match(forbiddenWorkDirReason(path.join(base, "claude-cfg", "skills"), opts), /inside the operator's Claude Code home/);
+    assert.match(forbiddenWorkDirReason(path.join(base, "codex-home", "sessions"), opts), /inside the operator's Codex home \(CODEX_HOME\)/);
+    assert.match(forbiddenWorkDirReason(base, opts), /a parent of the operator's (Claude Code|Codex) home/);
+    assert.equal(forbiddenWorkDirReason(path.join(base, "project"), opts), "", "a sibling project folder stays allowed");
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});

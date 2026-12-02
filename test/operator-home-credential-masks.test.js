@@ -3,7 +3,7 @@
 // proves what is masked inside it, where the paths come from, and that nothing else changes.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createFakeCli, inspectLine } from "./container-fake-cli.js";
 import { ensureTestEnv, tempDir } from "./helpers.js";
@@ -13,7 +13,7 @@ ensureTestEnv();
 
 const { resolveRuntime } = await import("../src/runtimes/resolve.js");
 const { buildCreateArgs, containerFingerprint, containerMountFingerprint, createContainerLifecycle } = await import("../src/runtimes/container/lifecycle.js");
-const { MASK_FILE_SOURCE, credentialMaskCandidates, maskBreaches, operatorHomeCredentialMasks } = await import("../src/runtimes/container/operator-home-masks.ts");
+const { MASK_FILE_SOURCE, credentialMaskCandidates, ensureOperatorLoginDirs, maskBreaches, operatorHomeCredentialMasks } = await import("../src/runtimes/container/operator-home-masks.ts");
 const { containerAccessNote } = await import("../src/gateway/runtime-access.js");
 const { createContainerCli } = await import("../src/runtimes/container/cli.js");
 const { createContainerImage } = await import("../src/runtimes/container/image.js");
@@ -156,8 +156,15 @@ test("a credential store outside the home, or a missing one, is not masked", asy
     assert.ok(!masks.some((m) => m.target.startsWith(outside)));
   });
   await withHome((home) => ({ HOME: home, CHANNELGATE_DIR: path.join(home, ".channelgate"), CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CODEX_HOME: path.join(home, ".codex") }), (home) => {
-    // Nothing exists yet: a mask over a missing path would make the runtime create it on the host.
-    assert.deepEqual(masksOf(adminTarget("cred-missing")).map((m) => m.target), [path.join(home, ".local", "share", "containers")]);
+    // Nothing exists yet: a mask over a missing path would make the runtime create it on the host,
+    // so no gateway store is masked or created. The two LOGIN directories are the exception: the
+    // gateway creates them (empty, 0700) so a first sign-in on the host stays hidden (review 2, #2).
+    assert.deepEqual(masksOf(adminTarget("cred-missing")).map((m) => m.target).sort(), [path.join(home, ".claude"), path.join(home, ".codex"), path.join(home, ".local", "share", "containers")].sort());
+    assert.equal(existsSync(path.join(home, ".channelgate")), false, "no gateway store is created");
+    for (const dir of [".claude", ".codex"]) {
+      assert.equal(statSync(path.join(home, dir)).mode & 0o777, 0o700, `${dir} is created owner-only`);
+      assert.deepEqual(readdirSync(path.join(home, dir)), [], `${dir} is created empty`);
+    }
   });
 });
 
@@ -471,5 +478,66 @@ test("a symlinked login file stays hidden after a refresh replaces the link", as
     const target = byTarget(masksOf(t))[path.join(home, "secrets", "claude.json")];
     assert.equal(target?.type, "bind-file");
     assert.equal(target?.source, MASK_FILE_SOURCE);
+  });
+});
+
+// Review 2, finding 1 (BLOCKER): a login file that is a link to a SIBLING in the same directory.
+// The directory mask hides the link, but the passthrough loop used to bind the sibling — the
+// real credential — back read-write. Fails on 1fc66a46.
+test("a login file linked to a sibling in its own directory: the sibling is hidden and never bound back", async () => {
+  await withHome((home) => {
+    const env = standardLayout(home);
+    for (const [dir, name, real] of [[env.CLAUDE_CONFIG_DIR, ".credentials.json", ".credentials.work.json"], [env.CODEX_HOME, "auth.json", "auth.work.json"]]) {
+      rmSync(path.join(dir, name));
+      touch(path.join(dir, real), "placeholder login");
+      symlinkSync(real, path.join(dir, name));
+    }
+    return env;
+  }, (home, env) => {
+    const t = adminTarget("cred-sibling-link");
+    for (const real of [path.join(env.CLAUDE_CONFIG_DIR, ".credentials.work.json"), path.join(env.CODEX_HOME, "auth.work.json")]) {
+      assert.ok(!t.container.mounts.some((m) => m.source === real || m.target === real), `${real} is neither a mount source nor a target`);
+      assert.equal(masksOf(t).find((m) => m.hides?.includes(real))?.target, path.dirname(real), `${real} is hidden by its directory mask`);
+      // What actually reaches the container CLI: no -v names the real login file.
+      const args = buildCreateArgs(t, { uidStrategy: "keep-id", supportsInit: true }, { fingerprint: "c1-test" });
+      assert.ok(!args.some((arg) => String(arg).includes(path.basename(real))), `no create argument names ${path.basename(real)}`);
+    }
+    // Ordinary entries are still bound back.
+    assert.ok(passthroughOf(t).some((m) => m.target === path.join(env.CLAUDE_CONFIG_DIR, "projects")));
+    assert.ok(passthroughOf(t).some((m) => m.target === path.join(env.CODEX_HOME, "sessions")));
+  });
+});
+
+// Review 2, finding 2: a login directory that does not exist yet is created inside the home, never
+// outside it or through a link that leaves it, and is then masked.
+test("ensureOperatorLoginDirs creates a missing login directory only inside the home", () => {
+  const home = tempDir("cg-op-home-mk-");
+  const outside = tempDir("cg-op-outside-mk-");
+  symlinkSync(outside, path.join(home, "escape"));
+  const candidates = [
+    { path: path.join(home, "cfg", "claude", ".credentials.json"), dir: false, renamed: true, reason: "c" },
+    { path: path.join(home, "escape", "codex", "auth.json"), dir: false, renamed: true, reason: "x" },
+    { path: path.join(outside, "elsewhere", "auth.json"), dir: false, renamed: true, reason: "o" },
+    { path: path.join(home, "store", "settings.json"), dir: false, reason: "not a login file" },
+  ];
+  assert.deepEqual(ensureOperatorLoginDirs(home, { candidates }), [path.join(home, "cfg", "claude")]);
+  assert.equal(statSync(path.join(home, "cfg", "claude")).mode & 0o777, 0o700);
+  assert.deepEqual(readdirSync(outside), [], "nothing is created through a link that leaves the home, or outside it");
+  assert.equal(existsSync(path.join(home, "store")), false, "only login directories are created");
+  assert.deepEqual(ensureOperatorLoginDirs(home, { candidates }), [], "idempotent");
+  const masks = operatorHomeCredentialMasks(home, { candidates });
+  assert.equal(masks.find((m) => m.type === "tmpfs")?.target, path.join(home, "cfg", "claude"), "the created directory is masked");
+});
+
+test("a first host sign-in into a directory the gateway created stays hidden and changes no fingerprint", async () => {
+  await withHome((home) => ({ HOME: home, CHANNELGATE_DIR: path.join(home, ".channelgate"), CLAUDE_CONFIG_DIR: path.join(home, "alt", "claude"), CODEX_HOME: path.join(home, "alt", "codex") }), (home, env) => {
+    const before = adminTarget("cred-first-sign-in");
+    touch(path.join(env.CLAUDE_CONFIG_DIR, ".credentials.json"));
+    touch(path.join(env.CODEX_HOME, "auth.json"));
+    const after = adminTarget("cred-first-sign-in");
+    for (const login of [path.join(env.CLAUDE_CONFIG_DIR, ".credentials.json"), path.join(env.CODEX_HOME, "auth.json")]) {
+      assert.equal(masksOf(before).find((m) => m.hides?.includes(login))?.target, path.dirname(login));
+    }
+    assert.equal(containerMountFingerprint(after), containerMountFingerprint(before));
   });
 });

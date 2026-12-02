@@ -20,7 +20,7 @@ import { sweepStaleRunCredentialFiles } from "./stale-run-files.js";
 import { extraFolderMounts } from "../../gateway/extra-folders.js";
 import { agentSshDir, ensureAgentSshIdentity } from "../../config/agent-ssh.js";
 import { describePidsUse, pidsPressure, readPidsCounters } from "./pids-pressure.js";
-import { maskBreaches, operatorHomeCredentialMasks } from "./operator-home-masks.ts";
+import { ensureOperatorLoginDirs, maskBreaches, operatorHomeCredentialMasks } from "./operator-home-masks.ts";
 
 // Hardening flags adopted near-verbatim from the Hermes review (plan §10). They are part of the
 // fingerprint, so changing any of them recreates every container on the next run.
@@ -274,6 +274,9 @@ export function operatorHomeDir() {
 export function operatorHomeMounts(base) {
   if (!operatorHomeGranted(base)) return [];
   const home = operatorHomeDir();
+  // A login directory must exist to be masked: create a missing one first, so a first sign-in on
+  // the host never appears inside a running container (operator-home-masks.ts).
+  ensureOperatorLoginDirs(home);
   return [
     { kind: "operator-home", type: "bind", source: home, target: home, mode: "rw" },
     // Masks apply deepest-last, so they sit on top of the home bind inside the container — and on

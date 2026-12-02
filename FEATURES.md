@@ -2828,7 +2828,7 @@ at the kernel.
   path to an existing directory that realpath-resolves inside the allowlisted root and is none of
   the daemon's own trees (`sensitiveWorkDirRoots` in `src/gateway/workdir-boundary.js`: the home
   directory itself, the gateway root with the database and config, `~/.ssh`, `~/.claude`,
-  `~/.codex`, container storage, the hidden artifact trees, or a parent of any of these — which
+  `~/.codex` and a moved `$CLAUDE_CONFIG_DIR`/`$CODEX_HOME`, container storage, the hidden artifact trees, or a parent of any of these — which
   rules out the `~/ChannelGate` workspace root). It may not equal, contain or sit inside the
   channel's working folder, and two entries may not overlap each other — a host tree visible at
   two container paths is a mount alias Codex's sandbox refuses. ANY other folder is allowed,
@@ -4302,7 +4302,9 @@ their normal streaming behavior.
 
 - **Sensitive roots are never a work folder.** Whatever the allowlisted `fsRoot` admits, a channel's
   custom work folder may not be the gateway account's home directory itself, the gateway runtime
-  root or anything inside it (database, config, secrets), `~/.ssh`, `~/.claude`, `~/.codex`, the
+  root or anything inside it (database, config, secrets), `~/.ssh`, `~/.claude`, `~/.codex` (and a
+  moved `$CLAUDE_CONFIG_DIR` or `$CODEX_HOME`, which the operator-home grant masks — a folder there
+  would collide with that mask's mount and the admin container would fail to start), the
   container engine's configuration or storage, the hidden runtime artifact trees, the
   `~/ChannelGate` workspace root or one of its platform folders, another conversation's DEFAULT
   folder (`~/ChannelGate/<platform>/<slug>`, which carries that channel's uploads, memory and
@@ -8376,11 +8378,17 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   sidecars (they churn with every host Codex session, and binding them apart risks corrupting the
   operator's state). The login directory is masked whenever it exists, with or without the login
   file, so a first login or a logout-then-login on the host never appears in a running container;
-  a symlinked login file is hidden in the directory the refresh renames into, and its target
-  elsewhere in the home keeps a `/dev/null` bind. The bound-back list is left out of both
-  fingerprints (a change in it is a stale view, never a leak), so it is refreshed at the next
-  rebuild for any other reason; a listed entry that vanished before create is dropped, never
-  recreated. Known limits inside the container: a new top-level entry written into the login
+  and while the grant applies, a missing login directory inside the home is CREATED (empty, 0700,
+  what both CLIs create themselves) before the masks are built, so it always exists to be masked —
+  never one outside the home or through a link that leaves it, and nothing but the two login
+  directories (`ensureOperatorLoginDirs`; PR #447 review 2). A symlinked login file is hidden in
+  the directory the refresh renames into; its resolved target is hidden too — a sibling in the
+  same directory (`.credentials.json -> .credentials.work.json`) is recorded as hidden and never
+  bound back, a target elsewhere in the home keeps a `/dev/null` bind. The bound-back list is left
+  out of both fingerprints (a change in it is a stale view, never a leak), so it is refreshed only
+  at the next recreate for some other reason (an image update, a workspace or setting change) —
+  a stop/start keeps the create-time list, and a new entry alone never triggers a recreate; a
+  listed entry that vanished before create is dropped, never recreated. Known limits inside the container: a new top-level entry written into the login
   directory lands in the 1 MiB mask and is lost at the next rebuild, an atomic rename over a
   bound-back top-level file fails (EBUSY), and a bound-back entry the host later replaces by
   rename shows its previous content. A login file directly in the home keeps the `/dev/null` bind
