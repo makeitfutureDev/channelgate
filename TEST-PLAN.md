@@ -6039,12 +6039,19 @@ channel, so the request cannot be traced to a turn.
 
 Automated: `node scripts/run-tests.mjs test/secret-host-concurrent-turns.test.ts` (real egress
 service, socket and TLS): one live turn → 403 with the usual text and ONE card whose thread and
-author (and the durable action's `threadKey`/`authorId`) are that turn's; two live turns in
-different threads → 403 "Several conversations are active in this channel, so no approval card was
-posted … allow_secret_host …", no card, the approval module called directly also posts nothing,
-and once one turn is left the next refusal asks in that turn's thread; the card follows the
-liveness snapshot taken at refusal time; a background job alone → usual 403 text and no card;
-`liveness.approvalTurnIn` treats the same thread and person twice as one turn and ignores jobs.
+author (and the durable action's `threadKey`/`authorId`) are that turn's — also beside a
+background job of the same thread and person; two live turns in different threads → 403 "Several
+conversations are active in this channel, so no approval card was posted … allow_secret_host …",
+no card, the approval module called directly also posts nothing, and once one turn is left the
+next refusal asks in that turn's thread; one turn beside another thread's background job, another
+person's job in the same thread, a memory review or an SSH session → 403 "Other work is running in
+this channel besides one conversation … no approval card was posted …" and no card; a background
+job alone → 403 "No conversation is active in this channel to post an approval card in" and no
+card; through the service's real hooks (`secretHostApprovalHooks`), the card follows the liveness
+at refusal time even when a turn starts or ends right after it; `liveness.approvalTurnIn` treats
+the same thread and person twice as one turn. `test/egress-proxy.test.js`: a request refused both
+for approval and for another reason (owner-not-live) gets one sentence per reason, and each
+no-card reason has its own 403 text.
 Related: `test/egress-secret-approval.test.js`, `test/secret-host-continuation.test.js`,
 `test/egress-proxy.test.js`, `test/egress-service.test.js`.
 
@@ -6055,7 +6062,10 @@ runs `curl -sS -w ' %{http_code}' -H "Authorization: Bearer $CG_QA_HIDDEN_TOKEN"
 https://api.github.com/user`. While T2 is still sleeping, contact starts thread T1 with a task that
 also runs a while (`sleep 120`, no secret). Pass: T2's curl gets 403 `secret-refused` with
 "Several conversations are active in this channel, so no approval card was posted" and the
-allow_secret_host advice; NO approval card appears in T1 or T2; T1 finishes normally. Then, with
+allow_secret_host advice; NO approval card appears in T1 or T2; T1 finishes normally. Variant
+(other work): with only T2 active plus a background job started from another thread T3
+(`run_in_background`, `sleep 120`), the curl in T2 gets 403 "Other work is running in this channel
+besides one conversation, so no approval card was posted" and no card appears. Then, with
 only T2 active, Apps asks for the same curl again in T2 → the usual 403 and ONE card in T2 naming the
 variable and api.github.com; Allow → the automatic continuation runs in T2 as Apps. Clean up:
 remove the variable and any approved server. Never print token values.

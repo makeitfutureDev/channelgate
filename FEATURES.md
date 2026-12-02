@@ -9045,18 +9045,26 @@ are retired, bullet by bullet; everything else stands.
   later run, schedule and SSH session. Never for a model API (the engines' and any configured Qwen
   endpoint; checked even for an approved host, since a swapped value there would land in the model's
   context), never for a wildcard, and a channel binding or liveness denial still wins over asking.
-  With no live thread (an SSH session or a job alone) no card is posted; an admin uses
-  `allow_secret_host` from the conversation's chat. **Several conversations live at once
+  With no live thread (an SSH session or a job alone) no card is posted and the 403 says "No
+  conversation is active in this channel to post an approval card in, so none was posted"; an admin
+  uses `allow_secret_host` from the conversation's chat. **Card only for an attributable request
   (2026-12-02):** the egress socket identifies only the channel and the channel's placeholders are
-  shared by every process in its container, so the proxy cannot tell which live turn made the
-  request. With exactly one live turn the card goes in that turn's thread under its person, as
-  before; with two or more NO card is posted (it used to go to the most recently started turn, so
-  the card and the automatic continuation after Allow could land in another person's thread under
-  their name), and the 403 says "Several conversations are active in this channel, so no approval
-  card was posted … An admin can approve <host> for this variable with allow_secret_host; retry the
-  request once it is approved." The liveness snapshot that picks the 403 text is the one the card
-  uses (`liveness.approvalTurnIn`). Background jobs and SSH sessions are not turns: beside a single
-  turn they change nothing. → TEST-PLAN: SECRET-HOST-CONCURRENT-01. `set_secret_mode` (hidden/readable/auto;
+  shared by every process in its container, so the proxy cannot tell which live work made the
+  request. The card goes in a turn's thread under its person only when that turn is the ONLY live
+  work in the channel (its own background jobs — same thread and person — aside). With two or more
+  live turns NO card is posted (it used to go to the most recently started turn, so the card and
+  the automatic continuation after Allow could land in another person's thread under their name),
+  and the 403 says "Several conversations are active in this channel, so no approval card was
+  posted … An admin can approve <host> for this variable with allow_secret_host; retry the request
+  once it is approved." With one turn beside other live work — another thread's or another
+  person's background job, a memory review, any SSH session, an attached editor window — no card
+  either, and the 403 says "Other work is running in this channel besides one conversation … so no
+  approval card was posted" with the same advice. The proxy reads that decision once per refusal
+  and hands it to the card request (`egress/service.js secretHostApprovalHooks`,
+  `liveness.approvalTurnIn`), so the 403 text and the card always agree. A request refused for
+  several reasons gets one sentence per reason (the approval sentence, then e.g. "The credential
+  MY_TOKEN may not be used right now (owner-not-live).").
+  → TEST-PLAN: SECRET-HOST-CONCURRENT-01. `set_secret_mode` (hidden/readable/auto;
   conversation = its managers, organization = admins, personal = the owner — but making a personal
   secret READABLE needs an admin's click, so a recruited bystander cannot approve it) overrides the
   kind; `list_secrets` and the admin secrets page show "hidden (placeholder); approved servers: …" /

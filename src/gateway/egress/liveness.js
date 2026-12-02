@@ -89,17 +89,37 @@ export function liveTurnsIn(channelId) {
   return [...turns.values()].sort((a, b) => b.since - a.since);
 }
 
-// Where an approval card for this channel's traffic may be posted → { turn, concurrent }.
+// Where an approval card for this channel's traffic may be posted → { turn, reason }.
 // The egress socket names only the CHANNEL, and every process in the container shares its uid and
 // the same channel/organization placeholders, so a refused request cannot be traced to a turn.
-// With exactly one live turn that turn is the one asked in (as before); with several, `turn` is
-// null and `concurrent` true: posting in the newest one put a card — and its continuation, under
-// that person's name — in a thread that may not have made the request (2026-12-02). No turn at
-// all (a background job or an SSH session alone) is { turn: null, concurrent: false }.
+// A card (and its continuation, under the turn owner's name) is posted only when the request can
+// be attributed to ONE turn: exactly one live turn and no other live work in the channel →
+// { turn: { threadKey, ownerId }, reason: "" }. Otherwise `turn` is null and `reason` says why:
+//   • "concurrent-turns" — several live turns; posting in the newest one put the card in a thread
+//     that may not have made the request (2026-12-02);
+//   • "other-work" — one live turn, but something else could have made the request too: another
+//     thread's (or another person's) background job, a turn with no thread, a memory review, or
+//     any SSH session. A background job of the SAME thread and owner is that turn's own work
+//     (the card's thread and author are right for it too) and does not count;
+//   • "no-turn" — nothing to ask in (a background job, a review or an SSH session alone, or
+//     nothing live).
 export function approvalTurnIn(channelId) {
-  const turns = liveTurnsIn(channelId);
-  if (turns.length === 1) return { turn: { threadKey: turns[0].threadKey, ownerId: turns[0].ownerId }, concurrent: false };
-  return { turn: null, concurrent: turns.length > 1 };
+  const channel = String(channelId || "");
+  const turns = liveTurnsIn(channel);
+  if (turns.length > 1) return { turn: null, reason: "concurrent-turns" };
+  if (!turns.length) return { turn: null, reason: "no-turn" };
+  const [only] = turns;
+  // The turn's own thread: its key, and the settings thread its work runs with (a job carries that).
+  const own = new Set([only.threadKey]);
+  for (const entry of live.values()) if (entry.channelId === channel && entry.kind === "turn" && entry.id && entry.threadKey) own.add(entry.threadKey);
+  for (const entry of live.values()) {
+    if (entry.channelId !== channel) continue;
+    if (entry.kind === "turn" && entry.id) continue; // the one turn (liveTurnsIn found no other)
+    if (entry.kind === "job" && entry.ownerId === only.ownerId && own.has(entry.threadKey)) continue;
+    return { turn: null, reason: "other-work" };
+  }
+  if (sshSessionsIn(channel).length) return { turn: null, reason: "other-work" };
+  return { turn: { threadKey: only.threadKey, ownerId: only.ownerId }, reason: "" };
 }
 
 export function isChannelLive(channelId) {

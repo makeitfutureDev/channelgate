@@ -1,9 +1,11 @@
 // A hidden secret's "may it be sent to this server?" card must never be attributed to a turn that
 // may not have made the request (defect 2026-12-02). The egress socket identifies only the CHANNEL,
 // and channel/organization placeholders are shared by every process in the container, so the proxy
-// cannot tell which of several live turns asked. Rule: exactly one live turn → the card goes in its
-// thread under its owner (as before); several → no card, and the 403 says why and how to approve;
-// none (a background job or an SSH session alone) → no card, 403 text unchanged.
+// cannot tell which live work asked. Rule: exactly one live turn and no other live work (its own
+// background jobs aside) → the card goes in its thread under its owner (as before); several turns,
+// or one beside another thread's job, a memory review or an SSH session → no card, and the 403
+// says why and how to approve; none (a background job or an SSH session alone) → no card, and the
+// 403 says there is no conversation to ask in.
 //
 // End to end through the real egress service: a real per-channel socket, real TLS, a fake upstream
 // reached through the TEST-ONLY loopback allowance (as in egress-service.test.js).
@@ -38,7 +40,11 @@ const SECRET = "PAY_API_TOKEN";
 const CONTACT = { ownerId: "U_CONTACT", threadKey: "1796000000.000200" };
 const APPS = { ownerId: "U_APPS", threadKey: "1796000000.000100" };
 const STANDARD_TEXT = `The variable ${SECRET} has not been approved for ${HOST} yet, so nothing was sent. An admin approves it with the card posted in this conversation's active thread (or with allow_secret_host); retry once it is approved.`;
-const CONCURRENT_TEXT = `The variable ${SECRET} has not been approved for ${HOST} yet, so nothing was sent. Several conversations are active in this channel, so no approval card was posted (the gateway cannot tell which one made this request). An admin can approve ${HOST} for this variable with allow_secret_host; retry the request once it is approved.`;
+const ADVICE = `An admin can approve ${HOST} for this variable with allow_secret_host; retry the request once it is approved.`;
+const PENDING = `The variable ${SECRET} has not been approved for ${HOST} yet, so nothing was sent.`;
+const CONCURRENT_TEXT = `${PENDING} Several conversations are active in this channel, so no approval card was posted (the gateway cannot tell which one made this request). ${ADVICE}`;
+const OTHER_WORK_TEXT = `${PENDING} Other work is running in this channel besides one conversation (a background job, a memory review, an SSH session or an editor window), so no approval card was posted (the gateway cannot tell which one made this request). ${ADVICE}`;
+const NO_TURN_TEXT = `${PENDING} No conversation is active in this channel to post an approval card in, so none was posted. ${ADVICE}`;
 
 type Card = { threadKey: string; authorId: string; durableAction: { threadKey: string; authorId: string; secretName: string; host: string } };
 type Reply = { connect: number; status?: number; body: string };
@@ -131,24 +137,52 @@ test("the setup is a hidden conversation variable behind the approval rule", () 
   assert.match(PLACEHOLDER, /^cgph_c/);
 });
 
-test("liveness: one live turn is the approval target; several are concurrent; jobs and SSH change nothing", () => {
+test("liveness: a turn is the approval target only when it is the only live work in the channel", () => {
   const C = "C_SHCONC_UNIT";
-  assert.deepEqual(liveness.approvalTurnIn(C), { turn: null, concurrent: false }, "nothing live");
+  const target = (turn: unknown, reason: string) => ({ turn, reason });
+  assert.deepEqual(liveness.approvalTurnIn(C), target(null, "no-turn"), "nothing live");
   const job = liveness.markLive({ channelId: C, ownerId: "U_JOB", kind: "job", id: "j1", threadKey: "1796000000.000900" });
-  assert.deepEqual(liveness.approvalTurnIn(C), { turn: null, concurrent: false }, "a background job alone is not a turn");
+  assert.deepEqual(liveness.approvalTurnIn(C), target(null, "no-turn"), "a background job alone is not a turn");
   const apps = liveness.markLive({ channelId: C, ownerId: APPS.ownerId, kind: "turn", id: APPS.threadKey });
-  assert.deepEqual(liveness.approvalTurnIn(C), { turn: APPS, concurrent: false }, "one turn (beside a job) is the target, as before");
+  assert.deepEqual(liveness.approvalTurnIn(C), target(null, "other-work"), "one turn beside another thread's job: either could have asked");
+  job();
+  assert.deepEqual(liveness.approvalTurnIn(C), target(APPS, ""), "one turn alone is the target, as before");
   const again = liveness.markLive({ channelId: C, ownerId: APPS.ownerId, kind: "turn", id: APPS.threadKey });
-  assert.deepEqual(liveness.approvalTurnIn(C), { turn: APPS, concurrent: false }, "the same thread and owner twice is still one turn");
+  assert.deepEqual(liveness.approvalTurnIn(C), target(APPS, ""), "the same thread and owner twice is still one turn");
+  const ownJob = liveness.markLive({ channelId: C, ownerId: APPS.ownerId, kind: "job", id: "j-own", threadKey: APPS.threadKey });
+  assert.deepEqual(liveness.approvalTurnIn(C), target(APPS, ""), "the turn's own background job (same thread and person) is its own work");
+  const strangerJob = liveness.markLive({ channelId: C, ownerId: CONTACT.ownerId, kind: "job", id: "j-other", threadKey: APPS.threadKey });
+  assert.deepEqual(liveness.approvalTurnIn(C), target(null, "other-work"), "another person's job, even in the same thread");
+  strangerJob();
+  const review = liveness.markLive({ channelId: C, kind: "review", id: "review-1" });
+  assert.deepEqual(liveness.approvalTurnIn(C), target(null, "other-work"), "a memory review");
+  review();
+  const threadless = liveness.markLive({ channelId: C, kind: "turn" });
+  assert.deepEqual(liveness.approvalTurnIn(C), target(null, "other-work"), "a turn with no thread");
+  threadless();
+  liveness.__setSshSessionSource(() => [{ channelId: C, userId: APPS.ownerId }]);
+  try {
+    assert.deepEqual(liveness.approvalTurnIn(C), target(null, "other-work"), "any SSH session, even the turn owner's");
+  } finally {
+    liveness.__setSshSessionSource(null);
+  }
+  assert.deepEqual(liveness.approvalTurnIn(C), target(APPS, ""));
   const contact = liveness.markLive({ channelId: C, ownerId: CONTACT.ownerId, kind: "turn", id: CONTACT.threadKey });
-  assert.deepEqual(liveness.approvalTurnIn(C), { turn: null, concurrent: true }, "a second turn makes the requester unknown");
+  assert.deepEqual(liveness.approvalTurnIn(C), target(null, "concurrent-turns"), "a second turn makes the requester unknown");
   assert.deepEqual(liveness.liveTurnsIn(C).map((t: { threadKey: string }) => t.threadKey).sort(), [APPS.threadKey, CONTACT.threadKey], "one entry per thread and owner");
   apps();
   again();
-  assert.deepEqual(liveness.approvalTurnIn(C), { turn: CONTACT, concurrent: false });
+  ownJob();
+  assert.deepEqual(liveness.approvalTurnIn(C), target(CONTACT, ""));
   contact();
-  job();
-  assert.deepEqual(liveness.approvalTurnIn("C_SHCONC_ELSEWHERE"), { turn: null, concurrent: false });
+  // A turn running with another thread's settings: a job carrying that settings thread is its own.
+  const settings = "1796000000.000050";
+  const linked = liveness.markLive({ channelId: C, ownerId: APPS.ownerId, kind: "turn", id: APPS.threadKey, threadKey: settings });
+  const linkedJob = liveness.markLive({ channelId: C, ownerId: APPS.ownerId, kind: "job", id: "j-linked", threadKey: settings });
+  assert.deepEqual(liveness.approvalTurnIn(C), target(APPS, ""));
+  linkedJob();
+  linked();
+  assert.deepEqual(liveness.approvalTurnIn("C_SHCONC_ELSEWHERE"), target(null, "no-turn"));
 });
 
 test("ONE live turn: 403 as before, and the card is in that turn's thread under its owner", async () => {
@@ -170,6 +204,45 @@ test("ONE live turn: 403 as before, and the card is in that turn's thread under 
     );
   } finally {
     release();
+  }
+  // Its own background job (same thread and person) beside it: still that turn's card.
+  armRequester();
+  const turn = liveness.markLive({ channelId: CHANNEL, ownerId: APPS.ownerId, kind: "turn", id: APPS.threadKey });
+  const ownJob = liveness.markLive({ channelId: CHANNEL, ownerId: APPS.ownerId, kind: "job", id: "job-own", threadKey: APPS.threadKey });
+  try {
+    const res = await requestWithSecret();
+    assert.deepEqual(JSON.parse(res.body), { error: "secret-refused", detail: STANDARD_TEXT });
+    await waitFor(() => cards.length === 1, "the card beside the turn's own job");
+    assert.deepEqual({ threadKey: cards[0].threadKey, authorId: cards[0].authorId }, { threadKey: APPS.threadKey, authorId: APPS.ownerId });
+  } finally {
+    ownJob();
+    turn();
+  }
+});
+
+test("ONE live turn beside other work (another thread's job, a memory review, an SSH session): no card, and the 403 says why", async () => {
+  const others: Array<[string, () => () => void]> = [
+    ["another thread's background job", () => liveness.markLive({ channelId: CHANNEL, ownerId: CONTACT.ownerId, kind: "job", id: "job-other", threadKey: CONTACT.threadKey })],
+    ["another person's job in the same thread", () => liveness.markLive({ channelId: CHANNEL, ownerId: CONTACT.ownerId, kind: "job", id: "job-same", threadKey: APPS.threadKey })],
+    ["a memory review", () => liveness.markLive({ channelId: CHANNEL, kind: "review", id: "review-1" })],
+    ["another person's SSH session", () => { liveness.__setSshSessionSource(() => [{ channelId: CHANNEL, userId: CONTACT.ownerId }]); return () => liveness.__setSshSessionSource(null); }],
+  ];
+  for (const [what, start] of others) {
+    armRequester();
+    const turn = liveness.markLive({ channelId: CHANNEL, ownerId: APPS.ownerId, kind: "turn", id: APPS.threadKey });
+    const stop = start();
+    try {
+      const before = upstreamHits;
+      const res = await requestWithSecret();
+      assert.equal(res.status, 403, what);
+      assert.deepEqual(JSON.parse(res.body), { error: "secret-refused", detail: OTHER_WORK_TEXT }, what);
+      assert.equal(upstreamHits, before, "nothing reached the unapproved server");
+      await delay(150);
+      assert.equal(cards.length, 0, `no card in the one turn's thread beside ${what}`);
+    } finally {
+      stop();
+      turn();
+    }
   }
 });
 
@@ -207,26 +280,70 @@ test("TWO live turns in the channel: no card, and the 403 says several conversat
   }
 });
 
-test("the card follows the snapshot taken when the request was refused, not a later one", async () => {
+test("through the service's real hooks, the card follows liveness at refusal time, not a later change", async () => {
+  const hooks = service.secretHostApprovalHooks;
+  const ctx = { channelId: CHANNEL, slug: entry.slug };
+  const refusals = [{ secretName: SECRET, reason: "approval-required", denied: true, scope: "channel", owner: null, host: HOST }];
+  // As the proxy does: read approvalUnavailable once, hand it to onApprovalNeeded, and only then
+  // let liveness move on (here: synchronously, before the hook's first await resumes).
+  async function refuseThen(change: () => void) {
+    const unavailable = hooks.approvalUnavailable(ctx);
+    const pending = hooks.onApprovalNeeded(refusals, { ctx, hostname: HOST, unavailable });
+    change();
+    return { unavailable, posted: await pending };
+  }
+
+  // Two turns at refusal time, one ends at once: still no card (the 403 said none was posted).
   armRequester();
-  const refusal = { secretName: SECRET, reason: "approval-required", denied: true, scope: "channel", owner: null, host: HOST };
-  // Two turns were live at refusal time; by the time the (async) request runs only one is left.
-  const release = liveness.markLive({ channelId: CHANNEL, ownerId: APPS.ownerId, kind: "turn", id: APPS.threadKey });
+  const apps = liveness.markLive({ channelId: CHANNEL, ownerId: APPS.ownerId, kind: "turn", id: APPS.threadKey });
+  let contact = liveness.markLive({ channelId: CHANNEL, ownerId: CONTACT.ownerId, kind: "turn", id: CONTACT.threadKey });
   try {
-    assert.deepEqual(await approvals.requestSecretHostApprovals([refusal], { channelId: CHANNEL, slug: entry.slug, hostname: HOST, target: { turn: null, concurrent: true } }), []);
+    const out = await refuseThen(() => contact());
+    assert.equal(out.unavailable, "concurrent-turns");
+    assert.deepEqual(out.posted, []);
     assert.equal(cards.length, 0);
   } finally {
-    release();
+    contact();
+    apps();
+  }
+
+  // One turn at refusal time, a second starts at once: the card is the first turn's (the 403 said
+  // a card was posted in this conversation's thread).
+  armRequester();
+  const only = liveness.markLive({ channelId: CHANNEL, ownerId: APPS.ownerId, kind: "turn", id: APPS.threadKey });
+  contact = () => {};
+  try {
+    const out = await refuseThen(() => { contact = liveness.markLive({ channelId: CHANNEL, ownerId: CONTACT.ownerId, kind: "turn", id: CONTACT.threadKey }); });
+    assert.equal(out.unavailable, "");
+    assert.equal(cards.length, 1);
+    assert.deepEqual({ threadKey: cards[0].threadKey, authorId: cards[0].authorId }, { threadKey: APPS.threadKey, authorId: APPS.ownerId });
+  } finally {
+    contact();
+    only();
+  }
+
+  // Without the proxy's answer the hook decides from liveness at the call, before any await.
+  armRequester();
+  const first = liveness.markLive({ channelId: CHANNEL, ownerId: APPS.ownerId, kind: "turn", id: APPS.threadKey });
+  const second = liveness.markLive({ channelId: CHANNEL, ownerId: CONTACT.ownerId, kind: "turn", id: CONTACT.threadKey });
+  try {
+    const pending = hooks.onApprovalNeeded(refusals, { ctx, hostname: HOST });
+    second();
+    assert.deepEqual(await pending, []);
+    assert.equal(cards.length, 0);
+  } finally {
+    second();
+    first();
   }
 });
 
-test("NO live turn (a background job alone): 403 text unchanged and no card", async () => {
+test("NO live turn (a background job alone): no card, and the 403 says there is no conversation to ask in", async () => {
   armRequester();
   const job = liveness.markLive({ channelId: CHANNEL, ownerId: APPS.ownerId, kind: "job", id: "job-1", threadKey: APPS.threadKey });
   try {
     const res = await requestWithSecret();
     assert.equal(res.status, 403);
-    assert.deepEqual(JSON.parse(res.body), { error: "secret-refused", detail: STANDARD_TEXT });
+    assert.deepEqual(JSON.parse(res.body), { error: "secret-refused", detail: NO_TURN_TEXT });
     await delay(200);
     assert.equal(cards.length, 0);
   } finally {

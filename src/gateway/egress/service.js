@@ -180,6 +180,32 @@ export function canUseGrant(grant, ctx) {
   return { ok: true };
 }
 
+// Where a "may this hidden secret go to this server?" card for a refused request is posted
+// (liveness.approvalTurnIn): only in the thread of a turn the request can be attributed to. An
+// attached editor window is a process in the same container too, so beside it the one live turn is
+// not the only possible requester.
+function secretHostApprovalTarget(ctx) {
+  const target = approvalTurnIn(ctx?.channelId);
+  return target.turn && editorAttached(ctx) ? { turn: null, reason: "other-work" } : target;
+}
+
+// The proxy's approval hooks. approvalUnavailable chooses the 403 text; the proxy reads it ONCE per
+// refusal and hands the same answer to onApprovalNeeded, which takes the turn to ask in at once,
+// synchronously, before anything is awaited — so the 403 text and the card always agree, however
+// liveness changes while the card is being posted. Exported for the tests (the real resolution path).
+export const secretHostApprovalHooks = Object.freeze({
+  // (ctx) → "" (a card will be posted) | "concurrent-turns" | "other-work" | "no-turn".
+  approvalUnavailable: (ctx) => secretHostApprovalTarget(ctx).reason,
+  // A hidden secret presented to a server nobody approved yet: ask in that turn's thread (lazy
+  // import — the approval module reaches the stores, which must not load with the proxy core).
+  onApprovalNeeded: async (refusals, { ctx, hostname, unavailable } = {}) => {
+    const target = unavailable === undefined ? secretHostApprovalTarget(ctx)
+      : unavailable ? { turn: null, reason: String(unavailable) } : approvalTurnIn(ctx?.channelId);
+    const { requestSecretHostApprovals } = await import("../secret-host-approvals.js");
+    return requestSecretHostApprovals(refusals, { channelId: ctx?.channelId, slug: ctx?.slug, hostname, target });
+  },
+});
+
 // An idle channel's relay placeholder: refused, counted, not an events row.
 function idleRelayRefusal(refusal) {
   return refusal?.reason === "channel-idle" && refusal?.scope === "relay";
@@ -319,18 +345,7 @@ export async function startEgressService({
       },
       canUse: (grant, ctx) => canUseGrant(grant, ctx),
       audit: recordAudit,
-      // A hidden secret presented to a server nobody approved yet: ask an admin (lazy import —
-      // the approval module reaches the stores, which must not load with the proxy core).
-      // The live turn to ask in is read NOW, synchronously, in the same tick approvalUnavailable
-      // chose the 403 text — so the text and the card always agree (liveness.approvalTurnIn).
-      onApprovalNeeded: async (refusals, { ctx, hostname }) => {
-        const target = approvalTurnIn(ctx?.channelId);
-        const { requestSecretHostApprovals } = await import("../secret-host-approvals.js");
-        return requestSecretHostApprovals(refusals, { channelId: ctx?.channelId, slug: ctx?.slug, hostname, target });
-      },
-      // Several turns live in the channel: the request cannot be traced to one, so no card is posted
-      // and the 403 says so.
-      approvalUnavailable: (ctx) => (approvalTurnIn(ctx?.channelId).concurrent ? "concurrent-turns" : ""),
+      ...secretHostApprovalHooks,
       log,
       ...(lookup ? { lookup } : {}),
       ...(upstreamCa ? { upstreamCa } : {}),
