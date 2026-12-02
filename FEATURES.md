@@ -2877,10 +2877,17 @@ desktop layout:
   (Activity, Calls, Automations, Skills, Subscriptions, Settings) and the theme switch fold into a
   ☰ menu button, so the header stays on one line. Subscription meters and the Call button stay
   visible; on phones Call shows only its icon. The menu closes on Escape, a click outside it, or the button again.
-- **Subscription meters never widen the page.** Below 1500px each meter is a ring with its
-  percentage, and the account name moves to its tooltip; wider screens show names up to 180px
-  with an ellipsis. Long names such as `Claude Code · contact@…` used to make the page wider than
-  an iPad's screen, so Safari zoomed out and cut off the right side.
+- **Subscription meters never widen the page.** While the whole header fits on one row, each
+  meter shows its name (up to 180px with an ellipsis), a short bar and the percentage, grouped
+  Claude first, then Codex. When it does not fit — the meters would push the page links to a
+  second row or wrap themselves, at any window width — the page measures that and switches to
+  compact: a **Claude** label followed by one ring per Claude subscription, then **Codex** and its
+  rings, with no names or percentages. The ring's fill and colour still show the highest limit
+  (green, amber from 75%, red from 90%). Hovering a meter, focusing it with the keyboard or
+  tapping it on a touch screen shows a tooltip with the account name and every limit window with
+  its percentage and reset time; Escape or a click elsewhere closes it. It is re-measured on every
+  refresh and window resize. Long names such as `Claude Code · contact@…` used to make the page
+  wider than an iPad's screen, so Safari zoomed out and cut off the right side.
 - **Status menu (1100px and narrower).** The status tabs (Active, Working, Waiting, Error, Idle,
   Later, Completed, All open, Hidden) become one dropdown with each count, instead of a strip that
   scrolls out of view.

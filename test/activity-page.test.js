@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
+import { readFileSync } from "node:fs";
 import { createSubscriptionUi } from "../public/subscription-ui.js";
 import { ensureTestEnv } from "./helpers.js";
 
@@ -618,6 +619,33 @@ test("shared subscription UI excludes API, missing and unsupported harnesses fro
   const missing = ui.card({ ...subscription(), resetCredits: { available: 1, resets: [{ label: "Banked credit", remaining: 1, usableNow: false }] } });
   assert.match(missing, /1 remaining/);
   assert.match(missing, /Banked credit \(when limit reached\) · expiry unavailable/);
+});
+
+test("subscription strip groups meters by harness and carries every window in its tooltip", () => {
+  const ui = createSubscriptionUi();
+  const quick = ui.summary([
+    { name: "Claude Code · tsocaci", harness: "claude", kind: "subscription", status: "ok", windows: [{ label: "5-hour", usedPercent: 20, resetsAt: "2099-01-01T00:00:00Z" }, { label: "Weekly", usedPercent: 41 }] },
+    { name: "Codex · tibi's", harness: "codex", kind: "subscription", status: "ok", windows: [{ label: "Weekly", usedPercent: 12 }] },
+    { name: "Codex · apps eu", harness: "codex", kind: "subscription", status: "ok", stale: true, windows: [] },
+  ]);
+  const groups = [...quick.matchAll(/<div class="subscription-quick-group" data-harness="(\w+)"><span class="subscription-quick-harness" aria-hidden="true">(\w+)<\/span>/g)].map((m) => m.slice(1).join(":"));
+  assert.deepEqual(groups, ["claude:Claude", "codex:Codex"], "one Claude and one Codex group, in first-seen order");
+  assert.equal(quick.match(/class="subscription-quick-group" data-harness="codex"/g).length, 1, "both Codex meters share one group");
+  assert.match(quick, /data-tip="Claude Code · tsocaci\nWeekly 41% · Reset time unavailable\n5-hour 20% · Resets in [^"]+"/, "the tooltip lists every window, highest first");
+  assert.match(quick, /data-tip="Codex · tibi&#39;s\nWeekly 12%/, "names are escaped in the tooltip");
+  assert.match(quick, /data-tip="Codex · apps eu\nStale data\nUsage unavailable"/);
+  assert.match(quick, /tabindex="0" role="img" aria-label="Claude Code · tsocaci · Weekly 41%/, "keyboard and screen readers reach the same details");
+  assert.doesNotMatch(quick, / title="/, "the page's own tooltip replaces the slow native one");
+});
+
+test("subscription strip switches to compact rings only when the header does not fit on one row", () => {
+  const source = activityPage({ sessionId: "s", csrf: "c" }).html;
+  assert.match(source, /quickRoot\.dataset\.fit = "full"/);
+  assert.match(source, /if \(!oneRow \|\| !oneLine\) quickRoot\.dataset\.fit = "compact"/);
+  const css = readFileSync(new URL("../public/activity/dashboard.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /@media\(max-width:1500px\)/, "no fixed breakpoint decides it");
+  assert.match(css, /\[data-fit=compact\] :is\(progress,\.subscription-quick-name,strong\)\{display:none\}/, "compact shows circles only");
+  assert.match(css, /\[data-fit=compact\] \.subscription-quick-harness\{display:inline/, "compact shows the Claude / Codex label");
 });
 
 test("Activity pagehide stops late requests from restarting quota polling", async () => {

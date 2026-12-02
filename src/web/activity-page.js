@@ -124,10 +124,61 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
     if (subscriptionNotice) subscriptionNotice.textContent = "";
     if (subscriptionButton) subscriptionButton.disabled = true;
   }
+  // The header strip shows each subscription by name while the whole header fits on one row.
+  // When it does not (the strip would push the navigation to a second row, or wrap itself), it
+  // switches to compact: one ring per subscription under a Claude / Codex label, details in the
+  // tooltip. Measured, not a fixed breakpoint, because the room depends on names and licenses.
+  function fitSubscriptions() {
+    const header = quickRoot?.parentElement;
+    if (!quickRoot || quickRoot.hidden || !header || typeof quickRoot.getBoundingClientRect !== "function") return;
+    quickRoot.dataset.fit = "full";
+    const shown = [...header.children].filter((node) => node.getClientRects().length > 0);
+    const anchor = shown[0]?.getBoundingClientRect();
+    if (!anchor) return;
+    const middle = (anchor.top + anchor.bottom) / 2;
+    const oneRow = shown.every((node) => { const box = node.getBoundingClientRect(); return box.top <= middle && box.bottom >= middle; });
+    const meters = quickRoot.querySelectorAll(".subscription-quick");
+    const oneLine = meters.length < 2 || Math.abs(meters[0].getBoundingClientRect().top - meters[meters.length - 1].getBoundingClientRect().top) < 2;
+    if (!oneRow || !oneLine) quickRoot.dataset.fit = "compact";
+  }
+  let fitFrame = 0;
+  browser.addEventListener?.("resize", () => {
+    if (fitFrame) return;
+    fitFrame = browser.requestAnimationFrame?.(() => { fitFrame = 0; hideUsageTip(); fitSubscriptions(); }) || 0;
+  });
+  document.fonts?.ready?.then?.(() => fitSubscriptions());
+  // One tooltip for the strip: hover or keyboard focus shows a meter's details, a tap shows them
+  // on touch screens. Positioned below the meter and kept inside the window.
+  let usageTip = null, usageTipFor = null;
+  function hideUsageTip() { if (usageTip) usageTip.hidden = true; usageTipFor = null; }
+  function showUsageTip(meter) {
+    if (!meter?.dataset?.tip || typeof meter.getBoundingClientRect !== "function") return;
+    if (!usageTip) {
+      usageTip = document.createElement("div");
+      usageTip.className = "usage-tip"; usageTip.setAttribute("role", "tooltip"); usageTip.hidden = true;
+      document.body?.append(usageTip);
+    }
+    usageTipFor = meter;
+    usageTip.textContent = meter.dataset.tip;
+    usageTip.hidden = false;
+    const box = meter.getBoundingClientRect(), tip = usageTip.getBoundingClientRect(), width = browser.innerWidth || document.documentElement.clientWidth;
+    usageTip.style.left = Math.round(Math.max(8, Math.min(box.left + box.width / 2 - tip.width / 2, width - tip.width - 8))) + "px";
+    usageTip.style.top = Math.round(box.bottom + 8) + "px";
+  }
+  const meterOf = (event) => event.target?.closest?.(".subscription-quick");
+  if (quickRoot) {
+    quickRoot.addEventListener("pointerover", (event) => { if (event.pointerType !== "touch") { const meter = meterOf(event); if (meter && meter !== usageTipFor) showUsageTip(meter); } });
+    quickRoot.addEventListener("pointerout", (event) => { if (event.pointerType !== "touch" && usageTipFor && !usageTipFor.contains(event.relatedTarget)) hideUsageTip(); });
+    quickRoot.addEventListener("focusin", (event) => showUsageTip(meterOf(event)));
+    quickRoot.addEventListener("focusout", hideUsageTip);
+    quickRoot.addEventListener("click", (event) => showUsageTip(meterOf(event)));
+    document.addEventListener("click", (event) => { if (usageTipFor && !quickRoot.contains(event.target)) hideUsageTip(); });
+    document.addEventListener("keydown", (event) => { if (event.key === "Escape") hideUsageTip(); });
+  }
   function paintSubscriptions() {
     if (!subscriptionData) return;
     const subscriptions = subscriptionData.subscriptions.filter(subscriptionUi.isSubscription);
-    if (quickRoot) { quickRoot.innerHTML = subscriptionUi.summary(subscriptions); quickRoot.hidden = subscriptions.length === 0; }
+    if (quickRoot) { hideUsageTip(); quickRoot.innerHTML = subscriptionUi.summary(subscriptions); quickRoot.hidden = subscriptions.length === 0; fitSubscriptions(); }
     if (subscriptionRoot) subscriptionRoot.innerHTML = subscriptionUi.grouped(subscriptions);
     if (subscriptionNotice) subscriptionNotice.textContent = subscriptions.length ? "" : "No subscription accounts connected.";
   }
