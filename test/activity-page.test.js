@@ -54,7 +54,7 @@ function row(status = "working", title = "Fixture thread", url = "/activity/sess
   return { channelId: "C1", threadTs: "1.1", dismissed: status === "done", title, channelName: "Engineering", status, lastMessageMs: 1_800_000_000_000, url };
 }
 function browser(fetchImpl = async () => response({ rows: [] }), csrf = "fixture-csrf", subscriptions = false, { prefersLight = false, teamId = "TWORK", touch = false, responsive = false } = {}) {
-  const elements = Object.fromEntries(["pinned-channels", "pinned-section", "pinned-count", "pinned-threads", "group-by", "theme-toggle", "load-history", "threads", "search", "filters", "connection", "connection-text", "updated", "notice", "summary", "table", "empty", "empty-title", "empty-copy", "result-count", "group-order", "order-dialog", "order-list", "order-save", "order-cancel", "order-reset", "order-error", "mark-all-done", "all-done-dialog", "all-done-confirm", "all-done-cancel", "all-done-error", "columns-button", "columns-dialog", "columns-list", "columns-save", "columns-cancel", "columns-reset", "columns-error", "table", "pinned-table"].map((id) => [id, new Element()]));
+  const elements = Object.fromEntries(["pinned-channels", "pinned-section", "pinned-count", "pinned-threads", "group-by", "theme-toggle", "load-history", "threads", "search", "filters", "connection", "connection-text", "updated", "notice", "summary", "table", "empty", "empty-title", "empty-copy", "result-count", "group-order", "order-dialog", "order-list", "order-save", "order-cancel", "order-reset", "order-error", "mark-all-done", "all-done-dialog", "all-done-confirm", "all-done-cancel", "all-done-error", "channel-done-dialog", "channel-done-title", "channel-done-description", "channel-done-confirm", "channel-done-cancel", "channel-done-error", "columns-button", "columns-dialog", "columns-list", "columns-save", "columns-cancel", "columns-reset", "columns-error", "table", "pinned-table"].map((id) => [id, new Element()]));
   for (const filter of ["active", "working", "waiting", "error", "idle", "later", "done", "open"]) {
     const button = new Element("button"); button.dataset.filter = filter; button.append(new Element("span")); elements.filters.append(button);
   }
@@ -175,7 +175,7 @@ test("the channel name opens the conversation in Slack; Ctrl/⌘-click opens it 
 test("a channel card's heading opens the channel in Slack; Ctrl/⌘-click opens it in the browser", () => {
   const { elements, stream, opened, page } = browser(() => new Promise(() => {}));
   stream.snapshot([row(), { ...row("idle", "Second"), threadTs: "1.2", lastMessageMs: 1_700_000_000_000 }]);
-  const heading = (index) => elements.threads.children[index].children.at(-1);
+  const heading = (index) => elements.threads.children[index].children.at(-2);
   assert.equal(elements.threads.children[0].dataset.group, "Engineering · 2");
   assert.equal(heading(0).className, "channel-link group-open");
   assert.equal(heading(0).hidden, false, "the first row's heading link is live");
@@ -760,6 +760,76 @@ test("Completed defaults to one ungrouped list sorted by completion, including p
   assert.equal(e["group-by"].value, "status", "other views keep the viewer's saved preference");
 });
 
+test("channel cards offer Close all, confirm with the server's thread count and close only that channel", async () => {
+  const close = deferred(); let closed = false;
+  const fixtures = [
+    { ...row("idle", "alpha one"), channelId: "C1", channelName: "Alpha", threadTs: "1" },
+    { ...row("idle", "alpha two"), channelId: "C1", channelName: "Alpha", threadTs: "2" },
+    { ...row("idle", "beta theirs"), channelId: "C2", channelName: "Beta", threadTs: "3", canComplete: false },
+  ];
+  const { elements: e, stream, requests } = browser((url, options) => {
+    if (url.endsWith("/completion-channel")) return JSON.parse(options.body).preview ? Promise.resolve(response({ count: 5 })) : close.promise;
+    return Promise.resolve(response({ rows: closed ? fixtures.slice(2) : fixtures }));
+  });
+  await flush();
+  stream.snapshot(fixtures, { groupBy: "channel", groupByVersion: 1 });
+  const heads = () => e.threads.children.filter((tr) => tr.dataset.group !== undefined);
+  const closeOf = (tr) => tr.children.find((c) => c.className === "group-close");
+  assert.deepEqual(heads().map((tr) => [tr.dataset.group, closeOf(tr).hidden]), [["Alpha · 2", false], ["Beta · 1", true]]);
+  assert.ok(e.threads.children.filter((tr) => tr.dataset.group === undefined).every((tr) => closeOf(tr).hidden), "only card headings carry the button");
+  const button = closeOf(heads()[0]);
+  assert.equal(button.attrs["aria-label"], "Close all threads in Alpha");
+  assert.equal(button.dataset.channelId, undefined, "Close all never doubles as the row's channel-pin button");
+  e.threads.fire("click", { target: button });
+  button.fire("click");
+  assert.equal(e["channel-done-dialog"].open, true);
+  assert.equal(e["channel-done-cancel"].focused, true);
+  assert.equal(e["channel-done-confirm"].disabled, true, "confirmation waits for the count");
+  await flush();
+  assert.equal(e["channel-done-title"].textContent, "Close 5 threads in Alpha?");
+  assert.match(e["channel-done-description"].textContent, /^This will close 5 threads you started in Alpha/);
+  assert.equal(e["channel-done-confirm"].textContent, "Close 5 threads");
+  assert.equal(e["channel-done-confirm"].disabled, false);
+  e["channel-done-confirm"].fire("click"); e["channel-done-confirm"].fire("click");
+  assert.equal(e["channel-done-cancel"].disabled, true);
+  assert.equal(e["mark-all-done"].disabled, true, "the two bulk actions never overlap");
+  assert.equal(e["channel-done-dialog"].fire("cancel"), true, "Escape cannot hide an in-flight close");
+  const posts = requests.filter((r) => r.url.endsWith("/completion-channel")).map((r) => JSON.parse(r.options.body));
+  assert.deepEqual(posts, [{ channelId: "C1", preview: true }, { channelId: "C1", confirmed: true }]);
+  assert.equal(requests.filter((r) => r.url.endsWith("/channel-pin")).length, 0);
+  assert.equal(requests.at(-1).options.headers["X-CG-CSRF"], "fixture-csrf");
+  closed = true; close.resolve(response({ marked: 4, skipped: 1, failed: 0 })); await flush();
+  assert.equal(e["channel-done-dialog"].open, false);
+  assert.equal(e.notice.textContent, "Closed 4 threads in Alpha. 1 skipped. 0 failed.");
+  assert.deepEqual(e.threads.children.map((tr) => tr.children[0].textContent), ["beta theirs"]);
+});
+
+test("channel Close all says when nothing is left, keeps the dialog on errors and hides in Completed", async () => {
+  let preview = response({ count: 0 });
+  const fixtures = [{ ...row("idle", "alpha one"), channelId: "C1", channelName: "Alpha", threadTs: "1" }];
+  const { elements: e, stream, requests } = browser((url) => url.endsWith("/completion-channel") ? Promise.resolve(preview)
+    : Promise.resolve(response({ rows: fixtures })));
+  await flush();
+  stream.snapshot(fixtures, { groupBy: "channel", groupByVersion: 1 });
+  const button = () => e.threads.children[0].children.find((c) => c.className === "group-close");
+  button().fire("click"); await flush();
+  assert.equal(e["channel-done-title"].textContent, "Nothing to close in Alpha");
+  assert.equal(e["channel-done-confirm"].hidden, true);
+  e["channel-done-cancel"].fire("click");
+  assert.equal(e["channel-done-dialog"].open, false);
+  preview = response({ error: "private server detail" }, 500);
+  button().fire("click"); await flush();
+  assert.match(e["channel-done-error"].textContent, /couldn’t be counted/);
+  assert.ok(!e["channel-done-error"].textContent.includes("private"));
+  assert.equal(e["channel-done-confirm"].disabled, true);
+  e["channel-done-cancel"].fire("click");
+  assert.equal(requests.filter((r) => r.url.endsWith("/completion-channel")).every((r) => JSON.parse(r.options.body).preview), true);
+  e.filters.fire("click", { target: e.filters.children.find((b) => b.dataset.filter === "done") });
+  e["group-by"].value = "channel"; e["group-by"].fire("change");
+  stream.snapshot([{ ...fixtures[0], status: "done", dismissed: true }], { groupBy: "channel", groupByVersion: 1 });
+  assert.ok(e.threads.children.every((tr) => tr.children.find((c) => c.className === "group-close").hidden));
+});
+
 test("channel grouping keeps channel ids distinct, sorts within channels and filters group counts", async () => {
   const { elements, stream, requests } = browser((url, options) => url.endsWith("/group-by")
     ? Promise.resolve(response({ groupBy: JSON.parse(options.body).groupBy, groupByVersion: 1 })) : new Promise(() => {}));
@@ -818,8 +888,9 @@ test("failed grouping save restores the view, serializes writes and safely label
   const name = '<img src=x onerror="alert(1)">';
   stream.snapshot([{ ...row(), channelName: name }], { groupBy: "channel", groupByVersion: 1 });
   assert.equal(elements.threads.children[0].dataset.group, name + " · 1");
-  assert.equal(elements.threads.children[0].children.length, 7, "six cells and the heading link");
-  const heading = elements.threads.children[0].children.at(-1);
+  assert.equal(elements.threads.children[0].children.length, 8, "six cells, the heading link and Close all");
+  const heading = elements.threads.children[0].children.at(-2);
+  assert.equal(elements.threads.children[0].children.at(-1).attrs["aria-label"], "Close all threads in " + name, "a hostile name stays text in Close all's label");
   assert.equal(heading.className, "channel-link group-open");
   assert.equal(heading.children.length, 0, "a hostile name stays text in the heading link");
   assert.equal(heading.textContent, name);

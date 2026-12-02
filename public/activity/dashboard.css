@@ -173,6 +173,12 @@ tbody tr .group-open{position:absolute;z-index:1;top:0;left:0;right:0;height:var
 tbody:not([data-cards]) tr .group-open{display:none}
 tbody[data-cards] tr:has(> .group-open[href]:hover)::before{text-decoration:underline}
 tbody tr .group-open:focus-visible{outline:2px solid var(--g);outline-offset:-2px}
+tbody tr .group-close{position:absolute;z-index:2;top:calc((var(--head) - 26px) / 2);right:10px;height:26px;padding:0 10px;border:1px solid color-mix(in srgb,var(--g) 45%,var(--line-2));border-radius:7px;background:var(--panel);color:var(--ink-2);font:600 12px/1 var(--font);white-space:nowrap;cursor:pointer}
+tbody tr .group-close:hover:not(:disabled){border-color:var(--s-done);color:var(--s-done)}
+tbody tr .group-close:disabled{opacity:.55;cursor:default}
+tbody tr .group-close:focus-visible{outline:2px solid var(--g);outline-offset:1px}
+tbody:not([data-cards]) tr .group-close{display:none}
+tbody[data-cards] tr[data-group]:has(> .group-close:not([hidden]))::before{padding-right:110px}
 tbody[data-cards] tr[data-hue="0"]{--g:hsl(222 70% 56%)}tbody[data-cards] tr[data-hue="1"]{--g:hsl(155 70% 45%)}
 tbody[data-cards] tr[data-hue="2"]{--g:hsl(28 70% 56%)}tbody[data-cards] tr[data-hue="3"]{--g:hsl(275 70% 56%)}
 tbody[data-cards] tr[data-hue="4"]{--g:hsl(345 70% 56%)}tbody[data-cards] tr[data-hue="5"]{--g:hsl(190 70% 56%)}

@@ -89,6 +89,11 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
   const historyButton = el("load-history");
   let loadingHistory = false, moreHistory = true;
   let completingAll = false;
+  // One channel card's "Close all": the channel, the server's count of threads it would close
+  // (null while counting), and whether the confirmed close is in flight.
+  let closeTarget = null, closingChannel = false;
+  const bulkBusy = () => completingAll || closingChannel;
+  const channelDoneDialog = el("channel-done-dialog");
   let groupOrder = [...defaultGroupOrder], groupOrderVersion = -1, draftOrder = [], savingOrder = false;
   let rows = [], filter = "active", ended = false, loaded = false, stream = null;
   // The server sends a window (newest 100 per group plus every working, waiting and pinned
@@ -528,10 +533,13 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
     grouping.disabled = true;
     orderDialog.close();
     allDoneDialog.close();
+    closeTarget = null;
+    channelDoneDialog.close();
     columnsDialog?.close();
     if (columnsButton) columnsButton.disabled = true;
     if (el("columns-quick")) el("columns-quick").disabled = true;
     el("all-done-error").textContent = "";
+    el("channel-done-error").textContent = "";
     actionMessage = "";
     message = "";
     for (const button of tabs.querySelectorAll("button")) button.disabled = true;
@@ -614,8 +622,12 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
     // heading opens the channel in Slack, like the channel cell. It stays after the cells.
     const groupOpen = node("a", "channel-link group-open");
     groupOpen.hidden = true;
-    tr.append(groupOpen);
-    const entry = { tr, cells, title, comment, saved: "", channel, channelPin, groupOpen, pill, statusText, elapsed, time, open, call, toggle, delay, hide, pin, since: 0, stamp: 0 };
+    // The card heading's "Close all" lies over the heading's right edge, above the open link.
+    const groupClose = node("button", "group-close", "✓ Close all");
+    groupClose.type = "button"; groupClose.hidden = true;
+    groupClose.addEventListener("click", () => { openChannelDone(groupClose.dataset.closeChannel, groupClose.dataset.closeName); });
+    tr.append(groupOpen, groupClose);
+    const entry = { tr, cells, title, comment, saved: "", channel, channelPin, groupOpen, groupClose, pill, statusText, elapsed, time, open, call, toggle, delay, hide, pin, since: 0, stamp: 0 };
     comment.addEventListener("keydown", (event) => {
       if (event.key === "Enter") { event.preventDefault?.(); comment.blur?.(); }
       else if (event.key === "Escape") { comment.value = entry.saved; delete comment.dataset.state; commentFailed.delete(rowKey); comment.blur?.(); }
@@ -737,6 +749,10 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
     for (const element of [pinnedBody, el("pinned-table")]) if (groupPinned) element.dataset.cards = ""; else delete element.dataset.cards;
     const shown = [...pinned, ...ordinary];
     const visible = new Set(shown.map(key));
+    // A card offers "Close all" while any loaded thread of its channel is one the viewer can close;
+    // the confirmation asks the server for the exact count, which spans pages and filters.
+    const closable = new Set(filter === "done" || filter === "hidden" ? [] : rows.filter((row) => row.canComplete !== false && !row.hidden
+      && !(row.status === "done" && row.dismissed)).map((row) => row.channelId));
     const groupSize = new Map();
     for (const row of ordinary) groupSize.set(groupKey(row), (groupSize.get(groupKey(row)) || 0) + 1);
     const pinnedGroupSize = new Map();
@@ -777,6 +793,11 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
       entry.groupOpen.textContent = channelName(row);
       channelLink(entry.groupOpen, row.channelId);
       entry.groupOpen.hidden = !(currentGrouping === "channel" && entry.tr.dataset.group !== undefined && entry.groupOpen.dataset.web);
+      entry.groupClose.hidden = !(currentGrouping === "channel" && entry.tr.dataset.group !== undefined && closable.has(row.channelId));
+      entry.groupClose.disabled = ended || !loaded || bulkBusy() || pending.size > 0;
+      entry.groupClose.dataset.closeChannel = row.channelId; entry.groupClose.dataset.closeName = channelName(row);
+      entry.groupClose.title = "Mark every open thread you started in " + channelName(row) + " done";
+      entry.groupClose.setAttribute("aria-label", "Close all threads in " + channelName(row));
       // Channel groups render as cards: a per-channel hue, and the closing row rounds the card off.
       if (currentGrouping === "channel" && (!saved || groupPinned)) {
         entry.tr.dataset.hue = String(hues.get(saved ? "p" + row.channelId : row.channelId));
@@ -808,24 +829,24 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
       const busy = pending.has(rowKey);
       entry.delay.hidden = row.status === "done" || row.canComplete === false || row.hidden;
       entry.toggle.hidden = row.canComplete === false || row.hidden;
-      entry.hide.disabled = busy || completingAll || ended;
+      entry.hide.disabled = busy || bulkBusy() || ended;
       entry.hide.textContent = row.hidden ? "Show" : "Hide";
       entry.hide.dataset.state = row.hidden ? "show" : "hide";
       entry.hide.title = row.hidden ? "Show in my activity" : "Hide from my activity; your next message brings it back";
       entry.hide.setAttribute("aria-label", (row.hidden ? "Show: " : "Hide: ") + title);
-      entry.delay.disabled = busy || completingAll || ended;
+      entry.delay.disabled = busy || bulkBusy() || ended;
       entry.delay.textContent = busy ? "Saving…" : row.status === "later" ? "Resume" : "Later";
       entry.delay.dataset.state = busy ? "busy" : row.status === "later" ? "resume" : "later";
       entry.delay.title = row.status === "later" ? "Resume" : "Later";
       entry.delay.setAttribute("aria-label", (row.status === "later" ? "Resume: " : "Delay for later: ") + title);
       const selfDone = row.status === "done" && row.dismissed;
       const running = row.status === "working" || row.status === "waiting";
-      entry.toggle.disabled = busy || completingAll || ended || (running && !selfDone);
+      entry.toggle.disabled = busy || bulkBusy() || ended || (running && !selfDone);
       entry.toggle.textContent = busy ? "Saving…" : selfDone ? "Reopen" : "Done";
       entry.toggle.dataset.state = busy ? "busy" : selfDone ? "reopen" : "done";
       entry.toggle.title = selfDone ? "Reopen" : running ? "Still running. Mark it done after it stops." : "Mark done and remove from my Active view";
       entry.toggle.setAttribute("aria-label", (selfDone ? "Reopen: " : "Mark done: ") + title);
-      entry.pin.disabled = busy || completingAll || ended;
+      entry.pin.disabled = busy || bulkBusy() || ended;
       entry.pin.textContent = row.pinned ? "Unpin" : "Pin";
       entry.pin.dataset.state = row.pinned ? "unpin" : "pin";
       entry.pin.title = row.pinned ? "Unpin conversation" : "Pin conversation";
@@ -899,14 +920,77 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
     finally { pendingChannels.delete(channelId); render(); }
   }
   function renderAllDone() {
-    allDoneButton.disabled = ended || !loaded || completingAll || pending.size > 0;
-    el("all-done-confirm").disabled = ended || completingAll || pending.size > 0;
+    allDoneButton.disabled = ended || !loaded || bulkBusy() || pending.size > 0;
+    el("all-done-confirm").disabled = ended || bulkBusy() || pending.size > 0;
     el("all-done-cancel").disabled = completingAll;
     el("all-done-confirm").textContent = completingAll ? "Marking all done…" : "Mark All Done";
     allDoneDialog.setAttribute("aria-busy", String(completingAll));
+    renderChannelDone();
+  }
+  const threadCount = (count) => count + (count === 1 ? " thread" : " threads");
+  function renderChannelDone() {
+    const target = closeTarget, count = target?.count;
+    const counted = Number.isSafeInteger(count);
+    el("channel-done-title").textContent = !target ? "" : !counted ? "Close all threads in " + target.channelName + "?"
+      : count ? "Close " + threadCount(count) + " in " + target.channelName + "?" : "Nothing to close in " + target.channelName;
+    el("channel-done-description").textContent = !target ? "" : !counted ? "Counting the open threads you started in this channel…"
+      : count ? "This will close " + threadCount(count) + " you started in " + target.channelName + ": each is marked done and leaves your Active view, including threads outside the current filter, search, or page. Hidden threads and conversations started by someone else stay unchanged. Running work continues."
+      : "You have no open threads you started in " + target.channelName + ".";
+    el("channel-done-confirm").hidden = counted && !count;
+    el("channel-done-confirm").disabled = ended || !counted || !count || bulkBusy() || pending.size > 0;
+    el("channel-done-confirm").textContent = closingChannel ? "Closing…" : counted && count ? "Close " + threadCount(count) : "Close all";
+    el("channel-done-cancel").disabled = closingChannel;
+    channelDoneDialog.setAttribute("aria-busy", String(closingChannel || (Boolean(target) && !counted)));
+  }
+  async function channelDoneRequest(body) {
+    const response = await fetch(base + "/api/completion-channel", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CG-CSRF": csrf },
+      body: JSON.stringify(body),
+    });
+    if (response.status === 401 || response.status === 403) { endAccess(); return null; }
+    if (!response.ok) throw new Error("unavailable");
+    return response.json();
+  }
+  async function openChannelDone(channelId, channelName) {
+    if (ended || !loaded || bulkBusy() || pending.size > 0 || !channelId) return;
+    const target = closeTarget = { channelId, channelName: channelName || "this channel", count: null };
+    el("channel-done-error").textContent = "";
+    renderChannelDone();
+    channelDoneDialog.showModal();
+    el("channel-done-cancel").focus();
+    try {
+      const data = await channelDoneRequest({ channelId, preview: true });
+      if (ended || closeTarget !== target || !data) return;
+      if (!Number.isSafeInteger(data.count) || data.count < 0) throw new Error("invalid count");
+      target.count = data.count;
+    } catch {
+      if (!ended && closeTarget === target) el("channel-done-error").textContent = "The threads in this channel couldn’t be counted. Close this and try again.";
+    } finally { if (closeTarget === target) renderChannelDone(); }
+  }
+  async function closeChannel() {
+    const target = closeTarget;
+    if (ended || !target || !Number.isSafeInteger(target.count) || !target.count || bulkBusy() || pending.size > 0 || !channelDoneDialog.open) return;
+    closingChannel = true;
+    actionMessage = "";
+    el("channel-done-error").textContent = "";
+    render();
+    try {
+      const data = await channelDoneRequest({ channelId: target.channelId, confirmed: true });
+      if (ended || !data) return;
+      if (![data.marked, data.skipped, data.failed].every((count) => Number.isSafeInteger(count) && count >= 0)) throw new Error("invalid result");
+      actionMessage = "Closed " + threadCount(data.marked) + " in " + target.channelName + ". " + data.skipped + " skipped. " + data.failed + " failed."
+        + (data.failed ? " You can retry Close all for the remaining open threads." : "");
+      closeTarget = null;
+      channelDoneDialog.close();
+      revision++; // A snapshot requested before completion cannot overwrite the refresh.
+      await refresh();
+    } catch {
+      if (!ended) el("channel-done-error").textContent = "Close all couldn’t finish. Some threads may already be done. You can safely try again.";
+    } finally { closingChannel = false; render(); }
   }
   async function completeAll() {
-    if (ended || completingAll || pending.size > 0 || !allDoneDialog.open) return;
+    if (ended || bulkBusy() || pending.size > 0 || !allDoneDialog.open) return;
     completingAll = true;
     actionMessage = "";
     el("all-done-error").textContent = "";
@@ -1026,7 +1110,7 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
     }
   }
   async function complete(rowKey, operation = "completion") {
-    if (ended || completingAll || pending.has(rowKey)) return;
+    if (ended || bulkBusy() || pending.has(rowKey)) return;
     const row = rows.find((item) => key(item) === rowKey);
     if (!row) return;
     const field = operation === "hide" ? "hidden" : operation === "pin" ? "pinned" : operation === "later" ? "later" : "done";
@@ -1074,7 +1158,7 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
   });
   historyButton.addEventListener("click", () => { void loadHistory(); });
   allDoneButton.addEventListener("click", () => {
-    if (ended || !loaded || completingAll || pending.size > 0) return;
+    if (ended || !loaded || bulkBusy() || pending.size > 0) return;
     el("all-done-error").textContent = "";
     renderAllDone();
     allDoneDialog.showModal();
@@ -1083,6 +1167,10 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
   el("all-done-cancel").addEventListener("click", () => { if (!completingAll) allDoneDialog.close(); });
   el("all-done-confirm").addEventListener("click", () => { void completeAll(); });
   allDoneDialog.addEventListener("cancel", (event) => { if (completingAll) event.preventDefault(); });
+  el("channel-done-cancel").addEventListener("click", () => { if (!closingChannel) channelDoneDialog.close(); });
+  el("channel-done-confirm").addEventListener("click", () => { void closeChannel(); });
+  channelDoneDialog.addEventListener("cancel", (event) => { if (closingChannel) event.preventDefault(); });
+  channelDoneDialog.addEventListener("close", () => { if (!closingChannel) closeTarget = null; });
   orderButton.addEventListener("click", () => {
     if (ended) return;
     draftOrder = [...groupOrder];
@@ -1792,6 +1880,7 @@ ${skillsView ? skillsInSettings(base, emailAccounts) : roiView ? AUTOMATION_ROI_
 <dialog id="order-dialog" class="order-dialog" aria-labelledby="order-title" aria-describedby="order-description"><h2 id="order-title">Arrange status groups</h2><p id="order-description">Move groups up or down. Newest conversations appear first within each group. Your order is saved to your account.</p><ol id="order-list" class="order-list"></ol><button id="order-reset" type="button">Reset to default</button><p id="order-error" class="order-error" role="alert"></p><div class="order-footer"><button id="order-cancel" type="button">Cancel</button><button id="order-save" class="order-save" type="button">Save order</button></div></dialog>
 <dialog id="columns-dialog" class="order-dialog" aria-labelledby="columns-title" aria-describedby="columns-description"><h2 id="columns-title">Arrange columns</h2><p id="columns-description">Move columns up or down, or hide the ones you don’t need. On a computer you can also drag a column header to move it and drag its edge to resize it.</p><p id="columns-device" class="columns-device"></p><ol id="columns-list" class="order-list"></ol><button id="columns-reset" type="button">Reset order and widths</button><p id="columns-error" class="order-error" role="alert"></p><div class="order-footer"><button id="columns-cancel" type="button">Cancel</button><button id="columns-save" class="order-save" type="button">Save columns</button></div></dialog>
 <dialog id="all-done-dialog" class="order-dialog" aria-labelledby="all-done-title" aria-describedby="all-done-description"><h2 id="all-done-title">Mark all threads you started done?</h2><p id="all-done-description">This marks tracked agent threads you started done and removes them from your Active view across all channels, including threads outside the current filter, search, or page. Hidden threads and conversations started by someone else stay unchanged. Slack main messages get ✅; Google Chat and Teams completion is saved in Activity. Running work continues.</p><p id="all-done-error" class="order-error" role="alert"></p><div class="order-footer"><button id="all-done-cancel" type="button" autofocus>Cancel</button><button id="all-done-confirm" class="order-save" type="button">Mark All Done</button></div></dialog>
+<dialog id="channel-done-dialog" class="order-dialog" aria-labelledby="channel-done-title" aria-describedby="channel-done-description"><h2 id="channel-done-title"></h2><p id="channel-done-description"></p><p id="channel-done-error" class="order-error" role="alert"></p><div class="order-footer"><button id="channel-done-cancel" type="button" autofocus>Cancel</button><button id="channel-done-confirm" class="order-save" type="button">Close all</button></div></dialog>
 <section aria-label="Conversations"><div class="bar"><div class="filter-pick"><label class="search-label" for="filter-select">Show conversations</label><select id="filter-select">${filters.map(([value, label]) => `<option value="${value}" data-label="${label}"${value === "active" ? " selected" : ""}>${label}</option>`).join("")}</select></div><div id="filters" class="filters" role="group" aria-label="Filter by status">${filters.map(([value, label]) => `<button type="button" class="s-${value}" data-filter="${value}" aria-pressed="${value === "active"}">${["working", "waiting", "error", "idle", "later", "done"].includes(value) ? '<i aria-hidden="true"></i>' : ""}${label}<span>0</span></button>`).join("")}</div>
 <div class="grouping"><label for="group-by">Group by</label><select id="group-by"><option id="group-none" value="none" hidden disabled>None</option><option value="channel">Channel</option><option value="status">Status</option></select></div>
 <button id="columns-quick" class="bar-button" type="button" aria-haspopup="dialog" title="Move, hide or resize columns">Columns</button>
