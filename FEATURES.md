@@ -537,7 +537,12 @@ own posts in one place, `src/gateway/slack-own-posts.ts` (`isOwnSlackPost`): a m
 a user is decided by that user alone; one without a user is the gateway's only when its `bot_id`
 equals the bot id Slack reported in `auth.test` when the workspace connected (Slack assigns that
 id from the posting token, so another app cannot claim it); with no known bot id it is never the
-gateway's. Everything that asks "did we post this" goes through it, so a request under a person's
+gateway's. A reader that holds the whole thread (`readThread`, so the voice call's `read_thread`
+and the direct-message conversation tools) also takes the bot id from the bot's OWN replies on the
+same page — a message whose `user` is the bot's user id, which Slack sets from the posting token
+(`slackBotIdInMessages`) — so the read-back does not hang on the process having seen `auth.test`;
+a page with no such reply, a reply whose `bot_profile` names another bot, or two different ids
+teaches nothing, and an id `auth.test` reported always wins. Everything that asks "did we post this" goes through it, so a request under a person's
 name is read back as that person's (`readThread`, the replay line "Name (via Agent): …"), a
 thread OPENED with such a request (a voice call, the direct message or the Activity page starting
 a new conversation) keeps its starter as owner — it stays in their Activity list and they can
