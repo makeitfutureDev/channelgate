@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- Dependencies: `@composio/core` 0.30.0 → 0.33.0, `mcp-remote` 0.16.1 → 0.17.2 (also the
+  runtime image pin, so the image is rebuilt on update), `nodemailer` 10.6.0 → 10.6.3 and
+  `imapflow` 2.12.1 → 2.12.2. Supersedes Dependabot PR #438.
 - SSH: first-use channel host keys are set to `0600` before OpenSSH starts, including when a
   bind-mount ACL makes the generated key group-readable and closes the connection.
 - Hidden variables: when two or more conversations are running in the same channel and one of
