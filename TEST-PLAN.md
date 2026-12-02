@@ -927,6 +927,23 @@ its connection was signed in as the requester. Wording only; no routing code cha
       account is the requester's own, never calls `composio-user`, and does not refuse or ask to
       confirm.
 
+## DM "ask #channel" routing in the gateway server instructions (2026-12-02)
+
+Root cause (live QA DMCONV-NEW-01 Claude, FAIL in fire128 and fire134 after the wording fix
+above): Claude Code defers the `gateway` tools, so a DM turn saw only their names before a tool
+search; it selected `search_agents` + `send_agent_message` by name, never loaded
+`send_to_my_conversation`, and posted an agent-mail card. The rule now also rides the MCP server
+instructions (`DM_ASK_ROUTING`), which are in the system prompt of every full-toolset turn.
+
+- [x] Automated `test/dm-ask-server-instructions.test.ts` (always runs): over a real MCP client,
+      for Claude and Codex a DM turn's server instructions carry the routing sentence, both tools
+      are registered, the text stays one line and the critical clauses stay inside Codex's
+      namespace-line window; the SSH, agent-message and memory-review toolsets never name a tool
+      they do not offer. Pass: 3/3.
+- [ ] Live DMCONV-NEW-01 (Claude and Codex), as above, on a build with this change: Claude's
+      transcript shows `send_to_my_conversation` (after a ToolSearch that selects it), no
+      `send_agent_message`, no card. Codex unchanged.
+
 ## 0.7.1 conversation hubs (calls and chat manage several conversations)
 
 Engine-independent for the reach rule, admission, hub creation and reuse, posting, links and the
