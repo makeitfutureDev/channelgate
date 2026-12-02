@@ -53,6 +53,21 @@ a:hover{text-decoration:none}
 .subscription-ring{display:none;width:18px;height:18px;transform:rotate(-90deg)}
 .subscription-ring circle{fill:none;stroke-width:3}.ring-track{stroke:var(--line-2)}.ring-value{stroke:var(--m);stroke-linecap:round}
 #subscriptions-notice:empty{display:none}
+/* Harness groups: invisible while names fit; in compact mode (set by the page when the header would
+   not fit on one row) each group is its harness label and one ring per subscription, details in the tooltip. */
+.top .subscription-quick-group{display:contents}
+.top .subscription-quick-harness{display:none}
+.top .subscription-quick{cursor:default;border-radius:4px}
+.top .subscription-quick:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+.top .subscription-quick-list[data-fit=compact]{gap:14px;flex-wrap:wrap}
+.top .subscription-quick-list[data-fit=compact] .subscription-quick-group{display:flex;align-items:center;gap:3px}
+.top .subscription-quick-list[data-fit=compact] .subscription-quick-harness{display:inline;margin-right:4px;font-size:11.5px;color:var(--muted);white-space:nowrap}
+.top .subscription-quick-list[data-fit=compact] :is(progress,.subscription-quick-name,strong){display:none}
+.top .subscription-quick-list[data-fit=compact] .subscription-ring{display:block}
+.top .subscription-quick-list[data-fit=compact] .subscription-quick{gap:0;padding:1px}
+.usage-tip{position:fixed;z-index:40;max-width:min(340px,calc(100vw - 16px));padding:7px 10px;background:var(--panel);color:var(--ink);border:1px solid var(--line-2);border-radius:8px;box-shadow:0 12px 28px -14px var(--shadow);font-size:12px;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere;pointer-events:none}
+.usage-tip::first-line{font-weight:600}
+.usage-tip[hidden]{display:none}
 .top #subscriptions-notice{margin:0;font-size:11px;color:var(--faint)}
 .page-nav{display:flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:8px}
 .page-nav a{padding:4px 9px;border-radius:6px;font-size:12px;color:var(--ink-2)}
@@ -311,13 +326,6 @@ select.settings-input{height:32px}
   tbody tr[data-more] .action-links,tbody tr[data-more] .action-state{display:contents}
   tbody tr[data-more] .actions :is(.open-link,.call-link,.toggle,.more-toggle){width:auto;height:34px;padding:0 12px 0 32px;font-size:12.5px;line-height:32px;text-indent:0;white-space:nowrap}
   tbody tr[data-more] .actions :is(.open-link,.call-link,.toggle,.more-toggle)::before{inset:0 auto 0 11px;margin:auto 0}
-}
-/* Below 1500px (tablets, phones, small laptops): each subscription meter is a ring and its percentage (the name stays in
-   its tooltip), so long account names never push the page wider than the screen. */
-@media(max-width:1500px){
-  .top .subscription-quick progress,.top .subscription-quick-name{display:none}
-  .subscription-ring{display:block}
-  .top .subscription-quick-list{gap:10px}
 }
 /* Narrow windows: status tabs become one menu, and the header folds into a menu button. */
 @media(max-width:1100px){
