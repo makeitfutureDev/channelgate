@@ -16700,7 +16700,12 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       the login file, to the runtime root, into the config mask, outside the home, to the home and
       deeper into the masked directory are never bound back; a login file directly in the home
       keeps the `/dev/null` bind and the home is never masked; `maskBreaches` reports a login
-      directory mask whose directory the host replaced. A store
+      directory mask whose directory the host replaced. Review regressions (PR #447): with the
+      runtime root under `~/.claude` nothing of it (and no link to the container storage) is bound
+      back; a login directory without its login file is still masked and a first login does not
+      move the mount fingerprint; `state_5.sqlite` and its `-wal`/`-shm` are never bound back and
+      their churn, or a new top-level `skills/`, moves neither fingerprint; a symlinked login file
+      is hidden in its own directory and its target in the home gets a `/dev/null` bind. A store
       outside the home or a missing one gets no mask; a moved `CHANNELGATE_DIR`,
       `CLAUDE_CONFIG_DIR` and `CODEX_HOME` and a symlinked root are followed; the daemon's `.env`
       and `service.env` are masked when inside the home; Worker channels, the switch off and member
