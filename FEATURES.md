@@ -2828,7 +2828,7 @@ at the kernel.
   path to an existing directory that realpath-resolves inside the allowlisted root and is none of
   the daemon's own trees (`sensitiveWorkDirRoots` in `src/gateway/workdir-boundary.js`: the home
   directory itself, the gateway root with the database and config, `~/.ssh`, `~/.claude`,
-  `~/.codex`, container storage, the hidden artifact trees, or a parent of any of these — which
+  `~/.codex` and a moved `$CLAUDE_CONFIG_DIR`/`$CODEX_HOME`, container storage, the hidden artifact trees, or a parent of any of these — which
   rules out the `~/ChannelGate` workspace root). It may not equal, contain or sit inside the
   channel's working folder, and two entries may not overlap each other — a host tree visible at
   two container paths is a mount alias Codex's sandbox refuses. ANY other folder is allowed,
@@ -4302,7 +4302,10 @@ their normal streaming behavior.
 
 - **Sensitive roots are never a work folder.** Whatever the allowlisted `fsRoot` admits, a channel's
   custom work folder may not be the gateway account's home directory itself, the gateway runtime
-  root or anything inside it (database, config, secrets), `~/.ssh`, `~/.claude`, `~/.codex`, the
+  root or anything inside it (database, config, secrets), `~/.ssh`, `~/.claude`, `~/.codex` (and a
+  moved `$CLAUDE_CONFIG_DIR` or `$CODEX_HOME`, which the operator-home grant masks — a folder there
+  would collide with that mask's mount and the admin container would fail to start; one equal to
+  the home itself is never masked as a directory and adds no root, PR #447 review 3), the
   container engine's configuration or storage, the hidden runtime artifact trees, the
   `~/ChannelGate` workspace root or one of its platform folders, another conversation's DEFAULT
   folder (`~/ChannelGate/<platform>/<slug>`, which carries that channel's uploads, memory and
@@ -8362,8 +8365,43 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   `engine-state/` (the gateway's engine homes and every license sign-in), `update-backups/`
   (copies of the configuration and `.env`), `run-tmp/` (direct-host per-run credential files) and
   `.backup-key`, the daemon's `.env` (its working directory) and `~/service.env`, and the
-  operator's Claude `.credentials.json` and Codex `auth.json` are masked — a directory by an empty
+  operator's Claude `.credentials.json` and Codex `auth.json` (plus Codex's MCP OAuth file
+  fallback `$CODEX_HOME/.credentials.json`, used when no OS keyring is available; PR #447 review 3)
+  are masked — a directory by an empty
   tmpfs, a file by a read-only `/dev/null` bind (`src/runtimes/container/operator-home-masks.ts`).
+  The two login files, which their CLIs replace by rename on every refresh, are hidden by masking
+  their DIRECTORY (`$CLAUDE_CONFIG_DIR`, `$CODEX_HOME`) with an empty tmpfs and binding every other
+  entry of it back at its identical path (`mask-passthrough`), so no mount sits on the login
+  file's own dentry and a host refresh during a turn cannot bring the file back (2026-12-02, QA
+  ADMIN-HOME-MASKS-01: the file bind fell off mid-turn after a refresh). The login file's name
+  prefix (`.tmp`/`.lock` siblings), tempfile-style names, names a `-v` argument cannot carry, and
+  any entry that resolves outside the home, onto a hidden login file or into, onto or above
+  another mask (checked against every mask before deduplication, and against the container-engine
+  storage) are never bound back; neither are SQLite databases and their `-wal`/`-shm`/`-journal`
+  sidecars (they churn with every host Codex session, and binding them apart risks corrupting the
+  operator's state). The login directory is masked whenever it exists, with or without the login
+  file, so a first login or a logout-then-login on the host never appears in a running container;
+  and while the grant applies, a missing login directory inside the home is CREATED (empty, 0700,
+  what both CLIs create themselves) before the masks are built, so it always exists to be masked —
+  never one outside the home or through a link that leaves it, and nothing but the two login
+  directories (`ensureOperatorLoginDirs`; PR #447 review 2). A symlinked login file is hidden in
+  the directory the refresh renames into; its resolved target is hidden too — a sibling in the
+  same directory (`.credentials.json -> .credentials.work.json`) is recorded as hidden and never
+  bound back, a target elsewhere in the home keeps a `/dev/null` bind. The bound-back list is left
+  out of both fingerprints (a change in it is a stale view, never a leak), so it is refreshed only
+  at the next recreate for some other reason (an image update, a workspace or setting change) —
+  a stop/start keeps the create-time list, and a new entry alone never triggers a recreate; a
+  listed entry that vanished before create is dropped, never recreated. Because a stop/start
+  reuses the create-time list, before STARTING a stopped admin-home container `ensureUp` inspects
+  its bind sources (`inspect --format '{{json .Mounts}}'`) and recreates it (HOME volume kept)
+  when one no longer exists on the host — an entry the host deleted while the container was idle
+  would otherwise fail every later `podman start`, or be invented as a root-owned directory by
+  docker; when the mounts cannot be inspected, a start that fails on a missing path is rebuilt
+  once (PR #447 review 3). Known limits inside the container: a new top-level entry written into the login
+  directory lands in the 1 MiB mask and is lost at the next rebuild, an atomic rename over a
+  bound-back top-level file fails (EBUSY), and a bound-back entry the host later replaces by
+  rename shows its previous content. A login file directly in the home keeps the `/dev/null` bind
+  (the home cannot be masked).
   Paths come from the live configuration (`CHANNELGATE_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
   the daemon's working directory), follow symlinks, and are masked only when they exist strictly
   inside the mounted home; a mask under a work folder or additional folder bind still applies
@@ -8371,8 +8409,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   `gateway.db`, the control-socket directory and repositories stay visible. The masks are part of
   both create-time fingerprints, so an existing admin container is rebuilt on its next turn (after
   the runs inside finish). Because the kernel detaches a file mask when the host replaces that
-  file by rename — Claude Code does on every token refresh — `ensureUp` checks a running
-  container's masks through `/proc/<pid>/root` before each turn and rebuilds it when one fell off.
+  file by rename — Claude Code does on every token refresh — `ensureUp` also checks a running
+  container's masks through `/proc/<pid>/root` before each turn and rebuilds it when one fell off
+  (the backstop for the remaining file masks and for a replaced masked directory).
   Members, guests, Worker channels and admin channels without the switch are unchanged. Known
   limits: the masks stop accidental disclosure, not a determined admin run, which can still write
   the gateway checkout or shell startup files in the home; `gateway.db`, its backups and replicas

@@ -1,7 +1,7 @@
 // The container state machine, the mount contract, and the boot reconcile.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createFakeCli, inspectLine } from "./container-fake-cli.js";
 import { ensureTestEnv, tempDir } from "./helpers.js";
@@ -1022,4 +1022,63 @@ test("codex socket dir: its own tmpfs, owned by the run user, for every containe
   const socketArg = (args) => args.find((a, i) => args[i - 1] === "--tmpfs" && a.startsWith(CODEX_SOCKET_DIR_PREFIX));
   assert.equal(socketArg(podman), `${CODEX_SOCKET_DIR_PREFIX}${t.container.uid}:rw,nosuid,nodev,noexec,size=1m,mode=0700,U,notmpcopyup`);
   assert.equal(socketArg(docker), `${CODEX_SOCKET_DIR_PREFIX}${t.container.uid}:rw,nosuid,nodev,noexec,size=1m,mode=0700,uid=${t.container.uid},gid=${t.container.gid},notmpcopyup`);
+});
+
+// PR #447 review 3: an operator-home container binds back individual login-directory entries,
+// fixed at create time and outside both fingerprints. One deleted on the host while the container
+// was stopped made every later `start` fail on the missing source, with nothing to rebuild it.
+function stoppedHomeAdmin(slug, { inspectMounts = true } = {}) {
+  const dir = tempDir("cg-passthrough-");
+  const source = path.join(dir, "settings.json");
+  writeFileSync(source, "{}");
+  const stderr = `Error: statfs ${source}: no such file or directory`;
+  const routes = [
+    { match: (a) => a[1] === "start", result: () => (existsSync(source) ? { code: 0 } : { code: 125, stderr }) },
+  ];
+  if (inspectMounts) {
+    routes.unshift({
+      match: (a) => a[1] === "inspect" && a.includes("{{json .Mounts}}"),
+      result: () => ({ code: 0, stdout: JSON.stringify([{ Type: "bind", Source: source, Destination: source }, { Type: "volume", Name: "cg-home", Source: "", Destination: "/home/agent" }]) }),
+    });
+  }
+  const h = harness({ state: { exists: true, status: "exited" }, extraRoutes: routes });
+  const t = resolveRuntime(slug, { platform: "slack", channelId: "C9", runtime: "container", adminMode: true }, { isAdminAuthor: true, settings: { ...SETTINGS, fullAccessHome: true } });
+  assert.equal(operatorHomeGranted(t), true);
+  return { h, t, source, stderr };
+}
+
+test("operator home: a stopped container whose bound-back source vanished is recreated, not started", async () => {
+  const { h, t, source } = stoppedHomeAdmin("home-vanished");
+  await warmed(h, t);
+  // Present: an ordinary start, no rebuild.
+  let result = await h.lifecycle.ensureUp(t, {});
+  assert.deepEqual({ created: result.created, started: result.started }, { created: false, started: true });
+  assert.equal(h.fake.find("rm").length, 0);
+  h.fake.reset();
+
+  rmSync(source);
+  result = await h.lifecycle.ensureUp(t, {});
+  assert.deepEqual({ created: result.created, started: result.started }, { created: true, started: true });
+  assert.equal(h.fake.find("start").length, 0, "the stale spec is never started");
+  assert.deepEqual(h.fake.last("rm"), ["podman", "rm", "-f", t.container.name]);
+  assert.equal(h.fake.find("run").filter((argv) => argv[2] === "-d").length, 1, "recreated from the current mount list");
+  assert.ok(h.logs.some((m) => m.includes(source) && /recreating/.test(m)));
+});
+
+test("operator home: a start that fails on a missing bind source is rebuilt once when the mounts cannot be inspected", async () => {
+  const { h, t, source, stderr } = stoppedHomeAdmin("home-vanished-start", { inspectMounts: false });
+  await warmed(h, t);
+  rmSync(source);
+  const result = await h.lifecycle.ensureUp(t, {});
+  assert.deepEqual({ created: result.created, started: result.started }, { created: true, started: true });
+  assert.equal(h.fake.find("start").length, 1);
+  assert.equal(h.fake.find("rm").length, 1);
+  assert.equal(h.fake.find("run").filter((argv) => argv[2] === "-d").length, 1);
+
+  // A non-admin container keeps the old contract: the start error surfaces unchanged.
+  const plain = harness({ state: { exists: true, status: "exited" } });
+  const pt = await warmed(plain, target("plain-vanished"));
+  plain.fake.addRoute({ match: (a) => a[1] === "start", result: { code: 125, stderr } });
+  await assert.rejects(plain.lifecycle.ensureUp(pt), (error) => error.message.endsWith(stderr));
+  assert.equal(plain.fake.find("rm").length, 0);
 });

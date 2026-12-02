@@ -11,6 +11,26 @@
 - Composio: "use your account, not mine" now works when the agent's connected account happens to
   be signed in as you. The agent uses its own identity as asked and says the account is yours,
   instead of refusing; it still never switches to your personal identity.
+- Admin containers with the host home: the operator's Claude and Codex login files now stay
+  hidden for the whole turn. Both CLIs replace their login file by renaming a new one over it on
+  every refresh, and that rename silently removed the file's empty-file mask inside a running
+  container, so a refresh in the middle of a turn could show the real file until the next turn.
+  The login DIRECTORY (`~/.claude`, `~/.codex`, or `CLAUDE_CONFIG_DIR`/`CODEX_HOME`) is now masked
+  instead and every other entry in it is mounted back, so session histories stay visible and a
+  refresh no longer changes anything the container sees. When a login directory does not exist
+  yet, the gateway creates it empty and owner-only, so a first `claude`/`codex login` on the host
+  is hidden too. The mounted-back entries are fixed when the container is created: an entry the
+  host adds later is not shown, and one it replaces by rename keeps its old content, until the
+  container is next recreated for another reason (an image update, a workspace or setting
+  change); a stop and start does not refresh them. If one of them is deleted on the host while
+  the container is stopped, the container is recreated on its next turn instead of failing to
+  start. Codex's MCP sign-in file (`~/.codex/.credentials.json`, used when there is no system
+  keyring) is hidden the same way. Existing admin containers are rebuilt once, after the runs
+  inside them finish.
+- Work folders and additional folders can no longer be set to (or inside, or above) a moved
+  `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, just as `~/.claude` and `~/.codex` were already refused;
+  such a folder collided with the login-directory mask and made the admin container fail to start.
+  A `CLAUDE_CONFIG_DIR` or `CODEX_HOME` set to the home itself no longer refuses every folder in it.
 - Channel secrets: the Supabase CLI now works with a channel's `SUPABASE_ACCESS_TOKEN` behind the
   egress proxy. The CLI refused the protected placeholder with "Invalid access token format"
   before sending anything, because it only accepts tokens shaped `sbp_` + 40 hex digits. The

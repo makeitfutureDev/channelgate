@@ -20,7 +20,7 @@ import { sweepStaleRunCredentialFiles } from "./stale-run-files.js";
 import { extraFolderMounts } from "../../gateway/extra-folders.js";
 import { agentSshDir, ensureAgentSshIdentity } from "../../config/agent-ssh.js";
 import { describePidsUse, pidsPressure, readPidsCounters } from "./pids-pressure.js";
-import { maskBreaches, operatorHomeCredentialMasks } from "./operator-home-masks.ts";
+import { ensureOperatorLoginDirs, maskBreaches, operatorHomeCredentialMasks } from "./operator-home-masks.ts";
 
 // Hardening flags adopted near-verbatim from the Hermes review (plan §10). They are part of the
 // fingerprint, so changing any of them recreates every container on the next run.
@@ -274,14 +274,21 @@ export function operatorHomeDir() {
 export function operatorHomeMounts(base) {
   if (!operatorHomeGranted(base)) return [];
   const home = operatorHomeDir();
+  // A login directory must exist to be masked: create a missing one first, so a first sign-in on
+  // the host never appears inside a running container (operator-home-masks.ts).
+  ensureOperatorLoginDirs(home);
   return [
     { kind: "operator-home", type: "bind", source: home, target: home, mode: "rw" },
     // Masks apply deepest-last, so they sit on top of the home bind inside the container — and on
     // top of a work folder or additional folder bind that contains one (always shallower).
     ...OPERATOR_HOME_MASKS.map((rel) => ({ kind: "mask", type: "tmpfs", source: "", target: path.join(home, rel), mode: "rw", reason: "the container engine's storage" })),
-    ...operatorHomeCredentialMasks(home),
+    ...operatorHomeCredentialMasks(home, { alsoMasked: OPERATOR_HOME_MASKS.map((rel) => path.join(home, rel)) }),
   ];
 }
+
+// A `start` refused because a bind source in the create-time spec is gone (podman: "statfs <path>:
+// no such file or directory"; docker with --mount: "bind source path does not exist").
+const MISSING_SOURCE_START_ERROR = /no such file or directory|bind source path does not exist/i;
 
 function mountArgs(mounts, caps) {
   const args = [];
@@ -322,6 +329,15 @@ function mountArgs(mounts, caps) {
 // container can reach is part of what it can see, and a deferred switch would leave a bridged
 // container — say, one whose `rawNetwork` was just cleared — serving turns that every surface
 // reports as proxy-enforced. So a network change is never deferred either.
+// The entries bound back over a login-directory mask ("mask-passthrough") are left out of both
+// fingerprints: that list follows the operator's own login directories (a new top-level entry, a
+// host session opening or closing), and a change in it is a stale view, never a leak — the mask
+// itself is in the fingerprint. Without this, every host Codex or Claude session rebuilt every
+// admin home container.
+function fingerprintMounts(mounts) {
+  return (mounts || []).filter((m) => m?.kind !== "mask-passthrough").map((m) => `${m.kind}:${m.type}:${m.source}:${m.target}:${m.mode}`).sort();
+}
+
 export function containerMountFingerprint(target) {
   const c = target?.container || {};
   const canonical = JSON.stringify({
@@ -331,7 +347,7 @@ export function containerMountFingerprint(target) {
     artifactDir: target?.artifactDir || "",
     homeVolume: c.homeVolume || "",
     network: c.network || "",
-    mounts: (c.mounts || []).map((m) => `${m.kind}:${m.type}:${m.source}:${m.target}:${m.mode}`).sort(),
+    mounts: fingerprintMounts(c.mounts),
   });
   return `m1-${createHash("sha256").update(canonical).digest("hex").slice(0, 32)}`;
 }
@@ -357,7 +373,7 @@ export function containerFingerprint(target) {
     securityOpts: [...SECURITY_OPTS],
     limits: c.appliedLimits || null,
     credentialMode: c.credentialMode || {},
-    mounts: (c.mounts || []).map((m) => `${m.kind}:${m.type}:${m.source}:${m.target}:${m.mode}`).sort(),
+    mounts: fingerprintMounts(c.mounts),
     packages: [], // reserved: the declared-packages list (P3)
   });
   return `c1-${createHash("sha256").update(canonical).digest("hex").slice(0, 32)}`;
@@ -524,12 +540,36 @@ export function createContainerLifecycle({
   // the turn (socket dir, clean workspace, artifact dir), but the backend must not depend on that
   // ordering — a host where the socket server could not bind still has a socket DIR to mount.
   function ensureBindSources(target) {
+    // A passthrough entry that vanished on the host since it was listed is dropped, never
+    // recreated: mkdir would invent a host path, and a missing source would fail the create.
+    if (Array.isArray(target.container?.mounts)) {
+      target.container.mounts = target.container.mounts.filter((mount) => mount.kind !== "mask-passthrough" || existsSync(mount.source));
+    }
     for (const mount of target.container?.mounts || []) {
+      if (mount.kind === "mask-passthrough") continue;
       if (mount.type !== "bind" || !mount.source) continue;
       assertSafeBindSource(mount.source);
       mkdirSync(mount.source, { recursive: true, mode: 0o700 });
       assertSafeBindSource(mount.source);
     }
+  }
+
+  // The bind sources in a stopped container's create-time spec that no longer exist on the host.
+  // An inspect that fails or answers in an unexpected shape reports nothing: the start then runs
+  // as before, and a start failure on a missing path is still caught (ensureUp).
+  async function missingBindSources(caps, name) {
+    const result = await cli.runWith(caps, ["inspect", "--type", "container", "--format", "{{json .Mounts}}", name], { timeoutMs: 30_000 });
+    if (result.code !== 0) return [];
+    let mounts;
+    try {
+      mounts = JSON.parse(String(result.stdout || "").trim());
+    } catch {
+      return [];
+    }
+    if (!Array.isArray(mounts)) return [];
+    return mounts
+      .filter((mount) => String(mount?.Type || "").toLowerCase() === "bind" && typeof mount.Source === "string" && mount.Source && !existsSync(mount.Source))
+      .map((mount) => mount.Source);
   }
 
   async function createContainer(caps, target, fingerprint, mountFingerprint) {
@@ -795,7 +835,30 @@ export function createContainerLifecycle({
         prepareHostSide(target);
         const hadLeases = othersInside() > 0;
         slowTimer = announceAfter(announce, "Restarting this channel's container…");
-        await startContainer(caps, name, { signal });
+        // An operator-home container binds back individual entries of the operator's login
+        // directories, fixed at create time and left out of both fingerprints. One deleted on the
+        // host while the container was stopped makes `start` fail on the missing source (podman) or
+        // invent it as a root-owned directory (docker), and nothing else would ever rebuild it. So
+        // check the create-time bind sources first, and rebuild once more on a start that still
+        // fails on a missing path. The HOME volume is kept; only the container is replaced.
+        const homeGrant = operatorHomeGranted(target);
+        let rebuild = homeGrant ? await missingBindSources(caps, name) : [];
+        if (!rebuild.length) {
+          try {
+            await startContainer(caps, name, { signal });
+          } catch (error) {
+            checkAbort(signal);
+            if (!homeGrant || !MISSING_SOURCE_START_ERROR.test(String(error?.message || ""))) throw error;
+            rebuild = [String(error.message)];
+          }
+        }
+        if (rebuild.length) {
+          log(`[container] ${name} binds host paths that no longer exist (${rebuild.slice(0, 3).join(", ")}${rebuild.length > 3 ? ", …" : ""}) — recreating it`);
+          await removeContainer(caps, name, { preserveLeases: true });
+          prepareHostSide(target);
+          await createContainer(caps, target, fingerprint, mountFingerprint);
+          created = true;
+        }
         started = true;
         if (hadLeases) {
           announceOnce(announce, "The channel container had stopped — background processes from the previous session were lost.");

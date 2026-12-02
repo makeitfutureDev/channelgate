@@ -21,6 +21,8 @@ import { realpathSync } from "node:fs";
 
 import { configDir, gatewayRoot, runtimeArtifactsRoot, workspaceFolder, workspaceRoot } from "../config/paths.js";
 import { platformFolderNames } from "../platforms/registry.js";
+import { operatorClaudeConfigDir } from "./claude-login.js";
+import { codexAuthCandidates } from "../engines/codex-auth.js";
 import { getDb } from "../db/index.js";
 
 function realOrResolved(p) {
@@ -43,6 +45,21 @@ function artifactRoots() {
   return [legacy, `${legacy}-project-v2`];
 }
 
+function movedLoginDirs(home) {
+  const defaults = [path.join(home, ".claude"), path.join(home, ".codex")];
+  const out = [];
+  const add = (dir, reason) => {
+    const real = realOrResolved(dir);
+    // A login dir that IS the home (or above it) is never masked as a whole — the mask module
+    // keeps per-file /dev/null binds there — so it adds no root: it would refuse every folder.
+    if (within(real, home)) return;
+    if (!defaults.includes(real) && !out.some((entry) => entry.path === real)) out.push({ path: real, reason });
+  };
+  add(operatorClaudeConfigDir(), "the operator's Claude Code home (CLAUDE_CONFIG_DIR)");
+  for (const file of codexAuthCandidates()) add(path.dirname(file), "the operator's Codex home (CODEX_HOME)");
+  return out;
+}
+
 /** The daemon-owned trees a work folder may neither be, contain, nor sit inside. */
 export function sensitiveWorkDirRoots({ home = os.homedir() } = {}) {
   const h = realOrResolved(home);
@@ -53,6 +70,10 @@ export function sensitiveWorkDirRoots({ home = os.homedir() } = {}) {
     { path: path.join(h, ".ssh"), reason: "the gateway account's SSH directory" },
     { path: path.join(h, ".claude"), reason: "the operator's Claude Code home" },
     { path: path.join(h, ".codex"), reason: "the operator's Codex home" },
+    // A moved CLAUDE_CONFIG_DIR / CODEX_HOME is the same login directory under another name: the
+    // operator-home grant masks it (operator-home-masks.ts), so a work folder there would collide
+    // with that mask's mount destination and the container would fail to start.
+    ...movedLoginDirs(h),
     { path: path.join(h, ".config", "containers"), reason: "the container engine's configuration" },
     { path: path.join(h, ".local", "share", "containers"), reason: "the container engine's storage" },
     ...artifactRoots().map((p) => ({ path: realOrResolved(p), reason: "the hidden runtime artifact tree" })),
