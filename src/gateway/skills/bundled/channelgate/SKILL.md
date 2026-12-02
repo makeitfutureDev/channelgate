@@ -41,7 +41,8 @@ Read only the references needed for the request:
   purposes and active shared skills; organization skills supply company-specific terminology.
 - Asking another channel's agent a question (agent mail): the guide's `references/agent-mail.md`
   and `send_agent_message`, or the typed `@agent ask #channel <text>` directive (no card: the
-  person wrote the exact text). A message may only go where the requesting person is authorized
+  person wrote the exact text). In the person's own direct message, "ask the <channel> channel …"
+  is their own request instead: `send_to_my_conversation` (guide `references/my-conversations.md`). A message may only go where the requesting person is authorized
   and a current member of both channels; nothing else gates it. The delivered turn runs as
   `agent:<source>` with no rank and a reduced toolset; replies return to the asking thread as new
   turns, each side's words shown under its channel persona, and the origin agent keeps the

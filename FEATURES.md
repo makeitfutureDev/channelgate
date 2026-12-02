@@ -647,7 +647,10 @@ the deploy", "mark it done". The agent uses four tools: `list_my_conversations`,
   `send_to_my_conversation` with the channel: a new thread there under your name, no card. The
   tool descriptions and the `gateway-usage` guide no longer let agent mail (`send_agent_message`)
   claim the same phrase; agent mail stays for an agent that needs another channel's agent's answer
-  for its own task, or when you explicitly ask it to consult that agent for you.
+  for its own task, or when you explicitly ask it to consult that agent for you. A message that
+  BEGINS with the typed directive `ask #sales <text>` is unchanged: the gateway catches it before
+  any model turn and sends it as agent mail without a card (`src/gateway/chat-feature.ts`), in a
+  direct message too; only phrasings the agent itself reads reach `send_to_my_conversation`.
 - **Sending a request.** The agent names an existing conversation or a channel (which starts a
   new conversation). Your message is the approval: no card is posted, in a direct message or a
   channel, and several requests into different threads run in parallel. The request is posted in

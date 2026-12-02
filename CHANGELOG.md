@@ -5,7 +5,9 @@
 - Direct messages: "ask the sales channel …" or "ask #sales …" in your own direct message with
   the agent now opens a new thread in that channel under your name straight away, as your own
   request. Before, the agent sometimes treated it as agent-to-agent mail and asked you to approve
-  a card first. Agent mail is still used when the agent itself needs another channel's answer.
+  a card first. Agent mail is still used when the agent itself needs another channel's answer,
+  and a message that begins with the typed directive `ask #sales <text>` is still sent as agent
+  mail without a card, exactly as before.
 - Composio: "use your account, not mine" now works when the agent's connected account happens to
   be signed in as you. The agent uses its own identity as asked and says the account is yours,
   instead of refusing; it still never switches to your personal identity.
