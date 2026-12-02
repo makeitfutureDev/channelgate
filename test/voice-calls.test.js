@@ -9,7 +9,7 @@ const { getDb } = await import("../src/db/index.js");
 const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const { createRunQueue } = await import("../src/slack/util.js");
-const { createCallManager, buildSystemInstruction, TOOL_DECLARATIONS, VOICE_CALL_ORIGIN, VOICE_ENGINE } = await import("../src/gateway/voice/calls.js");
+const { createCallManager, buildSystemInstruction, buildChatgptInstruction, TOOL_DECLARATIONS, VOICE_CALL_ORIGIN, VOICE_ENGINE } = await import("../src/gateway/voice/calls.js");
 const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests, activityCallPath } = await import("../src/web/activity.js");
 const { CALL_WORKLET_PATH } = await import("../src/web/call-overlay.js");
 const { menuButtons } = await import("../src/slack/footer.js");
@@ -527,6 +527,102 @@ test("hanging up stops the call's running task and its queued one, and leaves no
   assert.equal(f.delivered.length, 0);
 });
 
+// A stand-in for the gateway's local unmute listener (gateway/voice/unmute-listener.ts).
+function fakeListeners() {
+  const made = [];
+  const createListener = (options) => { const listener = { options, chunks: [], closed: false, push(chunk) { this.chunks.push(chunk); }, close() { this.closed = true; } }; made.push(listener); return listener; };
+  return { made, createListener };
+}
+
+test("saying only 'mute' mutes the call at the gateway: the voice hears nothing, the local listener hears the unmute phrase", async () => {
+  await channel();
+  const listeners = fakeListeners();
+  const f = fixture({ listenerAvailable: () => true, createListener: listeners.createListener, muteUtteranceMs: 5 });
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client });
+  const session = FakeSession.instances[0]; session.live();
+  assert.match(session.options.systemInstruction, /single word "Muted"/, "the voice is told the gateway mutes and it only acknowledges");
+  const seen = [];
+  f.manager.subscribe(call.id, "U_MINE", (event) => seen.push(event));
+  assert.equal(seen[0].muted, false);
+  // A sentence that merely contains the word is a request, not a mute.
+  session.emit("input_transcript", { text: "Mute the alerts " }); session.emit("input_transcript", { text: "in the sales channel" });
+  await tick(20);
+  assert.equal(seen.some((e) => e.type === "mute"), false);
+  session.emit("input_transcript", { text: " Mute" }); session.emit("input_transcript", { text: "." });
+  await tick(20);
+  assert.deepEqual(seen.filter((e) => e.type === "mute"), [{ type: "mute", muted: true, listening: true, by: "voice" }]);
+  assert.equal(listeners.made.length, 1);
+  assert.ok(listeners.made[0].options.phrases.unmute.includes("unmute"));
+  const before = session.audio.length;
+  assert.equal(f.manager.audio(call.id, "U_MINE", Buffer.from([1, 2, 3, 4])), false);
+  assert.equal(session.audio.length, before, "while muted by voice nothing reaches the voice service");
+  assert.equal(listeners.made[0].chunks.length, 1, "only the gateway's listener hears it");
+  f.manager.subscribe(call.id, "U_MINE", (event) => { if (event.type === "state") assert.equal(event.muted, true, "a reconnecting panel learns it is muted"); });
+  session.emit("input_transcript", { text: "Mute" });
+  await tick(20);
+  assert.equal(seen.filter((e) => e.type === "mute").length, 1, "a muted call does not mute again");
+  listeners.made[0].options.onUnmute("Unmute.");
+  assert.deepEqual(seen.filter((e) => e.type === "mute").at(-1), { type: "mute", muted: false, listening: false, by: "voice" });
+  assert.equal(listeners.made[0].closed, true);
+  assert.match(session.texts.at(-1), /^\[gateway\] The caller unmuted their microphone by voice/);
+  assert.equal(f.manager.audio(call.id, "U_MINE", Buffer.from([5, 6])), true);
+  assert.equal(session.audio.length, before + 1, "audio flows to the voice again");
+  // Muted again, the panel's Unmute button ends it without a spoken notice.
+  session.emit("input_transcript", { text: "Okay, mute the microphone please." });
+  await tick(20);
+  assert.equal(listeners.made.length, 2);
+  assert.throws(() => f.manager.unmute(call.id, "U_OTHER"), (e) => e.status === 404);
+  const texts = session.texts.length;
+  assert.deepEqual(f.manager.unmute(call.id, "U_MINE"), { muted: false, listening: false });
+  assert.equal(seen.at(-1).by, "button"); assert.equal(listeners.made[1].closed, true); assert.equal(session.texts.length, texts);
+  // A voice that passes the phrase on as a task anyway: muted by the gateway, nothing dispatched.
+  session.emit("tool_call", { id: "m1", name: "run_task", args: { request: "Mute." } });
+  await tick(20);
+  assert.equal(f.runs.length, 0, "a mute phrase is never a task for the agent");
+  assert.equal(session.responses.at(-1).response.muted, true);
+  await f.manager.end(call.id, "U_MINE", "the caller hung up");
+  assert.equal(listeners.made[2].closed, true, "hanging up stops the listener");
+  assert.deepEqual(f.logs.filter(([name]) => /voice_call_(un)?muted/.test(name)).map(([name, data]) => [name, data.by]), [["voice_call_muted", "voice"], ["voice_call_unmuted", "voice"], ["voice_call_muted", "voice"], ["voice_call_unmuted", "button"], ["voice_call_muted", "voice"]]);
+});
+
+test("without the local listener a voice mute still mutes and only the button lifts it; turned off, 'mute' is just speech", async () => {
+  await channel();
+  const listeners = fakeListeners();
+  const f = fixture({ listenerAvailable: () => false, createListener: listeners.createListener, muteUtteranceMs: 5 });
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client });
+  const session = FakeSession.instances[0]; session.live();
+  const seen = [];
+  f.manager.subscribe(call.id, "U_MINE", (event) => seen.push(event));
+  session.emit("input_transcript", { text: "Oprește microfonul." });
+  await tick(20);
+  assert.deepEqual(seen.at(-1), { type: "mute", muted: true, listening: false, by: "voice" });
+  assert.equal(listeners.made.length, 0);
+  assert.equal(f.manager.audio(call.id, "U_MINE", Buffer.from([1, 2])), false);
+  assert.equal(session.audio.length, 0);
+  f.manager.unmute(call.id, "U_MINE");
+  assert.equal(f.manager.audio(call.id, "U_MINE", Buffer.from([1, 2])), true);
+  await f.manager.end(call.id, "U_MINE");
+
+  await setUser("U_MINE", { voicePreferences: { voiceCommands: false } });
+  const off = fixture({ listenerAvailable: () => true, createListener: listeners.createListener, muteUtteranceMs: 5 });
+  const second = await off.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: off.client });
+  const voice = FakeSession.instances[0]; voice.live();
+  assert.doesNotMatch(voice.options.systemInstruction, /"Muted"/);
+  const events = [];
+  off.manager.subscribe(second.id, "U_MINE", (event) => events.push(event));
+  voice.emit("input_transcript", { text: "Mute." });
+  await tick(20);
+  assert.equal(events.some((e) => e.type === "mute"), false);
+  assert.equal(off.manager.audio(second.id, "U_MINE", Buffer.from([1, 2])), true);
+  await off.manager.end(second.id, "U_MINE");
+  await setUser("U_MINE", { voicePreferences: {} });
+});
+
+test("the ChatGPT voice is told about muting by voice too", () => {
+  assert.match(buildChatgptInstruction({ callerName: "Tiberiu" }), /single word "Muted"/);
+  assert.doesNotMatch(buildChatgptInstruction({ callerName: "Tiberiu", preferences: { voiceCommands: false } }), /"Muted"/);
+});
+
 test("transcript, audio, hang-up summary and accounting", async () => {
   await channel();
   const f = fixture();
@@ -720,6 +816,13 @@ test("the call routes start (bound or not), stream, relay audio and end a call f
   assert.deepEqual(await audio.json(), { ok: true, accepted: true });
   assert.deepEqual(f.audio, [3200]);
   assert.equal((await f.request(`${s.sessionBase}/call/call-1/audio`, { method: "POST", headers: { ...s.headers, "Content-Type": "application/octet-stream" } })).status, 400);
+  // The Unmute button on a call muted by voice; this fixture's manager cannot, so it is refused.
+  assert.equal((await f.request(`${s.sessionBase}/call/call-1/unmute`, { method: "POST", headers: { ...s.headers, "Content-Type": "application/json" }, body: "{}" })).status, 404);
+  f.calls.unmute = (id, ownerId) => { if (id !== "call-1" || ownerId !== "U_MINE") throw Object.assign(new Error("no"), { status: 404 }); return { muted: false, listening: false }; };
+  assert.deepEqual(await (await f.request(`${s.sessionBase}/call/call-1/unmute`, { method: "POST", headers: { ...s.headers, "Content-Type": "application/json" }, body: "{}" })).json(), { ok: true, muted: false, listening: false });
+  assert.equal((await f.request(`${s.sessionBase}/call/call-1/unmute`, { method: "POST", headers: { cookie: s.cookie, Origin: f.base, "Content-Type": "application/json" }, body: "{}" })).status, 403, "unmute needs the CSRF token");
+  assert.equal((await f.request(`${s.sessionBase}/call/call-9/unmute`, { method: "POST", headers: { ...s.headers, "Content-Type": "application/json" }, body: "{}" })).status, 404);
+  delete f.calls.unmute;
   assert.equal((await f.request(`${s.sessionBase}/call/call-9/events`, { headers: { cookie: s.cookie } })).status, 404);
   // The pagehide beacon only suspends when the manager can; this fixture cannot, so it hangs up.
   f.calls.suspend = (id, ownerId) => { f.suspended.push([id, ownerId]); return true; };

@@ -19,6 +19,9 @@ export const VOICE_PROVIDER_CHOICES = Object.freeze(["", "gemini", "chatgpt"]);
 export const VOICE_TASK_SPEED_CHOICES = Object.freeze(["normal", "quick"]);
 export const VOICE_LANGUAGE_MAX = 60;
 export const VOICE_INSTRUCTIONS_MAX = 2000;
+// Mute and unmute by voice (gateway/voice/mute-words.ts): on unless the person turned it off, plus
+// their own extra phrases as comma-separated text.
+export const VOICE_PHRASES_MAX = 400;
 const text = (value, max) => typeof value === "string" ? value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
 export function userVoicePreferences(user) {
   const raw = user?.voicePreferences && typeof user.voicePreferences === "object" ? user.voicePreferences : {};
@@ -29,5 +32,8 @@ export function userVoicePreferences(user) {
     instructions: text(raw.instructions, VOICE_INSTRUCTIONS_MAX),
     provider: VOICE_PROVIDER_CHOICES.includes(raw.provider) ? raw.provider : "",
     taskSpeed: VOICE_TASK_SPEED_CHOICES.includes(raw.taskSpeed) ? raw.taskSpeed : "normal",
+    voiceCommands: raw.voiceCommands !== false,
+    muteWords: text(raw.muteWords, VOICE_PHRASES_MAX),
+    unmuteWords: text(raw.unmuteWords, VOICE_PHRASES_MAX),
   };
 }

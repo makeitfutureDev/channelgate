@@ -1629,7 +1629,19 @@ function settingsBrowser(config, browser, theme, connections) {
         field("Task speed", select("taskSpeed", v.task_speeds || ["normal", "quick"], v.taskSpeed || "normal", speedLabels), "How hard the channel agent thinks on tasks you ask for on a call. Typed messages are unaffected."),
         field("Your instructions", input("instructions", { multiline: true, value: v.instructions, max: v.limits.instructions, placeholder: "e.g. Call me Tibi. Confirm before starting anything that touches production. Keep summaries to one sentence." }), "Free text the voice reads at the start of every call, after the gateway's own rules."),
       ], "Save", (values) => ({ action: "voice.save", language: values.language, style: values.style, patience: values.patience, instructions: values.instructions, provider: values.provider, taskSpeed: values.taskSpeed })));
-      return [prefs];
+      // Mute and unmute by saying so (gateway/voice/mute-words.ts): a separate card and form, so
+      // saving it never touches the preferences above.
+      const defaults = v.defaultPhrases || { mute: ["mute"], unmute: ["unmute"] };
+      const commands = card("Mute by voice", "Say only “mute” on a call and your microphone mutes; say “unmute” and it opens again. The phrase must be all you say, so “mute the alerts in sales” is still a request. Built in: " + defaults.mute.join(", ") + " · " + defaults.unmute.join(", ") + ".");
+      if (v.unmuteListener === false) commands.append(node("p", "settings-copy", "Unmute by voice needs the gateway's local speech listener, which is not installed (an administrator runs npm run whisper:install). Until then a voice mute is lifted with the Unmute button."));
+      else commands.append(node("p", "settings-copy", "While you are muted by voice the voice service hears nothing: your audio goes only to this gateway, which checks short phrases on its own server for the unmute words and discards the audio. The Mute button stays a full mute — nothing leaves your device and only the button unmutes."));
+      const limit = (v.limits && v.limits.phrases) || 400;
+      commands.append(form([
+        field("Mute by voice", select("voiceCommands", ["on", "off"], v.voiceCommands === false ? "off" : "on", { on: "On", off: "Off" })),
+        field("Your mute phrases", input("muteWords", { value: v.muteWords || "", max: limit, placeholder: "e.g. pause listening, silence" }), "Added to the built-in ones, separated by commas."),
+        field("Your unmute phrases", input("unmuteWords", { value: v.unmuteWords || "", max: limit, placeholder: "e.g. I'm back, resume listening" }), "Added to the built-in ones, separated by commas. Short distinct phrases are recognised best."),
+      ], "Save", (values) => ({ action: "voice.save", language: v.language, style: v.style, patience: v.patience, instructions: v.instructions, voiceCommands: values.voiceCommands === "on", muteWords: values.muteWords, unmuteWords: values.unmuteWords })));
+      return [prefs, commands];
     },
     connections() {
       const c = data.connections, cards = [];

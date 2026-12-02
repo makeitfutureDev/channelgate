@@ -96,6 +96,33 @@ Activity → Settings → **Voice calls** is yours alone and applies to your nex
 - **Task speed** — *Normal*, or *Quick*: tasks you ask for on a call run with low reasoning effort
   on the thread's own model, so short questions come back sooner. Typed messages are unaffected.
 
+## Mute and unmute by voice
+
+Say only **"mute"** and your microphone mutes; say **"unmute"** and it opens again. You hear a
+short falling or rising tone, the panel shows "Muted — say “unmute” to talk again", and the header
+button shows 🔇. The phrase has to be everything you say: "mute the alerts in the sales channel"
+is still a request for the agent. Fillers like "ok" or "please" around the phrase are fine.
+
+Built in: *mute*, *mute the microphone*, *mute the mic*, *mute me*, *microphone off*, *mic off*,
+*oprește microfonul*, *închide microfonul*, *pune pe mut* — and *unmute*, *unmute the microphone*,
+*unmute the mic*, *unmute me*, *microphone on*, *mic on*, *pornește microfonul*, *activează
+microfonul*, *deschide microfonul*. Activity → Settings → Voice calls → **Mute by voice** turns
+the feature off or adds your own phrases (up to 10 each, comma separated).
+
+**Where your audio goes while muted.** Saying "mute" is not the same as the **Mute** button:
+
+- **The Mute button** stays a full mute: nothing leaves your device, and only the button unmutes.
+- **A voice mute** stops the gateway from passing anything to Gemini or ChatGPT. Your microphone
+  keeps sending to the gateway itself (for a ChatGPT call the browser moves the microphone from
+  the WebRTC connection to the gateway for that time), where a local listener checks short
+  utterances for the unmute phrase on the gateway's own server and throws the audio away. Nothing
+  is stored, logged or sent to a voice provider; anything longer than five seconds is treated as
+  conversation and not even transcribed. Pressing **Unmute** ends a voice mute too.
+
+Mute is recognised in the voice provider's own transcript of what you said, so it works with both
+voices and from the iPhone app. Unmute needs the gateway's local listener (below); without it a
+voice mute still mutes, and the panel tells you to tap **Unmute**.
+
 ## What the agent receives, and what you hear while it works
 
 A spoken request reaches the agent exactly as posted in the thread, followed by a short voice note
@@ -222,6 +249,14 @@ browser sends audio as small `application/octet-stream` POSTs and receives every
 server-sent-events stream, the same transport the dashboard already uses. A gateway restart is
 needed after the first deployment of the feature, like any server-side change.
 
+**Unmute by voice** uses the gateway's local whisper.cpp runtime with two small models in
+`~/.channelgate/models/whisper/`: `ggml-tiny.bin` (multilingual, 75 MB) and the Silero
+voice-activity model `ggml-silero-v5.1.2.bin` (0.9 MB), which keeps a hum, a cough or a click from
+being "heard" as the phrase. `npm run whisper:install` provisions both, checksum-verified, next to
+the large model used for Slack voice clips. Override the paths with `WHISPER_LISTENER_MODEL_PATH`
+and `WHISPER_VAD_MODEL_PATH`. A check takes about 0.7 s on a CPU and at most two run at once
+gateway-wide; it runs only while someone is muted by voice and only on short utterances.
+
 ## Cost and accounting
 
 Voice minutes are billed to the Gemini API key. At the paid-tier rates of November 2026
@@ -260,6 +295,7 @@ requests for call history continue to use the caller’s Activity session.
   `POST /:id/call/:callId/switch` (owner-only, CSRF-protected destination change),
   `POST /:id/call/:callId/offer` (ChatGPT: the browser's WebRTC offer in, OpenAI's answer out; up to
   96 KB) and `POST /:id/call/:callId/alive` (ChatGPT heartbeat),
+  `POST /:id/call/:callId/unmute` (the Unmute button on a call muted by voice),
   `POST /:id/call/:callId/end`, the AudioWorklet module at `/activity/call-worklet.js`, and a
   redirect for the older standalone-page links. The Activity view's CSP additionally allows
   same-origin scripts for that worklet.
@@ -276,6 +312,11 @@ requests for call history continue to use the caller’s Activity session.
   `voice_chatgpt_usage` event per connected call (sign-in, audio time OpenAI reported, connected
   time) and a `voice_chatgpt_limit` event when OpenAI reports the allowance used up; the meter sums
   the last 5 hours and 7 days per sign-in plus the calls still running.
+- `src/gateway/voice/mute-words.ts` — the mute and unmute phrases, the caller's own ones, and the
+  whole-utterance match (fillers, accents and small transcription slips tolerated).
+- `src/gateway/voice/unmute-listener.ts` — the local unmute listener: an energy gate cuts the
+  muted audio into utterances of 0.2–5 s, whisper.cpp (Silero VAD, then the tiny model primed with
+  the phrases) transcribes each one in a private temporary directory, and the first match unmutes.
 - `src/gateway/voice/voice-task.ts` — the voice note added to a spoken task and the short activity
   phrases.
 - `src/web/call-overlay.js` — the overlay: microphone capture through an AudioWorklet

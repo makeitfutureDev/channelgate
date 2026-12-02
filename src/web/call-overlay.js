@@ -111,6 +111,10 @@ export function callOverlayBrowser(config, env) {
   const minutesLine = q("minutes"), binding = q("binding"), status = q("status"), start = q("start"), hangup = q("hangup"), mute = q("mute"), closeButton = q("close"), transcript = q("transcript"), tasks = q("tasks"), tasksSection = q("tasks-section"), timer = q("timer");
   const topButton = document.getElementById("call-agent");
   let callId = "", target = null, events = null, capture = null, player = null, workletNode = null, processor = null, stream = null, muted = false, startedAt = 0, tick = null, wakeLock = null;
+  // Muted BY VOICE (gateway state): the gateway stops passing audio to the voice and listens for
+  // the unmute phrase itself (`listening`). Unlike `muted` (the button), audio keeps flowing to the
+  // gateway — for a ChatGPT call through the same capture a Gemini call uses, never to OpenAI.
+  let voiceMuted = false, listening = false;
   let playhead = 0; const playing = new Set();
   let peer = null, remoteAudio = null, alive = null, provider = "";
   const webrtc = typeof RTCPeerConnection === "function";
@@ -130,8 +134,8 @@ export function callOverlayBrowser(config, env) {
     const tone = status.dataset.tone;
     topButton.dataset.live = tone === "warn" || tone === "error" ? tone : "";
     const dot = document.createElement("span"); dot.className = "call-live-dot"; dot.setAttribute("aria-hidden", "true");
-    topButton.replaceChildren(dot, (muted ? "🔇 " : "") + "In call " + timer.textContent);
-    const label = "In a call" + (muted ? " (muted)" : "") + " · " + binding.textContent + " · " + status.textContent + (shown ? " — hide the call panel" : " — show the transcript");
+    topButton.replaceChildren(dot, (muted || voiceMuted ? "🔇 " : "") + "In call " + timer.textContent);
+    const label = "In a call" + (muted || voiceMuted ? " (muted)" : "") + " · " + binding.textContent + " · " + status.textContent + (shown ? " — hide the call panel" : " — show the transcript");
     topButton.title = label; topButton.setAttribute("aria-label", label);
   }
   function say(text, tone) { status.textContent = text; status.dataset.tone = tone || ""; updateTop(); }
@@ -204,6 +208,46 @@ export function callOverlayBrowser(config, env) {
       if (response.status === 401 || response.status === 403 || response.status === 404) endLocal("The call ended.");
     } catch (e) { /* a dropped chunk is fine; the next one follows in 120 ms */ }
   }
+  // A short two-note cue when the microphone is muted (falling) or unmuted (rising) by voice.
+  function chime(up) {
+    if (!player || typeof player.createOscillator !== "function") return;
+    try {
+      const t = player.currentTime, osc = player.createOscillator(), gain = player.createGain();
+      osc.frequency.setValueAtTime(up ? 520 : 780, t); osc.frequency.setValueAtTime(up ? 780 : 520, t + 0.09);
+      gain.gain.setValueAtTime(0.0001, t); gain.gain.exponentialRampToValueAtTime(0.08, t + 0.01); gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+      osc.connect(gain); gain.connect(player.destination); osc.start(t); osc.stop(t + 0.22);
+    } catch (e) { /* no cue */ }
+  }
+  function sayLive() {
+    if (voiceMuted) say(listening ? "Muted — say “unmute” to talk again, or tap Unmute." : "Muted — tap Unmute to talk again.", "warn");
+    else say("Connected — start talking", "live");
+  }
+  function showMute() {
+    const on = muted || voiceMuted;
+    mute.textContent = on ? "Unmute" : "Mute"; mute.setAttribute("aria-pressed", String(on));
+    updateTop();
+  }
+  // The gateway muted or unmuted the call because the caller said so (or the Unmute button ended a
+  // voice mute). A ChatGPT call swaps its microphone between OpenAI and the gateway's listener.
+  async function applyVoiceMute(on, heard) {
+    const changed = voiceMuted !== on;
+    voiceMuted = on; listening = on && heard === true;
+    if (changed && callId) {
+      if (provider === "chatgpt") {
+        for (const track of stream?.getAudioTracks?.() || []) track.enabled = !on && !muted;
+        if (on && listening) { try { await openCapture(); } catch (e) { /* the button still unmutes */ } }
+        if (!on) closeGatewayCapture();
+      }
+      chime(!on);
+    }
+    showMute(); sayLive();
+  }
+  function closeGatewayCapture() {
+    if (provider !== "chatgpt") return;
+    try { workletNode?.disconnect(); processor?.disconnect(); } catch (e) { /* fine */ }
+    try { capture?.close(); } catch (e) { /* fine */ }
+    capture = workletNode = processor = null;
+  }
   async function openMicrophone() {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     // The Gemini player is opened inside the Start click, before any network wait, so mobile
@@ -220,7 +264,7 @@ export function callOverlayBrowser(config, env) {
       if (!peer || callId !== id) return;
       if (peer.connectionState === "failed") say("The audio connection to ChatGPT failed. Hang up and call again.", "error");
       else if (peer.connectionState === "disconnected") say("Audio connection interrupted — reconnecting…", "warn");
-      else if (peer.connectionState === "connected" && status.dataset.tone !== "live") say("Connected — start talking", "live");
+      else if (peer.connectionState === "connected" && status.dataset.tone !== "live") sayLive();
     };
     for (const track of stream.getAudioTracks()) peer.addTrack(track, stream);
     peer.createDataChannel("oai-events");
@@ -277,7 +321,7 @@ export function callOverlayBrowser(config, env) {
     closeCapture();
     releaseWakeLock();
     if (tick) { clearInterval(tick); tick = null; }
-    callId = "";
+    callId = ""; voiceMuted = false; listening = false;
     start.hidden = false; hangup.hidden = true; mute.hidden = true;
     say(message, "ended");
     setVisible(true);
@@ -286,8 +330,9 @@ export function callOverlayBrowser(config, env) {
     events = new EventSource(base + "/call/" + callId + "/events");
     events.onmessage = (message) => {
       let event; try { event = JSON.parse(message.data); } catch (e) { return; }
-      if (event.type === "state") { showTranscript(event.transcript || []); for (const task of event.tasks || []) showTask(task); bound = event.bound; showBinding(bound); if (event.status === "live") say("Connected — start talking", "live"); return; }
-      if (event.type === "ready") { say("Connected — start talking", "live"); return; }
+      if (event.type === "state") { showTranscript(event.transcript || []); for (const task of event.tasks || []) showTask(task); bound = event.bound; showBinding(bound); if (event.muted) void applyVoiceMute(true, event.listening); if (event.status === "live") sayLive(); return; }
+      if (event.type === "ready") { sayLive(); return; }
+      if (event.type === "mute") { void applyVoiceMute(event.muted === true, event.listening); return; }
       if (event.type === "bound") { bound = event; showBinding(bound); return; }
       if (event.type === "audio") { playAudio(event.data); return; }
       if (event.type === "interrupted") { stopPlayback(); return; }
@@ -295,7 +340,7 @@ export function callOverlayBrowser(config, env) {
       if (event.type === "task") { showTask(event); return; }
       if (event.type === "error") { say("Voice service: " + event.message, "error"); return; }
       if (event.type === "suspended") { say("Page in the background — the call stays up for a moment; come back to continue.", "warn"); return; }
-      if (event.type === "resumed") { say("Connected — start talking", "live"); return; }
+      if (event.type === "resumed") { sayLive(); return; }
       if (event.type === "ended") { endLocal("Call ended (" + (event.reason || "hung up") + "). The transcript is in the Slack conversation."); }
     };
     events.onerror = () => { if (callId) say("Reconnecting…", "warn"); };
@@ -311,7 +356,7 @@ export function callOverlayBrowser(config, env) {
       if (!response.ok) throw new Error(data.error || "The call could not start.");
       callId = data.id; startedAt = Date.now(); provider = data.provider || "gemini";
       if (minutesLine) { minutesLine.textContent = data.minutes && data.minutes.text ? "ChatGPT plan voice: " + data.minutes.text : ""; minutesLine.hidden = !minutesLine.textContent; }
-      muted = false; mute.textContent = "Mute"; mute.setAttribute("aria-pressed", "false");
+      muted = false; voiceMuted = false; listening = false; mute.textContent = "Mute"; mute.setAttribute("aria-pressed", "false");
       transcript.replaceChildren(); tasks.replaceChildren(); tasksSection.hidden = true;
       bound = data.bound; showBinding(bound);
       connectEvents();
@@ -344,6 +389,13 @@ export function callOverlayBrowser(config, env) {
   closeButton.addEventListener("click", () => setVisible(false));
   root.addEventListener("keydown", (event) => { if (event.key === "Escape") setVisible(false); });
   mute.addEventListener("click", () => {
+    // Muted by voice: the button ends that mute (gateway first, so the voice hears again).
+    if (voiceMuted) {
+      const id = callId;
+      if (id) void fetch(base + "/call/" + id + "/unmute", { method: "POST", credentials: "same-origin", headers: { ...headers, "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+      void applyVoiceMute(false, false);
+      return;
+    }
     muted = !muted; mute.textContent = muted ? "Unmute" : "Mute"; mute.setAttribute("aria-pressed", String(muted));
     workletNode?.port.postMessage({ muted });
     if (peer) for (const track of stream?.getAudioTracks?.() || []) track.enabled = !muted;
@@ -368,7 +420,7 @@ export function callOverlayBrowser(config, env) {
       const data = await response.json().catch(() => ({}));
       if (callId !== id) return;
       if (!response.ok) throw new Error(data.error || "The call could not switch conversations.");
-      bound = data.bound; showBinding(bound); say("Connected — start talking", "live");
+      bound = data.bound; showBinding(bound); sayLive();
     } catch (error) { if (callId === id) { say(error.message || "The call could not switch conversations.", "error"); setVisible(true); } }
   }
   function open(next) {

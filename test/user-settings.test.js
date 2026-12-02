@@ -197,11 +197,12 @@ test("voice preferences are the owner's own, bounded and closed-set, and read ba
   assert.deepEqual({ language: before.language, style: before.style, patience: before.patience, instructions: before.instructions }, { language: "", style: "brief", patience: "normal", instructions: "" });
   assert.deepEqual(before.styles, ["brief", "conversational", "thinking-partner"]);
   assert.deepEqual(before.patience_options, ["quick", "normal", "patient"]);
-  assert.deepEqual(before.limits, { language: 60, instructions: 2000 });
+  assert.deepEqual(before.limits, { language: 60, instructions: 2000, phrases: 400 });
+  assert.equal(before.voiceCommands, true, "mute by voice is on by default"); assert.ok(before.defaultPhrases.mute.includes("mute")); assert.ok(before.defaultPhrases.unmute.includes("unmute")); assert.equal(typeof before.unmuteListener, "boolean");
   const saved = await change({ action: "voice.save", language: "  Romanian ", style: "thinking-partner", patience: "patient", instructions: "Call me Tibi.\r\nConfirm before production changes.", userId: "U_OTHER" });
   assert.match(saved.notice, /next call/);
   const me = await getUser("U_ME");
-  assert.deepEqual(me.voicePreferences, { language: "Romanian", style: "thinking-partner", patience: "patient", instructions: "Call me Tibi.\nConfirm before production changes.", provider: "", taskSpeed: "normal" });
+  assert.deepEqual(me.voicePreferences, { language: "Romanian", style: "thinking-partner", patience: "patient", instructions: "Call me Tibi.\nConfirm before production changes.", provider: "", taskSpeed: "normal", voiceCommands: true, muteWords: "", unmuteWords: "" });
   assert.equal((await getUser("U_OTHER")).voicePreferences, undefined, "another person is untouched");
   const after = (await userSettingsSnapshot("U_ME")).voice;
   assert.equal(after.language, "Romanian"); assert.equal(after.style, "thinking-partner"); assert.equal(after.patience, "patient");
@@ -210,8 +211,16 @@ test("voice preferences are the owner's own, bounded and closed-set, and read ba
   await refused({ action: "voice.save", language: "", style: "brief", patience: "forever", instructions: "" }, /how long to wait/, "patience");
   await refused({ action: "voice.save", language: "", style: "brief", patience: "normal", instructions: "y".repeat(2001) }, /under 2000/, "instructions");
   await change({ action: "voice.save", language: "", style: "brief", patience: "quick", instructions: "" });
-  assert.deepEqual((await getUser("U_ME")).voicePreferences, { language: "", style: "brief", patience: "quick", instructions: "", provider: "", taskSpeed: "normal" });
+  assert.deepEqual((await getUser("U_ME")).voicePreferences, { language: "", style: "brief", patience: "quick", instructions: "", provider: "", taskSpeed: "normal", voiceCommands: true, muteWords: "", unmuteWords: "" });
+  // Mute by voice: its own form sends the switch and the phrases; the other form leaves them alone.
+  await change({ action: "voice.save", language: "", style: "brief", patience: "quick", instructions: "", voiceCommands: false, muteWords: " pause listening ,silence, Silence;\n", unmuteWords: "I'm back" });
+  assert.deepEqual((await getUser("U_ME")).voicePreferences, { language: "", style: "brief", patience: "quick", instructions: "", provider: "", taskSpeed: "normal", voiceCommands: false, muteWords: "pause listening, silence", unmuteWords: "I'm back" });
+  await change({ action: "voice.save", language: "", style: "brief", patience: "quick", instructions: "" });
+  assert.equal((await getUser("U_ME")).voicePreferences.voiceCommands, false, "a save without the field keeps it");
+  assert.equal((await getUser("U_ME")).voicePreferences.muteWords, "pause listening, silence");
+  await refused({ action: "voice.save", language: "", style: "brief", patience: "normal", instructions: "", muteWords: "m".repeat(401) }, /under 400/, "muteWords");
+  await refused({ action: "voice.save", language: "", style: "brief", patience: "normal", instructions: "", unmuteWords: "back\u0007" }, /control characters/, "unmuteWords");
   const { userVoicePreferences } = await import("../src/config/user-preferences.js");
-  assert.deepEqual(userVoicePreferences({ voicePreferences: { language: "Deutsch\u0007", style: "nope", patience: 3, instructions: 42 } }), { language: "Deutsch", style: "brief", patience: "normal", instructions: "", provider: "", taskSpeed: "normal" });
-  assert.deepEqual(userVoicePreferences(null), { language: "", style: "brief", patience: "normal", instructions: "", provider: "", taskSpeed: "normal" });
+  assert.deepEqual(userVoicePreferences({ voicePreferences: { language: "Deutsch\u0007", style: "nope", patience: 3, instructions: 42 } }), { language: "Deutsch", style: "brief", patience: "normal", instructions: "", provider: "", taskSpeed: "normal", voiceCommands: true, muteWords: "", unmuteWords: "" });
+  assert.deepEqual(userVoicePreferences(null), { language: "", style: "brief", patience: "normal", instructions: "", provider: "", taskSpeed: "normal", voiceCommands: true, muteWords: "", unmuteWords: "" });
 });

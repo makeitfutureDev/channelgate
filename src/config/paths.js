@@ -110,6 +110,22 @@ export function whisperCliPath() {
     ? path.resolve(process.env.WHISPER_CLI_PATH)
     : path.join(whisperToolsDir(), "bin", "whisper-cli");
 }
+// The small multilingual model the voice-call unmute listener uses (gateway/voice/unmute-listener.ts):
+// fast enough to check a two-second utterance in well under a second on a CPU.
+export const WHISPER_LISTENER_MODEL_NAME = "ggml-tiny.bin";
+export function whisperListenerModelPath() {
+  return process.env.WHISPER_LISTENER_MODEL_PATH
+    ? path.resolve(process.env.WHISPER_LISTENER_MODEL_PATH)
+    : path.join(gatewayRoot(), "models", "whisper", WHISPER_LISTENER_MODEL_NAME);
+}
+// Silero voice-activity model whisper.cpp runs first, so a hum, a click or a cough is never
+// "transcribed" into the phrase the listener is primed with.
+export const WHISPER_VAD_MODEL_NAME = "ggml-silero-v5.1.2.bin";
+export function whisperVadModelPath() {
+  return process.env.WHISPER_VAD_MODEL_PATH
+    ? path.resolve(process.env.WHISPER_VAD_MODEL_PATH)
+    : path.join(gatewayRoot(), "models", "whisper", WHISPER_VAD_MODEL_NAME);
+}
 export function whisperModelPath() {
   return process.env.WHISPER_MODEL_PATH
     ? path.resolve(process.env.WHISPER_MODEL_PATH)
