@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- Activity dashboard: when grouped by channel, each channel card has a **✓ Close all** button that
+  marks every open thread you started in that channel done, after a confirmation that says how
+  many threads it will close. Works for Slack, Microsoft Teams and Google Chat channels.
 - Teams and Google Chat: a reminder or schedule set to notify a person now really pings them
   (on Teams inside the Acknowledge card too), and on Google Chat a channel-wide one pings the whole
   space. Teams bots cannot mention a whole channel, so a channel-wide reminder there posts without

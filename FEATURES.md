@@ -3574,6 +3574,24 @@ The result reports marked, skipped and failed counts, and failures can be retrie
 submissions are serialized per viewer. Cancel/Escape performs no mutation. Unindexed historical
 conversations are not scanned or backfilled by this action.
 
+## Close all threads in one Activity channel card (2026-12-02)
+
+When the personal browser Activity dashboard is grouped by **Channel**, every channel card heading
+carries a **✓ Close all** button. It appears while at least one loaded thread in that channel is one
+the viewer can close, and never in the Completed or Hidden views. Pressing it opens a confirmation
+that first asks the server how many threads it will close and then says so — "Close 5 threads in
+#channel?" with a "Close 5 threads" button — or reports that nothing is left to close. The count
+and the close itself cover every open thread the viewer started in that channel, including other
+pages and threads outside the current filter or search; hidden threads, threads they already
+marked done and conversations started by someone else stay unchanged. Confirming runs the same
+checks and the same shared Done state as **Mark All Done**, limited to that one channel
+(`POST /activity/<session>/api/completion-channel` with `preview` or `confirmed`; same-origin,
+CSRF and the live session are required, and a supplied owner or thread list is ignored). The
+result reports marked, skipped and failed counts and can be retried. Cancel and Escape write
+nothing, and the two bulk actions never run at the same time. It works for Slack, Microsoft Teams
+and Google Chat channel cards alike; on Slack the root ✅ follows through the existing durable
+queue. Running work continues, and its row stays Working until the run ends.
+
 ## Green check on liked Slack answers (2026-11-12)
 
 When the conversation owner clicks an answer's native 👍 feedback button, the bot also adds

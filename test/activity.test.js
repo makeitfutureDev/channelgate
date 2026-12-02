@@ -931,6 +931,63 @@ test("browser Mark All Done requires confirmation and CSRF, spans pages, and ign
   assert.deepEqual(await (await f.request(path, { method: "POST", headers: user.post, body: JSON.stringify({ confirmed: true }) })).json(), { marked: 0, skipped: 0, failed: 0 });
 });
 
+test("browser channel Close all previews and closes only the viewer's open threads in that channel", async (t) => {
+  const f = await fixture(t);
+  for (let i = 0; i < 3; i++) await f.root("C_WORK", `${100+i}.000001`);
+  await f.root("C_WORK", "150.000001", "U_OTHER");
+  await f.root("C_ELSE", "200.000001");
+  setSlackThreadDone("C_WORK", "102.000001", "U_MINE", true);
+  const user = await f.login(), path = user.url + "/api/completion-channel";
+  const send = (body, headers = user.post) => f.request(path, { method: "POST", headers, body: JSON.stringify(body) });
+  for (const body of [{}, { channelId: "C_WORK" }, { channelId: "C_WORK", confirmed: "true" }, { channelId: "C_WORK", preview: true, confirmed: true },
+    { channelId: "", confirmed: true }, { channelId: 7, preview: true }, { channelId: "C".repeat(257), preview: true }]) assert.equal((await send(body)).status, 400);
+  assert.equal((await send({ channelId: "C_WORK", confirmed: true }, user.headers)).status, 403);
+  assert.equal((await send({ channelId: "C_WORK", preview: true }, { ...user.post, "X-CG-CSRF": "bad" })).status, 403);
+  assert.deepEqual(await (await send({ channelId: "C_WORK", preview: true })).json(), { count: 2 });
+  assert.deepEqual(await (await send({ channelId: "C_NONE", preview: true })).json(), { count: 0 });
+  assert.equal(getSlackThread("C_WORK", "100.000001").done_ms, 0, "a preview changes nothing");
+  const response = await send({ channelId: "C_WORK", confirmed: true, ownerId: "U_OTHER", threads: ["150.000001"] });
+  assert.equal(response.status, 200); assert.deepEqual(await response.json(), { marked: 2, skipped: 0, failed: 0 });
+  assert.ok(getSlackThread("C_WORK", "100.000001").done_ms > 0 && getSlackThread("C_WORK", "101.000001").done_ms > 0);
+  assert.equal(getSlackThread("C_WORK", "150.000001").done_ms, 0, "a thread someone else started stays open");
+  assert.equal(getSlackThread("C_ELSE", "200.000001").done_ms, 0, "another channel stays open");
+  assert.deepEqual(await (await send({ channelId: "C_WORK", preview: true })).json(), { count: 0 });
+  assert.deepEqual(await (await send({ channelId: "C_WORK", confirmed: true })).json(), { marked: 0, skipped: 0, failed: 0 });
+});
+
+test("channel Close all covers a linked Google Chat or Teams channel and leaves the others open", async (t) => {
+  const { registerTransport, unregisterTransport } = await import('../src/platforms/live.js');
+  const { setActivityIdentities } = await import('../src/config/activity-identities.js');
+  const { recordPlatformThreadMessage, getPlatformThread } = await import('../src/gateway/platform-threads.js');
+  const f = await fixture(t);
+  await f.root();
+  const cases = [
+    { platform: 'googlechat', user: 'users/CLOSEALL', channel: 'gchat:spaces/CLOSEALL', raw: 'spaces/CLOSEALL', threads: ['spaces/CLOSEALL/threads/A', 'spaces/CLOSEALL/threads/B'], payload: { message: { threadReply: false, createTime: new Date().toISOString() } } },
+    { platform: 'msteams', user: '29:CLOSEALL', channel: 'teams:19:CLOSEALL@thread.tacv2', raw: '19:CLOSEALL@thread.tacv2', threads: ['987654321'], payload: { activity: { timestamp: new Date().toISOString() } } },
+  ];
+  t.after(() => { unregisterTransport('googlechat'); unregisterTransport('msteams'); });
+  for (const c of cases) {
+    await setUser(c.user, { approved: true, platform: c.platform, activityIdentities: [] });
+    await upsertChannelEntry(c.channel, { name: c.platform, type: 'channel', platform: c.platform });
+    const entry = await getChannelEntry(c.channel);
+    await saveChannelMeta(entry.slug, { access: 'approved', isDM: false });
+    registerTransport(c.platform, { getConnector: () => ({ api: { listMembers: async () => [{ id: c.user }] } }) });
+    for (const thread of c.threads) recordPlatformThreadMessage({ slug: entry.slug, threadKey: thread, message: { platform: c.platform, conversationId: c.channel, rawConversationId: c.raw, userId: c.user, messageId: thread, threadKey: thread, text: 'Close all work', kind: 'channel', trigger: 'message', raw: c.payload } });
+  }
+  await setActivityIdentities('U_MINE', cases.map(c => c.user));
+  const mine = await f.login();
+  const send = (body) => f.request(mine.url + '/api/completion-channel', { method: 'POST', headers: mine.post, body: JSON.stringify(body) });
+  const [chat, teams] = cases;
+  assert.deepEqual(await (await send({ channelId: chat.channel, preview: true })).json(), { count: 2 });
+  assert.deepEqual(await (await send({ channelId: chat.channel, confirmed: true })).json(), { marked: 2, skipped: 0, failed: 0 });
+  for (const thread of chat.threads) assert.equal(getPlatformThread(chat.channel, thread).status, 'done');
+  assert.notEqual(getPlatformThread(teams.channel, teams.threads[0]).status, 'done', 'the Teams channel stays open');
+  assert.equal(getSlackThread('C_WORK', '100.000001').done_ms, 0, 'the Slack channel stays open');
+  assert.deepEqual(await (await send({ channelId: teams.channel, preview: true })).json(), { count: 1 });
+  assert.deepEqual(await (await send({ channelId: teams.channel, confirmed: true })).json(), { marked: 1, skipped: 0, failed: 0 });
+  assert.equal(getPlatformThread(teams.channel, teams.threads[0]).status, 'done');
+});
+
 test("browser Mark All Done stops when its session expires during a Slack root read", async (t) => {
   const f = await fixture(t); await f.root();
   const user = await f.login(), read = f.client.conversations.replies;

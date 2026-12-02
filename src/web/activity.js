@@ -16,7 +16,7 @@ import { onThreadChanged } from "../gateway/thread-changes.js";
 import { onActiveRunsChanged } from "../gateway/active-runs.js";
 import { syncThreadDoneMarker } from "../slack/thread-done-marker.js";
 import { clearDone, markDone } from "../gateway/followups.js";
-import { activityChannelName, discoverSlackThreadHistory, homeThreadsRefreshKey, markAllSlackThreadsDone } from "../slack/home-threads.js";
+import { activityChannelName, discoverSlackThreadHistory, homeThreadsRefreshKey, markAllSlackThreadsDone, openOwnedSlackThreads } from "../slack/home-threads.js";
 import { conversationSurface } from "../platforms/conversation-surface.ts";
 import { createHomeThreadReader } from "../slack/home-thread-reader.js";
 import { isSlackTs } from "../slack/thread-keys.js";
@@ -1156,30 +1156,54 @@ export function createActivityRouter({
       return res.json({ theme: activityTheme(user?.activityTheme) });
     } catch (error) { return unavailable(res, error.status || 503); }
   });
+  // Bulk completion over the viewer's own open threads, gateway-wide or in one channel. The
+  // target set is always derived on the server; a supplied owner or thread list is ignored.
+  const externalCompletable = (row) => row.canComplete && !row.hidden_ms && !(row.status === 'done' && row.dismissed_ms > 0);
+  const completeOwnedThreads = async (req, client, session, channelId) => {
+    // Every write revalidates this exact session and the current owned-thread policy after
+    // asynchronous Slack root/membership reads.
+    const result = await markAllSlackThreadsDone(client, session.ownerId, {
+      beforeWrite: async () => { await context(req); }, channelId,
+    });
+    const external = await platformActivitySnapshot(session.ownerId);
+    for (const row of external.rows) {
+      if (channelId !== undefined && row.channel_id !== channelId) continue;
+      if (!externalCompletable(row)) { result.skipped++; continue; }
+      try {
+        const checked = await recheckParticipant(req, client, session, row.channel_id, row.thread_ts);
+        if (!checked.canComplete) { result.skipped++; continue; }
+        if (setPlatformThreadDone(row.channel_id, row.thread_ts, checked.activityUserId, true)) result.marked++;
+        else result.skipped++;
+      } catch (error) {
+        if (error.status === 401 || error.status === 403) throw error;
+        result.failed++;
+      }
+    }
+    return result;
+  };
   router.post("/:id/api/completion-all", async (req, res) => {
     try {
       const { session, client } = await context(req);
       if (req.headers.origin !== req.activityOrigin || !timingSafeEqualStr(String(req.headers["x-cg-csrf"] || ""), session.csrf)) return unavailable(res, 403);
       if (req.body?.confirmed !== true) return unavailable(res, 400);
-      // Ignore caller-supplied owners/targets. Every write revalidates this exact session and
-      // the current owned-thread policy after asynchronous Slack root/membership reads.
-      const result = await markAllSlackThreadsDone(client, session.ownerId, {
-        beforeWrite: async () => { await context(req); },
-      });
-      const external = await platformActivitySnapshot(session.ownerId);
-      for (const row of external.rows) {
-        if (!row.canComplete || row.hidden_ms || row.status === 'done' && row.dismissed_ms > 0) { result.skipped++; continue; }
-        try {
-          const checked = await recheckParticipant(req, client, session, row.channel_id, row.thread_ts);
-          if (!checked.canComplete) { result.skipped++; continue; }
-          if (setPlatformThreadDone(row.channel_id, row.thread_ts, checked.activityUserId, true)) result.marked++;
-          else result.skipped++;
-        } catch (error) {
-          if (error.status === 401 || error.status === 403) throw error;
-          result.failed++;
-        }
+      return res.json(await completeOwnedThreads(req, client, session));
+    } catch (error) { return unavailable(res, error.status || 503); }
+  });
+  // One channel card's "Close all": `preview` counts the threads it would mark done so the
+  // confirmation can name the number; `confirmed` marks them, through the same checks as above.
+  router.post("/:id/api/completion-channel", async (req, res) => {
+    try {
+      const { session, client } = await context(req);
+      if (req.headers.origin !== req.activityOrigin || !timingSafeEqualStr(String(req.headers["x-cg-csrf"] || ""), session.csrf)) return unavailable(res, 403);
+      const { channelId, preview, confirmed } = req.body || {};
+      if (typeof channelId !== "string" || !channelId || channelId.length > 256 || (preview === true) === (confirmed === true)) return unavailable(res, 400);
+      if (preview === true) {
+        const external = await platformActivitySnapshot(session.ownerId);
+        const count = openOwnedSlackThreads(session.ownerId, { channelId }).length
+          + external.rows.filter((row) => row.channel_id === channelId && externalCompletable(row)).length;
+        return res.json({ count });
       }
-      return res.json(result);
+      return res.json(await completeOwnedThreads(req, client, session, channelId));
     } catch (error) { return unavailable(res, error.status || 503); }
   });
   for (const operation of ["completion", "later"]) router.post(`/:id/api/${operation}`, async (req, res) => {

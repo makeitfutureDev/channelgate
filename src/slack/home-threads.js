@@ -496,15 +496,23 @@ export function homeThreadBlocks(snapshot) {
   return blocks;
 }
 
+// The open threads one person started that bulk completion targets: every indexed owned thread
+// they have not hidden or already marked done themselves, optionally limited to one channel.
+export function openOwnedSlackThreads(userId, { channelId } = {}) {
+  return eligibleSlackThreadsForUser(userId).filter((row) => row.starter_id === userId && !row.hidden_ms
+    && !(slackThreadIsDone(row) && row.dismissed_ms > 0) && (channelId === undefined || row.channel_id === channelId));
+}
+
 // Shared by authenticated Home clicks and the private browser dashboard. The target set is
-// derived on the server from all indexed owned threads, never a page/filter or supplied IDs.
-export async function markAllSlackThreadsDone(client, userId, { beforeWrite = async () => {} } = {}) {
+// derived on the server from all indexed owned threads (or one channel's), never a page/filter
+// or supplied thread IDs.
+export async function markAllSlackThreadsDone(client, userId, { beforeWrite = async () => {}, channelId } = {}) {
   const release = await acquireKeyedLock("mark-all-threads-done", userId);
   let version = 0;
   const unsubscribe = onConfigChange(() => { version++; });
   const result = { marked: 0, skipped: 0, failed: 0 };
   try {
-    const candidates = eligibleSlackThreadsForUser(userId).filter((row) => row.starter_id === userId && !row.hidden_ms && !(slackThreadIsDone(row) && row.dismissed_ms > 0));
+    const candidates = openOwnedSlackThreads(userId, { channelId });
     for (let index = 0; index < candidates.length; index++) {
       const candidate = candidates[index];
       try {

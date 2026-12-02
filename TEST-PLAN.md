@@ -20303,6 +20303,38 @@ Live acceptance for Claude and Codex (the engine decides only how long the turn 
 
 
 
+## Close all threads in one Activity channel card (2026-12-02)
+
+Regression: `test/activity.test.js` covers the `completion-channel` route — 400 for a missing,
+empty, oversized or non-string channel and for anything but exactly one of `preview`/`confirmed`,
+403 without CSRF or with a bad token, a preview that changes nothing, a close limited to the
+viewer's own open threads in that channel (already-done, foreign-owner and other-channel controls
+unchanged, supplied owner/thread list ignored), idempotent repeat, and a linked Google Chat and a
+Teams channel each closed on its own. `test/activity-page.test.js` covers the button on card
+headings only, hidden for a channel with nothing closable and in Completed, never doubling as the
+channel-pin button, the count-first dialog ("Close 5 threads in Alpha?"), one CSRF request per
+step, Escape/Cancel blocked while closing, Mark All Done disabled meanwhile, the result notice,
+"Nothing to close", and a failed count that keeps the dialog without leaking server text.
+
+```sh
+node --test test/activity.test.js test/activity-page.test.js test/home-threads.test.js
+npm run check:static
+```
+
+Live acceptance (the engines only create the threads; the close is daemon-side, so run it on
+threads from both):
+- [ ] ACTIVITY-CHANNEL-CLOSE-01: On cg-testing-claude-auto (Claude) and cg-testing-codex-auto
+  (Codex), Apps starts three harmless owned threads each ("Summarize this harmless task and wait
+  for my next instruction."); Contact starts one in the Claude channel; Apps marks one Codex
+  thread Done. Open Apps' Activity dashboard (📊 Dashboard), group by Channel, filter to Idle.
+  Pass: each card heading shows ✓ Close all; pressing it on the Claude card shows "Close 3 threads
+  in #cg-testing-claude-auto?"; Cancel and Escape change nothing; confirming reports "Closed 3
+  threads … 0 skipped. 0 failed.", the three rows leave Active and appear in Completed, the Slack
+  roots get ✅, Contact's thread and the whole Codex card are unchanged. On the Codex card the
+  dialog says 2 threads. Repeat at 390 px width: the button fits the heading. Where a Teams or
+  Google Chat test space is linked to Apps, repeat on its card: only that space's owned threads
+  close. Restore by Reopening the fixtures.
+
 ## Relay refresh observability (CDX-05)
 
 - [x] Automated, engine-independent daemon lifecycle (`test/relay-refresh-turn.test.ts` plus
