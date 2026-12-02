@@ -5769,6 +5769,24 @@ revisions on failed sync. Details and compatibility limits: `docs/SKILLS.md`.
   rather than failed.
   → TEST-PLAN: Incomplete turns and restart recovery.
 
+- **Slack messages held until channel membership is verified** (`src/slack/membership-hold.ts`,
+  2026-12-02): after a Slack reconnect every channel is unverified until the membership pass has
+  read the bot's complete channel list, and nothing may run there in that window. A message that
+  meets that gate (at intake, or when the gate closes again between intake and the run) is no
+  longer dropped or failed: it is saved in the durable inbound queue (`inbound_events`, namespace
+  `slack-membership-hold`, its own capacity group), the person gets one reply in the thread —
+  "I'm reconnecting to Slack… Please wait: I'll pick up your message automatically as soon as the
+  connection is back. No need to send it again." — and the message is replayed through the
+  ordinary Slack intake as soon as its channel is confirmed, or a complete pass has decided it
+  (`slackMembershipSettled`; an absent channel then answers as archived). Held messages survive a
+  restart, keep per-channel order, and leave the queue once the replayed turn is durable in
+  `active_runs`. A message and its `app_mention` companion are held once. Interactive
+  continuations (busy-thread, harness and question choices, queued forks) keep their own paths.
+  A replay that meets the gate again is re-held quietly, at most 20 times. Slack only: the
+  membership gate exists only on Slack (Teams and Google Chat verify membership per request).
+  Engine-independent: the hold happens before any engine is chosen.
+  → TEST-PLAN: Slack messages held until membership is verified.
+
 - **Discoverable channel credentials:** each non-Clean conversation or background-agent attempt receives a current,
   sorted inventory of channel environment variable names actually supplied to that attempt,
   including resumed turns and explicit empty inventories after removal. Values and suffixes

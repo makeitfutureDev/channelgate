@@ -102,6 +102,7 @@ import { hasCompletedSlackMessage } from "./message-receipts.js";
 import { pendingForkThreads, pendingForkSources } from "./fork-state.js";
 import { resolveForkSettings } from "../gateway/fork-settings.ts";
 import { createForkThread } from "./fork-thread.js";
+import { holdForMembership } from "./membership-hold.ts";
 
 // In-flight runs by "<slug>::<threadKey>". The queue serializes turns per thread — a second
 // message in the same thread waits FIFO behind the running one instead of racing it in the same
@@ -769,6 +770,9 @@ export async function processMessageEvent(event, client, options = {}) {
       }, identity, processTurn),
     });
   } catch (outer) {
+    // Slack reconnected but has not confirmed the bot is still in this channel yet. Keep the
+    // message and run it once that is settled, instead of dropping it with no reply.
+    if (await holdForMembership(outer, event, client, options).catch(() => false)) return;
     if (outer?.code === "engine_selection_unavailable" || outer?.code === "license_registration_limit") {
       await client.chat.postMessage({ channel: event.channel, thread_ts: event.thread_ts ?? event.ts, text: outer.message });
       return;
@@ -1723,6 +1727,8 @@ const slackMessages = {
       // Hydration can yield long enough for a duplicate event to overtake this one.
       if (runQueue.hasRun(runKey, runId) || turnReceipt(runKey, runId) || (dedupeTrigger && hasCompletedSlackMessage(event.channel, event.ts || event.event_ts))) return;
       recordActiveRun(runId, acceptedRun);
+      // A message replayed from the membership hold is durable from here; boot recovery owns it.
+      turn.options.onHeldTurnAccepted?.();
     }
 
     syntheticFork?.onAccepted?.();
@@ -1818,6 +1824,10 @@ const slackMessages = {
       } else if (isForceStopping()) {
         // The final process sweep interrupted this turn. Keep active_runs intact so the next boot
         // replays it instead of surfacing a transient shutdown error.
+      } else if (await holdForMembership(err, event, client, turn.options).catch(() => false)) {
+        // The membership gate closed between intake and the run (a reconnect in between).
+        // Nothing ran; the message is held and replayed as a fresh turn once it is settled.
+        markTerminal();
       } else {
         console.error(`[slack] run failed in ${entry.slug}:`, err.message);
         recordSlackThreadOutcome(event.channel, replyTs || threadKey, { error: true });

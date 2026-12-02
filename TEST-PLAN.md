@@ -20534,3 +20534,46 @@ threads from both):
       claims or CLI output in those records. Observe the normal renewal policy; do not edit
       production credentials or alter the clock. Configured setup-tokens and API keys do not
       exercise this file-login refresh gate.
+
+## Slack messages held until membership is verified (2026-12-02)
+
+Regression (engine-independent: the hold runs before engine selection; the replay uses the
+ordinary turn path):
+
+```sh
+node scripts/run-tests.mjs test/slack-membership-hold.test.js test/bot-membership-recovery.test.js
+```
+
+- `test/slack-membership-hold.test.js` ("a message that arrives before Slack membership is
+  verified…"): with the gate invalidated, a mentioned channel message reaches no engine, posts the
+  wait notice once in its thread, leaves one `queued` row; its `app_mention` companion adds no row
+  and no notice; waking while unverified runs nothing; after `confirmSlackMembership` the message
+  runs exactly once, the answer is posted, the row is `done`, and nothing asks the person to resend.
+- Same file ("a run whose channel loses verification between intake and start…"): the gate closes
+  while a thread reply's context is read; the run never reaches the engine, the wait notice goes
+  into the thread, no raw "membership has not been verified" text is posted, and the reply runs
+  once after verification. Both tests fail with the `message-pipeline.js` hooks removed.
+- Same file: non-membership errors, interactive continuations (`busyChoice`, `engineChoiceId`) and
+  events without a timestamp are not held; a re-hold posts no second notice; the 20-hold cap and
+  a missing installed hold return to the old failure path. `slackMembershipSettled` is true only
+  after a complete pass for the current reconnect epoch.
+- `test/bot-membership-recovery.test.js`: a complete pass settles an absent channel too; a failed
+  pass settles nothing.
+
+Live acceptance (Slack test workspace, engine-independent; run the replayed turn once on a
+Claude channel and once on a Codex channel):
+
+1. On a scratch or beta daemon, pick a test channel the bot is in. Restart the service and send
+   the prompt below in that channel right after Slack reconnects, before the membership pass
+   finishes (the window is a few seconds on a large install). Confirm the journal shows
+   `[slack] held a message in <channel> until Slack membership is verified`; if it does not, the
+   pass had already finished: repeat.
+2. Prompt: `@agent reply with the word held`.
+3. Pass: within seconds the thread shows the "⏳ I'm reconnecting to Slack… No need to send it
+   again." reply; once verification finishes (journal shows the membership pass) the agent answers
+   `held` in the same thread without the message being resent; no "membership has not been
+   verified" text appears anywhere; the journal shows no `[slack] handler error` for the message.
+4. Repeat with two messages in the same channel sent back to back: both are answered, in order.
+5. Restart the daemon while a message is held (before verification): after the restart the
+   message is answered without being resent.
+
