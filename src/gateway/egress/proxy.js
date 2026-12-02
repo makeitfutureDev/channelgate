@@ -136,6 +136,9 @@ export function createEgressProxy({
   // is not yet approved for this server (reason "approval-required"). Fire-and-forget; the service
   // posts the admin approval card. Never awaited, never allowed to throw into the request path.
   onApprovalNeeded = null,
+  // (ctx) → "" | "concurrent-turns": read synchronously when such a refusal is answered, to say in
+  // the 403 when no approval card will be posted because several turns are live in the channel.
+  approvalUnavailable = null,
   lookup,
   connectTimeoutMs = 15_000,
   headTimeoutMs = 10_000,
@@ -318,7 +321,12 @@ export function createEgressProxy({
     }
   }
 
-  function deniedDetail(refused) {
+  function cardUnavailable(ctx) {
+    if (typeof approvalUnavailable !== "function") return "";
+    try { return String(approvalUnavailable(ctx) || ""); } catch { return ""; }
+  }
+
+  function deniedDetail(refused, ctx) {
     const denied = refused.filter((r) => r.denied);
     if (!denied.length) return null;
     // A placeholder presented from the wrong channel is not this channel's to know about: never
@@ -327,6 +335,9 @@ export function createEgressProxy({
     const pending = denied.filter((r) => r.reason === "approval-required");
     if (pending.length && pending.length === denied.length) {
       const names = [...new Set(pending.map((r) => r.secretName || "a secret"))].join(", ");
+      if (cardUnavailable(ctx) === "concurrent-turns") {
+        return `The variable ${names} has not been approved for ${pending[0].host} yet, so nothing was sent. Several conversations are active in this channel, so no approval card was posted (the gateway cannot tell which one made this request). An admin can approve ${pending[0].host} for this variable with allow_secret_host; retry the request once it is approved.`;
+      }
       return `The variable ${names} has not been approved for ${pending[0].host} yet, so nothing was sent. An admin approves it with the card posted in this conversation's active thread (or with allow_secret_host); retry once it is approved.`;
     }
     const names = [...new Set(denied.map((r) => r.secretName || "a secret"))].join(", ");
@@ -372,7 +383,7 @@ export function createEgressProxy({
     const prepared = await prepareSwap(ctx, headers, path, hostname);
     if (finished) return; // the client left while grants were resolved: send nothing upstream
     swap = swapRequest({ headers, path, hostname, ...prepared, plainHttp: !secure });
-    const denied = deniedDetail(swap.refused);
+    const denied = deniedDetail(swap.refused, ctx);
     if (denied) {
       askApproval(swap.refused, ctx, hostname);
       status = 403;
@@ -460,7 +471,7 @@ export function createEgressProxy({
     const prepared = await prepareSwap(ctx, headers, path, hostname);
     if (socket.destroyed) return;
     swap = swapRequest({ headers, path, hostname, ...prepared, plainHttp: !secure });
-    const denied = deniedDetail(swap.refused);
+    const denied = deniedDetail(swap.refused, ctx);
     if (denied) {
       askApproval(swap.refused, ctx, hostname);
       return refuse(403, "secret-refused", denied, { refused: swap.refused });

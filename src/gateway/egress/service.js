@@ -42,7 +42,7 @@ import { egressActive as hookEgressActive, egressModeOf, setEgressProvider } fro
 import { loadOrCreateEgressCa } from "./ca.js";
 import { createEgressProxy } from "./proxy.js";
 import { resolveEgressGrant, revokeMissing } from "./grants.js";
-import { isChannelLive, isOwnerLive, isThreadLive, otherOwnerActive, otherSshOpen, otherThreadActive } from "./liveness.js";
+import { approvalTurnIn, isChannelLive, isOwnerLive, isThreadLive, otherOwnerActive, otherSshOpen, otherThreadActive } from "./liveness.js";
 import { activeEditorLeases } from "../../runtimes/container/editor-lease.js";
 import { containerName } from "../../runtimes/container/names.js";
 import { engineHostsFor, hostOfUrl } from "./engine-hosts.js";
@@ -321,10 +321,16 @@ export async function startEgressService({
       audit: recordAudit,
       // A hidden secret presented to a server nobody approved yet: ask an admin (lazy import —
       // the approval module reaches the stores, which must not load with the proxy core).
+      // The live turn to ask in is read NOW, synchronously, in the same tick approvalUnavailable
+      // chose the 403 text — so the text and the card always agree (liveness.approvalTurnIn).
       onApprovalNeeded: async (refusals, { ctx, hostname }) => {
+        const target = approvalTurnIn(ctx?.channelId);
         const { requestSecretHostApprovals } = await import("../secret-host-approvals.js");
-        return requestSecretHostApprovals(refusals, { channelId: ctx?.channelId, slug: ctx?.slug, hostname });
+        return requestSecretHostApprovals(refusals, { channelId: ctx?.channelId, slug: ctx?.slug, hostname, target });
       },
+      // Several turns live in the channel: the request cannot be traced to one, so no card is posted
+      // and the 403 says so.
+      approvalUnavailable: (ctx) => (approvalTurnIn(ctx?.channelId).concurrent ? "concurrent-turns" : ""),
       log,
       ...(lookup ? { lookup } : {}),
       ...(upstreamCa ? { upstreamCa } : {}),

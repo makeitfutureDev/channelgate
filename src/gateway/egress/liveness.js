@@ -75,16 +75,31 @@ function sshSessionsIn(channelId) {
   return sessions.filter((session) => session && String(session.channelId || "") === String(channelId || ""));
 }
 
-// The most recent live TURN in the channel (a turn's liveness id is its thread key) →
-// { threadKey, ownerId } or null. Where an approval card for this channel's traffic is posted.
-export function liveTurnIn(channelId) {
+// The live TURNS in the channel (a turn's liveness id is its thread key), one per thread and owner,
+// newest first → [{ threadKey, ownerId, since }].
+export function liveTurnsIn(channelId) {
   const channel = String(channelId || "");
-  let best = null;
+  const turns = new Map();
   for (const entry of live.values()) {
     if (entry.channelId !== channel || entry.kind !== "turn" || !entry.id) continue;
-    if (!best || entry.since > best.since) best = entry;
+    const key = `${entry.id}\0${entry.ownerId}`;
+    const seen = turns.get(key);
+    if (!seen || entry.since > seen.since) turns.set(key, { threadKey: entry.id, ownerId: entry.ownerId, since: entry.since });
   }
-  return best ? { threadKey: best.id, ownerId: best.ownerId } : null;
+  return [...turns.values()].sort((a, b) => b.since - a.since);
+}
+
+// Where an approval card for this channel's traffic may be posted → { turn, concurrent }.
+// The egress socket names only the CHANNEL, and every process in the container shares its uid and
+// the same channel/organization placeholders, so a refused request cannot be traced to a turn.
+// With exactly one live turn that turn is the one asked in (as before); with several, `turn` is
+// null and `concurrent` true: posting in the newest one put a card — and its continuation, under
+// that person's name — in a thread that may not have made the request (2026-12-02). No turn at
+// all (a background job or an SSH session alone) is { turn: null, concurrent: false }.
+export function approvalTurnIn(channelId) {
+  const turns = liveTurnsIn(channelId);
+  if (turns.length === 1) return { turn: { threadKey: turns[0].threadKey, ownerId: turns[0].ownerId }, concurrent: false };
+  return { turn: null, concurrent: turns.length > 1 };
 }
 
 export function isChannelLive(channelId) {

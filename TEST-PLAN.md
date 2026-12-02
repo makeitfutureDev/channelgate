@@ -6002,6 +6002,36 @@ revoked requester access and Stop while queued must cause no additional executio
 survive restart; an interrupted running wakeup produces a notice without replaying unknown effects.
 Never expose token values. Live engine acceptance remains separate from automated regression.
 
+## Variable server approval with several conversations active (2026-12-02)
+
+Regression for a live defect: two people had turns running in one channel, and the approval card
+for a hidden variable used by one turn was posted in the OTHER (more recently started) turn's
+thread, with that person as the continuation's requester. The egress socket names only the
+channel, so the request cannot be traced to a turn.
+
+Automated: `node scripts/run-tests.mjs test/secret-host-concurrent-turns.test.ts` (real egress
+service, socket and TLS): one live turn → 403 with the usual text and ONE card whose thread and
+author (and the durable action's `threadKey`/`authorId`) are that turn's; two live turns in
+different threads → 403 "Several conversations are active in this channel, so no approval card was
+posted … allow_secret_host …", no card, the approval module called directly also posts nothing,
+and once one turn is left the next refusal asks in that turn's thread; the card follows the
+liveness snapshot taken at refusal time; a background job alone → usual 403 text and no card;
+`liveness.approvalTurnIn` treats the same thread and person twice as one turn and ignores jobs.
+Related: `test/egress-secret-approval.test.js`, `test/secret-host-continuation.test.js`,
+`test/egress-proxy.test.js`, `test/egress-service.test.js`.
+
+Live SECRET-HOST-CONCURRENT-01: run separately for Claude and for Codex, in a worker channel with
+network ON and a disposable hidden conversation variable `CG_QA_HIDDEN_TOKEN` (dummy value, no
+approved server). In thread T2, Apps asks for a long task that, after about 60 seconds (`sleep 60`),
+runs `curl -sS -w ' %{http_code}' -H "Authorization: Bearer $CG_QA_HIDDEN_TOKEN"
+https://api.github.com/user`. While T2 is still sleeping, contact starts thread T1 with a task that
+also runs a while (`sleep 120`, no secret). Pass: T2's curl gets 403 `secret-refused` with
+"Several conversations are active in this channel, so no approval card was posted" and the
+allow_secret_host advice; NO approval card appears in T1 or T2; T1 finishes normally. Then, with
+only T2 active, Apps asks for the same curl again in T2 → the usual 403 and ONE card in T2 naming the
+variable and api.github.com; Allow → the automatic continuation runs in T2 as Apps. Clean up:
+remove the variable and any approved server. Never print token values.
+
 ## Network tool description and direct-host policy
 
 Run `node --test test/channel-policy-audit.test.js test/network-policy.test.js

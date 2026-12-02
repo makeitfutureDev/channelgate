@@ -19,7 +19,7 @@ import { listPendingApprovalRequests } from "./approval-requests.js";
 import { engineHostsFor } from "./egress/engine-hosts.js";
 import { hostMatches, normalizeHost } from "./egress/rules.js";
 import { isValidRuleHost } from "./egress/catalog-rules.js";
-import { liveTurnIn } from "./egress/liveness.js";
+import { approvalTurnIn } from "./egress/liveness.js";
 import { getDb, fromJson } from "../db/index.js";
 
 export const SECRET_HOST_ACTION = "secret_host";
@@ -101,15 +101,20 @@ function describe(action) {
 }
 
 // The proxy's onApprovalNeeded hook (via egress/service.js): refusals of one request, the channel
-// context and the destination. Posts one durable card per secret+server in the live turn's thread.
-export async function requestSecretHostApprovals(refusals, { channelId, slug, hostname } = {}) {
+// context and the destination. Posts one durable card per secret+server in the thread of the
+// channel's ONLY live turn. `target` is the liveness.approvalTurnIn snapshot the caller took when
+// the request was refused (the same moment the 403 text was chosen); without one it is taken here,
+// before anything is awaited.
+export async function requestSecretHostApprovals(refusals, { channelId, slug, hostname, target = null } = {}) {
+  const { turn } = target || approvalTurnIn(channelId);
   const host = normalizeHost(hostname);
   if (!requester || !channelId || !slug || !isValidRuleHost(host) || (await neverApprovable(host))) return [];
   const now = Date.now();
   for (const [key, at] of recent) if (now - at >= RECENT_MS) recent.delete(key);
-  const turn = liveTurnIn(channelId);
-  // No live turn (an SSH session or a background job alone): there is no thread to ask in. The 403
-  // still says approval is needed; an admin can approve with allow_secret_host.
+  // No live turn (an SSH session or a background job alone): there is no thread to ask in. Several
+  // live turns: the proxy cannot tell which one asked, so none is asked in — the card and its
+  // automatic continuation would otherwise land in another person's thread under their name. The
+  // 403 says which case it is; an admin can approve with allow_secret_host.
   if (!turn?.threadKey) return [];
   const out = [];
   for (const refusal of refusals) {

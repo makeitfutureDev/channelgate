@@ -9017,7 +9017,17 @@ are retired, bullet by bullet; everything else stands.
   endpoint; checked even for an approved host, since a swapped value there would land in the model's
   context), never for a wildcard, and a channel binding or liveness denial still wins over asking.
   With no live thread (an SSH session or a job alone) no card is posted; an admin uses
-  `allow_secret_host` from the conversation's chat. `set_secret_mode` (hidden/readable/auto;
+  `allow_secret_host` from the conversation's chat. **Several conversations live at once
+  (2026-12-02):** the egress socket identifies only the channel and the channel's placeholders are
+  shared by every process in its container, so the proxy cannot tell which live turn made the
+  request. With exactly one live turn the card goes in that turn's thread under its person, as
+  before; with two or more NO card is posted (it used to go to the most recently started turn, so
+  the card and the automatic continuation after Allow could land in another person's thread under
+  their name), and the 403 says "Several conversations are active in this channel, so no approval
+  card was posted … An admin can approve <host> for this variable with allow_secret_host; retry the
+  request once it is approved." The liveness snapshot that picks the 403 text is the one the card
+  uses (`liveness.approvalTurnIn`). Background jobs and SSH sessions are not turns: beside a single
+  turn they change nothing. → TEST-PLAN: SECRET-HOST-CONCURRENT-01. `set_secret_mode` (hidden/readable/auto;
   conversation = its managers, organization = admins, personal = the owner — but making a personal
   secret READABLE needs an admin's click, so a recruited bystander cannot approve it) overrides the
   kind; `list_secrets` and the admin secrets page show "hidden (placeholder); approved servers: …" /

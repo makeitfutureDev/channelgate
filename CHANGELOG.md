@@ -2,6 +2,14 @@
 
 ## 0.7.1 — in development
 
+- Hidden variables: when two or more conversations are running in the same channel and one of
+  them uses a hidden variable on a server that has not been approved yet, the gateway no longer
+  posts the approval card. Before, the card went to the conversation that started most recently,
+  which might not be the one that made the request, and after Allow the agent continued in that
+  thread under that person's name. The agent now hears that several conversations are active so no
+  card was posted, and that an admin can approve the server for that variable
+  (`allow_secret_host`) and the request can then be retried. With a single conversation running,
+  the card appears in its thread as before.
 - Voice notes: a system-service install now installs local Whisper for the account the gateway
   runs as. Before, `npm run setup` saved the answer and the downloads under the home of whoever
   ran it (usually root), so the service had voice notes "on" with nothing installed and every
