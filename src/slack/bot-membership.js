@@ -1,7 +1,7 @@
 // Recover membership events missed during downtime. Absence is evidence only after the calling
 // bot's ENTIRE users.conversations listing has been read; errors never archive conversations.
 import { listChannels, patchChannelMeta } from "../config/store.js";
-import { isSlackMembershipChannel, invalidateSlackMembership, slackMembershipEpoch, confirmSlackMembership } from "../gateway/channel-membership.js";
+import { isSlackMembershipChannel, invalidateSlackMembership, slackMembershipEpoch, confirmSlackMembership, settleSlackMembership } from "../gateway/channel-membership.js";
 import { botMembershipActivity, withChannelMembershipLock } from "./members.js";
 
 // Both sweeps below write every conversation, and nothing in a store write waits on I/O: awaited
@@ -107,6 +107,7 @@ export function createBotMembershipRecovery({
         await yieldToEventLoop();
       }
       if (!fresh()) { schedule(retryMs); return { ...result, ok: false, deferred: true, reason: "superseded" }; }
+      settleSlackMembership(epoch);
       await onVerified(result);
       schedule(intervalMs);
       return result;

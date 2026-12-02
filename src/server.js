@@ -24,7 +24,8 @@ import { getBindHost, hashPassword } from "./web/security.js";
 import { bootPostureWarnings } from "./web/boot-posture.js";
 import { createSlackManager } from "./slack/manager.js";
 import { createBotMembershipRecovery } from "./slack/bot-membership.js";
-import { abortRunsInChannel } from "./slack/message-pipeline.js";
+import { createSlackMembershipHold, installSlackMembershipHold } from "./slack/membership-hold.ts";
+import { abortRunsInChannel, processMessageEvent } from "./slack/message-pipeline.js";
 import { syncRestoredWorkspaces } from "./gateway/skills/workspace-sync.js";
 import { createPlatformTransports, connectConfiguredPlatforms } from "./platforms/boot.js";
 import { startScheduler } from "./gateway/scheduler.js";
@@ -168,6 +169,7 @@ async function containerRuntimeHealth() {
 let claudeLoginWatch = null;
 let agentDirectoryRefresh = null;
 let membershipRecovery = null;
+let membershipHold = null;
 let stopTurnAnswerRecovery = null;
 // Boot work that had to wait for the first Slack membership verification (see boot below).
 let afterMembershipVerified = () => {};
@@ -176,6 +178,8 @@ let egressRestoreWaiting = false;
 async function stopRuntimeServices(reason) {
   stopTurnAnswerRecovery?.();
   membershipRecovery?.stop();
+  membershipHold?.stop();
+  installSlackMembershipHold(null);
   agentDirectoryRefresh?.stop();
   agentDirectoryRefresh = null;
   try {
@@ -225,12 +229,22 @@ async function main() {
   pruneTerminalApprovalRequests();
   pruneApprovalLinkTokens(); // spent/expired approval-link nonces
   applySettingsToEnv(); // UI-managed settings.json overrides .env
+  // Messages that arrive while a channel's membership is still unverified are held here and
+  // replayed once it is settled (src/slack/membership-hold.ts). Started before Slack connects so
+  // messages held before a restart wait for the new connection's verification.
+  membershipHold = createSlackMembershipHold({
+    slack,
+    replay: processMessageEvent,
+  });
+  installSlackMembershipHold(membershipHold);
+  membershipHold.start();
   membershipRecovery = createBotMembershipRecovery({
     slack,
     onArchived: (row) => abortRunsInChannel(row.channelId, row.slug, "bot_removed"),
     // Catch up ONLY the channels this verification restored. The routine five-minute pass must
     // not rebuild every workspace; the catalog poller already converges unchanged folders cheaply.
     onVerified: async (result) => {
+      membershipHold.wake();
       await syncRestoredWorkspaces(result);
       // Never awaited: a recovered turn is a whole model turn, and this pass must finish first.
       // Never thrown either: a failure here must not read as a failed verification.

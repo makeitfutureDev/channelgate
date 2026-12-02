@@ -7,7 +7,7 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 const { createBotMembershipRecovery } = await import("../src/slack/bot-membership.js");
 const {
-  assertChannelMembership, invalidateSlackMembership, confirmSlackMembership, slackMembershipEpoch,
+  assertChannelMembership, invalidateSlackMembership, confirmSlackMembership, slackMembershipEpoch, slackMembershipSettled,
 } = await import("../src/gateway/channel-membership.js");
 const { handleBotJoinedChannel, handleMemberLeftChannel } = await import("../src/slack/members.js");
 
@@ -103,6 +103,7 @@ test("complete bot membership pagination recovers missed removals and rejoins wi
   assert.equal(f.calls[0].exclude_archived, false);
   assert.equal(f.calls[0].user, undefined, "the listing must use the calling bot's own memberships");
   assert.deepEqual(f.archived, ["G_REMOVED"]);
+  assert.equal(slackMembershipSettled("G_REMOVED"), true, "a complete pass decides an absent channel too, so held messages are released");
   assert.equal(f.read("G_REMOVED").archived, true);
   assert.equal(f.read("G_REMOVED").botMembership, "absent");
   assert.deepEqual(f.read("G_REMOVED").allowedUsers, ["U_GUEST"]);
@@ -133,6 +134,7 @@ test("partial pagination failure leaves every channel pending without falsely ar
   }
   assert.deepEqual(f.archived, []);
   assert.deepEqual(f.verified, []);
+  assert.equal(slackMembershipSettled("G_PARTIAL"), false, "a failed pass decides nothing");
   f.setListing(async () => ({ ok: true, channels: [{ id: "C_PARTIAL" }, { id: "G_PARTIAL" }] }));
   assert.equal((await f.recovery.reconcile()).ok, true);
   assert.doesNotThrow(() => assertChannelMembership(f.read("G_PARTIAL")));

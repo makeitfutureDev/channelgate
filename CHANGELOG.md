@@ -2,6 +2,11 @@
 
 ## 0.7.1 — in development
 
+- Slack: a message sent while the gateway is reconnecting to Slack is no longer lost. Until the
+  gateway has confirmed it is still in the channel, it now replies "I'm reconnecting to Slack…
+  please wait" and answers the message automatically once the connection is back. Before, the
+  message was dropped with no reply, or failed with "Slack channel membership has not been
+  verified".
 - Direct messages: "ask the sales channel …" or "ask #sales …" in your own direct message with
   the agent now opens a new thread in that channel under your name straight away, as your own
   request. Before, the agent sometimes treated it as agent-to-agent mail and asked you to approve
