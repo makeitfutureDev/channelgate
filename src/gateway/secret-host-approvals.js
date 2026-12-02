@@ -19,7 +19,7 @@ import { listPendingApprovalRequests } from "./approval-requests.js";
 import { engineHostsFor } from "./egress/engine-hosts.js";
 import { hostMatches, normalizeHost } from "./egress/rules.js";
 import { isValidRuleHost } from "./egress/catalog-rules.js";
-import { liveTurnIn } from "./egress/liveness.js";
+import { approvalTurnIn } from "./egress/liveness.js";
 import { getDb, fromJson } from "../db/index.js";
 
 export const SECRET_HOST_ACTION = "secret_host";
@@ -95,21 +95,28 @@ function describe(action) {
       : "this conversation's variable";
   const reach = action.scope === "organization" ? " It is shared by every conversation, so approving applies in all of them." : "";
   return `Allow ${where} \`${action.secretName}\` to be sent to \`${action.host}\`?${reach}\n\n`
-    + `A program in this channel's container (a turn in this thread, a background job or an SSH session) just tried to use it there. Approving remembers ${action.host} for this variable: `
+    + `A program in this channel's container (the turn in this thread or one of its background jobs) just tried to use it there. Approving remembers ${action.host} for this variable: `
     + "every later run, schedule and SSH session may use it on that server (and only the servers approved so far). "
     + "Deny if you do not recognise the server — the request was refused and nothing was sent.";
 }
 
 // The proxy's onApprovalNeeded hook (via egress/service.js): refusals of one request, the channel
-// context and the destination. Posts one durable card per secret+server in the live turn's thread.
-export async function requestSecretHostApprovals(refusals, { channelId, slug, hostname } = {}) {
+// context and the destination. Posts one durable card per secret+server in the thread of the one
+// live turn the request can be attributed to. `target` is the { turn, reason } snapshot the caller
+// took when the request was refused (egress/service.js secretHostApprovalHooks, the same moment
+// the 403 text was chosen); without one liveness.approvalTurnIn is read here, before anything is
+// awaited.
+export async function requestSecretHostApprovals(refusals, { channelId, slug, hostname, target = null } = {}) {
+  const { turn } = target || approvalTurnIn(channelId);
   const host = normalizeHost(hostname);
   if (!requester || !channelId || !slug || !isValidRuleHost(host) || (await neverApprovable(host))) return [];
   const now = Date.now();
   for (const [key, at] of recent) if (now - at >= RECENT_MS) recent.delete(key);
-  const turn = liveTurnIn(channelId);
-  // No live turn (an SSH session or a background job alone): there is no thread to ask in. The 403
-  // still says approval is needed; an admin can approve with allow_secret_host.
+  // No live turn (an SSH session or a background job alone): there is no thread to ask in. Several
+  // live turns, or one beside other work (another thread's job, a memory review, an SSH session,
+  // an editor window): the proxy cannot tell who asked, so none is asked in — the card and its
+  // automatic continuation would otherwise land in a thread that did not ask, under that person's
+  // name. The 403 says which case it is; an admin can approve with allow_secret_host.
   if (!turn?.threadKey) return [];
   const out = [];
   for (const refusal of refusals) {

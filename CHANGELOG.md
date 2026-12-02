@@ -2,6 +2,18 @@
 
 ## 0.7.1 — in development
 
+- Hidden variables: when two or more conversations are running in the same channel and one of
+  them uses a hidden variable on a server that has not been approved yet, the gateway no longer
+  posts the approval card. Before, the card went to the conversation that started most recently,
+  which might not be the one that made the request, and after Allow the agent continued in that
+  thread under that person's name. The agent now hears that several conversations are active so no
+  card was posted, and that an admin can approve the server for that variable
+  (`allow_secret_host`) and the request can then be retried. The same applies when one
+  conversation runs beside other work in the channel (another thread's background job, a memory
+  review, an SSH session or an editor window), and when no conversation is running the 403 now
+  says no card was posted instead of pointing to one. With a single conversation running alone
+  (or with its own background jobs), the card appears in its thread as before. A request refused
+  for several reasons now explains each one separately.
 - Voice calls: saying "my direct messages", "my DM" or "mesajele directe" now moves the call
   into your own direct message with the agent, and a new spoken task starts a thread there.
   Before, the voice said it could not find any direct message conversation, because a direct

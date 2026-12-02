@@ -38,7 +38,10 @@ const RELAY_TOKEN = shapePlaceholder({ scope: "relay", shape: "anthropic-oauth" 
 const COOKIE_PH = mintPlaceholder({ scope: "relay" });
 const APPROVAL_REAL = `real-approval-${crypto.randomBytes(16).toString("hex")}`;
 const APPROVAL_PH = mintPlaceholder({ scope: "org" });
+const PERSONAL_OTHER_PH = mintPlaceholder({ scope: "personal" });
 const approvalAsks = [];
+// What the service's approvalUnavailable hook answers ("" = a card will be posted).
+let cardUnavailable = "";
 const LOOPBACK_NAMES = ["upstream.test", "other.test", "plain.test", "echo.test", "dead.test"];
 
 // ── Fixtures: upstreams, CA, proxy, listener ─────────────────────────────────────────────────────
@@ -107,6 +110,8 @@ const grants = new Map([
   [PERSONAL_PH, { placeholder: PERSONAL_PH, value: PERSONAL_REAL, secretName: "MY_TOKEN", scope: "personal", owner: "U_OWNER", hosts: ["upstream.test"], headers: ["x-api-key"], format: "raw" }],
   // A hidden secret with no known destination: approved for upstream.test only (catalog-rules.js).
   [APPROVAL_PH, { placeholder: APPROVAL_PH, value: APPROVAL_REAL, secretName: "PAY_API_TOKEN", scope: "organization", owner: null, hosts: ["upstream.test"], headers: ["~credential"], query: ["~credential"], format: ["bearer", "raw", "basic-user", "basic-password"], approval: true, neverHosts: ["api.anthropic.com"] }],
+  // A personal secret declared for other.test: refused there while its owner is not working here.
+  [PERSONAL_OTHER_PH, { placeholder: PERSONAL_OTHER_PH, value: `real-personal-other-${crypto.randomBytes(8).toString("hex")}`, secretName: "MY_OTHER_TOKEN", scope: "personal", owner: "U_OWNER", hosts: ["other.test"], headers: ["x-api-key"], format: "raw" }],
   [corePlaceholder(RELAY_TOKEN), { placeholder: corePlaceholder(RELAY_TOKEN), value: RELAY_REAL, secretName: "CLAUDE_CODE_OAUTH_TOKEN", scope: "relay", owner: null, hosts: ["upstream.test"], headers: ["authorization"], format: "bearer" }],
 ]);
 
@@ -121,7 +126,8 @@ const proxy = createEgressProxy({
   resolveGrant: async (placeholder, ctx) => { assert.equal(ctx, CTX); return grants.get(placeholder) || null; },
   canUse: (grant) => (grant.scope === "personal" ? { ok: false, reason: "owner-not-live" } : { ok: true }),
   audit: (event) => audits.push(event),
-  onApprovalNeeded: (refusals, { ctx, hostname }) => { approvalAsks.push({ refusals, ctx, hostname }); },
+  onApprovalNeeded: (refusals, { ctx, hostname, unavailable }) => { approvalAsks.push({ refusals, ctx, hostname, unavailable }); },
+  approvalUnavailable: (ctx) => { assert.equal(ctx, CTX); return typeof cardUnavailable === "function" ? cardUnavailable() : cardUnavailable; },
   lookup: async (hostname) => {
     lookups.push(hostname);
     if (LOOPBACK_NAMES.includes(hostname)) return [{ address: "127.0.0.1", family: 4 }];
@@ -300,6 +306,61 @@ test("a hidden secret swaps in any header on its approved server; any other serv
   assert.equal(approvalAsks[0].ctx, CTX);
   assert.deepEqual(approvalAsks[0].refusals.map((r) => [r.secretName, r.reason, r.scope, r.host]), [["PAY_API_TOKEN", "approval-required", "organization", "other.test"]]);
   assert.ok(!res.body.includes(APPROVAL_REAL));
+});
+
+test("a request refused for several reasons gets one accurate sentence per reason; each no-card reason has its own text", async () => {
+  const PENDING = "The variable PAY_API_TOKEN has not been approved for other.test yet, so nothing was sent.";
+  const ADVICE = "An admin can approve other.test for this variable with allow_secret_host; retry the request once it is approved.";
+  const OWNER = "The credential MY_OTHER_TOKEN may not be used right now (owner-not-live).";
+  const expected = {
+    "": `${PENDING} An admin approves it with the card posted in this conversation's active thread (or with allow_secret_host); retry once it is approved. ${OWNER}`,
+    "concurrent-turns": `${PENDING} Several conversations are active in this channel, so no approval card was posted (the gateway cannot tell which one made this request). ${ADVICE} ${OWNER}`,
+    "other-work": `${PENDING} Other work is running in this channel besides one conversation (a background job, a memory review, an SSH session or an editor window), so no approval card was posted (the gateway cannot tell which one made this request). ${ADVICE} ${OWNER}`,
+    "no-turn": `${PENDING} No conversation is active in this channel to post an approval card in, so none was posted. ${ADVICE} ${OWNER}`,
+  };
+  try {
+    for (const [mode, detail] of Object.entries(expected)) {
+      cardUnavailable = mode;
+      approvalAsks.length = 0;
+      const before = seen.length;
+      const res = await fetchVia({ host: "other.test", port: portB, path: `/mixed-${mode || "card"}`, headers: { authorization: `Bearer ${APPROVAL_PH}`, "x-api-key": PERSONAL_OTHER_PH } });
+      assert.equal(res.status, 403, mode);
+      assert.deepEqual(JSON.parse(res.body), { error: "secret-refused", detail }, mode);
+      assert.equal(seen.length, before, "nothing reached the server");
+      await waitFor(() => approvalAsks.length === 1, "the approval request");
+      // Only the approval refusal asks, with the same no-card answer the 403 text was built from.
+      assert.deepEqual(approvalAsks[0].refusals.map((r) => [r.secretName, r.reason]), [["PAY_API_TOKEN", "approval-required"]]);
+      assert.equal(approvalAsks[0].unavailable, mode);
+    }
+    // Only the approval reason: the text is that sentence alone.
+    cardUnavailable = "other-work";
+    const alone = await fetchVia({ host: "other.test", port: portB, path: "/alone", headers: { authorization: `Bearer ${APPROVAL_PH}` } });
+    assert.equal(JSON.parse(alone.body).detail, expected["other-work"].slice(0, -(OWNER.length + 1)));
+    // Only the other reason: no approval sentence, and approvalUnavailable is not consulted.
+    cardUnavailable = "concurrent-turns";
+    const owner = await fetchVia({ host: "other.test", port: portB, path: "/owner", headers: { "x-api-key": PERSONAL_OTHER_PH } });
+    assert.equal(JSON.parse(owner.body).detail, OWNER);
+  } finally {
+    cardUnavailable = "";
+    approvalAsks.length = 0;
+  }
+});
+
+test("a failing no-card check never lets the 403 claim a card was posted", async () => {
+  cardUnavailable = () => { throw new Error("liveness unavailable"); };
+  approvalAsks.length = 0;
+  try {
+    const res = await fetchVia({ host: "other.test", port: portB, path: "/hook-throws", headers: { authorization: `Bearer ${APPROVAL_PH}` } });
+    assert.equal(res.status, 403);
+    const { detail } = JSON.parse(res.body);
+    assert.match(detail, /could not tell which conversation made this request, so no approval card was posted/);
+    assert.doesNotMatch(detail, /card posted in this conversation/);
+    await waitFor(() => approvalAsks.length === 1, "the approval request");
+    assert.equal(approvalAsks[0].unavailable, "unknown", "the card path gets the same no-card answer");
+  } finally {
+    cardUnavailable = "";
+    approvalAsks.length = 0;
+  }
 });
 
 test("refused destinations answer 403 with a category and are audited as blocked", async () => {
