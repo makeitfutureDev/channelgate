@@ -588,6 +588,16 @@ export function createActivityRouter({
       return res.json({ ok: typeof calls.heartbeat === "function" ? calls.heartbeat(req.params.callId, session.ownerId) : false });
     } catch (error) { return unavailable(res, error.status || 404); }
   });
+  // The panel's Unmute button on a call the caller muted by voice (gateway/voice/mute-words.ts).
+  router.post("/:id/call/:callId/unmute", async (req, res) => {
+    try {
+      const { session } = await context(req);
+      if (!csrfOk(req, session)) return unavailable(res, 403);
+      const calls = callsFor();
+      if (typeof calls.unmute !== "function") return res.status(404).json({ error: "This gateway cannot unmute calls." });
+      return res.json({ ok: true, ...calls.unmute(req.params.callId, session.ownerId) });
+    } catch (error) { return unavailable(res, error.status || 404); }
+  });
   router.post("/:id/call/:callId/switch", async (req, res) => {
     try {
       const { session } = await context(req);

@@ -342,9 +342,10 @@ The repath rewrites the service definition's `WorkingDirectory` and prints the r
 
 Everything runtime is under `~/.channelgate/` (override with `CHANNELGATE_DIR`): config,
 sessions, logs, and—only when installed—the local Whisper executable in
-`tools/whisper/v1.9.1/` plus `models/whisper/ggml-large-v3-turbo.bin`. This directory is **not** in
+`tools/whisper/v1.9.1/` plus `models/whisper/ggml-large-v3-turbo.bin`, and the small
+`ggml-tiny.bin` and `ggml-silero-v5.1.2.bin` a voice call uses to hear "unmute". This directory is **not** in
 the repo—back it up if you want to preserve config/sessions. Advanced deployments may override
-`WHISPER_CLI_PATH`, `WHISPER_MODEL_PATH`, `WHISPER_FFMPEG_PATH`, or the five-minute
+`WHISPER_CLI_PATH`, `WHISPER_MODEL_PATH`, `WHISPER_LISTENER_MODEL_PATH`, `WHISPER_VAD_MODEL_PATH`, `WHISPER_FFMPEG_PATH`, or the five-minute
 `WHISPER_TIMEOUT_MS`.
 
 ## Troubleshooting

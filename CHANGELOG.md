@@ -2,6 +2,13 @@
 
 ## 0.7.1 — in development
 
+- Voice calls: say only **"mute"** to mute your microphone and **"unmute"** to open it again
+  (Romanian phrases such as "oprește microfonul" / "pornește microfonul" work too, and you can add
+  your own under Activity → Settings → Voice calls → Mute by voice). Works with Gemini and ChatGPT
+  voice. While muted by voice the voice service hears nothing; the gateway listens for the unmute
+  phrase on its own server with a small local speech model and discards the audio. The Mute button
+  is unchanged: a full mute that only the button lifts. Unmute by voice needs
+  `npm run whisper:install` (adds a 75 MB and a 0.9 MB model).
 - Activity dashboard: when grouped by channel, each channel card has a **✓ Close all** button that
   marks every open thread you started in that channel done, after a confirmation that says how
   many threads it will close. Works for Slack, Microsoft Teams and Google Chat channels.

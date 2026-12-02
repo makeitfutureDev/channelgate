@@ -5,7 +5,7 @@
 // values are write-only: the snapshot carries configured/last4 facts and never a value.
 import { getComposioMode, getEmailAccountsEnabled, userNudgesEnabled } from "../config/settings.js";
 import { getUser, setUser } from "../config/store.js";
-import { userReplyMentionsEnabled, userVoiceAutoStartEnabled, userVoicePreferences, VOICE_STYLES, VOICE_PATIENCE, VOICE_LANGUAGE_MAX, VOICE_INSTRUCTIONS_MAX, VOICE_PROVIDER_CHOICES, VOICE_TASK_SPEED_CHOICES } from "../config/user-preferences.js";
+import { userReplyMentionsEnabled, userVoiceAutoStartEnabled, userVoicePreferences, VOICE_STYLES, VOICE_PATIENCE, VOICE_LANGUAGE_MAX, VOICE_INSTRUCTIONS_MAX, VOICE_PROVIDER_CHOICES, VOICE_TASK_SPEED_CHOICES, VOICE_PHRASES_MAX } from "../config/user-preferences.js";
 import { voiceMinutesView, voiceProviderState } from "../config/settings.js";
 import { MIN_MASKABLE_LENGTH, assertValidEnvName, assertValidEnvValue } from "../config/channel-env.js";
 import { listUserEnv, patchUserEnv } from "../config/scoped-env.js";
@@ -18,6 +18,8 @@ import { isForeignPersonalSkill, sanitizeSkillGrantNames } from "./access-grants
 import { getSkill, listSkills } from "./skills/catalog.js";
 import { MAX_KEYS_PER_USER, addSshKey, exportHostAuthorizedKeys, listSshKeys, removeSshKey } from "./ssh-access.js";
 import { logEvent } from "../util/logger.js";
+import { DEFAULT_MUTE_PHRASES, DEFAULT_UNMUTE_PHRASES, parsePhraseList } from "./voice/mute-words.ts";
+import { unmuteListenerAvailable } from "./voice/unmute-listener.ts";
 
 export class UserSettingsError extends Error {
   constructor(message, { status = 400, field = "" } = {}) {
@@ -94,7 +96,7 @@ export async function userSettingsSnapshot(userId) {
     general: { nudges: userNudgesEnabled(user), replyMentions: userReplyMentionsEnabled(user), voiceAutoStart: userVoiceAutoStartEnabled(user) },
     // How the voice talks to this person on a call (gateway/voice/calls.js). Plain preferences,
     // nothing secret; the closed sets travel with the values so the page offers exactly them.
-    voice: { ...userVoicePreferences(user), styles: [...VOICE_STYLES], patience_options: [...VOICE_PATIENCE], task_speeds: [...VOICE_TASK_SPEED_CHOICES], providers: voiceProvidersView(), minutes: voiceProviderState().chatgpt ? voiceMinutesView({ ownerId: userId }) : null, limits: { language: VOICE_LANGUAGE_MAX, instructions: VOICE_INSTRUCTIONS_MAX } },
+    voice: { ...userVoicePreferences(user), styles: [...VOICE_STYLES], patience_options: [...VOICE_PATIENCE], task_speeds: [...VOICE_TASK_SPEED_CHOICES], providers: voiceProvidersView(), minutes: voiceProviderState().chatgpt ? voiceMinutesView({ ownerId: userId }) : null, limits: { language: VOICE_LANGUAGE_MAX, instructions: VOICE_INSTRUCTIONS_MAX, phrases: VOICE_PHRASES_MAX }, defaultPhrases: { mute: [...DEFAULT_MUTE_PHRASES], unmute: [...DEFAULT_UNMUTE_PHRASES] }, unmuteListener: unmuteListenerAvailable() },
     connections: {
       composioMode: getComposioMode() === "sdk" ? "sdk" : "personal",
       composio: { ...masked(user.composioToken), label: str(user.composioTokenLabel, 80) },
@@ -168,9 +170,18 @@ export async function applyUserSettingsChange(userId, input = {}, { authorize = 
       if (!VOICE_PROVIDER_CHOICES.includes(provider)) fail("Choose Gemini, ChatGPT or the gateway default.", "provider");
       const taskSpeed = input.taskSpeed === undefined ? stored.taskSpeed : str(input.taskSpeed, 20);
       if (!VOICE_TASK_SPEED_CHOICES.includes(taskSpeed)) fail(`Choose a task speed: ${VOICE_TASK_SPEED_CHOICES.join(", ")}.`, "taskSpeed");
+      const voiceCommands = input.voiceCommands === undefined ? stored.voiceCommands : input.voiceCommands === true || input.voiceCommands === "on";
+      const phrases = (name) => {
+        if (input[name] === undefined) return stored[name];
+        const value = typeof input[name] === "string" ? input[name].replace(/\r\n/g, "\n").trim() : "";
+        if (value.length > VOICE_PHRASES_MAX) fail(`Keep the phrases under ${VOICE_PHRASES_MAX} characters.`, name);
+        if (/[\u0000-\u0009\u000b-\u001f\u007f]/.test(value)) fail("The phrases cannot contain control characters.", name);
+        return parsePhraseList(value).join(", ");
+      };
+      const muteWords = phrases("muteWords"), unmuteWords = phrases("unmuteWords");
       await authorize();
-      await setUser(userId, { voicePreferences: { language, style, patience, instructions, provider, taskSpeed } });
-      await logEvent("user_voice_preferences_changed", { author: userId, language: Boolean(language), style, patience, instructions: instructions.length, provider: provider || "default", taskSpeed, via: "activity_settings" });
+      await setUser(userId, { voicePreferences: { language, style, patience, instructions, provider, taskSpeed, voiceCommands, muteWords, unmuteWords } });
+      await logEvent("user_voice_preferences_changed", { author: userId, language: Boolean(language), style, patience, instructions: instructions.length, provider: provider || "default", taskSpeed, voiceCommands, muteWords: Boolean(muteWords), unmuteWords: Boolean(unmuteWords), via: "activity_settings" });
       return { notice: "Voice preferences saved. They apply to your next call." };
     }
     case "composio.save": {

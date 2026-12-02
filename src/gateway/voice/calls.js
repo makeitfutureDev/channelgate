@@ -49,6 +49,8 @@ import { channelNameFrom, routeDelegation } from "./delegation-router.ts";
 import { VOICE_TASK_EFFORT, buildVoiceTaskText, describeActivity } from "./voice-task.ts";
 import { callUsedMs, chatgptVoiceMeter, describeVoiceMeter, recordChatgptCallUsage, recordChatgptLimit, setLiveChatgptUsageSource } from "./voice-minutes.ts";
 import { saveCallHistory } from "./history.js";
+import { matchesPhrase, voicePhrases } from "./mute-words.ts";
+import { createUnmuteListener, unmuteListenerAvailable } from "./unmute-listener.ts";
 import { callSession, createHubs, databaseHubStore } from "../conversation-hubs.ts";
 
 export const VOICE_CALL_ORIGIN = "voice_call";
@@ -74,6 +76,12 @@ const OFFER_TIMEOUT_MS = 30_000;
 // Quiet "the agent is <doing X>" context pushed to a ChatGPT voice at most this often per task.
 const ACTIVITY_CONTEXT_MS = 20_000;
 const MAX_DELEGATIONS_REMEMBERED = 200;
+// The caller's speech counts as one utterance until it has been quiet this long; only a whole
+// utterance can be a mute phrase.
+export const MUTE_UTTERANCE_MS = 900;
+// What both voices are told about muting by voice (mute-words.ts): the gateway does it, they
+// acknowledge it in one word and never treat it as a request.
+const VOICE_MUTE_RULE = "When the caller says only a mute phrase (\"mute\", \"mute the microphone\", \"oprește microfonul\" or the like) the gateway mutes their microphone itself: answer with the single word \"Muted\" in their language and nothing else; never treat it as a task, a delegation or a goodbye. While muted you hear nothing. The gateway listens for the unmute phrase on its own; when a [gateway] message says the caller unmuted, say in a few words that you are listening again.";
 
 export const TOOL_DECLARATIONS = Object.freeze([
   {
@@ -169,6 +177,7 @@ export function buildSystemInstruction({ callerName, channelName = "", conversat
     "When the caller explicitly asks to close this thread or mark a conversation Done, use mark_thread_done directly, not run_task. Resolve an ambiguous reference first; for another thread switch to it first. Use the exact current conversation id and mention its readable title/channel in your spoken acknowledgement. Only say it is Done if the tool returns done:true; if markerPending:true, explain that completion was saved and the Slack checkmark will retry. A denial is not completion: explain that only the starter can close it and participants can use Hide in Activity. Never infer completion from an agent saying its task finished. Marking Done does not cancel running work or hang up; continue the call unless asked to end it.",
     conversationId ? `Current conversation id for mark_thread_done: ${conversationId} (routing key only, never read aloud).` : "",
     "When the caller says goodbye or asks to hang up, say a short goodbye and call end_call.",
+    prefs.voiceCommands === false ? "" : VOICE_MUTE_RULE,
     own,
     recent,
     list,
@@ -197,6 +206,7 @@ export function buildChatgptInstruction({ callerName, channelName = "", topLevel
     "Delegation policy. Your backend is the ChannelGate gateway. Delegate to it when the caller: asks for any work or any fact, detail, status or decision that is not literally in this briefing; asks to move the call (\"switch to the sales channel\", \"open the pipeline review\", \"open the second one\"); asks what they are working on or what is pending; asks whether a task is done or how it is going; asks what was said in the conversation; asks to mark this thread done; or says goodbye or asks to hang up. Delegate one request at a time, in the caller's own words with every detail they gave. Do not delegate greetings, small talk, a request to repeat something you already said, or a short clarification you need yourself.",
     "Assume nothing. Never answer from your own knowledge, never guess a result while waiting, and never announce an outcome before the gateway's answer arrives: say in a few words that you are on it, then wait. Every work request is posted in the Slack conversation and run there by the agent; it may take minutes. Results arrive as messages starting with [gateway]: relay them in one or two spoken sentences without adding anything, mentioning anything the caller must decide. When a [gateway] message says an answer is waiting in a conversation the call has left, say so in one sentence and offer to switch back. Quiet context such as \"the agent is running tests\" is for answering \"how is it going\" — do not announce it unprompted.",
     "Never read conversation IDs, URLs or code aloud.",
+    prefs.voiceCommands === false ? "" : VOICE_MUTE_RULE,
     [style, language, patience].filter(Boolean).join(" "),
     own,
     recent,
@@ -244,6 +254,7 @@ export function createCallManager({
   log = logEvent, saveHistory = saveCallHistory, now = Date.now, maxCalls = 8, maxCallMs = 60 * 60_000, idleMs = 5 * 60_000, endCallGraceMs = END_CALL_GRACE_MS, suspendGraceMs = SUSPEND_GRACE_MS,
   startChatgpt = startChatgptLiveCall, providerState = null, offerTimeoutMs = OFFER_TIMEOUT_MS,
   meter = chatgptVoiceMeter, recordMinutes = recordChatgptCallUsage, recordLimit = recordChatgptLimit,
+  listenerAvailable = unmuteListenerAvailable, createListener = createUnmuteListener, muteUtteranceMs = MUTE_UTTERANCE_MS,
 } = {}) {
   const calls = new Map();
   // Everything a call does with the caller's conversations — list, read, admit, post a request,
@@ -298,8 +309,58 @@ export function createCallManager({
     return call.bound ? { channelId: call.bound.channelId, channelName: call.bound.channelName, threadTs: call.bound.threadTs, title: call.bound.title || "", topLevel: !call.bound.threadTs } : null;
   }
   function snapshotView(call) {
-    return { type: "state", status: call.status, callId: call.id, startedMs: call.startedMs, bound: boundView(call),
+    return { type: "state", status: call.status, callId: call.id, startedMs: call.startedMs, bound: boundView(call), ...muteView(call),
       transcript: call.transcript.map((row) => ({ who: row.who, text: row.text, ms: row.ms })), tasks: [...call.tasks.values()].map(taskView) };
+  }
+
+  // Mute by voice. A VOICE mute is gateway state, unlike the panel's Mute button (which only stops
+  // the browser sending): the gateway stops passing audio to the provider and feeds it to its own
+  // unmute listener instead, so it holds for every client, the iPhone app included.
+  function muteView(call) {
+    return { muted: Boolean(call.mute), listening: Boolean(call.mute && call.listener) };
+  }
+  function heardCaller(call, text) {
+    if (!call.voiceCommands || call.mute || call.ending) return;
+    call.utterance = `${call.utterance || ""}${text}`.slice(-200);
+    clearTimeout(call.utteranceTimer);
+    call.utteranceTimer = setTimeout(() => {
+      const said = call.utterance; call.utterance = "";
+      if (!call.mute && !call.ending && matchesPhrase(said, call.phrases.mute)) setMute(call, true, "voice");
+    }, muteUtteranceMs);
+    call.utteranceTimer.unref?.();
+  }
+  function setMute(call, on, by) {
+    if (call.ending || Boolean(call.mute) === on) return false;
+    if (on) {
+      call.mute = by;
+      clearTimeout(call.utteranceTimer); call.utterance = "";
+      let listening = false;
+      try { listening = listenerAvailable(); } catch { listening = false; }
+      if (listening) {
+        call.listener = createListener({
+          phrases: call.phrases,
+          onUnmute: () => { if (calls.get(call.id) === call) setMute(call, false, "voice"); },
+          onError: (error) => { void log("voice_call_unmute_listener_failed", { id: call.id, ownerId: call.ownerId, error: clean(error?.message || "error", 200) }).catch(() => {}); },
+        });
+      }
+    } else {
+      call.mute = "";
+      try { call.listener?.close(); } catch { /* fine */ }
+      call.listener = null;
+      // A voice unmute is spoken back so the caller knows they are heard again.
+      if (by === "voice") { try { call.session?.sendText("[gateway] The caller unmuted their microphone by voice. Say in a few words that you are listening again."); } catch { /* session gone */ } }
+    }
+    broadcast(call, { type: "mute", ...muteView(call), by });
+    void log(on ? "voice_call_muted" : "voice_call_unmuted", { id: call.id, ownerId: call.ownerId, by, provider: call.provider, listening: Boolean(call.listener) }).catch(() => {});
+    return true;
+  }
+  // The panel's Unmute button on a call muted by voice.
+  function unmute(id, ownerId) {
+    const call = calls.get(id);
+    if (!call || call.ownerId !== ownerId) throw httpError(404, "That call is not active.");
+    touch(call); resume(call);
+    setMute(call, false, "button");
+    return muteView(call);
   }
 
   // The caller's own conversations, most recent first — the Activity page's list, never wider.
@@ -448,6 +509,7 @@ export function createCallManager({
       openingReason: clean(openingReason, 160),
       bound: null, visited: [], segmentStart: 0, listeners: new Set(), transcript: [], transcriptTruncated: false, record: null, hubs: new Map(),
       doneActions: new Map(), taskAdmissions: new Map(), tasks: new Map(), nextTask: 1, usage: { audioIn: 0, textIn: 0, audioOut: 0, textOut: 0 }, session: null, ending: false, timers: [],
+      voiceCommands: false, phrases: { mute: [], unmute: [] }, mute: "", listener: null, utterance: "", utteranceTimer: null,
     };
     calls.set(id, call);
     await openRecord(call);
@@ -462,6 +524,8 @@ export function createCallManager({
     // the turn-taking; nothing here widens what the voice may do.
     const preferences = userVoicePreferences(user);
     call.preferences = preferences;
+    call.voiceCommands = preferences.voiceCommands !== false;
+    call.phrases = voicePhrases(preferences);
     call.lastListed = recent;
     const briefing = { callerName, conversationId: call.bound?.threadTs ? `${call.bound.channelId}:${call.bound.threadTs}` : "", channelName: call.bound?.channelName || "", topLevel: Boolean(call.bound) && !call.bound.threadTs, isAdmin: call.isAdmin, threadContext: context.text, conversations: recent, preferences, history };
     if (provider === "chatgpt") {
@@ -533,7 +597,7 @@ export function createCallManager({
     });
     session.on("audio", (buffer) => { broadcast(call, { type: "audio", data: buffer.toString("base64") }); });
     session.on("interrupted", () => { closeTranscriptTurn(call); broadcast(call, { type: "interrupted" }); });
-    session.on("input_transcript", ({ text }) => { touch(call); appendTranscript(call, "caller", text); });
+    session.on("input_transcript", ({ text }) => { touch(call); appendTranscript(call, "caller", text); heardCaller(call, text); });
     session.on("output_transcript", ({ text }) => { touch(call); appendTranscript(call, "agent", text); });
     session.on("turn_complete", () => { closeTranscriptTurn(call); broadcast(call, { type: "turn_complete" }); });
     session.on("usage", (usage) => {
@@ -832,6 +896,8 @@ export function createCallManager({
     const call = calls.get(id);
     if (!call || call.ownerId !== ownerId) throw httpError(404, "That call is not active.");
     touch(call); resume(call);
+    // Muted by voice: the provider hears nothing; only the gateway's unmute listener does.
+    if (call.mute) { call.listener?.push(chunk); return false; }
     if (!call.session?.ready) return false;
     if (call.openingReason) {
       const reason = call.openingReason;
@@ -954,6 +1020,9 @@ export function createCallManager({
     call.ending = true; call.status = "ended";
     calls.delete(id);
     for (const timer of call.timers) { clearTimeout(timer); clearInterval(timer); }
+    clearTimeout(call.utteranceTimer);
+    try { call.listener?.close(); } catch { /* fine */ }
+    call.listener = null;
     try { call.session?.close(); } catch { /* fine */ }
     for (const task of call.tasks.values()) {
       const key = `${task.slug || task.channelId}::${task.threadTs}`;
@@ -1020,7 +1089,7 @@ export function createCallManager({
       .map((call) => ({ login: call.chatgptLogin, ownerId: call.ownerId, usedMs: callUsedMs({ audioMs: call.audioMs, connectedMs: now() - call.connectedAtMs }) }));
   }
 
-  return { available, start, offer, heartbeat, subscribe, audio, switchConversation, suspend, end, endAll, liveChatgpt, get: (id) => calls.get(id) || null, size: () => calls.size };
+  return { available, start, offer, heartbeat, subscribe, audio, unmute, switchConversation, suspend, end, endAll, liveChatgpt, get: (id) => calls.get(id) || null, size: () => calls.size };
 }
 
 let shared = null;

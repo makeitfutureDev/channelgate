@@ -4369,6 +4369,42 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
   distinct Dock icons after Chrome refreshes them (reopen or reinstall if needed). Linux Chromium
   evidence proves supplied assets and settings; it does not establish macOS Dock refresh timing.
 
+## Mute and unmute a voice call by voice (2026-12-02)
+
+- Automated (engine-independent: no task is dispatched): `test/voice-mute-words.test.js` (whole
+  utterance only, fillers, accents and slips; sentences containing "mute" refused; "and mute"
+  accepted only as unmute; a hallucinated run of phrases refused; caller phrases bounded,
+  deduplicated, dropped when listed both ways; the prompt puts the caller's phrases first and stays
+  ≤400 characters; the listener ignores quiet, clicks under 0.2 s and talk over 5 s, transcribes a
+  short utterance with the prompt, unmutes once then stops, survives a failing transcription; the
+  WAV header), `test/voice-calls.test.js` (a sentence with "mute" does not mute; "Mute." does:
+  event, snapshot, no audio to the voice, audio to the listener, no double mute; the listener's
+  match unmutes, closes it, speaks the gateway notice and restores audio; the Unmute button lifts
+  it without a notice; hang-up closes the listener; the events logged; without the listener a
+  voice mute still mutes with `listening: false`; turned off, "mute" is speech and the briefing
+  has no mute rule; the ChatGPT briefing has the rule; the `/unmute` route is owner-only and
+  CSRF-protected), `test/call-overlay-voice-mute.test.js` (Gemini: the panel shows the voice mute,
+  keeps posting audio, keeps "Muted" across a reconnect, the button posts `/unmute`; ChatGPT: the
+  WebRTC track is disabled and the gateway capture opened while muted, reversed on unmute; the
+  button's own mute still sends nothing), `test/user-settings.test.js` and
+  `test/activity-settings-page.test.js` (the Mute by voice card, switch and phrases saved, kept by
+  the other form, bounds and control characters refused).
+- Live acceptance — engine-independent (voice lane only), once with Gemini and once with ChatGPT
+  voice. Fixture: a gateway with voice calls on, `npm run whisper:install` run (the three model
+  files present under `~/.channelgate/models/whisper/`), a Worker channel with one thread, Chrome
+  over HTTPS. Start 📞 Call from the thread. (1) Say "mute the alerts in this channel" → no mute,
+  the voice treats it as a request. (2) Say "mute" → falling tone, the voice says "Muted", the panel
+  shows "Muted — say “unmute” to talk again" and 🔇; DevTools: Gemini keeps POSTing `…/audio`,
+  ChatGPT now POSTs `…/audio` too and its RTP sender track is disabled. (3) While muted, ask the
+  room a question aloud for ~10 s → no transcript line appears and the voice does not answer.
+  (4) Say "unmute" → rising tone within about 2 s, the voice says it is listening, ask "what am I
+  working on?" and get an answer. (5) Repeat (2) and (4) with "oprește microfonul" / "pornește
+  microfonul". (6) Say "mute", then press Unmute → unmuted at once. (7) Press the Mute button, say
+  "unmute" → stays muted (the button is a full mute). (8) In Activity → Settings → Voice calls set
+  Mute by voice Off, call again, say "mute" → no mute. `events` holds `voice_call_muted` /
+  `voice_call_unmuted` rows with `by`. Pass when every step behaves as stated on both providers.
+  From a Teams- or Google-Chat-started call (Activity row of such a thread), repeat (2) and (4).
+
 ## Voice calls on a ChatGPT sign-in, task context and activity (2026-11-27)
 
 - Automated (engine-independent fixtures): `test/voice-chatgpt-live.test.ts` (call creation URL,

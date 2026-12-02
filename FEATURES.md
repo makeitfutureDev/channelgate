@@ -2968,6 +2968,45 @@ icon URLs and uncached manifest responses expose updates without changing app id
 Chrome controls installed icon updates; an existing Dock icon may need the app reopened or
 reinstalled to refresh. No macOS-specific update timing is promised.
 
+## Mute and unmute a voice call by voice · Beta (2026-12-02)
+
+A caller who says only a mute phrase ("mute", "mute the microphone", "oprește microfonul", …) is
+muted; saying an unmute phrase ("unmute", "pornește microfonul", …) opens the microphone again.
+Works with Gemini and ChatGPT voice and from every chat system a call is started from (the call
+panel is the Activity dashboard's, so Slack, Microsoft Teams and Google Chat callers get the same
+behaviour); no task is dispatched, so the engine (Claude or Codex) cannot affect it.
+
+- **Whole utterance only** (`src/gateway/voice/mute-words.ts`): the provider's transcript of the
+  caller is collected until it has been quiet for 0.9 s and must BE a phrase, after lowercasing,
+  dropping accents and punctuation and stripping fillers ("ok", "please", "te rog", …), with about
+  one slip per five letters tolerated. "Mute the alerts in sales" stays a request. Built-in English
+  and Romanian phrases plus up to 10 of the caller's own per direction (Activity → Settings → Voice
+  calls → **Mute by voice**, `voicePreferences.voiceCommands` / `muteWords` / `unmuteWords`, on by
+  default); a phrase listed both ways is dropped from both.
+- **Gateway-side mute** (`src/gateway/voice/calls.js`): a voice mute is call state. The gateway
+  stops passing audio to the provider (`audio()` feeds the local listener instead), broadcasts
+  `{ type: "mute", muted, listening, by }` on the call's event stream and in the snapshot, and
+  logs `voice_call_muted` / `voice_call_unmuted` with `by: voice | button`. Both voices are told
+  to answer a mute phrase with the single word "Muted" and never treat it as a task; a voice unmute
+  sends "[gateway] The caller unmuted…" so the voice says it is listening again.
+  `POST /activity/:id/call/:callId/unmute` (session owner, CSRF) is the panel's Unmute button.
+- **Local unmute listener** (`src/gateway/voice/unmute-listener.ts`): while muted by voice the
+  audio reaches only the gateway. An energy gate cuts it into utterances of 0.2–5 s (longer is
+  conversation and is never transcribed); each one is written as a WAV into a private temporary
+  directory, run through whisper.cpp with Silero VAD and the multilingual tiny model primed with
+  both the mute and unmute phrases (priming with "unmute" alone made a spoken "mute" come out as
+  "unmute"; without VAD a hum was "heard" as the phrase), matched, and deleted. At most two checks
+  run at once gateway-wide; about 0.7 s each on a CPU. Available only when the whisper runtime,
+  `ggml-tiny.bin` and `ggml-silero-v5.1.2.bin` are installed (`npm run whisper:install`, paths
+  overridable with `WHISPER_LISTENER_MODEL_PATH` / `WHISPER_VAD_MODEL_PATH`); without them a voice
+  mute still mutes and `listening: false` makes the panel say to tap Unmute.
+- **Call panel** (`src/web/call-overlay.js`): a voice mute shows "Muted — say “unmute” to talk
+  again", the Unmute label and 🔇 in the header, with a short falling/rising tone. A Gemini call
+  keeps posting audio to the gateway; a ChatGPT call disables its WebRTC microphone track (OpenAI
+  hears nothing) and sends the microphone through the gateway capture path until unmuted. The
+  **Mute button is unchanged**: a full mute in the browser that only the button lifts. Pressing it
+  during a voice mute ends the voice mute at the gateway.
+
 ## Voice calls on a ChatGPT sign-in, task context and activity · Beta (2026-11-27)
 
 **ChatGPT voice (GPT-Live).** Besides Gemini, a call can be answered by OpenAI's GPT-Live on a

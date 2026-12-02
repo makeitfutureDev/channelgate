@@ -7,7 +7,7 @@ import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { gatewayRoot, WHISPER_CPP_VERSION, WHISPER_MODEL_NAME } from "../src/config/paths.js";
+import { gatewayRoot, WHISPER_CPP_VERSION, WHISPER_LISTENER_MODEL_NAME, WHISPER_MODEL_NAME, WHISPER_VAD_MODEL_NAME } from "../src/config/paths.js";
 import { processFailureMessage } from "../src/util/process-outcome.js";
 
 const RELEASE_BASE = `https://github.com/ggml-org/whisper.cpp/releases/download/${WHISPER_CPP_VERSION}`;
@@ -15,6 +15,15 @@ const MODEL_REVISION = "5359861c739e955e79d9a303bcbc70fb988958b1";
 const MODEL_URL = `https://huggingface.co/ggerganov/whisper.cpp/resolve/${MODEL_REVISION}/${WHISPER_MODEL_NAME}`;
 const MODEL_SHA256 = "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69";
 const MODEL_BYTES = 1_624_555_275;
+// The small multilingual model a voice call's unmute listener uses (gateway/voice/unmute-listener.ts).
+const LISTENER_MODEL_URL = `https://huggingface.co/ggerganov/whisper.cpp/resolve/${MODEL_REVISION}/${WHISPER_LISTENER_MODEL_NAME}`;
+const LISTENER_MODEL_SHA256 = "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21";
+const LISTENER_MODEL_BYTES = 77_691_713;
+// Its Silero voice-activity model, so non-speech never reaches the primed transcription.
+const VAD_MODEL_REVISION = "9ffd54a1e1ee413ddf265af9913beaf518d1639b";
+const VAD_MODEL_URL = `https://huggingface.co/ggml-org/whisper-vad/resolve/${VAD_MODEL_REVISION}/${WHISPER_VAD_MODEL_NAME}`;
+const VAD_MODEL_SHA256 = "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf";
+const VAD_MODEL_BYTES = 885_098;
 
 const LINUX_ASSETS = {
   x64: {
@@ -216,6 +225,8 @@ export async function provisionWhisper({
   const toolsDir = path.join(root, "tools", "whisper", WHISPER_CPP_VERSION);
   const cliPath = path.join(toolsDir, "bin", "whisper-cli");
   const modelPath = path.join(root, "models", "whisper", WHISPER_MODEL_NAME);
+  const listenerModelPath = path.join(root, "models", "whisper", WHISPER_LISTENER_MODEL_NAME);
+  const vadModelPath = path.join(root, "models", "whisper", WHISPER_VAD_MODEL_NAME);
   let changed = false;
   if (!validRuntime(toolsDir)) {
     console.log(`→ Provisioning whisper.cpp ${WHISPER_CPP_VERSION} for ${platform}/${arch}…`);
@@ -228,10 +239,19 @@ export async function provisionWhisper({
     expectedBytes: MODEL_BYTES,
     label: "Whisper large-v3-turbo model",
   })) || changed;
+  changed = (await downloadVerified(LISTENER_MODEL_URL, listenerModelPath, LISTENER_MODEL_SHA256, {
+    expectedBytes: LISTENER_MODEL_BYTES,
+    label: "Whisper tiny model (voice-call unmute listener)",
+  })) || changed;
+  changed = (await downloadVerified(VAD_MODEL_URL, vadModelPath, VAD_MODEL_SHA256, {
+    expectedBytes: VAD_MODEL_BYTES,
+    label: "Silero voice-activity model (voice-call unmute listener)",
+  })) || changed;
   if (!validRuntime(toolsDir)) throw new Error(`Whisper smoke check failed at ${cliPath}.`);
   console.log(`✅ Local Whisper ready: ${cliPath}`);
   console.log(`   model: ${modelPath}`);
-  return { cliPath, modelPath, changed };
+  console.log(`   call unmute listener model: ${listenerModelPath}`);
+  return { cliPath, modelPath, listenerModelPath, vadModelPath, changed };
 }
 
 async function main() {

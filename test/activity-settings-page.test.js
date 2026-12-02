@@ -134,7 +134,7 @@ test("Voice calls section offers the closed choices and saves the person's own p
   const language = panel.querySelectorAll("input").find((c) => c.attrs.name === "language" || c.name === "language");
   assert.equal(language.value, "Romanian");
   const selects = panel.querySelectorAll("select");
-  assert.deepEqual(selects.map((s) => s.name), ["style", "patience", "provider", "taskSpeed"]);
+  assert.deepEqual(selects.map((s) => s.name), ["style", "patience", "provider", "taskSpeed", "voiceCommands"]);
   assert.deepEqual(selects[2].children.map((o) => o.value), ["", "gemini"], "only providers an admin turned on are offered");
   assert.deepEqual(selects[3].children.map((o) => o.value), ["normal", "quick"]);
   assert.ok(!panel.all().some((c) => c.tag === "p" && /ChatGPT voice on this gateway/.test(c.textContent || "")), "no meter without ChatGPT voice");
@@ -151,6 +151,17 @@ test("Voice calls section offers the closed choices and saves the person's own p
   assert.equal(post.options.headers["X-CG-CSRF"], "fixture-csrf");
   assert.deepEqual(JSON.parse(post.options.body), { action: "voice.save", language: "English", style: "conversational", patience: "quick", instructions: "Keep it short.", provider: "", taskSpeed: "normal" });
   assert.equal(status.textContent, "Voice preferences saved. They apply to your next call.");
+  // Mute by voice is its own card and form; saving it sends only the switch and the phrases.
+  assert.ok(find(panel, "h2", "Mute by voice"));
+  const voiceCommands = panel.querySelectorAll("select").find((c) => c.name === "voiceCommands");
+  assert.equal(voiceCommands.children.find((o) => o.selected).value, "on", "on unless the person turned it off");
+  const muteForm = panel.all().filter((c) => c.tag === "form")[1];
+  const phraseInputs = panel.querySelectorAll("input").filter((c) => c.name === "muteWords" || c.name === "unmuteWords");
+  assert.equal(phraseInputs.length, 2);
+  phraseInputs[0].value = "pause listening"; phraseInputs[1].value = "I'm back"; voiceCommands.value = "off";
+  muteForm.listeners.submit({ preventDefault() {} });
+  await flush();
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), { action: "voice.save", language: "Romanian", style: "conversational", patience: "patient", instructions: "Call me Tibi.", voiceCommands: false, muteWords: "pause listening", unmuteWords: "I'm back" });
 });
 
 
