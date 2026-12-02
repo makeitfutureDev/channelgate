@@ -3545,7 +3545,7 @@ Geist Mono, self-hosted under `public/fonts/`), built to stay readable in a corn
   Slack app (Ctrl/⌘-click opens the same thread in the browser instead, replacing the separate ↗
   button), ✓ marks it done (↺ reopens), ⏸ moves it to Later (▶ resumes). They appear on hover or
   keyboard focus, stay visible on Waiting and Error rows, and are always visible on touch screens.
-- **Responsive.** Below 980 px the Channel column is dropped. Below 640 px rows become two lines
+- **Responsive.** Below 980 px the Channel column narrows (90–125 px) and stays visible; below 1100 px a row shows Open and Done plus a More button for the other actions. Below 640 px rows become two lines
   (title and time, then status, channel and actions), the search moves above the tabs, and the
   navigation moves under the header. Group order, Mark All Done and Load older threads are in the
   footer.
