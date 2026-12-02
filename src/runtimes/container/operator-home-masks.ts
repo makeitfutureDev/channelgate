@@ -36,7 +36,9 @@
 // its old content, and an entry created after the container is not visible at all, until the
 // container is next RECREATED for another reason (stale, never a leak). The passthrough list is
 // deliberately NOT part of either fingerprint (lifecycle.js fingerprintMounts), so a new entry
-// alone never triggers that recreate, and a stop/start keeps the create-time list.
+// alone never triggers that recreate, and a stop/start keeps the create-time list — so before
+// starting a stopped container, lifecycle.js ensureUp recreates it when one of those create-time
+// bind sources no longer exists on the host (a start would fail on it).
 // The login file's name prefix (its `.tmp`/`.lock` siblings, which can hold the same bytes), the
 // login file's resolved target when it is a link to a sibling, and anything that would alias a
 // masked path is never bound back.

@@ -16753,6 +16753,20 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       to, inside (`claude-cfg/skills`, `codex-home/sessions`) or above either is refused with the
       CLAUDE_CONFIG_DIR / CODEX_HOME reason, and a sibling project folder stays allowed
       (automated: `test/workdir-boundary.test.js`; additional folders share the same roots).
+      Review 3: with both set to the home itself, `<home>/projects/app` stays allowed, the home is
+      still refused as itself and `~/.claude/skills` still as inside the Claude Code home (fails
+      on 4c5d93f3).
+- [x] Unit (stopped admin-home container whose bound-back entry vanished, PR #447 review 3): an
+      exited Admin-mode container with the home grant whose `inspect` Mounts list a bind source
+      that exists is started as before (no `rm`); after the source is deleted, `ensureUp` issues
+      no `start`, removes the container and recreates it (`created: true`) and logs the missing
+      path. With the Mounts unreadable, a `start` that fails with `statfs …: no such file or
+      directory` is removed and recreated once; a non-admin container's identical start error
+      still surfaces unchanged (automated: `test/container-lifecycle.test.js`; both fail on
+      4c5d93f3). Codex MCP OAuth fallback (review 3, observation 4): `$CODEX_HOME/.credentials.json`
+      is in the Codex directory mask's `hides`, never bound back, while `config.toml` is; with
+      `CODEX_HOME` equal to `CLAUDE_CONFIG_DIR` the shared name is listed once (automated:
+      `test/operator-home-credential-masks.test.js`).
 - [ ] Live admin-home credential masks (Claude AND Codex): fixture — an Admin-mode test channel
       whose work folder is a scratch folder, the gateway switch *Admin channels can access the host
       home* ON, the gateway restarted on the build under test, an organization admin author, and

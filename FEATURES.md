@@ -4304,7 +4304,8 @@ their normal streaming behavior.
   custom work folder may not be the gateway account's home directory itself, the gateway runtime
   root or anything inside it (database, config, secrets), `~/.ssh`, `~/.claude`, `~/.codex` (and a
   moved `$CLAUDE_CONFIG_DIR` or `$CODEX_HOME`, which the operator-home grant masks — a folder there
-  would collide with that mask's mount and the admin container would fail to start), the
+  would collide with that mask's mount and the admin container would fail to start; one equal to
+  the home itself is never masked as a directory and adds no root, PR #447 review 3), the
   container engine's configuration or storage, the hidden runtime artifact trees, the
   `~/ChannelGate` workspace root or one of its platform folders, another conversation's DEFAULT
   folder (`~/ChannelGate/<platform>/<slug>`, which carries that channel's uploads, memory and
@@ -8364,7 +8365,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   `engine-state/` (the gateway's engine homes and every license sign-in), `update-backups/`
   (copies of the configuration and `.env`), `run-tmp/` (direct-host per-run credential files) and
   `.backup-key`, the daemon's `.env` (its working directory) and `~/service.env`, and the
-  operator's Claude `.credentials.json` and Codex `auth.json` are masked — a directory by an empty
+  operator's Claude `.credentials.json` and Codex `auth.json` (plus Codex's MCP OAuth file
+  fallback `$CODEX_HOME/.credentials.json`, used when no OS keyring is available; PR #447 review 3)
+  are masked — a directory by an empty
   tmpfs, a file by a read-only `/dev/null` bind (`src/runtimes/container/operator-home-masks.ts`).
   The two login files, which their CLIs replace by rename on every refresh, are hidden by masking
   their DIRECTORY (`$CLAUDE_CONFIG_DIR`, `$CODEX_HOME`) with an empty tmpfs and binding every other
@@ -8388,7 +8391,13 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   out of both fingerprints (a change in it is a stale view, never a leak), so it is refreshed only
   at the next recreate for some other reason (an image update, a workspace or setting change) —
   a stop/start keeps the create-time list, and a new entry alone never triggers a recreate; a
-  listed entry that vanished before create is dropped, never recreated. Known limits inside the container: a new top-level entry written into the login
+  listed entry that vanished before create is dropped, never recreated. Because a stop/start
+  reuses the create-time list, before STARTING a stopped admin-home container `ensureUp` inspects
+  its bind sources (`inspect --format '{{json .Mounts}}'`) and recreates it (HOME volume kept)
+  when one no longer exists on the host — an entry the host deleted while the container was idle
+  would otherwise fail every later `podman start`, or be invented as a root-owned directory by
+  docker; when the mounts cannot be inspected, a start that fails on a missing path is rebuilt
+  once (PR #447 review 3). Known limits inside the container: a new top-level entry written into the login
   directory lands in the 1 MiB mask and is lost at the next rebuild, an atomic rename over a
   bound-back top-level file fails (EBUSY), and a bound-back entry the host later replaces by
   rename shows its previous content. A login file directly in the home keeps the `/dev/null` bind
