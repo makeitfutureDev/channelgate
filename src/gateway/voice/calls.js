@@ -354,6 +354,17 @@ export function createCallManager({
     void log(on ? "voice_call_muted" : "voice_call_unmuted", { id: call.id, ownerId: call.ownerId, by, provider: call.provider, listening: Boolean(call.listener) }).catch(() => {});
     return true;
   }
+  // A voice that sends a mute or unmute phrase on as a task or delegation despite its briefing:
+  // the gateway handles it (muting now, if it has not already) and nothing reaches the agent.
+  function muteCommand(call, text) {
+    if (!call.voiceCommands) return null;
+    if (matchesPhrase(text, call.phrases.mute)) {
+      setMute(call, true, "voice");
+      return { muted: true, note: "The gateway muted the caller's microphone. Say only \"Muted\"." };
+    }
+    if (matchesPhrase(text, call.phrases.unmute)) return { muted: Boolean(call.mute), note: call.mute ? "The caller is still muted; the gateway unmutes when it hears the phrase." : "The caller is not muted." };
+    return null;
+  }
   // The panel's Unmute button on a call muted by voice.
   function unmute(id, ownerId) {
     const call = calls.get(id);
@@ -639,6 +650,8 @@ export function createCallManager({
     try {
       if (name === "run_task") {
         if (typeof id !== "string" || !id) return respond({ error: "A task needs its tool call id." });
+        const muting = muteCommand(call, args?.request);
+        if (muting) return respond(muting);
         if (!call.taskAdmissions.has(id)) {
           if (call.taskAdmissions.size >= MAX_TASKS_PER_CALL) return respond({ error: "This call has reached its task limit." }, "WHEN_IDLE");
           const admission = admitTask(call, id, args).catch(error => ({ response: { error: clean(error?.message || "tool failed", 300) }, scheduling: "WHEN_IDLE" }));
@@ -750,6 +763,9 @@ export function createCallManager({
     const request = clean(text, MAX_REQUEST_CHARS) || clean([...call.transcript].reverse().find((row) => row.who === "caller")?.text, MAX_REQUEST_CHARS);
     const answer = (response) => { try { call.session?.sendToolResponse({ id, name: "gateway", response }); } catch { /* session gone */ } };
     if (!request) return answer({ error: "No request came through. Ask the caller to repeat it." });
+    // A mute phrase the voice delegated anyway is the gateway's, never a task for the agent.
+    const muting = muteCommand(call, request);
+    if (muting) return answer(muting);
     const intent = routeDelegation(request);
     const tool = (name, args = {}) => handleTool(call, { id, name, args });
     try {

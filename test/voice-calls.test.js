@@ -575,8 +575,11 @@ test("saying only 'mute' mutes the call at the gateway: the voice hears nothing,
   const texts = session.texts.length;
   assert.deepEqual(f.manager.unmute(call.id, "U_MINE"), { muted: false, listening: false });
   assert.equal(seen.at(-1).by, "button"); assert.equal(listeners.made[1].closed, true); assert.equal(session.texts.length, texts);
-  session.emit("input_transcript", { text: "Mute" });
+  // A voice that passes the phrase on as a task anyway: muted by the gateway, nothing dispatched.
+  session.emit("tool_call", { id: "m1", name: "run_task", args: { request: "Mute." } });
   await tick(20);
+  assert.equal(f.runs.length, 0, "a mute phrase is never a task for the agent");
+  assert.equal(session.responses.at(-1).response.muted, true);
   await f.manager.end(call.id, "U_MINE", "the caller hung up");
   assert.equal(listeners.made[2].closed, true, "hanging up stops the listener");
   assert.deepEqual(f.logs.filter(([name]) => /voice_call_(un)?muted/.test(name)).map(([name, data]) => [name, data.by]), [["voice_call_muted", "voice"], ["voice_call_unmuted", "voice"], ["voice_call_muted", "voice"], ["voice_call_unmuted", "button"], ["voice_call_muted", "voice"]]);
