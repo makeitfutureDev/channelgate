@@ -1,10 +1,16 @@
 # Ask another channel's agent (agent mail)
 
-Use `gateway` → `send_agent_message` when the task needs what ANOTHER channel's agent knows or
-can do — its memory, files, skills or connected accounts. Either the user named the channel
-("ask #sales what the pipeline is", "tell the agent in #dev to …") or `search_agents` (see
-`references/agent-directory.md`) found it. Typical shape: the marketing channel's agent asks the
-sales channel's agent for the current pipeline, then uses the answer in its own work.
+Use `gateway` → `send_agent_message` when the task YOU are doing here needs what ANOTHER channel's
+agent knows or can do — its memory, files, skills or connected accounts. Either the user asked you
+to consult a named channel's agent for them ("check with the agent in #sales and tell me …") or
+`search_agents` (see `references/agent-directory.md`) found it. Typical shape: the marketing
+channel's agent asks the sales channel's agent for the current pipeline, then uses the answer in
+its own work.
+
+**Not for the person's own request from their direct message.** In the person's OWN direct
+message, "ask #sales what the pipeline is", "ask the <channel> channel …" or "tell #dev to …" is
+their request to post there: use `send_to_my_conversation` with `channel`
+(`references/my-conversations.md`) — a new thread in that channel under their name, no card.
 
 There is also a typed form that needs no model turn: a person writes `@agent ask #sales <text>`
 and the gateway sends that exact text itself, with no approval card. You will not see those

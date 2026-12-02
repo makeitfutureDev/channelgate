@@ -563,7 +563,9 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   organization-wide Composio token and no fallback between the two (a channel without a token has
   no `composio-agent`; a DM gets only `composio-user`). A channel folder
   never stores either token in plain settings. "My account" means `composio-user`; "your/channel
-  account" means `composio-agent`. Reads/searches may use either or both unless the user restricts
+  account" means `composio-agent` — pronouns name these LOGICAL identities, so a matching service
+  owner never authorizes substitution and never blocks the identity the requester explicitly asked
+  for. Reads/searches may use either or both unless the user restricts
   the account or scope. Writes/sends/state changes require the intended identity and connected
   account; reuse established choices and clarify only unresolved mutation identity. Independent
   authorized reads can continue while that clarification is pending.

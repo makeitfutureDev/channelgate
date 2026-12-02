@@ -13,7 +13,7 @@ you are decides the reach:
 | "What's open?", "what is waiting on me?", "find the thread about the invoice" | `list_my_conversations({ status?, channel?, query?, limit? })` |
 | "Search everything in this channel for the deploy", "is anyone working on pricing in #sales?" | `list_my_conversations({ everything: true, query?, channel? })` |
 | "What happened in the pricing thread?", "what did it conclude?" | `read_my_conversation({ id, limit? })` |
-| "Tell that thread to also update the README", "ask #sales for the pipeline", "give me the status of X" | `send_to_my_conversation({ id \| channel, request })` |
+| "Tell that thread to also update the README", "ask #sales for the pipeline", "ask the <channel> channel which branch it is on", "give me the status of X" | `send_to_my_conversation({ id \| channel, request })` |
 | "Close that one", "mark it done"                      | `mark_my_conversation_done({ id })` |
 
 Everything acts **for that person and as them**: a conversation is readable only where they could

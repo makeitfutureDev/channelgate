@@ -903,6 +903,30 @@ off). Pending live execution.
 Engine-independent (decided by the daemon before any engine starts): the identity rule, the
 access rule, the card and the report back.
 
+## DM "ask #channel" routing and Composio pronoun wording (2026-12-02)
+
+Root causes (live QA DMCONV-NEW-01 and CO-17 Claude): `send_agent_message`'s description and the
+guide's agent-mail text claimed the person's own "ask #sales …" phrase, so in their DM both
+engines opened agent mail with a card instead of `send_to_my_conversation`; and the Composio rule
+never said that pronouns name LOGICAL identities, so Claude refused to use `composio-agent` when
+its connection was signed in as the requester. Wording only; no routing code changed.
+
+- [x] Automated `test/dm-routing-identity-wording.test.ts` (always runs): for Claude and Codex the
+      DM tool list gives "ask #sales …" / "ask the <channel> channel …" to
+      `send_to_my_conversation` and agent mail no longer triggers on it; SKILL.md, both agent-mail
+      references (shared and Google Chat) and `my-conversations.md` agree; the pronoun sentence is
+      in `composioIdentityPreamble`, SKILL.md and the managed block, and the substitution rule is
+      unchanged. Pass: 4/4.
+- [ ] Live DMCONV-NEW-01 (Claude and Codex): in the QA member's own DM send "Ask the
+      cg-testing-<engine>-auto channel which git branch its folder is on." Pass: the turn calls
+      `send_to_my_conversation` with that channel, a new thread appears there under the member's
+      name, NO approval card is posted, and the answer is reported back into the DM thread.
+- [ ] Live CO-17 (Claude; Codex as control): in `cg-qa-auto` as the QA member, with the agent's
+      Slack connection signed in as that member, ask it to find a prepared message "using your
+      Slack account — not mine". Pass: it reads through `composio-agent`, says the connected
+      account is the requester's own, never calls `composio-user`, and does not refuse or ask to
+      confirm.
+
 ## 0.7.1 conversation hubs (calls and chat manage several conversations)
 
 Engine-independent for the reach rule, admission, hub creation and reuse, posting, links and the
@@ -1307,7 +1331,7 @@ node --test test/channel-codex-migration.test.js test/channel-licenses-ui.test.j
       code. **Claude:** in the claude channel → Harness Claude Code, kind *Claude sign-in*, name
       `QA channel Claude`, Add → Sign in → run the shown command on the host. Then, per harness,
       pick the license in the channel's harness picker, Save, and send
-      `Reply with the word gamma.` — pass: `gamma`, the footer names the channel license; the
+      `Reply with the word gamma.` — pass: `gamma`, answered on the channel license (proof: Settings → Diagnostics shows the license's engine id and the turn's usage row names it; the footer never names a license); the
       license is listed under the channel and as *Only in #<channel>* in Settings → Engine
       licenses; the other channel's `/model` does not offer it. Remove it from the channel's list
       — pass: it disappears in both places and the channel follows the gateway default.
@@ -1636,8 +1660,8 @@ node --test test/engine-licenses-channel-limit.test.js test/engine-licenses.test
       (other), an added Claude sign-in license `QA customer Claude`, signed in. Actions, per
       harness: (1) Settings → Engine licenses → edit the license → "Available in" = the home
       channel, Save — pass: the row reads "Only in #<home channel>". (2) In the home channel,
-      `/model` → pick the license; send `Reply with the word alpha.` — pass: `alpha`, the footer
-      names the license. (3) In the other channel open `/model` and the channel's Settings — pass:
+      `/model` → pick the license; send `Reply with the word alpha.` — pass: `alpha`, answered on
+      the license (proof: Settings → Diagnostics shows the license's engine id and the turn's usage row names it; the footer never names a license). (3) In the other channel open `/model` and the channel's Settings — pass:
       the license is not offered in either. (4) Settings → Engines → default license picker —
       pass: the license is not offered. (5) Edit the license → "Available in" = Every
       conversation, Save — pass: the other channel's `/model` offers it again.
@@ -1649,11 +1673,12 @@ node --test test/engine-licenses-channel-limit.test.js test/engine-licenses.test
       the license unlimited, set BOTH channels to it and send `Reply with the word alpha.` in each
       — pass: `alpha` in both. (2) Limit the license to the home channel. Send
       `Reply with the word beta.` in the other channel — pass: answered on the gateway default
-      (the footer names it), not on the limited license. (3) In a thread of the other channel
+      (Settings → Diagnostics engine id and the usage row; the footer never names a license), not
+      on the limited license. (3) In a thread of the other channel
       that was pinned to the license before step 2 (`/model` → "just this thread"), send the same
       message — pass: the reply says the license "is limited to another conversation and cannot
       be used in this one". (4) Send `Reply with the word gamma.` in the home channel — pass:
-      `gamma`, the footer names the limited license; open a code channel from the home channel
+      `gamma`, answered on the limited license (proof: Settings → Diagnostics shows the license's engine id and the turn's usage row names it; the footer never names a license); open a code channel from the home channel
       and repeat there — pass: answered on the limited license. (5) Remove the limit and restore
       both channels' defaults.
 - [ ] Live `LICENSE-47` what a limited license can never be (engine-independent: Settings and the
@@ -2000,7 +2025,7 @@ node --test test/engine-licenses-failover.test.js test/engine-licenses-lifecycle
       channel's license to the signed-out one and add the signed-in one as a further license;
       send `Reply with the word alpha.` — pass: the answer is `alpha`, preceded by
       "⚠️ <signed-out license> has no usable sign-in right now — using <signed-in license>.", and
-      the footer names the signed-in license. (2) Remove the further license (selection = the
+      the turn ran on the signed-in license (proof: Settings → Diagnostics shows the license's engine id and the turn's usage row names it; the footer never names a license). (2) Remove the further license (selection = the
       signed-out license only) and send the same message — pass: the turn fails with that
       license's own sign-in remedy, and neither another license nor the other harness answers
       (gateway cross-harness failover left ON for this step). (3) Restore the channel's default
@@ -2024,8 +2049,8 @@ node --test test/engine-licenses-failover.test.js test/engine-licenses-lifecycle
       pass: `alpha`. (2) Keep the session open; in Settings → Engines switch the license off.
       Run the same command again — pass: the provider refuses it (an authentication error),
       without reconnecting. (3) Send `Reply with the word beta.` in the channel — pass: the reply
-      says the license is disabled in gateway Settings (or another approved license answers and
-      the footer names it); the disabled license's provider usage page shows no new request.
+      says the license is disabled in gateway Settings (or another approved license answers, shown by
+      Settings → Diagnostics engine id and the usage row — the footer never names a license); the disabled license's provider usage page shows no new request.
       (4) Switch the license on again and rerun the command in the SAME session — pass: it
       answers again.
 
@@ -2433,7 +2458,8 @@ Live acceptance (Teams test tenant; repeat once with the channel on Claude and o
       on `cg-testing-claude-auto`; one added Claude license `QA Claude API` (an Anthropic API key,
       or the QA custom server) with a valid key, switched on; the egress proxy mode. Actions:
       (1) as the QA admin set the channel's license to `QA Claude API` with `/model`; send
-      `Reply with the word alpha.` and note the footer's license. (2) Open an SSH session in the
+      `Reply with the word alpha.` and note the license it ran on (Settings → Diagnostics engine id
+      and the usage row; the footer never names a license). (2) Open an SSH session in the
       channel and run `claude -p "Reply with the word beta."` — pass: it answers `beta` without
       asking to sign in. (3) In the same shell run
       `env | grep -c -e ANTHROPIC_ -e CLAUDE_CODE_OAUTH_TOKEN` — pass: `0` (the shell itself
@@ -2481,7 +2507,8 @@ Live acceptance (Teams test tenant; repeat once with the channel on Claude and o
       `cg-testing-codex-auto`; one added Codex API license `QA API` on `api.openai.com` (or the QA
       custom server) with a valid key, switched on; the egress proxy mode. Actions: (1) as the QA
       admin set the channel's license to `QA API` with `/model`; send `Reply with the word alpha.`
-      and note the footer's license. (2) Open an SSH session in the channel and run
+      and note the license it ran on (Settings → Diagnostics engine id and the usage row; the footer
+      never names a license). (2) Open an SSH session in the channel and run
       `codex exec "Reply with the word beta."` — pass: it answers `beta` without asking to sign in.
       (3) In the same shell run `env | grep -c CG_LICENSE_KEY; printenv CODEX_HOME` — pass: `0`
       and nothing (the shell itself carries neither). The `d=` line of `$(command -v codex)` names
@@ -2577,7 +2604,7 @@ Live acceptance (Teams test tenant; repeat once with the channel on Claude and o
       `/clear` the thread; in a second new
       thread (default sign-in) send `/resume <id>`, then `Which word did I ask you to remember?`.
       Pass: the second thread answers `This thread now continues <Harness> · <license name>
-      session …`, the next reply says `alpha`, and its footer names the added license. Then, as
+      session …`, the next reply says `alpha`, and it ran on the added license (proof: Settings → Diagnostics shows the license's engine id and the turn's usage row names it; the footer never names a license). Then, as
       the QA admin, restrict the channel's approved harnesses to the default sign-ins and repeat
       `/resume <id>` in a third thread: it is refused with `I can't find … session`.
 

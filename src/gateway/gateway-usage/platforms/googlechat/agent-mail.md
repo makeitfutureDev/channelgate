@@ -1,10 +1,16 @@
 # Ask another space's agent (agent mail)
 
-Use `gateway` → `send_agent_message` when the task needs what ANOTHER space's agent knows or can
-do — its memory, files, skills or connected accounts. Either the user named the space ("ask Sales
-Team what the pipeline is") or `search_agents` (see `references/agent-directory.md`) found it.
-Typical shape: the marketing space's agent asks the sales space's agent for the current pipeline,
-then uses the answer in its own work.
+Use `gateway` → `send_agent_message` when the task YOU are doing here needs what ANOTHER space's
+agent knows or can do — its memory, files, skills or connected accounts. Either the user asked you
+to consult a named space's agent for them ("check with the Sales Team agent and tell me …") or
+`search_agents` (see `references/agent-directory.md`) found it. Typical shape: the marketing
+space's agent asks the sales space's agent for the current pipeline, then uses the answer in its
+own work.
+
+**Not for the person's own request from their direct message.** In the person's OWN direct
+message, "ask Sales Team what the pipeline is" or "tell the <space> space to …" is their request
+to post there: use `send_to_my_conversation` with `channel` (`references/my-conversations.md`) — a
+new conversation in that space under their name, no card.
 
 Only **Google Chat spaces** can be reached from here. A Slack or Teams channel is on another chat
 platform, where this person's membership cannot be checked: the gateway refuses it, and you say so.

@@ -94,7 +94,7 @@ export function composioIdentitiesForRun({ clean = false, principalTrusted = tru
 // is built per run, per author, so there is no shared file to race. Deliberately engine-neutral and
 // content-free: server names and roles only, never a token, an address or an account label.
 export function composioIdentityPreamble({ user = false, agent = false, mode = "personal", sdkUserIds = {} } = {}) {
-  const ownership = " These logical identities do not establish the connected service owner; discover account metadata through the selected identity before claiming ownership. The agent identity is not necessarily shared across channels. Matching service owners never authorize substituting identities.";
+  const ownership = " These logical identities do not establish the connected service owner; discover account metadata through the selected identity before claiming ownership. The agent identity is not necessarily shared across channels. Matching service owners never authorize substituting identities. Pronouns select the LOGICAL identity, not a service-account owner: \"your account\" means `composio-agent` and \"my account\" means `composio-user`, even when both connections are signed in as the same person. A matching owner never authorizes using the other identity instead, and never blocks the identity the requester explicitly asked for: use it, and say that its connected account is the requester's own.";
   // QA-0925 (FSHARE-02): the routing lived only in the gateway-usage guide, and a Codex turn that
   // skipped that page pushed a PDF through the workbench as base64 instead. Every run that has a
   // Composio identity needs the one handoff rule, whichever engine and whichever pages it reads.
