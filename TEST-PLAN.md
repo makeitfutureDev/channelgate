@@ -938,8 +938,9 @@ instructions (`DM_ASK_ROUTING`), which are in the system prompt of every full-to
 - [x] Automated `test/dm-ask-server-instructions.test.ts` (always runs): over a real MCP client,
       for Claude and Codex a DM turn's server instructions carry the routing sentence, both tools
       are registered, the text stays one line and the critical clauses stay inside Codex's
-      namespace-line window; the SSH, agent-message and memory-review toolsets never name a tool
-      they do not offer. Pass: 3/3.
+      namespace-line window; a channel thread's copy keeps "ask #sales …" on agent mail (where
+      `send_to_my_conversation` cannot reach another channel); the SSH, agent-message and
+      memory-review toolsets never name a tool they do not offer. Pass: 4/4.
 - [ ] Live DMCONV-NEW-01 (Claude and Codex), as above, on a build with this change: Claude's
       transcript shows `send_to_my_conversation` (after a ToolSearch that selects it), no
       `send_agent_message`, no card. Codex unchanged.

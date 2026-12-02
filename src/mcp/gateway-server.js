@@ -505,20 +505,23 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
 export const NAMESPACE_LINE_WINDOW = 247;
 /** Which tool reaches another channel, stated where a deferring engine reads it before any tool search. */
 export const DM_ASK_ROUTING = "Reaching another channel: in the person's OWN direct message, their \"ask #sales …\", \"ask the <channel> channel …\" or \"tell #dev to …\" "
-  + "is their request: call send_to_my_conversation with `channel` (no card, opens a thread there under their name). "
-  + "send_agent_message (agent mail, approval card) is only for an answer YOUR task here needs, or when they ask you to consult that agent for them.";
+  + "is their request: call send_to_my_conversation with `channel` (no card, opens a thread there under their name); there, send_agent_message "
+  + "(agent mail, approval card) is only for an answer YOUR task needs or an explicit \"check with the agent in #sales and tell me\". "
+  + "From a channel thread, another channel is reached only with send_agent_message.";
 
 export function gatewayServerInstructions(ctx) {
   const full = ctx.toolset === "full";
   const parts = ["ChannelGate control plane."];
   if (ctx.progressReport && full) parts.push("`report_progress` (live progress plan) is available this turn.");
   parts.push("Tools here may be deferred: search this namespace by name before calling one unavailable.");
-  if (full) parts.push("Also: Slack/Teams posting, schedules, background work, approvals, memory, settings, skills.");
-  // Claude Code defers these tools: before a ToolSearch it sees only their NAMES, so the routing
-  // rule in their descriptions arrives too late and "ask the <channel> channel …" reads as agent
-  // mail by name alone. The server instructions are in its system prompt every turn.
-  if (full) parts.push(DM_ASK_ROUTING);
-  else if (ctx.toolset === SSH_TOOLSET) parts.push("Also: Slack/Teams posting, schedules, memory, settings, skills.");
+  if (full) {
+    parts.push("Also: Slack/Teams posting, schedules, background work, approvals, memory, settings, skills.");
+    // Claude Code defers these tools: before a ToolSearch it sees only their NAMES, so the routing
+    // rule in their descriptions arrives too late and "ask the <channel> channel …" reads as agent
+    // mail by name alone. The server instructions are in its system prompt every turn. The rule
+    // names both places because the instructions cannot tell a DM from a channel thread.
+    parts.push(DM_ASK_ROUTING);
+  } else if (ctx.toolset === SSH_TOOLSET) parts.push("Also: Slack/Teams posting, schedules, memory, settings, skills.");
   else parts.push("Reduced tool set: channel memory and conversation tools.");
   return parts.join(" ");
 }
