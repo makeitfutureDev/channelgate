@@ -75,6 +75,7 @@ import { postNotice } from "./platforms/notify.js";
 import { startLicenseVerification } from "./ee/license.js";
 import { startUsageReporting } from "./ee/limits.js";
 import { startSystemHealth } from "./gateway/system-health.js";
+import { WHISPER_REPAIR_HINT, whisperStatus } from "./gateway/whisper-status.ts";
 
 // One warn line per channel whose stored custom work folder the boundary refuses.
 async function auditStoredWorkDirs() {
@@ -332,6 +333,12 @@ async function main() {
     // source and that date are said out loud at boot, and warned about three days ahead.
     if (check.auth?.login?.summary) console.log(`[gateway] ${id} login: ${check.auth.login.summary}`);
     if (check.auth?.expiring) console.warn(`[gateway] WARNING: ${check.auth.expiring}`);
+  }
+  // Voice notes "on" with nothing installed silently fell through to Slack's transcript on every
+  // clip. Say it at boot; Settings → Voice notes shows the same missing pieces.
+  const whisper = whisperStatus();
+  if (whisper.enabled && !whisper.ready) {
+    console.warn(`[gateway] WARNING: local voice transcription is on but not installed (missing: ${whisper.missing.join(", ")}). ${WHISPER_REPAIR_HINT}`);
   }
   // Prime the shared picker/admin catalog from each harness before chat connects. Discovery is
   // best-effort and self-contained: an unavailable/old CLI leaves the bundled fallback intact.

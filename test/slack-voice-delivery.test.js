@@ -126,6 +126,8 @@ process.stdout.write('you');
     process.env.WHISPER_FFMPEG_PATH = ffmpeg;
     process.env.WHISPER_CLI_PATH = whisper;
     process.env.WHISPER_MODEL_PATH = path.join(dir, 'model');
+    // An installed gateway has its model on disk: local Whisper is only tried when it is.
+    await writeFile(process.env.WHISPER_MODEL_PATH, 'model fixture');
     let downloads = 0;
     globalThis.fetch = async url => {
       if (String(url) === 'https://files.slack.com/silent.wav') {
@@ -149,3 +151,40 @@ process.stdout.write('you');
     assert.equal(client.posts.some(p => p.blocks?.[0]?.text?.type === 'plain_text'), false);
   });
 }
+
+// Regression: a system-service install had Voice notes "on" (an unset setting) with no ffmpeg,
+// whisper.cpp or model. Every clip failed locally and Slack answered "disabled or unavailable",
+// while the admin UI showed the feature as active.
+test('Whisper on but not installed: no raw-audio download, and the reply names what is missing', async (t) => {
+  const dir = tempDir('cg-test-whisper-missing-');
+  const envNames = ['WHISPER_FFMPEG_PATH', 'WHISPER_CLI_PATH', 'WHISPER_MODEL_PATH'];
+  const previousEnv = envNames.map(name => process.env[name]);
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    envNames.forEach((name, index) => { if (previousEnv[index] === undefined) delete process.env[name]; else process.env[name] = previousEnv[index]; });
+  });
+  process.env.WHISPER_FFMPEG_PATH = path.join(dir, 'absent-ffmpeg');
+  process.env.WHISPER_CLI_PATH = path.join(dir, 'absent-whisper-cli');
+  process.env.WHISPER_MODEL_PATH = path.join(dir, 'absent-model');
+  const fetched = [];
+  globalThis.fetch = async (url) => {
+    fetched.push(String(url));
+    if (String(url) === 'https://slack.com/api/files.info') return Response.json({ ok: true, file: { id: 'F_PENDING', transcription: { status: 'processing' } } });
+    throw new Error(`unexpected fetch ${url}`);
+  };
+  saveSettings({ whisperEnabled: true, slackBotToken: 'xoxb-test-voice' });
+  await setUser('U_VOICE', { approved: true });
+  const before = backend.calls.spawn.length;
+  const client = slack(async () => {});
+  const pending = { id: 'F_PENDING', name: 'voice.wav', mimetype: 'audio/wav', url_private_download: 'https://files.slack.com/pending.wav', transcription: { status: 'processing' } };
+  await processMessageEvent({ type: 'message', channel: 'D_VOICE_MISSING', channel_type: 'im', user: 'U_VOICE', text: '', files: [pending], ts: '3002.001' }, client, { botUserId: 'U_BOT' });
+  assert.equal(backend.calls.spawn.length, before, 'no engine starts without a transcript');
+  assert.deepEqual(fetched, ['https://slack.com/api/files.info'], 'the raw audio is never downloaded for a doomed local attempt');
+  const notice = client.posts.find(p => /🎙️/.test(p.text || ''));
+  assert.ok(notice, JSON.stringify(client.posts));
+  assert.match(notice.text, /turned on but not installed on this server \(missing: ffmpeg, whisper\.cpp, speech model\)/);
+  assert.match(notice.text, /npm run whisper:install/);
+  assert.match(notice.text, /Generate transcript/);
+  assert.doesNotMatch(notice.text, /disabled or unavailable/);
+});

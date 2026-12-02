@@ -2,6 +2,14 @@
 
 ## 0.7.1 — in development
 
+- Voice notes: a system-service install now installs local Whisper for the account the gateway
+  runs as. Before, `npm run setup` saved the answer and the downloads under the home of whoever
+  ran it (usually root), so the service had voice notes "on" with nothing installed and every
+  clip failed. Settings → Voice notes now says when the switch is on but Whisper, its model or
+  `ffmpeg` is missing, the gateway logs it at startup, and a voice note that cannot be transcribed
+  names what is missing and how to install it instead of "disabled or unavailable". To repair an
+  existing service install, run `sudo bash scripts/install-systemd.sh --with-whisper`.
+
 - Slack: a message sent while the gateway is reconnecting to Slack is no longer lost. Until the
   gateway has confirmed it is still in the channel, it now replies "I'm reconnecting to Slack…
   please wait" and answers the message automatically once the connection is back. Before, the

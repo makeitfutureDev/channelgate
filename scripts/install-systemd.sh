@@ -2,10 +2,14 @@
 # Install a hardened system service. Run as root; the daemon itself runs as a dedicated account.
 set -euo pipefail
 START_SERVICE=1
-if [ "$#" -gt 0 ]; then
-  [ "$#" -eq 1 ] && [ "$1" = "--no-start" ] || { echo "Usage: install-systemd.sh [--no-start]"; exit 2; }
-  START_SERVICE=0
-fi
+WHISPER_ARGS=()
+for arg in "$@"; do
+  case "$arg" in
+    --no-start) START_SERVICE=0 ;;
+    --with-whisper|--without-whisper) WHISPER_ARGS+=("$arg") ;;
+    *) echo "Usage: install-systemd.sh [--no-start] [--with-whisper|--without-whisper]"; exit 2 ;;
+  esac
+done
 [ "$(uname -s)" = "Linux" ] || { echo "systemd packaging is Linux-only"; exit 2; }
 [ "$(id -u)" -eq 0 ] || { echo "Run as root: sudo bash scripts/install-systemd.sh"; exit 1; }
 for required in systemctl loginctl podman newuidmap newgidmap runuser flock; do
@@ -152,6 +156,31 @@ run_as_service podman info --format '{{.Host.Security.Rootless}}' | grep -qx tru
   echo "Rootless Podman is not usable as $SERVICE_USER"; exit 1;
 }
 run_as_service "$NODE_BIN" "$APP_DIR/scripts/build-image.mjs" --cli podman
+
+# Local Whisper (voice notes) belongs to the daemon's OWN runtime root. `npm run setup` recorded
+# the operator's choice in the runtime root of whoever ran it, so carry that choice over (an
+# explicit flag, CG_INSTALL_WHISPER or the service's existing setting wins), install the host
+# package as root, then provision the runtime and models as the service account. A failure never
+# aborts the install: the setting stays on and the admin UI names what is missing.
+SETUP_HOME="$HOME"
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+  SETUP_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+fi
+SETUP_ROOT="${CHANNELGATE_DIR:-$SETUP_HOME/.channelgate}"
+if ! WHISPER_FLAG="$("$NODE_BIN" "$APP_DIR/scripts/service-whisper-choice.ts" \
+  --service-settings "$SERVICE_HOME/config/settings.json" --setup-settings "$SETUP_ROOT/config/settings.json" "${WHISPER_ARGS[@]}")"; then
+  exit 2
+fi
+if [ "$WHISPER_FLAG" = "--with-whisper" ]; then
+  echo "→ Installing local Whisper host dependencies (ffmpeg)…"
+  if ! "$NODE_BIN" "$APP_DIR/scripts/install-whisper.mjs" --deps-only; then
+    echo "⚠ ffmpeg could not be installed — local voice transcription stays unavailable until it is."
+  fi
+fi
+if ! run_as_service "$NODE_BIN" "$APP_DIR/scripts/configure-whisper.mjs" "$WHISPER_FLAG"; then
+  echo "⚠ Local Whisper setup failed — the gateway starts without local voice transcription."
+  echo "  Settings → Voice notes names what is missing; re-run this installer with --with-whisper to repair it."
+fi
 
 # Retire the pre-rename unit BEFORE writing the new one: both ExecStart the same checkout against
 # the same runtime root, and the daemon's singleton lock would make the second one crash-loop.

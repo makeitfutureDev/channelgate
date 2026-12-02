@@ -78,6 +78,22 @@ assets independently:
 npm run whisper:install
 ```
 
+On a **system-service install** (`sudo bash scripts/install-systemd.sh`), the daemon runs as the
+`channelgate` account with its own runtime root (`/var/lib/channelgate`), not the home of whoever
+ran `npm run setup`. Setup therefore only records your answer; the service installer carries it
+over (an explicit `--with-whisper`/`--without-whisper`, `CG_INSTALL_WHISPER` or the service's
+existing setting take precedence), installs `ffmpeg` as root and provisions the Whisper runtime and
+models as the service account. To add or repair Whisper on an existing service install, re-run
+`sudo bash scripts/install-systemd.sh --with-whisper`, or install `ffmpeg` as root and run
+`npm run whisper:install` **as the service account** with `HOME` and `CHANNELGATE_DIR` set to its
+runtime root. Running `npm run whisper:install` as root installs into root's home, where the
+daemon never looks.
+
+**Settings → Voice notes** shows whether local Whisper is actually installed: when the switch is on
+but `ffmpeg`, `whisper.cpp` or the speech model is missing, the card names the missing pieces, the
+daemon logs a warning at boot, and a voice note that cannot be transcribed says the same thing in
+chat instead of a generic "disabled or unavailable".
+
 #### The systemd service (starts at boot, restarts on failure)
 
 The service is a separate, root-only step because it creates a dedicated non-login account and
@@ -357,7 +373,9 @@ the repo—back it up if you want to preserve config/sessions. Advanced deployme
   must be **@mentioned** (DMs need neither). New channels are fail-closed.
 - **Images come back as "HTML"/can't read** — the Slack app needs the `files:read` scope; update
   the manifest and **reinstall** the app.
-- **Voice transcript is unavailable** — if local Whisper is enabled, run `npm run whisper:install`
+- **Voice transcript is unavailable** — check **Settings → Voice notes**: if it says the switch is on
+  but not installed, it names what is missing. Run `npm run whisper:install` as the account the
+  daemon runs as (on a system-service install: `sudo bash scripts/install-systemd.sh --with-whisper`)
   and follow the missing `ffmpeg` guidance. Otherwise click **Generate transcript** on the Slack
   voice note, then mention the bot again or react 🤖. Setup treats selected local provisioning
   failure as fatal; an update warns and keeps the gateway online.
