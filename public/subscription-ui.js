@@ -17,15 +17,28 @@ export function createSubscriptionUi() {
   function meter(window) {
     return `<progress max="100" value="${window.usedPercent}" aria-label="${esc(window.label)} usage">${percent(window.usedPercent)}%</progress><strong>${percent(window.usedPercent)}%</strong>`;
   }
-  // One compact meter per subscription: a short line on wide screens, a ring when narrow. The
-  // ring is SVG attributes (no inline style) so it renders under the page's nonce-only CSP.
+  // One compact meter per subscription, grouped by harness (Claude, Codex, …). Where the header
+  // has room each meter is its name, a short line and the percentage; where it does not, the
+  // page sets data-fit="compact" on the list and each group becomes its harness label and one
+  // ring per subscription. The details live in data-tip (the page's own tooltip) and the
+  // aria-label. The ring is SVG attributes (no inline style) so it renders under the page's
+  // nonce-only CSP.
+  const SHORT_HARNESS = { claude: "Claude", codex: "Codex" };
   function summary(rows) {
-    return rows.filter(isSubscription).map((row) => {
-      const strongest = windows(row).sort((a, b) => b.usedPercent - a.usedPercent)[0];
-      const detail = `${row.stale ? "Stale · " : ""}${strongest ? `${strongest.label} ${percent(strongest.usedPercent)}% · ${reset(strongest.resetsAt)}` : "Usage unavailable"}`;
+    const groups = new Map();
+    for (const row of rows.filter(isSubscription)) {
+      const key = typeof row.harness === "string" && row.harness ? row.harness : "other";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    }
+    const item = (row) => {
+      const all = windows(row).sort((a, b) => b.usedPercent - a.usedPercent);
+      const strongest = all[0];
+      const lines = [row.name, ...(row.stale ? ["Stale data"] : []), ...(all.length ? all.map((window) => `${window.label} ${percent(window.usedPercent)}% · ${reset(window.resetsAt)}`) : ["Usage unavailable"])];
       const ring = `<svg class="subscription-ring" viewBox="0 0 20 20" aria-hidden="true"><circle class="ring-track" cx="10" cy="10" r="7.5" pathLength="100"/>${strongest ? `<circle class="ring-value" cx="10" cy="10" r="7.5" pathLength="100" stroke-dasharray="${Math.max(0, Math.min(100, strongest.usedPercent))} 100"/>` : ""}</svg>`;
-      return `<div class="subscription-quick ${strongest ? severity(strongest.usedPercent) : "unavailable"}${row.stale ? " stale" : ""}" title="${esc(row.name)} · ${esc(detail)}"><span class="subscription-quick-name">${esc(row.name)}</span>${strongest ? `<progress max="100" value="${strongest.usedPercent}" aria-label="${esc(row.name)} ${esc(strongest.label)} usage">${percent(strongest.usedPercent)}%</progress>` : ""}${ring}<strong>${strongest ? `${percent(strongest.usedPercent)}%` : "—"}</strong></div>`;
-    }).join("");
+      return `<div class="subscription-quick ${strongest ? severity(strongest.usedPercent) : "unavailable"}${row.stale ? " stale" : ""}" tabindex="0" role="img" aria-label="${esc(lines.join(" · "))}" data-tip="${esc(lines.join("\n"))}"><span class="subscription-quick-name">${esc(row.name)}</span>${strongest ? `<progress max="100" value="${strongest.usedPercent}" aria-hidden="true">${percent(strongest.usedPercent)}%</progress>` : ""}${ring}<strong>${strongest ? `${percent(strongest.usedPercent)}%` : "—"}</strong></div>`;
+    };
+    return [...groups].map(([key, items]) => `<div class="subscription-quick-group" data-harness="${esc(key)}"><span class="subscription-quick-harness" aria-hidden="true">${esc(SHORT_HARNESS[key] || (key === "other" ? "Other" : key))}</span>${items.map(item).join("")}</div>`).join("");
   }
   function expiry(value) {
     const minutes = Math.ceil((Date.parse(value) - Date.now()) / 60_000);

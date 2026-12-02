@@ -5490,6 +5490,19 @@ never alter production credentials or send real access tokens to fixture servers
   no admin API privileges and no access to other users' threads. API cache remains shared with
   the admin page; opening the viewer cannot trigger an engine or token refresh. Exercise these
   routes in `test/activity.test.js` plus the generated-browser and Chromium Activity suites.
+- Compact header meters (2026-12-02, engine-independent: the strip reads cached quota data
+  and runs no Claude/Codex turn; both harness groups must be exercised). Special fixture: the
+  Activity router with seven synthetic subscriptions — two `harness: "claude"` (20%, one with no
+  windows) and five `harness: "codex"` (12%, 91%, 0%, 0%, 20%) with long names such as
+  `Codex · ocrinvoices@smartorganization.ro` and two windows each. In Chromium at 2400px require
+  `#subscription-quick[data-fit=full]`, names and percentages in Claude-then-Codex order and a
+  52px single-row header. Resize to 2000, 1500, 1000 and 420px: require `data-fit=compact`, a
+  "Claude" label with two rings and a "Codex" label with five, no names or percentages, the 91%
+  ring red, and no horizontal overflow. Hover the 91% ring: a tooltip names `Codex · contact eu`
+  and lists both windows with percentage and reset text, stays inside the window (also for the
+  first ring at 420px) and closes on pointer leave and Escape; Tab focus and a touch tap show the
+  same tooltip. Require no page or CSP errors. Unit coverage: `test/activity-page.test.js`
+  ("subscription strip …").
 - Shared gateway cache (2026-11-12): concurrently request admin Subscriptions and two approved
   Activity sessions, including manual Refresh and reload. Require identical readings and only
   one upstream quota request per harness for ten minutes, even at the exact expiry boundary.

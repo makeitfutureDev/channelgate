@@ -2,6 +2,11 @@
 
 ## 0.7.1 — in development
 
+- Activity: when the subscription meters do not fit in the header, they now collapse to a
+  **Claude** label with one usage circle per Claude subscription and a **Codex** label with its
+  circles, without names. Hover, focus or tap a circle for the account name and every limit with
+  its reset time. The switch is measured from the actual space instead of a fixed 1500px width,
+  so a wide window with many subscriptions no longer pushes the page links to a second row.
 - Teams and Google Chat: a reminder or schedule set to notify a person now really pings them
   (on Teams inside the Acknowledge card too), and on Google Chat a channel-wide one pings the whole
   space. Teams bots cannot mention a whole channel, so a channel-wide reminder there posts without
