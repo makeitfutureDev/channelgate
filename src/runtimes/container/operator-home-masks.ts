@@ -92,7 +92,14 @@ export function credentialMaskCandidates({ env = process.env as Env, home = os.h
   ];
   // The operator's Codex login: codexAuthCandidates' host entry ($CODEX_HOME or ~/.codex). The
   // gateway's own engine-home candidate is under engine-state and already covered.
-  for (const file of codexAuthCandidates({ env })) out.push({ path: file, dir: false, reason: "the operator's Codex login", renamed: true });
+  // Codex keeps MCP OAuth tokens in `$CODEX_HOME/.credentials.json` when no OS keyring is available
+  // (a headless server): the same kind of secret, in the same directory, hidden the same way.
+  // Skipped when it is the Claude login path already listed (CODEX_HOME = CLAUDE_CONFIG_DIR).
+  for (const file of codexAuthCandidates({ env })) {
+    out.push({ path: file, dir: false, reason: "the operator's Codex login", renamed: true });
+    const oauth = path.join(path.dirname(file), ".credentials.json");
+    if (!out.some((entry) => entry.path === oauth)) out.push({ path: oauth, dir: false, reason: "the operator's Codex MCP OAuth tokens", renamed: true });
+  }
   // The daemon's bootstrap environment files: `.env` in its working directory (server.js
   // process.loadEnvFile) and a system install's `service.env` (scripts/install-systemd.sh).
   out.push({ path: path.join(cwd, ".env"), dir: false, reason: "the daemon's bootstrap .env" });

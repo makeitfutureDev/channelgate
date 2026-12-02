@@ -96,11 +96,12 @@ test("admin home-mount run: the gateway's credential stores are masked at their 
     }
     // The login files a refresh replaces by rename are hidden by masking their DIRECTORY: no mount
     // sits on the login file's own dentry, so a host rename has nothing to detach.
-    const logins = { [env.CLAUDE_CONFIG_DIR]: path.join(env.CLAUDE_CONFIG_DIR, ".credentials.json"), [env.CODEX_HOME]: path.join(env.CODEX_HOME, "auth.json") };
-    for (const [dir, file] of Object.entries(logins)) {
+    // The Codex directory also hides its MCP OAuth fallback store (review 3, observation 4).
+    const logins = { [env.CLAUDE_CONFIG_DIR]: [path.join(env.CLAUDE_CONFIG_DIR, ".credentials.json")], [env.CODEX_HOME]: [path.join(env.CODEX_HOME, "auth.json"), path.join(env.CODEX_HOME, ".credentials.json")] };
+    for (const [dir, files] of Object.entries(logins)) {
       assert.equal(masks[dir]?.type, "tmpfs", `${dir} is masked by a tmpfs`);
-      assert.deepEqual(masks[dir]?.hides, [file], `${dir}'s mask hides ${file}`);
-      assert.ok(!t.container.mounts.some((m) => m.target === file), `no mount sits on ${file} itself`);
+      assert.deepEqual(masks[dir]?.hides, files, `${dir}'s mask hides ${files.join(", ")}`);
+      for (const file of files) assert.ok(!t.container.mounts.some((m) => m.target === file), `no mount sits on ${file} itself`);
     }
     assert.equal(Object.keys(masks).length, dirs.length + files.length + 2, `nothing else is masked: ${Object.keys(masks).join(", ")}`);
     // Every gateway engine home and license sign-in directory sits under the engine-state mask.
@@ -133,7 +134,7 @@ test("admin home-mount run: the gateway's credential stores are masked at their 
     }
     for (const file of files) assert.ok(volumes.includes(`/dev/null:${file}:ro`), `argv carries -v /dev/null:${file}:ro`);
     for (const dir of [...dirs, ...Object.keys(logins)]) assert.ok(tmpfs.some((spec) => spec.startsWith(`${dir}:`) && /notmpcopyup/.test(spec)), `argv carries --tmpfs ${dir}`);
-    for (const file of Object.values(logins)) assert.ok(!volumes.some((v) => v.includes(file)), `argv never binds ${file}`);
+    for (const file of Object.values(logins).flat()) assert.ok(!volumes.some((v) => v.includes(file)), `argv never binds ${file}`);
     const projects = path.join(env.CLAUDE_CONFIG_DIR, "projects");
     assert.ok(volumes.includes(`${projects}:${projects}`), "argv binds the session histories back");
     assert.ok(args.indexOf(`${home}:${home}`) < args.indexOf(`/dev/null:${files[0]}:ro`), "the masks follow the home bind");
@@ -141,7 +142,7 @@ test("admin home-mount run: the gateway's credential stores are masked at their 
     // The per-attempt note names the hidden stores and this run's exact mask paths.
     const note = containerAccessNote(t);
     assert.match(note, /gateway's own credential stores/);
-    for (const file of [...files, ...Object.values(logins)]) assert.ok(note.includes(JSON.stringify(file)), `the note lists ${file}`);
+    for (const file of [...files, ...Object.values(logins).flat()]) assert.ok(note.includes(JSON.stringify(file)), `the note lists ${file}`);
   });
 });
 
@@ -539,5 +540,28 @@ test("a first host sign-in into a directory the gateway created stays hidden and
       assert.equal(masksOf(before).find((m) => m.hides?.includes(login))?.target, path.dirname(login));
     }
     assert.equal(containerMountFingerprint(after), containerMountFingerprint(before));
+  });
+});
+
+// PR #447 review 3, observation 4: without an OS keyring Codex stores MCP OAuth tokens in
+// `$CODEX_HOME/.credentials.json`. It is hidden by the Codex login-directory mask, never bound back.
+test("Codex's MCP OAuth fallback store is hidden with the Codex login, never bound back", async () => {
+  await withHome((home) => {
+    const env = standardLayout(home);
+    touch(path.join(env.CODEX_HOME, ".credentials.json"), "placeholder");
+    touch(path.join(env.CODEX_HOME, "config.toml"), "placeholder");
+    return env;
+  }, (home, env) => {
+    const oauth = path.join(env.CODEX_HOME, ".credentials.json");
+    const t = adminTarget("codex-mcp-oauth");
+    const hider = masksOf(t).find((m) => m.hides?.includes(oauth));
+    assert.equal(hider?.target, env.CODEX_HOME, "hidden by the Codex directory mask");
+    assert.ok(hider.hides.includes(path.join(env.CODEX_HOME, "auth.json")));
+    assert.ok(!t.container.mounts.some((m) => m.kind === "mask-passthrough" && (m.source === oauth || m.target === oauth)), "never bound back");
+    assert.ok(passthroughOf(t).some((m) => m.target === path.join(env.CODEX_HOME, "config.toml")), "other entries still are");
+    // One login directory for both CLIs: the shared name is listed once.
+    const shared = credentialMaskCandidates({ home, env: { CODEX_HOME: env.CLAUDE_CONFIG_DIR } })
+      .filter((c) => c.path === path.join(env.CLAUDE_CONFIG_DIR, ".credentials.json"));
+    assert.equal(shared.length, 1);
   });
 });
