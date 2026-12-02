@@ -3,7 +3,7 @@
 // proves what is masked inside it, where the paths come from, and that nothing else changes.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createFakeCli, inspectLine } from "./container-fake-cli.js";
 import { ensureTestEnv, tempDir } from "./helpers.js";
@@ -72,6 +72,9 @@ function standardLayout(home, { root = path.join(home, ".channelgate"), claude =
 
 const adminTarget = (slug, settings = ON) => resolveRuntime(slug, { platform: "slack", channelId: `C-${slug}`, adminMode: true }, { isAdminAuthor: true, settings });
 const masksOf = (t) => t.container.mounts.filter((m) => m.kind === "mask");
+const passthroughOf = (t) => t.container.mounts.filter((m) => m.kind === "mask-passthrough");
+// Every path a mask hides: a login directory mask stands in for the login files it hides.
+const hiddenOf = (masks) => masks.flatMap((m) => m.hides?.length ? m.hides : [m.target]);
 const byTarget = (masks) => Object.fromEntries(masks.map((m) => [m.target, m]));
 
 test("admin home-mount run: the gateway's credential stores are masked at their resolved paths", async () => {
@@ -83,7 +86,7 @@ test("admin home-mount run: the gateway's credential stores are masked at their 
     for (const dir of dirs) {
       assert.equal(masks[dir]?.type, "tmpfs", `${dir} is hidden by a tmpfs`);
     }
-    const files = [path.join(root, ".backup-key"), path.join(env.CLAUDE_CONFIG_DIR, ".credentials.json"), path.join(env.CODEX_HOME, "auth.json")];
+    const files = [path.join(root, ".backup-key")];
     for (const file of files) {
       assert.deepEqual(
         { type: masks[file]?.type, source: masks[file]?.source, mode: masks[file]?.mode },
@@ -91,20 +94,36 @@ test("admin home-mount run: the gateway's credential stores are masked at their 
         `${file} is hidden by a read-only /dev/null bind`,
       );
     }
-    assert.equal(Object.keys(masks).length, dirs.length + files.length, `nothing else is masked: ${Object.keys(masks).join(", ")}`);
+    // The login files a refresh replaces by rename are hidden by masking their DIRECTORY: no mount
+    // sits on the login file's own dentry, so a host rename has nothing to detach.
+    const logins = { [env.CLAUDE_CONFIG_DIR]: path.join(env.CLAUDE_CONFIG_DIR, ".credentials.json"), [env.CODEX_HOME]: path.join(env.CODEX_HOME, "auth.json") };
+    for (const [dir, file] of Object.entries(logins)) {
+      assert.equal(masks[dir]?.type, "tmpfs", `${dir} is masked by a tmpfs`);
+      assert.deepEqual(masks[dir]?.hides, [file], `${dir}'s mask hides ${file}`);
+      assert.ok(!t.container.mounts.some((m) => m.target === file), `no mount sits on ${file} itself`);
+    }
+    assert.equal(Object.keys(masks).length, dirs.length + files.length + 2, `nothing else is masked: ${Object.keys(masks).join(", ")}`);
     // Every gateway engine home and license sign-in directory sits under the engine-state mask.
     for (const dir of [claudeEngineHome(), codexEngineHome(), licenseLoginHome("claude-lic-0123abcd")]) {
       assert.ok(dir.startsWith(`${path.join(root, "engine-state")}${path.sep}`), `${dir} is under engine-state`);
     }
-    // What stays visible: the database, the control socket dir, session histories, repositories.
+    // What stays visible: the database, the control socket dir and repositories are under no mask;
+    // the session histories and the rest of the login directories are bound back over their masks.
     const all = Object.keys(masks);
-    for (const visible of [path.join(root, "gateway.db"), path.join(root, "run"), path.join(env.CLAUDE_CONFIG_DIR, "projects"), path.join(env.CLAUDE_CONFIG_DIR, "history.jsonl"), path.join(env.CODEX_HOME, "sessions"), path.join(home, "Code")]) {
+    for (const visible of [path.join(root, "gateway.db"), path.join(root, "run"), path.join(home, "Code")]) {
       assert.ok(!all.some((m) => visible === m || visible.startsWith(`${m}${path.sep}`)), `${visible} stays visible`);
     }
-    assert.ok(!all.includes(env.CLAUDE_CONFIG_DIR) && !all.includes(env.CODEX_HOME), "the login directories themselves are not hidden");
+    const back = Object.fromEntries(passthroughOf(t).map((m) => [m.target, m]));
+    assert.deepEqual(Object.keys(back).sort(), [
+      path.join(env.CLAUDE_CONFIG_DIR, "history.jsonl"),
+      path.join(env.CLAUDE_CONFIG_DIR, "projects"),
+      path.join(env.CODEX_HOME, "sessions"),
+    ].sort(), "every other entry of the login directories is bound back, and nothing more");
+    assert.deepEqual([back[path.join(env.CLAUDE_CONFIG_DIR, "projects")].type, back[path.join(env.CLAUDE_CONFIG_DIR, "history.jsonl")].type], ["bind", "bind-file"]);
+    for (const m of Object.values(back)) assert.equal(m.source, m.target, "bound back at its identical path, read-write");
 
-    // The create argv the backend produces: a tmpfs per directory, a /dev/null ro bind per file,
-    // both after the home bind. Docker and podman accept both shapes.
+    // The create argv: a tmpfs per directory mask (login directories included), a /dev/null ro
+    // bind per file mask, the passthrough binds — all after the home bind.
     const args = buildCreateArgs(t, { uidStrategy: "keep-id", supportsInit: true }, { fingerprint: "c1-test" });
     const volumes = [];
     const tmpfs = [];
@@ -113,13 +132,16 @@ test("admin home-mount run: the gateway's credential stores are masked at their 
       if (args[i] === "--tmpfs") tmpfs.push(args[i + 1]);
     }
     for (const file of files) assert.ok(volumes.includes(`/dev/null:${file}:ro`), `argv carries -v /dev/null:${file}:ro`);
-    for (const dir of dirs) assert.ok(tmpfs.some((spec) => spec.startsWith(`${dir}:`) && /notmpcopyup/.test(spec)), `argv carries --tmpfs ${dir}`);
-    assert.ok(args.indexOf(`${home}:${home}`) < args.indexOf(`/dev/null:${files[1]}:ro`), "the masks follow the home bind");
+    for (const dir of [...dirs, ...Object.keys(logins)]) assert.ok(tmpfs.some((spec) => spec.startsWith(`${dir}:`) && /notmpcopyup/.test(spec)), `argv carries --tmpfs ${dir}`);
+    for (const file of Object.values(logins)) assert.ok(!volumes.some((v) => v.includes(file)), `argv never binds ${file}`);
+    const projects = path.join(env.CLAUDE_CONFIG_DIR, "projects");
+    assert.ok(volumes.includes(`${projects}:${projects}`), "argv binds the session histories back");
+    assert.ok(args.indexOf(`${home}:${home}`) < args.indexOf(`/dev/null:${files[0]}:ro`), "the masks follow the home bind");
 
     // The per-attempt note names the hidden stores and this run's exact mask paths.
     const note = containerAccessNote(t);
     assert.match(note, /gateway's own credential stores/);
-    for (const file of files) assert.ok(note.includes(JSON.stringify(file)), `the note lists ${file}`);
+    for (const file of [...files, ...Object.values(logins)]) assert.ok(note.includes(JSON.stringify(file)), `the note lists ${file}`);
   });
 });
 
@@ -141,7 +163,7 @@ test("a credential store outside the home, or a missing one, is not masked", asy
 
 test("a moved runtime root, CLAUDE_CONFIG_DIR and CODEX_HOME are followed", async () => {
   await withHome((home) => standardLayout(home, { root: path.join(home, "srv", "cg-root"), claude: path.join(home, "alt", "claude-cfg"), codex: path.join(home, "alt", "codex-home") }), (home, env) => {
-    const targets = masksOf(adminTarget("cred-moved")).map((m) => m.target);
+    const targets = hiddenOf(masksOf(adminTarget("cred-moved")));
     for (const expected of [
       path.join(env.CHANNELGATE_DIR, "config"),
       path.join(env.CHANNELGATE_DIR, "engine-state"),
@@ -289,4 +311,84 @@ test("ensureUp: a running admin container whose mask fell off is rebuilt before 
     assert.equal(h.logs.filter((m) => /could not verify the operator-home masks/.test(m)).length, 1);
     h.reaper.stopTimer?.();
   });
+});
+
+// fire128 ADMIN-HOME-MASKS-01 (Codex): a recreated admin container showed the operator's
+// `.credentials.json` as a regular file during a turn. The /dev/null bind sat on the login file's
+// own dentry; Claude Code's refresh renames a new file over it, the kernel detaches the bind, and
+// the check in ensureUp runs only before the next exec. The login directory is masked instead.
+test("a login refresh by rename changes nothing the container sees: no mount on the login file, same spec after the rename", async () => {
+  await withHome((home) => standardLayout(home), (home, env) => {
+    const claudeLogin = path.join(env.CLAUDE_CONFIG_DIR, ".credentials.json");
+    const codexLogin = path.join(env.CODEX_HOME, "auth.json");
+    const before = adminTarget("cred-rename");
+    const spec = (t) => t.container.mounts.filter((m) => m.kind === "mask" || m.kind === "mask-passthrough");
+    for (const login of [claudeLogin, codexLogin]) {
+      assert.ok(!before.container.mounts.some((m) => m.target === login || m.source === login), `${login} is neither a mount target nor a source`);
+      // The hiding mount sits on the login DIRECTORY, which a refresh never replaces.
+      const hider = masksOf(before).find((m) => m.hides?.includes(login));
+      assert.equal(hider?.target, path.dirname(login));
+    }
+    // The host refreshes both logins the way the CLIs do: write a sibling, rename it over.
+    for (const login of [claudeLogin, codexLogin]) {
+      touch(`${login}.tmp.4242`, "new placeholder");
+      renameSync(`${login}.tmp.4242`, login);
+    }
+    const after = adminTarget("cred-rename");
+    assert.deepEqual(spec(after), spec(before), "the refresh does not change the mask spec");
+    assert.equal(containerMountFingerprint(after), containerMountFingerprint(before), "so it does not churn the container either");
+  });
+});
+
+test("a login sibling, an aliasing link or an unbindable name is never bound back", async () => {
+  const outside = tempDir("cg-outside-alias-");
+  touch(path.join(outside, "secret.txt"));
+  await withHome((home) => {
+    const env = standardLayout(home);
+    const claude = env.CLAUDE_CONFIG_DIR;
+    touch(path.join(claude, ".credentials.json.tmp.77"));          // a refresh caught mid-write
+    touch(path.join(claude, ".tmpAbC123"));                        // a tempfile-style sibling
+    touch(path.join(claude, "odd:name.json"));                     // cannot ride `-v a:b`
+    symlinkSync(path.join(claude, ".credentials.json"), path.join(claude, "login-link"));
+    symlinkSync(env.CHANNELGATE_DIR, path.join(claude, "root-link")); // an ancestor of the config mask
+    symlinkSync(path.join(env.CHANNELGATE_DIR, "config"), path.join(claude, "config-link"));
+    symlinkSync(outside, path.join(claude, "outside-link"));
+    symlinkSync(home, path.join(claude, "home-link"));
+    symlinkSync(path.join(claude, "projects", "-home-op-Code"), path.join(claude, "projects-link")); // deeper into the mask
+    mkdirSync(path.join(claude, "plugins"), { recursive: true });
+    return env;
+  }, (home, env) => {
+    const t = adminTarget("cred-alias");
+    const names = passthroughOf(t).filter((m) => m.target.startsWith(`${env.CLAUDE_CONFIG_DIR}${path.sep}`)).map((m) => path.basename(m.target)).sort();
+    assert.deepEqual(names, ["history.jsonl", "plugins", "projects"]);
+    for (const m of passthroughOf(t)) assert.ok(m.source.startsWith(`${home}${path.sep}`), `${m.source} is inside the home`);
+  });
+});
+
+test("a login file whose directory is the home itself keeps the /dev/null bind (the home cannot be masked)", async () => {
+  await withHome((home) => {
+    const env = standardLayout(home);
+    touch(path.join(home, ".credentials.json"));
+    return { ...env, CLAUDE_CONFIG_DIR: home };
+  }, (home) => {
+    const masks = masksOf(adminTarget("cred-home-dir"));
+    const login = path.join(home, ".credentials.json");
+    const mask = masks.find((m) => m.target === login);
+    assert.deepEqual([mask?.type, mask?.source], ["bind-file", MASK_FILE_SOURCE]);
+    assert.ok(!masks.some((m) => m.target === home), "the home is never masked");
+  });
+});
+
+test("maskBreaches covers a login-directory mask: intact while the directory is its own filesystem", () => {
+  const dir = (dev) => ({ isDirectory: () => true, isFile: () => false, isCharacterDevice: () => false, dev });
+  const mounts = [
+    { kind: "mask", type: "tmpfs", target: "/h/.claude", hides: ["/h/.claude/.credentials.json"] },
+    { kind: "mask-passthrough", type: "bind", source: "/h/.claude/projects", target: "/h/.claude/projects" },
+  ];
+  const root = "/proc/7/root";
+  const table = { [root]: dir(1), [`${root}/h`]: dir(3), [`${root}/h/.claude`]: dir(50) };
+  const stat = (p) => { if (!(p in table)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" }); return table[p]; };
+  assert.deepEqual(maskBreaches(7, mounts, { stat }), []);
+  table[`${root}/h/.claude`] = dir(3); // the host replaced the whole directory
+  assert.deepEqual(maskBreaches(7, mounts, { stat }), ["/h/.claude"]);
 });
