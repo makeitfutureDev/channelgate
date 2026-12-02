@@ -2,6 +2,8 @@
 
 ## 0.7.1 — in development
 
+- SSH: first-use channel host keys are set to `0600` before OpenSSH starts, including when a
+  bind-mount ACL makes the generated key group-readable and closes the connection.
 - Hidden variables: when two or more conversations are running in the same channel and one of
   them uses a hidden variable on a server that has not been approved yet, the gateway no longer
   posts the approval card. Before, the card went to the conversation that started most recently,
