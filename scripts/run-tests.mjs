@@ -6,10 +6,11 @@
 // stopped working in later Node versions). Enumerating the files with fs behaves identically on
 // every supported Node version and OS, with no shell expansion involved.
 //
-// Usage: node scripts/run-tests.mjs [--coverage] [extra node flags...]
+// Usage: node scripts/run-tests.mjs [--coverage] [extra node flags...] [test files...]
+// Given test files, only those run (all of them); otherwise every test/*.test.{js,ts} runs.
 // `--coverage` expands to the coverage flags with the enforced floors below; any other flags are
 // passed to the spawned `node` in front of `--test`.
-import { mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
@@ -39,18 +40,36 @@ function coverageFlags() {
   ];
 }
 
-const files = readdirSync(testDir)
-  .filter((name) => /\.test\.(?:js|ts)$/.test(name))
-  .sort()
-  .map((name) => path.join("test", name));
+// Arguments that name test files select those files instead of the whole suite; every other
+// argument is a node flag (or a flag's value, e.g. `--test-name-pattern foo`). Before this split a
+// file argument was handed to node in front of `--test`, so node ran the FIRST file as a plain
+// script with the rest as its argv: only that one file ever ran.
+const isTestPath = (arg) => !arg.startsWith("-") && /\.test\.(?:js|ts|mjs)$/.test(arg);
+const args = process.argv.slice(2);
+const selected = [];
+for (const arg of args.filter(isTestPath)) {
+  const absolute = path.resolve(arg);
+  if (!existsSync(absolute)) {
+    console.error(`Test file not found: ${arg}`);
+    process.exit(1);
+  }
+  selected.push(path.relative(repoRoot, absolute) || arg);
+}
+
+const files = selected.length
+  ? selected
+  : readdirSync(testDir)
+    .filter((name) => /\.test\.(?:js|ts)$/.test(name))
+    .sort()
+    .map((name) => path.join("test", name));
 
 if (files.length === 0) {
   console.error(`No test files found in ${testDir}`);
   process.exit(1);
 }
 
-const nodeFlags = process.argv
-  .slice(2)
+const nodeFlags = args
+  .filter((arg) => !isTestPath(arg))
   .flatMap((flag) => (flag === "--coverage" ? coverageFlags() : [flag]));
 
 // ── Real-home leak guard ──────────────────────────────────────────────────────────────────────
