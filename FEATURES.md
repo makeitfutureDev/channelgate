@@ -659,7 +659,7 @@ the deploy", "mark it done". The agent uses four tools: `list_my_conversations`,
   (`DM_ASK_ROUTING` in `src/mcp/gateway-server.js`): in the person's own direct message their
   "ask #sales …" goes to `send_to_my_conversation` with `channel`; agent mail is for an answer
   the agent's own task needs, and from a channel thread another channel is reached only with
-  agent mail (the instructions cannot tell a DM from a channel, so they say both). Codex reads tool
+  agent mail (one instruction text serves both, so it says both). Codex reads tool
   descriptions directly and was already correct.
 - **Sending a request.** The agent names an existing conversation or a channel (which starts a
   new conversation). Your message is the approval: no card is posted, in a direct message or a

@@ -519,7 +519,8 @@ export function gatewayServerInstructions(ctx) {
     // Claude Code defers these tools: before a ToolSearch it sees only their NAMES, so the routing
     // rule in their descriptions arrives too late and "ask the <channel> channel …" reads as agent
     // mail by name alone. The server instructions are in its system prompt every turn. The rule
-    // names both places because the instructions cannot tell a DM from a channel thread.
+    // names both places: the instructions are built synchronously, before any (async) conversation
+    // metadata read, so one text serves a DM and a channel thread alike.
     parts.push(DM_ASK_ROUTING);
   } else if (ctx.toolset === SSH_TOOLSET) parts.push("Also: Slack/Teams posting, schedules, memory, settings, skills.");
   else parts.push("Reduced tool set: channel memory and conversation tools.");
