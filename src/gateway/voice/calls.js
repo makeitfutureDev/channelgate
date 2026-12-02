@@ -26,7 +26,7 @@
 // record of the call is also saved to the caller's own DM memory.
 import { finishActiveRun } from "../active-runs.js";
 import { isForceStopping } from "../shutdown.js";
-import { createConversationService, channelLabel, INITIAL_CONVERSATIONS, MAX_CONVERSATION_ID_CHARS, MAX_LISTED_CONVERSATIONS, MAX_REQUEST_CHARS } from "../conversations.ts";
+import { createConversationService, channelLabel, isDirectRequest, INITIAL_CONVERSATIONS, MAX_CONVERSATION_ID_CHARS, MAX_LISTED_CONVERSATIONS, MAX_REQUEST_CHARS } from "../conversations.ts";
 import { delegatedKind } from "../delegated-turn.ts";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -104,7 +104,7 @@ export const TOOL_DECLARATIONS = Object.freeze([
     description: "List the caller's own conversations (what they see on their Activity page), most recent first. Default: open conversations, 8 of them. Use it when the caller asks what they are working on or wants to pick a conversation.",
     parameters: { type: "object", properties: {
       status: { type: "string", description: "open (default, everything not done), working, waiting, error, idle, later, done or all." },
-      channel: { type: "string", description: "Only conversations in this channel (name or id)." },
+      channel: { type: "string", description: "Only conversations in this channel (name or id), or \"direct messages\" for the caller's own direct message with the agent." },
       limit: { type: "integer", description: "How many to return (1-20, default 8)." },
     } },
   },
@@ -123,7 +123,7 @@ export const TOOL_DECLARATIONS = Object.freeze([
     description: "Move the call to another conversation: an id from list_conversations/search_conversations, or a channel name to go to the top level of that channel, where the next run_task starts a new thread as a visible channel message. Moving to another channel posts what was said so far into this call's hub thread in the channel being left; coming back continues in the same hub. Returns the new conversation's recent messages.",
     parameters: { type: "object", properties: {
       id: { type: "string", description: "A conversation id from the list, like C0123ABC:1700000000.123456." },
-      channel: { type: "string", description: "A channel name or id to open a NEW conversation in (ignored when id is given)." },
+      channel: { type: "string", description: "A channel name or id to open a NEW conversation in, or \"direct messages\" for the caller's own direct message with the agent (ignored when id is given)." },
     } },
   },
   {
@@ -155,6 +155,10 @@ const PATIENCE_RULES = Object.freeze({
   patient: "The caller may pause mid-thought. Wait for them to finish; if a pause runs long, ask gently whether they are done rather than answering a half-sentence.",
 });
 
+// A direct message has no channel name: the list shows it as "Personal conversation with <name>"
+// and switch_conversation reaches it by what it is.
+export const DIRECT_MESSAGE_RULE = "The caller's own direct message with the agent (their DM, private or personal messages, in any language) appears in the list as \"Personal conversation with <name>\". When the caller asks for it, switch_conversation with channel \"direct messages\" opens it at its top level (the next run_task starts a new thread there), or use the id of one of its threads from the list; list_conversations with channel \"direct messages\" lists its threads. Never say the caller has no direct messages without having tried this.";
+
 export function buildSystemInstruction({ callerName, channelName = "", conversationId = "", topLevel = false, agentName = "the channel agent", isAdmin = false, threadContext = "", conversations = [], preferences = null, history = [] }) {
   const prefs = preferences || {};
   const style = Object.hasOwn(STYLE_RULES, prefs.style) ? STYLE_RULES[prefs.style] : STYLE_RULES.brief;
@@ -174,6 +178,7 @@ export function buildSystemInstruction({ callerName, channelName = "", conversat
     [style, language, patience].filter(Boolean).join(" "),
     "A message starting with [gateway] is not from the caller: it is the gateway reporting a task result or event. Relay it for the caller in one or two spoken sentences without adding anything of your own, mentioning anything they must decide. When it says a task finished in a conversation the call has LEFT, do not read the result: say in one short sentence that an answer is waiting there and offer to switch back; give the content only after switching or when asked through check_tasks. Use check_tasks when asked about progress and read_thread when asked what was said or produced in the current conversation.",
     "You can see the caller's own conversations, the same list as their Activity page: list_conversations and search_conversations show them (title, channel, status), and switch_conversation moves the call there — a different thread, or a different channel, in which case you work with that channel's agent. When the caller asks what they are working on, what is pending, or about another channel, use these tools; when they want to act on another conversation, switch to it first. Conversations you have not participated in or their thread contents are not in that list: offer to dispatch a search to the channel agent with run_task. Never guess or claim that nothing else is happening.",
+    DIRECT_MESSAGE_RULE,
     "When the caller explicitly asks to close this thread or mark a conversation Done, use mark_thread_done directly, not run_task. Resolve an ambiguous reference first; for another thread switch to it first. Use the exact current conversation id and mention its readable title/channel in your spoken acknowledgement. Only say it is Done if the tool returns done:true; if markerPending:true, explain that completion was saved and the Slack checkmark will retry. A denial is not completion: explain that only the starter can close it and participants can use Hide in Activity. Never infer completion from an agent saying its task finished. Marking Done does not cancel running work or hang up; continue the call unless asked to end it.",
     conversationId ? `Current conversation id for mark_thread_done: ${conversationId} (routing key only, never read aloud).` : "",
     "When the caller says goodbye or asks to hang up, say a short goodbye and call end_call.",
@@ -207,6 +212,7 @@ export function buildChatgptInstruction({ callerName, channelName = "", topLevel
     "Assume nothing. Never answer from your own knowledge, never guess a result while waiting, and never announce an outcome before the gateway's answer arrives: say in a few words that you are on it, then wait. Every work request is posted in the Slack conversation and run there by the agent; it may take minutes. Results arrive as messages starting with [gateway]: relay them in one or two spoken sentences without adding anything, mentioning anything the caller must decide. When a [gateway] message says an answer is waiting in a conversation the call has left, say so in one sentence and offer to switch back. Quiet context such as \"the agent is running tests\" is for answering \"how is it going\" — do not announce it unprompted.",
     "Never read conversation IDs, URLs or code aloud.",
     prefs.voiceCommands === false ? "" : VOICE_MUTE_RULE,
+    "The caller's direct message with the agent (their DM, private or personal messages) is a conversation like any other: delegate \"switch to my direct messages\" and the gateway opens it.",
     [style, language, patience].filter(Boolean).join(" "),
     own,
     recent,
@@ -796,6 +802,7 @@ export function createCallManager({
       const pick = index === -1 ? list[list.length - 1] : list[index - 1];
       return pick ? { args: { id: pick.id } } : { error: `There is no conversation number ${index === -1 ? "last" : index} in the list. Ask what they are working on to list them again.` };
     }
+    if (isDirectRequest(target)) return { args: { channel: "direct messages" } };
     const channel = channelNameFrom(target);
     if (channel) return { args: { channel } };
     const found = (await conversations(call, { status: "all", query: target, limit: 5 })).conversations;

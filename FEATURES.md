@@ -666,6 +666,16 @@ the deploy", "mark it done". The agent uses four tools: `list_my_conversations`,
   the agent's own task needs, and from a channel thread another channel is reached only with
   agent mail (one instruction text serves both, so it says both). Codex reads tool
   descriptions directly and was already correct.
+- **The reading and posting pages point to these tools first (2026-12-02).** Asked "What's open in
+  #<channel>?" and "tell the <title> thread to …" in a direct message, Codex opened the guide's
+  reading and posting pages (`references/reading.md`, `references/messages.md`), which only named
+  channel history and Composio Slack: it listed channel history and posted with Composio's Slack
+  send, so no hub, no request under the person's name and no outcome. Those pages, the Teams and
+  Google Chat reading pages and the two matching `SKILL.md` routing rows now say first that the
+  person's own conversations ("what's open", "what did that thread say", "tell that thread …",
+  "ask #sales …") go to `list_my_conversations`, `read_my_conversation` and
+  `send_to_my_conversation`; Composio Slack stays for messages that are not the person's
+  conversations with the agent. Guide text only, every chat system and harness.
 - **Sending a request.** The agent names an existing conversation or a channel (which starts a
   new conversation). Your message is the approval: no card is posted, in a direct message or a
   channel, and several requests into different threads run in parallel. The request is posted in
@@ -3010,6 +3020,25 @@ icon URLs and uncached manifest responses expose updates without changing app id
 Chrome controls installed icon updates; an existing Dock icon may need the app reopened or
 reinstalled to refresh. No macOS-specific update timing is promised.
 
+## A voice call reaches the caller's own direct message · Beta (2026-12-02)
+
+A voice caller can say "my direct messages", "my DM", "private messages", "mesajele directe" (or
+the list's own label, "Personal conversation with <name>") to move the call into their own direct
+message with the agent. A direct message has no channel name, and before this the call agent
+answered "I don't see any direct message conversation": the list filter matched only channel
+names, and switching by name skipped every direct message on purpose. Now
+`isDirectRequest()` in `src/gateway/conversations.ts` recognizes those words, `resolveChannel()`
+answers with the person's OWN direct message, whose stored owner (`dmUserId`) is the account
+they hold on that chat system, never another person's. The call opens it at its top level, so
+the next spoken task starts a new thread there, and `list_conversations` narrowed to
+"direct messages" lists its threads. Admission is unchanged: binding still goes through the
+Activity rule, so Slack membership of the direct message is still checked. A real channel named
+`personal` or `dm` keeps its name. A person with a direct message on two chat systems is asked
+to name the chat system ("direct messages on Teams"). A person who has never messaged the agent
+directly is told so. Both voice providers get it: the Gemini instructions and tool descriptions
+name it, and the ChatGPT spoken router turns "switch to my direct messages" into the same switch.
+Works on Slack, Microsoft Teams and Google Chat, through the shared conversation service.
+
 ## Mute and unmute a voice call by voice · Beta (2026-12-02)
 
 A caller who says only a mute phrase ("mute", "mute the microphone", "oprește microfonul", …) is
@@ -3535,7 +3564,7 @@ Geist Mono, self-hosted under `public/fonts/`), built to stay readable in a corn
   Slack app (Ctrl/⌘-click opens the same thread in the browser instead, replacing the separate ↗
   button), ✓ marks it done (↺ reopens), ⏸ moves it to Later (▶ resumes). They appear on hover or
   keyboard focus, stay visible on Waiting and Error rows, and are always visible on touch screens.
-- **Responsive.** Below 980 px the Channel column is dropped. Below 640 px rows become two lines
+- **Responsive.** Below 980 px the Channel column narrows (90–125 px) and stays visible; below 1100 px a row shows Open and Done plus a More button for the other actions. Below 640 px rows become two lines
   (title and time, then status, channel and actions), the search moves above the tabs, and the
   navigation moves under the header. Group order, Mark All Done and Load older threads are in the
   footer.

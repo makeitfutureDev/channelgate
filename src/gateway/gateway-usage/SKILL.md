@@ -193,7 +193,7 @@ invite the bot. See `references/messages.md`.
 | Point the user at a file you wrote or changed   | `references/writing-replies.md`   | Write its folder-relative path in inline code → `📄 name` footer button |
 | Send a file into this thread because they asked for it ("share it here", "attach it", "send the PDF") | `references/writing-replies.md` | `gateway` → `slack_share_file` (any file type in the working folder, ≤ 25 MB, posted by the bot) |
 | @-mention / ping someone                       | `references/mentions.md`          | (write `@Name`) |
-| Post to another channel / DM, schedule a send, react | `references/messages.md`    | chosen Composio account (`mcp__composio-agent__*` / `mcp__composio-user__*`) |
+| Post to another channel / DM, schedule a send, react (not a request into one of the person's own conversations — that is `send_to_my_conversation`) | `references/messages.md`    | chosen Composio account (`mcp__composio-agent__*` / `mcp__composio-user__*`) |
 | Set a reminder or schedule a task (once/recurring) | `references/reminders.md`     | `gateway` → `create_schedule`, `list_schedules`, `delete_schedule` |
 | Show a trend / comparison / composition as a chart | `references/charts.md`        | `gateway` → `slack_post_chart` (native line/bar/area/pie) |
 | Put a chart, table, cards, link buttons or a collapsible details panel INSIDE the final answer | `references/composed-replies.md` | `gateway` → `slack_compose_reply` (Block Kit under the answer text, above the footer) |
@@ -202,7 +202,7 @@ invite the bot. See `references/messages.md`.
 | Show a big / wide table (export, "all the rows")| `references/tables.md`            | `gateway` → `slack_upload_snippet` (CSV/TSV → spreadsheet grid) |
 | Make a tracker people edit over time           | `references/tables.md`            | `gateway` → `slack_list_create`, `…_add_item`, `…_update_item`, `…_items`, `…_info` |
 | Create / edit a canvas document                | `references/canvases.md`          | chosen Composio account (`composio-agent` / `composio-user`) |
-| Catch up / summarize / read a thread           | `references/reading.md`           | `gateway` → `slack_channel_history`, `slack_thread_replies`; cross-channel via Composio Slack |
+| Catch up / summarize / read a thread in this channel, or other messages that are not the person's own conversations | `references/reading.md`           | `gateway` → `slack_channel_history`, `slack_thread_replies`; cross-channel via Composio Slack (the person's own conversations — "what's open", "tell that thread …" — are the my-conversations row) |
 | Script bulk app calls, process large Composio results, or run code with connections (Workbench vs a container SDK script) | `references/composio-scripts.md` | chosen identity's `COMPOSIO_SEARCH_TOOLS`, `COMPOSIO_MULTI_EXECUTE_TOOL`, `COMPOSIO_REMOTE_WORKBENCH`; a container script: in SDK mode through the gateway's Composio script relay (no key; this turn's grant), in Personal mode only with that account's own project key |
 | Send a file to Drive / an email attachment / any Composio destination | `references/sharing-files.md` | `gateway` → `stage_file_for_composio` (returns the `{name, mimetype, s3key}` those tools require) |
 | Give a file a temporary public URL (API that ingests by URL, or a person who wants a link) | `references/sharing-files.md` | `gateway` → `create_public_file_link` (for a person: 24h unless they named a duration, no question first; 48h max), `list_public_file_links`, `revoke_public_file_link` |

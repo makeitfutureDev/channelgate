@@ -208,6 +208,42 @@ test("channels resolve by exact name first, and an ambiguous or unknown name is 
   assert.equal(f.service.parseId("C_WORK"), null); assert.equal(f.service.parseId("../../etc:1.1"), null);
 });
 
+test("\"direct messages\" opens the person's OWN direct message, never another's, and a real channel of that name keeps it", async () => {
+  const { isDirectRequest } = await import("../src/gateway/conversations.ts");
+  for (const said of ["direct messages", "my direct messages", "your direct messages", "my DM", "DMs", "private messages", "personal",
+    "Personal conversation with Tiberiu", "messages with you", "mesajele directe", "conversația personală", "#dm"]) assert.equal(isDirectRequest(said), true, said);
+  for (const said of ["c_work", "sales", "personal finance", "direct sales", "", "general"]) assert.equal(isDirectRequest(said), false, said);
+
+  await channel("C_WORK");
+  await upsertChannelEntry("D_THEIRS", { name: "D_THEIRS", type: "im", isDM: true });
+  await saveChannelMeta((await getChannelEntry("D_THEIRS")).slug, { isDM: true, dmUserId: "U_NOPE" });
+  const f = fixture();
+  await assert.rejects(f.service.resolveChannel("direct messages", f.me), /no direct message with the agent yet/, "another person's direct message is never theirs");
+  await upsertChannelEntry("D_MINE", { name: "D_MINE", type: "im", isDM: true });
+  await saveChannelMeta((await getChannelEntry("D_MINE")).slug, { isDM: true, dmUserId: "U_MINE" });
+  for (const said of ["direct messages", "my DM", "mesajele directe", "Personal conversation with Tiberiu"]) assert.equal((await f.service.resolveChannel(said, f.me)).channelId, "D_MINE", said);
+  await assert.rejects(f.service.resolveChannel("direct messages"), /Give a conversation id or a channel name/, "without a person there is no own direct message");
+  await assert.rejects(f.service.resolveChannel("d_mine", f.me), /No channel named/, "a direct message is still not a channel name");
+  // A real channel called "personal" is that channel.
+  await channel("C_PERSONAL"); await upsertChannelEntry("C_PERSONAL", { name: "personal", type: "channel" });
+  assert.equal((await f.service.resolveChannel("personal", f.me)).channelId, "C_PERSONAL");
+  assert.equal((await f.service.resolveChannel("my DM", f.me)).channelId, "D_MINE");
+  // The list narrowed to the direct message shows its threads.
+  const listed = await f.service.list(f.me, { status: "all", channel: "direct messages" });
+  assert.deepEqual(listed.conversations.map((row) => row.id), ["D_MINE:33.000001"]);
+});
+
+test("a person with a direct message on two chat systems names the one they mean", async () => {
+  await upsertChannelEntry("D_MINE", { name: "D_MINE", type: "im", isDM: true });
+  await saveChannelMeta((await getChannelEntry("D_MINE")).slug, { isDM: true, dmUserId: "U_MINE" });
+  await upsertChannelEntry("teams:a:dm-me", { name: "Tiberiu", type: "im", isDM: true });
+  await saveChannelMeta((await getChannelEntry("teams:a:dm-me")).slug, { isDM: true, dmUserId: "29:me" });
+  const f = linked();
+  await assert.rejects(f.service.resolveChannel("direct messages", f.me), /on Slack and Microsoft Teams\. Name the chat system too\./);
+  assert.equal((await f.service.resolveChannel("direct messages on teams", f.me)).channelId, "teams:a:dm-me");
+  assert.equal((await f.service.resolveChannel("my DM (slack)", f.me)).channelId, "D_MINE");
+});
+
 test("a chat system without a registered surface is refused in words, and only delegated origins are admitted", async () => {
   for (const platform of ["slack", "googlechat", "msteams"]) assert.equal(hasConversationSurface(platform), true, platform);
   assert.deepEqual(conversationPlatforms(), ["slack", "googlechat", "msteams"], "every chat system the gateway speaks has a surface");

@@ -957,7 +957,14 @@ record: all decided by the daemon before an engine starts. The live chat cases s
 Claude and once with Codex, because the tools are called by the model; the voice cases run once
 with each as the channel's engine.
 
-Automated: `node --test test/dm-conversations.test.ts test/my-conversations-tools.test.ts test/conversation-hubs.test.ts test/thread-conversation-surface.test.ts test/voice-calls.test.js test/mcp-control-plane-approval.test.js`.
+Automated: `node --test test/dm-conversations.test.ts test/my-conversations-tools.test.ts test/conversation-hubs.test.ts test/thread-conversation-surface.test.ts test/voice-calls.test.js test/mcp-control-plane-approval.test.js test/guide-own-conversations-routing.test.ts`.
+Guide routing (2026-12-02, `test/guide-own-conversations-routing.test.ts`): the reading and posting
+pages (`references/reading.md`, `references/messages.md`, the Teams and Google Chat `reading.md`)
+state, before any Composio account choice, that the person's own conversations go to
+`list_my_conversations` / `read_my_conversation` / `send_to_my_conversation`, and the `SKILL.md`
+reading and posting rows defer to the my-conversations row. Live check: HUB-01 Codex, step 1 and
+2 — the trace shows `list_my_conversations` and `send_to_my_conversation`, no Composio Slack
+history, search or send.
 Pass: every file passes. Covered there:
 - Reach: in the person's own direct message every conversation of theirs; in a channel thread
   only that channel's (read, send by id or channel, and Done for another channel are 403 "only
@@ -4434,6 +4441,27 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
   Separately install two gateway apps in Chrome on macOS with different selected colors; verify
   distinct Dock icons after Chrome refreshes them (reopen or reinstall if needed). Linux Chromium
   evidence proves supplied assets and settings; it does not establish macOS Dock refresh timing.
+
+## A voice call reaches the caller's own direct message (2026-12-02)
+
+- Automated (engine-independent: resolution and listing happen before any engine runs):
+  `test/conversation-service.test.ts` ("direct messages" opens the person's OWN DM and never
+  another's; a real channel named `personal` keeps its name; the list narrowed to "direct
+  messages" shows only the DM's threads; a person with a DM on Slack and Teams is asked which)
+  and `test/voice-calls.test.js` (a Gemini call lists and switches into the caller's DM at top
+  level; the ChatGPT spoken "Switch to my direct messages" switches there).
+- Live, Claude and Codex (the dispatched task reaches the engine), on Slack, Teams and Google Chat
+  where a direct message with the agent exists. Fixture: an approved user who has messaged the
+  agent directly at least once; voice calls on. Start a call from the Activity page without a
+  conversation. Say "open my direct messages" (also once in Romanian, "deschide mesajele
+  directe"). Expected: the call panel shows "your direct messages", and the voice confirms it is
+  there. Then say "check whether I have an urgent email". Expected: a new top-level thread in the
+  caller's DM with "🎙️ <name>" and the request, the selected engine answers in that thread, and
+  the voice relays the result. Then say "what's in my direct messages?". Expected: the voice lists
+  the DM's threads, labelled "Personal conversation with <name>". Negative: a user with no DM
+  hears that they have no direct message with the agent yet, and no thread is opened anywhere.
+  Pass: the call binds only to the caller's own DM, the request is posted once, and the answer
+  comes from the selected engine.
 
 ## Mute and unmute a voice call by voice (2026-12-02)
 

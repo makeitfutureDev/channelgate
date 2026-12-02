@@ -10,6 +10,16 @@
   card was posted, and that an admin can approve the server for that variable
   (`allow_secret_host`) and the request can then be retried. With a single conversation running,
   the card appears in its thread as before.
+- Voice calls: saying "my direct messages", "my DM" or "mesajele directe" now moves the call
+  into your own direct message with the agent, and a new spoken task starts a thread there.
+  Before, the voice said it could not find any direct message conversation, because a direct
+  message has no channel name and switching by name skipped direct messages.
+- Chat with the agent: in your direct message, "What's open in #channel?" and "tell that thread
+  to …" now use your own conversation list and send the request into the thread as yours, with
+  the hub and the outcome note. Before, the agent (seen with Codex) could follow the guide's
+  reading and posting pages to the channel's history and a Composio Slack post instead. Guide
+  text only; applies to Slack, Teams and Google Chat and to Claude and Codex.
+
 - Voice notes: a system-service install now installs local Whisper for the account the gateway
   runs as. Before, `npm run setup` saved the answer and the downloads under the home of whoever
   ran it (usually root), so the service had voice notes "on" with nothing installed and every

@@ -1,5 +1,8 @@
 # Reading history in Microsoft Teams
 
+Asked about the person's own conversations with the agent ("what's open", "what did that thread
+say", "tell that thread …"): see the first paragraph of the "Other" section below before reading history.
+
 ## Thread context at the start of a session
 When you are first mentioned inside an existing channel reply chain, or a group-chat message starts
 a new session, your prompt may start with a `[Thread context — …]` block: the earlier messages of
@@ -38,5 +41,14 @@ downloaded — on a refusal, relay the reason verbatim and ask the person to att
 a message that mentions you.
 
 ## Other conversations
-There is no cross-conversation search here. Reading another channel, chat or a person's messages is
-not available.
+**The person's own conversations come first.** "What's open (in #channel)?", "what did the pricing thread
+say?", "tell that thread to …", "ask #sales …" from their direct message — or, in a channel thread, about
+that channel's threads — are about the person's conversations with the agent: read
+`references/my-conversations.md` and use `list_my_conversations`, `read_my_conversation` and
+`send_to_my_conversation` before a guess from this conversation. Those tools return the person's own list (their
+Activity rows) and send the request as theirs. A thread the agent never took part in is not in
+that list: for it, use the rest of this page. "Check with the agent in #sales and tell me" is agent mail
+(`references/agent-mail.md`), not a request of theirs.
+
+Beyond that there is no cross-conversation search here: reading another channel, chat or a person's
+messages that are not their conversations with the agent is not available.
