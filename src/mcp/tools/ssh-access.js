@@ -3,7 +3,8 @@
 // on this channel, and `show_channel_ssh` hands out the ssh config block. The daemon-side broker
 // (src/gateway/ssh-broker.js) does the actual attach; nothing here can open a session.
 import { z } from "zod";
-import { getUser, patchChannelMeta } from "../../config/store.js";
+import { getUser, patchChannelMeta, isAdmin, isApproved } from "../../config/store.js";
+import { isIndividuallyAuthorized } from "../../gateway/modes.js";
 import { logChannelPolicyChange } from "../../config/channel-audit.js";
 import { getContainerRuntime } from "../../config/settings.js";
 import { effectiveWorkDir } from "../../gateway/folders.js";
@@ -20,7 +21,15 @@ function when(ms) {
 
 export function register(server, ctx) {
   const { channelId, slug, createdBy, text, principalTrusted, requireManage, requireChannelAccess, loadMeta } = ctx;
-  const admittedAuthor = async () => principalTrusted && Boolean(createdBy) && await requireChannelAccess();
+  // SSH hands over the channel's whole runtime, so it needs an INDIVIDUAL admission: an admin, an
+  // approved member the policy admits, or a named guest. A channel open to everyone does not count.
+  const admittedAuthor = async () => {
+    if (!principalTrusted || !createdBy || !(await requireChannelAccess())) return false;
+    const meta = await loadMeta();
+    return Boolean(meta) && isIndividuallyAuthorized(meta, createdBy, Boolean(meta.isDM), {
+      isAdminUser: await isAdmin(createdBy), isApprovedUser: await isApproved(createdBy),
+    });
+  };
   const displayName = async (userId) => {
     const user = await getUser(userId);
     return user?.name ? `@${user.name}` : userId;

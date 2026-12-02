@@ -6,6 +6,7 @@ import { ensureTestEnv } from './helpers.js';
 ensureTestEnv();
 const { parseMessageUpdateEvent, editIsFresh, mentionsApp, editedArgumentText, appUserNameFromInteraction, MESSAGE_UPDATED, MESSAGE_BATCH_UPDATED, EDIT_MAX_AGE_MS, EDITED_MESSAGE_MAX_AGE_MS } = await import('../src/platforms/googlechat/edits.js');
 const { REACTION_CREATED, REACTION_DELETED } = await import('../src/platforms/googlechat/reactions.js');
+const { MESSAGE_CREATED } = await import('../src/platforms/googlechat/text-triggers.js');
 const { createReactionSubscriptions, createWorkspaceEventsClient, SUBSCRIPTION_EVENT_TYPES } = await import('../src/platforms/googlechat/workspace-events.js');
 const { startGoogleChat } = await import('../src/platforms/googlechat/transport.js');
 const { googleChatAdapter } = await import('../src/platforms/googlechat.js');
@@ -149,7 +150,7 @@ test('the REST client patches the full event type list', async () => {
   const fetchImpl = async (url, init) => { seen.push({ url: String(url), method: init.method, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({}) }; };
   await createWorkspaceEventsClient({ auth: { token: async () => 't' }, fetchImpl }).setEventTypes('subscriptions/s1');
   assert.deepEqual(seen, [{ url: 'https://workspaceevents.googleapis.com/v1/subscriptions/s1?updateMask=event_types', method: 'PATCH',
-    body: { eventTypes: [REACTION_CREATED, REACTION_DELETED, MESSAGE_UPDATED] } }]);
+    body: { eventTypes: [REACTION_CREATED, REACTION_DELETED, MESSAGE_UPDATED, MESSAGE_CREATED] } }]);
 });
 
 // ── Pub/Sub → transport → durable inbox → ingest ───────────────────────────────────────────
@@ -232,7 +233,7 @@ test('an edit of a message the app already received with its mention does nothin
   } finally { await f.transport.stop(); }
 });
 
-test('edits without this app\'s mention, by apps, stale, unmapped, unedited or in a DM never act; unapproved senders are refused', async () => {
+test('edits without this app\'s mention, by apps, stale, unedited or in a DM never act; unrecognized and unapproved senders are refused', async () => {
   const f = await fixture();
   try {
     await f.edit('plain', 'no mention', { mentioned: false });
@@ -243,8 +244,12 @@ test('edits without this app\'s mention, by apps, stale, unmapped, unedited or i
     await f.edit('stranger', 'who', { sender: { name: 'users/stranger', type: 'HUMAN' } });
     await f.edit('noedit', 'attachment finished', { lastUpdateTime: '' });
     await pause(40);
-    assert.deepEqual(f.delivered, []);
-    assert.equal(getDb().prepare("SELECT count(*) AS n FROM inbound_events WHERE event_id LIKE ?").get(`${f.space}/%`).n, 0, 'nothing reached the inbox');
+    // Only the unrecognized sender reaches the gate (under its own synthetic identity, never a
+    // guessed person), and the channel's access policy refuses it.
+    assert.deepEqual(f.delivered.map(m => [m.userId, Boolean(m.raw?.unrecognizedUser)]), [['gchat:users/stranger', true]]);
+    assert.equal(getDb().prepare("SELECT count(*) AS n FROM inbound_events WHERE event_id LIKE ? AND event_id NOT LIKE ?").get(`${f.space}/%`, '%/stranger').n, 0, 'nothing else reached the inbox');
+    await settle(() => f.posts.some(p => /not approved/.test(p.text)), 'the unrecognized sender is refused by the normal gate');
+    assert.equal(f.runs.length, 0);
     await f.edit('guest', 'let me in', { sender: { name: 'users/guest', type: 'HUMAN' } });
     await settle(() => f.posts.some(p => /not approved/.test(p.text)), 'the normal authorization gate refuses');
     assert.equal(f.runs.length, 0);

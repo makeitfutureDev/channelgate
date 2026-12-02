@@ -25,7 +25,7 @@ import { logEvent } from '../../util/logger.js';
 
 const accessChoices = {
   mode: [{ label: 'Read-only', value: 'read' }, { label: 'Worker', value: 'worker' }, { label: 'Admin (full access)', value: 'admin' }],
-  access: [{ label: 'Approved members', value: 'approved' }, { label: 'Admins only', value: 'admins' }, { label: 'Locked — named users only', value: 'none' }],
+  access: [{ label: 'Approved members', value: 'approved' }, { label: 'Admins only', value: 'admins' }, { label: 'Locked — named users only', value: 'none' }, { label: 'Everyone in this channel (including unapproved and external members)', value: 'everyone' }],
   manageAccess: [{ label: 'Org admins only', value: 'admins' }, { label: 'Approved channel members', value: 'members' }, { label: 'Named managers', value: 'custom' }],
 };
 const labels = { mode: 'Mode', access: 'Who can use it here', manageAccess: 'Who can manage this channel', autoMode: 'Auto — automatically approve tool requests', cleanMode: 'Lean — bare model without skills or connectors', allowNetwork: 'Allow network', skillRuntimeSwap: 'Skill model swap — a skill’s preferred engine/model may take over the turn', allowedUsers: 'Guest access — named users', managers: 'Named managers' };

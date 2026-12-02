@@ -27,7 +27,8 @@ import { channelEngineRefusal } from "../gateway/channel-engines.js";
 import { plainFailureText, runFailureDiagnostics } from "../util/process-outcome.js";
 import { ensureChannelFolder, effectiveWorkDir } from "../gateway/folders.js";
 import { runMessage, isEmptyResult, effectiveMeta } from "../gateway/run.js";
-import { modeLabel, modeNetworkGuidance, MODES, modeSettingsPatch, canManage, isAuthorized, authorizationDenialReason } from "../gateway/modes.js";
+import { modeLabel, modeNetworkGuidance, MODES, modeSettingsPatch, canManage, isAuthorized, authorizationDenialReason, accessRequestReply } from "../gateway/modes.js";
+import { requestChannelAccess } from "../gateway/channel-access-approvals.js";
 
 import { postModelWizard } from "./model-wizard.js";
 import { getSession, getSessionMap, clearSession, hasThreadSession, getSessionEngine, getSessionRuntime, saveSession } from "../gateway/sessions.js";
@@ -752,10 +753,16 @@ export async function processMessageEvent(event, client, options = {}) {
       denied: async (reason) => {
         if (reason === "unauthorized") {
           console.log(`[slack] access denied for author ${event.user} in ${entry.slug} — ignoring`);
+          // In a channel, the refusal also asks the channel's admins/managers to let this person in
+          // (one durable card per person per channel). A DM stays governed by user approval.
+          const asked = isDM ? {} : await requestChannelAccess({
+            channelId: event.channel, slug: entry.slug, meta, isDM, threadKey,
+            requesterId: event.user, requesterName: (await getUser(event.user))?.name || "",
+          });
           await client.chat.postMessage({
             channel: event.channel,
             ...threadOpts,
-            text: `Sorry <@${event.user}>, ${authorizationDenialReason(meta, isDM)}`,
+            text: accessRequestReply(`<@${event.user}>`, asked) || `Sorry <@${event.user}>, ${authorizationDenialReason(meta, isDM)}`,
           });
           return;
         }

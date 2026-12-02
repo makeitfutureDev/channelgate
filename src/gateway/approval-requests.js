@@ -42,6 +42,10 @@ export function approvalActionKey(action = {}) {
     exact.sourceEngine = action.sourceEngine;
     exact.sourceScope = action.sourceScope;
   }
+  if (action.kind === "channel_access") {
+    // One card per person per channel, whichever thread they wrote in.
+    exact.threadKey = "";
+  }
   if (action.kind === "channel_instructions") {
     exact.text = String(action.text || "");
     exact.mode = String(action.mode || "");
@@ -72,6 +76,14 @@ export function findPendingApproval(actionKey) {
   return rowToRecord(getDb().prepare(
     "SELECT id, action_key, status, created_ms, updated_ms, data FROM approval_requests WHERE action_key = ? AND status = 'pending'",
   ).get(actionKey));
+}
+
+// A request with this exact action that a person DECLINED since `sinceMs` (newest first), or null.
+// Lets a refusal path hold back a repeat card for an action someone already said no to.
+export function findRecentDeniedApproval(actionKey, sinceMs) {
+  return rowToRecord(getDb().prepare(
+    "SELECT id, action_key, status, created_ms, updated_ms, data FROM approval_requests WHERE action_key = ? AND status = 'denied' AND updated_ms >= ? ORDER BY updated_ms DESC LIMIT 1",
+  ).get(actionKey, Number(sinceMs) || 0));
 }
 
 // Every durable request still awaiting a decision, newest first. The admin approvals API lists

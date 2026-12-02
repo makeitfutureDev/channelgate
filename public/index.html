@@ -691,6 +691,10 @@
                       <input id="set-gchat-reaction-topic" type="text" placeholder="projects/my-project/topics/chat-events" />
                     </label>
                     <label class="field">
+                      <span>Text triggers (optional — words that start the agent in a space when typed as plain text instead of picked from the @mention list; each starts with <code>@</code> or <code>#</code>, comma-separated; empty = <code>@&lt;app name&gt;</code> and <code>#&lt;app name&gt;</code>. Needs the reaction events topic above)</span>
+                      <input id="set-gchat-text-triggers" type="text" placeholder="@atlas, #atlas" />
+                    </label>
+                    <label class="field">
                       <span>Chat app service account (required for the HTTP endpoint of a Workspace add-on — the <em>Service account email</em> shown under Connection settings on the Chat API Configuration page)</span>
                       <input id="set-gchat-app-sa" type="text" placeholder="service-123456789012@gcp-sa-gsuiteaddons.iam.gserviceaccount.com" />
                     </label>
@@ -1190,6 +1194,7 @@
                       <option value="approved">Approved members already in the channel + admins (default)</option>
                       <option value="admins">Admins only</option>
                       <option value="none">No one — dormant until you add users manually</option>
+                      <option value="everyone">Everyone in the channel, including unapproved and external members</option>
                     </select>
                     <em class="state">Approved members must belong to the channel. “No one” blocks admins too until allowed users are added.</em>
                   </label>
@@ -1493,6 +1498,7 @@
                 <option value="approved">Approved members</option>
                 <option value="admins">Admins only</option>
                 <option value="none">Locked (only people you list)</option>
+                <option value="everyone">Everyone in this channel (including unapproved and external members)</option>
               </select>
               <em class="state ch-access-help"></em>
             </label>

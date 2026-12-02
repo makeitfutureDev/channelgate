@@ -5020,6 +5020,16 @@ control-plane status.
   stays short in any size of channel and draws without a Slack API call. Each person has a **Use**
   tick, plus a **Manage** tick when the channel names its managers; admins show as "always".
   - Ticking someone the policy would refuse grants them guest access (`allowedUsers`).
+  - *Who can use it* also offers **Everyone in this channel (including unapproved and external
+    members)** (`access: "everyone"`, on every surface and as the gateway default for new channels).
+    It admits a person to TALK only: admin permission bypass, personal scope (personal secrets,
+    `composio-user`, personal skills), approving approval cards, widening the network and SSH keep
+    their individual admin/approved/guest check (`isIndividuallyAuthorized`).
+  - A person the policy refuses in a channel gets one durable **access request card** for admins and
+    that channel's managers (`src/gateway/channel-access-approvals.js`, tier `manage`). Approving
+    adds them to `allowedUsers` through the audited channel-policy write; declining changes nothing
+    and suppresses a new card for 24 hours. One card per person per channel; DMs and excluded people
+    never get one. The refusal reply says the request was sent; the person re-sends after approval.
   - Unticking an approved member records a per-channel exclusion (`excludedUsers`). The run gate
     (`isAuthorized`) honors it on every surface; admins are never excluded. The exclusion list is
     audited with the other list fields.
@@ -5217,6 +5227,26 @@ control-plane status.
 - Google Chat's Unicode emoji selection (default 🤖) acts once reaction events are enabled (below).
 
 ## Google Chat reaction controls
+
+- **Plain-text triggers.** In a space (not a DM), a message whose text contains a trigger word as a
+  whole word, case-insensitive, starts the agent exactly like a real @mention. The defaults are
+  `@<app name>` and `#<app name>` (the display name is learned from the app's membership and from
+  real mentions); Settings → Google Chat → **Text triggers** overrides them (up to 10, each starting
+  with `@` or `#`). Chat never sends an app an interaction event for text that is not a real
+  mention, so these messages arrive through the same Workspace Events subscriptions as reactions
+  (`google.workspace.chat.message.v1.created`; older subscriptions are PATCHed in place). Only a bare
+  Workspace Events payload is a candidate: a Pub/Sub-connected app's own interaction events share
+  the ce-type and keep their normal path. A message that also carries a real mention of the app is
+  left to its interaction event, and the message name is the durable inbox id, so it never runs
+  twice. Bots, the app itself, messages older than an hour and DMs never trigger; the trigger words
+  are removed from the prompt.
+- **Unrecognized senders.** A message, edit or reaction from a `users/…` the gateway has not mapped
+  (someone outside the organization, or a member who never mentioned the app) is identified through
+  the space's membership: the e-mail Google shares, else a stable `gchat:users/NNN` id, never a
+  person matched by display name. It then meets the channel's normal access check: refused (with an
+  access request card) unless the channel is open to everyone or the person is a named guest.
+- DM spaces are skipped when subscriptions are reconciled: Google refuses app-authenticated
+  subscriptions on direct messages, so they are no longer counted as failed spaces.
 
 - Chat apps receive no interaction event for a reaction. With Settings → Google Chat → **Reaction
   events topic** set, the transport keeps one Google Workspace Events subscription per space the

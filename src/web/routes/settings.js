@@ -73,6 +73,7 @@ import { isServiceAccountJson, syncAllNow, driveSyncStatusAll } from "../../gate
 import { parseServiceAccount } from "../../platforms/googlechat/auth.js";
 import { isSubscriptionName } from "../../platforms/googlechat/pubsub.js";
 import { isTopicName } from "../../platforms/googlechat/workspace-events.js";
+import { parseTextTriggers } from "../../platforms/text-triggers.js";
 import { logEvent } from "../../util/logger.js";
 import { checkForUpdate, startUpdate } from "../../gateway/updater.js";
 import { isValidModel } from "../../slack/util.js";
@@ -370,6 +371,15 @@ export function createSettingsRouter({
           return res.status(400).json({ error: 'the reaction events topic must look like "projects/<project>/topics/<name>"' });
         }
         patch.googleChatReactionTopic = value;
+      }
+      if (typeof body.googleChatTextTriggers === "string") {
+        const raw = body.googleChatTextTriggers.trim();
+        const words = parseTextTriggers(raw);
+        const given = raw ? raw.split(/[,\n]/).map((w) => w.trim()).filter(Boolean) : [];
+        if (given.length !== words.length || given.length > 10) {
+          return res.status(400).json({ error: 'text triggers are up to 10 comma-separated words, each starting with @ or # (for example "@atlas, #atlas")' });
+        }
+        patch.googleChatTextTriggers = words.join(", ");
       }
       if (typeof body.googleChatAppServiceAccount === "string") {
         const value = body.googleChatAppServiceAccount.trim().toLowerCase();

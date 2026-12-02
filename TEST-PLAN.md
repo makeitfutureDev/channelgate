@@ -1,5 +1,34 @@
 # ChannelGate — Test Plan
 
+## Channel access "Everyone", access request cards and Google Chat text triggers (0.7.1, 2026-12-03)
+
+Automated fixtures: `test/channel-access-everyone.test.js` (isAuthorized "everyone" for approved,
+unapproved, external, unrecognized, excluded and DM authors; isIndividuallyAuthorized /
+admittedByOpenAccess; default access for new channels incl. invalid values; refusal replies; card
+posting, dedupe, DM/excluded skips, delivery failure; approval by admin vs non-manager, idempotence,
+forged record, exclusion), `test/googlechat-text-triggers.test.js` (trigger parsing, defaults,
+whole-word matching and stripping; Workspace Events vs interaction payloads; message.created in the
+subscription and DMs skipped; plain-text run once as the sender, real mention not run twice, bots,
+self, stale, non-trigger and DM ignored; outside member identified by Google e-mail and refused;
+unrecognized member admitted when the channel is open), and the updated `googlechat-reactions` /
+`googlechat-edits` suites (unrecognized reactors and editors reach the gate as their own synthetic
+identity). Engine-independent for the gate and the trigger detection; the run itself is covered by
+the live cases below for Claude and Codex.
+
+Live (pending — Atlas's Google admin approval became effective 2026-12-03; not yet executed):
+- [ ] Google Chat space with Atlas, channel access default: an approved person types
+      `@atlas how are you?` as plain text (not picked). Expect one run as that person, with Claude
+      and again after switching the channel to Codex; the answer does not contain the trigger word.
+- [ ] Same with `#atlas summarize this thread`. Then a real @mention: exactly one run.
+- [ ] Atlas status line after Connect: `reactions N/M spaces` counts only group spaces (no DM errors).
+- [ ] An external member of an external space types `@atlas hi`: refused with the access request
+      reply; admins/managers see the card. Approve → the person re-sends → runs (Claude and Codex).
+- [ ] Set the channel to *Everyone in this channel*: an external member's `@atlas` and 🤖 reaction
+      run without a card; the run has no `composio-user` and no personal secrets.
+- [ ] Slack and Teams: a non-approved member mentions the bot in a channel → access request card;
+      approve → re-send runs. Set *Everyone* → a non-approved member runs immediately. DM from a
+      non-approved person still refused without a card.
+
 ## First SSH session publishes a protected host key (0.7.1, 2026-12-02)
 
 Automated: `node --test test/container-image.test.js` simulates a key generator leaving a private

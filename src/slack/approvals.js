@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { logEvent } from "../util/logger.js";
 import { getChannelMeta, patchChannelMeta, isAdmin, isAdminPrincipal, isApproved } from "../config/store.js";
 import { effectiveMeta } from "../gateway/run.js";
-import { canManage, isApiPrincipal, isAgentPrincipal, agentPrincipalSlug, isAuthorized } from "../gateway/modes.js";
+import { canManage, isApiPrincipal, isAgentPrincipal, agentPrincipalSlug, isAuthorized, isIndividuallyAuthorized } from "../gateway/modes.js";
 import { CONTROL_PLANE_ACTION, splitControlPlaneSecrets, stashControlPlaneSecrets } from "../gateway/control-plane-approvals.js";
 import { toolTarget } from "../engines/stream.js";
 import {
@@ -30,6 +30,7 @@ import { platformOfConversation } from "../platforms/ids.js";
 import { platformOr } from "../platforms/registry.js";
 import { postPrivately } from "../platforms/notify.js";
 import { INSTRUCTION_ACTION } from "../gateway/instruction-approvals.js";
+import { CHANNEL_ACCESS_ACTION } from "../gateway/channel-access-approvals.js";
 import { isChannelWorker } from "../gateway/egress-hosts.js";
 import { SECRET_HOST_ACTION } from "../gateway/secret-host-approvals.js";
 
@@ -262,7 +263,7 @@ export async function requestApproval(slack, { channelId, slug, authorId, thread
   const delivery = approvalDeliveryFor(channelId);
   const client = delivery ? { approvalDelivery: delivery } : adapter.capabilities.richCards === "block-kit" ? slack?.getClient?.() || currentClient : null;
   const cardThread = (key) => delivery ? key : slackThreadFor(key);
-  const durable = ["background_shell", INSTRUCTION_ACTION, SECRET_HOST_ACTION, CONTROL_PLANE_ACTION, "thread_forks"].includes(durableAction?.kind);
+  const durable = ["background_shell", INSTRUCTION_ACTION, SECRET_HOST_ACTION, CONTROL_PLANE_ACTION, "thread_forks", CHANNEL_ACCESS_ACTION].includes(durableAction?.kind);
   if (durableAction && !durable) return { allow: false, reason: "unsupported durable approval action" };
   // A saved control-plane call never persists an argument that is a secret (a peer gateway's
   // token): it is held in daemon memory under the approval id until the click.
@@ -673,9 +674,14 @@ export async function canResolveApproval(entry, clicker) {
   const clickerIsAdmin = await isAdmin(clicker);
   const clickerIsApproved = await isApproved(clicker);
   const m = await getChannelMeta(entry.slug).catch(() => null);
+  const roles = { isAdminUser: clickerIsAdmin, isApprovedUser: clickerIsApproved };
+  // Someone admitted only because the channel is open to everyone may answer their OWN untiered
+  // request (the tool prompt of the run they started), never decide for anyone else.
+  const openOnly = Boolean(m) && isAuthorized(m, clicker, Boolean(m.isDM), roles) && !isIndividuallyAuthorized(m, clicker, Boolean(m.isDM), roles);
   const allowed =
     clickerIsAdmin ||
-    (m ? isAuthorized(m, clicker, Boolean(m.isDM), { isAdminUser: clickerIsAdmin, isApprovedUser: clickerIsApproved }) : false);
+    (m ? isIndividuallyAuthorized(m, clicker, Boolean(m.isDM), roles) : false) ||
+    (openOnly && !entry.requiredTier && Boolean(clicker) && clicker === entry.authorId);
   // The gated action's authority tier. Being eligible to click is NOT the same as being allowed
   // to APPROVE: an admin-tier control-plane change (or an unsandboxed shell job) must get its
   // human factor from someone who could have authorized the action themselves — never from a

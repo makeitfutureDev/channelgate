@@ -259,6 +259,9 @@ export function resolveGoogleChatConfig() {
     // Optional. Reaction controls need Google Workspace Events subscriptions publishing to this
     // topic — the one the subscription above is attached to. Empty = no reaction controls.
     reactionTopic: String(s.googleChatReactionTopic || process.env.GOOGLE_CHAT_REACTION_TOPIC || "").trim(),
+    // Plain-text words that address the app in a space ("@atlas, #atlas"); empty = "@<app name>"
+    // and "#<app name>" from the app's learned display name. Read live by the transport.
+    textTriggers: String(s.googleChatTextTriggers || process.env.GOOGLE_CHAT_TEXT_TRIGGERS || "").trim(),
     // The HTTP endpoint connection (the one that carries card and button clicks). The endpoint URL
     // derives from the Public URL; the add-on's per-project sender address and the standalone
     // app's project-number audience are what the endpoint's bearer check pins requests to.
@@ -1120,7 +1123,8 @@ export function getTeamsMentionReactionsUpdatedAt() {
 //   - "admins"   → gateway admins only
 //   - "none"     → nobody auto-granted; the channel is dormant until a user is explicitly added
 //                  to that channel's allowedUsers (the manual override).
-export const CHANNEL_ACCESS_MODES = ["approved", "admins", "none"];
+//   - "everyone" → every human member of the channel, approved or not, internal or external.
+export const CHANNEL_ACCESS_MODES = ["approved", "admins", "none", "everyone"];
 export function getDefaultChannelAccess() {
   const v = getSettings().defaultChannelAccess;
   return CHANNEL_ACCESS_MODES.includes(v) ? v : "approved";
@@ -1411,6 +1415,7 @@ export function settingsForApi() {
       subscription: resolveGoogleChatConfig().subscription,
       botUserId: resolveGoogleChatConfig().botUserId,
       reactionTopic: resolveGoogleChatConfig().reactionTopic,
+      textTriggers: resolveGoogleChatConfig().textTriggers,
       appServiceAccount: resolveGoogleChatConfig().appServiceAccount,
       projectNumber: resolveGoogleChatConfig().projectNumber,
       codeSpaces: resolveGoogleChatConfig().codeSpaces,

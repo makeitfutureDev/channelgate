@@ -15,9 +15,12 @@
 // a crash mid-create or a second process converges instead of leaking duplicates.
 import { REACTION_EVENT_TYPES, REACTION_CREATED } from "./reactions.js";
 import { MESSAGE_UPDATED } from "./edits.js";
+import { MESSAGE_CREATED } from "./text-triggers.js";
 
 // What every subscription this manager owns delivers. Batch variants arrive automatically.
-export const SUBSCRIPTION_EVENT_TYPES = [...REACTION_EVENT_TYPES, MESSAGE_UPDATED];
+// `message.v1.created` carries plain-text triggers ("@atlas" typed, not picked); subscriptions
+// made before it existed are PATCHed in place like the edit trigger's message.v1.updated.
+export const SUBSCRIPTION_EVENT_TYPES = [...REACTION_EVENT_TYPES, MESSAGE_UPDATED, MESSAGE_CREATED];
 
 const BASE = "https://workspaceevents.googleapis.com/v1";
 const TOPIC_RE = /^projects\/[a-z][a-z0-9-]{4,28}[a-z0-9]\/topics\/[A-Za-z][A-Za-z0-9_.~+%-]{2,254}$/;
@@ -100,7 +103,10 @@ export function createReactionSubscriptions({ client, listSpaces, topic, log = c
   };
 
   async function pass() {
-    const spaces = (await listSpaces()).map(space => space.name);
+    // Google refuses an app-authenticated subscription on a direct message ("App authentication
+    // with a service account can only be used for subscriptions targeting a space or group
+    // chat"), so DMs are never attempted: they would only turn the status into a permanent error.
+    const spaces = (await listSpaces()).filter(space => !/^(DIRECT_MESSAGE|DM)$/i.test(String(space.spaceType || space.type || ""))).map(space => space.name);
     const wanted = new Set(spaces);
     // A subscription that already carries every event type wins over an older duplicate.
     const subscriptions = [...await client.list()].sort((a, b) => lacksTypes(a) - lacksTypes(b));

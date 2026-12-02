@@ -347,6 +347,7 @@ const ACCESS_HELP = {
   approved: "Anyone on the org's approved list who is a member of this channel can talk to the bot here. (Default.)",
   admins: "Only gateway admins can talk to the bot in this channel — everyone else is ignored.",
   none: "Locked — nobody can use the bot here until you add them by name in the Users tab (Allowed users).",
+  everyone: "Everyone who is a member of this channel can talk to the bot — people the gateway never approved and members from outside your organization included. Admin powers, personal accounts and SSH still need an approved user.",
 };
 const MANAGE_HELP = {
   admins: "Only gateway admins can edit the Slack Access page. Other authorized users can edit the ordinary Settings tabs. (Default.)",
@@ -4049,6 +4050,7 @@ function readSettingsForm() {
     googleChatSubscription: document.getElementById("set-gchat-sub").value,
     googleChatBotUserId: document.getElementById("set-gchat-bot").value,
     googleChatReactionTopic: document.getElementById("set-gchat-reaction-topic").value,
+    googleChatTextTriggers: document.getElementById("set-gchat-text-triggers").value,
     googleChatAppServiceAccount: document.getElementById("set-gchat-app-sa").value,
     googleChatProjectNumber: document.getElementById("set-gchat-project-number").value,
     googleChatCodeSpaces: document.getElementById("set-gchat-code-spaces").checked,
@@ -4253,6 +4255,7 @@ function paintSettings(s) {
   document.getElementById("set-gchat-sub").value = s.googleChat?.subscription || "";
   document.getElementById("set-gchat-bot").value = s.googleChat?.botUserId || "";
   document.getElementById("set-gchat-reaction-topic").value = s.googleChat?.reactionTopic || "";
+  document.getElementById("set-gchat-text-triggers").value = s.googleChat?.textTriggers || "";
   document.getElementById("set-gchat-app-sa").value = s.googleChat?.appServiceAccount || "";
   document.getElementById("set-gchat-project-number").value = s.googleChat?.projectNumber || "";
   document.getElementById("set-gchat-code-spaces").checked = Boolean(s.googleChat?.codeSpaces);
