@@ -173,12 +173,21 @@ tbody tr .group-open{position:absolute;z-index:1;top:0;left:0;right:0;height:var
 tbody:not([data-cards]) tr .group-open{display:none}
 tbody[data-cards] tr:has(> .group-open[href]:hover)::before{text-decoration:underline}
 tbody tr .group-open:focus-visible{outline:2px solid var(--g);outline-offset:-2px}
-tbody tr .group-close{position:absolute;z-index:2;top:calc((var(--head) - 26px) / 2);right:10px;height:26px;padding:0 10px;border:1px solid color-mix(in srgb,var(--g) 45%,var(--line-2));border-radius:7px;background:var(--panel);color:var(--ink-2);font:600 12px/1 var(--font);white-space:nowrap;cursor:pointer}
+/* Close all shares the heading's grid row and sticks to the table's visible right edge, so it
+   stays on screen when saved column widths make the table scroll sideways. */
+tbody[data-cards] tr[data-group]::before{grid-row:1}
+tbody tr .group-close{grid-row:1;grid-column:1/-1;justify-self:end;align-self:start;position:sticky;right:10px;z-index:2;margin:calc((var(--head) - 26px) / 2 - var(--head-lift,0px)) 7px 0 0;height:26px;padding:0 10px;border:1px solid color-mix(in srgb,var(--g) 45%,var(--line-2));border-radius:7px;background:var(--panel);color:var(--ink-2);font:600 12px/1 var(--font);white-space:nowrap;cursor:pointer}
 tbody tr .group-close:hover:not(:disabled){border-color:var(--s-done);color:var(--s-done)}
 tbody tr .group-close:disabled{opacity:.55;cursor:default}
 tbody tr .group-close:focus-visible{outline:2px solid var(--g);outline-offset:1px}
 tbody:not([data-cards]) tr .group-close{display:none}
 tbody[data-cards] tr[data-group]:has(> .group-close:not([hidden]))::before{padding-right:110px}
+/* Desktop rows keep one slot per action: a row that cannot offer Done or Later keeps their space
+   empty, so Open, Call, Pin and Hide line up across rows whichever side the Actions column is on. */
+@media(min-width:1101px){.actions .action-state>.toggle[hidden]{display:inline-grid!important;visibility:hidden;pointer-events:none}}
+/* Narrower rows show Open, Done and More; a row without Done keeps that slot. The unfolded More
+   strip is a labelled list, so it skips absent actions instead. */
+@media(max-width:1100px){tbody tr:not([data-more]) .actions .action-state>.toggle:not([data-operation])[hidden]{display:inline-grid!important;visibility:hidden;pointer-events:none}}
 tbody[data-cards] tr[data-hue="0"]{--g:hsl(222 70% 56%)}tbody[data-cards] tr[data-hue="1"]{--g:hsl(155 70% 45%)}
 tbody[data-cards] tr[data-hue="2"]{--g:hsl(28 70% 56%)}tbody[data-cards] tr[data-hue="3"]{--g:hsl(275 70% 56%)}
 tbody[data-cards] tr[data-hue="4"]{--g:hsl(345 70% 56%)}tbody[data-cards] tr[data-hue="5"]{--g:hsl(190 70% 56%)}
@@ -380,7 +389,7 @@ select.settings-input{height:32px}
   .pill{height:20px;font-size:11px;padding:0 8px}
   .open-link,.call-link,.toggle{width:32px;height:32px}
   tbody[data-cards]{padding:2px 8px 12px}
-  tbody[data-cards] tr{--indent:34px;--pr:10px;--lx:15px;--head:38px;padding:9px var(--pr) 9px var(--indent)}
+  tbody[data-cards] tr{--indent:34px;--pr:10px;--lx:15px;--head:38px;--head-lift:9px;padding:9px var(--pr) 9px var(--indent)}
   tbody[data-cards] tr::after{top:14px}
   tbody[data-cards] tr[data-group]::before{margin:-9px calc(-1 * var(--pr)) 4px calc(-1 * var(--indent));padding:0 12px 0 var(--indent)}
   tbody[data-cards] tr[data-group]::after{top:calc(var(--head) + 9px)}

@@ -63,6 +63,9 @@
 - Activity dashboard: when grouped by channel, each channel card has a **✓ Close all** button that
   marks every open thread you started in that channel done, after a confirmation that says how
   many threads it will close. Works for Slack, Microsoft Teams and Google Chat channels.
+- Activity dashboard: **✓ Close all** stays visible when wide columns make the table scroll
+  sideways, and row action icons keep the same positions on every row, including rows without
+  Done or Later.
 - Activity: when the subscription meters do not fit in the header, they now collapse to a
   **Claude** label with one usage circle per Claude subscription and a **Codex** label with its
   circles, without names. Hover, focus or tap a circle for the account name and every limit with

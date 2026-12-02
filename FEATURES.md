@@ -3681,6 +3681,10 @@ result reports marked, skipped and failed counts and can be retried. Cancel and 
 nothing, and the two bulk actions never run at the same time. It works for Slack, Microsoft Teams
 and Google Chat channel cards alike; on Slack the root ✅ follows through the existing durable
 queue. Running work continues, and its row stays Working until the run ends.
+The button stays on screen: it sticks to the table's visible right edge when saved column widths
+make the table scroll sideways. Row actions keep fixed slots — a row that cannot offer Done or
+Later (a conversation someone else started, a hidden one) leaves those slots empty instead of
+shifting Open and Call — on desktop, and for Done in the collapsed tablet/phone row.
 
 ## Green check on liked Slack answers (2026-11-12)
 

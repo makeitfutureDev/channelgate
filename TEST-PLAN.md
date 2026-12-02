@@ -20510,6 +20510,13 @@ threads from both):
   dialog says 2 threads. Repeat at 390 px width: the button fits the heading. Where a Teams or
   Google Chat test space is linked to Apps, repeat on its card: only that space's owned threads
   close. Restore by Reopening the fixtures.
+- [ ] ACTIVITY-CHANNEL-CLOSE-01 layout: with the Actions column moved first and wide saved column
+  widths, narrow the window until the table scrolls sideways. Pass: ✓ Close all stays visible at
+  the window's right edge in the card heading; on a row started by someone else, the Slack, Call,
+  Pin and Hide icons sit in the same columns as on owned rows (blank Done/Later slots). At 390 px
+  the button sits inside the heading and the collapsed row keeps a blank Done slot.
+  Automated pin: `test/activity-page.test.js` "Close all stays on screen and absent row actions
+  keep their slot"; geometry measured in Chromium at 1800/1500/1300/1000/390 px.
 
 ## Relay refresh observability (CDX-05)
 
