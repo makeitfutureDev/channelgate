@@ -30,6 +30,19 @@ test("clear gateway actions are routed; everything else, and anything compound, 
   assert.equal(channelNameFrom("pipeline review"), "");
 });
 
+test("asked what is in their direct messages, the caller gets the DM's threads listed, not the current thread", () => {
+  // VOICE-DM-01: bound in the DM ("your direct messages"), the question was answered from the
+  // current thread instead of listing the DM's threads.
+  for (const text of ["What's in my direct messages?", "What is in my DMs?", "OK, what do I have in my direct messages", "Show me my direct messages",
+    "list my DMs", "Ce am în mesajele directe?", "ce e in mesajele mele directe"]) {
+    assert.deepEqual(routeDelegation(text), { kind: "list", status: "open", channel: "direct messages" }, text);
+  }
+  // The current thread is still read on request, and opening the DM is still a switch.
+  assert.equal(routeDelegation("What's in this thread?").kind, "read_thread");
+  assert.deepEqual(routeDelegation("Switch to my direct messages"), { kind: "switch", target: "direct messages", index: 0 });
+  assert.equal(routeDelegation("What's in my direct messages and reply to the last one").kind, "task");
+});
+
 test("a voice task carries the request, the voice note and the recent spoken exchange", () => {
   const transcript = [
     { who: "caller", text: "Can you move the meeting" }, { who: "agent", text: "Which day?" }, { who: "caller", text: "Thursday, not Friday." },

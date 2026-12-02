@@ -51,6 +51,9 @@ const READ = [
   /^what's in (?:this|the) (?:thread|conversation)$/,
 ];
 const LIST = /^(?:what am i working on|what (?:is|'s) (?:open|pending|waiting)(?: for me)?|what do i have (?:open|pending)|list (?:my )?(?:conversations|threads)|show (?:me )?(?:my )?(?:conversations|threads)|what are my (?:open )?(?:conversations|threads)|which conversations (?:do i have|are open)|what conversations (?:do i have|are open))(?: in (.+?))?$/;
+// "What's in my direct messages?" asks for the threads of the caller's own DM, even while the call
+// is in one of them: a list, never a read of the current thread or a task for the agent.
+const DM_LIST = /^(?:what's|what is|what do i have|what have i got|show me what's|tell me what's)(?: new)? in (?:my |the )?(?:direct messages?|dms?|private messages?|personal messages?)$|^(?:list|show)(?: me)? (?:my |the )?(?:direct messages?|dms?)$|^ce (?:am|e|este|mai am) (?:în|in) (?:mesajele (?:mele )?directe|mesajele directe ale mele)$/;
 const DONE = [
   /^(?:mark|set) (?:this|the|that) (?:thread|conversation)(?: as)? (?:done|complete|completed|closed|finished)$/,
   /^(?:close|complete|finish) (?:this|the) (?:thread|conversation)$/,
@@ -77,6 +80,7 @@ export function routeDelegation(text: string): DelegationIntent {
   if (isCompound(request)) return { kind: "task", request };
   if (STATUS.some((re) => re.test(plain))) return { kind: "check_tasks" };
   if (READ.some((re) => re.test(plain))) return { kind: "read_thread" };
+  if (DM_LIST.test(plain)) return { kind: "list", status: "open", channel: "direct messages" };
   if (DONE.some((re) => re.test(plain))) return { kind: "mark_done" };
   const list = LIST.exec(plain);
   if (list) return { kind: "list", status: /pending|waiting/.test(plain) ? "waiting" : "open", channel: cleanTarget((list[1] || "").replace(/\s+channel$/, "")) };

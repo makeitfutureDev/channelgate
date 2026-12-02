@@ -3043,6 +3043,17 @@ directly is told so. Both voice providers get it: the Gemini instructions and to
 name it, and the ChatGPT spoken router turns "switch to my direct messages" into the same switch.
 Works on Slack, Microsoft Teams and Google Chat, through the shared conversation service.
 
+Once the call is IN the direct message, the current conversation's spoken label is itself "your
+direct messages", so "what is in my direct messages?" read like a question about the current
+thread and was answered with that thread's request and result (QA VOICE-DM-01, both engines).
+It now means the whole direct message: the Gemini briefing (`DIRECT_MESSAGE_RULE`), the
+`read_thread` description (it reads only the one thread) and every binding into the direct
+message — the `switch_conversation` result and a dashboard move (`DM_BOUND_NOTE`) — tell the voice
+to answer with `list_conversations` narrowed to "direct messages" and name its threads, even when
+the call is already in one of them. The ChatGPT spoken router routes "what's in my direct
+messages?", "show me my DMs" and "ce am în mesajele directe" to the same list. Prompt and routing
+only: what the list may contain is unchanged.
+
 ## Mute and unmute a voice call by voice · Beta (2026-12-02)
 
 A caller who says only a mute phrase ("mute", "mute the microphone", "oprește microfonul", …) is
