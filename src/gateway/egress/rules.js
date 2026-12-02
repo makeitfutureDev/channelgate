@@ -28,7 +28,7 @@
 // of a header — if any placeholder in one header value is refused, that whole value is left as is.
 // Results name secrets and reasons only; the `scrub` map (value → token) is for the response
 // scrubber and must never reach an audit event or a log.
-import { JWT_PLACEHOLDER_RE, PLACEHOLDER_PREFIX, PLACEHOLDER_RE } from "./placeholders.js";
+import { JWT_PLACEHOLDER_RE, PLACEHOLDER_RE, matchCore, mayContainPlaceholder } from "./placeholders.js";
 
 export const DEFAULT_SWAP_HEADERS = Object.freeze([
   "authorization", "x-api-key", "apikey", "x-consumer-api-key", "x-auth-token", "private-token", "x-vercel-token",
@@ -213,9 +213,10 @@ function createSwapSession({ hostname, resolveGrant, canUse, plainHttp, hostHead
 }
 
 // Every placeholder token in `text` with its position. `matchAll` over a /g regex never throws.
+// A hex-shaped token (`sbp_<hex>`, placeholders.js) yields its core, so it is decided like any other.
 function tokensIn(text) {
-  if (typeof text !== "string" || !text.includes(PLACEHOLDER_PREFIX)) return [];
-  return Array.from(text.matchAll(PLACEHOLDER_RE), (m) => ({ token: m[0], core: m[1] }));
+  if (!mayContainPlaceholder(text)) return [];
+  return Array.from(text.matchAll(PLACEHOLDER_RE), (m) => ({ token: m[0], core: matchCore(m) }));
 }
 
 // Swap inside one `Basic` credential. Returns the new header value, or null to leave it untouched.
@@ -343,7 +344,7 @@ export function swapHeaders({ headers, hostname, resolveGrant, canUse, plainHttp
 function swapQueryIn(path, session) {
   const text = String(path ?? "");
   const q = text.indexOf("?");
-  if (q < 0 || !text.includes(PLACEHOLDER_PREFIX, q)) return text;
+  if (q < 0 || !mayContainPlaceholder(text.slice(q))) return text;
   const hash = text.indexOf("#", q);
   const query = text.slice(q + 1, hash < 0 ? undefined : hash);
   const pairs = query.split("&").map((pair) => {

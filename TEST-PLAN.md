@@ -9201,7 +9201,8 @@ SKL-16 and SEC-JOB-LOG-01 are corrected in place in their own sections below.
       shell jobs need Auto or an admin author in admin mode (`src/gateway/background.js`), so a
       Bash-mode fixture can never produce `bg_start`/`bg_finish`. Evidence rule unchanged.
 - [ ] CLI-02 / CLI-05 (proxy mode): the per-channel `SUPABASE_ACCESS_TOKEN` / `VERCEL_TOKEN` is a
-      `cgph_c…` placeholder swapped only on `api.supabase.com`/`supabase.com` /
+      placeholder — `sbp_c9f0c9f2…` (40 hex digits, the shape the Supabase CLI's own check
+      `^sbp_(oauth_|v0_)?[a-f0-9]{40}$` accepts) / `cgph_c…` — swapped only on `api.supabase.com`/`supabase.com` /
       `api.vercel.com`/`vercel.com`, so the authenticated half needs *Allow network* ON. Pass: the
       version and the authenticated listing (CLI-05: identity is the channel token's user, no
       host-wide identity) succeed without revealing credentials, with an `egress` row on the API host
@@ -9209,6 +9210,9 @@ SKL-16 and SEC-JOB-LOG-01 are corrected in place in their own sections below.
       (fixture switch OFF, not mutated): the version succeeds, the authenticated call is refused
       `403 network-off` (an `egress` row with `blocked: "network-off"`) and the reply says so
       without asking for or printing a token; this does not satisfy the authenticated half.
+      CLI-02 additionally fails if `supabase projects list` answers "Invalid access token format"
+      (the pre-fix behavior, a bare `cgph_` placeholder); a direct API call does not replace the
+      native CLI listing.
 - [ ] CLI-08 (proxy mode; the retired "advisory, no egress proxy yet" note no longer applies):
       *Allow network* ON → `https://registry.npmjs.org/` and `https://www.cloudflare.com/cdn-cgi/trace`
       both answer 200 through the proxy. Network-off expectation (fixture switch OFF): both are
@@ -9610,6 +9614,19 @@ the live gates at the end are UNEXECUTED.
       alone; malformed Basic never throws; never a partial swap, never a header-breaking value,
       never across a Host-header mismatch; plain http only for an opted-in grant; query parameters
       only when the grant lists them.
+- [x] Supabase-shaped placeholder (`test/egress-supabase-shape.test.ts`): every scope's shaped
+      token matches the pinned Supabase CLI's own `^sbp_(oauth_|v0_)?[a-f0-9]{40}$`, names exactly
+      one core with the right scope, and core → token → core is exact; an ordinary core has no hex
+      form and wrapping it throws; the detector finds the shaped token as one placeholder,
+      deduplicates by core and ignores real-looking `sbp_` tokens, glued or over-long runs and the
+      `sbp_oauth_` form; the proxy swaps the whole `Bearer sbp_…` on `api.supabase.com` only (host
+      and format refusals otherwise) and the scrubber restores the shaped token; the catalog shapes
+      only `SUPABASE_ACCESS_TOKEN` (an entry's own hosts keep the shape); a proxy-mode run hands the
+      container the shaped token while the grant row stores the core and resolves the real value; a
+      live pre-shape grant is revoked and replaced once, then stable, one live row per key. Offline
+      check against the image's `supabase` 2.122.1 (proxy pointed at a dead port): a bare `cgph_`
+      token fails `InvalidAccessTokenError`, the shaped one passes validation and reaches the
+      network (`ProjectsListNetworkError`).
 - [x] Response scrub (`test/egress-scrub.test.js`): a value split across chunks is still replaced;
       only a possible prefix is held back; longest value wins; multibyte survives; short values and
       binary/unknown types pass through.

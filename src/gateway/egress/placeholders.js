@@ -21,7 +21,14 @@
 // worthless outside, and the `.` before the core is a boundary the detector already accepts.
 // `JWT_PLACEHOLDER_RE` recognizes the whole three-segment token; the swap rules replace it WHOLE
 // (format `jwt`, rules.js).
+//
+// A HEX-shaped placeholder (the Supabase CLI, which refuses any SUPABASE_ACCESS_TOKEN that is not
+// `sbp_` + 40 hex digits) cannot carry the `cgph_` text at all: it is `sbp_<marker><scope><hex>`,
+// whose 40 digits are the 20 bytes the core's base32 encodes (hex-placeholder.ts). Only a core
+// MINTED for that shape has a hex form. The detector maps the hex token back to its core, so the
+// grant is still keyed by the core and the swap still replaces the whole `sbp_…` token.
 import crypto from "node:crypto";
+import { HEX_BODY_SOURCE, HEX_MARKER_TEXT, HEX_SHAPES, coreFromHex, hexFromCore, mintHexCore } from "./hex-placeholder.ts";
 
 export const PLACEHOLDER_PREFIX = "cgph_";
 
@@ -31,10 +38,25 @@ const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 
 // Engine token shapes we preserve. The wrapper is a literal prefix in front of the core placeholder.
 export const PLACEHOLDER_SHAPES = Object.freeze({ "anthropic-oauth": "sk-ant-oat01-" });
+// Shapes whose token is a prefix + the core's hex form (hex-placeholder.ts): `supabase` → `sbp_`.
+export { HEX_SHAPES };
 
-// One token: an optional shape prefix, then the core (captured as group 1). The boundaries keep a
+// One token: an optional shape prefix, then the core (captured as group 1) — or a hex-shaped token,
+// whose hex body is group 2 (`matchCore` turns either into the core). The boundaries keep a
 // placeholder embedded in a longer alphanumeric run from matching. Global: use with matchAll/replace.
-export const PLACEHOLDER_RE = /(?<![A-Za-z0-9])(?:sk-ant-oat01-)?(cgph_[ocpr][a-z2-7]{32})(?![A-Za-z0-9])/g;
+export const PLACEHOLDER_RE = new RegExp(
+  `(?<![A-Za-z0-9])(?:(?:sk-ant-oat01-)?(cgph_[ocpr][a-z2-7]{32})|sbp_(${HEX_BODY_SOURCE}))(?![A-Za-z0-9])`, "g",
+);
+
+// The core placeholder a PLACEHOLDER_RE match names.
+export function matchCore(match) {
+  return match[1] ?? coreFromHex(match[2]);
+}
+
+// Cheap pre-check: could `text` contain a placeholder token at all?
+export function mayContainPlaceholder(text) {
+  return typeof text === "string" && (text.includes(PLACEHOLDER_PREFIX) || text.includes(HEX_MARKER_TEXT));
+}
 
 // Exactly one JWT-shaped placeholder: two base64url segments, then the core as the signature.
 // Anchored (no global flag), so it is linear on any input.
@@ -63,9 +85,17 @@ function scopeLetter(scope) {
   return letter;
 }
 
-// `scope` is "org" | "channel" | "personal" | "relay" (or the letter itself).
-export function mintPlaceholder({ scope }) {
+// `scope` is "org" | "channel" | "personal" | "relay" (or the letter itself). `shape`: a hex shape
+// (HEX_SHAPES) mints a core that HAS a hex form; any other shape needs nothing special from the core.
+export function mintPlaceholder({ scope, shape = "" }) {
+  if (shape && Object.hasOwn(HEX_SHAPES, shape)) return mintHexCore(scopeLetter(scope), crypto.randomBytes(16));
   return `${PLACEHOLDER_PREFIX}${scopeLetter(scope)}${base32(crypto.randomBytes(20))}`;
+}
+
+// Can this core be handed out in `shape`? Only a hex shape constrains the core.
+export function coreFitsShape(core, shape = "") {
+  if (!shape || !Object.hasOwn(HEX_SHAPES, shape)) return true;
+  return hexFromCore(core) !== null;
 }
 
 // The header and payload segments of a JWT, or null when `jwt` is not one (three base64url
@@ -95,6 +125,11 @@ export function wrapPlaceholder(core, { shape, claimsFrom = "" } = {}) {
     if (!segments) throw new Error("a jwt-shaped placeholder needs the real token's claims (a JWT)");
     return `${segments.header}.${segments.payload}.${text}`;
   }
+  if (Object.hasOwn(HEX_SHAPES, shape)) {
+    const hex = hexFromCore(text);
+    if (!hex) throw new Error(`this placeholder was not minted for the ${shape} shape`);
+    return `${HEX_SHAPES[shape]}${hex}`;
+  }
   const prefix = PLACEHOLDER_SHAPES[shape];
   if (prefix === undefined) throw new Error(`unknown placeholder shape: ${shape}`);
   return `${prefix}${text}`;
@@ -104,14 +139,14 @@ export function wrapPlaceholder(core, { shape, claimsFrom = "" } = {}) {
 // the grant's placeholder; hand the shaped token to the engine. `claims` is the real JWT for the
 // `jwt` shape.
 export function shapePlaceholder({ scope, shape, claims = "" }) {
-  if (shape !== "jwt" && PLACEHOLDER_SHAPES[shape] === undefined) throw new Error(`unknown placeholder shape: ${shape}`);
-  return wrapPlaceholder(mintPlaceholder({ scope }), { shape, claimsFrom: claims });
+  if (shape !== "jwt" && PLACEHOLDER_SHAPES[shape] === undefined && !Object.hasOwn(HEX_SHAPES, shape)) throw new Error(`unknown placeholder shape: ${shape}`);
+  return wrapPlaceholder(mintPlaceholder({ scope, shape }), { shape, claimsFrom: claims });
 }
 
 // The unique CORE placeholders in `text`, in first-seen order.
 export function findPlaceholders(text) {
-  if (typeof text !== "string" || !text.includes(PLACEHOLDER_PREFIX)) return [];
-  return [...new Set(Array.from(text.matchAll(PLACEHOLDER_RE), (m) => m[1]))];
+  if (!mayContainPlaceholder(text)) return [];
+  return [...new Set(Array.from(text.matchAll(PLACEHOLDER_RE), matchCore))];
 }
 
 // The core of a (possibly shaped) placeholder token, or null when `token` is not exactly one.
@@ -120,7 +155,7 @@ export function corePlaceholder(token) {
   const jwt = JWT_PLACEHOLDER_RE.exec(text);
   if (jwt) return jwt[1];
   const match = [...text.matchAll(PLACEHOLDER_RE)];
-  return match.length === 1 && match[0].index === 0 && match[0][0].length === text.length ? match[0][1] : null;
+  return match.length === 1 && match[0].index === 0 && match[0][0].length === text.length ? matchCore(match[0]) : null;
 }
 
 // "org" | "channel" | "personal" | "relay" for a core placeholder, else null.

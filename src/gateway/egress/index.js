@@ -6,8 +6,9 @@
 export { createCaCertificate, issueLeafCertificate } from "./x509.js";
 export { loadOrCreateEgressCa, LEAF_CACHE_MAX, LEAF_VALIDITY_HOURS, LEAF_RENEW_BEFORE_MS } from "./ca.js";
 export {
-  PLACEHOLDER_PREFIX, PLACEHOLDER_RE, PLACEHOLDER_SHAPES,
-  mintPlaceholder, shapePlaceholder, findPlaceholders, corePlaceholder, placeholderScope,
+  PLACEHOLDER_PREFIX, PLACEHOLDER_RE, PLACEHOLDER_SHAPES, HEX_SHAPES,
+  mintPlaceholder, shapePlaceholder, wrapPlaceholder, findPlaceholders, corePlaceholder, placeholderScope,
+  matchCore, mayContainPlaceholder, coreFitsShape,
 } from "./placeholders.js";
 export {
   DEFAULT_SWAP_HEADERS, hostMatches, normalizeHost, grantAllowsHost, swapHeaders, swapRequest, placeholdersInRequest,

@@ -2,6 +2,12 @@
 
 ## 0.7.1 — in development
 
+- Channel secrets: the Supabase CLI now works with a channel's `SUPABASE_ACCESS_TOKEN` behind the
+  egress proxy. The CLI refused the protected placeholder with "Invalid access token format"
+  before sending anything, because it only accepts tokens shaped `sbp_` + 40 hex digits. The
+  container now receives a placeholder in that shape; it is still worthless outside the channel
+  and is swapped for the real token only on `api.supabase.com` and `supabase.com`. The first run
+  after the update hands out the new placeholder once. No image rebuild is needed.
 - Voice calls: say only **"mute"** to mute your microphone and **"unmute"** to open it again
   (Romanian phrases such as "oprește microfonul" / "pornește microfonul" work too, and you can add
   your own under Activity → Settings → Voice calls → Mute by voice). Works with Gemini and ChatGPT
