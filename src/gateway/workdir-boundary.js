@@ -50,6 +50,9 @@ function movedLoginDirs(home) {
   const out = [];
   const add = (dir, reason) => {
     const real = realOrResolved(dir);
+    // A login dir that IS the home (or above it) is never masked as a whole — the mask module
+    // keeps per-file /dev/null binds there — so it adds no root: it would refuse every folder.
+    if (within(real, home)) return;
     if (!defaults.includes(real) && !out.some((entry) => entry.path === real)) out.push({ path: real, reason });
   };
   add(operatorClaudeConfigDir(), "the operator's Claude Code home (CLAUDE_CONFIG_DIR)");

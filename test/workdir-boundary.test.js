@@ -282,3 +282,23 @@ test("a moved CLAUDE_CONFIG_DIR or CODEX_HOME is not a valid work folder, nor in
     }
   }
 });
+
+// PR #447 review 3, nit 2: CLAUDE_CONFIG_DIR or CODEX_HOME equal to the home is never masked as a
+// directory, so it must not turn every folder in the home into "inside the operator's … home".
+test("CLAUDE_CONFIG_DIR or CODEX_HOME equal to the home does not refuse every work folder in it", () => {
+  const saved = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME };
+  const home = realpathSync(tempDir("cg-login-is-home-"));
+  process.env.CLAUDE_CONFIG_DIR = home;
+  process.env.CODEX_HOME = home;
+  try {
+    const opts = { channels: [], home };
+    assert.equal(forbiddenWorkDirReason(path.join(home, "projects", "app"), opts), "", "an ordinary project in the home stays allowed");
+    assert.match(forbiddenWorkDirReason(home, opts), /home directory itself/);
+    assert.match(forbiddenWorkDirReason(path.join(home, ".claude", "skills"), opts), /inside the operator's Claude Code home/);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
