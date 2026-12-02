@@ -120,23 +120,49 @@ short-circuit that.
    [Google Workspace Events subscriptions](https://developers.google.com/workspace/events/guides/events-chat).
    ChannelGate creates and maintains one per space the app belongs to, with **app authentication**
    (generally available since 2026-03-31), so no user has to sign in:
-   1. Enable the **Google Workspace Events API** in the same project.
+   1. Enable the **Google Workspace Events API** in the same project
+      (`https://console.cloud.google.com/apis/library/workspaceevents.googleapis.com?project=<project>`).
    2. Configure app authentication with administrator approval for the scope
       `https://www.googleapis.com/auth/chat.app.messages.readonly` (Google's
-      [authorization guide](https://developers.google.com/workspace/chat/authenticate-authorize-chat-app):
-      Marketplace SDK app configuration for the ChannelGate service account), then have a Google
-      Workspace administrator **approve** the app. Without that approval the subscriptions fail;
-      messaging is unaffected. The same approval lets agents read earlier public messages of their
-      own conversation with the `conversation_history` tool, with or without a reaction topic.
-   3. Workspace Events publishes with the **same publisher identity as step 5** (the add-on's
-      Configuration-page service account, or `chat-api-push@system.gserviceaccount.com` for a
-      standalone app), so the step 5 grant on the topic already covers it. Events then arrive
-      through the subscription ChannelGate already pulls.
-   4. In Settings → Chat connections → *Google Chat*, enter **Reaction events topic**
+      [authorization guide](https://developers.google.com/workspace/chat/authenticate-authorize-chat-app)):
+      add the scope under **OAuth Scopes** in the project's *Google Workspace Marketplace SDK → App
+      Configuration*, then have a Google Workspace administrator **grant** the app's data access in
+      the Admin console (*Apps → Google Workspace Marketplace apps → Apps list → the app → Data
+      access*). Without that approval the subscriptions fail; messaging is unaffected. The same
+      approval lets agents read earlier public messages of their own conversation with the
+      `conversation_history` tool, with or without a reaction topic.
+   3. **Register the ChannelGate service account for that scope.** The Marketplace grant covers the
+      OAuth clients Google lists for the app (the *Google Workspace Marketplace Integration Client*),
+      which is not the step 3 service account. Find the service account's numeric **OAuth 2 Client
+      ID** (IAM & Admin → Service accounts → the account → *Details*, or `client_id` in its JSON
+      key), then in the Admin console open *Security → Access and data control → API controls →
+      Manage Domain Wide Delegation* (`https://admin.google.com/ac/owl/domainwidedelegation`),
+      **Add new**, enter that client ID and the scope
+      `https://www.googleapis.com/auth/chat.app.messages.readonly`, and **Authorize**. The scope is
+      app-only, so this lets the account act as the app, not impersonate users. Until this entry
+      exists, Google answers every space read and subscription with `403 The administrator must
+      grant the app the required OAuth authorization scope for this action.` even though the
+      Marketplace app shows *Status: Granted*. A newly added entry can take a few minutes to apply.
+   4. **Let Google publish to the topic.** On the **topic's Permissions** panel, grant **Pub/Sub
+      Publisher** (`roles/pubsub.publisher`) to **both** `chat-api-push@system.gserviceaccount.com`
+      **and**, for a Workspace add-on, the add-on's Configuration-page service account
+      (`service-<project-number>@gcp-sa-gsuiteaddons.iam.gserviceaccount.com`). A Pub/Sub-connected
+      app already has one of them from step 5; an **HTTP endpoint** app (step 9) never needed step 5,
+      so its topic usually has neither. Without the grant every subscription fails with
+      `400 You don't have permission to access Pub/Sub topic projects/<project>/topics/<topic>, or the
+      topic doesn't exist.` Events then arrive through the subscription ChannelGate already pulls.
+   5. In Settings → Chat connections → *Google Chat*, enter **Reaction events topic**
       `projects/<project>/topics/<topic>` (the same topic), **Save** and **Connect**. With the HTTP
       endpoint connection, also save the **Pub/Sub subscription** on that topic (steps 2–3): it is
       then used only for these events, and without it the topic is ignored with a warning. The status
       line reads `reactions N/M spaces` once subscriptions are active, or names the error.
+   6. **Check it.** Reactions work only in **spaces and group chats**: Google refuses app-authenticated
+      subscriptions for one-to-one direct messages (`403 App authentication with a service account can
+      only be used for subscriptions targeting a space or group chat, but not a direct message.`), so
+      each direct message the app is in is reported as a failed space and a reaction there never
+      arrives. That error alone is expected; any other error names the step above to revisit. ChannelGate
+      retries every 30 minutes, or immediately on **Connect**; then add a **fresh** reaction — one
+      made while subscriptions were failing is never delivered.
 
    Subscriptions carry the reaction data, which Google caps at four hours, so ChannelGate renews
    each one about hourly, reactivates suspended ones, recreates expired ones, retires those for
@@ -168,7 +194,11 @@ short-circuit that.
    3. Choose **Connection → HTTP endpoint URL**, **Save**, then **Connect** (the endpoint is armed
       at connect time; the status line reads `HTTP endpoint connection (https://…/api/googlechat/events;
       buttons and dialogs)`). The Pub/Sub subscription may be left empty; keep it (and the topic)
-      only for reaction and edit events (step 8).
+      only for reaction and edit events (step 8). Always choose the connection explicitly: when it
+      is unset and a Pub/Sub subscription is saved, ChannelGate assumes **Cloud Pub/Sub**, so an
+      installation upgraded from a release that inferred the endpoint from the Public URL comes back
+      as `Pub/Sub connection (…; buttons and dialogs unavailable …)` until **HTTP endpoint URL** is
+      selected and saved.
    4. On the Chat API Configuration page set **Connection settings → HTTP endpoint URL** to that
       exact URL (for a standalone app choose the *HTTP endpoint URL* authentication audience unless
       you entered the project number) and **Save**.
@@ -198,8 +228,9 @@ short-circuit that.
     you say that approval exists:
     1. Add `https://www.googleapis.com/auth/chat.app.spaces` and
        `https://www.googleapis.com/auth/chat.app.memberships` to the app-authentication scopes of
-       the ChannelGate service account (the same Marketplace SDK configuration as step 8), and have
-       a Workspace administrator **approve** them. ChannelGate mints them on a separate token, so a
+       the ChannelGate service account (the same Marketplace SDK configuration as step 8), have
+       a Workspace administrator **approve** them, and add both scopes to the service account's
+       domain-wide delegation entry (step 8, sub-step 3). ChannelGate mints them on a separate token, so a
        missing approval never affects messaging, reactions or history reads.
     2. In Settings → Chat connections → *Google Chat*, tick **Code spaces** and **Save** (applies at
        once, no reconnect; `GOOGLE_CHAT_CODE_SPACES=1` in `.env` does the same when the setting
