@@ -70,7 +70,13 @@ if [ -f package-lock.json ]; then npm ci || npm install; else npm install; fi
 
 # 6. local Whisper -----------------------------------------------------------------
 say "Voice transcription"
-node scripts/configure-whisper.mjs "${WHISPER_ARGS[@]}"
+if [ "$NO_SERVICE" -eq 0 ]; then
+  # The daemon will run as the service account with its own runtime root: record the choice here
+  # and let scripts/install-systemd.sh provision Whisper (and ffmpeg) where the daemon reads it.
+  node scripts/configure-whisper.mjs "${WHISPER_ARGS[@]}" --record-only
+else
+  node scripts/configure-whisper.mjs "${WHISPER_ARGS[@]}"
+fi
 
 # 7. host-side Google Drive sync -----------------------------------------------------
 say "Google Drive sync"

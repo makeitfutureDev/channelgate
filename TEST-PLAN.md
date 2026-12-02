@@ -13337,6 +13337,31 @@ structural invariants are automated; rendered navigation and feature claims also
       start the chosen engine. Repeat completed Slack VTT fallback with local transcription
       disabled, then restore the captured setting. A unit or synthetic-codec pass does not close
       this native-client gate.
+- [x] Regression, Whisper on but not installed (`test/whisper-service-install.test.ts`,
+      `test/slack-voice-delivery.test.js`): the status check names each missing piece (`ffmpeg`,
+      `whisper.cpp`, speech model) and finds `ffmpeg` only as an executable on PATH or the
+      absolute override; Slack skips the local attempt without downloading raw audio and answers
+      "turned on but not installed on this server (missing: …)" with the install command and the
+      Generate-transcript fallback, starting no engine; Teams/Google Chat name the same pieces;
+      Settings → Voice notes paints them. The service-install choice resolves flag >
+      `CG_INSTALL_WHISPER` > service setting > setup's choice > on; setup in service mode records
+      without provisioning; `install-systemd.sh` installs `ffmpeg` as root and runs
+      `configure-whisper.mjs` only as the service account.
+- [ ] Live, engine-independent (no engine runs: the reply is sent before any spawn), **Whisper
+      not installed**: on a disposable system-service install (or the beta gateway with
+      `WHISPER_MODEL_PATH` pointed at a missing file in `service.env`, then restarted), confirm
+      Settings → Voice notes shows "Turned on, but not installed … missing speech model" and the
+      boot log has the matching WARNING. In a DM, record a short voice note without clicking
+      Generate transcript and send it with no text: require the reply to name the missing piece
+      and `npm run whisper:install`, no engine `run_start`, and no `uploads/` audio file. Restore
+      the setting, restart, resend: the clip transcribes locally.
+- [ ] Live, engine-independent, **service-install provisioning**: on a fresh Debian/Ubuntu VM run
+      `sudo npm run setup -- --with-whisper` then `sudo bash scripts/install-systemd.sh`. Require
+      `ffmpeg` on PATH, `/var/lib/channelgate/tools/whisper/v1.9.1/bin/whisper-cli` and
+      `/var/lib/channelgate/models/whisper/ggml-large-v3-turbo.bin` owned by `channelgate`,
+      `whisperEnabled: true` in `/var/lib/channelgate/config/settings.json`, no Whisper model under
+      `/root/.channelgate/models`, and Settings → Voice notes without a warning. Repeat with
+      `--without-whisper` at setup: the service records `false` and installs nothing.
 - [x] Regression: Slack awaits the transcript post before spawning either Claude or Codex; an
       unsuccessful post reports the failure and starts no engine. Plain-text blocks suppress Slack
       mention/link markup, redact credential-shaped text, preserve clip order and Unicode, and split

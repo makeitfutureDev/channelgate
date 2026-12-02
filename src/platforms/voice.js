@@ -1,6 +1,6 @@
 // The portable audio path is local-only. Never call Slack transcript discovery for another surface.
 import path from 'node:path';
-import { getWhisperEnabled } from '../config/settings.js';
+import { whisperStatus, whisperUnavailableReason, WHISPER_REPAIR_HINT } from '../gateway/whisper-status.ts';
 import { isAudioFile, transcribeAudioFiles, composeVoicePrompt } from '../gateway/transcribe.js';
 import { safeFileName } from './attachments.js';
 
@@ -10,11 +10,19 @@ export function hasVoiceAttachments(message) {
 
 /** @param {ReturnType<typeof import("./inbound.js").makeInbound>} message
  * @param {string[]} paths
- * @param {{signal?: AbortSignal, enabled?: boolean, transcribe?: typeof transcribeAudioFiles, removeProcessed?: ((file: {path: string}) => Promise<boolean>) | null}} options */
+ * @param {{signal?: AbortSignal, enabled?: boolean, status?: import("../gateway/whisper-status.ts").WhisperStatus, transcribe?: typeof transcribeAudioFiles, removeProcessed?: ((file: {path: string}) => Promise<boolean>) | null}} options */
 export async function prepareVoiceAttachments(message, paths, {
-  signal, enabled = getWhisperEnabled(), transcribe = transcribeAudioFiles, removeProcessed = null,
+  signal, enabled = undefined, status = undefined, transcribe = transcribeAudioFiles, removeProcessed = null,
 } = {}) {
   signal?.throwIfAborted();
+  // Only an INSTALLED local Whisper can transcribe; "on" with a missing piece names what is missing.
+  // `enabled` is the injected-transcriber seam: it states the availability outright.
+  const whisper = status
+    || (typeof enabled === 'boolean' ? { enabled, ready: enabled, missing: [] } : null)
+    || (hasVoiceAttachments(message) ? whisperStatus() : { enabled: true, ready: true, missing: [] });
+  const unavailable = whisper.ready ? ''
+    : whisper.enabled ? `${whisperUnavailableReason(whisper)} ${WHISPER_REPAIR_HINT} Until then, send the request as text.`
+      : 'Local voice transcription is disabled. Ask an administrator to enable Whisper or send the message as text.';
   const pending = new Map(paths.map((file) => [path.basename(file), file]));
   const audioPaths = new Set();
   const audio = [];
@@ -29,7 +37,7 @@ export async function prepareVoiceAttachments(message, paths, {
     const saved = pending.get(`${index + 1}-${name}`);
     if (saved) audioPaths.add(saved);
     if (!saved) failed.push({ name, reason: 'Audio could not be downloaded on this surface.' });
-    else if (!enabled) failed.push({ name, reason: 'Local voice transcription is disabled. Ask an administrator to enable Whisper or send the message as text.' });
+    else if (unavailable) failed.push({ name, reason: unavailable });
     else audio.push({ name, path: saved });
   }
   let transcripts = [];

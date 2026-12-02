@@ -6580,7 +6580,16 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   `large-v3-turbo`) is tried first. Disabled/unavailable local transcription falls back per clip to
   Slack's completed full VTT transcript; absent transcripts prompt the user to click **Generate
   transcript** and re-trigger. Fresh installers ask whether to provision Whisper, updates honor the
-  stored setting, and disabled mode never downloads raw audio. Typed text remains instructions and
+  stored setting, and disabled mode never downloads raw audio. A system-service install
+  (`scripts/install-systemd.sh`) provisions Whisper where the daemon reads it: setup only records
+  the choice in the invoking account's runtime root, the service installer carries it over
+  (`scripts/service-whisper-choice.ts`: flag > `CG_INSTALL_WHISPER` > the service's own setting >
+  setup's choice > on), installs `ffmpeg` as root and provisions the runtime and models as the
+  service account. "On" is not "installed": `src/gateway/whisper-status.ts` checks `ffmpeg`,
+  `whisper.cpp` and the speech model, and when the switch is on with any missing, Settings → Voice
+  notes names the missing pieces, the daemon warns at boot, local transcription is skipped (no raw
+  audio download), and a clip that cannot be transcribed is answered with what is missing and how
+  to install it — on Slack, Teams and Google Chat — instead of "disabled or unavailable". Typed text remains instructions and
   raw audio is excluded from Claude/Codex. Successfully resolved downloaded audio is removed from
   the channel's `uploads/` folder, including when Slack transcript fallback completes after a local
   failure; unresolved audio is retained for retry. Successful transcripts are posted in the source

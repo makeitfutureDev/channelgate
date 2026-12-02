@@ -112,7 +112,13 @@ non-login `channelgate` account and a mode-0700 `/var/lib/channelgate` (an insta
 pre-rename release keeps its existing `claude-gateway` account and `/var/lib/claude-gateway`, so no
 data moves underneath it; only a fresh install gets the new names). It also `chown`s the
 checkout to that account and verifies the account can write it — self-update runs `git` and `npm ci`
-as the service user, which fails on a root-owned checkout. A single-user box may instead run a
+as the service user, which fails on a root-owned checkout. It also provisions local Whisper for
+voice notes in the SERVICE account's runtime root: it carries over the choice `npm run setup`
+recorded (or takes `--with-whisper` / `--without-whisper` / `CG_INSTALL_WHISPER`; an existing
+service setting wins over setup's choice), installs `ffmpeg` as root, then runs the Whisper
+provisioner as the service account. A Whisper failure never aborts the install; Settings → Voice
+notes then names what is missing, and re-running the installer with `--with-whisper` repairs it.
+Updates run as the service account and cannot install `ffmpeg` themselves. A single-user box may instead run a
 user-scope unit (`~/.config/systemd/user/channelgate.service`, with `loginctl enable-linger` so it
 survives logout); the updater and the migration find both scopes. `sudo bash
 scripts/uninstall-systemd.sh` (`npm run service:uninstall`) removes either unit — current and

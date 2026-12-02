@@ -24,7 +24,9 @@ test("voice-only transcription failure exits before starting an engine", () => {
 });
 
 test("runtime setting drives local-first resolution and raw audio is not an engine attachment", () => {
-  assert.match(source, /localEnabled: getWhisperEnabled\(\)/);
+  // Local-first only when Whisper is on AND installed; "on" alone no longer counts.
+  assert.match(source, /const whisper = whisperStatus\(\);\s*const localEnabled = whisper\.ready;/);
+  assert.match(source, /resolveAudioTranscripts\(audio, \{\s*localEnabled,/);
   assert.match(source, /downloadLocal: async \(file\) =>/);
   assert.match(source, /attachmentPaths = ordinary\.map\(\(s\) => s\.path\)/);
   assert.doesNotMatch(source, /attachmentPaths\s*=\s*audio/);
