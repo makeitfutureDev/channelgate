@@ -478,12 +478,17 @@ test("without a confirmed profile the request keeps the plain line that names th
 
 test("a task finishing after the call moved elsewhere is announced without its result, which check_tasks still returns", async () => {
   await channel(); await channel("C_SALES");
-  const f = fixture({ runner: async (args) => { await tick(30); return { content: "Pipeline summarized: revenue up 12%.", engine: "claude" }; } });
+  // Task 1 finishes only once the call has left its conversation (released after the switch).
+  let releaseFirst; const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+  let started = 0;
+  const f = fixture({ runner: async () => { if (++started === 1) await firstGate; else await tick(30); return { content: "Pipeline summarized: revenue up 12%.", engine: "claude" }; } });
   const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_SALES", threadTs: "44.000001", client: f.client });
   const session = FakeSession.instances[0]; session.live();
   session.emit("tool_call", { id: "c1", name: "run_task", args: { request: "Summarize" } });
-  await tick(5);
+  await until(() => started === 1, "task 1 to start");
   session.emit("tool_call", { id: "c2", name: "switch_conversation", args: { id: "C_WORK:55.000001" } });
+  await until(() => session.responses.some((r) => r.id === "c2"), "the switch away");
+  releaseFirst();
   await until(() => session.texts.some((t) => /^\[gateway\] Task 1 /.test(t)), "task 1's announcement");
   const notice = session.texts.at(-1);
   assert.match(notice, /^\[gateway\] Task 1 \("Summarize"\) in #c_sales has finished, but the call is no longer in that conversation\. Do NOT read its result now/);

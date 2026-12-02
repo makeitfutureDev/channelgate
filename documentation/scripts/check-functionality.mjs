@@ -25,12 +25,12 @@ export async function checkFunctionalityCoverage() {
   // Platform alternatives: modules that register the SAME controls for different chat surfaces,
   // each behind its own capability gate, so a conversation only ever sees one of them. Each
   // documented control is still one control. Any other repeated name is a real duplicate.
-  const platformAlternatives = new Map([[resolve(toolsDirectory, 'code-spaces.ts'), resolve(toolsDirectory, 'code-channels.js')]]);
+  const platformAlternatives = [['code-channels.js', 'code-spaces.ts']].map((pair) => pair.map((name) => resolve(toolsDirectory, name)));
+  const areAlternatives = (a, b) => platformAlternatives.some(([x, y]) => (a === x && b === y) || (a === y && b === x));
   for (const file of files) {
     const source = await readFile(file, 'utf8');
-    const alternativeOf = platformAlternatives.get(file);
     for (const [, name] of source.matchAll(/registerTool\(\s*["']([^"']+)["']/g)) {
-      if (alternativeOf && expected.get(name) === alternativeOf) continue;
+      if (expected.has(name) && areAlternatives(expected.get(name), file)) continue;
       assert.ok(!expected.has(name), `Duplicate source tool ${name}`);
       expected.set(name, file);
     }

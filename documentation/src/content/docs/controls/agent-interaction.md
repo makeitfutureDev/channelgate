@@ -199,7 +199,7 @@ Overdue calls more than one minute late fail rather than ring after a long outag
 
 **Scope and result:** Lists the requesting person's own conversations with the agent, the same threads their Activity page shows, most recent first, each with the `id` the other `*_my_conversation` controls take. In the person's own direct message it covers all their conversations (across chat systems when accounts are linked); in a channel thread, that channel's only. With `everything: true` it searches every thread the agent took part in within one channel the person can see, not only their own (from a direct message, also name `channel`). No personal chat connection is needed.
 
-**Limits:** The gateway decides the reach from the verified run identity and the conversation's stored owner, never from the model's arguments. API runs and agent conversations receive the reason instead of a list. A `/sudo` thread stays hidden from a non-admin.
+**Limits:** In a channel thread the person must be allowed to work with that channel. The gateway decides the reach from the verified run identity and the conversation's stored owner, never from the model's arguments. API runs and agent conversations receive the reason instead of a list. A `/sudo` thread stays hidden from a non-admin.
 
 ## read_my_conversation
 
@@ -223,7 +223,7 @@ Overdue calls more than one minute late fail rather than ring after a long outag
 
 **Scope and result:** Sends the person's own request into one of their conversations, or opens a new thread in a channel they may post in, under their name with a link back. That channel's agent answers there with its own tools, memory and permissions, on the person's access; requests into one channel are collected in its hub thread and the outcome is posted back to where the request was made. In the person's own direct message this is the control for "ask #sales …" and "tell #dev to …". The person's message is the approval: no card is posted.
 
-**Limits:** Call it once per request, say what was sent and where, then end the turn without polling. Use it only when the person asked for the work to be done there; agent-to-agent mail (`send_agent_message`) is for an answer the agent's own task needs. Access is re-checked when the request leaves the queue.
+**Limits:** Call it once per request, say what was sent and where, then end the turn without polling. Use it only when the person asked for the work to be done there; agent-to-agent mail (`send_agent_message`) is for an answer the agent's own task needs. Refused when the target is the current conversation, or while the person already has the maximum number of requests running. Access is re-checked when the request leaves the queue.
 
 ## mark_my_conversation_done
 
