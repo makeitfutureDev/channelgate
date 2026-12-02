@@ -3609,3 +3609,29 @@ test("retiring pre-launch narration keeps the native session processing during a
     assert.equal(retired?.[1].session_status, "processing", "a mid-turn replacement must keep Slack's Stop button");
   } finally { await progress.stop(); }
 });
+
+test("a run with no Slack user to stream to never opens a stream and posts its answer the classic way", async () => {
+  // An HTTP run API job under the `api` principal (or a caller-named author) has no Slack user
+  // for chat.startStream's recipient_user_id. Every start used to be refused and retried under
+  // rate limiting, stalling the shared Slack client for every other request.
+  const calls = [];
+  const client = {
+    apiCall: async (method) => calls.push(["apiCall", method]),
+    chatStream: () => { calls.push(["chatStream"]); throw new Error("no stream expected"); },
+    chat: {
+      postMessage: async (payload) => { calls.push(["postMessage", payload]); return { ok: true, ts: "111.333" }; },
+      update: async () => ({ ok: true }),
+      delete: async () => ({ ok: true }),
+    },
+  };
+  const progress = startProgress("stream", client, "C_API", "111.222", { isDM: false, authorId: "api", teamId: "T1", menuOwnerId: "", nativeStream: false });
+  progress.onEvent({ kind: "tool_use", id: "tool-1", name: "Read", target: "a.md" });
+  progress.onDelta("Classic ");
+  progress.onDelta("answer.");
+  await progress.finalize({ content: "Classic answer.", engine: "claude", durationMs: 5, usage: { input_tokens: 1, output_tokens: 1 } });
+
+  assert.equal(calls.some((call) => call[0] === "chatStream"), false, "no Slack stream is started");
+  const posts = calls.filter((call) => call[0] === "postMessage").map((call) => JSON.stringify(call[1]));
+  assert.ok(posts.some((text) => text.includes("Classic answer.")), "the whole answer is posted in the thread");
+  assert.equal(posts.some((text) => text.includes("recipient_user_id")), false);
+});

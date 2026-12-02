@@ -677,7 +677,7 @@ function createTaskTimeline(push) {
 // All append/stop calls are serialized through a promise chain (the streamer's buffer is not
 // concurrency-safe). Any API failure flips `failed`, and finalize() falls back to a plain
 // postMessage so an answer is never lost if streaming is unavailable (missing scope / not enabled).
-function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = threadTs, isDM, authorId, teamId, dir, menuOwnerId, stopGraceMs = 1_000, uploadFile, channelSession = false, replyMentions = false }) {
+function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = threadTs, isDM, authorId, teamId, dir, menuOwnerId, stopGraceMs = 1_000, uploadFile, channelSession = false, replyMentions = false, nativeStream = true }) {
   // In a code channel the session status is the channel's: keyed without a thread, whatever
   // thread the reply itself goes into (top-level when the person wrote top-level).
   const statusThreadTs = channelSession ? "" : threadTs;
@@ -741,7 +741,10 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
   let pendingPreface = "";
   let truncated = false; // the live stream hit the length cap — the rest arrives as follow-up messages
   let replyBlocks = []; // Block Kit the agent composed for the final answer (slack_compose_reply)
-  let failed = false;
+  // A caller with no Slack user to stream to (`nativeStream: false`) skips chat.startStream
+  // entirely: Slack refuses a stream outside a DM without a real recipient, so the answer goes out
+  // the classic way from the start (finalize's fallback below) instead of a doomed start per write.
+  let failed = nativeStream === false;
   let stopped = false;
   let terminal = null; // "finalize" or "stop" once the run starts closing
   let stopCompletion = null; // all cancellation callers share the original cleanup and grace
@@ -882,7 +885,7 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
   // Native tool-call / task-planner card, streamed into its own FIRST message. Its appends ride
   // the SAME chain as answer text, which guarantees the first card write reaches Slack before the
   // first answer delta. A card failure disables only the card — never answer delivery.
-  let timelineOff = false;
+  let timelineOff = nativeStream === false;
   // Answer text has started streaming, so a card that does not exist yet can only be created
   // BELOW the answer (Slack posts each stream as its own message, in creation order).
   let answerStarted = false;

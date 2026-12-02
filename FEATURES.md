@@ -1036,6 +1036,24 @@ each message back (`text`, `formattedText`, `annotations`).
 
 → TEST-PLAN: Google Chat delivery fixes.
 
+## Slack API runs stream only to a Slack user (0.7.1, 2026-12-02)
+
+Slack starts a live answer stream (`chat.startStream`) outside a DM only for a real Slack user in
+`recipient_user_id`. An HTTP API run under the organization key acts as the `api` principal, and a
+caller-named author is attribution only, so neither is a Slack user. Their runs used to pass that
+name as the recipient: every stream start was refused, the Slack client retried the refusals under
+rate limiting, and the backlog delayed every other Slack request of the gateway for as long as the
+process lived (dashboard thread loads and the ROI page's membership checks waited behind it).
+
+- `startProgress` takes `nativeStream: false` (`src/slack/progress.js`): no stream is opened, the
+  progress card is off, and the answer is posted the classic way (the same fallback a failed stream
+  already used).
+- `api-runs.js` sets it for every job whose principal is not a channel token's creator. A channel
+  token's run still streams to its creator.
+- Limit: Slack only. Teams and Google Chat API runs never used Slack streaming and are unchanged.
+
+→ TEST-PLAN: Slack API runs stream only to a Slack user.
+
 ## API runs post into Google Chat spaces (0.7.1, 2026-11-25)
 
 `POST /api/runs` into a Google Chat space (or a Teams conversation) now behaves like a Slack

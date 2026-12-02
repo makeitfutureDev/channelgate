@@ -115,6 +115,43 @@ for (const engine of ["claude", "codex"]) {
   });
 }
 
+for (const engine of ["claude", "codex"]) {
+  test(`${engine}: an API run streams only to a real Slack user and posts classically otherwise`, async () => {
+    const owner = `U_API_STREAM_OWNER_${engine.toUpperCase()}`;
+    await setUser(owner, { name: "Stream owner", approved: true });
+    const backend = createFakeRuntimeBackend();
+    setRuntimeResolver((slug, meta, options) => fakeTarget(backend, slug, meta, options));
+    for (const scenario of ["api-principal", "caller-named", "channel-token"]) {
+      const f = await fixture(engine);
+      await patchChannelMeta(f.entry.slug, { access: "approved" });
+      const streams = [];
+      const stream = f.client.chatStream;
+      f.client.chatStream = (input) => { streams.push(input); return { ...stream(input), ts: "1700000000.900000" }; };
+      const principal = scenario === "channel-token" ? { channelId: f.id, slug: f.entry.slug, createdBy: owner, tokenId: "fixture-channel-token" } : null;
+      const started = await startApiRun({
+        message: "Reply with the short fixture answer",
+        channel: f.id,
+        author: scenario === "caller-named" ? "billing-bot" : "",
+        principal,
+        slack: f.slack,
+        queueMemoryReview: () => null,
+      });
+      assert.equal(started.ok, true, scenario);
+      const job = await settled(started.jobId);
+      assert.equal(job.status, "completed", `${scenario}: ${job.error || ""}`);
+      const replies = f.posts.filter((post) => post.thread_ts === started.threadTs && /(?:Stub engine|Codex stub) reply/.test(post.text || ""));
+      assert.ok(replies.length, `${scenario}: the engine answer was delivered`);
+      if (scenario === "channel-token") {
+        assert.ok(streams.length, "a channel token's run streams to its creator");
+        assert.ok(streams.every((input) => input.recipient_user_id === owner), "the recipient is the token's creator");
+      } else {
+        // Slack refuses a stream whose recipient is not a Slack user; none may be attempted.
+        assert.equal(streams.length, 0, `${scenario}: no chat.startStream without a Slack recipient`);
+      }
+    }
+  });
+}
+
 test("simultaneous conversation events queue on one Slack thread and resume the first session", async () => {
   const f = await fixture();
   const backend = createFakeRuntimeBackend();
