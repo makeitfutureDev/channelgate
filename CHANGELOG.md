@@ -74,6 +74,8 @@
 - Activity dashboard: **✓ Close all** stays visible when wide columns make the table scroll
   sideways, and row action icons keep the same positions on every row, including rows without
   Done or Later.
+- Activity dashboard: a channel's **✓ Close all** leaves pinned conversations open, and the
+  Pinned section's cards no longer offer it.
 - Activity: when the subscription meters do not fit in the header, they now collapse to a
   **Claude** label with one usage circle per Claude subscription and a **Codex** label with its
   circles, without names. Hover, focus or tap a circle for the account name and every limit with

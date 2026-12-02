@@ -1169,15 +1169,25 @@ export function createActivityRouter({
   // Bulk completion over the viewer's own open threads, gateway-wide or in one channel. The
   // target set is always derived on the server; a supplied owner or thread list is ignored.
   const externalCompletable = (row) => row.canComplete && !row.hidden_ms && !(row.status === 'done' && row.dismissed_ms > 0);
+  // A channel card's Close all never closes what the viewer pinned: a pinned thread, or every
+  // thread of a pinned channel, sits in the Pinned section and stays open. Pins are re-read here,
+  // so a pin made after the confirmation opened is honored.
+  const pinnedKeep = async (ownerId) => {
+    const user = await getUser(ownerId);
+    const pins = new Set(Array.isArray(user?.activityPinnedThreads) ? user.activityPinnedThreads : []);
+    const channelPins = new Set(Array.isArray(user?.activityPinnedChannels) ? user.activityPinnedChannels : []);
+    return (row) => channelPins.has(row.channel_id) || pins.has(JSON.stringify([row.channel_id, row.thread_ts]));
+  };
   const completeOwnedThreads = async (req, client, session, channelId) => {
+    const keep = channelId === undefined ? undefined : await pinnedKeep(session.ownerId);
     // Every write revalidates this exact session and the current owned-thread policy after
     // asynchronous Slack root/membership reads.
     const result = await markAllSlackThreadsDone(client, session.ownerId, {
-      beforeWrite: async () => { await context(req); }, channelId,
+      beforeWrite: async () => { await context(req); }, channelId, keep,
     });
     const external = await platformActivitySnapshot(session.ownerId);
     for (const row of external.rows) {
-      if (channelId !== undefined && row.channel_id !== channelId) continue;
+      if (channelId !== undefined && row.channel_id !== channelId || keep?.(row)) continue;
       if (!externalCompletable(row)) { result.skipped++; continue; }
       try {
         const checked = await recheckParticipant(req, client, session, row.channel_id, row.thread_ts);
@@ -1208,9 +1218,10 @@ export function createActivityRouter({
       const { channelId, preview, confirmed } = req.body || {};
       if (typeof channelId !== "string" || !channelId || channelId.length > 256 || (preview === true) === (confirmed === true)) return unavailable(res, 400);
       if (preview === true) {
+        const keep = await pinnedKeep(session.ownerId);
         const external = await platformActivitySnapshot(session.ownerId);
-        const count = openOwnedSlackThreads(session.ownerId, { channelId }).length
-          + external.rows.filter((row) => row.channel_id === channelId && externalCompletable(row)).length;
+        const count = openOwnedSlackThreads(session.ownerId, { channelId, keep }).length
+          + external.rows.filter((row) => row.channel_id === channelId && externalCompletable(row) && !keep(row)).length;
         return res.json({ count });
       }
       return res.json(await completeOwnedThreads(req, client, session, channelId));

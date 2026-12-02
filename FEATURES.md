@@ -3673,7 +3673,9 @@ that first asks the server how many threads it will close and then says so — "
 #channel?" with a "Close 5 threads" button — or reports that nothing is left to close. The count
 and the close itself cover every open thread the viewer started in that channel, including other
 pages and threads outside the current filter or search; hidden threads, threads they already
-marked done and conversations started by someone else stay unchanged. Confirming runs the same
+marked done, conversations started by someone else and **pinned** conversations (a pinned thread,
+or every thread of a pinned channel, which sit in the Pinned section) stay unchanged; Pinned cards
+carry no Close all button, and pins are re-read when the close runs. Confirming runs the same
 checks and the same shared Done state as **Mark All Done**, limited to that one channel
 (`POST /activity/<session>/api/completion-channel` with `preview` or `confirmed`; same-origin,
 CSRF and the live session are required, and a supplied owner or thread list is ignored). The

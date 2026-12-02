@@ -955,6 +955,24 @@ test("browser channel Close all previews and closes only the viewer's open threa
   assert.deepEqual(await (await send({ channelId: "C_WORK", confirmed: true })).json(), { marked: 0, skipped: 0, failed: 0 });
 });
 
+test("channel Close all leaves pinned threads and every thread of a pinned channel open", async (t) => {
+  const f = await fixture(t);
+  for (let i = 0; i < 3; i++) await f.root("C_WORK", `${100+i}.000001`);
+  await f.root("C_PINNED", "300.000001");
+  await setUser("U_MINE", { activityPinnedThreads: [JSON.stringify(["C_WORK", "101.000001"])], activityPinnedChannels: ["C_PINNED"] });
+  const user = await f.login(), path = user.url + "/api/completion-channel";
+  const send = (body) => f.request(path, { method: "POST", headers: user.post, body: JSON.stringify(body) });
+  assert.deepEqual(await (await send({ channelId: "C_WORK", preview: true })).json(), { count: 2 }, "the pinned thread is not counted");
+  assert.deepEqual(await (await send({ channelId: "C_PINNED", preview: true })).json(), { count: 0 });
+  assert.deepEqual(await (await send({ channelId: "C_WORK", confirmed: true })).json(), { marked: 2, skipped: 0, failed: 0 });
+  assert.equal(getSlackThread("C_WORK", "101.000001").done_ms, 0, "the pinned thread stays open");
+  assert.ok(getSlackThread("C_WORK", "100.000001").done_ms > 0 && getSlackThread("C_WORK", "102.000001").done_ms > 0);
+  assert.deepEqual(await (await send({ channelId: "C_PINNED", confirmed: true })).json(), { marked: 0, skipped: 0, failed: 0 });
+  assert.equal(getSlackThread("C_PINNED", "300.000001").done_ms, 0, "a pinned channel's thread stays open");
+  // Mark All Done keeps its gateway-wide scope.
+  assert.deepEqual(await (await f.request(user.url + "/api/completion-all", { method: "POST", headers: user.post, body: JSON.stringify({ confirmed: true }) })).json(), { marked: 2, skipped: 0, failed: 0 });
+});
+
 test("channel Close all covers a linked Google Chat or Teams channel and leaves the others open", async (t) => {
   const { registerTransport, unregisterTransport } = await import('../src/platforms/live.js');
   const { setActivityIdentities } = await import('../src/config/activity-identities.js');

@@ -816,6 +816,23 @@ test("channel cards offer Close all, confirm with the server's thread count and 
   assert.deepEqual(e.threads.children.map((tr) => tr.children[0].textContent), ["beta theirs"]);
 });
 
+test("Close all skips pinned conversations: no button on the Pinned card or for a fully pinned channel", async () => {
+  const fixtures = [
+    { ...row("idle", "alpha pinned"), channelId: "C1", channelName: "Alpha", threadTs: "1", pinned: true },
+    { ...row("idle", "alpha open"), channelId: "C1", channelName: "Alpha", threadTs: "2" },
+    { ...row("idle", "beta pinned only"), channelId: "C2", channelName: "Beta", threadTs: "3", pinned: true },
+    { ...row("idle", "gamma channel pin"), channelId: "C3", channelName: "Gamma", threadTs: "4", channelPinned: true },
+  ];
+  const { elements: e, stream } = browser(() => new Promise(() => {}));
+  stream.snapshot(fixtures, { groupBy: "channel", groupByVersion: 1, pinnedChannels: [{ channelId: "C3", channelName: "Gamma" }] });
+  const closeOf = (tr) => tr.children.find((c) => c.className === "group-close");
+  const heads = (body) => body.children.filter((tr) => tr.dataset.group !== undefined).map((tr) => [tr.dataset.group, closeOf(tr).hidden]);
+  assert.deepEqual(heads(e["pinned-threads"]), [["Alpha · 1", true], ["Beta · 1", true], ["Gamma · 1", true]], "pinned cards never offer Close all");
+  assert.deepEqual(heads(e.threads), [["Alpha · 1", false]], "the ordinary card offers it for its unpinned thread");
+  closeOf(e.threads.children[0]).fire("click");
+  assert.match(e["channel-done-description"].textContent, /Counting/);
+});
+
 test("channel Close all says when nothing is left, keeps the dialog on errors and hides in Completed", async () => {
   let preview = response({ count: 0 });
   const fixtures = [{ ...row("idle", "alpha one"), channelId: "C1", channelName: "Alpha", threadTs: "1" }];
