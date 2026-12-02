@@ -1014,6 +1014,11 @@ async function runInBackground(job, { textForRun, attachmentPath, client, alertC
       status = startProgress(getProgressView(), slackClient, job.channelId, job.threadKey, {
         isDM: destination?.isDM === true || destination?.type === "im",
         authorId: job.author,
+        // Slack streams a reply only to a real Slack user (chat.startStream's recipient_user_id).
+        // A channel token's run has one, its creator; the `api` principal and a caller-named
+        // author are attribution only, so their reply is posted the classic way. Streaming to
+        // them failed every write, and the rate-limited retries stalled the whole Slack client.
+        nativeStream: job.principalKind === "user",
         replyMentions: job.principalKind === "user" && userReplyMentionsEnabled(await getUser(job.author)),
         teamId,
         dir,

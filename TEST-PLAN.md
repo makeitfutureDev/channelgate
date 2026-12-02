@@ -599,6 +599,22 @@ with the app, both engines configured; the gateway Public URL set.
   two rows and send it to me here`. Pass: private file controls with preview and download appear
   for A only; the answer does not claim the file is attached to the chat; download works.
 
+## Slack API runs stream only to a Slack user (0.7.1, 2026-12-02)
+
+- [x] `test/slack-progress.test.js` "a run with no Slack user to stream to never opens a stream and
+  posts its answer the classic way": `nativeStream: false` never calls `chatStream`, and the whole
+  answer arrives through `chat.postMessage` with no `recipient_user_id`.
+- [x] `test/api-conversations-driver.test.js` "<engine>: an API run streams only to a real Slack
+  user and posts classically otherwise" (Claude and Codex, real driver, fake container backend):
+  the organization-key `api` principal and a caller-named author (`billing-bot`) start no stream
+  and still deliver the answer; a channel token's run streams with `recipient_user_id` = its creator.
+  Both tests fail on the previous code.
+- [ ] LIVE `API-STREAM-RECIPIENT-CLAUDE-01` / `API-STREAM-RECIPIENT-CODEX-01`: in a Slack test
+  channel on that engine, `POST /api/runs` with the organization API key and `author: "billing-bot"`,
+  then with a channel token. Pass: both answers arrive in their threads; the daemon journal shows no
+  `recipient_user_id` error and no `chat.startStream` rate-limit retry for the first run; the second
+  run's answer streams live.
+
 ## API runs post into Google Chat spaces (0.7.1, 2026-11-25)
 
 - [x] `test/api-runs-chat-platforms.test.js` (real driver, stub engine, fake container backend,
