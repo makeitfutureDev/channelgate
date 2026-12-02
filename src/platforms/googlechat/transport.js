@@ -22,6 +22,7 @@ import { logEvent } from "../../util/logger.js";
 import { isReactionEventType, parseReactionEvent, googleChatReactionAction, reactionIsFresh, resolveReactor, SUBSCRIPTION_LIFECYCLE_PREFIX } from "./reactions.js";
 import { createWorkspaceEventsClient, createReactionSubscriptions } from "./workspace-events.js";
 import { isMessageUpdateEventType, parseMessageUpdateEvent, editIsFresh, mentionsApp, editedArgumentText, appUserNameFromInteraction } from "./edits.js";
+import { isMessageCreatedEventType, isWorkspaceEventsPayload, parseMessageCreatedEvent, createdIsFresh, parseTextTriggers, defaultTextTriggers, matchTextTrigger, stripTextTriggers } from "./text-triggers.js";
 import { createGoogleJwks, verifyGoogleChatRequest, GOOGLE_OIDC_CERTS_URL, CHAT_SYSTEM_JWKS_URL } from "./verify.js";
 import { createGoogleChatWebhook } from "./webhook.js";
 import { closeDialogResponse } from "./dialogs.ts";
@@ -47,6 +48,8 @@ export async function startGoogleChat({
   appServiceAccount = "",
   projectNumber = "",
   getActivationReactions = () => ["🤖"],
+  // Plain-text words that address the app ("@atlas", "#atlas"); empty = "@<app name>", "#<app name>".
+  getTextTriggers = () => [],
   capabilities,
   onMessage,
   onCard = null,
@@ -88,6 +91,26 @@ export async function startGoogleChat({
   // restarts, because the edit trigger needs it exactly and membership events are rare).
   const selfKey = `googlechat_bot_user_id:${laneKey}`;
   let selfId = String(botUserId || metaGet(selfKey) || "");
+  // The app's own display name, learned from its membership and from real mentions of it. It is
+  // what the default text triggers are made of ("Atlas" → "@atlas", "#atlas").
+  const selfNameKey = `googlechat_bot_display_name:${laneKey}`;
+  let selfDisplayName = String(metaGet(selfNameKey) || "");
+  const learnSelfName = (name) => {
+    const value = String(name || "").trim().slice(0, 80);
+    if (!value || value === selfDisplayName) return;
+    selfDisplayName = value;
+    try { metaSet(selfNameKey, value); } catch (error) { log.warn?.(`[googlechat] bot display name not saved: ${error?.message || error}`); }
+    log.info?.(`[googlechat] learned the app's display name "${value}"`);
+  };
+  const learnSelfNameFrom = (message) => {
+    if (!selfId) return;
+    const mention = (message?.annotations || []).find(a => a?.type === "USER_MENTION" && a?.userMention?.user?.name === selfId);
+    if (mention?.userMention?.user?.displayName) learnSelfName(mention.userMention.user.displayName);
+  };
+  const textTriggers = () => {
+    const configured = parseTextTriggers(getTextTriggers());
+    return configured.length ? configured : defaultTextTriggers(selfDisplayName);
+  };
   const learnSelf = (name, how) => {
     if (!/^users\/[A-Za-z0-9_-]+$/.test(String(name || "")) || name === selfId) return;
     selfId = String(name);
@@ -119,7 +142,11 @@ export async function startGoogleChat({
     const normalized = normalizeMessage(event, { botUserId: botId, api });
     // An edit that newly mentions the app runs like a mention, labelled as an edit. A fork's
     // opening request is addressed to the app by construction (only the daemon writes one).
-    const message = event.edit ? { ...normalized, trigger: 'edit' } : event.fork ? { ...normalized, mentionsBot: true } : normalized;
+    let message = event.edit ? { ...normalized, trigger: 'edit' } : event.fork || event.textTrigger ? { ...normalized, mentionsBot: true } : normalized;
+    // A sender Google named only as users/NNN that the gateway cannot map to a person runs under a
+    // synthetic id (`gchat:users/NNN`), never an e-mail it does not have.
+    if (event.unrecognized) message = { ...message, userEmail: String(message.userId).includes('@') ? message.userEmail : '',
+      raw: { ...(message.raw || {}), unrecognizedUser: true } };
     return threadKey === undefined ? message : { ...message, threadKey };
   };
   // The durable id a message or reaction was accepted under (see onEvent / onReactionEvent). A
@@ -277,9 +304,36 @@ export async function startGoogleChat({
       text: fromApp ? 'Continue the task from this message.' : base.text,
       mentions: fromApp ? [] : base.mentions,
       attachments: fromApp ? [] : base.attachments,
-      raw: { ...base.raw, senderName: reaction.userName, reaction: { name: reaction.name, emoji: reaction.emoji, eventTime: reaction.eventTime } },
+      raw: { ...base.raw, senderName: reaction.userName, reaction: { name: reaction.name, emoji: reaction.emoji, eventTime: reaction.eventTime },
+        ...(event.unrecognized ? { unrecognizedUser: true } : {}) },
     });
   };
+  // Who a users/NNN is. A person the gateway has seen (their e-mail recorded with this resource)
+  // is that person. Anyone else — a member from outside the organization, or someone who has never
+  // @mentioned the app — is identified by Google: the space's membership gives a display name and,
+  // where Google shares it, an e-mail address; without one the id is `gchat:users/NNN`. A display
+  // name is never matched against existing people: only the resource or a Google-given e-mail is.
+  const memberCache = new Map();
+  async function spaceMembers(space) {
+    const cached = memberCache.get(space);
+    if (cached && cached.until > Date.now()) return cached.members;
+    let members = [];
+    try { members = await api.listMembers(space); } catch (error) { if (![403, 404].includes(error?.status)) log.warn?.(`[googlechat] members of ${space} unreadable: ${error?.message || error}`); }
+    memberCache.set(space, { members, until: Date.now() + 10 * 60_000 });
+    if (memberCache.size > 200) memberCache.delete(memberCache.keys().next().value);
+    return members;
+  }
+  async function senderIdentity(space, userName, displayHint = '') {
+    const users = await getUsers();
+    const mapped = resolveReactor(userName, users);
+    if (mapped) return { userId: mapped, userName: users[mapped]?.name || mapped, unrecognized: false };
+    if (!/^users\/[A-Za-z0-9_-]+$/.test(String(userName || ''))) return null;
+    const member = (await spaceMembers(space)).find(m => m.id === userName) || null;
+    const email = /^[^@\s]+@[^@\s]+$/.test(String(member?.email || '')) ? String(member.email).toLowerCase() : '';
+    const userId = email || `gchat:${userName}`;
+    const name = String(displayHint || member?.name || users[userId]?.name || '').trim() || `Google Chat user ${userName.slice(6)}`;
+    return { userId, userName: name, unrecognized: !email || !users[email] };
+  }
   // The reactor arrives as users/NNN only, resolved when the reaction acts (not when it arrived),
   // so the mapping is the person's latest recorded one. null = withdrawn or unattributable.
   async function resolvedReaction(payload, { quiet = false } = {}) {
@@ -288,13 +342,16 @@ export async function startGoogleChat({
     const users = await getUsers();
     const userId = resolveReactor(reaction.userName, users);
     if (!userId) {
+      // Accepted as an unrecognized member (the identity was resolved when it arrived and is
+      // stored with it): it keeps that identity until the person becomes recognized.
+      if (payload.event.unrecognized && payload.event.userId) return inboundFor(payload);
       if (!quiet) {
         log.info?.(`[googlechat] reaction by unmapped user ${reaction.userName} ignored`);
         await logEvent('googlechat_reaction_unmapped', { platform: 'googlechat', channel: `gchat:${reaction.space}`, reactor: reaction.userName, action: payload.event.action });
       }
       return null;
     }
-    return inboundFor({ ...payload, event: { ...payload.event, userId, userName: users[userId]?.name || userId } });
+    return inboundFor({ ...payload, event: { ...payload.event, userId, userName: users[userId]?.name || userId, unrecognized: false } });
   }
   async function handleReaction(payload) {
     const message = await resolvedReaction(payload);
@@ -348,13 +405,13 @@ export async function startGoogleChat({
       if (!removed && removedReactions.has(item.name) && Date.parse(removedReactions.get(item.name)) >= Date.parse(item.eventTime)) continue;
       // Resolved here so queued work names its author (stop/queue ownership checks read it), and
       // again when it acts. An unattributable reactor never reaches the inbox.
-      const users = await getUsers();
-      const userId = resolveReactor(item.userName, users);
-      if (!userId) {
-        log.info?.(`[googlechat] reaction by unmapped user ${item.userName} ignored`);
+      const who = await senderIdentity(item.space, item.userName);
+      if (!who) {
+        log.info?.(`[googlechat] reaction by unattributable user ${item.userName} ignored`);
         await logEvent('googlechat_reaction_unmapped', { platform: 'googlechat', channel: `gchat:${item.space}`, reactor: item.userName, action });
         continue;
       }
+      const { userId } = who;
       const message = await fetchReacted(item.messageName);
       if (!message || message.name !== item.messageName) {
         log.info?.(`[googlechat] reacted message ${item.messageName} is not readable; ${action} ignored`);
@@ -368,7 +425,7 @@ export async function startGoogleChat({
       const threadName = String(message.thread?.name || '');
       // Reactions never teach the DM thread memory; they follow what messages established.
       const threadKey = resolveThreadKey({ kind, threadName, seen: { has: n => seenThreads.has(n), add() {} } });
-      const payload = { event: { type: 'reaction', reaction: item, action, message, space, userId, userName: users[userId]?.name || userId }, botId: selfId, threadKey };
+      const payload = { event: { type: 'reaction', reaction: item, action, message, space, userId, userName: who.userName, ...(who.unrecognized ? { unrecognized: true } : {}) }, botId: selfId, threadKey };
       const control = action !== 'engage';
       const conversationId = queueKey(payload);
       const position = control ? 0 : Number(getDb().prepare("SELECT count(*) AS n FROM inbound_events WHERE namespace = ? AND conversation_id = ? AND status IN ('queued', 'running')")
@@ -420,13 +477,13 @@ export async function startGoogleChat({
       if (handledMessage(item.messageName)) continue;
       // The payload names the sender as users/NNN only; the person is resolved through the same
       // recorded mapping reactions use. Unknown or ambiguous resolves to nobody.
-      const users = await getUsers();
-      const userId = resolveReactor(item.senderName, users);
-      if (!userId) {
-        log.info?.(`[googlechat] edit by unmapped user ${item.senderName} ignored`);
+      const who = await senderIdentity(item.space, item.senderName, item.message?.sender?.displayName);
+      if (!who) {
+        log.info?.(`[googlechat] edit by unattributable user ${item.senderName} ignored`);
         await logEvent('googlechat_edit_unmapped', { platform: 'googlechat', channel: `gchat:${item.space}`, sender: item.senderName });
         continue;
       }
+      const { userId } = who;
       const space = await spaceFor(item.space).catch(error => { if ([403, 404].includes(error?.status)) return null; throw error; });
       if (!space || space.name !== item.space) continue;
       // A DM already answered the message itself; an edit there is not a new request.
@@ -434,10 +491,49 @@ export async function startGoogleChat({
       const threadName = String(item.message.thread?.name || '');
       if (threadName && (!isThreadName(threadName) || !threadName.startsWith(`${item.space}/threads/`))) continue;
       const message = { ...item.message, argumentText: editedArgumentText(item.message, selfId),
-        sender: { ...item.message.sender, email: userId, displayName: users[userId]?.name || userId } };
-      const event = { type: 'message', edit: true, message, space };
+        sender: { ...item.message.sender, email: userId, displayName: who.userName } };
+      const event = { type: 'message', edit: true, message, space, ...(who.unrecognized ? { unrecognized: true } : {}) };
       const normalized = normalizeMessage(event, { botUserId: selfId, seen: seenThreads, api });
       log.info?.(`[googlechat] edit of ${item.messageName} newly mentions the app; accepted`);
+      acceptMessage({ event, id: item.messageName, threadKey: normalized.threadKey });
+    }
+  }
+
+  // ── Text triggers (Workspace Events new messages, same subscriptions) ──────────────────────
+  // "@atlas" / "#atlas" typed as plain text is an address to the app in a space. A message with a
+  // REAL mention of the app is left to its interaction event (the same message name is the durable
+  // inbox id, so whichever arrives second is dropped). DMs need no trigger: Chat delivers them.
+  let warnedNoTriggers = false;
+  async function onMessageCreatedEvent(envelope, attributes) {
+    if (!reactionsEnabled) return;
+    for (const item of parseMessageCreatedEvent(envelope, attributes)) {
+      // Every other app's message and the app's own answers arrive here too: never act on a bot.
+      if (item.senderType === 'BOT' || !item.senderName || (selfId && item.senderName === selfId)) continue;
+      learnSelfNameFrom(item.message);
+      if (selfId && mentionsApp(item.message, selfId)) continue;
+      const triggers = textTriggers();
+      if (!triggers.length) {
+        if (!warnedNoTriggers) { warnedNoTriggers = true; log.warn?.("[googlechat] text triggers inactive until the app's name is known (mention the app once, or set Text triggers in Settings → Google Chat)"); }
+        continue;
+      }
+      const text = String(item.message?.text || '');
+      if (!matchTextTrigger(text, triggers)) continue;
+      if (!createdIsFresh(item)) { log.info?.(`[googlechat] stale text trigger in ${item.messageName} ignored`); continue; }
+      if (handledMessage(item.messageName)) continue;
+      const space = await spaceFor(item.space).catch(error => { if ([403, 404].includes(error?.status)) return null; throw error; });
+      if (!space || space.name !== item.space) continue;
+      if (/^(DIRECT_MESSAGE|DM)$/i.test(space.spaceType || space.type || '')) continue;
+      const threadName = String(item.message.thread?.name || '');
+      if (threadName && (!isThreadName(threadName) || !threadName.startsWith(`${item.space}/threads/`))) continue;
+      const who = await senderIdentity(item.space, item.senderName, item.senderDisplayName);
+      if (!who) continue;
+      const stripped = stripTextTriggers(text, triggers);
+      // argumentText is what the model reads; text keeps its annotation offsets (person mentions).
+      const message = { ...item.message, argumentText: stripped,
+        sender: { ...item.message.sender, email: who.userId, displayName: who.userName } };
+      const event = { type: 'message', textTrigger: true, message, space, ...(who.unrecognized ? { unrecognized: true } : {}) };
+      const normalized = normalizeMessage(event, { botUserId: selfId, seen: seenThreads, api });
+      log.info?.(`[googlechat] text trigger in ${item.messageName}${who.unrecognized ? ' (unrecognized sender)' : ''}; accepted`);
       acceptMessage({ event, id: item.messageName, threadKey: normalized.threadKey });
     }
   }
@@ -448,6 +544,12 @@ export async function startGoogleChat({
     // Only Workspace Events emit message updates (there is no interaction event for an edit).
     // Routed before parseChatEvent, which would otherwise read `{ message }` as a NEW message.
     if (isMessageUpdateEventType(ceType)) return onMessageUpdateEvent(envelope, attributes);
+    // Likewise a new message from a space subscription. The ce-type alone is NOT enough: a Chat app
+    // on a Pub/Sub connection receives its own interaction events (a real @mention, a DM) under the
+    // same `message.v1.created` type. Those carry the Chat event shape — `{ chat: … }` (add-on) or
+    // `{ type: "MESSAGE", … }` (standalone) — while a Workspace Events payload is a bare
+    // `{ message }` / `{ messages: [...] }`.
+    if (isMessageCreatedEventType(ceType) && isWorkspaceEventsPayload(envelope)) return onMessageCreatedEvent(envelope, attributes);
     if (ceType.startsWith(SUBSCRIPTION_LIFECYCLE_PREFIX)) {
       log.info?.(`[googlechat] reaction subscription lifecycle event ${ceType.slice(SUBSCRIPTION_LIFECYCLE_PREFIX.length)}`);
       subscriptions?.reconcile();
@@ -458,7 +560,10 @@ export async function startGoogleChat({
       // The app's own users/NNN id, learned the first time it is added to a space. It is what makes
       // mention detection exact rather than "any bot mention counts".
       const member = event.membership?.member || {};
-      if (member.type === "BOT") learnSelf(member.name, "added to a space");
+      if (member.type === "BOT") {
+        learnSelf(member.name, "added to a space");
+        if (member.name === selfId && member.displayName) learnSelfName(member.displayName);
+      }
       subscriptions?.reconcile();
       return;
     }
@@ -494,6 +599,7 @@ export async function startGoogleChat({
     const id = String(event.message?.name || metadata.messageId || createHash("sha256").update(JSON.stringify(envelope)).digest("hex"));
     const message = normalizeMessage(event, { botUserId: selfId, seen: seenThreads, api });
     if (!selfId) learnSelf(appUserNameFromInteraction(event.message, { kind: message.kind }), "named in a message sent to the app");
+    learnSelfNameFrom(event.message);
     return acceptMessage({ event, id, threadKey: message.threadKey });
   }
 

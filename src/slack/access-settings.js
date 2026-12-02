@@ -11,7 +11,7 @@ export const ACCESS_CALLBACK_ID = "cg_channel_settings_access_form";
 export const ACCESS_FIELD_PREFIX = "cg_channel_settings_access_field_";
 const selects = {
   mode: [["Read-only", "read"], ["Worker", "worker"], ["Admin (full access)", "admin"]],
-  access: [["Approved members", "approved"], ["Admins only", "admins"], ["Locked — named users only", "none"]],
+  access: [["Approved members", "approved"], ["Admins only", "admins"], ["Locked — named users only", "none"], ["Everyone in this channel (including unapproved and external members)", "everyone"]],
   manageAccess: [["Org admins only", "admins"], ["Approved channel members", "members"], ["Named managers", "custom"]],
 };
 const labels = { mode: "Mode", access: "Who can use it here", manageAccess: "Who can manage this channel" };

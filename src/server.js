@@ -38,6 +38,7 @@ import { requestSkillSwap } from "./gateway/skill-runtime.js";
 import { BackgroundJobs, setActiveBackgroundJobs } from "./gateway/background.js";
 import { requestApproval, setDurableApprovalExecutor } from "./slack/approvals.js";
 import { executeInstructionApproval, INSTRUCTION_ACTION } from "./gateway/instruction-approvals.js";
+import { executeChannelAccessApproval, CHANNEL_ACCESS_ACTION, setChannelAccessApprovalRequester } from "./gateway/channel-access-approvals.js";
 import { executeSecretHostApproval, SECRET_HOST_ACTION, setSecretHostApprovalRequester } from "./gateway/secret-host-approvals.js";
 import { createSecretHostContinuation } from "./gateway/secret-host-continuation.js";
 import { CONTROL_PLANE_ACTION, executeControlPlaneApproval, setControlPlaneInvoker } from "./gateway/control-plane-approvals.js";
@@ -410,6 +411,8 @@ async function main() {
     ? executeThreadForkApproval(record, { runBatch: saved => runApprovedThreadForks(saved, { runSlack: slackSaved => runThreadForkBatch(slackSaved, { slack }) }) })
     : record.action?.kind === INSTRUCTION_ACTION
     ? executeInstructionApproval(record)
+    : record.action?.kind === CHANNEL_ACCESS_ACTION
+    ? executeChannelAccessApproval(record)
     : record.action?.kind === SECRET_HOST_ACTION
       ? executeSecretHostApproval(record, { enqueueContinuation: (saved) => secretHostContinuation.enqueue(saved) })
       : record.action?.kind === CONTROL_PLANE_ACTION
@@ -428,6 +431,7 @@ async function main() {
   });
   // A hidden secret presented to a server nobody approved yet asks an admin in the live thread.
   setSecretHostApprovalRequester((request) => requestApproval(slack, request));
+  setChannelAccessApprovalRequester((request) => requestApproval(slack, request));
   const recoveredApprovals = recoverInterruptedApprovalExecutions();
   if (recoveredApprovals.consumed || recoveredApprovals.failed) {
     console.log(`[gateway] recovered durable approvals: ${recoveredApprovals.consumed} already started, ${recoveredApprovals.failed} failed closed`);

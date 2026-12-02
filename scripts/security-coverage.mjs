@@ -34,7 +34,7 @@ const areas = [
     include: ["src/gateway/plugin-runtime.js", "src/gateway/skills/plugin-package.js"],
     tests: ["test/plugin-runtime.test.js", "test/plugin-grant-integration.test.js", "test/skills-plugin-import.test.js"],
   },
-  { name: "authorization", floor: [95, 95, 95], include: ["src/gateway/modes.js"], tests: ["test/authorization.test.js", "test/modes.test.js"] },
+  { name: "authorization", floor: [95, 95, 95], include: ["src/gateway/modes.js"], tests: ["test/authorization.test.js", "test/modes.test.js", "test/channel-access-everyone.test.js"] },
   {
     name: "access-grants",
     floor: [95, 75, 70],

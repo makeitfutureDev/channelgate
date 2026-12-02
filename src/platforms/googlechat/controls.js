@@ -85,6 +85,9 @@ export function createGoogleChatControls({ connector, conversation = createConve
   const ownerResource = state => state.message.raw?.senderName || state.message.userId;
   const linkBase = () => { const base = publicUrl(); if (!base) throw controlError('Set the gateway Public URL to enable browser downloads and private settings.'); return base; };
   async function rememberIdentity(userId, resource) {
+    // A synthetic id (`gchat:users/NNN`, an unrecognized sender) never claims the resource: the
+    // person's real record must be the only one that maps it, or their reactions turn ambiguous.
+    if (String(userId || '').startsWith('gchat:')) return;
     if (!resource || !/^users\/[A-Za-z0-9_-]+$/.test(resource) || !await getUser(userId)) return;
     await setUser(userId, { googleChatUserName: resource });
   }

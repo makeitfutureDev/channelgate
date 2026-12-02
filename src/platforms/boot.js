@@ -63,6 +63,7 @@ async function startGoogleChatTransport(config, log, { onFatal } = {}) {
     capabilities,
     onMessage: (message, options) => options?.fork ? forks.runChild(ingest, message, options) : ingest(message, options),
     getActivationReactions: () => getMentionReactions('googlechat'),
+    getTextTriggers: () => resolveGoogleChatConfig().textTriggers,
     onCard: controls.onCard,
     onDialog: controls.onDialog,
     onStop: controls.stop,

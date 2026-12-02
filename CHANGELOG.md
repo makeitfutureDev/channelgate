@@ -2,6 +2,23 @@
 
 ## 0.7.1 — in development
 
+- Channels can be opened to **Everyone in this channel** (Slack, Teams and Google Chat; Settings →
+  Access, `/settings access everyone`, or the gateway default for new channels). Anyone in the
+  channel can then talk to the agent, including people the gateway never approved and members from
+  outside the organization. They get no admin powers, no personal accounts and cannot approve
+  network, secret or control-plane changes.
+- When someone the channel does not admit writes to the agent in a channel, admins and that
+  channel's managers now get an **access request card** ("Allow <name> to use the agent in this
+  channel?"). Approving adds the person as a guest of that channel only; one card per person per
+  channel, and a declined request is not re-posted for a day.
+- Google Chat: typing the app's name as plain text — `@atlas` or `#atlas`, not picked from the
+  mention list — now starts the agent in a space. The trigger words default to the app's name and
+  can be set in Settings → Google Chat → **Text triggers**. People outside the organization and
+  people the gateway has not seen yet are identified by Google (their e-mail when shared, otherwise
+  a stable `gchat:users/…` id), so their messages and reactions reach the access check instead of
+  being dropped. Direct messages are no longer attempted for reaction subscriptions (Google refuses
+  them), so the status line stops reporting them as failed spaces.
+
 - Dependencies: `@composio/core` 0.30.0 → 0.33.0, `mcp-remote` 0.16.1 → 0.17.2 (also the
   runtime image pin, so the image is rebuilt on update), `nodemailer` 10.6.0 → 10.6.3 and
   `imapflow` 2.12.1 → 2.12.2. Supersedes Dependabot PR #438.

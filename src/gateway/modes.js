@@ -161,8 +161,12 @@ export function channelProfile(meta = {}) {
 //  - Channels honor the channel's access policy (meta.access, captured from the gateway default at
 //    join; missing = "approved" for back-compat):
 //      "approved" → admins + approved users   ·   "admins" → admins only   ·   "none" → nobody
+//      "everyone" → every human member of the conversation, including people the gateway has never
+//                   approved and members from outside the organization (external / guest accounts)
 //    ("none" is dormant: only the explicit allowedUsers grant above gets in — even admins must be
-//    added there.)
+//    added there.) "everyone" admits a person to TALK only: whatever needs a standing identity —
+//    admin powers, personal scope, SSH, managing — keeps its own admin/approved check
+//    (isIndividuallyAuthorized below is the variant for those).
 // The HTTP run API's principal (an admin with no personal scope) — see config/api-principal.js.
 export { API_PRINCIPAL, isApiPrincipal, agentPrincipal, isAgentPrincipal, agentPrincipalSlug } from "../config/api-principal.js";
 
@@ -177,7 +181,22 @@ export function isAuthorized(meta, authorId, isDM, { isAdminUser = false, isAppr
   const access = meta.access || "approved";
   if (access === "none") return false;
   if (access === "admins") return isAdminUser;
+  if (access === "everyone") return Boolean(authorId);
   return isAdminUser || isApprovedUser;
+}
+
+// Who may talk because of WHO THEY ARE rather than because the channel is open: the same rules as
+// isAuthorized with "everyone" read as "approved". For grants that outlive a turn and hand over the
+// channel's whole runtime (SSH into its container): an open channel lets a stranger ask the agent
+// something, never take a shell. A named guest (allowedUsers) is an individual grant and qualifies.
+export function isIndividuallyAuthorized(meta, authorId, isDM, roles = {}) {
+  const policy = meta?.access === "everyone" ? { ...meta, access: "approved" } : meta;
+  return isAuthorized(policy, authorId, isDM, roles);
+}
+
+// True when an author is admitted ONLY because the channel is open to everyone.
+export function admittedByOpenAccess(meta, authorId, isDM, roles = {}) {
+  return isAuthorized(meta, authorId, isDM, roles) && !isIndividuallyAuthorized(meta, authorId, isDM, roles);
 }
 
 // Explain a failed authorization gate without confusing a channel restriction with the
@@ -188,6 +207,16 @@ export function authorizationDenialReason(meta, isDM) {
   if (!isDM && meta.access === "admins") return "this conversation is restricted to admins. Ask an admin to review its Access settings.";
   if (!isDM && meta.access === "none") return "this conversation is restricted to named users. Ask an admin to grant you access in its Access settings.";
   return "you're not approved to use ChannelGate yet. An admin can approve you in the Users settings.";
+}
+
+// The reply when an access request card was (or already is) posted for the author: the card, not
+// the Users page, is how a person gets into a channel they were refused in. `denied` = a manager
+// already refused a recent request, so no new card was posted.
+export function accessRequestReply(name, { posted = false, pending = false, denied = false } = {}) {
+  const who = name ? `${name}, ` : "";
+  if (denied) return `Sorry ${who}a channel manager recently declined your access request here. Ask them directly if this was a mistake.`;
+  if (posted || pending) return `Sorry ${who}you're not allowed to use the agent in this channel yet. I've asked this channel's admins and managers to approve you${pending ? " (the request is still waiting)" : ""}. Send your message again once they approve it.`;
+  return "";
 }
 
 // ── Who can manage a channel ──────────────────────────────────────────────────
