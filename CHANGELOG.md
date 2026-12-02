@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- SSH: first-use channel host keys are set to `0600` before OpenSSH starts, including when a
+  bind-mount ACL makes the generated key group-readable and closes the connection.
+
 - Slack: a message sent while the gateway is reconnecting to Slack is no longer lost. Until the
   gateway has confirmed it is still in the channel, it now replies "I'm reconnecting to Slack…
   please wait" and answers the message automatically once the connection is back. Before, the

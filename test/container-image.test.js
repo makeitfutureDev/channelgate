@@ -4,7 +4,7 @@
 // a class of bug that otherwise only shows up as an MCP server silently failing to start.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -152,6 +152,29 @@ test("the image carries no SSH host private key: deleted in the very step that i
   assert.ok(install, "a RUN step installs openssh-server");
   assert.match(install, /rm -f \/etc\/ssh\/ssh_host_\*_key \/etc\/ssh\/ssh_host_\*_key\.pub/);
   assert.match(read("containers/bin/cg-sshd"), /exec \/usr\/sbin\/sshd -i -e -f "\$dir\/sshd_config" -h "\$key"/);
+});
+
+test("cg-sshd tightens a newly generated host key before publishing it", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "cg-sshd-key-mode-"));
+  try {
+    const bin = path.join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(path.join(dir, "sshd_config"), "HostKey host_key\n");
+    // Simulate a key generator whose output inherits a group-readable bind-mount ACL.
+    const keygen = path.join(bin, "ssh-keygen");
+    writeFileSync(keygen, '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do if [ "$1" = -f ]; then key="$2"; break; fi; shift; done\nprintf private > "$key"\nprintf public > "$key.pub"\nchmod 640 "$key"\n');
+    chmodSync(keygen, 0o755);
+    spawnSync("sh", [path.join(repoRoot, "containers/bin/cg-sshd")], {
+      env: { ...process.env, CG_SSH_DIR: dir, PATH: `${bin}:${process.env.PATH}` },
+      input: "",
+      timeout: 2000,
+    });
+    const key = path.join(dir, "host_key");
+    assert.ok(existsSync(key), "the generated key is published");
+    assert.equal(statSync(key).mode & 0o777, 0o600, "sshd receives a private key only the owner can read");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("cg-init links the shared servers into the volume without ever deleting someone's install", () => {

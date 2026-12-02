@@ -1,5 +1,15 @@
 # ChannelGate — Test Plan
 
+## First SSH session publishes a protected host key (0.7.1, 2026-12-02)
+
+Automated: `node --test test/container-image.test.js` simulates a key generator leaving a private
+key at `0640` and verifies `cg-sshd` publishes it at `0600` before invoking OpenSSH.
+
+Live, engine-independent: after the updated channel image is deployed, start an SSH session in a
+channel with no host key. Verify its `<artifact dir>/ssh/host_key` is `0600`, the shell opens, and
+the broker log contains no `UNPROTECTED PRIVATE KEY FILE` message. Repeat with an existing key at
+`0640` to exercise the daemon's repair path.
+
 ## Teams and Google Chat reminder pings, delete markers and loop stop (0.7.1, 2026-12-02)
 
 Automated:

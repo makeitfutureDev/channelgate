@@ -11,13 +11,15 @@
 # use so it persists with the channel and never has to cross from the host; a mkdir lock keeps two
 # first sessions from racing over it.
 set -u
+umask 077
 dir="${CG_SSH_DIR:-${CG_ARTIFACT_DIR:-/tmp}/ssh}"
 [ -f "$dir/sshd_config" ] || { echo "cg-sshd: $dir/sshd_config is missing — the gateway did not prepare this session" >&2; exit 78; }
 key="$dir/host_key"
 if [ ! -f "$key" ]; then
   if mkdir "$dir/.host_key.lock" 2>/dev/null; then
     if ssh-keygen -q -N '' -t ed25519 -C "channelgate-${CG_CHANNEL:-channel}" -f "$key.new" >/dev/null 2>&1; then
-      mv "$key.new.pub" "$key.pub" && mv "$key.new" "$key"
+      # Bind-mount ACLs can leave the generated private key group-readable; sshd rejects it.
+      chmod 600 "$key.new" && mv "$key.new.pub" "$key.pub" && mv "$key.new" "$key"
     fi
     rm -f "$key.new" "$key.new.pub" 2>/dev/null
     rmdir "$dir/.host_key.lock" 2>/dev/null
