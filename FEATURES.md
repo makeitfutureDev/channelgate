@@ -642,6 +642,15 @@ the deploy", "mark it done". The agent uses four tools: `list_my_conversations`,
   Chat: current membership of the conversation). A `/sudo` thread stays hidden from a non-admin.
   Such a thread can then be read and can take your request, re-checked by the same rule when the
   request leaves the queue.
+- **"Ask #sales …" from your direct message is your request (2026-12-02).** In your own direct
+  message, "ask #sales …", "ask the <channel> channel …" or "tell #dev to …" goes through
+  `send_to_my_conversation` with the channel: a new thread there under your name, no card. The
+  tool descriptions and the `gateway-usage` guide no longer let agent mail (`send_agent_message`)
+  claim the same phrase; agent mail stays for an agent that needs another channel's agent's answer
+  for its own task, or when you explicitly ask it to consult that agent for you. A message that
+  BEGINS with the typed directive `ask #sales <text>` is unchanged: the gateway catches it before
+  any model turn and sends it as agent mail without a card (`src/gateway/chat-feature.ts`), in a
+  direct message too; only phrasings the agent itself reads reach `send_to_my_conversation`.
 - **Sending a request.** The agent names an existing conversation or a channel (which starts a
   new conversation). Your message is the approval: no card is posted, in a direct message or a
   channel, and several requests into different threads run in parallel. The request is posted in
@@ -5911,6 +5920,10 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   A missing personal identity is never substituted: a request for the requester's own account is
   served by `composio-user` or answered with the fact that it is absent, never from the shared
   identity's data — that identity holds other people's accounts.
+  Pronouns name LOGICAL identities, not service-account owners (2026-12-02): "your account, not
+  mine" means `composio-agent` even when its connection is signed in as the requester; the agent
+  uses it, says the owner matches, and never refuses for that reason or switches to
+  `composio-user`. Stated alike in the run preamble, the guide and the managed block.
   The rule now travels with the FACT it applies to: every run that injects Composio prepends one
   engine-neutral line to its prompt naming the identities that turn received — both (with the
   ask-first stop), only the requester's, or only the shared one (where a request for "my inbox" is
