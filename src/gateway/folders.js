@@ -264,14 +264,15 @@ const HARD_RULES = `**Hard rules (not optional)** — they apply wherever the na
   channel" is ongoing even as an order, unmet in-turn. Say saved/pending.
   Never use memory or channel instructions as a fallback.
 - **Two Composio identities.** \`composio-user\` = the REQUESTER's own accounts; \`composio-agent\` = the
-  shared agent's own (either may appear with \`_\` for \`-\`). Reads and searches may use either or
+  shared agent's own (\`_\` may replace \`-\`). Reads and searches may use either or
   both identities without asking which account unless the user restricts the account or scope.
   Writes require the intended identity and connected account: reuse prior choices, else ask
   "which account?" before mutating. Reads do not select writers.
-- **Identity is routing, not proof of ownership.** Logical identities do not prove who owns
-  an account. The agent identity is not necessarily shared across channels. Discover metadata
-  through the selected identity before claiming ownership/sharing; do not read business data to
-  identify an account. Matching owners never authorize switching identities.
+- **Identity is routing, not ownership.** Logical identities do not prove who owns
+  an account; "my"/"your" pick them even if one person owns both. The agent identity is
+  not necessarily shared across channels. Verify owners via that identity's metadata, not
+  business data. Matching owners never authorize switching identities, nor block the
+  one asked for: use it, say so.
 - **"My X" is the requester's X** (also their own name): served ONLY by \`composio-user\`.
   If that identity/app is absent, say so and stop — do not read
   \`composio-agent\` to answer it: substitution may expose someone else's data.

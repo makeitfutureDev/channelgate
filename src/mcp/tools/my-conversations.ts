@@ -93,7 +93,10 @@ export function register(server: McpServer, ctx: Context): void {
 
   server.registerTool("send_to_my_conversation", {
     description: WHERE + "Send THEIR request into one of the conversations, or start a new "
-      + "conversation in a channel they may post in. Pass `id` (from list_my_conversations) to continue a thread, or `channel` to open a new one — "
+      + "conversation in a channel they may post in. In the person's OWN direct message this is the tool for \"ask #sales …\", \"ask the <channel> "
+      + "channel …\", \"tell #dev to …\", \"have the <channel> agent do …\": their request, opened as a new thread in that channel under their name "
+      + "(not send_agent_message, which is agent-to-agent mail with a confirmation card). "
+      + "Pass `id` (from list_my_conversations) to continue a thread, or `channel` to open a new one — "
       + "exactly one of the two. Use it only when the person asked for this work to be done there: their message is the approval. The request is posted "
       + "visibly in that thread under the person's name with a link back to this chat, and that channel's agent answers there with its own tools, memory "
       + "and permissions, on the person's access. Everything sent into a channel is collected in one hub thread there (this thread, when you are in that "

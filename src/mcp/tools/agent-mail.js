@@ -8,9 +8,12 @@ export function register(server, ctx) {
   server.registerTool("send_agent_message", {
     description:
       "Send a question or request to ANOTHER channel's agent, on behalf of the person who asked you. " +
-      "Use when the user names a channel (\"ask #sales …\", \"tell the agent in #dev to …\") or when search_agents found a channel " +
-      "whose agent can help (its knowledge, memory, files or skills). A channel the directory did not list may still accept: call " +
-      "this tool anyway when the user named it; a refusal states the exact failed check, which you relay. " +
+      "Agent-to-agent mail: use when YOU need another channel's agent's answer for the task you are doing here (its knowledge, " +
+      "memory, files or skills), or when the user explicitly asks you to consult that channel's agent for you (\"check with the " +
+      "agent in #sales and tell me …\"). NOT for the person's own request: in their OWN direct message, \"ask #sales …\" / \"tell " +
+      "the <channel> channel to …\" is their request to post there — use send_to_my_conversation with `channel` instead (no card). " +
+      "A channel the directory did not list may still accept: call this tool anyway when the user named it; a refusal states the " +
+      "exact failed check, which you relay. " +
       "Calling it posts a card in THIS thread for the requesting person to confirm the exact text; on their click the gateway " +
       "delivers the message as a new thread in that channel, its agent answers there with its own tools and permissions, " +
       "and the reply is brought back into THIS thread as a new turn. So: call it once, tell the user what you asked and that " +
