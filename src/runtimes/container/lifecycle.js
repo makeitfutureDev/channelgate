@@ -286,6 +286,10 @@ export function operatorHomeMounts(base) {
   ];
 }
 
+// A `start` refused because a bind source in the create-time spec is gone (podman: "statfs <path>:
+// no such file or directory"; docker with --mount: "bind source path does not exist").
+const MISSING_SOURCE_START_ERROR = /no such file or directory|bind source path does not exist/i;
+
 function mountArgs(mounts, caps) {
   const args = [];
   for (const mount of mounts) {
@@ -548,6 +552,24 @@ export function createContainerLifecycle({
       mkdirSync(mount.source, { recursive: true, mode: 0o700 });
       assertSafeBindSource(mount.source);
     }
+  }
+
+  // The bind sources in a stopped container's create-time spec that no longer exist on the host.
+  // An inspect that fails or answers in an unexpected shape reports nothing: the start then runs
+  // as before, and a start failure on a missing path is still caught (ensureUp).
+  async function missingBindSources(caps, name) {
+    const result = await cli.runWith(caps, ["inspect", "--type", "container", "--format", "{{json .Mounts}}", name], { timeoutMs: 30_000 });
+    if (result.code !== 0) return [];
+    let mounts;
+    try {
+      mounts = JSON.parse(String(result.stdout || "").trim());
+    } catch {
+      return [];
+    }
+    if (!Array.isArray(mounts)) return [];
+    return mounts
+      .filter((mount) => String(mount?.Type || "").toLowerCase() === "bind" && typeof mount.Source === "string" && mount.Source && !existsSync(mount.Source))
+      .map((mount) => mount.Source);
   }
 
   async function createContainer(caps, target, fingerprint, mountFingerprint) {
@@ -813,7 +835,30 @@ export function createContainerLifecycle({
         prepareHostSide(target);
         const hadLeases = othersInside() > 0;
         slowTimer = announceAfter(announce, "Restarting this channel's container…");
-        await startContainer(caps, name, { signal });
+        // An operator-home container binds back individual entries of the operator's login
+        // directories, fixed at create time and left out of both fingerprints. One deleted on the
+        // host while the container was stopped makes `start` fail on the missing source (podman) or
+        // invent it as a root-owned directory (docker), and nothing else would ever rebuild it. So
+        // check the create-time bind sources first, and rebuild once more on a start that still
+        // fails on a missing path. The HOME volume is kept; only the container is replaced.
+        const homeGrant = operatorHomeGranted(target);
+        let rebuild = homeGrant ? await missingBindSources(caps, name) : [];
+        if (!rebuild.length) {
+          try {
+            await startContainer(caps, name, { signal });
+          } catch (error) {
+            checkAbort(signal);
+            if (!homeGrant || !MISSING_SOURCE_START_ERROR.test(String(error?.message || ""))) throw error;
+            rebuild = [String(error.message)];
+          }
+        }
+        if (rebuild.length) {
+          log(`[container] ${name} binds host paths that no longer exist (${rebuild.slice(0, 3).join(", ")}${rebuild.length > 3 ? ", …" : ""}) — recreating it`);
+          await removeContainer(caps, name, { preserveLeases: true });
+          prepareHostSide(target);
+          await createContainer(caps, target, fingerprint, mountFingerprint);
+          created = true;
+        }
         started = true;
         if (hadLeases) {
           announceOnce(announce, "The channel container had stopped — background processes from the previous session were lost.");
