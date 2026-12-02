@@ -33,6 +33,13 @@ Slack message in the thread you're answering. You do not need a tool for this. F
 `references/writing-replies.md` and tag people per `references/mentions.md`.
 
 ## Posting elsewhere, scheduling, reacting — choose a Composio account
+**The person's own conversations come first.** "What's open (in #channel)?", "what did the pricing thread
+say?", "tell that thread to …", "ask #sales …" from their direct message: these are the person's
+conversations with the agent — read `references/my-conversations.md` and use `list_my_conversations`,
+`read_my_conversation` and `send_to_my_conversation`, never a Composio Slack send. Those tools
+return the person's own list (their Activity rows) and send the request as theirs.
+
+For any other post:
 To do more than reply in-thread — post to **another** channel or a DM, schedule a message for
 later, add a reaction — use the Slack toolkit from the requested Composio account, following the
 identity rules in `SKILL.md` → “Tool identities”:

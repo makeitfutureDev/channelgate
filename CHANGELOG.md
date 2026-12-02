@@ -2,6 +2,12 @@
 
 ## 0.7.1 — in development
 
+- Chat with the agent: in your direct message, "What's open in #channel?" and "tell that thread
+  to …" now use your own conversation list and send the request into the thread as yours, with
+  the hub and the outcome note. Before, the agent (seen with Codex) could follow the guide's
+  reading and posting pages to the channel's history and a Composio Slack post instead. Guide
+  text only; applies to Slack, Teams and Google Chat and to Claude and Codex.
+
 - Voice notes: a system-service install now installs local Whisper for the account the gateway
   runs as. Before, `npm run setup` saved the answer and the downloads under the home of whoever
   ran it (usually root), so the service had voice notes "on" with nothing installed and every

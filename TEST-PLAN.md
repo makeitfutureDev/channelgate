@@ -957,7 +957,14 @@ record: all decided by the daemon before an engine starts. The live chat cases s
 Claude and once with Codex, because the tools are called by the model; the voice cases run once
 with each as the channel's engine.
 
-Automated: `node --test test/dm-conversations.test.ts test/my-conversations-tools.test.ts test/conversation-hubs.test.ts test/thread-conversation-surface.test.ts test/voice-calls.test.js test/mcp-control-plane-approval.test.js`.
+Automated: `node --test test/dm-conversations.test.ts test/my-conversations-tools.test.ts test/conversation-hubs.test.ts test/thread-conversation-surface.test.ts test/voice-calls.test.js test/mcp-control-plane-approval.test.js test/guide-own-conversations-routing.test.ts`.
+Guide routing (2026-12-02, `test/guide-own-conversations-routing.test.ts`): the reading and posting
+pages (`references/reading.md`, `references/messages.md`, the Teams and Google Chat `reading.md`)
+state, before any Composio account choice, that the person's own conversations go to
+`list_my_conversations` / `read_my_conversation` / `send_to_my_conversation`, and the `SKILL.md`
+reading and posting rows defer to the my-conversations row. Live check: HUB-01 Codex, step 1 and
+2 — the trace shows `list_my_conversations` and `send_to_my_conversation`, no Composio Slack
+history, search or send.
 Pass: every file passes. Covered there:
 - Reach: in the person's own direct message every conversation of theirs; in a channel thread
   only that channel's (read, send by id or channel, and Done for another channel are 403 "only

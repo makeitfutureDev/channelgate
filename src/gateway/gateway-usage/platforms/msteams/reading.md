@@ -38,5 +38,11 @@ downloaded — on a refusal, relay the reason verbatim and ask the person to att
 a message that mentions you.
 
 ## Other conversations
-There is no cross-conversation search here. Reading another channel, chat or a person's messages is
-not available.
+**The person's own conversations come first.** "What's open (in #channel)?", "what did the pricing thread
+say?", "tell that thread to …", "ask #sales …" from their direct message: these are the person's
+conversations with the agent — read `references/my-conversations.md` and use `list_my_conversations`,
+`read_my_conversation` and `send_to_my_conversation`, never a guess from this conversation. Those tools
+return the person's own list (their Activity rows) and send the request as theirs.
+
+Beyond that there is no cross-conversation search here: reading another channel, chat or a person's
+messages that are not their conversations with the agent is not available.

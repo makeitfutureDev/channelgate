@@ -36,4 +36,11 @@ into Chat download: a file shared from Google Drive is refused — relay the rea
 to upload it directly into the space. On any refusal, say so plainly and never guess the contents.
 
 ## Other spaces
-There is no cross-space search here. Reading another space or a person's DMs is not available.
+**The person's own conversations come first.** "What's open (in a space)?", "what did the pricing thread
+say?", "tell that thread to …", "ask the <space> space …" from their direct message: these are the person's
+conversations with the agent — read `references/my-conversations.md` and use `list_my_conversations`,
+`read_my_conversation` and `send_to_my_conversation`, never a guess from this conversation. Those tools
+return the person's own list (their Activity rows) and send the request as theirs.
+
+Beyond that there is no cross-space search here: reading another space or a person's DMs that are not
+their conversations with the agent is not available.

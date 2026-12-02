@@ -31,6 +31,13 @@ suppresses automatic downloads even if the local copy is later removed. Use `sla
 to re-fetch that previously delivered file when needed; do not ask for a re-upload.
 
 ## Other channels / workspace search — select the account
+**The person's own conversations come first.** "What's open (in #channel)?", "what did the pricing thread
+say?", "tell that thread to …", "ask #sales …" from their direct message: these are the person's
+conversations with the agent — read `references/my-conversations.md` and use `list_my_conversations`,
+`read_my_conversation` and `send_to_my_conversation`, never channel history or a Composio Slack search. Those tools
+return the person's own list (their Activity rows) and send the request as theirs.
+
+For everything else beyond this channel:
 To search or read **beyond this channel**, choose the Composio account per `SKILL.md` → “Tool
 identities”: `composio-user` for “my Slack” (the requester's), `composio-agent` for “your Slack”
 (your own). With no account restriction, reads and searches may use either or both identities
