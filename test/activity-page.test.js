@@ -638,6 +638,18 @@ test("subscription strip groups meters by harness and carries every window in it
   assert.doesNotMatch(quick, / title="/, "the page's own tooltip replaces the slow native one");
 });
 
+test("Close all stays on screen and absent row actions keep their slot", () => {
+  // Layout itself is verified in Chromium (TEST-PLAN); these pin the rules that produce it.
+  const css = readFileSync(new URL("../public/activity/dashboard.css", import.meta.url), "utf8");
+  assert.match(css, /tbody tr \.group-close\{grid-row:1;grid-column:1\/-1;justify-self:end;align-self:start;position:sticky;right:10px;/,
+    "sticks to the table's visible right edge when wide columns scroll it sideways");
+  assert.doesNotMatch(css, /\.group-close\{position:absolute/);
+  assert.match(css, /tbody\[data-cards\] tr\[data-group\]::before\{grid-row:1\}/, "the heading keeps row 1 beside the button");
+  assert.match(css, /--head:38px;--head-lift:9px;/, "phones lift the button by the row's top padding");
+  assert.match(css, /@media\(min-width:1101px\)\{\.actions \.action-state>\.toggle\[hidden\]\{display:inline-grid!important;visibility:hidden;pointer-events:none\}\}/);
+  assert.match(css, /@media\(max-width:1100px\)\{tbody tr:not\(\[data-more\]\) \.actions \.action-state>\.toggle:not\(\[data-operation\]\)\[hidden\]\{display:inline-grid!important;visibility:hidden;pointer-events:none\}\}/);
+});
+
 test("subscription strip switches to compact rings only when the header does not fit on one row", () => {
   const source = activityPage({ sessionId: "s", csrf: "c" }).html;
   assert.match(source, /quickRoot\.dataset\.fit = "full"/);
