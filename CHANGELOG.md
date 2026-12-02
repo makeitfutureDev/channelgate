@@ -7,6 +7,10 @@
   please wait" and answers the message automatically once the connection is back. Before, the
   message was dropped with no reply, or failed with "Slack channel membership has not been
   verified".
+- Voice calls: reading a thread back (`read_thread`, and the direct-message conversation tools)
+  now credits a request posted under your name to you even when the gateway has not yet recorded
+  its own Slack bot identity, by recognizing the agent's own replies in the same thread. Before,
+  such a request could be read back as the agent's.
 - Direct messages: "ask the sales channel …" or "ask #sales …" in your own direct message with
   the agent now opens a new thread in that channel under your name straight away, as your own
   request. Before, the agent sometimes treated it as agent-to-agent mail and asked you to approve

@@ -15,7 +15,7 @@ import { getThreadSudo } from "../gateway/thread-engine.js";
 import { transportManager } from "../platforms/live.js";
 import { slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
 import { slackPersonRequestAuthor } from "./person-requests.ts";
-import { rememberSlackBot } from "../gateway/slack-own-posts.ts";
+import { rememberSlackBot, slackBotIdInMessages } from "../gateway/slack-own-posts.ts";
 
 const MESSAGE_CHARS = 600;
 const clean = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, max);
@@ -60,10 +60,13 @@ async function readThread(client: unknown, channelId: string, threadKey: string,
   if (typeof slack?.conversations?.replies !== "function") return [];
   const page = await slack.conversations.replies({ channel: channelId, ts: threadKey, limit: Math.min(Math.max(limit, 1), 100), include_all_metadata: true });
   if (page?.ok === false || !Array.isArray(page?.messages)) return [];
+  // The bot's own replies in this thread carry its bot id, so attribution does not hang on this
+  // process having seen `auth.test` (a request under a person's name comes back with no `user`).
+  const threadBotId = slackBotIdInMessages(page.messages, botUserId);
   return page.messages.slice(-limit).map((message) => ({
     ts: String(message.ts || ""),
     // A request the gateway posted under a person's name is that person's, not the agent's.
-    from: slackPersonRequestAuthor(message, botUserId)
+    from: slackPersonRequestAuthor(message, botUserId, threadBotId)
       || (message.bot_id || (botUserId && message.user === botUserId) ? "agent" : String(message.user || "someone")),
     text: clean(message.text, MESSAGE_CHARS),
   })).filter((row) => row.text);
