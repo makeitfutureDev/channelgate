@@ -173,10 +173,13 @@ test("resolveEgressRunEnv: ruled names become placeholders, unruled are flagged,
   });
   const out = await grants.resolveEgressRunEnv({ meta, channelId: CH_A, authorId: ALICE, target: activeTarget(CH_A) });
 
-  for (const name of ["GH_TOKEN", "SUPABASE_ACCESS_TOKEN", "CUSTOM_KEY", "ALICE_KEY"]) {
+  for (const name of ["GH_TOKEN", "CUSTOM_KEY", "ALICE_KEY"]) {
     assert.match(out.env[name], /^cgph_[ocp][a-z2-7]{32}$/, `${name} is a placeholder`);
     assert.equal(out.placeholders[name], out.env[name]);
   }
+  // The Supabase CLI only accepts `sbp_` + 40 hex digits: its placeholder wears that shape.
+  assert.match(out.env.SUPABASE_ACCESS_TOKEN, /^sbp_[a-f0-9]{40}$/, "SUPABASE_ACCESS_TOKEN is a supabase-shaped placeholder");
+  assert.equal(out.placeholders.SUPABASE_ACCESS_TOKEN, out.env.SUPABASE_ACCESS_TOKEN);
   assert.equal(placeholderScope(out.env.GH_TOKEN), "org");
   assert.equal(placeholderScope(out.env.ALICE_KEY), "personal");
   assert.equal(placeholderScope(out.env.SUPABASE_ACCESS_TOKEN), "channel");

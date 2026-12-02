@@ -8806,7 +8806,12 @@ are retired, bullet by bullet; everything else stands.
   loopback, private, link-local (the metadata address included), CGNAT or reserved — IPv4-mapped
   forms too — then dials the first address as a literal, so DNS rebinding is useless; mode off
   admits only engine hosts. A placeholder (`placeholders.js`: `cgph_<o|c|p|r><32 base32>`, 160
-  random bits; an `sk-ant-oat01-` shape for engines that check one) is swapped (`rules.js`) only on
+  random bits; an `sk-ant-oat01-` shape for engines that check one; a `supabase` hex shape,
+  `sbp_c9f0c9f<scope digit><32 hex>`, for `SUPABASE_ACCESS_TOKEN`, because the Supabase CLI refuses
+  any token that is not `sbp_` + 40 hex digits before sending a request — its 40 digits are the 20
+  bytes the core's base32 encodes, so the detector maps it back to the core the grant is keyed by,
+  and a live grant minted before the shape existed is replaced once; `hex-placeholder.ts`, the
+  catalog's `swap.shape`) is swapped (`rules.js`) only on
   a declared host, in a declared header, at a declared position (bearer, raw, the password or user
   half of Basic), never partially, never across a Host-header mismatch, over plain http only when
   the grant opts in, in query parameters only when listed; anything else is forwarded unchanged. A

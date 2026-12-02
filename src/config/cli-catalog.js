@@ -18,7 +18,9 @@
 // (src/gateway/egress/catalog-rules.js turns these into SECRET_NAME_RULES). A name with no rule
 // anywhere is injected raw and listed as unprotected. Deliberately narrow: a name family that also
 // covers non-secret configuration (VERCEL_ORG_ID, VERCEL_PROJECT_ID) would turn that configuration
-// into a placeholder the CLI then sends somewhere no rule swaps it.
+// into a placeholder the CLI then sends somewhere no rule swaps it. `swap.shape` names a token
+// shape the CLI insists on (src/gateway/egress/placeholders.js): the container then holds a
+// placeholder wearing that shape instead of the bare `cgph_…` one the CLI would refuse locally.
 //
 // This module is PURE data + functions (no imports, no settings access) so config, gateway, and
 // web layers can all use it without import cycles.
@@ -47,7 +49,9 @@ export const CLI_INTEGRATIONS = {
     envKeys: ["SUPABASE_ACCESS_TOKEN", "SUPABASE_DB_PASSWORD"],
     // SUPABASE_DB_PASSWORD is a Postgres password: it rides the raw 5432/6543 protocol, which no
     // HTTP proxy can swap, so it has NO rule and stays raw (listed as unprotected).
-    swap: { names: ["SUPABASE_ACCESS_TOKEN"], hosts: ["api.supabase.com", "supabase.com"], headers: ["authorization"], format: ["bearer"] },
+    // The CLI refuses any SUPABASE_ACCESS_TOKEN that is not `sbp_` + 40 hex digits before it sends a
+    // request ("Invalid access token format"), so its placeholder wears that shape (`supabase`).
+    swap: { names: ["SUPABASE_ACCESS_TOKEN"], hosts: ["api.supabase.com", "supabase.com"], headers: ["authorization"], format: ["bearer"], shape: "supabase" },
     // The CLI's keychain-less token store — the one a headless Linux host uses.
     credentialHomePaths: [".supabase"],
   },

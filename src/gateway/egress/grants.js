@@ -33,7 +33,7 @@ import { codexLoginCandidatesFor } from "../channel-codex-auth.js";
 import { codexEuLoginHome, dedicatedCodexLogin, isChannelCodex } from "../channel-codex-paths.js";
 import path from "node:path";
 import { egressActive } from "../../runtimes/container/egress-hook.js";
-import { corePlaceholder, mintPlaceholder, PLACEHOLDER_SHAPES, wrapPlaceholder } from "./placeholders.js";
+import { coreFitsShape, corePlaceholder, HEX_SHAPES, mintPlaceholder, PLACEHOLDER_SHAPES, wrapPlaceholder } from "./placeholders.js";
 import { CLAUDE_API_RELAY_NAMES, CLAUDE_EXTRA_RELAY_SECRET_NAME, CODEX_CHANNEL_API_RELAY_SECRET_NAME, CODEX_CHANNEL_RELAY_SECRET_NAME, CODEX_API_RELAY_SECRET_NAME, CODEX_EU_RELAY_SECRET_NAME, CODEX_RELAY_SECRET_NAME, RELAY_SECRET_NAME, relayRuleFor, rulesFor } from "./catalog-rules.js";
 import { engineHostsFor } from "./engine-hosts.js";
 
@@ -78,9 +78,12 @@ function rowOut(row) {
   };
 }
 
-// Upsert-or-return the LIVE placeholder for this key. Concurrent callers converge on one row: the
-// partial unique index refuses a second live row, and the loser re-reads the winner's.
-export function placeholderFor({ scope, channelId = "", ownerId = "", secretName, now = Date.now() }) {
+// Upsert-or-return the LIVE placeholder (the CORE) for this key. Concurrent callers converge on one
+// row: the partial unique index refuses a second live row, and the loser re-reads the winner's.
+// `shape`: a token shape the core must be able to wear (a hex shape constrains the core itself,
+// placeholders.js). A live core minted before its name had that shape is revoked and replaced once —
+// it never worked with the CLI that needs the shape.
+export function placeholderFor({ scope, channelId = "", ownerId = "", secretName, shape = "", now = Date.now() }) {
   const key = keyFor({ scope, channelId, ownerId, secretName });
   if (key.scope !== "organization" && !key.channelId) throw new Error(`a ${key.scope} egress grant needs a channel`);
   if (OWNED_SCOPES.has(key.scope) && !key.ownerId) throw new Error(`a ${key.scope} egress grant needs an owner`);
@@ -89,8 +92,12 @@ export function placeholderFor({ scope, channelId = "", ownerId = "", secretName
     "SELECT placeholder FROM egress_grants WHERE scope = ? AND channel_id = ? AND owner_id = ? AND secret_name = ? AND revoked_ms = 0",
   ).get(key.scope, key.channelId, key.ownerId, key.secretName);
   const existing = find();
-  if (existing) return existing.placeholder;
-  const placeholder = mintPlaceholder({ scope: MINT_SCOPE[key.scope] });
+  if (existing && coreFitsShape(existing.placeholder, shape)) return existing.placeholder;
+  if (existing) {
+    db.prepare("UPDATE egress_grants SET revoked_ms = ? WHERE placeholder = ? AND revoked_ms = 0").run(Number(now) || Date.now(), existing.placeholder);
+    materialCache.delete(existing.placeholder);
+  }
+  const placeholder = mintPlaceholder({ scope: MINT_SCOPE[key.scope], shape });
   try {
     db.prepare(
       "INSERT INTO egress_grants(placeholder, scope, channel_id, owner_id, secret_name, created_ms) VALUES(?, ?, ?, ?, ?, ?)",
@@ -98,9 +105,15 @@ export function placeholderFor({ scope, channelId = "", ownerId = "", secretName
     return placeholder;
   } catch (error) {
     const raced = find();
-    if (raced) return raced.placeholder;
+    if (raced && coreFitsShape(raced.placeholder, shape)) return raced.placeholder;
     throw error;
   }
+}
+
+// The token a container holds for a placeholder core: the core itself, or the core wearing the
+// rule's shape when the CLI reading this variable insists on one (catalog-rules.js `shape`).
+export function placeholderToken(core, shape = "") {
+  return shape && Object.hasOwn(HEX_SHAPES, shape) ? wrapPlaceholder(core, { shape }) : core;
 }
 
 // The row a CORE placeholder names, or null (unknown, or revoked).
@@ -492,7 +505,7 @@ export async function resolveEgressRunEnv({ meta = {}, channelId = "", authorId 
     const rule = rulesFor(name, entry, { value: real[name] });
     const bindable = scope === "organization" || (channelKey && (scope !== "personal" || personalOwner));
     if (rule && bindable) {
-      const placeholder = placeholderFor({ scope, channelId: channelKey, ownerId: personalOwner, secretName: name });
+      const placeholder = placeholderToken(placeholderFor({ scope, channelId: channelKey, ownerId: personalOwner, secretName: name, shape: rule.shape }), rule.shape);
       env[name] = placeholder;
       scopes[name] = scope;
       placeholders[name] = placeholder;
@@ -514,7 +527,7 @@ export async function resolveEgressRunEnv({ meta = {}, channelId = "", authorId 
   for (const name of threadNames) {
     const rule = threadReal[name] && channelKey ? threadVariableRule(name, threadEntries[name], { value: threadReal[name] }) : null;
     if (!rule) { threadWithheld.push(name); continue; }
-    const placeholder = placeholderFor({ scope: "thread", channelId: channelKey, ownerId: threadKey, secretName: name });
+    const placeholder = placeholderToken(placeholderFor({ scope: "thread", channelId: channelKey, ownerId: threadKey, secretName: name, shape: rule.shape }), rule.shape);
     env[name] = placeholder;
     scopes[name] = "thread";
     placeholders[name] = placeholder;

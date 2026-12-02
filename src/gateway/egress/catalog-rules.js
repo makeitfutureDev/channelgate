@@ -81,13 +81,16 @@ export function relayRuleFor(secretName) {
   return Object.hasOwn(RELAY_RULES, secretName) ? RELAY_RULES[secretName] : null;
 }
 
-function freezeRule(id, { names, hosts, headers, format }) {
+// `shape` (optional): the token shape the consuming CLI insists on (placeholders.js), so the
+// container's placeholder for this name is minted and handed out in that shape.
+function freezeRule(id, { names, hosts, headers, format, shape }) {
   return Object.freeze({
     id,
     names: Object.freeze([...names]),
     hosts: Object.freeze([...hosts]),
     headers: Object.freeze([...headers]),
     format: Object.freeze(Array.isArray(format) ? [...format] : [format]),
+    ...(shape ? { shape: String(shape) } : {}),
   });
 }
 
@@ -340,11 +343,14 @@ export function rulesFor(secretName, entry = null, { value = undefined } = {}) {
         credentialFields: true,
       };
     }
+    // The token SHAPE follows the name (it is what the CLI reading this variable accepts), so an
+    // entry's own hosts keep the catalog's shape.
     return {
       hosts: own.hosts,
       headers: own.headers || [...(catalog?.headers || DEFAULT_RULE_HEADERS)],
       format: own.format || [...(catalog?.format || DEFAULT_RULE_FORMAT)],
       source: "entry",
+      ...(catalog?.shape ? { shape: catalog.shape } : {}),
     };
   }
   if (catalog) {
@@ -353,6 +359,7 @@ export function rulesFor(secretName, entry = null, { value = undefined } = {}) {
       headers: own.headers || [...catalog.headers],
       format: own.format || [...catalog.format],
       source: `catalog:${catalog.id}`,
+      ...(catalog.shape ? { shape: catalog.shape } : {}),
     };
   }
   if (secretExposure(secretName, entry, value).exposure !== "hidden") return null;
