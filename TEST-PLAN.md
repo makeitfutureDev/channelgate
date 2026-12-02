@@ -20535,6 +20535,11 @@ threads from both):
   dialog says 2 threads. Repeat at 390 px width: the button fits the heading. Where a Teams or
   Google Chat test space is linked to Apps, repeat on its card: only that space's owned threads
   close. Restore by Reopening the fixtures.
+- [ ] ACTIVITY-CHANNEL-CLOSE-01 pinned: pin one of Apps' Claude-channel threads (it moves to the
+  Pinned section) and pin the Codex channel. Pass: the Pinned cards show no Close all; the Claude
+  card's dialog counts only the unpinned threads, and confirming leaves the pinned thread open in
+  Pinned; the Codex channel offers no Close all. Regression: `test/activity.test.js` "channel
+  Close all leaves pinned threads…" and `test/activity-page.test.js` "Close all skips pinned…".
 - [ ] ACTIVITY-CHANNEL-CLOSE-01 layout: with the Actions column moved first and wide saved column
   widths, narrow the window until the table scrolls sideways. Pass: ✓ Close all stays visible at
   the window's right edge in the card heading; on a row started by someone else, the Slack, Call,

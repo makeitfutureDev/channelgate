@@ -751,8 +751,10 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
     const visible = new Set(shown.map(key));
     // A card offers "Close all" while any loaded thread of its channel is one the viewer can close;
     // the confirmation asks the server for the exact count, which spans pages and filters.
+    // Pinned conversations (and a pinned channel's) stay open, so they never count and the Pinned
+    // section's cards carry no button.
     const closable = new Set(filter === "done" || filter === "hidden" ? [] : rows.filter((row) => row.canComplete !== false && !row.hidden
-      && !(row.status === "done" && row.dismissed)).map((row) => row.channelId));
+      && !(row.status === "done" && row.dismissed) && !row.pinned && !row.channelPinned).map((row) => row.channelId));
     const groupSize = new Map();
     for (const row of ordinary) groupSize.set(groupKey(row), (groupSize.get(groupKey(row)) || 0) + 1);
     const pinnedGroupSize = new Map();
@@ -793,10 +795,10 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
       entry.groupOpen.textContent = channelName(row);
       channelLink(entry.groupOpen, row.channelId);
       entry.groupOpen.hidden = !(currentGrouping === "channel" && entry.tr.dataset.group !== undefined && entry.groupOpen.dataset.web);
-      entry.groupClose.hidden = !(currentGrouping === "channel" && entry.tr.dataset.group !== undefined && closable.has(row.channelId));
+      entry.groupClose.hidden = !(currentGrouping === "channel" && entry.tr.dataset.group !== undefined && !saved && closable.has(row.channelId));
       entry.groupClose.disabled = ended || !loaded || bulkBusy() || pending.size > 0;
       entry.groupClose.dataset.closeChannel = row.channelId; entry.groupClose.dataset.closeName = channelName(row);
-      entry.groupClose.title = "Mark every open thread you started in " + channelName(row) + " done";
+      entry.groupClose.title = "Mark every open, unpinned thread you started in " + channelName(row) + " done";
       entry.groupClose.setAttribute("aria-label", "Close all threads in " + channelName(row));
       // Channel groups render as cards: a per-channel hue, and the closing row rounds the card off.
       if (currentGrouping === "channel" && (!saved || groupPinned)) {
@@ -934,8 +936,8 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
     el("channel-done-title").textContent = !target ? "" : !counted ? "Close all threads in " + target.channelName + "?"
       : count ? "Close " + threadCount(count) + " in " + target.channelName + "?" : "Nothing to close in " + target.channelName;
     el("channel-done-description").textContent = !target ? "" : !counted ? "Counting the open threads you started in this channel…"
-      : count ? "This will close " + threadCount(count) + " you started in " + target.channelName + ": each is marked done and leaves your Active view, including threads outside the current filter, search, or page. Hidden threads and conversations started by someone else stay unchanged. Running work continues."
-      : "You have no open threads you started in " + target.channelName + ".";
+      : count ? "This will close " + threadCount(count) + " you started in " + target.channelName + ": each is marked done and leaves your Active view, including threads outside the current filter, search, or page. Pinned and hidden threads and conversations started by someone else stay unchanged. Running work continues."
+      : "You have no open, unpinned threads you started in " + target.channelName + ".";
     el("channel-done-confirm").hidden = counted && !count;
     el("channel-done-confirm").disabled = ended || !counted || !count || bulkBusy() || pending.size > 0;
     el("channel-done-confirm").textContent = closingChannel ? "Closing…" : counted && count ? "Close " + threadCount(count) : "Close all";
