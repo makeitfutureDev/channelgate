@@ -666,6 +666,16 @@ the deploy", "mark it done". The agent uses four tools: `list_my_conversations`,
   the agent's own task needs, and from a channel thread another channel is reached only with
   agent mail (one instruction text serves both, so it says both). Codex reads tool
   descriptions directly and was already correct.
+- **The reading and posting pages point to these tools first (2026-12-02).** Asked "What's open in
+  #<channel>?" and "tell the <title> thread to …" in a direct message, Codex opened the guide's
+  reading and posting pages (`references/reading.md`, `references/messages.md`), which only named
+  channel history and Composio Slack: it listed channel history and posted with Composio's Slack
+  send, so no hub, no request under the person's name and no outcome. Those pages, the Teams and
+  Google Chat reading pages and the two matching `SKILL.md` routing rows now say first that the
+  person's own conversations ("what's open", "what did that thread say", "tell that thread …",
+  "ask #sales …") go to `list_my_conversations`, `read_my_conversation` and
+  `send_to_my_conversation`; Composio Slack stays for messages that are not the person's
+  conversations with the agent. Guide text only, every chat system and harness.
 - **Sending a request.** The agent names an existing conversation or a channel (which starts a
   new conversation). Your message is the approval: no card is posted, in a direct message or a
   channel, and several requests into different threads run in parallel. The request is posted in
