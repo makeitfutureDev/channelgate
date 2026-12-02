@@ -4435,6 +4435,27 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
   distinct Dock icons after Chrome refreshes them (reopen or reinstall if needed). Linux Chromium
   evidence proves supplied assets and settings; it does not establish macOS Dock refresh timing.
 
+## A voice call reaches the caller's own direct message (2026-12-02)
+
+- Automated (engine-independent: resolution and listing happen before any engine runs):
+  `test/conversation-service.test.ts` ("direct messages" opens the person's OWN DM and never
+  another's; a real channel named `personal` keeps its name; the list narrowed to "direct
+  messages" shows only the DM's threads; a person with a DM on Slack and Teams is asked which)
+  and `test/voice-calls.test.js` (a Gemini call lists and switches into the caller's DM at top
+  level; the ChatGPT spoken "Switch to my direct messages" switches there).
+- Live, Claude and Codex (the dispatched task reaches the engine), on Slack, Teams and Google Chat
+  where a direct message with the agent exists. Fixture: an approved user who has messaged the
+  agent directly at least once; voice calls on. Start a call from the Activity page without a
+  conversation. Say "open my direct messages" (also once in Romanian, "deschide mesajele
+  directe"). Expected: the call panel shows "your direct messages", and the voice confirms it is
+  there. Then say "check whether I have an urgent email". Expected: a new top-level thread in the
+  caller's DM with "🎙️ <name>" and the request, the selected engine answers in that thread, and
+  the voice relays the result. Then say "what's in my direct messages?". Expected: the voice lists
+  the DM's threads, labelled "Personal conversation with <name>". Negative: a user with no DM
+  hears that they have no direct message with the agent yet, and no thread is opened anywhere.
+  Pass: the call binds only to the caller's own DM, the request is posted once, and the answer
+  comes from the selected engine.
+
 ## Mute and unmute a voice call by voice (2026-12-02)
 
 - Automated (engine-independent: no task is dispatched): `test/voice-mute-words.test.js` (whole

@@ -1094,6 +1094,29 @@ test("voice conversation lists use readable DM labels without channel prefixes",
   assert.equal(await f.manager.end(started.id, "U_MINE"), true);
 });
 
+test("asked for the caller's direct messages, the voice opens the caller's own DM at its top level and lists its threads", async () => {
+  await channel();
+  await upsertChannelEntry("D_MINE", { name: "D_MINE", type: "im", isDM: true });
+  await saveChannelMeta((await getChannelEntry("D_MINE")).slug, { access: "approved", isDM: true, dmUserId: "U_MINE" });
+  const dmRow = { channel_id: "D_MINE", thread_ts: "77.000001", title: "Check my inbox", channelName: "Personal conversation with Tiberiu", isDM: true, status: "idle", last_message_ms: 5_000 };
+  const f = fixture({ snapshot: async () => ({ rows: [dmRow, ...ROWS] }) });
+  // Slack confirms the DM's membership: the caller and the agent.
+  f.client.conversations.members = async () => ({ ok: true, members: ["U_MINE", "U_BOT"] });
+  const call = await f.manager.start({ ownerId: "U_MINE", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances[0];
+  assert.match(session.options.systemInstruction, /switch_conversation with channel "direct messages"/, "the voice is told how to reach the DM");
+  session.live();
+  session.emit("tool_call", { id: "d1", name: "list_conversations", args: { channel: "my direct messages" } });
+  await tick();
+  assert.deepEqual(session.responses.at(-1).response.conversations.map((c) => c.id), ["D_MINE:77.000001"]);
+  session.emit("tool_call", { id: "d2", name: "switch_conversation", args: { channel: "direct messages" } });
+  await until(() => session.responses.some((r) => r.id === "d2"), "the switch");
+  const switched = session.responses.find((r) => r.id === "d2").response;
+  assert.equal(switched.switched, true, JSON.stringify(switched)); assert.equal(switched.topLevel, true);
+  assert.equal(f.manager.get(call.id).bound?.channelId ?? f.manager.get(call.id).channelId, "D_MINE");
+  await f.manager.end(call.id, "U_MINE", "test");
+});
+
 test("completed calls persist caller-owned receipts with exact duration, voice cost, the threads visited and the call's hubs", async () => {
   await channel(); await channel("C_SALES");
   let time = Date.now();
@@ -1377,7 +1400,10 @@ test("a ChatGPT call waits for the browser's WebRTC offer, routes delegations to
   await channel();
   await channel("C_SALES", { name: "#c_sales" });
   await setUser("U_MINE", { approved: true, isAdmin: false, name: "Tiberiu", voicePreferences: { style: "brief", patience: "normal", provider: "chatgpt", taskSpeed: "quick" } });
+  await upsertChannelEntry("D_MINE", { name: "D_MINE", type: "im", isDM: true });
+  await saveChannelMeta((await getChannelEntry("D_MINE")).slug, { access: "approved", isDM: true, dmUserId: "U_MINE" });
   const f = chatgptFixture();
+  f.client.conversations.members = async () => ({ ok: true, members: ["U_MINE", "U_BOT"] });
   // A client without WebRTC (the iPhone app) gets Gemini even though ChatGPT is preferred.
   const phone = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client });
   assert.equal(phone.provider, "gemini"); assert.equal(phone.awaitingOffer, false);
@@ -1432,6 +1458,10 @@ test("a ChatGPT call waits for the browser's WebRTC offer, routes delegations to
   assert.ok(!JSON.stringify(seen).includes("sk-secret") && !session.context.join("").includes("sk-secret"));
   await tick(40);
   assert.match(session.texts.at(-1), /^\[gateway\] Task 1 finished\. Result: Done: the export is built\./);
+  // "My direct messages" reaches the caller's own DM, which has no channel name.
+  session.emit("delegation", { id: "d4b", text: "Switch to my direct messages" });
+  await until(() => session.responses.some((r) => r.id === "d4b"), "the DM switch");
+  assert.equal(session.responses.find((r) => r.id === "d4b").response.switched, true, JSON.stringify(session.responses.find((r) => r.id === "d4b").response));
   // Unknown places are refused with a reason; goodbye hangs up.
   session.emit("delegation", { id: "d5", text: "Switch to the nowhere channel" });
   await tick();

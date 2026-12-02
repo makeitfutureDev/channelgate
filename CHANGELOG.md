@@ -2,6 +2,11 @@
 
 ## 0.7.1 — in development
 
+- Voice calls: saying "my direct messages", "my DM" or "mesajele directe" now moves the call
+  into your own direct message with the agent, and a new spoken task starts a thread there.
+  Before, the voice said it could not find any direct message conversation, because a direct
+  message has no channel name and switching by name skipped direct messages.
+
 - Voice notes: a system-service install now installs local Whisper for the account the gateway
   runs as. Before, `npm run setup` saved the answer and the downloads under the home of whoever
   ran it (usually root), so the service had voice notes "on" with nothing installed and every

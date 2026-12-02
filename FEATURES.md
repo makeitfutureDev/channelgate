@@ -3010,6 +3010,25 @@ icon URLs and uncached manifest responses expose updates without changing app id
 Chrome controls installed icon updates; an existing Dock icon may need the app reopened or
 reinstalled to refresh. No macOS-specific update timing is promised.
 
+## A voice call reaches the caller's own direct message · Beta (2026-12-02)
+
+A voice caller can say "my direct messages", "my DM", "private messages", "mesajele directe" (or
+the list's own label, "Personal conversation with <name>") to move the call into their own direct
+message with the agent. A direct message has no channel name, and before this the call agent
+answered "I don't see any direct message conversation": the list filter matched only channel
+names, and switching by name skipped every direct message on purpose. Now
+`isDirectRequest()` in `src/gateway/conversations.ts` recognizes those words, `resolveChannel()`
+answers with the person's OWN direct message, whose stored owner (`dmUserId`) is the account
+they hold on that chat system, never another person's. The call opens it at its top level, so
+the next spoken task starts a new thread there, and `list_conversations` narrowed to
+"direct messages" lists its threads. Admission is unchanged: binding still goes through the
+Activity rule, so Slack membership of the direct message is still checked. A real channel named
+`personal` or `dm` keeps its name. A person with a direct message on two chat systems is asked
+to name the chat system ("direct messages on Teams"). A person who has never messaged the agent
+directly is told so. Both voice providers get it: the Gemini instructions and tool descriptions
+name it, and the ChatGPT spoken router turns "switch to my direct messages" into the same switch.
+Works on Slack, Microsoft Teams and Google Chat, through the shared conversation service.
+
 ## Mute and unmute a voice call by voice · Beta (2026-12-02)
 
 A caller who says only a mute phrase ("mute", "mute the microphone", "oprește microfonul", …) is
