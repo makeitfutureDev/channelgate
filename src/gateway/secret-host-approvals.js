@@ -95,7 +95,7 @@ function describe(action) {
       : "this conversation's variable";
   const reach = action.scope === "organization" ? " It is shared by every conversation, so approving applies in all of them." : "";
   return `Allow ${where} \`${action.secretName}\` to be sent to \`${action.host}\`?${reach}\n\n`
-    + `A program in this channel's container (a turn in this thread, a background job or an SSH session) just tried to use it there. Approving remembers ${action.host} for this variable: `
+    + `A program in this channel's container (the turn in this thread or one of its background jobs) just tried to use it there. Approving remembers ${action.host} for this variable: `
     + "every later run, schedule and SSH session may use it on that server (and only the servers approved so far). "
     + "Deny if you do not recognise the server — the request was refused and nothing was sent.";
 }

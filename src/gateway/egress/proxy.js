@@ -326,7 +326,8 @@ export function createEgressProxy({
   function cardUnavailable(refused, ctx) {
     if (typeof approvalUnavailable !== "function") return undefined;
     if (!refused.some((r) => r.denied && r.reason === "approval-required")) return undefined;
-    try { return String(approvalUnavailable(ctx) || ""); } catch { return ""; }
+    // A failing check must never let the 403 claim a card was posted: fall back to "no card".
+    try { return String(approvalUnavailable(ctx) || ""); } catch { return "unknown"; }
   }
 
   // Why no approval card is posted, as the 403 says it.
@@ -334,6 +335,7 @@ export function createEgressProxy({
     "concurrent-turns": "Several conversations are active in this channel, so no approval card was posted (the gateway cannot tell which one made this request).",
     "other-work": "Other work is running in this channel besides one conversation (a background job, a memory review, an SSH session or an editor window), so no approval card was posted (the gateway cannot tell which one made this request).",
     "no-turn": "No conversation is active in this channel to post an approval card in, so none was posted.",
+    unknown: "The gateway could not tell which conversation made this request, so no approval card was posted.",
   };
 
   // One sentence per refusal reason: a request can be refused for several (a hidden secret awaiting

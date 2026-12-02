@@ -6065,7 +6065,7 @@ also runs a while (`sleep 120`, no secret). Pass: T2's curl gets 403 `secret-ref
 allow_secret_host advice; NO approval card appears in T1 or T2; T1 finishes normally. Variant
 (other work): with only T2 active plus a background job started from another thread T3
 (`run_in_background`, `sleep 120`), the curl in T2 gets 403 "Other work is running in this channel
-besides one conversation, so no approval card was posted" and no card appears. Then, with
+besides one conversation (…), so no approval card was posted" and no card appears. Then, with
 only T2 active, Apps asks for the same curl again in T2 → the usual 403 and ONE card in T2 naming the
 variable and api.github.com; Allow → the automatic continuation runs in T2 as Apps. Clean up:
 remove the variable and any approved server. Never print token values.

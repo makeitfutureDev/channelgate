@@ -127,7 +127,7 @@ const proxy = createEgressProxy({
   canUse: (grant) => (grant.scope === "personal" ? { ok: false, reason: "owner-not-live" } : { ok: true }),
   audit: (event) => audits.push(event),
   onApprovalNeeded: (refusals, { ctx, hostname, unavailable }) => { approvalAsks.push({ refusals, ctx, hostname, unavailable }); },
-  approvalUnavailable: (ctx) => { assert.equal(ctx, CTX); return cardUnavailable; },
+  approvalUnavailable: (ctx) => { assert.equal(ctx, CTX); return typeof cardUnavailable === "function" ? cardUnavailable() : cardUnavailable; },
   lookup: async (hostname) => {
     lookups.push(hostname);
     if (LOOPBACK_NAMES.includes(hostname)) return [{ address: "127.0.0.1", family: 4 }];
@@ -340,6 +340,23 @@ test("a request refused for several reasons gets one accurate sentence per reaso
     cardUnavailable = "concurrent-turns";
     const owner = await fetchVia({ host: "other.test", port: portB, path: "/owner", headers: { "x-api-key": PERSONAL_OTHER_PH } });
     assert.equal(JSON.parse(owner.body).detail, OWNER);
+  } finally {
+    cardUnavailable = "";
+    approvalAsks.length = 0;
+  }
+});
+
+test("a failing no-card check never lets the 403 claim a card was posted", async () => {
+  cardUnavailable = () => { throw new Error("liveness unavailable"); };
+  approvalAsks.length = 0;
+  try {
+    const res = await fetchVia({ host: "other.test", port: portB, path: "/hook-throws", headers: { authorization: `Bearer ${APPROVAL_PH}` } });
+    assert.equal(res.status, 403);
+    const { detail } = JSON.parse(res.body);
+    assert.match(detail, /could not tell which conversation made this request, so no approval card was posted/);
+    assert.doesNotMatch(detail, /card posted in this conversation/);
+    await waitFor(() => approvalAsks.length === 1, "the approval request");
+    assert.equal(approvalAsks[0].unavailable, "unknown", "the card path gets the same no-card answer");
   } finally {
     cardUnavailable = "";
     approvalAsks.length = 0;
