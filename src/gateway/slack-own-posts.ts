@@ -35,7 +35,7 @@ export function slackBotIdOf(botUserId: unknown): string {
  * holds a whole thread does not depend on this process having seen `auth.test`. Slack sets a
  * message's `user` from the token that posted it, so a message whose `user` is the bot's user id is
  * the bot's, and its `bot_id` is the id Slack stamps on this bot's posts. A message whose
- * `bot_profile` names another bot, or a page that shows two different ids, teaches nothing: "".
+ * `bot_profile` names another bot, or two different ids, void the whole page: "".
  */
 export function slackBotIdInMessages(messages: readonly SlackThreadMessage[] | null | undefined, botUserId: unknown): string {
   const bot = String(botUserId || "");
@@ -46,7 +46,7 @@ export function slackBotIdInMessages(messages: readonly SlackThreadMessage[] | n
     const id = String(message.bot_id || "");
     if (!BOT_ID.test(id)) continue;
     const profile = message.bot_profile;
-    if (profile && (profile.id !== id || profile.user_id !== bot)) continue;
+    if (profile && (profile.id !== id || profile.user_id !== bot)) return "";
     if (found && found !== id) return "";
     found = id;
   }

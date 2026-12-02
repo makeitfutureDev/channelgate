@@ -23,7 +23,8 @@ const personaPost = (extra = {}) => ({ ts: "1796166977.683359", thread_ts: root.
   username: "apps", icons: { image_48: "https://avatars.example/a_48.png" }, metadata: marker,
   text: ":studio_microphone: Please reply with the word pineapple and the name of this channel.\n:arrow_right_hook: from <https://hub.example|voice call>", ...extra });
 const realPage = () => [root, botReply("1796166891.064469", "vp-codex2 ready."), personaPost(), botReply("1796166985.275509", "pineapple #cg-qa-private-bash")];
-const clientFor = (messages) => ({ conversations: { replies: async () => ({ ok: true, messages }) } });
+// Like Slack, a page holds the OLDEST `limit` messages of the thread.
+const clientFor = (messages) => ({ conversations: { replies: async ({ limit = 1000 }) => ({ ok: true, messages: messages.slice(0, limit) }) } });
 
 test("read_thread credits the request to the caller without the auth.test identity", async () => {
   assert.equal(slackBotIdOf(BOT), "", "this process has not seen auth.test");
@@ -39,6 +40,7 @@ test("the bot id is learned only from the bot's own replies", () => {
   assert.equal(slackBotIdInMessages(realPage(), "not-a-user"), "");
   assert.equal(slackBotIdInMessages([root, personaPost()], BOT), "", "a request alone carries no user to prove it");
   assert.equal(slackBotIdInMessages([botReply("1", "x", { bot_profile: { id: "B0OTHERAPP1", user_id: BOT } })], BOT), "", "a profile naming another bot");
+  assert.equal(slackBotIdInMessages([...realPage(), botReply("9", "x", { bot_profile: { id: "B0OTHERAPP1", user_id: BOT } })], BOT), "", "one mismatched profile voids the page");
   assert.equal(slackBotIdInMessages([botReply("1", "x", { bot_profile: { id: BOT_ID, user_id: "U0OTHERBOT1" } })], BOT), "", "a profile naming another bot user");
   assert.equal(slackBotIdInMessages([botReply("1", "x"), botReply("2", "y", { bot_id: "B0OTHERAPP1", bot_profile: undefined })], BOT), "", "two ids teach nothing");
   assert.equal(slackBotIdInMessages([botReply("1", "x", { bot_id: "nope" })], BOT), "");
@@ -55,13 +57,15 @@ test("another app imitating the marker, or a thread without the bot's reply, is 
   assert.deepEqual(blind.map((r) => r.from), [CALLER, "agent", "agent", "agent"], "without the bot user nothing is attributed");
 });
 
-test("the limit trims the rows, not the proof", async () => {
-  const rows = await surface.readThread(clientFor(realPage()), "C0FIXTURE01", root.ts, { botUserId: BOT, limit: 2 });
-  assert.deepEqual(rows.map((r) => r.from), [CALLER, "agent"]);
+test("a short page credits the request when the bot's reply is on it", async () => {
+  const rows = await surface.readThread(clientFor(realPage()), "C0FIXTURE01", root.ts, { botUserId: BOT, limit: 3 });
+  assert.deepEqual(rows.map((r) => r.from), [CALLER, "agent", CALLER]);
 });
 
-test("the auth.test identity wins over a thread-learned id", () => {
-  rememberSlackBot({ ok: true, user_id: BOT, bot_id: BOT_ID });
-  assert.equal(isOwnSlackPost(personaPost({ bot_id: "B0OTHERAPP1" }), BOT, "B0OTHERAPP1"), false);
-  assert.equal(slackPersonRequestAuthor(personaPost(), BOT), CALLER);
+test("the auth.test identity wins over a thread-learned id", async () => {
+  rememberSlackBot({ ok: true, user_id: BOT, bot_id: "B0AUTHTEST1" });
+  const rows = await surface.readThread(clientFor(realPage()), "C0FIXTURE01", root.ts, { botUserId: BOT });
+  assert.deepEqual(rows.map((r) => r.from), [CALLER, "agent", "agent", "agent"], "a page id that contradicts auth.test proves nothing");
+  assert.equal(isOwnSlackPost(personaPost(), BOT, BOT_ID), false);
+  assert.equal(slackPersonRequestAuthor(personaPost({ bot_id: "B0AUTHTEST1" }), BOT), CALLER);
 });

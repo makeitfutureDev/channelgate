@@ -818,8 +818,8 @@ not); the persona comes only from a confirmed, non-bot Slack profile; a voice `r
 "🎙️ <request>" with the persona and the plain line as fallback, and the turn stays authored by
 the caller.
 
-The gateway's own posts that Slack returns without a user (0.7.1, 2026-12-02): `node --test
-test/person-request-persona.test.js test/voice-read-thread-persona-author.test.js test/slack-voice-ownership.test.js
+The gateway's own posts that Slack returns without a user (0.7.1, 2026-12-02): `node
+scripts/run-tests.mjs test/person-request-persona.test.js test/voice-read-thread-persona-author.test.js test/slack-voice-ownership.test.js
 test/followup-attribution.test.js test/voice-auto-trigger.test.js
 test/slack-thread-ownership.test.js test/message-normalize.test.js`. Pass: with the real Slack
 shape of a request under a person's name (`subtype: "bot_message"`, the app's `bot_id`, no
@@ -827,8 +827,8 @@ shape of a request under a person's name (`subtype: "bot_message"`, the app's `b
 `auth.test`, and to nobody before — except that `readThread` given the real live page (the
 person's root, the bot's reply, the request with no `user`, the bot's answer) in a process that
 never saw `auth.test` still credits the request to the person, from the bot id on the bot's own
-replies, while a page without such a reply, a reply whose `bot_profile` names another bot, or two
-different ids attributes nothing and an `auth.test` id always wins; the same shape from another
+replies, while a page without such a reply attributes nothing, a reply whose `bot_profile` names
+another bot or two different ids void the page, and an `auth.test` id always wins; the same shape from another
 app's bot id is never attributed;
 a thread whose root is such a post keeps its starter as owner, and another app's root or an
 unknown root has none; the follow-up identity, the reaction trigger, the voice auto-start and the
