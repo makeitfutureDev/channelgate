@@ -3318,6 +3318,21 @@ async function connectAndWire(app) {
     }
   }
 
+  // /home — the person's own overview (conversations they may talk in, their open conversations,
+  // a 10-minute Activity sign-in link), ephemeral. The typed `@agent /home` in a thread and `/home`
+  // in the DM answer the same thing (message-pipeline.js); App Home is unchanged.
+  app.command("/home", async ({ command, ack, respond, client }) => {
+    await ack();
+    try {
+      const { answerHomeSlashCommand } = await import("./home-command.ts");
+      await answerHomeSlashCommand({ userId: command.user_id, channelId: command.channel_id, client, respond,
+        admitted: Boolean(await authorizedControlEntry(command.channel_id, command.user_id)) });
+    } catch (e) {
+      console.error("[slack] /home error:", e.message);
+      await respond({ response_type: "ephemeral", text: "Couldn't build your home overview — check the gateway logs." }).catch(() => {});
+    }
+  });
+
   // Per-channel environment secrets. Lists what exists (names + last 4), and lets anyone who can
   // run commands here add or replace one. No path in or out of this modal reveals a value.
   app.command("/secrets", async ({ command, ack, respond, client }) => {
