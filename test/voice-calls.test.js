@@ -1399,7 +1399,9 @@ test("a thread created during the voice call records caller ownership and can be
   t.after(() => f.manager.end(call.id, "U_MINE"));
   f.session = FakeSession.instances[0]; f.session.live();
   f.session.emit("tool_call", { id: "start-task", name: "run_task", args: { request: "Reply with the canary" } });
-  await tick(30);
+  // A running thread is never Done: wait for the task to finish rather than a fixed delay, which a
+  // loaded runner overruns.
+  await until(() => [...f.manager.get(call.id).tasks.values()].some((task) => task.status === "done"), "the spoken task to finish");
   const rootTs = f.manager.get(call.id).bound.threadTs;
   const root = { ts: rootTs, user: botUserId, bot_id: "B_APP", text: "Voice request" };
   f.client.conversations.replies = async () => ({ messages: [root] });
