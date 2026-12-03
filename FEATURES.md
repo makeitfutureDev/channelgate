@@ -3241,7 +3241,46 @@ something earlier), relay `[gateway]` results without additions and never announ
 before the result arrives. It sends the agent only requests (`DISPATCH_REQUESTS_ONLY_RULE`,
 2026-12-03, in both the Gemini and the ChatGPT briefing and the `run_task` description): a remark
 that asks for nothing ("This is the first thread", "I'm back", "OK") is answered by the voice
-itself and never posted into the thread; when it cannot tell, it asks. A call opened from a thread reads up to 40 recent messages (600
+itself and never posted into the thread; when it cannot tell, it asks.
+
+**What the voice sends, reads and lists (2026-12-03, QA CALL-SWITCH-01, VOICE-DM-01,
+CONV-SERVICE-VOICE-01, CONV-SERVICE-ACTIVITY-01).** The rules above are now also enforced by the
+gateway, for the Gemini and the ChatGPT voice alike, and on every chat system and engine (the
+checks run before anything is posted, in the shared call manager):
+- **Remarks and cut-off requests are held** (`src/gateway/voice/request-check.ts`). A `run_task`
+  whose whole text only says where the caller is or acknowledges something ("This is the first
+  thread.", "I'm back", "OK, thanks") or that stops mid-phrase (it ends on "the", "with", "to",
+  "the word", "called"…, on "..." or a dash, or with an open quotation) is not posted: the voice
+  gets `sent: false` with a note, acknowledges a remark itself and asks the caller to finish or
+  confirm a cut-off request. It sends it after the caller confirms (`confirmed: true`; on
+  ChatGPT the caller's "yes" sends the held request). Each hold is logged as
+  `voice_request_held`. A question is never a remark.
+- **The exact words are sent and said back** (`EXACT_REQUEST_RULE`): the voice sends the
+  caller's complete words with every exact word, name, number and marker, waits until they have
+  finished, and after sending repeats what it sent (the `run_task` answer carries it as `sent`)
+  so a word the recognizer dropped can be corrected.
+- **Questions about the caller's own conversations are answered, not dispatched.** A `run_task`
+  that asks "what's in my direct messages?", "what do I have open?" or "read me …" is answered
+  from the caller's list or the thread (`sent: false`) and never posted. In the caller's DM the
+  briefing names the current place as "one thread of the caller's direct messages, which hold
+  several", and a DM `read_thread` result says it is one thread and points to the list.
+- **Read any of your conversations by name.** `read_thread` takes a `title` (words of it, as the
+  caller says it) or an `id` from a list and reads that conversation without moving the call,
+  admitted by the same rule as a switch; with neither it reads the current thread. The briefing
+  names the current thread's title ("in the thread \"Otter notes\""), and `NO_REFUSAL_RULE`
+  forbids a generic "I'm just a language model / can't help" while a tool exists; a tool error is
+  said as it is. The ChatGPT router sends "read me the last messages of the Otter thread" to the
+  same titled read.
+- **List results cannot be miscounted or mixed.** `list_conversations` and
+  `search_conversations` answers carry a `summary` ("These are the 8 most recent of 253 open
+  conversations; 245 more are not listed. When asked how many there are, say 253, and say you
+  read only the most recent 8.") and, per row, its `number` and a `say` line with that row's own
+  channel and status, so rows that share a title (call hubs) are never put under one row's
+  channel (`LIST_ROWS_RULE`).
+- A thread reached from a channel-wide search keeps the title the search showed, in the binding
+  and the call record.
+
+A call opened from a thread reads up to 40 recent messages (600
 characters each) before the voice says anything. A call is bound to one conversation and one
 thread at a time, or to none: an unbound call (the dashboard button) starts with the caller's
 eight most recent open conversations in its instructions, together with how many open

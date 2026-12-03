@@ -424,7 +424,7 @@ test("run_task posts the spoken request, runs a turn as the caller in the bound 
   assert.equal(seen.at(-1).type, "ready");
   session.emit("tool_call", { id: "c1", name: "run_task", args: { request: "Build the voice page and run the tests" } });
   await tick(40);
-  assert.deepEqual(session.responses[0], { id: "c1", name: "run_task", response: { status: "started", task: 1, conversation: "#c_work" }, scheduling: "SILENT" });
+  assert.deepEqual(session.responses[0], { id: "c1", name: "run_task", response: { status: "started", task: 1, conversation: "#c_work", sent: "Build the voice page and run the tests" }, scheduling: "SILENT" });
   const request = f.posted.find((p) => /voice call\)/.test(p.text));
   assert.equal(request.threadKey, "55.000001");
   assert.match(request.text, /Tiberiu \(voice call\):\* Build the voice page/);
@@ -450,7 +450,7 @@ test("run_task posts the spoken request, runs a turn as the caller in the bound 
   assert.equal(f.runs[0].overrides, undefined, "normal task speed keeps the thread's own effort");
   session.emit("tool_call", { id: "c3", name: "read_thread", args: { limit: 1 } });
   await tick();
-  assert.deepEqual(session.responses.at(-1).response, { conversation: "#c_work", messages: [{ from: "Tiberiu", text: "Earlier message" }] });
+  assert.deepEqual(session.responses.at(-1).response, { conversation: "#c_work", title: "Build the voice page", current: true, messages: [{ from: "Tiberiu", text: "Earlier message" }] });
   session.emit("tool_call", { id: "c4", name: "run_task", args: { request: "   " } });
   await tick();
   assert.match(session.responses.at(-1).response.error, /empty/);
@@ -1399,7 +1399,9 @@ test("a thread created during the voice call records caller ownership and can be
   t.after(() => f.manager.end(call.id, "U_MINE"));
   f.session = FakeSession.instances[0]; f.session.live();
   f.session.emit("tool_call", { id: "start-task", name: "run_task", args: { request: "Reply with the canary" } });
-  await tick(30);
+  // A running thread is never Done: wait for the task to finish rather than a fixed delay, which a
+  // loaded runner overruns.
+  await until(() => [...f.manager.get(call.id).tasks.values()].some((task) => task.status === "done"), "the spoken task to finish");
   const rootTs = f.manager.get(call.id).bound.threadTs;
   const root = { ts: rootTs, user: botUserId, bot_id: "B_APP", text: "Voice request" };
   f.client.conversations.replies = async () => ({ messages: [root] });
@@ -1764,4 +1766,225 @@ test("the call-start briefing says how many open conversations the caller has in
   assert.doesNotMatch(unknown, /in all/);
   // The tool result carries the same two facts, and its description says the list is not the count.
   assert.match(TOOL_DECLARATIONS.find((tool) => tool.name === "list_conversations").description, /total is how many match in all/);
+});
+
+// ── QA regressions (2026-12-03): CALL-SWITCH-01, VOICE-DM-01, CONV-SERVICE-VOICE-01, CONV-SERVICE-ACTIVITY-01 ──
+
+test("CALL-SWITCH-01: a spoken remark and a cut-off request are held at the gateway and post nothing; a confirmed or complete request is posted once and echoed back", async () => {
+  const { EXACT_REQUEST_RULE, CHATGPT_EXACT_REQUEST_RULE } = await import("../src/gateway/voice/calls.js");
+  await channel(); await channel("C_SALES");
+  const f = fixture();
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances[0];
+  assert.ok(session.options.systemInstruction.includes(EXACT_REQUEST_RULE), "the Gemini briefing asks for the complete words and a read-back");
+  assert.match(EXACT_REQUEST_RULE, /complete words, never shortened or reworded[^.]*every exact word, name, number and marker/);
+  assert.match(EXACT_REQUEST_RULE, /looks cut off[^.]*say back what you heard and ask them to finish or confirm it before sending/);
+  assert.match(EXACT_REQUEST_RULE, /repeating any exact word, name, number or marker/);
+  assert.match(CHATGPT_EXACT_REQUEST_RULE, /if they confirm with a yes, the gateway sends the held request/);
+  const run = TOOL_DECLARATIONS.find((t) => t.name === "run_task");
+  assert.equal(run.parameters.properties.confirmed.type, "boolean");
+  assert.match(run.description, /sent:false, posting nothing, for a remark or a request that ends mid-phrase/);
+  session.live();
+  // Thread A: "This is the first thread." is a remark — no request, no turn, nothing in thread A.
+  session.emit("input_transcript", { text: "This is the first thread." });
+  session.emit("tool_call", { id: "r1", name: "run_task", args: { request: "This is the first thread." } });
+  await until(() => session.responses.some((r) => r.id === "r1"), "the remark answer");
+  const remark = session.responses.find((r) => r.id === "r1");
+  assert.equal(remark.response.sent, false); assert.equal(remark.response.held, "remark");
+  assert.match(remark.response.note, /asks for nothing[^.]*conversation, not a request/);
+  assert.equal(remark.scheduling, "WHEN_IDLE");
+  await tick(20);
+  assert.equal(f.runs.length, 0, "no engine turn for a remark");
+  assert.equal(f.inThread("C_WORK", "55.000001").length, 0, "thread A gets no request, notice or marker");
+  assert.ok(f.logs.some(([name, data]) => name === "voice_request_held" && data.reason === "remark"));
+  // Thread B: the recognizer stopped mid-phrase; the gateway holds it and the voice asks.
+  session.emit("tool_call", { id: "s1", name: "switch_conversation", args: { id: "C_SALES:44.000001" } });
+  await until(() => session.responses.some((r) => r.id === "s1"), "the switch to B");
+  session.emit("tool_call", { id: "r2", name: "run_task", args: { request: "Reply with the words switch marker bravo seven in the" } });
+  await until(() => session.responses.some((r) => r.id === "r2"), "the cut-off answer");
+  const cut = session.responses.find((r) => r.id === "r2").response;
+  assert.deepEqual({ sent: cut.sent, held: cut.held }, { sent: false, held: "cut-off" });
+  assert.match(cut.note, /looks cut off \(it ends on "the"\)/);
+  assert.equal(f.inThread("C_SALES", "44.000001").length, 0, "a cut-off request is not posted");
+  // The caller finishes it: the complete request is posted once, and the answer echoes it word for word.
+  const marker = "Reply with the words switch marker bravo seven in the current thread";
+  session.emit("tool_call", { id: "r3", name: "run_task", args: { request: marker } });
+  await until(() => f.runs.length === 1 && session.responses.some((r) => r.id === "r3"), "the complete request");
+  assert.deepEqual(session.responses.find((r) => r.id === "r3").response, { status: "started", task: 1, conversation: "#c_sales", sent: marker });
+  assert.equal(f.inThread("C_SALES", "44.000001").filter((p) => /voice call\)/.test(p.text)).length, 1);
+  assert.match(f.runs[0].text, new RegExp(`^${marker}`));
+  // A remark the caller asks to send anyway goes through once confirmed.
+  session.emit("tool_call", { id: "r4", name: "run_task", args: { request: "OK", confirmed: true } });
+  await until(() => f.runs.length === 2, "the confirmed remark");
+  assert.equal(f.inThread("C_WORK", "55.000001").length, 0, "thread A still holds nothing");
+  await f.manager.end(call.id, "U_MINE", "test");
+});
+
+test("CALL-SWITCH-01 (ChatGPT voice): a held request is sent when the caller confirms it with a yes, and only then", async () => {
+  await channel();
+  await setUser("U_MINE", { approved: true, isAdmin: false, name: "Tiberiu", voicePreferences: { provider: "chatgpt" } });
+  const f = chatgptFixture();
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client, webrtc: true });
+  await f.manager.offer(call.id, "U_MINE", "v=0\r\noffer");
+  const { CHATGPT_EXACT_REQUEST_RULE, CHATGPT_NO_REFUSAL_RULE } = await import("../src/gateway/voice/calls.js");
+  assert.ok(f.offers[0].instructions.includes(CHATGPT_EXACT_REQUEST_RULE) && f.offers[0].instructions.includes(CHATGPT_NO_REFUSAL_RULE));
+  const session = f.session(); session.live();
+  session.emit("delegation", { id: "g1", text: "This is the first thread." });
+  await until(() => session.responses.some((r) => r.id === "g1"), "the held remark");
+  assert.equal(session.responses.find((r) => r.id === "g1").response.held, "remark");
+  assert.match(session.responses.find((r) => r.id === "g1").response.note, /delegate their answer and the gateway sends it/);
+  session.emit("delegation", { id: "g2", text: "Reply with the word" });
+  await until(() => session.responses.some((r) => r.id === "g2"), "the held cut-off request");
+  assert.equal(session.responses.find((r) => r.id === "g2").response.held, "cut-off");
+  assert.equal(f.runs.length, 0);
+  session.emit("delegation", { id: "g3", text: "Yes, send it." });
+  await until(() => f.runs.length === 1 && session.responses.some((r) => r.id === "g3"), "the confirmed request");
+  assert.equal(session.responses.find((r) => r.id === "g3").response.sent, "Reply with the word");
+  assert.equal(f.inThread("C_WORK", "55.000001").filter((p) => /voice call\)/.test(p.text)).length, 1, "exactly one request posted");
+  await f.manager.end(call.id, "U_MINE", "test");
+});
+
+test("VOICE-DM-01: in the caller's DM, \"what's in my direct messages?\" sent as a task is answered with the DM's threads and never posted, and a DM read says it is one thread", async () => {
+  const { DM_BOUND_NOTE } = await import("../src/gateway/voice/calls.js");
+  await channel();
+  await upsertChannelEntry("D_MINE", { name: "D_MINE", type: "im", isDM: true });
+  await saveChannelMeta((await getChannelEntry("D_MINE")).slug, { access: "approved", isDM: true, dmUserId: "U_MINE" });
+  const dmRows = [
+    { channel_id: "D_MINE", thread_ts: "77.000001", title: "Check my unread mail", channelName: "Personal conversation with Tiberiu", isDM: true, status: "idle", last_message_ms: 5_000 },
+    { channel_id: "D_MINE", thread_ts: "78.000001", title: "Plan the offsite", channelName: "Personal conversation with Tiberiu", isDM: true, status: "idle", last_message_ms: 4_000 },
+  ];
+  const f = fixture({ snapshot: async () => ({ rows: [...dmRows, ...ROWS] }) });
+  f.client.conversations.members = async () => ({ ok: true, members: ["U_MINE", "U_BOT"] });
+  // A call started from a DM thread is told, where it learns its place, that the DM holds several threads.
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "D_MINE", threadTs: "77.000001", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances[0];
+  assert.match(session.options.systemInstruction, /currently in the Slack conversation your direct messages, in the thread "Check my unread mail" — one thread of the caller's direct messages, which hold several\./);
+  assert.ok(session.options.systemInstruction.includes(DM_BOUND_NOTE));
+  session.live();
+  for (const [id, question] of [["q1", "What is in my direct messages?"], ["q2", "What's in my DMs?"]]) {
+    session.emit("tool_call", { id, name: "run_task", args: { request: question } });
+    await until(() => session.responses.some((r) => r.id === id), question);
+    const answer = session.responses.find((r) => r.id === id).response;
+    assert.equal(answer.sent, false, question);
+    assert.deepEqual(answer.conversations.map((c) => c.title), ["Check my unread mail", "Plan the offsite"], question);
+    assert.ok(answer.conversations.every((c) => c.channel === "Personal conversation with Tiberiu"));
+  }
+  await tick(20);
+  assert.equal(f.runs.length, 0, "the question never becomes a task");
+  assert.equal(f.inThread("D_MINE", "77.000001").length, 0, "nothing is posted in the DM thread");
+  session.emit("tool_call", { id: "rd", name: "read_thread", args: {} });
+  await until(() => session.responses.some((r) => r.id === "rd"), "the DM read");
+  const read = session.responses.find((r) => r.id === "rd").response;
+  assert.equal(read.title, "Check my unread mail");
+  assert.match(read.scope, /ONE thread of the caller's direct messages, not all of them[^.]*list_conversations with channel "direct messages"/);
+  await f.manager.end(call.id, "U_MINE", "test");
+});
+
+test("CONV-SERVICE-VOICE-01: the voice reads a conversation the caller names by title without moving the call, knows the current thread's title and never refuses in the abstract", async () => {
+  const { NO_REFUSAL_RULE } = await import("../src/gateway/voice/calls.js");
+  await channel(); await channel("C_SALES");
+  const reads = [];
+  const f = fixture({ readThread: async (_client, channelId, threadTs, { limit } = {}) => { reads.push(`${channelId}:${threadTs}`); return [{ ts: "1", from: "U_MINE", text: `Question in ${channelId}` }, { ts: "2", from: "agent", text: `Answer in ${channelId}` }].slice(0, limit); } });
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances[0];
+  const prompt = session.options.systemInstruction;
+  assert.match(prompt, /currently in the Slack conversation #c_work, in the thread "Build the voice page"\./, "the briefing names the current thread");
+  assert.ok(prompt.includes(NO_REFUSAL_RULE));
+  assert.match(NO_REFUSAL_RULE, /^Never answer that you cannot help, that you are only a language model[^.]*what your tools do\. To read a conversation the caller names, call read_thread with its title/);
+  const read = TOOL_DECLARATIONS.find((t) => t.name === "read_thread");
+  assert.deepEqual(Object.keys(read.parameters.properties).sort(), ["id", "limit", "title"]);
+  assert.match(read.description, /another of the caller's conversations named by its title or its id[^.]*without moving the call/);
+  session.live();
+  // "Read me the last messages of the Pipeline review thread": another conversation, read in place.
+  reads.length = 0;
+  session.emit("tool_call", { id: "t1", name: "read_thread", args: { title: "Pipeline review thread" } });
+  await until(() => session.responses.some((r) => r.id === "t1"), "the titled read");
+  const other = session.responses.find((r) => r.id === "t1").response;
+  assert.deepEqual({ conversation: other.conversation, title: other.title, id: other.id, current: other.current }, { conversation: "#c_sales", title: "Pipeline review for Q4", id: "C_SALES:44.000001", current: false });
+  assert.deepEqual(other.messages, [{ from: "Tiberiu", text: "Question in C_SALES" }, { from: "Agent", text: "Answer in C_SALES" }]);
+  assert.deepEqual(reads, ["C_SALES:44.000001"]);
+  assert.equal(f.manager.get(call.id).bound.channelId, "C_WORK", "reading never moves the call");
+  // The current thread's own title (and "this thread") reads the current thread.
+  for (const [id, args] of [["t2", { title: "build the voice" }], ["t3", { title: "this thread" }], ["t4", {}], ["t5", { id: "C_WORK:55.000001" }]]) {
+    session.emit("tool_call", { id, name: "read_thread", args });
+    await until(() => session.responses.some((r) => r.id === id), id);
+    const here = session.responses.find((r) => r.id === id).response;
+    assert.equal(here.current, true, id); assert.equal(here.title, "Build the voice page", id);
+  }
+  // By id from a list, and an unknown title says what to do instead of a refusal.
+  session.emit("tool_call", { id: "t6", name: "read_thread", args: { id: "C_SALES:44.000001", limit: 1 } });
+  await until(() => session.responses.some((r) => r.id === "t6"), "the read by id");
+  assert.deepEqual(session.responses.find((r) => r.id === "t6").response.messages, [{ from: "Tiberiu", text: "Question in C_SALES" }]);
+  session.emit("tool_call", { id: "t7", name: "read_thread", args: { title: "Otter" } });
+  await until(() => session.responses.some((r) => r.id === "t7"), "the unknown title");
+  assert.match(session.responses.find((r) => r.id === "t7").response.error, /None of the caller's conversations is titled like "Otter"\. Use list_conversations or search_conversations/);
+  // A thread the caller may not open is refused by the same rule as a switch.
+  await channel("C_PRIVATE", { access: "admins" });
+  session.emit("tool_call", { id: "t8", name: "read_thread", args: { id: "C_PRIVATE:9.000001" } });
+  await until(() => session.responses.some((r) => r.id === "t8"), "the refused read");
+  assert.match(session.responses.find((r) => r.id === "t8").response.error, /not authorized/);
+  // The same question mis-sent as a task is answered here, never posted.
+  session.emit("tool_call", { id: "t9", name: "run_task", args: { request: "Read me the last messages of the Pipeline review thread." } });
+  await until(() => session.responses.some((r) => r.id === "t9"), "the read sent as a task");
+  const asTask = session.responses.find((r) => r.id === "t9").response;
+  assert.equal(asTask.sent, false); assert.equal(asTask.title, "Pipeline review for Q4");
+  await tick(20);
+  assert.equal(f.runs.length, 0); assert.equal(f.posted.filter((p) => /voice call\)/.test(p.text)).length, 0);
+  await f.manager.end(call.id, "U_MINE", "test");
+});
+
+test("CONV-SERVICE-VOICE-01 (ChatGPT voice): \"read me the last messages of <title>\" is routed to a titled read", async () => {
+  await channel(); await channel("C_SALES");
+  await setUser("U_MINE", { approved: true, isAdmin: false, name: "Tiberiu", voicePreferences: { provider: "chatgpt" } });
+  const f = chatgptFixture();
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client, webrtc: true });
+  await f.manager.offer(call.id, "U_MINE", "v=0\r\noffer");
+  assert.match(f.offers[0].instructions, /currently in the Slack conversation #c_work, in the thread "Build the voice page"\./);
+  const session = f.session(); session.live();
+  session.emit("delegation", { id: "g1", text: "Read me the last messages of the Pipeline review thread." });
+  await until(() => session.responses.some((r) => r.id === "g1"), "the routed read");
+  const read = session.responses.find((r) => r.id === "g1").response;
+  assert.deepEqual({ conversation: read.conversation, title: read.title, current: read.current }, { conversation: "#c_sales", title: "Pipeline review for Q4", current: false });
+  assert.equal(f.runs.length, 0);
+  await f.manager.end(call.id, "U_MINE", "test");
+});
+
+test("CONV-SERVICE-ACTIVITY-01: a list result names each row with its own channel and says the true total and that only a page was read", async () => {
+  const { LIST_ROWS_RULE } = await import("../src/gateway/voice/calls.js");
+  await channel();
+  // 253 open rows; the newest share one title across two channels, as call hubs do.
+  const many = Array.from({ length: 253 }, (_, i) => ({ channel_id: i % 2 ? "C_WORK" : "C_SALES", thread_ts: `${1000 + i}.000001`,
+    title: i >= 245 ? "Voice call with Apps" : `Thread ${i}`, channelName: i % 2 ? "#c_work" : "#c_sales", status: "idle", last_message_ms: 10_000 + i }));
+  const f = fixture({ snapshot: async (_client, _owner, requested) => {
+    const needle = String(requested.search || "").toLowerCase();
+    const rows = many.filter((row) => !needle || `${row.title} ${row.channelName}`.toLowerCase().includes(needle));
+    return { rows, total: rows.length, unavailable: false };
+  } });
+  const call = await f.manager.start({ ownerId: "U_MINE", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances[0];
+  assert.ok(session.options.systemInstruction.includes(LIST_ROWS_RULE));
+  assert.match(LIST_ROWS_RULE, /each row's channel is the one on that row[^.]*never group rows that share a title under one channel/);
+  session.live();
+  session.emit("tool_call", { id: "l1", name: "list_conversations", args: {} });
+  await until(() => session.responses.some((r) => r.id === "l1"), "the list");
+  const listed = session.responses.find((r) => r.id === "l1").response;
+  assert.equal(listed.total, 253); assert.equal(listed.more, true); assert.equal(listed.conversations.length, 8);
+  assert.equal(listed.summary, "These are the 8 most recent of 253 open conversations; 245 more are not listed. When asked how many there are, say 253, and say you read only the most recent 8.");
+  for (const [i, row] of listed.conversations.entries()) {
+    assert.equal(row.number, i + 1);
+    assert.ok(row.say.startsWith(`${i + 1}. "${row.title}" in ${row.channel}, idle`), row.say);
+  }
+  // Row 6 of the page is in #c_work although its neighbours with the same title are in #c_sales.
+  assert.equal(listed.conversations[5].id, "C_WORK:1247.000001");
+  assert.match(listed.conversations[5].say, /^6\. "Voice call with Apps" in #c_work, idle/);
+  assert.match(listed.conversations[4].say, /^5\. "Voice call with Apps" in #c_sales, idle/);
+  // A whole list says it is whole; a search says "matching".
+  session.emit("tool_call", { id: "l2", name: "search_conversations", args: { query: "Thread 12" } });
+  await until(() => session.responses.some((r) => r.id === "l2"), "the search");
+  const found = session.responses.find((r) => r.id === "l2").response;
+  assert.match(found.summary, /^These are the 8 most recent of 11 matching conversations; 3 more are not listed\./);
+  session.emit("tool_call", { id: "l3", name: "search_conversations", args: { query: "Thread 252" } });
+  await until(() => session.responses.some((r) => r.id === "l3"), "the empty search");
+  assert.equal(session.responses.find((r) => r.id === "l3").response.summary, "There are no matching conversations.");
+  await f.manager.end(call.id, "U_MINE", "test");
 });

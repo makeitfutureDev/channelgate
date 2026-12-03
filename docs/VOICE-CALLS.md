@@ -48,7 +48,12 @@ conversation or channel, and keep talking.
    when it is done. If you have moved the call elsewhere since, it only says in one sentence that
    an answer is waiting in that other conversation and offers to switch back; the content is read
    once you switch or ask for it. Ask "is it done?" or "what
-   was said here?" at any time.
+   was said here?" at any time. Ask "read me the last messages of the Otter thread" for any of
+   your conversations: the voice reads it where it is, without moving the call.
+   Only a request is sent: a remark such as "This is the first thread" or "OK" is answered by the
+   voice and never posted (the gateway holds it back even if the voice tries). A request that
+   stops mid-phrase ("…reply with the word") is held too, and the voice asks you to finish it;
+   once a request is sent, the voice repeats what it sent so you can correct a misheard word.
 5. Say **“mark this thread done”** or **“close this conversation”** to complete it directly.
    You must be the thread's starter with current access. For another conversation, open it first;
    the voice resolves ambiguous references and names the conversation in its acknowledgement.
@@ -288,8 +293,14 @@ requests for call history continue to use the caller’s Activity session.
   and `search_conversations` over the caller's Activity snapshot, `switch_conversation` (a
   thread id, a channel name, or "direct messages" for the caller's own DM at its top level),
   `run_task` as a `runMessage` turn with `origin: "voice_call"` behind the thread's run queue with
-  live progress, `check_tasks`, `read_thread`, `end_call`), hang-up summary, accounting and the
-  DM memory line.
+  live progress, `check_tasks`, `read_thread` (the current thread, or one of the caller's own
+  conversations by title or id without moving the call), `end_call`), hang-up summary,
+  accounting and the DM memory line. Before a `run_task` is admitted, a question about the
+  caller's own conversations ("what's in my direct messages?", "read me …") is answered from the
+  list or the thread, and `src/gateway/voice/request-check.ts` holds a remark or a cut-off request
+  (`sent: false`) until the caller confirms (`confirmed: true`; a ChatGPT caller's "yes").
+  List results carry a `summary` (the true total, and that only a page was read) and a
+  ready-to-say line per row with that row's own channel.
 - `src/web/activity.js` — the routes under the caller's Activity session: the dashboard with
   `?call=<channel>[&thread=<ts>]`, `POST /:id/call/start` (bound or not),
   `GET /:id/call/:callId/events` (SSE), `POST /:id/call/:callId/audio`,

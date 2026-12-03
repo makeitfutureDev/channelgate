@@ -4691,6 +4691,52 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
   voice says N (not 8) and every spoken channel equals that row's channel on the Activity page.
   This is the CONV-SERVICE-ACTIVITY-01 voice leg.
 
+## What a voice call sends, reads and lists — gateway-enforced (2026-12-03)
+
+Regression for the 2026-12-02/03 live FAILs of CALL-SWITCH-01, VOICE-DM-01, CONV-SERVICE-VOICE-01
+and CONV-SERVICE-ACTIVITY-01 (all four ran on the 2d17e786 daemon). The case ids and their pass
+rules are unchanged; this slice moves the voice rules from prompt text into gateway checks.
+
+- Automated (engine-independent: every check runs before any engine turn; Gemini and ChatGPT
+  voice): `test/voice-request-check.test.ts` (remarks such as "This is the first thread." are
+  recognised and questions never are; "option A", "give it to her", "log me in" are requests; a
+  request ending on "the", "word", "to", "and", "...", a dash or an open quotation is cut off; a
+  yes confirms and "yes and also deploy it" does not; "read me the last messages of the Otter
+  thread" routes to a read titled "otter", "…of this thread" to the current one, a channel or a
+  compound request stays a task) and `test/voice-calls.test.js`:
+  - "CALL-SWITCH-01: a spoken remark and a cut-off request are held…" — "This is the first
+    thread." sent as `run_task` in thread A answers `sent:false, held:"remark"`, runs no turn and
+    posts nothing in thread A; in thread B "…bravo seven in the" is held as cut off; the complete
+    marker request is posted once and answered `sent: <the exact text>`; a confirmed remark goes
+    through. "(ChatGPT voice)": a held remark and a held cut-off request are sent only after "Yes,
+    send it", exactly once.
+  - "VOICE-DM-01: in the caller's DM…" — a call started from a DM thread is told it is in "one
+    thread of the caller's direct messages, which hold several" with the DM note; "What is in my
+    direct messages?" / "What's in my DMs?" sent as tasks return both DM threads with `sent:false`,
+    run no turn and post nothing; a DM `read_thread` carries the one-thread scope note.
+  - "CONV-SERVICE-VOICE-01: the voice reads a conversation the caller names by title…" — the
+    briefing names the current thread's title and carries `NO_REFUSAL_RULE`; `read_thread
+    {title:"Pipeline review thread"}` reads #c_sales without moving the call; the current title,
+    "this thread", no argument and the current id read the current thread; an unknown title
+    answers what to do instead; a thread the caller may not open is refused as a switch would be;
+    the same read mis-sent as a task is answered and not posted. "(ChatGPT voice)": the spoken
+    read is routed to the titled read.
+  - "CONV-SERVICE-ACTIVITY-01: a list result names each row with its own channel…" — 253 open
+    rows answer `summary` "These are the 8 most recent of 253 open conversations; 245 more are not
+    listed…", every row has its `number` and a `say` line with its own channel, row 6 ("Voice call
+    with Apps") says #c_work while row 5 with the same title says #c_sales; searches say
+    "matching".
+  Each fails on the previous head (no hold, no titled read, no summary/say lines).
+- Live retest (registry cases, unchanged pass rules): CALL-SWITCH-01 for Claude and Codex (thread
+  A gets nothing for "This is the first thread"; the marker request is posted once with "bravo
+  seven"; if the recognizer drops a word the voice says back what it sent or asks before
+  sending), VOICE-DM-01 for Claude and Codex ("what's in my direct messages?" names the DM threads
+  labelled "Personal conversation with Apps"), CONV-SERVICE-VOICE-01 Codex leg ("Read me the last
+  messages of the Otter thread." reads that thread; the call record lists the bound thread with
+  its title), and the CONV-SERVICE-ACTIVITY-01 voice leg (the voice says the Activity total, says
+  it read only the most recent eight, and every spoken channel equals that row's Activity
+  channel). Check `events` for `voice_request_held` rows where the voice tried to send a remark.
+
 ## Mute and unmute a voice call by voice (2026-12-02)
 
 - Automated (engine-independent: no task is dispatched): `test/voice-mute-words.test.js` (whole
