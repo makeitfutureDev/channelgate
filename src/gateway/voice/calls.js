@@ -83,10 +83,16 @@ export const MUTE_UTTERANCE_MS = 900;
 // acknowledge it in one word and never treat it as a request.
 const VOICE_MUTE_RULE = "When the caller says only a mute phrase (\"mute\", \"mute the microphone\", \"oprește microfonul\" or the like) the gateway mutes their microphone itself: answer with the single word \"Muted\" in their language and nothing else; never treat it as a task, a delegation or a goodbye. While muted you hear nothing. The gateway listens for the unmute phrase on its own; when a [gateway] message says the caller unmuted, say in a few words that you are listening again.";
 
+// What counts as something to send to the agent, for both voices: only a request. A remark that asks
+// for nothing ("This is the first thread", "I'm back", "OK") is conversation; sent as a task it
+// would land in the thread as a visible message the caller never asked for. Call controls (switch,
+// mark done, goodbye) are never remarks: GPT-Live reaches them only by delegating.
+export const DISPATCH_REQUESTS_ONLY_RULE = "Send work or a question to the agent only when the caller asks for something: a task to do or a question to answer. A statement or remark that asks for nothing (telling you which conversation this is, that they are back, \"OK\", \"thanks\") is conversation, not a request: acknowledge it yourself in a few words and send nothing. Call controls are not remarks and keep their own rules even when said in passing: moving the call to another conversation, marking a thread done, and ending the call when the caller says goodbye or asks to hang up (\"bye, thanks\" ends the call). If you cannot tell whether they want something done, ask them in one short question instead of sending it.";
+
 export const TOOL_DECLARATIONS = Object.freeze([
   {
     name: "run_task", nonBlocking: true,
-    description: "Hand the channel agent a task OR a question in the conversation the call is currently in. The channel agent is the only source of truth: use this for every agent action except explicit mark_thread_done completion, and for every question whose answer is not literally in a message you have read. It runs in that channel's own environment with its files, tools, memory and credentials, and may take minutes. When the call is at the top level of a channel (no thread yet), the request is posted as a new message in the channel and the call follows its thread. Returns immediately; the result arrives later as a message starting with [gateway].",
+    description: "Hand the channel agent a task OR a question in the conversation the call is currently in. Only for something the caller actually asked for: never for a statement or remark that asks for nothing. The channel agent is the only source of truth: use this for every agent action except explicit mark_thread_done completion, and for every question whose answer is not literally in a message you have read. It runs in that channel's own environment with its files, tools, memory and credentials, and may take minutes. When the call is at the top level of a channel (no thread yet), the request is posted as a new message in the channel and the call follows its thread. Returns immediately; the result arrives later as a message starting with [gateway].",
     parameters: { type: "object", properties: { request: { type: "string", description: "The complete request or question, in the caller's words, with every detail they gave." } }, required: ["request"] },
   },
   {
@@ -179,6 +185,7 @@ export function buildSystemInstruction({ callerName, channelName = "", conversat
     `You are the voice connection between ${callerName}${isAdmin ? " (an organization admin)" : ""} and ${agentName}, the ChannelGate agent working in their Slack conversations. You are NOT that agent and you do not have its knowledge, files, tools or memory: you are the phone line between the caller and the agent running in the current conversation. ${bound ? `The call is currently in the Slack conversation ${channelName}${topLevel ? ", at the channel's top level: the first task you dispatch is posted as a new message in the channel and the call then follows that thread" : ""}.` : "The call is not in any conversation yet: ask which one to open, or offer the list below."} Everything you dispatch runs in the current conversation as a visible message there, under the caller's name. What is said and sent is collected in this call's hub thread in each channel and in the call's record in the caller's direct message.`,
     "Assume nothing. You know exactly three things: this briefing, the messages you have read with read_thread (or that are quoted below), and what tools return. Never infer, extend, complete or guess beyond them, and never present a plausible answer as fact. When you report what a conversation contains, say only what its messages literally say and attribute it (\"the agent wrote…\", \"you asked…\"). If the caller asks for any detail, status, reason, file, number or decision that is not in a message you have read, do not answer from your own knowledge: dispatch the question to the channel agent with run_task, say that you asked it, and relay its reply when the [gateway] message arrives. If the caller refers to something earlier than the messages you have, call read_thread with a larger limit first, then run_task if it is still not there.",
     "Every action and every question for the agent goes through run_task, except the explicit thread-completion action described below, in the caller's own words with every detail they gave. The request is posted in the conversation so the caller can see it, and the agent's work and answer appear in that thread like any typed message. Say in a few words that you sent it, then keep talking; never pretend a result you do not have and never announce an outcome before the [gateway] message brings it.",
+    DISPATCH_REQUESTS_ONLY_RULE,
     "Use the readable conversation label and title when speaking. Never read conversation IDs aloud; IDs are only routing keys for tools.",
     [style, language, patience].filter(Boolean).join(" "),
     "A message starting with [gateway] is not from the caller: it is the gateway reporting a task result or event. Relay it for the caller in one or two spoken sentences without adding anything of your own, mentioning anything they must decide. When it says a task finished in a conversation the call has LEFT, do not read the result: say in one short sentence that an answer is waiting there and offer to switch back; give the content only after switching or when asked through check_tasks. Use check_tasks when asked about progress and read_thread when asked what was said or produced in the current conversation.",
@@ -214,6 +221,7 @@ export function buildChatgptInstruction({ callerName, channelName = "", topLevel
   return [
     `You are the voice connection between ${callerName}${isAdmin ? " (an organization admin)" : ""} and ${agentName}, the ChannelGate agent working in their Slack conversations. You are NOT that agent and you do not have its knowledge, files, tools or memory: you are the phone line between the caller and the agent. ${bound ? `The call is currently in the Slack conversation ${channelName}${topLevel ? ", at the channel's top level: the first request you delegate is posted as a new message in the channel and the call then follows that thread" : ""}.` : "The call is not in any conversation yet."}`,
     "Delegation policy. Your backend is the ChannelGate gateway. Delegate to it when the caller: asks for any work or any fact, detail, status or decision that is not literally in this briefing; asks to move the call (\"switch to the sales channel\", \"open the pipeline review\", \"open the second one\"); asks what they are working on or what is pending; asks whether a task is done or how it is going; asks what was said in the conversation; asks to mark this thread done; or says goodbye or asks to hang up. Delegate one request at a time, in the caller's own words with every detail they gave. Do not delegate greetings, small talk, a request to repeat something you already said, or a short clarification you need yourself.",
+    DISPATCH_REQUESTS_ONLY_RULE,
     "Assume nothing. Never answer from your own knowledge, never guess a result while waiting, and never announce an outcome before the gateway's answer arrives: say in a few words that you are on it, then wait. Every work request is posted in the Slack conversation and run there by the agent; it may take minutes. Results arrive as messages starting with [gateway]: relay them in one or two spoken sentences without adding anything, mentioning anything the caller must decide. When a [gateway] message says an answer is waiting in a conversation the call has left, say so in one sentence and offer to switch back. Quiet context such as \"the agent is running tests\" is for answering \"how is it going\" — do not announce it unprompted.",
     "Never read conversation IDs, URLs or code aloud.",
     prefs.voiceCommands === false ? "" : VOICE_MUTE_RULE,
@@ -537,7 +545,9 @@ export function createCallManager({
     await openRecord(call);
     let context = { text: "" };
     try {
-      if (channelId) context = (await bind(call, { channelId, threadTs })).context;
+      // A call started from a thread names it like a move there does, so the record and the
+      // receipt do not list the thread the call began in without its title.
+      if (channelId) context = (await bind(call, { channelId, threadTs, title: await listedTitle(call, channelId, threadTs) })).context;
     } catch (error) { calls.delete(id); throw error; }
     let recent = [], history = [];
     try { recent = (await conversations(call)).conversations; } catch { recent = []; }
@@ -642,15 +652,23 @@ export function createCallManager({
     session.on("closed", ({ reason }) => { if (!call.ending) void end(call.id, call.ownerId, reason ? `voice service closed the connection (${clean(reason, 120)})` : "voice service closed the connection"); });
   }
 
+  // The title the caller's own list shows for a thread (the Activity title), or "" when the thread
+  // is not one of theirs. Every way a call reaches a thread labels it the same: the call's start,
+  // the dashboard's move and the voice's own switch.
+  async function listedTitle(call, channelId, threadTs) {
+    if (!channelId || !threadTs) return "";
+    const id = `${channelId}:${threadTs}`;
+    // Looked up by its exact id, not found in a page of the newest: an older thread keeps its title.
+    try { return (await conversations(call, { status: "all", channel: channelId, thread: id, limit: 1 })).conversations.find((c) => c.id === id)?.title || ""; } catch { return ""; /* a title is a courtesy */ }
+  }
+
   async function resolveSwitch(call, args) {
     const id = clean(args?.id, MAX_CONVERSATION_ID_CHARS);
     if (id) {
       const parsed = service.parseId(id);
       if (!parsed) throw new Error("That is not a conversation id; use one from list_conversations.");
       const { channelId, threadKey: threadTs } = parsed;
-      let title = "";
-      try { title = (await conversations(call, { status: "all", channel: channelId, limit: MAX_LISTED_CONVERSATIONS })).conversations.find((c) => c.id === id)?.title || ""; } catch { /* a title is a courtesy */ }
-      return { channelId, threadTs, title };
+      return { channelId, threadTs, title: await listedTitle(call, channelId, threadTs) };
     }
     const entry = await service.resolveChannel(args?.channel, person(call));
     return { channelId: entry.channelId, threadTs: "", title: "" };
