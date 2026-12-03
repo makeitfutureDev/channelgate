@@ -107,7 +107,7 @@ export const TOOL_DECLARATIONS = Object.freeze([
   },
   {
     name: "list_conversations",
-    description: "List the caller's own conversations (what they see on their Activity page), most recent first. Default: open conversations, 8 of them. Use it when the caller asks what they are working on or wants to pick a conversation.",
+    description: "List the caller's own conversations (what they see on their Activity page), most recent first. Default: open conversations, 8 of them. Use it when the caller asks what they are working on or wants to pick a conversation. The result's total is how many match in all and more says whether the list was cut: the list is only the first limit of them, never the count.",
     parameters: { type: "object", properties: {
       status: { type: "string", description: "open (default, everything not done), working, waiting, error, idle, later, done or all." },
       channel: { type: "string", description: "Only conversations in this channel (name or id), or \"direct messages\" for the caller's own direct message with the agent." },
@@ -170,7 +170,18 @@ export const DIRECT_MESSAGE_RULE = "The caller's own direct message with the age
 // not for the current thread (read_thread) — said where the voice sees the binding.
 export const DM_BOUND_NOTE = "The call is in the caller's direct messages, which hold several threads. If they ask what is in their direct messages, call list_conversations with channel \"direct messages\" and name its threads; read_thread reads only the one thread the call is in.";
 
-export function buildSystemInstruction({ callerName, channelName = "", conversationId = "", topLevel = false, agentName = "the channel agent", isAdmin = false, threadContext = "", conversations = [], preferences = null, history = [] }) {
+// How many open conversations the caller has in all, said beside the page of the newest. The
+// briefing is the voice's only knowledge until it calls a tool: a page of eight with no count
+// reads as "you have eight", while the caller may have hundreds (the list's own total is known).
+export function briefingCount(shown, total) {
+  const all = Number.isInteger(total) && total >= shown ? total : null;
+  if (all === null) return { heading: "The caller's most recent open conversations", rest: "" };
+  if (all === shown) return { heading: `The caller has ${all} open conversation${all === 1 ? "" : "s"} in all, listed here`, rest: "" };
+  return { heading: `The caller has ${all} open conversations in all; these are only the ${shown} most recent`,
+    rest: `When asked how many conversations they have, say ${all}, never ${shown}.` };
+}
+
+export function buildSystemInstruction({ callerName, channelName = "", conversationId = "", topLevel = false, agentName = "the channel agent", isAdmin = false, threadContext = "", conversations = [], conversationsTotal = null, preferences = null, history = [] }) {
   const prefs = preferences || {};
   const style = Object.hasOwn(STYLE_RULES, prefs.style) ? STYLE_RULES[prefs.style] : STYLE_RULES.brief;
   const language = prefs.language ? `Speak ${prefs.language} by default; if the caller switches language, follow them.` : "Speak the language the caller uses.";
@@ -178,8 +189,9 @@ export function buildSystemInstruction({ callerName, channelName = "", conversat
   const own = prefs.instructions ? `The caller's own instructions for how to treat them on a call (follow them unless they conflict with the rules above):\n${prefs.instructions}` : "";
   const recent = Array.isArray(history) && history.length ? `From the caller's own memory, their recent calls (use for continuity, never read aloud unless asked):\n${history.map((line) => `- ${line}`).join("\n")}` : "";
   const bound = Boolean(channelName);
+  const count = briefingCount(conversations.length, conversationsTotal);
   const list = conversations.length
-    ? `The caller's most recent open conversations (ids for switch_conversation):\n${conversations.map((c, i) => `${i + 1}. [${c.id}] ${c.channel} — ${c.title || "Untitled"} (${c.status}${c.lastActivity ? `, ${c.lastActivity}` : ""})`).join("\n")}\nUse list_conversations or search_conversations for more or for older ones.`
+    ? `${count.heading} (ids for switch_conversation):\n${conversations.map((c, i) => `${i + 1}. [${c.id}] ${c.channel} — ${c.title || "Untitled"} (${c.status}${c.lastActivity ? `, ${c.lastActivity}` : ""})`).join("\n")}\n${count.rest ? `${count.rest} ` : ""}Use list_conversations or search_conversations for more or for older ones.`
     : "The caller has no tracked conversations yet; list_conversations will say so.";
   return [
     `You are the voice connection between ${callerName}${isAdmin ? " (an organization admin)" : ""} and ${agentName}, the ChannelGate agent working in their Slack conversations. You are NOT that agent and you do not have its knowledge, files, tools or memory: you are the phone line between the caller and the agent running in the current conversation. ${bound ? `The call is currently in the Slack conversation ${channelName}${topLevel ? ", at the channel's top level: the first task you dispatch is posted as a new message in the channel and the call then follows that thread" : ""}.` : "The call is not in any conversation yet: ask which one to open, or offer the list below."} Everything you dispatch runs in the current conversation as a visible message there, under the caller's name. What is said and sent is collected in this call's hub thread in each channel and in the call's record in the caller's direct message.`,
@@ -207,7 +219,7 @@ export function buildSystemInstruction({ callerName, channelName = "", conversat
 // the same actions Gemini calls as tools (delegation-router.ts). So the briefing describes what a
 // delegation can do in plain words and numbers the conversations, which a caller can then name or
 // pick by number ("open the second one").
-export function buildChatgptInstruction({ callerName, channelName = "", topLevel = false, agentName = "the channel agent", isAdmin = false, threadContext = "", conversations = [], preferences = null, history = [] }) {
+export function buildChatgptInstruction({ callerName, channelName = "", topLevel = false, agentName = "the channel agent", isAdmin = false, threadContext = "", conversations = [], conversationsTotal = null, preferences = null, history = [] }) {
   const prefs = preferences || {};
   const style = Object.hasOwn(STYLE_RULES, prefs.style) ? STYLE_RULES[prefs.style] : STYLE_RULES.brief;
   const language = prefs.language ? `Speak ${prefs.language} by default; if the caller switches language, follow them.` : "Speak the language the caller uses.";
@@ -215,8 +227,9 @@ export function buildChatgptInstruction({ callerName, channelName = "", topLevel
   const own = prefs.instructions ? `The caller's own instructions for how to treat them on a call (follow them unless they conflict with the rules above):\n${prefs.instructions}` : "";
   const recent = Array.isArray(history) && history.length ? `From the caller's own memory, their recent calls (use for continuity, never read aloud unless asked):\n${history.map((line) => `- ${line}`).join("\n")}` : "";
   const bound = Boolean(channelName);
+  const count = briefingCount(conversations.length, conversationsTotal);
   const list = conversations.length
-    ? `The caller's most recent open conversations, numbered:\n${conversations.map((c, i) => `${i + 1}. ${c.channel} — ${c.title || "Untitled"} (${c.status}${c.lastActivity ? `, ${c.lastActivity}` : ""})`).join("\n")}`
+    ? `${count.heading}, numbered:\n${conversations.map((c, i) => `${i + 1}. ${c.channel} — ${c.title || "Untitled"} (${c.status}${c.lastActivity ? `, ${c.lastActivity}` : ""})`).join("\n")}${count.rest ? `\n${count.rest}` : ""}`
     : "The caller has no tracked conversations yet.";
   return [
     `You are the voice connection between ${callerName}${isAdmin ? " (an organization admin)" : ""} and ${agentName}, the ChannelGate agent working in their Slack conversations. You are NOT that agent and you do not have its knowledge, files, tools or memory: you are the phone line between the caller and the agent. ${bound ? `The call is currently in the Slack conversation ${channelName}${topLevel ? ", at the channel's top level: the first request you delegate is posted as a new message in the channel and the call then follows that thread" : ""}.` : "The call is not in any conversation yet."}`,
@@ -549,8 +562,9 @@ export function createCallManager({
       // receipt do not list the thread the call began in without its title.
       if (channelId) context = (await bind(call, { channelId, threadTs, title: await listedTitle(call, channelId, threadTs) })).context;
     } catch (error) { calls.delete(id); throw error; }
-    let recent = [], history = [];
-    try { recent = (await conversations(call)).conversations; } catch { recent = []; }
+    let recent = [], recentTotal = null, history = [];
+    // Keep the list's total with its first page: the briefing says how many there are in all.
+    try { const listed = await conversations(call); recent = listed.conversations; recentTotal = Number.isInteger(listed.total) ? listed.total : null; } catch { recent = []; }
     try { history = await loadHistory({ ownerId }); } catch { history = []; }
     // The caller's own voice preferences (Activity → Settings → Voice calls) shape the prompt and
     // the turn-taking; nothing here widens what the voice may do.
@@ -559,7 +573,7 @@ export function createCallManager({
     call.voiceCommands = preferences.voiceCommands !== false;
     call.phrases = voicePhrases(preferences);
     call.lastListed = recent;
-    const briefing = { callerName, conversationId: call.bound?.threadTs ? `${call.bound.channelId}:${call.bound.threadTs}` : "", channelName: call.bound?.channelName || "", topLevel: Boolean(call.bound) && !call.bound.threadTs, isAdmin: call.isAdmin, threadContext: context.text, conversations: recent, preferences, history };
+    const briefing = { callerName, conversationId: call.bound?.threadTs ? `${call.bound.channelId}:${call.bound.threadTs}` : "", channelName: call.bound?.channelName || "", topLevel: Boolean(call.bound) && !call.bound.threadTs, isAdmin: call.isAdmin, threadContext: context.text, conversations: recent, conversationsTotal: recentTotal, preferences, history };
     if (provider === "chatgpt") {
       // The session starts when the browser's WebRTC offer arrives (offer()); until then the call
       // exists only to receive it, and is dropped if it never comes.

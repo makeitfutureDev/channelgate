@@ -1738,3 +1738,30 @@ test("asked to search everything, the voice searches every agent thread of the c
   assert.deepEqual([f.runs[0].threadKey, f.runs[0].authorId], ["66.000001", "U_MINE"]);
   await f.manager.end(call.id, "U_MINE");
 });
+
+// fire158 CONV-SERVICE-ACTIVITY-01: the call-start briefing listed the eight newest of 253 open
+// conversations with no count, and the voice told the caller "you have eight". The briefing is its
+// only knowledge until it calls a tool, so the list's own total must travel with the page.
+test("the call-start briefing says how many open conversations the caller has in all, not only the page of the newest", async () => {
+  await channel();
+  const many = Array.from({ length: 253 }, (_, i) => ({ channel_id: i % 2 ? "C_WORK" : "C_SALES", thread_ts: `${1000 + i}.000001`,
+    title: `Thread ${i}`, channelName: i % 2 ? "#c_work" : "#c_sales", status: "idle", last_message_ms: 10_000 + i }));
+  const f = fixture({ snapshot: async () => ({ rows: many, total: many.length, unavailable: false }) });
+  const call = await f.manager.start({ ownerId: "U_MINE", client: f.client, teamId: "T_WORK" });
+  const prompt = FakeSession.instances.at(-1).options.systemInstruction;
+  assert.match(prompt, /The caller has 253 open conversations in all; these are only the 8 most recent \(ids for switch_conversation\):\n1\. \[C_SALES:1252\.000001\] #c_sales — Thread 252 \(idle/);
+  assert.match(prompt, /\n6\. \[C_WORK:1247\.000001\] #c_work — Thread 247 \(idle/, "every row names its own channel");
+  assert.match(prompt, /8\. \[C_WORK:1245\.000001\] #c_work — Thread 245 \(idle/);
+  assert.match(prompt, /When asked how many conversations they have, say 253, never 8\./);
+  await f.manager.end(call.id, "U_MINE");
+
+  const chatgpt = buildChatgptInstruction({ callerName: "A", conversations: [{ id: "C:1", channel: "#c", title: "T", status: "idle" }], conversationsTotal: 40 });
+  assert.match(chatgpt, /The caller has 40 open conversations in all; these are only the 1 most recent, numbered:\n1\. #c — T \(idle\)\nWhen asked how many conversations they have, say 40, never 1\./);
+  // A complete list says so; an unknown total keeps the page-only wording and claims no count.
+  assert.match(buildSystemInstruction({ callerName: "A", conversations: [{ id: "C:1", channel: "#c", title: "T", status: "idle" }], conversationsTotal: 1 }), /The caller has 1 open conversation in all, listed here/);
+  const unknown = buildSystemInstruction({ callerName: "A", conversations: [{ id: "C:1", channel: "#c", title: "T", status: "idle" }] });
+  assert.match(unknown, /The caller's most recent open conversations \(ids for switch_conversation\)/);
+  assert.doesNotMatch(unknown, /in all/);
+  // The tool result carries the same two facts, and its description says the list is not the count.
+  assert.match(TOOL_DECLARATIONS.find((tool) => tool.name === "list_conversations").description, /total is how many match in all/);
+});

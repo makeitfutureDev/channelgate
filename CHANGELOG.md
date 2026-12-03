@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Voice calls: a call now knows how many open conversations you have in all, not only the eight
+  most recent it starts with. Before, asking "how many conversations do I have?" could be answered
+  with "eight" when there were hundreds.
+
 - Activity: Ctrl/⌘-click on **Open in Slack** now opens the thread directly in the Slack web client
   (`app.slack.com`). Before, it opened the workspace link, which stopped on Slack's "Redirecting… /
   Launching" page and needed one more "open this link in your browser" click.
