@@ -24,5 +24,9 @@ export function requireEnterpriseFeature(key, now = Date.now()) {
   const error = new Error(`${ENTERPRISE_FEATURES[key]} requires an active Enterprise license.`);
   error.status = error.statusCode = 403;
   error.code = "enterprise_required";
+  // The message is a fixed product sentence naming the capability, safe for any client: marking it
+  // exposable lets the web error handler answer with it instead of a bare "bad request" (2026-11-25
+  // QA, OPS-11: PUT /api/settings refused organization instructions with no reason).
+  error.expose = true;
   throw error;
 }

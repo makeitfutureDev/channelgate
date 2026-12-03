@@ -4491,6 +4491,7 @@ const LICENSE_STATE_LABEL = {
   expired: "· license expired",
   grace: "· offline grace",
   expired_grace: "· grace expired",
+  payload_rejected: "· offline payload rejected",
 };
 
 const fmtLicenseLimit = (v) => (v === null || v === undefined ? "unlimited" : escapeHtml(String(v)));
@@ -4536,6 +4537,9 @@ function paintLicense(l) {
     ["Platform", `<code>${escapeHtml(l.platformUrl || "")}</code>`],
   ];
   if (l.tier !== "free" && l.limits?.conversations !== null) facts.push(["Active channels / month", fmtLicenseLimit(l.limits?.conversations)]);
+  // A rejected offline payload is named in every state, not only when it decides the state: a key
+  // verified online can be running next to a broken CHANNELGATE_LICENSE_PAYLOAD.
+  if (l.offlinePayloadRejected) facts.push(["Offline payload", `rejected — ${escapeHtml(l.offlinePayloadRejected)}`]);
   if (l.placeholderPublicKey) facts.push(["Signing key", "PLACEHOLDER — this build cannot verify a production key"]);
   document.getElementById("license-facts").innerHTML = facts
     .map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${v}</dd>`)
