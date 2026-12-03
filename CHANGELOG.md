@@ -2,6 +2,11 @@
 
 ## 0.7.1 — in development
 
+- Activity Settings: a refused save now empties the write-only boxes (token, consumer key,
+  passwords, a variable's value) and keeps the other fields, as Slack Settings does. A custom MCP
+  server with an invalid name is refused before the address lookup, so the error under Name comes
+  back at once. `mcp.save` also accepts `query` as another name for `queryParams`, so `query: []`
+  clears the saved query parameters instead of being ignored.
 - Slack: `/home` now works in Slack too, as on Teams and Google Chat. Send `/home` in your DM with
   the bot, or `@agent /home` in a channel thread, to see the conversations you can talk in, your
   open conversations and a personal Activity sign-in link that expires in 10 minutes. In a channel
