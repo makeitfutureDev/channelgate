@@ -13,7 +13,7 @@ export type DelegationIntent =
   | { kind: "end_call" }
   | { kind: "list"; status: string; channel: string }
   | { kind: "check_tasks" }
-  | { kind: "read_thread" }
+  | { kind: "read_thread"; target?: string }
   | { kind: "mark_done" }
   | { kind: "switch"; target: string; index: number }
   | { kind: "task"; request: string };
@@ -53,6 +53,10 @@ const READ = [
 const LIST = /^(?:what am i working on|what (?:is|'s) (?:open|pending|waiting)(?: for me)?|what do i have (?:open|pending)|list (?:my )?(?:conversations|threads)|show (?:me )?(?:my )?(?:conversations|threads)|what are my (?:open )?(?:conversations|threads)|which conversations (?:do i have|are open)|what conversations (?:do i have|are open))(?: in (.+?))?$/;
 // "What's in my direct messages?" asks for the threads of the caller's own DM, even while the call
 // is in one of them: a list, never a read of the current thread or a task for the agent.
+// "Read me the last messages of the Otter thread": a read of one of the caller's conversations,
+// named by its title. "…of this thread" is the current one. A channel is not a thread to read.
+const READ_NAMED = /^(?:read|read me|read out|tell me|what are|what were)(?: me)? (?:the )?(?:(?:last|latest|recent|newest|most recent)(?: few)? )?(?:messages?|replies|reply|answers?|posts?) (?:of|in|from|on) (.+)$/;
+const CURRENT_THREAD = /^(?:(?:this|the|that|current|the current) (?:thread|conversation|chat)|this|here|it)$/;
 const DM_LIST = /^(?:what's|what is|what do i have|what have i got|show me what's|tell me what's)(?: new)? in (?:my |the )?(?:direct messages?|dms?|private messages?|personal messages?)$|^(?:list|show)(?: me)? (?:my |the )?(?:direct messages?|dms?)$|^ce (?:am|e|este|mai am) (?:în|in) (?:mesajele (?:mele )?directe|mesajele directe ale mele)$/;
 const DONE = [
   /^(?:mark|set) (?:this|the|that) (?:thread|conversation)(?: as)? (?:done|complete|completed|closed|finished)$/,
@@ -80,6 +84,14 @@ export function routeDelegation(text: string): DelegationIntent {
   if (isCompound(request)) return { kind: "task", request };
   if (STATUS.some((re) => re.test(plain))) return { kind: "check_tasks" };
   if (READ.some((re) => re.test(plain))) return { kind: "read_thread" };
+  const named = READ_NAMED.exec(plain);
+  // A target that goes on with "and …"/"then …" carries work for the agent; a channel is not a thread.
+  if (named && !/\bchannel$/.test(named[1]) && !/\b(?:and|then|so|to do)\b/.test(named[1])) {
+    const target = named[1].trim();
+    if (CURRENT_THREAD.test(target)) return { kind: "read_thread" };
+    const title = cleanTarget(target).replace(/\s+(?:thread|conversation|chat)$/, "").trim();
+    if (title && title.split(" ").length <= 8) return { kind: "read_thread", target: title };
+  }
   if (DM_LIST.test(plain)) return { kind: "list", status: "open", channel: "direct messages" };
   if (DONE.some((re) => re.test(plain))) return { kind: "mark_done" };
   const list = LIST.exec(plain);

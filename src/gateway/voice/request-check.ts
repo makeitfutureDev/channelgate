@@ -1,0 +1,69 @@
+// What a voice may send the channel agent as a spoken request — the gateway's own check, for both
+// voices, before anything is posted into a thread.
+//
+// The briefings already say "send only requests" and "send the caller's complete words"; a live
+// voice model still sometimes dispatched a remark ("This is the first thread.") or the first half
+// of a sentence the recognizer cut short. Once posted, either one is a visible message in the
+// caller's thread under their name, and the agent answers it. So the gateway holds back the two
+// shapes it can recognise without guessing:
+//   - a REMARK: a whole utterance that only says where the caller is or acknowledges something;
+//   - a CUT-OFF request: one that stops on a word that cannot end a sentence ("…with the word",
+//     "…to the"), on an ellipsis or a dash, or with a quotation left open.
+// Both go back to the voice with a note instead of being sent; the voice asks the caller, and a
+// request the caller confirmed is sent with `confirmed` (the check is a pause, never a refusal).
+// Anything else is a request. The patterns are deliberately narrow: a false "request" costs what
+// it cost before this check, a false "remark" costs one spoken question.
+
+import { normalizeUtterance } from "./delegation-router.ts";
+
+export type SpokenRequestCheck =
+  | { kind: "request" }
+  | { kind: "remark" }
+  | { kind: "cut-off"; ending: string };
+
+// "This is the first thread", "that's the right channel", "I'm back", "OK thanks".
+const REMARKS = [
+  /^(?:so |ok(?:ay)? |and )?(?:this|that|it|here)(?: is|'s)(?: (?:the|my|our|a|an))? (?:(?:first|second|third|fourth|fifth|last|next|other|new|old|same|right|correct|wrong|current|main|original|sales|work) )?(?:thread|conversation|channel|chat|one|place)(?: (?:here|now|again))?$/,
+  /^(?:ok(?:ay)? |so )?(?:i'm|i am|we're|we are) (?:back|here|ready|listening|still here|in (?:the|this|that) (?:thread|conversation|channel))(?: now| again)?$/,
+  /^(?:ok(?:ay)?|ok(?:ay)? thanks|thanks|thank you|thanks a lot|great|cool|got it|alright|all right|perfect|nice|good|fine|understood|noted|sounds good|good (?:morning|afternoon|evening)|hello|hi|hey)$/,
+];
+
+// Words a spoken sentence does not end on: an article, a preposition that needs its object, a
+// conjunction, a possessive, or a word that announces what comes next ("the word", "called").
+// Words that do end ordinary requests are left out on purpose: "a" ("option A"), "her" ("give it
+// to her"), "about", "from", "in", "on", "then", "number", "code".
+const DANGLING = new Set([
+  "the", "an", "with", "to", "of", "for", "and", "or", "but", "nor", "into", "onto", "than", "as",
+  "my", "your", "our", "their", "its",
+  "if", "because", "whether", "unless", "although",
+  "word", "words", "phrase", "called", "named", "saying",
+]);
+
+/** Remark, cut-off request, or an ordinary request. */
+export function checkSpokenRequest(text: unknown): SpokenRequestCheck {
+  const raw = String(text ?? "").trim();
+  if (!raw) return { kind: "request" };
+  // Trailing "..." / "…" / a dash: the speaker trailed off.
+  if (/(?:\.\.\.|…|[-–—])\s*$/.test(raw)) return { kind: "cut-off", ending: raw.slice(-12).trim() };
+  // An opening quotation mark with no closing one: the quoted words were cut.
+  const straight = (raw.match(/"/g) || []).length;
+  const opened = (raw.match(/[“«„]/g) || []).length, closed = (raw.match(/[”»]/g) || []).length;
+  if (straight % 2 === 1 || opened > closed) return { kind: "cut-off", ending: raw.slice(-12).trim() };
+  const plain = normalizeUtterance(raw);
+  if (!plain) return { kind: "request" };
+  // A question is never a remark.
+  if (!/\?\s*$/.test(raw) && REMARKS.some((re) => re.test(plain))) return { kind: "remark" };
+  const words = plain.split(" ");
+  const last = words.at(-1) || "";
+  // One word ("the") is not a sentence at all; two or more ending on a dangling word were cut.
+  if (words.length >= 2 && DANGLING.has(last)) return { kind: "cut-off", ending: last };
+  return { kind: "request" };
+}
+
+// "yes", "yes send it", "correct", "da, trimite" — the caller confirming a request the voice
+// read back to them (used for GPT-Live, which can only answer by delegating again).
+const CONFIRM = /^(?:yes|yeah|yep|yup|sure|correct|right|exactly|that's right|that is right|that's it|go ahead|do it|send it|please do|confirm(?:ed)?|da|corect|exact|trimite)(?: (?:yes|please|send it|go ahead|do it|that's right|thanks|thank you|trimite|te rog))*$/;
+export function isConfirmation(text: unknown): boolean {
+  const plain = normalizeUtterance(String(text ?? "")).replace(/^(?:ok(?:ay)?|oh|um+|uh+)\s+/, "").trim();
+  return Boolean(plain) && CONFIRM.test(plain);
+}

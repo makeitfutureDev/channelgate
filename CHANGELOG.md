@@ -2,6 +2,15 @@
 
 ## 0.7.1 — in development
 
+- Voice calls: the gateway itself now holds back a remark ("This is the first thread.") or a
+  request cut off mid-sentence instead of posting it as a spoken request; the voice acknowledges
+  the remark or asks you to finish the request, and sends it once you confirm. After sending, the
+  voice says back what it sent, so a misheard word can be corrected. Asking "what's in my direct
+  messages?" or "read me …" is answered from your list or the thread and never posted as a task.
+  "Read me the last messages of the Otter thread" now reads that conversation without moving the
+  call (it was answered "I'm just a language model"), the voice knows the title of the thread it
+  is in, and a list says the real total, that only the most recent were read, and each
+  conversation's own channel. Applies to the Gemini and the ChatGPT voice.
 - Gateways with many conversations no longer lose their Slack connection under load. Every
   channel-settings read used to re-read and re-resolve every conversation's folder, so a
   deployment with ~190 conversations kept its main thread at 100% CPU, missed Slack's pings, and
