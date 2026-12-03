@@ -5128,6 +5128,9 @@ control-plane status.
   encoding only when the daemon dials the server. Header names are case-insensitively unique;
   duplicates, transport/MCP-reserved headers, control characters and overlong fields/URLs are
   rejected. Secret inputs reset after both success and refusal, including Slack retries.
+  In Slack Settings a field-syntax refusal (an invalid name, an HTTP URL, a short token) is
+  acknowledged at once with the error under its field, and the same form is then repainted with
+  the write-only inputs cleared; the page is never rebuilt before Slack is answered.
 - **In Slack too:** ⚙️ Settings → **MCP** lists the conversation's servers; **You** lists the
   viewer's own. Both are masked like the admin UI (server name, URL and last four token characters)
   and edited in place. The conversation's servers can be changed only by the channel's managers and

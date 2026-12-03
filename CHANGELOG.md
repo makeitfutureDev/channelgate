@@ -8,6 +8,9 @@
 - Slack Home: the **Mark All Done** result now always states how many threads were marked, skipped
   and failed, zeros included, like the browser dashboard. Before, it left out a zero skipped or
   failed count.
+- Slack Settings: adding a custom MCP server under **You** with an invalid name no longer fails
+  with "We had some trouble connecting". The error now appears under Name at once and the token or
+  consumer key box is cleared. The channel's own MCP form gets the same immediate answer.
 - Codex: a subagent that finishes while its sibling or the parent is still working now stops
   spinning on the progress card right away, with its elapsed time and tokens. Before, every Codex
   subagent row stayed "running" until the whole turn ended. Billing is unchanged: each subagent is

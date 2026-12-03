@@ -1052,12 +1052,19 @@ export async function handleSettingsFormSubmission({ ack, body, view, client }, 
     assertSettingsFormAllowed(state.form, { ...local, clicker });
     const problem = localSettingsFormProblem(state.form, values);
     if (problem) {
+      // Slack is answered first, with nothing awaited: building the page (the You page above all)
+      // takes store reads and a Slack lookup that can outlast Slack's three-second window, and a
+      // late answer is a "trouble connecting" error with no field message and the secret kept.
+      await ack({ response_action: "errors", errors: { [settingsFieldBlockId(state.form, problem.field, state.formSecretId)]: problem.error } });
+      // A custom MCP form carries write-only inputs (token, headers, query parameters) that a
+      // refusal must clear: repaint the same form with them rotated, the error under its field
+      // and the non-secret fields refilled.
       if (values.headers !== undefined || values.queryParams !== undefined) {
         const draft = Object.fromEntries(Object.entries(values).filter(([field]) => SETTINGS_DRAFT_FIELDS.includes(field)));
-        await ack({ response_action: "update", view: await rootView(local.entry, local.meta, { ...state, formSecretId: randomUUID(), formError: problem, formDraft: draft }, local.userIsAdmin, {}) });
-        return;
+        try {
+          await client.views.update({ view_id: view.id, view: await rootView(local.entry, local.meta, { ...state, formSecretId: randomUUID(), formError: problem, formDraft: draft }, local.userIsAdmin, {}) });
+        } catch { /* the field error is already shown; the next submission re-validates */ }
       }
-      await ack({ response_action: "errors", errors: { [settingsFieldBlockId(state.form, problem.field, state.formSecretId)]: problem.error } });
       return;
     }
   } catch (error) {

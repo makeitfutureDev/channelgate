@@ -8253,6 +8253,11 @@ action timestamps, redacted native UI captures and tool/result evidence; never r
   refusal and unchanged channel list. Delay the fixture address or roster response past 15 seconds;
   pass: prompt acknowledgement, timeout notice and no late write after the response completes.
   Cancel a Remove confirmation; the server remains.
+  Personal and channel invalid name (each auth type, Composio consumer key included): Slack accepts
+  the submission at once (no "We had some trouble connecting"), the error appears under Name, the
+  name, URL and auth type stay, the token or key input is empty, and the list is unchanged.
+  Automated: `test/slack-settings-secret-reset.test.js` ("an invalid custom MCP name is acknowledged
+  before any page render").
 - [ ] `SLACK-CMCP-04-Claude` and `SLACK-CMCP-04-Codex`: for each engine, as the personal owner,
   prompt "Call ping once on custom-qa and once on my-qa; report their markers without credentials."
   Pass: both tools return the fixture marker with scope-prefixed server names. As the other

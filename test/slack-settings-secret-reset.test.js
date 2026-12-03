@@ -114,11 +114,63 @@ test("local validation after an async refusal clears every credential input", as
   ui.type("token", "short");
   const visibleId = ui.input("token").block_id;
   const acks = await ui.submit(async () => assert.fail("local validation must prevent saving"));
-  assert.equal(acks[0].response_action, "update");
+  assert.equal(acks.length, 1);
+  assert.equal(acks[0].response_action, "errors");
+  assert.match(acks[0].errors[visibleId], /valid token/, "the refusal sits under the visible token field");
   assert.notEqual(ui.input("token").block_id, visibleId);
+  assert.equal(ui.value("token"), "");
   assert.equal(ui.input("token").element.initial_value, undefined);
-  assert.match(JSON.stringify(acks[0].view), /valid token/);
+  assert.match(JSON.stringify(ui.view()), /valid token/);
 });
+
+// Slack drops a view submission answered after three seconds ("We had some trouble connecting"):
+// a local refusal must be acknowledged before the page — slow on the You page — is rebuilt.
+for (const [scope, authType] of [["p", "composio"], ["c", "composio"], ["p", "bearer"]]) {
+  test(`an invalid custom MCP name is acknowledged before any page render, then the key is cleared (${scope}, ${authType})`, async () => {
+    const form = `cm-add:${scope}`;
+    const state = { channelId: "C_SECRET_RESET", slug: entry.slug, ownerId: "U_EDITOR", tab: scope === "p" ? "you" : "mcp", form };
+    let view = buildChannelSettingsView({}, state, { tab: state.tab, canManageCustomMcp: true });
+    const block = (field) => view.blocks.find((b) => b.block_id?.startsWith(`cgf_${field}_`));
+    const nameId = block("name").block_id;
+    const tokenId = block("token").block_id;
+    const values = {
+      [nameId]: { v: { value: "qa Invalid!" } },
+      [block("url").block_id]: { v: { value: "https://mcp.example.com/composio" } },
+      [block("authType").block_id]: { v: { selected_option: { value: authType } } },
+      [tokenId]: { v: { value: "dummy-synthetic-consumer-key" } },
+      [block("headers").block_id]: { v: { value: "" } },
+      [block("queryParams").block_id]: { v: { value: "" } },
+    };
+    const events = [];
+    const rootView = async (_entry, _meta, nextState) => {
+      events.push("render");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return buildChannelSettingsView({}, nextState, { tab: nextState.tab, canManageCustomMcp: true });
+    };
+    const acks = [];
+    await handleSettingsFormSubmission({
+      body: { user: { id: "U_EDITOR" } },
+      view: { ...view, id: "V_NAME", state: { values } },
+      ack: async (response) => { events.push("ack"); acks.push(response); },
+      client: { views: { update: async ({ view_id: viewId, view: next }) => { events.push(`update:${viewId}`); view = next; } } },
+    }, { context, rootView, save: async () => assert.fail("an invalid name must never be saved") });
+    assert.equal(events[0], "ack", "Slack is answered before the page is rebuilt");
+    assert.equal(acks.length, 1);
+    assert.equal(acks[0].response_action, "errors");
+    assert.deepEqual(Object.keys(acks[0].errors), [nameId], "the refusal sits under Name");
+    assert.equal(events.at(-1), "update:V_NAME", "the same view is repainted afterwards");
+    assert.notEqual(block("token").block_id, tokenId, "the key input is rotated, so Slack keeps no typed value");
+    assert.equal(block("token").element.initial_value, undefined);
+    assert.equal(block("name").block_id, nameId);
+    assert.equal(block("name").element.initial_value, "qa Invalid!");
+    assert.equal(block("url").element.initial_value, "https://mcp.example.com/composio");
+    assert.equal(block("authType").element.initial_option.value, authType);
+    assert.equal(JSON.stringify(view).includes("dummy-synthetic-consumer-key"), false);
+    assert.equal(parseSettingsMetadata(view.private_metadata).form, form);
+    const saved = scope === "c" ? (await store.getChannelMeta(entry.slug)).customMcps : (await store.getUser("U_EDITOR")).customMcps;
+    assert.equal((saved || []).some((row) => /invalid/i.test(row.name)), false);
+  });
+}
 
 test("a duplicate variable refusal clears the native value but retains non-secret fields", async () => {
   const ui = modal("var-add:p", { personalSecrets: [] });
