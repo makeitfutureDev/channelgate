@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- Activity: Ctrl/⌘-click on **Open in Slack** now opens the thread directly in the Slack web client
+  (`app.slack.com`). Before, it opened the workspace link, which stopped on Slack's "Redirecting… /
+  Launching" page and needed one more "open this link in your browser" click.
 - Codex: a subagent that finishes while its sibling or the parent is still working now stops
   spinning on the progress card right away, with its elapsed time and tokens. Before, every Codex
   subagent row stayed "running" until the whole turn ended. Billing is unchanged: each subagent is
