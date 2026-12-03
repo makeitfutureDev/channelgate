@@ -3419,7 +3419,10 @@ themselves, from a browser, without opening Slack Settings → You:
   ones).
 - **MCP servers** — their personal custom MCP servers (`my-<name>`, public HTTPS only unless an admin approved a private host:port, Bearer or
   Composio consumer key, up to five; edit keeps the stored token; custom-header entries can be
-  re-pointed or removed here and edited in Slack).
+  re-pointed or removed here and edited in Slack). The `mcp.save` API action also takes the
+  write-only `headers` and `queryParams` lists with the same semantics as Slack and the admin route:
+  an omitted list keeps the saved rows, an explicit `[]` clears them, a given list replaces them
+  (a blank value keeps that row's saved value); the snapshot reports only how many are set.
 - **Variables** — their personal environment variables: add (hidden by default, readable on
   request), replace (keeps type and allowed servers) and remove. Values are write-only.
 - **Skills** — the personal skill picker (the same list Slack offers; another person's personal

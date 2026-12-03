@@ -5048,7 +5048,10 @@ in a thread pinned to that engine (`/model claude` or `/model codex`).
   reply-mention preferences (new users off), Composio
   save/label/remove and the SDK-mode refusal, variable validation (reserved and invalid names),
   hidden/readable creation and type-preserving replace, MCP private-URL refusal and token-keeping
-  edits, mail-login verification and password keeping, skill availability (foreign personal
+  edits, MCP `headers`/`queryParams` lists through `mcp.save` (omitted keeps, explicit `[]` clears
+  each list independently, given rows replace, blank values keep, a Custom-mode entry keeps its
+  mode, malformed lists refused on their own field, no value in the snapshot; fails on the route
+  that forwarded only name/url/token/authType), mail-login verification and password keeping, skill availability (foreign personal
   skills refused), SSH key ownership, the authorize-before-write recheck, CSRF/Origin/cookie
   refusals, another session's CSRF token, revocation, the 48 KB settings body limit, and the
   browser script (one nonce script, no `innerHTML`, hostile text as text, no prefilled secret

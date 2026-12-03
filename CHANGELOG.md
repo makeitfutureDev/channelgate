@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- Activity Settings: saving a personal MCP server through the settings API now honours its
+  `headers` and `queryParams` lists. An explicit empty list clears the saved headers or query
+  parameters (before, it was ignored and they stayed); leaving a list out still keeps them.
 - Channels can be opened to **Everyone in this channel** (Slack, Teams and Google Chat; Settings →
   Access, `/settings access everyone`, or the gateway default for new channels). Anyone in the
   channel can then talk to the agent, including people the gateway never approved and members from
