@@ -1031,7 +1031,8 @@ Pass: every file passes. Covered there:
   threads and the hubs; a call started from one of the caller's own threads binds it with its
   Activity title, so the record, the receipt and a task announcement name it even when the call
   never moves (`test/voice-calls.test.js` "a call started from a thread records that thread with
-  its title"; live: start a call from a natively posted root, stay, hang up — Activity → Calls lists
+  its title" and "an older thread keeps its title … however many newer threads the caller owns",
+  25 newer owned threads; live: start a call from a natively posted root, stay, hang up — Activity → Calls lists
   that thread with its title, Claude and Codex); `search_conversations` with `everything` searches the current channel and
   the call can switch into and task such a thread; Teams threads are posted through Teams and the
   record through the caller's own Slack direct message.

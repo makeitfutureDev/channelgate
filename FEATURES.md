@@ -3262,7 +3262,8 @@ on `end_call`, or when the voice service drops. On every end the record receives
 and every hub a closing line (above), the call's receipt lists the threads visited and the call's
 hubs (each thread under the title the caller's Activity list shows for it, including the thread a
 call was started from — fixed 2026-12-03: that first thread was listed untitled unless the call
-moved back to it later; a thread outside the caller's own list stays untitled), the `usage` ledger gets a `gemini-live` / `voice-call` row priced from
+moved back to it later; the thread is looked up by its exact id, so one older than the newest 20 of
+the caller's threads keeps its title too; a thread outside the caller's own list stays untitled), the `usage` ledger gets a `gemini-live` / `voice-call` row priced from
 the Gemini audio and text rates, one line describing the call (date, duration, conversations,
 tasks) is saved to the caller's own DM channel memory when they have a DM folder, and
 `voice_call_started` / `voice_call_bound` / `voice_call_ended` events are logged. Gateway

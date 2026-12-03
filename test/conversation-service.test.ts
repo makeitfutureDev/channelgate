@@ -99,6 +99,11 @@ test("list is the person's own Activity list: status and search mapped, channel 
   const many = fixture({ snapshot: async () => ({ rows: Array.from({ length: 30 }, (_, i) => ({ channel_id: "C_WORK", thread_ts: `${i + 1}.000001`, title: `T${i}`, channelName: "c_work", last_message_ms: i })), unavailable: true }) });
   const capped = await many.service.list(many.me, { limit: 500 });
   assert.equal(capped.conversations.length, MAX_LISTED_CONVERSATIONS); assert.equal(capped.unavailable, true);
+  // An exact thread is narrowed to before the page is cut: the oldest of 30 is found, and only it.
+  const exact = await many.service.list(many.me, { status: "all", thread: "C_WORK:1.000001", limit: 1 });
+  assert.deepEqual(exact.conversations.map((c) => [c.id, c.title]), [["C_WORK:1.000001", "T0"]]);
+  assert.equal(exact.total, 1);
+  assert.equal((await many.service.list(many.me, { status: "all", thread: "C_OTHER:1.000001" })).conversations.length, 0, "a thread not in the person's list is not found");
 });
 
 test("admit asks the Activity rule: unknown conversation 404, not the person's 403, never wider", async () => {

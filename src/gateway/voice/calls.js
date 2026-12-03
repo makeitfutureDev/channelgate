@@ -650,7 +650,8 @@ export function createCallManager({
   async function listedTitle(call, channelId, threadTs) {
     if (!channelId || !threadTs) return "";
     const id = `${channelId}:${threadTs}`;
-    try { return (await conversations(call, { status: "all", channel: channelId, limit: MAX_LISTED_CONVERSATIONS })).conversations.find((c) => c.id === id)?.title || ""; } catch { return ""; /* a title is a courtesy */ }
+    // Looked up by its exact id, not found in a page of the newest: an older thread keeps its title.
+    try { return (await conversations(call, { status: "all", channel: channelId, thread: id, limit: 1 })).conversations.find((c) => c.id === id)?.title || ""; } catch { return ""; /* a title is a courtesy */ }
   }
 
   async function resolveSwitch(call, args) {
