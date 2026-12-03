@@ -54,7 +54,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/loop [stop]` — Show or stop this session’s loop.',
         '`/stop` or `/cancel` — Stop this session’s active and queued work and its loop. Send `stop active` to keep queued requests.',
         '`/clear` — Stop and clear this session. Your next request starts fresh.',
-        'Only the run author or an administrator may stop a request. New requests for the same session queue while I work, with Steer and Cancel buttons.',
+        'Anyone who may talk here can stop a session’s work, whoever asked for it. New requests for the same session queue while I work, with Steer and Cancel buttons.',
       ] },
     ] },
     { id: 'files', title: 'Files & voice notes', sections: [
@@ -124,7 +124,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         'Reactions work when Teams reaction events are enabled and delivered. If nothing happens, mention me with your request.',
       ] },
       { title: 'Stop or acknowledge', rows: [
-        '**🛑 Stop sign** — Stop the selected session’s active and queued work. Only its author or an administrator may stop it. You can also use `/stop` or `/cancel`.',
+        '**🛑 Stop sign** — Stop the selected session’s active and queued work, whoever asked for it. You can also use `/stop` or `/cancel`.',
         '**✅ Tick button (Checkmark button)** — Acknowledge a tracked reminder, including a second notice. Removing a reaction does not reopen an acknowledged reminder.',
         'Choose reactions in the Teams picker; typing a code as a message does not add a reaction.',
         'Admins can change activation reactions under Settings → Agent defaults → Message activation reactions.',

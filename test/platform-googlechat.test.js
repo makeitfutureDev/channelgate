@@ -634,7 +634,7 @@ test('stop commands and native buttons dispatch while an engine occupies the sam
   } finally { release(); await new Promise(resolve => setImmediate(resolve)); await transport.stop(); }
 });
 
-test('Google queued cancellation rechecks all authors and stays confined to its session', async () => {
+test('Google queued cancellation drops every author\'s queued request and stays confined to its session', async () => {
   let release;
   const blocked = new Promise(resolve => { release = resolve; });
   const received = [];
@@ -653,9 +653,10 @@ test('Google queued cancellation rechecks all authors and stays confined to its 
     const scope = { conversationId: 'gchat:spaces/AAA', sessionKey: 'spaces/AAA/threads/pending' };
     assert.deepEqual(await transport.connector.pendingForSession(scope), { count: 2, authors: ['ana@example.com', 'bob@example.com'] });
     assert.deepEqual(await transport.connector.pendingForSession({ ...scope, sessionKey: 'spaces/AAA/threads/other' }), { count: 0, authors: [] });
-    assert.deepEqual(await transport.connector.cancelPendingForSession({ ...scope, authorId: 'ana@example.com', authorIsAdmin: false }), { allowed: false, cancelled: 0 });
-    assert.equal((await transport.connector.pendingForSession(scope)).count, 2);
-    assert.deepEqual(await transport.connector.cancelPendingForSession({ ...scope, authorId: 'admin@example.com', authorIsAdmin: true }), { allowed: true, cancelled: 2 });
+    assert.deepEqual(await transport.connector.cancelPendingForSession({ ...scope, sessionKey: 'spaces/AAA/threads/other' }), { allowed: true, cancelled: 0 });
+    assert.equal((await transport.connector.pendingForSession(scope)).count, 2, 'another session\'s stop leaves this queue alone');
+    // Slack's stop rule: the admitted person who stops the session drops Bob's request as well as their own.
+    assert.deepEqual(await transport.connector.cancelPendingForSession(scope), { allowed: true, cancelled: 2 });
     assert.deepEqual(await transport.connector.pendingForSession(scope), { count: 0, authors: [] });
   } finally { release(); await new Promise(resolve => setImmediate(resolve)); await transport.stop(); }
   assert.deepEqual(received, ['first'], 'cancelled requests never invoke the engine');

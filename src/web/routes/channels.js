@@ -63,11 +63,13 @@ import {
   listMakeToolboxTools,
   resolveMakeToolboxUpdate,
 } from "../../gateway/make-toolbox.js";
-import {
-  filterConversationHumanMemberIds,
-  listConversationMemberRoster,
-  withChannelMembershipLock,
-} from "../../slack/members.js";
+import { withChannelMembershipLock } from "../../slack/members.js";
+// The live people of a conversation, on every chat system, through its connector (guest picker +
+// grant validation). Never the organization-wide user list.
+import { conversationGuestIds, conversationMemberRoster } from "../../platforms/member-roster.ts";
+import { liveConnector } from "../../platforms/live.js";
+import { platformOfConversation } from "../../platforms/ids.js";
+import { platformLabel } from "../../platforms/registry.js";
 import { invalidModelOrEffort, sanitizeMcps, sanitizeCodexMcps } from "./helpers.js";
 import { channelCodexHome } from "../../gateway/channel-codex-auth.js";
 import { engineLabel, modelBelongsToEngine } from "../../engines/registry.js";
@@ -146,7 +148,6 @@ export function maskChannelMeta(meta = {}) {
 }
 
 export function createChannelsRouter({
-  slack,
   testMakeToolbox = listMakeToolboxTools,
   getVpnStatus = getChannelVpnStatus,
   setVpnEnabled = setChannelVpnEnabled,
@@ -220,41 +221,15 @@ export function createChannelsRouter({
     }
   });
 
-  const currentChannelRoster = async (channelId) => {
-    const client = slack?.getClient?.();
-    if (!client) {
-      const error = new Error("Slack is disconnected; reconnect it to edit channel guest access.");
-      error.statusCode = 503;
-      throw error;
-    }
-    try {
-      return await listConversationMemberRoster(client, channelId, {
-        teamId: slack?.snapshot?.().teamId || "",
-      });
-    } catch {
-      const error = new Error("Could not load this channel's Slack members. Check the bot's channel access and Slack scopes.");
-      error.statusCode = 502;
-      throw error;
-    }
+  // The conversation's chat system is decided by its id (ids.js), and the live connector of that
+  // system answers (src/platforms/member-roster.ts): a disconnected system is a 503, a refused read
+  // a 502 naming that system's remedy — never another system's error or an org-wide fallback.
+  const rosterScope = (channelId) => {
+    const platform = platformOfConversation(channelId);
+    return { platform, connector: liveConnector(platform) };
   };
-
-  const validatedChannelGuests = async (channelId, requestedIds) => {
-    const client = slack?.getClient?.();
-    if (!client) {
-      const error = new Error("Slack is disconnected; reconnect it to edit channel guest access.");
-      error.statusCode = 503;
-      throw error;
-    }
-    try {
-      return await filterConversationHumanMemberIds(client, channelId, requestedIds, {
-        teamId: slack?.snapshot?.().teamId || "",
-      });
-    } catch {
-      const error = new Error("Could not load this channel's Slack members. Check the bot's channel access and Slack scopes.");
-      error.statusCode = 502;
-      throw error;
-    }
-  };
+  const currentChannelRoster = (channelId) => conversationMemberRoster(channelId, rosterScope(channelId));
+  const validatedChannelGuests = (channelId, requestedIds) => conversationGuestIds(channelId, requestedIds, rosterScope(channelId));
 
   // ── DMs (org templates + per-DM config) ─────────────────────────────────────
   function resolveDmUserId(slug, users) {
@@ -382,6 +357,8 @@ export function createChannelsRouter({
       // for the admin password. Only overwritten on save when a non-empty value is sent.
       for (const ch of channels) {
         ch.workDirConflict = conflicts.get(ch.slug) || null;
+        // The chat system's name, so the page can say whose members it is loading.
+        ch.platformLabel = platformLabel(platformOfConversation(ch.channelId));
         if (!ch.meta) continue;
         ch.meta = maskChannelMeta(ch.meta);
       }
@@ -398,12 +375,19 @@ export function createChannelsRouter({
       if (!entry || entry.isDM || entry.type === "im") {
         return res.status(404).json({ error: "unknown channel" });
       }
-      const [members, users] = await Promise.all([currentChannelRoster(req.params.channelId), getUsers()]);
+      const [roster, users] = await Promise.all([currentChannelRoster(req.params.channelId), getUsers()]);
+      // A row that is not selectable (a Google Group, a member the gateway cannot match yet) never
+      // carries approval flags: its id is not a gateway identity.
+      const known = (member) => member.selectable !== false ? users[member.id] : null;
       res.json({
-        members: members.map((member) => ({
+        platform: roster.platform,
+        platformLabel: roster.platformLabel,
+        complete: roster.complete,
+        notes: roster.notes,
+        members: roster.members.map((member) => ({
           ...member,
-          approved: Boolean(users[member.id]?.approved || users[member.id]?.isAdmin),
-          admin: Boolean(users[member.id]?.isAdmin),
+          approved: Boolean(known(member)?.approved || known(member)?.isAdmin),
+          admin: Boolean(known(member)?.isAdmin),
         })),
       });
     } catch (error) {

@@ -128,8 +128,8 @@ When Teams reaction events are enabled and delivered to the gateway, 👽 **Alie
 (`like`, or Unicode 👍 with an optional skin tone) is also accepted. Use the reaction picker;
 sending a shortcut as text does not add a reaction. Smile robot IDs remain recognized
 when Teams delivers them. **Stop sign** (`stopsign`)
-requests cancellation of that session’s active and queued work; only the author or an administrator
-can stop it. React to the original message or a bot reply to select the session.
+requests cancellation of that session’s active and queued work, whoever asked for it: anyone who
+may talk in the conversation can stop it, as on Slack. React to the original message or a bot reply to select the session.
 A message sent while its session is busy is queued and runs on its own; its queue card offers
 **Steer conversation** (interrupt the sender's own running request and answer this one next) and
 **Cancel request** (drop only this message). Only the sender or an admitted admin can use them. **Tick button**

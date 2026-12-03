@@ -14,6 +14,7 @@ const botId = '28:rx-bot';
 const owner = '29:rx-owner';
 const other = '29:rx-other';
 const admin = '29:rx-admin';
+const stranger = '29:rx-stranger';
 await setUser(owner, { approved: true });
 await setUser(other, { approved: true });
 await setUser(admin, { approved: true, isAdmin: true });
@@ -35,7 +36,7 @@ const stop = (conversation, target, user = owner) => normalized(activity(convers
 }));
 
 for (const source of ['native', 'graph']) for (const kind of ['personal', 'groupchat', 'channel']) {
-  test(`${source} Stop sign targets the ${kind} session, enforces ownership and cancels its queue`, async () => {
+  test(`${source} Stop sign targets the ${kind} session, any admitted person stops it (Slack's rule), an unapproved one cannot, and it cancels the queue`, async () => {
     const conversation = { id: `19:rx-${kind}@thread.v2`, conversationType: kind };
     const started = deferred(); const release = deferred(); let signal; let runs = 0;
     const f = fixture(async args => {
@@ -61,11 +62,12 @@ for (const source of ['native', 'graph']) for (const kind of ['personal', 'group
     // Wait for admission to the same lane, without timing assumptions.
     while (!f.posts.some(p => /Queued/.test(p.text))) await new Promise(r => setImmediate(r));
     try {
-      await f.ingest(await reactStop(other));
+      const refused = await f.ingest(await reactStop(stranger));
+      assert.equal(refused.skipped, 'unauthorized', 'an unapproved reactor never reaches the stop');
       assert.equal(signal.aborted, false);
-      assert.match(f.posts.at(-1).text, /Only the run author/);
-      await f.ingest(await reactStop(owner));
-      assert.equal(signal.aborted, true);
+      await f.ingest(await reactStop(other));
+      assert.equal(signal.aborted, true, 'an approved participant who is not the author stops it');
+      assert.ok(f.posts.every(p => !/Only the run author/.test(p.text)));
       await Promise.all([first, queue]);
       assert.equal(runs, 1, 'queued engine request must never start');
       assert.ok(f.posts.some(p => /Cancelled before starting/.test(p.text)));

@@ -1430,9 +1430,12 @@ function settingsBrowser(config, browser, theme, connections) {
     item.addEventListener("click", onClick);
     return item;
   }
-  function input(name, { type = "text", placeholder = "", value = "", max = 300, multiline = false } = {}) {
+  function input(name, { type = "text", placeholder = "", value = "", max = 300, multiline = false, secret = false } = {}) {
     const item = node(multiline ? "textarea" : "input", "settings-input");
     if (!multiline) item.type = type;
+    // Write-only boxes (every password input, plus a marked text area such as a variable's value)
+    // are emptied after a refusal, as in Slack; the other fields keep what was typed.
+    if (secret || type === "password") item.dataset.secret = "1";
     item.name = name; item.value = value; item.placeholder = placeholder;
     item.setAttribute("autocomplete", type === "password" ? "new-password" : "off");
     item.setAttribute("spellcheck", "false");
@@ -1478,7 +1481,7 @@ function settingsBrowser(config, browser, theme, connections) {
       for (const control of item.querySelectorAll("input")) values[control.name] = control.type === "checkbox" ? control.checked : control.value;
       for (const control of item.querySelectorAll("textarea")) values[control.name] = control.value;
       for (const control of item.querySelectorAll("select")) values[control.name] = control.value;
-      void send({ ...build(values), ...extra }, error);
+      void send({ ...build(values), ...extra }, error, item);
     });
     return item;
   }
@@ -1506,13 +1509,14 @@ function settingsBrowser(config, browser, theme, connections) {
   function lock(value) { for (const control of panel.querySelectorAll("input,textarea,select,button")) control.disabled = value; }
   // Starting a change locks the page instead of re-rendering it, so a refusal keeps what the
   // person typed and shows beside the form that caused it.
-  async function send(body, errorNode = null) {
+  async function send(body, errorNode = null, formNode = null) {
     if (busy || ended) return;
     busy = true; notice = ""; noticeKind = ""; paintStatus(); lock(true);
     if (errorNode) errorNode.textContent = "";
     panel.setAttribute("aria-busy", "true");
     const settle = (message) => {
       busy = false; lock(false); panel.setAttribute("aria-busy", "false");
+      if (formNode) for (const control of formNode.querySelectorAll("input,textarea")) if (control.dataset.secret === "1") control.value = "";
       if (errorNode) errorNode.textContent = message; else { notice = message; noticeKind = "error"; paintStatus(); }
     };
     try {
@@ -1728,7 +1732,7 @@ function settingsBrowser(config, browser, theme, connections) {
       const readableLabel = node("label", "settings-check"); readableLabel.append(readable, node("span", "", "Readable (the raw value is placed in the environment)"));
       add.append(form([
         ...(current ? [] : [field("Name", input("name", { max: 64, placeholder: "MY_API_KEY" }), "Uppercase letters, digits and underscores.")]),
-        field("Value", input("value", { multiline: true, max: 16384 })),
+        field("Value", input("value", { multiline: true, max: 16384, secret: true })),
         ...(current ? [] : [readableLabel]),
       ], current ? "Replace value" : "Add variable", (values) => ({ action: "variable.save", name: current ? current.name : values.name, value: values.value, ...(current ? {} : { readable: values.readable === true }) }),
       current ? { cancel: () => { editing = null; render(); } } : {}));

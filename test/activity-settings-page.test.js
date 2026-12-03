@@ -80,7 +80,7 @@ test("General renders hostile names as text and saves the reminder preference wi
   assert.ok(find(panel, "button", "Turn off"));
 });
 
-test("a refused save keeps the form and what was typed, and shows the reason beside it", async () => {
+test("a refused save keeps the form and the non-secret fields, empties the write-only value, and shows the reason beside it", async () => {
   const { panel, nav, requests } = browser(async (url, options) => options.method === "POST"
     ? reply({ error: "\"PATH\" is reserved.", field: "name" }, 400) : reply(snapshot()), { hash: "#variables" });
   await flush();
@@ -93,8 +93,34 @@ test("a refused save keeps the form and what was typed, and shows the reason bes
   assert.deepEqual(JSON.parse(requests.at(-1).options.body), { action: "variable.save", name: "PATH", value: "/tmp", readable: false });
   assert.ok(form.attached(panel), "the same form stays on the page");
   assert.equal(name.value, "PATH");
+  assert.equal(value.value, "", "the write-only value is typed again, as in Slack");
   assert.equal(name.disabled, false, "the page unlocks after a refusal");
   assert.equal(form.all().find((c) => c.className === "settings-error").textContent, "\"PATH\" is reserved.");
+});
+
+// SLACK-CMCP-03-ORD2 on the browser surface (the custom MCP form every chat system's people use):
+// an invalid name is refused under the form, the typed name, URL and authentication stay, the
+// consumer key box is empty and nothing reached the list.
+test("a refused custom MCP save keeps name, URL and authentication but empties the key", async () => {
+  const { panel, requests } = browser(async (url, options) => options.method === "POST"
+    ? reply({ error: "Name must be 1-32 characters: lowercase letters, digits and dashes, starting and ending with a letter or digit", field: "name" }, 400)
+    : reply(snapshot()), { hash: "#mcps" });
+  await flush();
+  const form = panel.all().find((c) => c.tag === "form");
+  const control = (name) => form.all().find((c) => ["input", "select"].includes(c.tag) && c.name === name);
+  control("name").value = "qa157f Invalid!";
+  control("url").value = "https://mcp.example.com/composio";
+  control("authType").value = "composio";
+  control("token").value = "synthetic-consumer-key-0000";
+  form.listeners.submit({ preventDefault() {} });
+  await flush();
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), { action: "mcp.save", name: "qa157f Invalid!", url: "https://mcp.example.com/composio", token: "synthetic-consumer-key-0000", authType: "composio" });
+  assert.ok(form.attached(panel), "the same form stays on the page");
+  assert.equal(control("name").value, "qa157f Invalid!");
+  assert.equal(control("url").value, "https://mcp.example.com/composio");
+  assert.equal(control("authType").value, "composio");
+  assert.equal(control("token").value, "", "the consumer key box is empty after the refusal");
+  assert.match(form.all().find((c) => c.className === "settings-error").textContent, /^Name must be/);
 });
 
 test("secret inputs are never prefilled, and access loss clears the page", async () => {

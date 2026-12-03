@@ -1,5 +1,38 @@
 # ChannelGate — Features
 
+## Slack `/home`; anyone in the conversation stops its work on Teams and Google Chat (0.7.1, 2026-12-03)
+
+- **`/home` on Slack** (`src/slack/message-pipeline.js`, `src/slack/home-command.ts`,
+  `src/gateway/chat-home.ts`). The overview Teams and Google Chat give — the conversations the
+  person may talk in (Slack App Home's Channels rule with Slack's membership proof for private
+  conversations, `gateway/home-conversations.ts`), their open conversations with permalinks (the
+  Activity list, through the conversation service) and a personal Activity sign-in link that
+  expires in 10 minutes (approved users and admins only) — now also answers on Slack, from the
+  same builder. Typed `/home` in the DM with the bot is a normal reply there; `@agent /home` in a
+  channel thread is an ephemeral (`chat.postEphemeral`, `ephemeralOnly`) shown only to the asker in
+  that thread, and a refused ephemeral is never re-posted into the thread (the thread hears only
+  "I couldn't reach you privately"). The installer manifest (`slack-app-manifest.json`) also
+  registers `/home` beside `/menu`, `/stop`, `/status-cg`, `/secrets` and `/model`, handled in
+  `app.js`: an ephemeral response, answered only where the conversation admits the person
+  (`isAuthorized()`), otherwise it says where to ask. Slack declares `homeOverview: "command"`;
+  App Home, Slack's own `/pending` and the follow-up digest are unchanged. No engine starts.
+- **Anyone in the conversation can stop its work on Teams and Google Chat, as on Slack**
+  (`src/platforms/conversation-controls.js`, `cancelPendingForSession` in
+  `src/platforms/msteams/transport.js` and `src/platforms/googlechat/transport.js`). Slack's
+  `stop`, 🛑, `/stop` and `/clear` (`stopRunsInChannel`, `abortRunsInChannel`) stop every running
+  and queued request of the thread for any sender the conversation admits. Teams and Google Chat
+  refused `/stop`, `/cancel`, `/clear` and 🛑 from anyone but the request's author or an
+  organization admin whenever another person's request was running or queued. Now the admission
+  gate (`isAuthorized()` before any command — admin, approved user under the conversation's access
+  policy, or a guest with a grant) is the whole check: the session's running request is aborted,
+  its lane's waiting requests never start, the durable queued rows are cancelled, and the loop
+  ends, whoever asked for them. An unapproved person or a guest without a grant is still refused
+  before any command, exactly as on Slack. Unchanged and identical on every surface: `stop active`
+  stops only your own running turn (admins: any), and a queued message's own Steer / Cancel
+  request card stays its sender's or an admitted admin's, like Slack's busy-thread card. Help
+  (`/help`, 🛑 Stop sign topic, `/tasks`), the gateway-usage guide and the docs say so.
+  → TEST-PLAN: Slack `/home` and stop-by-anyone on Teams and Google Chat.
+
 ## Teams and Google Chat: native reminder pings, no Teams delete markers, Slack's loop stop rule (0.7.1, 2026-12-02)
 
 - **Reminder and schedule pings in the surface's own mention form**
@@ -29,8 +62,8 @@
   `/clear` drop a thread's loop for any admitted sender. Teams and Google Chat refused `/stop`,
   `/cancel`, `/clear` and `/loop stop` from a non-admin when another person started the loop; any
   participant admitted to the conversation (`isAuthorized`, checked before any command) may now
-  stop it, a running tick included. Another person's running or queued REQUEST still needs its
-  author or an organization admin (the existing non-Slack request rule, unchanged).
+  stop it, a running tick included. (Since 2026-12-03 another person's running or queued request
+  follows the same Slack rule; see above.)
   → TEST-PLAN: Teams and Google Chat reminder pings, delete markers and loop stop.
 
 ## Teams and Google Chat: `/home` and `/pending` (0.7.1, 2026-12-02)
@@ -300,9 +333,9 @@ Slack adopts, and their `/stop` and `/clear` left a loop's pending tick armed. T
   the harness-reported window (in memory per session, as Slack's `/context`). **`/compact`** — a
   turn on engines that compact natively (Claude Code); otherwise answered with the harness's name
   and `/clear`.
-- **Stop rule (Slack parity, 2026-12-02):** any admitted participant may stop a loop with `/loop
-  stop`, `/stop`, `/cancel` or `/clear`; another person's running or queued request still needs its
-  author or an organization admin.
+- **Stop rule (Slack parity, 2026-12-02; requests too since 2026-12-03):** any admitted participant
+  may stop a loop with `/loop stop`, `/stop`, `/cancel` or `/clear`, and with `/stop`, `/cancel`,
+  `/clear` or 🛑 another person's running or queued request.
 - Routing: `/tasks`, `/context`, `/loop`, `/loop status|stop` take the Teams control lane and
   Google Chat's control lane (`GOOGLE_CHAT_CONTROL_COMMAND`); in unthreaded Google Chat spaces a
   quoted one reaches the quoted session. Teams `/help` moved topic detail behind `/help <topic>`
@@ -3444,6 +3477,9 @@ themselves, from a browser, without opening Slack Settings → You:
   write-only `headers` and `queryParams` lists with the same semantics as Slack and the admin route:
   an omitted list keeps the saved rows, an explicit `[]` clears them, a given list replaces them
   (a blank value keeps that row's saved value); the snapshot reports only how many are set.
+  `query` is accepted as another name for `queryParams` (so `query: []` clears too); sending both
+  with different contents is refused on the `queryParams` field. A malformed name is refused on the
+  `name` field before the URL's address lookup, for personal and channel servers alike.
 - **Variables** — their personal environment variables: add (hidden by default, readable on
   request), replace (keeps type and allowed servers) and remove. Values are write-only.
 - **Skills** — the personal skill picker (the same list Slack offers; another person's personal
@@ -3458,7 +3494,9 @@ set, requires the Activity session, Origin and CSRF token, changes only the sess
 (caller-supplied owners and roles are ignored) and rechecks the session after slow work (DNS,
 mail logins) before writing. Its JSON limit is 48 KB so a 16 KB variable value fits; other
 Activity routes keep 8 KB. A refusal returns `{ error, field }` and the page keeps the form and
-what was typed. Losing access clears the page.
+its non-secret fields; every write-only box (password-type inputs such as a token, consumer key or
+mail password, and a variable's value) is emptied and typed again, as in Slack Settings. Losing
+access clears the page.
 
 ## Personal automatic reply mentions (2026-11-13)
 
@@ -4322,6 +4360,10 @@ their normal streaming behavior.
   admin one, so before this the browser got the sign-in page instead of Geist and Geist Mono and
   fell back to system fonts. The rest of `/fonts/` (other Poppins weights, `OFL.txt`, the
   directory itself) stays session-gated.
+- Every other static file an Activity page loads (its sign-in and opening screens' Poppins
+  weights, the app manifest and icons, the passkey script, the calls bundle and the call worklet)
+  is either on that list or served by the `/activity` router ahead of the admin gate, so no
+  Activity page depends on an admin session for any asset.
 
 ## Low-severity hardening (security audit batch 5)
 
@@ -5300,7 +5342,7 @@ control-plane status.
   gateway user recorded from that person's delivered messages; the reacted message and its space
   are fetched to resolve thread and session. Start runs the reacted person's text as the reactor,
   or continues from the app's own answer; Stop and Tick ride the durable control queue, so Stop
-  interrupts a running turn and cancels queued work for its session (author or admin); Tick
+  interrupts a running turn and cancels queued work for its session (any admitted person, as `/stop`); Tick
   closes a tracked reminder. Freshness bounds (Stop 10 min, start 1 h, Tick 24 h), removal
   tombstones and queued-row withdrawal, event identity from reaction name + provider time, and the
   durable inbox's deduplication keep any reaction from acting twice or late. Unknown, ambiguous,
@@ -5422,8 +5464,8 @@ control-plane status.
   reactions. Plain Heart eyes and unnamed history stay inactive. Its separate persisted cutoff
   prevents newly recognized robot metadata replaying older history. Existing robot IDs remain supported alongside
   `stopsign` and `2705_whiteheavycheckmark`, plus Unicode/legacy aliases. Activation starts a request
-  as the reactor. Stop cancels only the selected session’s active and queued work with the same
-  author/admin checks as `/stop`. Channel replies and group quotes resolve to their stored root.
+  as the reactor. Stop cancels only the selected session’s active and queued work, with the same
+  admission rule as `/stop` (any admitted person, as on Slack, since 2026-12-03). Channel replies and group quotes resolve to their stored root.
   Tick closes a tracked reminder’s acknowledgment chain from its original or escalation message;
   reaction removal cannot reopen it. A tick on an ordinary message reports no pending reminder.
   Teams personal follow-up dismissal remains unavailable. All actions pass conversation admission,
@@ -8372,7 +8414,22 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   checklist. A successful save clears that pending edit; a failed save retains it for retry.
   Explicit guest edits still replace the list through current-member validation, and inherited
   approved access stays visibly checked after a save.
-  → TEST-PLAN: Channel access model; Admin UI.
+  **Every chat system (0.7.1):** the roster and the grant check come from the conversation's own
+  chat system through its connector (`memberRoster` capability + provider,
+  `src/platforms/member-roster.ts`), so a Google Chat space or a Teams chat/channel lists its people
+  too, the loading text names the system ("Loading current Google Chat members…") and a refused or
+  disconnected roster names that system and its remedy. Google Chat reads `spaces.members.list`
+  with app authentication (1,000 per page, pageToken paging, up to 10 pages, `showGroups=true`),
+  lists every joined person (bots and invited people excluded; a member without a display name
+  takes the gateway record's name), shows a Google Group as a disabled row marked as a group, and
+  marks people the gateway cannot match to an account yet (Google shares no e-mail with the app;
+  they become selectable after their first message to the app) as disabled too. A grant is saved
+  under the id a Google Chat message is authorized as: the gateway user whose recorded
+  `googleChatUserName` is that `users/NNN`, else the e-mail Google shared. Group memberships or a
+  page cap make the list say it is partial. Teams uses the Bot Framework conversation roster
+  (`29:` ids, bots dropped, guest and other-tenant accounts marked external); a 401/403 shows the
+  resource-specific consent remedy. Server-side guest validation uses the same roster on every
+  system. → TEST-PLAN: Dashboard guest roster on Google Chat and Teams.
 - Interactive permission approvals in Slack: a non-admin run that hits a non-allowlisted tool posts
   buttons in the thread — **Approve once**, **Approve for this thread**, **Approve forever** (persisted
   to `meta.approvedTools`; a channel manager's or admin's call since 2026-10-07), **Deny**. Only the
