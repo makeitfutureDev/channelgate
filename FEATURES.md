@@ -4267,7 +4267,7 @@ Generated `gateway-usage` and `channel-memory` guides satisfy shared and persona
 
 ## Environment output visibility
 
-- Reply streams, final replies, structured events and background-job logs honor the effective Hidden/Readable variable setting across organization, personal and channel scopes. Readable configuration such as public URLs remains shareable; hidden credentials and engine/service tokens remain redacted. A hidden value stays protected when another scope has a readable entry with identical bytes.
+- Reply streams, final replies, structured events and background-job logs honor the effective Hidden/Readable variable setting across organization, personal and channel scopes. Readable configuration such as public URLs remains shareable; hidden credentials, their egress placeholders (`cgph_…`) and engine/service tokens remain redacted. A hidden value stays protected when another scope has a readable entry with identical bytes.
 
 ## Public VPS sizing guide
 
@@ -6964,7 +6964,11 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   closes any row not already closed live and never closes one twice. Completed rows
   remain visible, elapsed/token/tool metadata appears when supplied, and
   failed/stopped/missing-terminal lifecycles close with an explicit warning instead of leaving a
-  spinner behind. The assistant shimmer also reports how many native agents are active. These
+  spinner behind. The assistant shimmer also reports how many native agents are active, and the
+  heartbeat row how many are still running; both count a child ONCE across every id it arrives
+  under (a Codex spawn call's id and the child's thread id are aliases), so a child that finishes
+  under its thread id stops counting at once — the same tracker drives the Google Chat heartbeat
+  (`src/platforms/running-subagents.ts`; Teams shows its typing indicator instead). These
   joined children are distinct from durable `run_agent_in_background` jobs, which retain their
   separate status-button message because they can outlive the turn. The card degrades quietly
   (answer keeps streaming) where task chunks can't render, and the whole reply falls back to a
@@ -8171,6 +8175,16 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   stopped mid-word until the run ended). A match that starts before the emit boundary is replaced
   whole, and a short value that is a prefix of a longer one stays pending until the longer one is
   decided, exactly like the egress response scrubber.
+- **Egress placeholders redact like values.** In a proxy-mode container a hidden secret is its
+  `cgph_…` placeholder, and printing it is printing the secret's stand-in: every placeholder a run
+  holds (the token as injected and its core, so the `sbp_<hex>` shape is covered too) joins that
+  run's redaction set (`resolveEgressRunEnv` → `redactionValues`), and the redactor also masks ANY
+  `cgph_` core by its shape (engine relay tokens, a nested CLI login, another scope's), at the egress
+  detector's word boundary. Replies, the live stream, progress/tool rows, stored answers,
+  background-job logs and agent mail read `[REDACTED]` for both engines on every chat surface.
+  What the process RECEIVES is unchanged — the placeholder still reaches its environment and the
+  proxy still swaps it on its declared hosts. The stream holds back at most a possible core
+  (`cgph_…` at a word boundary), never prose that merely ends in "c". → TEST-PLAN: CTR-08.
 - **Surfaces.** `/secrets` and a message shortcut in Slack, a 🔑 Variables button on every reply
   footer (including when the channel has none, so users can add the first), and a card on the
   channel's admin page. Managing them needs the same privilege as running
@@ -9249,7 +9263,7 @@ are retired, bullet by bullet; everything else stands.
   the `sk-ant-oat01-` shape (`containerClaudeCredential`), swapped on `api.anthropic.com` only.
   The per-attempt credential note names each protected name with its hosts, the unprotected ones
   and the withheld ones; `list_secrets` and the admin listings show "protected via egress proxy
-  (hosts)" / "unprotected (raw)"; the output redactor keeps every REAL value; `run_config` records
+  (hosts)" / "unprotected (raw)"; the output redactor keeps every REAL value and every placeholder; `run_config` records
   `networkEnforced`, `egress` (`proxy` / `proxy+raw` / `bridge` / `unavailable` / `host`) and the
   unprotected/withheld names. → TEST-PLAN: Egress proxy, placeholders and `--network none`.
 - **Thread-scoped settings (variables, MCP connections, skill additions).** A thread can carry its

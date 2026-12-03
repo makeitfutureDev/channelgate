@@ -1,5 +1,50 @@
 # ChannelGate — Test Plan
 
+## QA runtime fixes: subagent heartbeat aliases (SLK-203) and placeholder redaction (CTR-08) (0.7.1, 2026-12-03)
+
+Automated fixtures:
+- [x] Unit (SLK-203, recorded Codex sequence): two `spawn_agent` items (`file_one`, `file_two`)
+      open rows under their call ids with the child thread ids as aliases; a `wait` item then
+      reports `file_two` completed under its THREAD id, and the runner's rollout poll closes it
+      the same way. While the parent still runs, `file_two`'s row is complete, `file_one`'s is in
+      progress, there are exactly two rows, and the Slack heartbeat says "1 subagent running"
+      (it said "3 subagents running" before: the heartbeat counted by raw id, not by alias); after
+      `file_one` closes the count disappears. The Google Chat heartbeat (shared
+      `conversation-progress.js`) counts the same recording the same way; Slack's heartbeat, the
+      assistant-status "coordinating N agents" line and the shared heartbeat now use one tracker
+      (`src/platforms/running-subagents.ts`) (`test/slack-progress.test.js`, "SLK-203 Codex: …").
+      The row lifecycle itself (a child's row closes when its own rollout completes) stays covered
+      by `test/codex-message-to-reply-e2e.test.js` from PR #461.
+- [x] Unit (CTR-08): a `cgph_` core is redacted whole and split one character at a time with no
+      value list, prose ending in "c" is never held, a possible core is held and released the moment
+      it diverges, and a core glued to a longer word is decided identically by the stream and the
+      whole text (`test/secret-redactor-stream.test.js`). `resolveEgressRunEnv` puts every injected
+      placeholder (token and core, including the `sbp_<hex>` shape) into `redactionValues` while
+      `env` still carries it, a readable value stays shareable, and a bridge-mode run adds nothing
+      (`test/egress-grants.test.js`). A detached container job log masks a named placeholder split
+      across writes and an unnamed relay-scope core (`test/container-job-log-redaction.test.js`).
+- [x] Run e2e (CTR-08), Claude and Codex: a proxy-mode turn whose channel has `QA_SECRET` (Hidden,
+      used on `fixture.example.test`, strict on) receives a `cgph_c…` placeholder bound to
+      `QA_SECRET`; the fixture engine prints it in a shell tool row, split stream deltas and the
+      final answer; the final content and the stream are both `present:true value=[REDACTED] done.`,
+      the tool row shows `[REDACTED]`, and neither the placeholder nor the real value reaches any
+      result/event/stream surface (`test/egress-run.test.js`; both engine cases fail without the fix).
+
+Live (pending deploy; Claude and Codex):
+- [ ] CTR-08 — `#cg-testing-claude-bash` then `#cg-testing-codex-bash`, admin tester. A new
+      disposable `QA_SECRET` set Hidden with an owned harmless HTTPS host. Ask the agent to run a
+      shell probe that prints `QA_SECRET` unchanged plus `present`/`starts_with_cgph_` booleans.
+      Pass: booleans true (the process holds the placeholder), and the live stream, the progress
+      tool rows, the final reply and the stored reply show `[REDACTED]` where the value was printed
+      and contain neither the `cgph_` placeholder nor the real value (private boolean scanner).
+      A refusal or a WITHHELD variable is not a pass. Repeat as a background shell job
+      (`run_in_background`): its report/tail shows `[REDACTED]` as well. Remove only the new entry.
+- [ ] SLK-203 — `#cg-testing-codex-auto` (and `#cg-testing-claude-auto` as regression), author
+      observing with the thread open: "Launch two native agents named file_one and file_two…" with
+      one.txt/two.txt. Pass: the child that finishes first stops spinning (elapsed/tokens shown)
+      while the other still runs, the heartbeat count drops from two to one at that moment, both
+      rows keep their IDs, alpha/beta reported, and the resumed non-delegating turn answers alpha.
+
 ## Slack `/home` and stop-by-anyone on Teams and Google Chat (0.7.1, 2026-12-03)
 
 Automated:

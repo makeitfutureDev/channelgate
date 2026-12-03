@@ -2,6 +2,15 @@
 
 ## 0.7.1 — in development
 
+- Secrets: a hidden secret's proxy placeholder (`cgph_…`) is now redacted like the secret itself.
+  When an agent prints a hidden variable, the live stream, progress rows, final reply, stored
+  answer and background-job output show `[REDACTED]` instead of the placeholder, for Claude and
+  Codex on Slack, Microsoft Teams and Google Chat. The process still receives the placeholder, so
+  the egress proxy keeps swapping it for the real value on the secret's approved hosts.
+- Progress: the "N subagents running" heartbeat now drops a subagent as soon as it finishes even
+  when the engine reports the finish under a different id than the start (Codex spawn calls vs
+  child threads). Before, Slack could keep counting a finished Codex subagent until the turn
+  ended. Slack's heartbeat, its assistant status and the Google Chat heartbeat share one counter.
 - Activity Settings: a refused save now empties the write-only boxes (token, consumer key,
   passwords, a variable's value) and keeps the other fields, as Slack Settings does. A custom MCP
   server with an invalid name is refused before the address lookup, so the error under Name comes
