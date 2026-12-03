@@ -2,6 +2,19 @@
 
 ## 0.7.1 — in development
 
+- Slack: `/home` now works in Slack too, as on Teams and Google Chat. Send `/home` in your DM with
+  the bot, or `@agent /home` in a channel thread, to see the conversations you can talk in, your
+  open conversations and a personal Activity sign-in link that expires in 10 minutes. In a channel
+  only you see the answer. The app manifest also registers `/home` as a Slack command; existing apps
+  get it after re-importing the manifest, and the typed form works without that. App Home is
+  unchanged.
+- Teams and Google Chat: anyone who may talk in a conversation can now stop its work, as on Slack.
+  `/stop`, `/cancel`, `/clear` and the 🛑 reaction stop the running and queued requests of that
+  thread or session, whoever asked for them; before, only the person who asked or an admin could.
+  People who are not approved, and guests without access to that conversation, are still refused.
+  `stop active` and a queued message's own **Cancel request** button still act only for that
+  message's sender or an admin, as on Slack.
+
 - Gateways with many conversations no longer lose their Slack connection under load. Every
   channel-settings read used to re-read and re-resolve every conversation's folder, so a
   deployment with ~190 conversations kept its main thread at 100% CPU, missed Slack's pings, and
