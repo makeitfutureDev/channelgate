@@ -1,5 +1,67 @@
 # ChannelGate — Test Plan
 
+## Slack `/home` and stop-by-anyone on Teams and Google Chat (0.7.1, 2026-12-03)
+
+Automated:
+
+```sh
+node --test test/slack-home-command.test.js test/chat-home-pending.test.js test/slack-manifest.test.js test/session-controls.test.js test/platform-googlechat.test.js test/help-text.test.js
+```
+
+- Slack `/home` (`test/slack-home-command.test.js`, through the real `processMessageEvent`): Slack
+  declares `homeOverview: "command"` with `followupDigests: "history"` and `privateReplies:
+  "ephemeral"` unchanged; `@agent /home` in a channel thread → exactly one `chat.postEphemeral` to
+  the asker with that `thread_ts`, Slack mrkdwn, the channel listed, nothing posted with
+  `chat.postMessage`, no engine spawn; a refused ephemeral → only "couldn’t reach you privately" in
+  the thread, no conversation name; `/home` in the DM → one normal reply in the DM thread that
+  lists the channel and never the DM; an unapproved person → the normal access refusal, no
+  overview. The shared builder renders the Activity link and permalinks as Slack links
+  (`<url|label>`) and lists only Slack's own conversations. The registered `/home` slash command:
+  one ephemeral `respond`, Slack links, refused (`HOME_NOT_HERE`, nothing read) where the
+  conversation does not admit the person, a failed `respond` never retried publicly; `app.js`
+  handles the manifest's `/home` (`test/slack-manifest.test.js` pins the six commands).
+- Stop rule (`test/session-controls.test.js`, `test/platform-googlechat.test.js`): `/stop`,
+  `/cancel`, 🛑 and `/clear` from an approved non-admin who did not author the work abort another
+  person's running request, keep a request waiting in the lane from ever starting, cancel the
+  durable queue for the whole session and drop the loop; through the real Teams and Google Chat
+  ingest an unapproved person's `/stop` is refused (`unauthorized`) and the request keeps running,
+  then an approved non-author's `/stop` stops it. Google Chat `cancelPendingForSession` cancels
+  every author's queued rows of the session and none of another session's. Teams/Google Chat
+  `/help` states the new rule. Both new tests fail against the previous author-or-admin rule.
+
+Live acceptance (not executed from the development host):
+
+1. Slack fixture: the Slack test channel **S1** (public) and a private test channel **S2** that A
+   is not a member of; approved member A, admin B, unapproved member D; the DM between A and the
+   bot. Gateway Public URL set (Activity link). Run once with S1 on Claude and once on Codex only to
+   confirm no engine starts (engine-independent).
+   - `SLACK-HOME-01` — A in an S1 thread: `@agent /home`. Pass: one message marked "Only visible to
+     you" in that thread with *Conversations you can talk in* (S1, never S2), *Your open
+     conversations* (links open the threads) and **Open your Activity page** (signs A in; fails
+     after 10 minutes); B, watching S1, sees nothing new; no progress card, no engine turn.
+   - `SLACK-HOME-02` — A in the DM: `/home` (typed with the app's `/home` command not registered,
+     then — after re-importing the manifest — the registered command). Pass: the overview in the DM
+     (a normal reply, or the registered command's "Only visible to you" response); App Home still
+     opens unchanged.
+   - `SLACK-HOME-03` — D in S1: `@agent /home`. Pass: the ordinary access refusal / access-request
+     reply; no overview.
+2. Teams/Google Chat fixture: the Teams test channel **T1** and the threaded Google Chat test space
+   **G1**; approved non-admin A and C, admin B, unapproved member D. Run on Claude and on Codex
+   (the stop interrupts a live engine turn, so the engine can matter).
+   - `TEAMS-STOPANY-01` / `GCHAT-STOPANY-01` — A: "@bot Run sleep 180 in the shell, then reply
+     STOP_NOT_HONORED"; while it works A also queues "@bot reply QUEUED_NOT_CANCELLED" in the same
+     session. C sends "@bot /stop" in that session. Pass: "Stop requested for this session’s active
+     and queued work."; neither `STOP_NOT_HONORED` nor `QUEUED_NOT_CANCELLED` ever appears.
+   - `TEAMS-STOPANY-02` / `GCHAT-STOPANY-02` — repeat with C reacting 🛑 on A's request (reaction
+     events on), and with C sending "@bot /clear". Pass: same stop; `/clear` also says the session
+     was cleared.
+   - `TEAMS-STOPANY-03` / `GCHAT-STOPANY-03` — D sends "@bot /stop" (and reacts 🛑) while A's run
+     works. Pass: D gets the not-approved / access-request reply, A's run finishes normally.
+   - `TEAMS-STOPANY-04` — C clicks **Cancel request** on the queue card of A's queued message.
+     Pass: "This choice belongs to the person who sent that message." (unchanged, as Slack's card);
+     C's "@bot stop active" on A's running turn → "Only the run author or an organization admin can
+     stop this turn." (unchanged, as on Slack).
+
 ## Channel access "Everyone", access request cards and Google Chat text triggers (0.7.1, 2026-12-03)
 
 Automated fixtures: `test/channel-access-everyone.test.js` (isAuthorized "everyone" for approved,
@@ -94,7 +156,8 @@ Claude (Codex cannot pace a loop); the delete-marker case runs on Claude and on 
    stopped — removed 1 pending loop tick" and no further ticks. Repeat with C sending "@bot /stop"
    and "@bot /clear" on fresh loops: each stops the loop.
 7. `TEAMS-LOOPSTOP-02` (Claude, Codex) — while A's long request runs (no loop), C sends "@bot
-   /stop". Pass: refused ("Only the run author or an administrator …"); B's "@bot /stop" stops it.
+   /stop". Pass (Slack's rule since 2026-12-03): C's stop stops it ("Stop requested …"); an
+   unapproved D's "@bot /stop" is refused by the access gate.
 8. `GCHAT-LOOPSTOP-01` (Claude) — repeat 6 in the Google Chat test space (threaded).
 
 ## Teams and Google Chat `/home` and `/pending` (0.7.1, 2026-12-02)
@@ -110,7 +173,7 @@ node --test test/chat-home-pending.test.js test/activity-owner-link.test.js test
   throws and honours the display limit and the check budget. Slack App Home's Channels tab keeps its
   existing tests (private names only to members, failed lookups closed, cache, probe budget).
 - Capabilities: `privateReplies` Slack ephemeral / Teams direct-message / Google Chat viewer;
-  `homeOverview` Slack app-home / Teams and Google Chat command. Teams private delivery opens the
+  `homeOverview` Teams and Google Chat command (Slack too since 2026-12-03, beside App Home). Teams private delivery opens the
   personal chat through the source conversation and never posts in the room (none at all when the
   personal chat cannot be opened); Google Chat posts in place with `ephemeralTo` + `ephemeralOnly`
   and treats a public result as not delivered.
@@ -120,7 +183,8 @@ node --test test/chat-home-pending.test.js test/activity-owner-link.test.js test
   the 25 cap, the 60-read budget and an unconfirmed roster are stated; a failed list or Activity
   link is named. Answered privately: Teams pointer only in the room, Google Chat nothing in the
   room, a failed delivery or a surface without a private path never shows the overview in the room.
-  Slack: both commands pass through the shared dispatcher untouched.
+  Slack: `/pending` passes through the shared dispatcher untouched; `/home` is answered (since
+  2026-12-03, see the Slack `/home` section).
 - Through the real Teams intake with a live roster: `/home` in a channel names the shared
   conversation and the person's own open thread in the personal chat and never a conversation
   they are not a member of; the room gets only the pointer.
@@ -2042,9 +2106,8 @@ engine-specific cases.
    turn).** Put a slow instruction in GC-B's memory ("when asked for the checklist, count slowly
    to 60, one number per line"), send `@app ask #"Sales Team" run the checklist` from a GC-A
    thread. While GC-B's working message ticks, a second GC-B member (not an admin) writes
-   "@app /stop" in the new GC-B thread, then the tester does. Pass: the second member is told
-   "Only the run author or an administrator may stop or clear another person's active or queued
-   work." and the turn continues; after the tester's /stop both threads say "…could not answer:
+   "@app /stop" in the new GC-B thread. Pass (Slack's rule since 2026-12-03): the second member's
+   /stop stops it; both threads say "…could not answer:
    stopped in its thread", GC-B's working message reads "This turn ended without an answer", and a
    later "@app hello" in that GC-B thread is answered normally.
 
@@ -7974,8 +8037,9 @@ space and a DM; approved author A, approved non-admin B, admin C, and unapproved
 has sent the app at least one message (so their `users/…` id is recorded).
 - [ ] LIVE `GCHAT-REACT-STOP-CLAUDE-01` / `GCHAT-REACT-STOP-CODEX-01` (thread pinned to each engine
   separately): A mentions the app with `Run sleep 180 in the shell, then reply STOP_NOT_HONORED`.
-  While *Working on it* shows, B reacts 🛑 on the working message → "Only the run author or an
-  administrator may stop…" and the turn continues. A reacts 🛑 on the working message. Pass:
+  While *Working on it* shows, D (unapproved) reacts 🛑 → not-approved reply, the turn continues.
+  B (approved, not the author) reacts 🛑 on the working message (since 2026-12-03 any admitted
+  person stops it, as on Slack; before, the author A). Pass:
   within seconds "Stop requested for this session’s active and queued work." in the same thread,
   the turn ends, `STOP_NOT_HONORED` never appears. Repeat with C stopping A's turn, and in the DM.
 - [ ] LIVE `GCHAT-REACT-START-CLAUDE-01` / `GCHAT-REACT-START-CODEX-01`: B posts (no mention) `Reply

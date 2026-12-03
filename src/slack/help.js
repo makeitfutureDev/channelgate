@@ -18,7 +18,7 @@ export const HELP_TEXT =
   "• *Long-running work:* ask me to run it in the background. When this channel’s mode permits it, the gateway keeps the job alive after the current turn and reports back in this thread when it finishes. Container shell jobs start directly in Auto mode; host shell jobs require an admin’s exact-command approval.\n" +
   "• *SSH access:* when the host is configured for SSH, give me your `.pub` key, then say `enable SSH access for me` and `show my SSH connection instructions`. Users already allowed here can enable or revoke their own access without manager approval. Granting another person access needs a manager; containers with the operator home mounted cannot be opened through SSH.\n" +
   "• *Direct host work:* an organization admin can enable `/sudo` for one thread. Its admin messages run directly as the gateway daemon OS user, outside the channel container; non-admin messages to that thread are rejected. Use `/sudo off` to restore the normal container.\n" +
-  "• *Useful checks:* `/status` shows active runs, background jobs, and schedules; `/pending` shows threads waiting on your decision; `/model` chooses an enabled engine (including opt-in Qwen providers), model, and effort; `@agent :shortcut [:effort] task` picks a configured model for this thread, and `@agent :low|:mid|:high task` changes only the effort (the selectors may follow the mention anywhere in your message); `/mode` shows the channel's tool-access mode.\n\n" +
+  "• *Useful checks:* `/status` shows active runs, background jobs, and schedules; `/pending` shows threads waiting on your decision; `/home` privately lists your conversations, open work and an Activity link; `/model` chooses an enabled engine (including opt-in Qwen providers), model, and effort; `@agent :shortcut [:effort] task` picks a configured model for this thread, and `@agent :low|:mid|:high task` changes only the effort (the selectors may follow the mention anywhere in your message); `/mode` shows the channel's tool-access mode.\n\n" +
   "*Commands* (this thread/channel)\n" +
   "• `/menu` — show only the Files, Variables, and Settings buttons; use `@agent /menu` inside a channel thread\n" +
   "• `/help` — show this guide\n" +
@@ -29,6 +29,7 @@ export const HELP_TEXT =
   "• `/context` — token usage of the last turn\n" +
   "• `/resume` — terminal command to open this thread's session locally; `/resume <command or session id>` continues an existing session from this channel's folder in this thread\n" +
   "• `/pending` — threads where I'm waiting on your decision (alias `/followups`; bare `pending` / `my followups` work too)\n" +
+  "• `/home` — your overview, shown only to you: the conversations you can talk in, your open conversations, and a personal Activity sign-in link that expires in 10 minutes (in a channel thread use `@agent /home`; the App Home tab is unchanged)\n" +
   "• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings)\n" +
   "• `/harnesses` — which harnesses and licenses this channel may run on; an admin sets it with `/harnesses all` or `/harnesses harness:claude, <license name>` (Enterprise)\n" +
   "• `/compact` — compact this thread's history on engines that support it (Claude Code, including Qwen; Codex → use `/clear`)\n" +

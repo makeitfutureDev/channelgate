@@ -24,15 +24,17 @@ test('same-session work serializes; a different session runs immediately', async
   release.resolve(); await Promise.all([first, second]); assert.deepEqual(seen, ['first', 'other', 'second']);
 });
 
-test('only owner/admin can stop; cancellation prevents queued engine execution', async () => {
+test('any admitted participant can stop another person\'s work (Slack\'s rule); cancellation prevents queued engine execution', async () => {
   const controls = createConversationControls(); const started = deferred(); const stopped = deferred(); const notices = [];
   let signal; let queuedRan = false;
   const first = controls.execute({ message: message(), sessionKey: 'root', queued: async () => {}, work: async (s) => { signal = s; started.resolve(); await new Promise((r) => s.addEventListener('abort', r, { once: true })); stopped.resolve(); } });
   await started.promise;
   const second = controls.execute({ message: message(), sessionKey: 'root', queued: async (v) => notices.push(v), work: async () => { queuedRan = true; } });
   await args(controls, '/stop', { message: message('/stop', 'another-user'), authorIsAdmin: false, reply: async (v) => notices.push(v) });
-  assert.equal(signal.aborted, false); assert.match(notices.at(-1), /Only the run author/);
-  await args(controls, '/stop', { authorIsAdmin: false }); await stopped.promise; await Promise.all([first, second]);
+  await stopped.promise; await Promise.all([first, second]);
+  assert.equal(signal.aborted, true);
+  assert.ok(notices.some((v) => /Stop requested/.test(v)));
+  assert.ok(notices.every((v) => !/Only the run author/.test(v)));
   assert.equal(queuedRan, false); assert.ok(notices.includes('Cancelled before starting.'));
 });
 

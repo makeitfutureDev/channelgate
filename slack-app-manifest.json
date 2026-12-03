@@ -51,6 +51,12 @@
         "description": "Pick the harness, model and effort for this channel or just this thread",
         "should_escape": false,
         "url": "https://example.com/slack/commands"
+      },
+      {
+        "command": "/home",
+        "description": "Your conversations, open work and a private Activity link (only you see it)",
+        "should_escape": false,
+        "url": "https://example.com/slack/commands"
       }
     ],
     "shortcuts": [

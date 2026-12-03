@@ -134,7 +134,7 @@ export const slackAdapter = validatePlatformAdapter({
     proactiveDm: true,
     followupDigests: "history",
     privateReplies: "ephemeral",
-    homeOverview: "app-home", // the App Home tab; Slack's own `/pending` slash command stays as is
+    homeOverview: "command", // typed `/home` (message-pipeline.js), answered ephemerally; the App Home tab is separate and unchanged
     agentDirectory: true,
     codeChannels: "native",
     threadForks: true,
