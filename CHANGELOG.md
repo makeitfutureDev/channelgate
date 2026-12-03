@@ -22,6 +22,9 @@
   being dropped. Direct messages are no longer attempted for reaction subscriptions (Google refuses
   them), so the status line stops reporting them as failed spaces.
 
+- Activity: the Geist and Geist Mono fonts now load for members. They were behind the admin
+  sign-in, so a member's Activity page received the sign-in page instead and fell back to system
+  fonts. Only those two font files were made public; the rest of `/fonts/` stays gated.
 - Dependencies: `@composio/core` 0.30.0 → 0.33.0, `mcp-remote` 0.16.1 → 0.17.2 (also the
   runtime image pin, so the image is rebuilt on update), `nodemailer` 10.6.0 → 10.6.3 and
   `imapflow` 2.12.1 → 2.12.2. Supersedes Dependabot PR #438.
