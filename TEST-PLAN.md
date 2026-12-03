@@ -4534,6 +4534,23 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
   and (2) posts exactly one request on every engine and voice tried. This is the CALL-SWITCH-01
   "thread A stays clean" gate in isolation.
 
+## A voice call's starting list says how many conversations there are (2026-12-03)
+
+- Automated (prompt text; engine-independent): `test/voice-calls.test.js` "the call-start
+  briefing says how many open conversations the caller has in all" — with 253 open rows the Gemini
+  briefing reads "The caller has 253 open conversations in all; these are only the 8 most recent",
+  row 6 carries its own channel, the voice is told to say 253 and never 8, the ChatGPT briefing
+  says the same, a complete list says "in all, listed here", an unknown total claims no count, and
+  the `list_conversations` description says `total` is the count and the list is only the page.
+  Fails on the earlier briefing, which dropped the list's `total`.
+- Live acceptance — engine-independent (no channel engine runs; the voice reads only the
+  gateway's own list), once with Gemini voice and once with ChatGPT voice where a ChatGPT
+  sign-in exists. Fixture: Apps with more than 8 open Activity conversations (count N from the
+  Activity page). Start an unbound 📞 Call from Activity and ask "How many open conversations do I
+  have?" then "Read the first eight one by one with title, channel and status." Pass when the
+  voice says N (not 8) and every spoken channel equals that row's channel on the Activity page.
+  This is the CONV-SERVICE-ACTIVITY-01 voice leg.
+
 ## Mute and unmute a voice call by voice (2026-12-02)
 
 - Automated (engine-independent: no task is dispatched): `test/voice-mute-words.test.js` (whole

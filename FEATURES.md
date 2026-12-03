@@ -3211,7 +3211,9 @@ that asks for nothing ("This is the first thread", "I'm back", "OK") is answered
 itself and never posted into the thread; when it cannot tell, it asks. A call opened from a thread reads up to 40 recent messages (600
 characters each) before the voice says anything. A call is bound to one conversation and one
 thread at a time, or to none: an unbound call (the dashboard button) starts with the caller's
-eight most recent open conversations in its instructions and asks which to open. A channel
+eight most recent open conversations in its instructions, together with how many open
+conversations they have in all (so "how many do I have?" is never answered with the page size of
+eight), and asks which to open. A channel
 without a thread binds at the channel's **top level**: nothing is posted, and the first
 `run_task` posts the spoken request as a NEW channel message ("🎙️ *Name (voice call):* …", what
 a typed top-level @mention would be) whose thread the agent answers in and the call follows, so
