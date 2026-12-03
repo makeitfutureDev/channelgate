@@ -10613,14 +10613,27 @@ are retired, bullet by bullet; everything else stands.
   folder once per listing, avoiding repeated full-store filesystem scans during startup.
   Metadata writes reuse one projection reader while snapshotting followers, and startup folder
   audits canonicalize custom paths once per audit call rather than for every conversation pair.
-  The snapshot lasts only for that call: subsequent reads observe changed owners, authorization,
-  DM templates and filesystem paths while preserving the linked owner's shared policy.
-- A channel metadata write (`patchChannelMeta`, `saveChannelMeta`) and a single read
-  (`getChannelMeta`) work the same way: one snapshot of the stored rows and one work-folder
-  resolver (`createWorkDirResolver`, `src/gateway/folders.js`) per call. The resolver reads the
+  Reads (`getChannelMeta`, `listChannels`) share one snapshot of the stored rows and their
+  resolved folders until any `channel_meta` row is inserted, updated or deleted — a database
+  trigger counts every write, from any module or process (migration 69,
+  `channel_meta_version`) — and for at most one second (`WORKSPACE_SNAPSHOT_TTL_MS`), which
+  bounds how long a change outside the rows (a custom folder deleted or created, the
+  allowlisted root narrowed) takes to reach the owner projection. The projection is computed
+  on every read, so changed owners, authorization and DM templates apply at once. Reads inside
+  an open transaction neither use nor keep the snapshot. A snapshot groups its conversations by
+  folder once, so projecting every conversation costs one pass, not one pass per conversation.
+  Before this, every read parsed and resolved every conversation: on a 191-conversation
+  deployment the reads kept the daemon's event loop busy until Slack's Socket Mode missed its
+  pings, the reconnect left channels' membership unverified, and the five-second skills
+  reconciliation then re-read every conversation on each pass. A run's folder is still
+  resolved and re-checked at its own spawn, and a metadata write still projects from its own
+  transaction's rows.
+- A channel metadata write (`patchChannelMeta`, `saveChannelMeta`) takes one snapshot of the
+  stored rows and one work-folder resolver (`createWorkDirResolver`, `src/gateway/folders.js`)
+  per call. The resolver reads the
   allowlisted roots and the daemon-owned trees once and decides each distinct folder question
   once, keyed by every field the decision reads, so a save's replacement metadata is decided on
-  its own. Nothing is kept between calls. A function-form patch receives its own copy of the
+  its own. A write keeps nothing between calls. A function-form patch receives its own copy of the
   projected record, so an in-place edit of a linked setting is refused by the linked-setting
   check rather than altering the snapshot it is compared against.
 - The Slack membership sweeps (`src/slack/bot-membership.js`: mark every channel pending on
@@ -10725,7 +10738,7 @@ sandbox or a new runtime tool.
 
 - Conversation admission identity stays separate from engine-session identity: background/nested agents, known scheduled delivery threads and scheduled question continuations share the existing parent slot. An automation fire without a chat anchor uses its own stable logical conversation identity.
 - Slack archival survives delayed join delivery and concurrent access/runtime resets. Join restoration requires current membership; whole-record settings saves preserve lifecycle admission state. At startup and Socket Mode reconnect, configuration propagation and new runtime launches wait for a complete calling-bot membership snapshot. Missing removal/rejoin events are reconciled from all paginated public/private/group-DM memberships, with periodic reconciliation and retry on incomplete/error responses. A membership API failure pauses verification without falsely archiving channels.
-- A successful membership verification catches up only the channels it restored (bot re-invited while the gateway could not see it); a routine periodic check with unchanged membership performs no workspace writes. The daemon's non-forced workspace sync remembers the inputs each folder was last materialized from and skips unchanged folders, so a Socket Mode disconnect/reconnect (every channel pending and back) rebuilds nothing; forced boot/admin passes and targeted passes still rebuild. A sync pass checks shared-folder selection conflicts once for the whole pass instead of re-scanning every channel for every channel, and yields to the event loop between channels. A stored work folder that escapes the allowed root or is forbidden is reported once per channel and value, not on every lookup.
+- A successful membership verification catches up only the channels it restored (bot re-invited while the gateway could not see it); a routine periodic check with unchanged membership performs no workspace writes. The daemon's non-forced workspace sync remembers the inputs each folder was last materialized from and skips unchanged folders, so a Socket Mode disconnect/reconnect (every channel pending and back) rebuilds nothing; forced boot/admin passes and targeted passes still rebuild. A sync pass checks shared-folder selection conflicts once for the whole pass instead of re-scanning every channel for every channel, and yields to the event loop between channels. Within one pass (and one shared-folder compatibility check) each distinct grant list is resolved against the catalog once, instead of once per conversation. A stored work folder that escapes the allowed root or is forbidden is reported once per channel and value, not on every lookup.
 
 ## Slack Connect streaming and terminal session cleanup (2026-11-03)
 

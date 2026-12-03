@@ -271,9 +271,48 @@ function workspaceRows() {
     .map((row) => ({ slug: row.slug, meta: stripRetiredChannelFields(fromJson(row.data, {})) }));
 }
 
-export async function getChannelMeta(slug) {
+// Every metadata read projects the whole store (a conversation inherits its folder owner's
+// setup), so building that snapshot per read made one read cost a parse of every row plus a
+// folder resolution (realpaths, a settings read) for every conversation. Hot paths read every
+// conversation, which on a 191-conversation deployment pinned the event loop until Slack's
+// Socket Mode missed its pings and reconnected — and a reconnect queues more of the same reads.
+// The snapshot is reused while the stored rows are unchanged (a trigger counts every channel_meta
+// write, from any module or process) and for at most WORKSPACE_SNAPSHOT_TTL_MS, which bounds
+// how long a change OUTSIDE the rows (a custom folder deleted, the allowlisted root narrowed)
+// takes to reach the owner projection. The projection itself is recomputed on every read, so DM
+// template changes apply at once. A run's folder is still resolved and re-checked at its own
+// spawn; saves project from their own transaction's snapshot and never from this one.
+export const WORKSPACE_SNAPSHOT_TTL_MS = 1000;
+let workspaceSnapshot = null;
+
+function channelMetaVersion(db) {
+  return db.prepare("SELECT version FROM channel_meta_version WHERE id = 1").get()?.version ?? null;
+}
+
+async function workspaceReader() {
   const { createWorkDirResolver } = await import("../gateway/folders.js");
-  return createWorkspaceProjectionReader(workspaceRows(), createWorkDirResolver())(slug);
+  const db = getDb();
+  // Inside an open transaction the rows may be uncommitted and the counter may roll back to a
+  // value a later, different write reuses: read that transaction's own view and keep nothing.
+  if (db.isTransaction) return createWorkspaceProjectionReader(workspaceRows(), createWorkDirResolver());
+  const version = channelMetaVersion(db);
+  const now = Date.now();
+  const fresh = workspaceSnapshot && workspaceSnapshot.db === db && version !== null
+    && workspaceSnapshot.version === version && now - workspaceSnapshot.at < WORKSPACE_SNAPSHOT_TTL_MS;
+  if (fresh) return workspaceSnapshot.read;
+  const read = createWorkspaceProjectionReader(workspaceRows(), createWorkDirResolver());
+  workspaceSnapshot = { db, version, at: now, read };
+  return read;
+}
+
+// Tests and maintenance code that change folders or the allowlisted root outside channel_meta
+// and must observe it before the TTL passes.
+export function resetWorkspaceSnapshot() {
+  workspaceSnapshot = null;
+}
+
+export async function getChannelMeta(slug) {
+  return (await workspaceReader())(slug);
 }
 
 // `rows` is the write transaction's one snapshot of every conversation and `effectiveWorkDir` its
@@ -491,9 +530,8 @@ export async function patchChannelMeta(slug, patch) {
 
 // List all known channels by reading the index plus their meta (for the admin UI).
 export async function listChannels() {
-  const { createWorkDirResolver } = await import("../gateway/folders.js");
   const index = await getChannelsIndex();
-  const readWorkspace = createWorkspaceProjectionReader(workspaceRows(), createWorkDirResolver());
+  const readWorkspace = await workspaceReader();
   const out = [];
   for (const [channelId, entry] of Object.entries(index)) {
     const meta = readWorkspace(entry.slug);

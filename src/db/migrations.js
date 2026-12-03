@@ -1617,4 +1617,25 @@ export const migrations = [
       `);
     },
   },
+  {
+    version: 69,
+    up(db) {
+      // A counter every channel_meta write bumps, whichever module or process made it: the
+      // daemon's workspace snapshot (config/store.js) is reused until this changes, so a read
+      // after any write sees it, without parsing and resolving every conversation per read.
+      db.exec(`
+        CREATE TABLE channel_meta_version (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          version INTEGER NOT NULL
+        );
+        INSERT INTO channel_meta_version(id, version) VALUES (1, 0);
+        CREATE TRIGGER channel_meta_version_insert AFTER INSERT ON channel_meta
+          BEGIN UPDATE channel_meta_version SET version = version + 1 WHERE id = 1; END;
+        CREATE TRIGGER channel_meta_version_update AFTER UPDATE ON channel_meta
+          BEGIN UPDATE channel_meta_version SET version = version + 1 WHERE id = 1; END;
+        CREATE TRIGGER channel_meta_version_delete AFTER DELETE ON channel_meta
+          BEGIN UPDATE channel_meta_version SET version = version + 1 WHERE id = 1; END;
+      `);
+    },
+  },
 ];
