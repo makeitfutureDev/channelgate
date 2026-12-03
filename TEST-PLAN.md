@@ -4123,7 +4123,8 @@ Regression gate: historical reaction-only self-completion must dismiss the verif
   `test/activity.test.js` covers owner/workspace isolation, cursor pagination during a new
   completion, disabled voice, private membership loss and denied channel access, and that the
   call detail projects each visited thread's current access (`accessible`: true → false after
-  membership loss → true after it is restored).
+  membership loss → true after it is restored), and that a thread link redirects to the Slack web
+  client's thread route rather than the workspace permalink.
   `test/call-history-browser.test.js` exercises the real page in Chromium: empty state,
   31 receipts, expansion, literal hostile text, summary retry, failed older-page retry, reload
   and phone width without horizontal overflow, and that a thread the caller can no longer open
@@ -4134,7 +4135,9 @@ Regression gate: historical reaction-only self-completion must dismiss the verif
   X → Y → X. Open Activity → Calls. Expect one newest-first receipt, duration matching the
   hangup usage row, estimated voice USD matching that row (task costs excluded), an expandable
   summary with task outcomes/highlights, and exactly two thread links with aggregated time.
-  Click each link: expect its last segment post in the correct Slack thread. Remove A from the
+  Click each link: expect a new tab on the Slack web client's thread route
+  (`https://app.slack.com/client/<team>/<channel>/thread/<channel>-<threadTs>`) with the correct
+  thread open and its last segment post visible, and no "Redirecting… / Launching" page. Remove A from the
   private channel and reload the call's detail: that thread is listed as "no longer accessible"
   and is not a link, the other link still works, and a previously captured link to it answers
   403. Restore membership: the link returns. Restart, sign in

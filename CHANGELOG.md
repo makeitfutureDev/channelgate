@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- Activity → Calls: a thread link under "Threads visited" now opens the thread in the Slack web
+  client. Before, it opened the workspace permalink, which stopped on Slack's "Redirecting… /
+  Launching" page.
 - Codex: a subagent that finishes while its sibling or the parent is still working now stops
   spinning on the progress card right away, with its elapsed time and tokens. Before, every Codex
   subagent row stayed "running" until the whole turn ended. Billing is unchanged: each subagent is

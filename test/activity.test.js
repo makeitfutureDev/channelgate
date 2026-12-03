@@ -1684,7 +1684,8 @@ test("Activity call history paginates privately and opens actual segment posts a
   const link = mine.url + "/calls/call-30/thread/0";
   response = await f.request(link, { headers: mine.headers });
   assert.equal(response.status, 303);
-  assert.match(response.headers.get("location"), /p100000099\?thread_ts=100\.000001&cid=G_CALL/);
+  // The Slack web client's thread route, not the workspace permalink's launch page.
+  assert.equal(response.headers.get("location"), "https://app.slack.com/client/T_WORK/G_CALL/thread/G_CALL-100.000001");
   assert.equal((await f.request(mine.url + "/calls/foreign/thread/0", { headers: mine.headers })).status, 404);
   const projected = async () => (await (await f.request(mine.url + "/api/calls/call-30", { headers: mine.headers })).json()).threads.map(t => t.accessible);
   assert.deepEqual(await projected(), [true], "an accessible visited thread is projected as a link");

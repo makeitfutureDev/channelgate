@@ -2812,7 +2812,9 @@ are collected from new messages after installation, without a historical transcr
 Activity has a **Calls** page for the signed-in person's completed agent calls, newest first,
 with exact elapsed duration and estimated voice cost in USD. Expand a call for its overview,
 task results, conversation highlights and a unique list of visited threads with time spent in
-each. Thread links open the last call segment posted there and recheck current channel access,
+each. Thread links open that thread in the Slack web client (a new tab on Slack's
+`app.slack.com/client/…/thread/…` route, where the last call segment is posted; never the workspace
+permalink's "Redirecting… / Launching" page) and recheck current channel access,
 including private membership and admin-only thread restrictions. The expanded list itself also
 reflects current access: a visited thread the caller can no longer open is still listed, marked
 "no longer accessible", but is not a link; restoring access restores the link. Receipts belong to the caller
