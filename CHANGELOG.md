@@ -2,6 +2,17 @@
 
 ## 0.7.1 — in development
 
+- License card: an offline license payload (`CHANNELGATE_LICENSE_PAYLOAD`) that fails its
+  signature check is now reported as exactly that, with a new `payload_rejected` state and a
+  banner saying whether it was checked against the configured `CHANNELGATE_LICENSE_PUBLIC_KEY` or
+  against the embedded production key because that variable is not set. Before, the card said
+  "the ChannelGate platform is unreachable" (or nothing, without a key). A platform answer that
+  fails its signature check is no longer described as an unreachable platform either. Nothing it
+  grants changed: a rejected payload still grants only the no-key limits.
+- Saving organization instructions without an Enterprise license now answers with the reason
+  ("…requires an active Enterprise license.", code `enterprise_required`) instead of a bare
+  403 "bad request".
+
 - Gateways with many conversations no longer lose their Slack connection under load. Every
   channel-settings read used to re-read and re-resolve every conversation's folder, so a
   deployment with ~190 conversations kept its main thread at 100% CPU, missed Slack's pings, and

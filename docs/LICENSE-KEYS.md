@@ -140,6 +140,7 @@ raises a banner on the admin License card that says what happened and what to do
 | `expired` | the licence passed its own `expiresAt` | no-key tier, immediately |
 | `grace` | the platform is unreachable, within 14 days of the last success | the last verified tier (no-key tier if there has never been one) |
 | `expired_grace` | unreachable for more than 14 days | the last verified tier **until the next UTC month boundary**, then the no-key tier |
+| `payload_rejected` | `CHANNELGATE_LICENSE_PAYLOAD` is set but unreadable, malformed or fails its signature check, and no key verified online grants a tier | no-key tier |
 
 `invalid` and `revoked` drop immediately because the platform has positively stated that the key
 is not valid — that is a Section 3.2 statement, not a network problem. `expired` drops immediately
@@ -149,7 +150,15 @@ is checked *before* the unreachable lane and holds for an offline payload too �
 deployment's payload stops granting its tier the moment it expires, exactly as this page has always
 said it would. Only the *unreachable* path gets the month-boundary courtesy, because that failure
 is usually the Licensor's, not yours. A response whose signature does not verify is treated as
-unreachable in both directions: it can neither raise nor lower a tier.
+unreachable in both directions: it can neither raise nor lower a tier — but the banner says the
+platform's answer failed signature verification, not that the platform is unreachable.
+
+A rejected offline payload is named, never blamed on the network. The banner and the card's
+*Offline payload* line say whether it failed against the configured
+`CHANNELGATE_LICENSE_PUBLIC_KEY` (the payload was changed after signing, or signed for another key)
+or against the embedded production key because `CHANNELGATE_LICENSE_PUBLIC_KEY` is not set (the
+public key the payload was issued for is missing from the deployment). `payload_rejected` grants
+exactly what `no_key` (or a never-verified key) grants; it exists only so the reason is visible.
 
 ## Counting, exactly
 

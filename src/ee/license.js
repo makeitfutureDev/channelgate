@@ -32,6 +32,14 @@
 //   grace          | unreachable, verifiedAt within 14 days (or never yet)  | last verified tier
 //   expired_grace  | unreachable, verifiedAt older than 14 days             | last verified tier
 //                  |   …until the next UTC month boundary, then             | NO_KEY_LIMITS
+//   payload_rejected | CHANNELGATE_LICENSE_PAYLOAD is set but does not      | NO_KEY_LIMITS
+//                  |   verify, and nothing else grants a tier (no key, or a |
+//                  |   key that has never been verified online)             |
+//
+// `payload_rejected` only ever REPLACES a resolution that was already no-key limits with no
+// licence (`no_key`, or `grace` with nothing cached); it exists so the card names the rejected
+// payload instead of blaming an unreachable platform. It never grants or withholds anything the
+// older resolution did not.
 //
 // `invalid`/`revoked` drop to the no-key limits immediately: the platform has positively said the
 // key is not valid, which is a §3.2 statement, not a network hiccup. Only the UNREACHABLE path
@@ -47,6 +55,7 @@ import { fileURLToPath } from "node:url";
 import { getDb, metaGet, metaSet } from "../db/index.js";
 import { getLicenseKey, getSettings, saveSettings } from "../config/settings.js";
 import { licensePublicKeyPem, isPlaceholderKey } from "./license-public-key.js";
+import { describeOfflinePayloadRejection, offlinePayloadBanner, rejectedAnswerGraceBanner } from "./license-diagnostics.ts";
 import {
   GRACE_MS,
   NO_KEY_LIMITS,
@@ -67,7 +76,7 @@ const META_CACHE = "license_cache"; // { license, signature, verifiedAt, keyHash
 const META_LAST_CHECK = "license_last_check"; // { outcome, at, detail, keyHash }
 const META_VERIFY_GENERATION = "license_verification_generation";
 
-export const LICENSE_STATES = Object.freeze(["no_key", "valid", "invalid", "revoked", "expired", "grace", "expired_grace"]);
+export const LICENSE_STATES = Object.freeze(["no_key", "valid", "invalid", "revoked", "expired", "grace", "expired_grace", "payload_rejected"]);
 
 // In-process state-change notifications for the UI/tools ("license" event with { from, to,
 // status }). An EventEmitter, not a callback list, so more than one consumer can listen without
@@ -183,16 +192,40 @@ function decodePayload(raw) {
 
 let offlineWarned = false;
 
-export function offlineLicense(now = Date.now()) {
-  const parsed = decodePayload(process.env.CHANNELGATE_LICENSE_PAYLOAD);
-  if (!parsed) return null;
-  if (!isWellFormedLicense(parsed.license) || !verifySignature(parsed.license, parsed.signature)) {
-    if (!offlineWarned) {
-      offlineWarned = true;
-      console.warn("[license] CHANNELGATE_LICENSE_PAYLOAD is present but does not verify against the license public key — ignoring it");
-    }
-    return null;
+// Which public key a payload was checked against. "embedded" is the compiled-in production key a
+// deployment falls back to when CHANNELGATE_LICENSE_PUBLIC_KEY is unset.
+function publicKeySource() {
+  return String(process.env.CHANNELGATE_LICENSE_PUBLIC_KEY || "").trim() ? "configured" : "embedded";
+}
+
+// The one place the environment payload is judged: `null` when none is set, `{ parsed }` when it
+// verifies, `{ rejection }` (the reason, never the payload) when it is set but cannot be trusted.
+function inspectOfflinePayload() {
+  const raw = String(process.env.CHANNELGATE_LICENSE_PAYLOAD || "").trim();
+  if (!raw) return null;
+  const parsed = decodePayload(raw);
+  let problem = "";
+  if (!parsed || typeof parsed !== "object") problem = "unreadable";
+  else if (!isWellFormedLicense(parsed.license)) problem = "malformed";
+  else if (!verifySignature(parsed.license, parsed.signature)) problem = "signature";
+  if (!problem) return { parsed };
+  const rejection = describeOfflinePayloadRejection(problem, publicKeySource());
+  if (!offlineWarned) {
+    offlineWarned = true;
+    console.warn(`[license] CHANNELGATE_LICENSE_PAYLOAD is present but was rejected — ${rejection.reason}; ignoring it`);
   }
+  return { rejection };
+}
+
+// Why the configured offline payload was rejected, or null when there is none or it verifies. The
+// rejected payload still grants nothing; this only feeds the reason the admin card shows.
+export function offlinePayloadRejection() {
+  return inspectOfflinePayload()?.rejection || null;
+}
+
+export function offlineLicense(now = Date.now()) {
+  const parsed = inspectOfflinePayload()?.parsed;
+  if (!parsed) return null;
   const key = getLicenseKey();
   return {
     license: parsed.license,
@@ -293,8 +326,12 @@ function cachedLicenseExpired(cache, now) {
 
 // The whole gate, as a pure function of (key present?, cache, last check, clock). Exported so the
 // tests can drive it with a fake clock instead of waiting fourteen days.
-export function resolveLicenseState({ keyPresent, cache, lastCheck, now = Date.now() } = {}) {
+//
+// `offlineRejection` (from offlinePayloadRejection()) only renames the two resolutions that already
+// carry the no-key limits and no licence — see `payload_rejected` in the table above.
+export function resolveLicenseState({ keyPresent, cache, lastCheck, now = Date.now(), offlineRejection = null } = {}) {
   if (!keyPresent) {
+    if (offlineRejection) return payloadRejected(offlineRejection);
     return { state: "no_key", limits: NO_KEY_LIMITS, license: null, verifiedAt: "", reason: "" };
   }
 
@@ -343,6 +380,7 @@ export function resolveLicenseState({ keyPresent, cache, lastCheck, now = Date.n
   // No cache at all — a key we have never managed to verify. Grace, so a first boot behind a
   // proxy outage is not a lockout; the banner says the check has not landed yet.
   if (!haveCache) {
+    if (offlineRejection) return payloadRejected(offlineRejection);
     return { state: "grace", limits: NO_KEY_LIMITS, license: null, verifiedAt: "", reason: lastCheck?.detail || "never verified" };
   }
 
@@ -368,6 +406,10 @@ export function resolveLicenseState({ keyPresent, cache, lastCheck, now = Date.n
   };
 }
 
+function payloadRejected(rejection) {
+  return { state: "payload_rejected", limits: NO_KEY_LIMITS, license: null, verifiedAt: "", reason: rejection.reason, offlineRejection: rejection };
+}
+
 // "Is this deployment licensed at all?" — a key in Settings/env, or a signed offline payload.
 // Only used to word the refusal notices ("get a free key" vs "raise the limit"); the LIMITS
 // always come from the state machine.
@@ -376,7 +418,7 @@ export function isLicensed(now = Date.now()) {
 }
 
 function currentResolution(now = Date.now()) {
-  return resolveLicenseState({ keyPresent: isLicensed(now), cache: readCache(now), lastCheck: readLastCheck(now), now });
+  return resolveLicenseState({ keyPresent: isLicensed(now), cache: readCache(now), lastCheck: readLastCheck(now), now, offlineRejection: offlinePayloadRejection() });
 }
 
 // The one function the run gate calls. Reads only cached state — no network, no await on a check.
@@ -414,6 +456,9 @@ export function getLicenseStatus(now = Date.now()) {
     licenseKeyLast4: licenseKeyLast4(),
     licenseKeySource: getSettings().licenseKey ? "settings" : hasLicenseKey() ? "env" : "",
     offline: Boolean(offlineLicense(now)),
+    // A configured offline payload that was rejected, in every state — a key verified online can
+    // still be running next to a broken payload, and the card says so instead of staying silent.
+    offlinePayloadRejected: offlinePayloadRejection()?.reason || "",
     verifiedAt: r.verifiedAt || "",
     lastCheckAt,
     lastCheckOutcome: lastCheck?.outcome || "",
@@ -445,8 +490,10 @@ export function bannerFor(r) {
         level: "error",
         text: `This license expired${r.expiredAt ? ` on ${String(r.expiredAt).slice(0, 10)}` : ""}. The no-key limits apply until a renewed key is saved.`,
       };
+    case "payload_rejected":
+      return offlinePayloadBanner(r.offlineRejection);
     case "grace":
-      return {
+      return rejectedAnswerGraceBanner(r.reason, Boolean(r.license)) || {
         level: "warn",
         text: r.license
           ? "The ChannelGate platform is unreachable — running on the last verified tier. This lasts 14 days from the last successful check."

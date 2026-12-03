@@ -1,5 +1,38 @@
 # ChannelGate — Test Plan
 
+## License verification failures carry their real reason (OPS-11, 0.7.1, 2026-12-03)
+
+Automated: `node --test test/license-rejection-reason.test.ts test/license-state.test.js
+test/license-verify.test.js test/license-admin-api.test.js test/enterprise-organization-policy.test.js`.
+`license-rejection-reason` rebuilds the QA fixtures in process: an ALTERED offline payload (signed,
+then `expiresAt` changed) with a license key and an unreachable platform → `payload_rejected`,
+reason names the configured public key and "changed after it was signed", banner has no
+"unreachable"/"not been verified yet"; the same payload with `CHANNELGATE_LICENSE_PUBLIC_KEY` unset
+→ reason says the variable is not set and the banner tells the operator to set it; the altered
+payload with no license key → `payload_rejected` with a banner (was a silent `no_key`); unreadable
+and malformed payloads get their own reasons; every rejected fixture keeps tier `none`, no
+Enterprise feature and exactly the no-key limits; a verifying payload is unchanged (`valid`,
+Enterprise); an online-verified key next to a rejected payload stays `valid` and reports
+`offlinePayloadRejected`; the state-machine table proves `payload_rejected` only replaces `no_key`
+and never-verified `grace` with identical limits and leaves `valid`/cached `grace`/`invalid`/
+`revoked` untouched; a forged platform answer stays `grace` on the no-key limits with a banner
+naming the failed signature; and `PUT /api/settings` with new organization instructions answers
+`403 {error: "Organization-wide agent instructions requires an active Enterprise license.", code:
+"enterprise_required"}` and stores nothing, while unexposed errors stay masked.
+
+Live, engine-independent (QA case OPS-11, on the restartable channelgate-testing instance or an
+isolated `node src/start.js` daemon with `CHANNELGATE_PLATFORM_URL=http://127.0.0.1:9`):
+- [ ] Expired signed payload: `GET /api/license` → `expired`, banner "This license expired on …";
+      `PUT /api/org-secrets/QA_ORG_VAR` and `PUT /api/settings {agentsInstructions}` → 403
+      `enterprise_required` with the capability sentence.
+- [ ] Altered payload + key: `state=payload_rejected`, reason/banner name the failed signature
+      against the configured public key; no "unreachable"; same 403s with their sentences.
+- [ ] Valid QA-signed payload, `CHANNELGATE_LICENSE_PUBLIC_KEY` unset: `payload_rejected`, reason
+      says `CHANNELGATE_LICENSE_PUBLIC_KEY` is not set; same 403s.
+- [ ] Altered payload, no key: `payload_rejected` with the banner (not a silent `no_key`).
+- [ ] No license at all: `no_key`, no banner; boot log identical to the previous baseline.
+- [ ] Every fixture: tier `none`, no Enterprise feature, no-key limits (1 / 100 / 500 / 10 / 10).
+
 ## Channel access "Everyone", access request cards and Google Chat text triggers (0.7.1, 2026-12-03)
 
 Automated fixtures: `test/channel-access-everyone.test.js` (isAuthorized "everyone" for approved,

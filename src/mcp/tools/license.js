@@ -23,6 +23,8 @@ export function renderLicenseStatus(status, totals) {
     `• last verified: ${status.verifiedAt || "never"}${status.nextCheckAt ? ` · next check: ${status.nextCheckAt}` : ""}`,
   ];
   if (status.expiresAt) lines.push(`• expires: ${status.expiresAt}`);
+  // The banner already carries the reason when the rejected payload decided the state.
+  if (status.offlinePayloadRejected && status.state !== "payload_rejected") lines.push(`• offline payload: rejected — ${status.offlinePayloadRejected}`);
   if (status.tier !== "free" && status.limits.conversations !== null) lines.push(`• active channels per month: ${fmtLimit(status.limits.conversations)}`);
   if (totals) lines.push(`• this month (${totals.month}): ${totals.runs} AI message(s), ${totals.activeConversations ?? 0} active conversation thread(s) across ${totals.admitted} channel(s)`);
   return lines.join("\n");
