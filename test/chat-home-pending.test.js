@@ -56,7 +56,7 @@ test("the private path is a declared capability per surface", () => {
   assert.equal(platformSupports("slack", "privateReplies"), "ephemeral");
   assert.equal(platformSupports("msteams", "privateReplies"), "direct-message");
   assert.equal(platformSupports("googlechat", "privateReplies"), "viewer");
-  assert.equal(platformSupports("slack", "homeOverview"), "app-home");
+  assert.equal(platformSupports("slack", "homeOverview"), "command");
   assert.equal(platformSupports("msteams", "homeOverview"), "command");
   assert.equal(platformSupports("googlechat", "homeOverview"), "command");
   assert.equal(privateDeliveryFor({ platform: "msteams", isDM: true }), "here");
@@ -183,13 +183,18 @@ test("/home is answered privately; a failed private delivery never shows the ove
   assert.match(replies.at(-1), /only privately/);
 });
 
-test("Slack keeps its App Home and its own /pending: the shared dispatcher passes both through", async () => {
+test("Slack answers /home through the shared dispatcher and keeps its own /pending", async () => {
   const replies = [];
   const reply = async (text) => { replies.push(text); };
-  assert.equal(await dispatchPersonalCommand({ platform: "slack", actor: "U1", text: "/home" }, reply, homeDeps()), false);
-  assert.equal(await dispatchPersonalCommand({ platform: "slack", actor: "U1", text: "/pending" }, reply, homeDeps()), false);
-  assert.equal(await dispatchMessageText({ platform: "slack", actor: "U1", text: "/home", channelId: "C1", slug: "s", threadKey: "1.2", usage: "" }, reply), false);
-  assert.deepEqual(replies, []);
+  const sent = [];
+  const privately = { where: "in-place", send: async (text) => { sent.push(text); return { where: "in-place", conversationId: "C1", messageId: "e1", text }; } };
+  const slackDeps = homeDeps({ channels: async () => [{ channelId: "C123", slug: "slack", name: "slack-general", type: "channel", meta: {} },
+    { channelId: "teams:19:mine@thread.tacv2", slug: "mine", name: "Sales", type: "channel", meta: {} }], access: async () => ({ allows: () => true }) });
+  assert.equal(await dispatchPersonalCommand({ platform: "slack", actor: "U1", text: "/home", privately }, reply, slackDeps), true);
+  assert.match(sent[0], /slack-general/);
+  assert.doesNotMatch(sent[0], /\*\*Sales\*\*/, "only Slack's own conversations");
+  assert.equal(await dispatchPersonalCommand({ platform: "slack", actor: "U1", text: "/pending" }, reply, homeDeps()), false, "Slack's own /pending answers it");
+  assert.deepEqual(replies, [], "an ephemeral answer needs no pointer in the thread");
   assert.equal(await dispatchPersonalCommand({ platform: "msteams", actor: "29:p", text: "/home now" }, reply, homeDeps()), false, "only the bare command");
 });
 

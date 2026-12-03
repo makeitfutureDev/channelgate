@@ -80,18 +80,13 @@ export function createConversationControls() {
       {
         if (command === 'help') return await respond('Commands: /help, /home, /pending, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.');
         if (['stop', 'cancel', 'clear'].includes(command)) {
-          // The session's loop ends too. As on Slack, any admitted participant may stop a loop (its
-          // ticks, running or waiting, included); another person's REQUEST still needs its author
-          // or an administrator.
+          // Slack's rule (stopRunsInChannel): any participant the conversation admits — the
+          // `isAuthorized()` gate ingest ran before this command — may stop or clear the session's
+          // running and queued work, whoever asked for it, and its loop with it. Admission is the
+          // whole check; an unapproved person or a guest without a grant never reaches here.
           const loops = sessionLoopRows(message.conversationId, sessionKey);
-          const othersRequest = () => runQueue.handles(key).some(handle => handle.kind !== 'loop' && handle.authorId !== message.userId);
-          if (!authorIsAdmin && (othersRequest()
-            || pending.authors.some(author => author !== message.userId))) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
           if (runQueue.isClearing(key)) return await respond('This session is already being cleared.');
-          const cancelled = await cancelPendingForSession?.({ conversationId: message.conversationId, sessionKey, authorId: message.userId, authorIsAdmin });
-          if (cancelled?.changed) return await respond('This session’s queue changed while checking it. Please repeat the command.');
-          if (cancelled?.allowed === false) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
-          if (!authorIsAdmin && othersRequest()) return await respond('Only the run author or an administrator may stop or clear another person’s active or queued work.');
+          const cancelled = await cancelPendingForSession?.({ conversationId: message.conversationId, sessionKey });
           if (command === 'clear' && !runQueue.beginClear(key)) return await respond('This session is already being cleared.');
           // Durable first (as Slack's stop does): a tick waiting for the session finds its row gone.
           const droppedLoops = loops.length ? stopSessionLoops(message.conversationId, sessionKey) : 0;

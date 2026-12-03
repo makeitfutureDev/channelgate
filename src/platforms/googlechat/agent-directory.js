@@ -37,8 +37,9 @@ async function defaultLoadUsers() {
   return getUsers();
 }
 
-// users/NNN → gateway user id, for resource names that belong to exactly one recorded user.
-function identityMap(users = {}) {
+// users/NNN → gateway user id, for resource names that belong to exactly one recorded user. Shared
+// with the dashboard roster (member-roster.ts), so a guest grant is the id a message is checked as.
+export function googleChatIdentityMap(users = {}) {
   const map = new Map();
   const ambiguous = new Set();
   for (const [id, record] of Object.entries(users || {})) {
@@ -82,7 +83,7 @@ export function createGoogleChatAgentDirectory({ api, loadUsers = defaultLoadUse
       if (!isSpaceName(name)) return null;
       const memberships = await api.listMemberships(name, { maxPages: maxMemberPages });
       if (!Array.isArray(memberships)) return null;
-      const identities = identityMap(await loadUsers());
+      const identities = googleChatIdentityMap(await loadUsers());
       const members = new Set([GOOGLE_CHAT_APP_MEMBER]);
       for (const membership of memberships) {
         // A Google Group member brings readers the roster cannot enumerate: no proof possible.

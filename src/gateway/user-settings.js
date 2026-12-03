@@ -208,8 +208,16 @@ export async function applyUserSettingsChange(userId, input = {}, { authorize = 
       // Same write-only field semantics as Slack Settings → You and the admin route: an OMITTED
       // headers/queryParams list keeps the stored rows, an explicit [] clears them, given rows replace
       // them (a blank value keeps that row's stored value). Validation is patchCustomMcps' own.
+      // `query` is accepted as another name for `queryParams` (so `query: []` clears too, instead of
+      // being silently ignored); sending both with different contents is refused, never guessed.
       const fields = {};
       for (const key of ["headers", "queryParams"]) if (input[key] !== undefined) fields[key] = input[key];
+      if (input.query !== undefined) {
+        if (input.queryParams !== undefined && JSON.stringify(input.query) !== JSON.stringify(input.queryParams)) {
+          fail("Send the query parameters once, as queryParams.", "queryParams");
+        }
+        fields.queryParams = input.query;
+      }
       try {
         const servers = await saveUserCustomMcp(userId, { name, url, token, ...(authType ? { authType } : {}), ...fields }, { actor: userId, authorize });
         const saved = servers.find((item) => item.name === name.toLowerCase());

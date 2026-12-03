@@ -161,8 +161,9 @@ Then:
   destination audit-logged; **off** = only the engine endpoints and relayed MCPs. Raw CONNECT
   passthrough to ports 22/5432/6543 for hosts the channel declares (Supabase, GitHub SSH) when
   on. `NETWORK_POLICY_ENFORCED = true`.
-- `src/util/redact.js`: real values remain redacted (they should never appear); placeholders are
-  not secrets and are left alone. Response bodies of text content types are scrubbed for real
+- `src/util/redact.js`: real values remain redacted (they should never appear). Placeholders were
+  first left alone; since QA CTR-08 (owner decision) they are redacted from every output surface
+  too — the run's own by exact value, any other `cgph_` core by shape. Response bodies of text content types are scrubbed for real
   values as defense in depth.
 - Background jobs, schedules, API runs and the memory reviewer resolve placeholders at their own
   spawn as today (`background.js:455`).

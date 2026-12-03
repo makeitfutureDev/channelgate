@@ -1,5 +1,6 @@
-// The personal commands of the chat systems without a native home surface (`homeOverview:
-// "command"` and `followupDigests: "turns"` — Microsoft Teams and Google Chat today):
+// The personal commands typed in any conversation (`homeOverview: "command"` — Slack, Microsoft
+// Teams and Google Chat; `/pending` here only where `followupDigests: "turns"` — Teams and Google
+// Chat):
 //
 //   /home     the conversations this person may talk in (Slack App Home's Channels rule,
 //             src/gateway/home-conversations.ts, with this chat system's own membership proof),
@@ -11,8 +12,8 @@
 // Both are answered PRIVATELY (src/platforms/private-reply.ts): in the person's direct message
 // when asked there, otherwise wherever the surface declares a private answer may land; a surface
 // with no private path is told to ask in a direct message, and a failed private delivery never
-// falls back to the shared conversation. Slack keeps its App Home and its own `/pending`: on
-// surfaces that declare those, this module returns false and the text continues as before.
+// falls back to the shared conversation. Slack keeps its App Home tab beside `/home`, and its own
+// `/pending` (`followupDigests: "history"`): for that one this module returns false.
 import { getUser, listChannels } from "../config/store.js";
 import { getFollowupRemindersEnabled } from "../config/settings.js";
 import { logEvent } from "../util/logger.js";

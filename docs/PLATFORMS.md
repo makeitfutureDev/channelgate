@@ -320,8 +320,8 @@ short-circuit that.
   running jobs privately on both.
 - **Reactions** (with Setup step 8): the configured start emoji on a person's message runs its text
   as the **reactor**, and on the app's answer continues that task; 🛑 on the request or the working
-  message stops that session's active and queued work, including a turn already running (its
-  author or an admin); ✅ acknowledges a tracked reminder, or on any other message marks that
+  message stops that session's active and queued work, including a turn already running, whoever
+  asked for it (any person the conversation admits, as on Slack); ✅ acknowledges a tracked reminder, or on any other message marks that
   conversation done in the reactor's Activity (the starter) or dismisses it from their list (another
   participant). The reactor's `users/…` id maps to the
   gateway user whose messages Google has delivered before (unknown or ambiguous ids never act) and
@@ -674,7 +674,8 @@ Native settings dialogs are available; broadcast mentions remain unavailable.
   cutoff to prevent old reactions replaying on unrelated updates. Microsoft calls the green tick **Checkmark button**, ID
   `2705_whiteheavycheckmark`; Stop sign is `stopsign`. See the
   [Teams reactions reference](https://learn.microsoft.com/en-us/microsoftteams/platform/agents-in-teams/teams-reactions-reference).
-  Stop sign cancels the selected session’s active and queued requests, with author/admin checks.
+  Stop sign cancels the selected session’s active and queued requests, whoever sent them (any person
+  the conversation admits, as on Slack).
   Tick button acknowledges a tracked reminder from its original or second-notice message; removing
   it does not reopen the reminder. A tick on any other message of a session is the reactor's
   personal follow-up dismissal: the session's starter marks its Activity entry done, another
@@ -897,8 +898,9 @@ request's thread or quote it):
   harness's pacing as a durable, tick-budgeted schedule bound to this session and announces it.
   Each tick resumes the session in the same lane as people's turns — a tick waits for a running
   request and the reverse — and `/stop` or `/clear` end the loop too. As on Slack, anyone admitted
-  to the conversation may stop a loop (another person's running or queued request still needs its
-  author or an organization admin); `/settings` → Automations also lists it.
+  to the conversation may stop the session's loop and its running and queued requests, whoever
+  asked for them (`stop active` still stops only your own running turn unless you are an
+  organization admin, on every surface); `/settings` → Automations also lists it.
 
 ### Notes and limits
 
@@ -957,7 +959,7 @@ request's thread or quote it):
 | Approvals by signed link | ✅ (in addition to the buttons) | Pub/Sub connection: private links instead of buttons | native thread cards; no supplemental links |
 | Settings / variables in a dialog | ✅ modal | ✅ native dialog (HTTP endpoint connection) | ✅ task module |
 | Session commands | full Slack controls | native help/settings/files + text controls, `/tasks`, `/context`, `/compact`, `/loop` | text subset + `/tasks`, `/context`, `/compact`, `/loop` + native settings/files (branch) |
-| Personal overview and pending list | App Home, `/pending` | `/home`, `/pending` (private message in place) | `/home`, `/pending` (in the personal chat) |
+| Personal overview and pending list | App Home, `/home` (ephemeral), `/pending` | `/home`, `/pending` (private message in place) | `/home`, `/pending` (in the personal chat) |
 | Message actions (a message's own menu) | message shortcuts | ❌ (no message menu for Chat apps) | message extension: Ask, Browse files, Variables (manifest block) |
 | Reaction controls (start / stop / acknowledge) | ✅ | with Workspace Events (setup step 8) | with event delivery |
 | Composio SDK identities (Enterprise) | ✅ | ✅ | ✅ |

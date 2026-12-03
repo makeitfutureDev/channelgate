@@ -18,6 +18,9 @@ import { assertEngineSelectable } from "../engines/selection.js";
 // connectAndWire scope, so the whole turn path is reachable by tests. app.js owns the Bolt app
 // and event registrations and delegates here; this module must never import ./app.js.
 import { dispatchChatFeature, dispatchMessageText } from "../gateway/chat-feature.ts";
+import { HOME_COMMAND } from "../gateway/personal-commands.ts";
+import { privateReplyFor } from "../platforms/private-reply.ts";
+import { asConnector } from "../platforms/notify.js";
 import { getChannelEntry, upsertChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUser, getUsers, setUser, isAdmin, isApproved } from "../config/store.js";
 import { engineSupports, engineLabel, harnessOf, ENGINE_IDS } from "../engines/registry.js";
 import { HARNESS_IDS } from "../engines/license-state.js";
@@ -852,7 +855,7 @@ const slackMessages = {
           const sudo = parseSudoCommand(text);
           if (sudo?.task && !sudo.invalid) return true;
         }
-        if (command || isStopCommand(text) || isStopActiveCommand(text) || isPendingCommand(text)) return false;
+        if (command || isStopCommand(text) || isStopActiveCommand(text) || isPendingCommand(text) || HOME_COMMAND.test(text)) return false;
         // A queued task keeps its attachment context; bare /next needs the usage hint, not an
         // inferred old file masquerading as the missing task. Explicit current files still win.
         const next = parseNextCommand(text);
@@ -954,6 +957,19 @@ const slackMessages = {
     if (!sudo && files.length === 0 && isPendingCommand(prompt)) {
       await client.chat.postMessage({ channel: event.channel, ...threadOpts, text: await buildPendingReportForUser(client, event.user, botUserId) });
       return;
+    }
+
+    // `/home` — the person's own overview: the conversations they may talk in, their open
+    // conversations and a 10-minute Activity sign-in link, from the builder Microsoft Teams and
+    // Google Chat use (gateway/chat-home.ts). Answered privately: a normal reply in their DM, an
+    // ephemeral one in a channel thread. A refused ephemeral never falls back to the shared
+    // thread. App Home is a separate surface and stays as it is.
+    if (!syntheticFork && !sudo && files.length === 0 && HOME_COMMAND.test(prompt)) {
+      const { dispatchPersonalCommand } = await import("../gateway/chat-home.ts");
+      const privately = privateReplyFor(asConnector(client), { platform: "slack", isDM, conversationId: event.channel,
+        rawConversationId: event.channel, threadKey: replyTs || "", userId: event.user });
+      if (await dispatchPersonalCommand({ platform: "slack", actor: event.user, actorName: (await getUser(event.user))?.name || "",
+        text: prompt, connector: client, privately }, (text) => client.chat.postMessage({ channel: event.channel, ...threadOpts, text }))) return;
     }
 
     // In-thread control commands (/clear, /model, /effort, /context, /pending, /help, /compact).

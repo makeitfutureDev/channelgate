@@ -1,4 +1,5 @@
 import { runtimeStatusLabel } from "../gateway/model-info.js";
+import { createRunningSubagents } from "./running-subagents.ts";
 
 // Show identifiers only: tool arguments, results and reasoning payloads never belong in status.
 function identifier(value) {
@@ -66,8 +67,7 @@ export function createConversationProgress({ connector, message, placeholder, ad
   let stopped = false;
   let dirty = false;
   let scheduled = null;
-  const agents = new Set();
-  const aliases = new Map();
+  const agents = createRunningSubagents();
 
   const update = () => {
     if (stopped) return;
@@ -115,12 +115,7 @@ export function createConversationProgress({ connector, message, placeholder, ad
     },
     event(event) {
       if (stopped) return;
-      if (event?.kind === "agent_activity") {
-        const identities = [event.id, ...(event.aliasIds || [])].filter(Boolean).map(String);
-        const key = identities.map((id) => aliases.get(id)).find(Boolean) || identities[0] || String(event.name || "agent");
-        for (const id of identities) aliases.set(id, key);
-        if (event.status === "running") agents.add(key); else agents.delete(key);
-      }
+      if (event?.kind === "agent_activity") agents.apply(event);
       // The CLI reported the model it actually runs; it fills in only what nothing configured.
       if (event?.kind === "runtime_model" && event.model && runtimeFacts && !runtimeFacts.model) {
         runtimeFacts = { ...runtimeFacts, model: event.model };

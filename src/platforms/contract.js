@@ -119,12 +119,18 @@ export const CAPABILITY_SPEC = Object.freeze({
   privateReplies: { default: "none", values: ["none", "ephemeral", "viewer", "direct-message"] },
   // A person's own overview: the conversations they may use, their open conversations and a link
   // to the Activity page.
-  //   "app-home" — the platform's own home surface (Slack App Home); there is no typed command
-  //   "command"  — the typed `/home`, answered privately (src/gateway/chat-home.ts)
+  //   "command"  — the typed `/home`, answered privately (src/gateway/chat-home.ts). A surface may
+  //                ALSO have its own home tab (Slack App Home), which this does not describe.
+  //   "app-home" — only the platform's own home surface; the typed command is left to that surface
   //   "none"     — not available
   homeOverview: { default: "none", values: ["none", "app-home", "command"] },
   // Live metadata and complete membership proof for audience-scoped specialist discovery.
   agentDirectory: { default: false },
+  // The live people of one conversation for the admin dashboard's guest picker and the server
+  // check that keeps a guest grant (`meta.allowedUsers`) to current members: the connector's
+  // `memberRoster` provider (src/platforms/member-roster.ts). Without it guest access is not
+  // editable from the dashboard — never answered from an organization-wide user list.
+  memberRoster: { default: false },
   // Dedicated one-task conversations opened from a channel thread (`open_code_channel`):
   //   "none"   — not available (the tools do not register)
   //   "native" — the platform's own code-channel API: a channel-wide session that answers without

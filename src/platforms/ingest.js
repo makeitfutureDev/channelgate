@@ -275,7 +275,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       const pendingAdmission = pending => eligiblePendingMessage(adapter.id, pending, entry.slug, sessionKey);
       const pendingControls = {
         pendingForSession: connector.pendingForSession ? scope => connector.pendingForSession({ ...scope, isEligible: pendingAdmission }) : null,
-        cancelPendingForSession: connector.cancelPendingForSession ? scope => connector.cancelPendingForSession({ ...scope, isEligible: pendingAdmission }) : null,
+        cancelPendingForSession: connector.cancelPendingForSession ? scope => connector.cancelPendingForSession(scope) : null,
       };
       if (typed && onCommand && await onCommand({ message, sessionKey, entry, meta, authorIsAdmin, reply, replyCard, controls, ...pendingControls })) return { command: true };
       if (typed && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, ...pendingControls })) return { command: true };

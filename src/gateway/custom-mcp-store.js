@@ -23,6 +23,8 @@ function hostOf(url) {
 
 /** Add or update one of a channel's custom MCP servers. Returns the masked list. */
 export async function saveChannelCustomMcp(slug, { name, url, token, authType, headers, queryParams } = {}, { actor = "", lookup, authorize, privateHosts = getPrivateMcpHosts() } = {}) {
+  // A malformed name is refused before the address check, which can wait on DNS.
+  normalizeCustomMcpName(name);
   const checkedUrl = await assertPublicCustomMcpUrl(url, { privateHosts, ...(lookup ? { lookup } : {}) });
   // Interactive surfaces may need to re-check access after the asynchronous DNS check.
   if (authorize) await authorize();
@@ -54,6 +56,7 @@ export async function listUserCustomMcps(userId) {
 /** Add or update one of a person's own custom MCP servers. Returns the masked list. */
 export async function saveUserCustomMcp(userId, { name, url, token, authType, headers, queryParams } = {}, { actor = "", lookup, authorize, privateHosts = getPrivateMcpHosts() } = {}) {
   if (!userId) throw new Error("No user to change.");
+  normalizeCustomMcpName(name);
   const checkedUrl = await assertPublicCustomMcpUrl(url, { privateHosts, ...(lookup ? { lookup } : {}) });
   // Interactive surfaces may need to re-check access after the asynchronous DNS check.
   if (authorize) await authorize();

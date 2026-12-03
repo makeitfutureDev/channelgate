@@ -13,7 +13,8 @@ import {
   channelGuestAcceptedIds,
   channelGuestSavePatch,
   diffSettingsPayload,
-  loadChannelGuestOptions,
+  loadChannelGuestRoster,
+  channelGuestLoadingText,
   reconcileChannelMeta,
 } from "./admin-state.js";
 import { conversationTemplates, saveConversationTemplate, templateConfig } from "./admin-conversation-templates.js";
@@ -2213,11 +2214,17 @@ function renderChannelDetail(ch) {
   usersBox.dataset.changed = "";
   usersBox.addEventListener("change", () => { usersBox.dataset.changed = "1"; });
   usersBox.classList.add("empty");
-  usersBox.textContent = "Loading current Slack members…";
-  loadChannelGuestOptions(api, ch.channelId)
-    .then((memberItems) => {
+  const platformName = ch.platformLabel || "";
+  usersBox.textContent = channelGuestLoadingText(platformName);
+  card.querySelector(".ch-users-help").textContent = `Only current human members of this ${platformName ? `${platformName} ` : ""}conversation are shown, including external guests.`;
+  const usersNotes = card.querySelector(".ch-users-notes");
+  loadChannelGuestRoster(api, ch.channelId)
+    .then(({ items, notes }) => {
       if (!usersBox.isConnected) return;
-      checkboxList(usersBox, memberItems, meta.allowedUsers || [], "value", "label");
+      checkboxList(usersBox, items, meta.allowedUsers || [], "value", "label");
+      // A partial roster (Google Group memberships, a page cap) says so instead of silently omitting people.
+      usersNotes.textContent = notes.join(" ");
+      usersNotes.hidden = !notes.length;
       usersBox.dataset.ready = "1";
     })
     .catch((error) => {
