@@ -4299,6 +4299,11 @@ their normal streaming behavior.
 - The signed-out admin page serves its login script, favicon and three Poppins font files without
   a session. These exact public paths prevent authentication redirects from replacing JavaScript
   and fonts with login HTML; other dashboard assets and privileged APIs remain session-gated.
+- The Activity pages' two typefaces, `/fonts/geist-latin.woff2` and `/fonts/geistmono-latin.woff2`,
+  are on the same exact public list: an Activity member signs in with an Activity session, never an
+  admin one, so before this the browser got the sign-in page instead of Geist and Geist Mono and
+  fell back to system fonts. The rest of `/fonts/` (other Poppins weights, `OFL.txt`, the
+  directory itself) stays session-gated.
 
 ## Low-severity hardening (security audit batch 5)
 

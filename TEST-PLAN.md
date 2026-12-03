@@ -6720,6 +6720,19 @@ Running label acceptance (Claude and Codex; updated 2026-11-12): in a Slack agen
   `Unexpected token '<'` or font decode errors. Browser/HTTP authentication does not invoke an
   engine, so Claude and Codex share this acceptance case.
 
+## Activity Geist fonts load without an admin session (2026-12-03)
+
+- [x] HTTP regression: `node scripts/run-tests.mjs test/activity-font-assets.test.ts` reads the
+  fonts the shipped Activity stylesheet loads (exactly Geist and Geist Mono), fetches each with no
+  cookie and expects 200, `font/woff2`, a `wOF2` signature and no redirect; `/fonts/`, `/fonts`,
+  `/fonts/OFL.txt`, `/fonts/poppins-500-latin.woff2`, look-alike names and the admin shell still
+  302 to `/login.html`. Fails against the previous gate (`/fonts/geist-latin.woff2 must load for a
+  signed-out Activity browser`).
+- [ ] Live, engine-independent (ACTIVITY-WEB-04): open Activity as a non-admin member in a fresh
+  browser; `document.fonts` reports Geist and Geist Mono `loaded`, both font requests answer
+  `font/woff2` without a redirect to `/login.html`. Browser asset loading does not invoke an
+  engine, so Claude and Codex share this case.
+
 ## Work-folder boundary and protected export names (2026-10-25)
 
 - [x] Automated (`node scripts/run-tests.mjs <file>`, one file per invocation):
