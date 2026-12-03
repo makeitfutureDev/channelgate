@@ -129,6 +129,57 @@ test("custom MCP servers: add, edit keeping the token, refuse private URLs, remo
   await refused({ action: "mcp.remove", name: "notion" }, /No custom MCP/);
 });
 
+test("custom MCP header and query lists: omitted keeps them, explicit [] clears them, given rows replace them, values stay masked", async () => {
+  // SLACK-CMCP-02-ORD2 (fire147): the Activity route forwarded only name/url/token/authType, so an
+  // explicit headers: [] / queryParams: [] was dropped and behaved exactly like an omitted list.
+  const { saveUserCustomMcp } = await import("../src/gateway/custom-mcp-store.js");
+  const stored = async (name) => (await getUser("U_ME")).customMcps.find((entry) => entry.name === name);
+  const pairs = (rows) => (rows || []).map(({ name, value }) => `${name}=${value}`);
+  const view = async (name) => (await userSettingsSnapshot("U_ME")).mcps.servers.find((server) => server.name === name);
+  const SECRETS = ["proof-value-AAAA1111", "tenant-value-BBBB2222", "proof-value-CCCC3333", "client-value-DDDD4444"];
+
+  // Bearer with an extra header and a query parameter, through the Activity route itself.
+  await change({ action: "mcp.save", name: "qa", url: PUBLIC_URL, token: "Bearer mcp-bearer-secret-0000",
+    headers: [{ name: "x-qa-proof", value: SECRETS[0] }], queryParams: [{ name: "tenant", value: SECRETS[1] }] });
+  assert.deepEqual(pairs((await stored("qa")).headers), [`x-qa-proof=${SECRETS[0]}`]);
+  assert.deepEqual(pairs((await stored("qa")).queryParams), [`tenant=${SECRETS[1]}`]);
+  // Omitted lists keep the stored rows.
+  await change({ action: "mcp.save", name: "qa", url: "https://93.184.215.14/v2/mcp" });
+  assert.deepEqual(pairs((await stored("qa")).headers), [`x-qa-proof=${SECRETS[0]}`]);
+  assert.deepEqual(pairs((await stored("qa")).queryParams), [`tenant=${SECRETS[1]}`]);
+  // A blank value keeps that row's value; a given value replaces only that row.
+  await change({ action: "mcp.save", name: "qa", url: "https://93.184.215.14/v2/mcp",
+    headers: [{ name: "x-qa-proof", value: "" }, { name: "x-qa-client", value: SECRETS[3] }] });
+  assert.deepEqual(pairs((await stored("qa")).headers), [`x-qa-proof=${SECRETS[0]}`, `x-qa-client=${SECRETS[3]}`]);
+  await change({ action: "mcp.save", name: "qa", url: "https://93.184.215.14/v2/mcp", headers: [{ name: "x-qa-proof", value: SECRETS[2] }, { name: "x-qa-client" }] });
+  assert.deepEqual(pairs((await stored("qa")).headers), [`x-qa-proof=${SECRETS[2]}`, `x-qa-client=${SECRETS[3]}`]);
+  assert.deepEqual(pairs((await stored("qa")).queryParams), [`tenant=${SECRETS[1]}`], "the omitted query list is untouched");
+  assert.deepEqual([(await view("qa")).headers, (await view("qa")).queryParams], [2, 1], "the page shows counts, never values");
+  // An explicit [] clears each list independently.
+  await change({ action: "mcp.save", name: "qa", url: "https://93.184.215.14/v2/mcp", headers: [] });
+  assert.deepEqual((await stored("qa")).headers, []);
+  assert.deepEqual(pairs((await stored("qa")).queryParams), [`tenant=${SECRETS[1]}`]);
+  await change({ action: "mcp.save", name: "qa", url: "https://93.184.215.14/v2/mcp", queryParams: [] });
+  assert.deepEqual((await stored("qa")).queryParams, []);
+  assert.equal((await stored("qa")).token, "mcp-bearer-secret-0000", "the token is kept through every list change");
+
+  // The fire147 shape: a Custom-mode entry saved elsewhere (Slack Settings → You), edited here.
+  await saveUserCustomMcp("U_ME", { name: "custom", url: PUBLIC_URL, authType: "custom",
+    headers: [{ name: "x-qa-proof", value: SECRETS[0] }], queryParams: [{ name: "tenant", value: SECRETS[1] }] }, { actor: "U_ME" });
+  await change({ action: "mcp.save", name: "custom", url: PUBLIC_URL });
+  assert.deepEqual([(await view("custom")).headers, (await view("custom")).queryParams], [1, 1], "omitted keeps 1/1");
+  await change({ action: "mcp.save", name: "custom", url: PUBLIC_URL, headers: [], queryParams: [] });
+  assert.deepEqual([(await view("custom")).headers, (await view("custom")).queryParams], [0, 0], "explicit [] clears to 0/0");
+  assert.equal((await stored("custom")).authType, "custom", "the mode is kept");
+
+  // Malformed lists are refused on their own field, and nothing echoes a value back.
+  await refused({ action: "mcp.save", name: "qa", url: PUBLIC_URL, headers: "x-qa-proof: nope" }, /Headers must be an array/, "headers");
+  await refused({ action: "mcp.save", name: "qa", url: PUBLIC_URL, queryParams: [{ name: "a=b", value: "v" }] }, /Query parameter names/, "queryParams");
+  await refused({ action: "mcp.save", name: "qa", url: PUBLIC_URL, headers: [{ name: "x-new" }] }, /values are required/, "headers");
+  const json = JSON.stringify(await userSettingsSnapshot("U_ME"));
+  for (const secret of [...SECRETS, "mcp-bearer-secret-0000"]) assert.ok(!json.includes(secret), `snapshot leaked ${secret}`);
+});
+
 test("email accounts: logins are tested, updates keep stored passwords, removal works", async () => {
   setEmailAccountVerifierForTests(async () => { throw new Error("IMAP login failed: authentication rejected"); });
   await refused({ action: "email.save", name: "work", address: "me@example.com", imapHost: "imap.example.com", imapUser: "me", imapPassword: "bad", smtpHost: "smtp.example.com" }, /IMAP login failed/);

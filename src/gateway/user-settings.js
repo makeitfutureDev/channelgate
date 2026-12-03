@@ -205,13 +205,19 @@ export async function applyUserSettingsChange(userId, input = {}, { authorize = 
       const name = str(input.name, 80), url = str(input.url, 2048), token = str(input.token);
       const authType = input.authType === undefined ? undefined : str(input.authType, 20);
       if (authType !== undefined && !["bearer", "composio"].includes(authType)) fail("Choose Bearer token or Composio consumer key.", "authType");
+      // Same write-only field semantics as Slack Settings → You and the admin route: an OMITTED
+      // headers/queryParams list keeps the stored rows, an explicit [] clears them, given rows replace
+      // them (a blank value keeps that row's stored value). Validation is patchCustomMcps' own.
+      const fields = {};
+      for (const key of ["headers", "queryParams"]) if (input[key] !== undefined) fields[key] = input[key];
       try {
-        const servers = await saveUserCustomMcp(userId, { name, url, token, ...(authType ? { authType } : {}) }, { actor: userId, authorize });
+        const servers = await saveUserCustomMcp(userId, { name, url, token, ...(authType ? { authType } : {}), ...fields }, { actor: userId, authorize });
         const saved = servers.find((item) => item.name === name.toLowerCase());
         return { notice: `Saved ${saved?.serverName || name}. Its tools reach your next run.` };
       } catch (error) {
         if (error instanceof UserSettingsError || error?.status) throw error;
-        fail(error.message, /token|key/i.test(error.message) ? "token" : /url|address|host/i.test(error.message) ? "url" : "name");
+        fail(error.message, /^Headers?\b/.test(error.message) ? "headers" : /^Query param/i.test(error.message) ? "queryParams"
+          : /token|key/i.test(error.message) ? "token" : /url|address|host/i.test(error.message) ? "url" : "name");
       }
       break;
     }
