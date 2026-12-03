@@ -181,7 +181,10 @@ export function createTeamsApi({ auth, serviceUrl = DEFAULT_SERVICE_URL, fetchIm
       return list
         .filter((m) => m?.id)
         // Some live Teams rosters retain the legacy Entra field name objectId.
-        .map((m) => ({ id: m.id, aadObjectId: m.aadObjectId || m.objectId || "", name: m.name || "", email: m.email || m.userPrincipalName || "" }));
+        .map((m) => ({ id: m.id, aadObjectId: m.aadObjectId || m.objectId || "", name: m.name || "", email: m.email || m.userPrincipalName || "",
+          // TeamsChannelAccount: "guest" marks a guest account, a foreign tenantId a federated one.
+          ...(typeof m.userRole === "string" && m.userRole ? { userRole: m.userRole } : {}),
+          ...(typeof m.tenantId === "string" && m.tenantId ? { tenantId: m.tenantId } : {}) }));
     },
   };
 }

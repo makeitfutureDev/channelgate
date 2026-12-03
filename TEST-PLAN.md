@@ -13713,6 +13713,7 @@ structural invariants are automated; rendered navigation and feature claims also
 - [ ] Select a current external member, save, and reload: the grant persists. Submit a stale,
       forged, bot, or deleted-member ID directly to the channel-meta API: it is not persisted.
 - [ ] Disconnect Slack and open a channel: the guest picker shows an unavailable/preserved state.
+      (Google Chat and Teams conversations: see "Dashboard guest roster on Google Chat and Teams".)
       Saving another channel setting omits `allowedUsers` and keeps the existing grants unchanged;
       an explicit guest-list API write returns unavailable rather than accepting unvalidated IDs.
 - [ ] Unrelated channel saves preserve guests even when the roster succeeds: in an owned test
@@ -20942,3 +20943,45 @@ Claude channel and once on a Codex channel):
 - Codex: the cold-to-warm process transition is Claude-only (Codex has no warm pool). Preserve
   the existing dual-engine CP-APPROVAL-RECEIPT01 receipt coverage; rerun the Codex control
   alongside the Claude retest after deployment. No live result is claimed by this code change.
+
+## Dashboard guest roster on Google Chat and Teams (0.7.1, 2026-12-03)
+
+Engine-independent: the roster and the grant check are daemon-side admin API reads and writes; no
+engine runs. Regression: `test/channel-members-platforms.test.js` (Google Chat over three pages of
+100+ memberships with pageSize 1000/showGroups/pageToken, a group membership shown disabled, a
+member without displayName named from the gateway record, bots and invited people excluded,
+unmatched members disabled with a note, a page-capped read reported partial while the proof
+reader still refuses it, grants saved under the id `isAuthorized()` sees, 403/disconnected errors
+naming Google Chat without the upstream body; Teams roster with bot excluded and guest/other-tenant
+marked external, validated save, RSC remedy on 403, disconnected 503; the UI loading text and the
+disabled group row), `test/channel-members-admin.test.js` (Slack unchanged, through the connector),
+`test/channel-members-ui.test.js`, `test/platforms.test.js`.
+
+```sh
+node --test test/channel-members-platforms.test.js test/channel-members-admin.test.js test/channel-members-ui.test.js
+npm run check:types && npm run check:static
+```
+
+Live acceptance (engine-independent):
+- [ ] DASH-ROSTER-GCHAT-01: in the Google Workspace test tenant, a space with the app, at least
+  three people (one who has @mentioned the app, one who never has), and one Google Group added
+  as a member. Open Admin UI → Conversations → that space → Access. Pass: the checklist first
+  says "Loading current Google Chat members…", then lists every joined person by display name;
+  the person who used the app is selectable (shown with their e-mail id and approved/admin flag);
+  the person who never did is disabled with "has not messaged the app yet…"; the group is one
+  disabled "Google Group (groups/…)" row; the note under the list says the list is partial
+  because of the Google Group membership. Tick the selectable unapproved person, save, reload:
+  the grant persists; set the space's access to Locked, and that person's @mention is answered
+  while another unapproved person's is not. Have the never-used person @mention the app once,
+  reopen the page: they are now selectable. Remove the app from a second space and open it: the
+  error names Google Chat ("Could not load this channel's Google Chat members…"), never Slack, and
+  saved grants stay unchanged.
+- [ ] DASH-ROSTER-TEAMS-01: in the Teams test tenant, a group chat and a team channel with the app,
+  including one guest account. Open each in Admin UI → Access. Pass: "Loading current Microsoft
+  Teams members…", then every person by name with their `29:` id, the guest marked external, the
+  bot absent. Grant the guest, save, reload: it persists and their @mention is answered under a
+  Locked policy. Where the tenant refuses a channel roster, the error names Microsoft Teams and
+  the resource-specific consent remedy, never Slack.
+- [ ] DASH-ROSTER-SLACK-REG: repeat the Admin UI (Slice 5) guest-roster checks on a Slack channel:
+  identical rows, flags and save validation; the loading text says "Slack".
+

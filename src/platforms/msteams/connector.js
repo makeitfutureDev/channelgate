@@ -8,6 +8,7 @@ import { createTeamsApi, isConversationId } from "./api.js";
 import { buildNameDirectory } from "../format/mentions.js";
 import { normalizeName } from "../../slack/directory.js";
 import { rememberTeamsServiceUrl, teamsServiceUrl } from './service-routing.js';
+import { createTeamsMemberRoster } from './member-roster.ts';
 
 const DIRECTORY_TTL_MS = 15 * 60 * 1000;
 
@@ -85,6 +86,8 @@ export function createTeamsConnector({ auth, capabilities, api = null, apiForSer
     api: teams,
     conversationName: createTeamsConversationNameResolver({ auth, apiForServiceUrl }),
     botId,
+    // The conversation's people for the dashboard's guest picker (member-roster.ts).
+    ...(typeof defaultApi.listMembers === "function" ? { memberRoster: createTeamsMemberRoster({ listMembers: id => teams.listMembers(id), botId, tenantId }) } : {}),
 
     // `mentions` is the entity array the Teams formatter produced alongside this chunk's text. Text
     // and entities MUST travel together: an `<at>` tag whose entity was dropped renders as literal

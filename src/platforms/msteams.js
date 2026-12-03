@@ -81,6 +81,9 @@ export const teamsAdapter = validatePlatformAdapter({
     followupDigests: "turns",
     privateReplies: "direct-message", // no ephemeral messages: the person's personal chat with the bot
     homeOverview: "command",
+    // The Bot Framework conversation roster (platforms/msteams/member-roster.ts); a channel roster
+    // the tenant refuses is reported with the consent remedy.
+    memberRoster: true,
   },
   guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities, requester = null } = {}) {
