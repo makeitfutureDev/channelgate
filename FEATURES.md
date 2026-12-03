@@ -8661,6 +8661,14 @@ are retired, bullet by bullet; everything else stands.
   runs each hold a lease for their whole life, and a container with any lease is never stopped no
   matter how quiet it looks; the idle clock starts when the last lease is released.
   `containerIdleMinutes` (default 10) stops — never removes — an unleased container.
+  An engine process running in the container is activity too: when any engine exec in it exits,
+  the idle clock restarts (`reaper.touch` on exec close, `src/runtimes/container/exec.js`). A warm
+  Claude session holds no lease of its own, but it stays up for its keep-alive after the turn
+  (`SESSION_KEEPALIVE`, default 10 min, `src/engines/persistent-session.js`), and its exit at the
+  end of that keep-alive restarts the clock — so after a Claude turn that left a warm session the
+  container stops roughly keep-alive + `containerIdleMinutes` later (plus up to one 60-second
+  sweep), not `containerIdleMinutes` after the turn. A one-shot run (Codex, or Claude with warm
+  sessions off) starts the idle period when it exits.
   `containerMaxRunning` (default 8) makes room before a create or start by stopping the
   least-recently-used IDLE container; when every slot is leased it WAITS, announces the wait once,
   and after five minutes refuses with the remedy rather than killing someone's running job.
