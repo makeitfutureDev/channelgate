@@ -9468,6 +9468,10 @@ are retired, bullet by bullet; everything else stands.
   → TEST-PLAN: Container runtime (v0.8 P1).
 
 ## Performance
+- Claude cold resumes retire the thread's earlier warm process after its outstanding turns
+  finish. When personal skill grants require a temporary plugin and a cold turn, later warm
+  follow-ups resume the updated transcript, including intervening tool results. The same rule
+  applies to explicitly cold turns and a disabled warm keep-alive.
 - Warm session pool: a thread's `claude` process stays alive (default 10 min idle) for fast
   follow-ups; relaunches on author/permission change. Shared catalog plugins contain immutable
   revision metadata without the generated `materializedAt` observation timestamp, so repeated

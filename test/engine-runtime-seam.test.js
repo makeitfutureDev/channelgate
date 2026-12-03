@@ -285,3 +285,86 @@ test("no target = the daemon's own local spawner, which is not a channel runtime
   assert.equal(target.runtime.fingerprint(target), "local");
   assert.equal(target.runtime.capabilities.isolated, false, "no container boundary — a runner that needs one refuses it");
 });
+
+// Model the CLI's in-memory conversation separately from its persisted transcript. A cold
+// resume advances the persisted history; an already-running process cannot see those turns.
+for (const coldRuntime of [
+  { claudePluginEphemeral: true, claudePluginDirs: ["/run/personal-plugin"] },
+  { preferCold: true },
+  { keepAliveMs: 0 },
+]) {
+  test(`Claude cold turns retire the earlier warm history before resuming: ${JSON.stringify(coldRuntime)}`, async (t) => {
+    const { requireAdapter } = await import("../src/engines/registry.js");
+    const { abortPooled } = await import("../src/engines/session-pool.js");
+    const adapter = requireAdapter("claude");
+    const rt = createFakeRuntime();
+    const target = rt.target();
+    const key = `continuity::${t.name}`;
+    t.after(() => abortPooled(key));
+    let persisted = [];
+    const spawn = rt.backend.spawn;
+    rt.backend.spawn = (runtime, spec) => {
+      const child = spawn(runtime, spec);
+      const history = [...persisted];
+      const answer = (prompt) => {
+        history.push(prompt);
+        persisted = [...history];
+        child.stdout.write(resultLine(history.join("|")));
+        if (spec.kind !== "warm") child.emit("close", 0, null);
+      };
+      if (spec.kind === "warm") {
+        child.stdin.on("data", (chunk) => {
+          const message = JSON.parse(String(chunk));
+          queueMicrotask(() => answer(message.message.content));
+        });
+      } else queueMicrotask(() => answer(spec.args[1]));
+      return child;
+    };
+    const run = (prompt, runtime = {}) => adapter.run({
+      target, cwd: target.cwd, prompt, session: { id: "s-1", fresh: false },
+      runtime: { poolKey: key, keepAliveMs: 60_000, timeoutMs: 60_000, ...runtime },
+    });
+
+    assert.equal((await run("create")).content, "create");
+    assert.equal((await run("update", coldRuntime)).content, "create|update");
+    assert.equal((await run("delete", coldRuntime)).content, "create|update|delete");
+    assert.equal((await run("summary")).content, "create|update|delete|summary",
+      "the next warm process must resume all cold-turn results instead of its create-only branch");
+    assert.deepEqual(rt.spawns.map((spec) => spec.kind), ["warm", "turn", "turn", "warm"]);
+    assert.ok(rt.signals.some((entry) => entry.runId === rt.spawns[0].runId && entry.signal === "SIGKILL"),
+      "the original warm process was retired");
+  });
+}
+
+test("a cold Claude request cancelled while the warm turn drains never spawns", async (t) => {
+  const { requireAdapter } = await import("../src/engines/registry.js");
+  const { abortPooled, poolStats } = await import("../src/engines/session-pool.js");
+  const adapter = requireAdapter("claude");
+  const rt = createFakeRuntime();
+  const target = rt.target();
+  const key = "continuity::cancelled-cold";
+  t.after(() => abortPooled(key));
+  const spawn = rt.backend.spawn;
+  rt.backend.spawn = (runtime, spec) => {
+    const child = spawn(runtime, spec);
+    // An erroneously spawned stopped cold process still exits, so the regression cannot hang.
+    if (spec.kind === "turn") queueMicrotask(() => child.emit("close", 0, null));
+    return child;
+  };
+  const run = (runtime = {}) => adapter.run({
+    target, cwd: target.cwd, prompt: "turn", session: { id: "s-1", fresh: false },
+    runtime: { poolKey: key, keepAliveMs: 60_000, timeoutMs: 60_000, ...runtime },
+  });
+  const warm = run();
+  await waitUntil(() => rt.children[0]?.stdin.readableLength > 0);
+  const controller = new AbortController();
+  const cold = run({ preferCold: true, signal: controller.signal });
+  const rejected = assert.rejects(cold, { name: "AbortError" });
+  await waitUntil(() => poolStats().draining === 1);
+  controller.abort();
+  assert.equal(rt.spawns.length, 1);
+  rt.children[0].stdout.write(resultLine("warm finished"));
+  assert.equal((await warm).content, "warm finished");
+  await rejected;
+  assert.equal(rt.spawns.length, 1, "stopped queued work cannot launch after the drain");
+});

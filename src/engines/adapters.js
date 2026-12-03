@@ -3,7 +3,7 @@ import { resolveClaudeMcpConfig } from "./claude-mcp.js";
 import { runClaude, buildClaudeEnv, buildPersistentArgs, canUseClaudeWarmPool } from "./claude.js";
 import { runCodex } from "./codex.js";
 import { discoverQwenModels, qwenCredentialState, qwenProviderEnv, isQwenTextModel, resolveQwenProvider, QWEN_PROVIDERS } from "./qwen.js";
-import { runPooled, abortPooled } from "./session-pool.js";
+import { runPooled, retirePooled, abortPooled } from "./session-pool.js";
 import { compileNetworkPolicy } from "./network-policy.js";
 import { listEngineMcps, codexMcpPolicyFor } from "../gateway/mcp-discovery.js";
 import { commandHealth, validateEngineAdapter } from "./contract.js";
@@ -132,6 +132,8 @@ const claude = validateEngineAdapter({
         throw error;
       });
     }
+    await retirePooled(r.poolKey);
+    if (r.signal?.aborted) throw Object.assign(new Error("Run aborted while queued"), { name: "AbortError" });
     return runClaude({ cwd: ctx.cwd, prompt: ctx.prompt, sessionId: ctx.session.id, isNewSession: ctx.session.fresh, forkSourceSessionId: r.forkSourceSessionId, mcpConfig: r.mcpConfigFile, strictMcp: r.strictMcp, dangerouslySkip: r.dangerouslySkip, settingsFile: r.settingsFile, model: r.model, effort: r.effort, timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, signal: r.signal, onDelta: r.onDelta, onEvent: r.onEvent, onSessionResolved: r.onSessionResolved, permissionPromptTool: r.permissionPromptTool, pluginDirs: r.claudePluginDirs, instructionFile: r.instructionFile, home: r.claudeHome, configDir: r.claudeConfigDir, extraEnv: r.channelEnv, browserNamespace: r.browserNamespace, target, claudeOauthToken });
   },
   interrupt: ({ poolKey }) => abortPooled(poolKey),

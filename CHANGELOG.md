@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Claude follow-ups retain tool results from intervening cold turns, including personal skill
+  updates and deletions. A cold resume now retires the earlier warm process before it can
+  resume an outdated conversation branch.
+
 - Codex: a subagent that finishes while its sibling or the parent is still working now stops
   spinning on the progress card right away, with its elapsed time and tokens. Before, every Codex
   subagent row stayed "running" until the whole turn ended. Billing is unchanged: each subagent is
