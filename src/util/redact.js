@@ -54,12 +54,21 @@ export const MIN_REDACTABLE_LENGTH = 8;
 // no inventory at all. The boundary is the one the egress detector uses: a core glued to a longer
 // alphanumeric run is not a placeholder. Kept inline (no import): this file is also shipped as
 // source into a detached container job's log wrapper (background-shell-log.js).
-const PLACEHOLDER_SOURCE = "(?<![A-Za-z0-9])cgph_[ocpr][a-z2-7]{32}";
-const PLACEHOLDER_LENGTH = 38; // "cgph_" + scope letter + 32 base32 characters
+//
+// The Supabase hex shape `sbp_c9f0c9f<scope digit><32 hex>` (egress/hex-placeholder.ts) carries no
+// `cgph_` text, so it is matched by its marker as well: a hex placeholder of ANY scope is caught,
+// not only one in this run's list. A wrapped token keeps its visible wrapper (`sk-ant-oat01-`,
+// or a JWT's header and payload — the real token's claims, not a credential); the core is hidden.
+const PLACEHOLDER_SOURCE = "(?<![A-Za-z0-9])(?:cgph_[ocpr][a-z2-7]{32}|sbp_c9f0c9f[1-4][0-9a-f]{32})";
+const PLACEHOLDER_LENGTH = 44; // the longer form: "sbp_" + 40 hex digits (a core is 38)
 // A suffix that could still GROW into a placeholder core: the stream holds it back like a pending
 // secret prefix. Only a suffix that starts at a word boundary qualifies, so prose ending in "…c"
 // mid-word ("magic") is never held.
-const PLACEHOLDER_PREFIX_RE = /^c(?:g(?:p(?:h(?:_(?:[ocpr][a-z2-7]{0,31})?)?)?)?)?$/;
+const literalThen = (t, literal, rest) => (t.length <= literal.length ? literal.startsWith(t) : t.startsWith(literal) && rest(t.slice(literal.length)));
+const corePrefix = (t) => literalThen(t, "cgph_", (r) => /^(?:[ocpr][a-z2-7]{0,31})?$/.test(r));
+function couldGrowIntoPlaceholder(t) {
+  return corePrefix(t) || literalThen(t, "sbp_c9f0c9f", (r) => /^(?:[1-4][0-9a-f]{0,31})?$/.test(r));
+}
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const isWordChar = (ch) => /[A-Za-z0-9]/.test(ch || "");
@@ -130,9 +139,9 @@ export function createSecretRedactor(values = []) {
     }
     for (let k = Math.min(PLACEHOLDER_LENGTH - 1, s.length); k > best; k -= 1) {
       const start = s.length - k;
-      if (s[start] !== "c") continue;
+      if (s[start] !== "c" && s[start] !== "s") continue;
       if (isWordChar(start ? s[start - 1] : before)) continue;
-      if (PLACEHOLDER_PREFIX_RE.test(s.slice(start))) {
+      if (couldGrowIntoPlaceholder(s.slice(start))) {
         best = k;
         break;
       }
