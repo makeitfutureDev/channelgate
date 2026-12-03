@@ -8439,7 +8439,22 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   checklist. A successful save clears that pending edit; a failed save retains it for retry.
   Explicit guest edits still replace the list through current-member validation, and inherited
   approved access stays visibly checked after a save.
-  → TEST-PLAN: Channel access model; Admin UI.
+  **Every chat system (0.7.1):** the roster and the grant check come from the conversation's own
+  chat system through its connector (`memberRoster` capability + provider,
+  `src/platforms/member-roster.ts`), so a Google Chat space or a Teams chat/channel lists its people
+  too, the loading text names the system ("Loading current Google Chat members…") and a refused or
+  disconnected roster names that system and its remedy. Google Chat reads `spaces.members.list`
+  with app authentication (1,000 per page, pageToken paging, up to 10 pages, `showGroups=true`),
+  lists every joined person (bots and invited people excluded; a member without a display name
+  takes the gateway record's name), shows a Google Group as a disabled row marked as a group, and
+  marks people the gateway cannot match to an account yet (Google shares no e-mail with the app;
+  they become selectable after their first message to the app) as disabled too. A grant is saved
+  under the id a Google Chat message is authorized as: the gateway user whose recorded
+  `googleChatUserName` is that `users/NNN`, else the e-mail Google shared. Group memberships or a
+  page cap make the list say it is partial. Teams uses the Bot Framework conversation roster
+  (`29:` ids, bots dropped, guest and other-tenant accounts marked external); a 401/403 shows the
+  resource-specific consent remedy. Server-side guest validation uses the same roster on every
+  system. → TEST-PLAN: Dashboard guest roster on Google Chat and Teams.
 - Interactive permission approvals in Slack: a non-admin run that hits a non-allowlisted tool posts
   buttons in the thread — **Approve once**, **Approve for this thread**, **Approve forever** (persisted
   to `meta.approvedTools`; a channel manager's or admin's call since 2026-10-07), **Deny**. Only the

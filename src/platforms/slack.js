@@ -19,7 +19,26 @@ export { PERSON_REQUEST_EVENT, slackPersonaPayload, slackPersonRequestAuthor } f
 // Slack's answers when the app may not post under a custom name and picture.
 const PERSONA_REFUSALS = new Set(["missing_scope", "not_allowed_token_type", "invalid_arguments", "restricted_action"]);
 
-export function createSlackConnector(client, { capabilities } = {}) {
+// The conversation roster for the dashboard's guest picker (src/platforms/member-roster.ts):
+// current human members, external guests marked, bots and deleted accounts dropped. Complete by
+// construction (conversations.members pages to the end). Loaded on first use: members.js reaches
+// the store and the folder provisioner, which load this adapter through the platform registry.
+const slackMembers = () => import("../slack/members.js");
+export function createSlackMemberRoster(client, { teamId = "" } = {}) {
+  return {
+    async list(conversationId) {
+      const { listConversationMemberRoster } = await slackMembers();
+      return { members: await listConversationMemberRoster(client, conversationId, { teamId }), complete: true };
+    },
+    async guests(conversationId, requestedIds) {
+      const { filterConversationHumanMemberIds } = await slackMembers();
+      return filterConversationHumanMemberIds(client, conversationId, requestedIds, { teamId });
+    },
+    remedy: () => "Check the bot's channel access and Slack scopes.",
+  };
+}
+
+export function createSlackConnector(client, { capabilities, teamId = "" } = {}) {
   if (!client?.chat?.postMessage) throw new TypeError("createSlackConnector requires a Slack WebClient");
   return validateConnector({
     platform: "slack",
@@ -27,6 +46,7 @@ export function createSlackConnector(client, { capabilities } = {}) {
     ready: () => true,
     client, // escape hatch for the Slack-only surfaces (Block Kit modals, Lists, native charts)
     agentDirectory: createSlackAgentDirectory(client),
+    memberRoster: createSlackMemberRoster(client, { teamId }),
 
     // One message. `threadKey` is a SESSION key, not necessarily a Slack ts — slackThreadFor is the
     // single rule that turns it into a legal thread_ts (or null = post top-level), shared with the
@@ -136,6 +156,9 @@ export const slackAdapter = validatePlatformAdapter({
     privateReplies: "ephemeral",
     homeOverview: "command", // typed `/home` (message-pipeline.js), answered ephemerally; the App Home tab is separate and unchanged
     agentDirectory: true,
+    // conversations.members + users.list/users.info (src/slack/members.js): the dashboard's guest
+    // picker and its grant check (src/platforms/member-roster.ts).
+    memberRoster: true,
     codeChannels: "native",
     threadForks: true,
     forkShortcuts: true, // `/fork :shortcut` (src/slack/message-pipeline.js)

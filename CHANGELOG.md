@@ -28,6 +28,11 @@
   People who are not approved, and guests without access to that conversation, are still refused.
   `stop active` and a queued message's own **Cancel request** button still act only for that
   message's sender or an admin, as on Slack.
+- Dashboard: opening a Google Chat space or a Microsoft Teams chat or channel now lists its
+  people under **Guest access — named users**. Before, the list only worked for Slack and showed
+  a Slack error elsewhere. Google Groups and people the gateway cannot match to an account yet
+  are shown but cannot be ticked, and the page says when the list is partial. Saved guests are
+  checked against the same live list on every chat system.
 
 - Gateways with many conversations no longer lose their Slack connection under load. Every
   channel-settings read used to re-read and re-resolve every conversation's folder, so a

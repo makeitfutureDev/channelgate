@@ -27,6 +27,14 @@ export function validateConnector(connector) {
       if (typeof connector.agentDirectory[method] !== "function") throw new TypeError(`ChatConnector ${connector.platform} agentDirectory missing ${method}()`);
     }
   }
+  // Optional live conversation roster (src/platforms/member-roster.ts), the same rule: a provider
+  // only on a live connector of a platform that declares `memberRoster`.
+  if (connector.memberRoster) {
+    if (typeof connector.memberRoster.list !== "function") throw new TypeError(`ChatConnector ${connector.platform} memberRoster missing list()`);
+    for (const method of ["guests", "remedy"]) {
+      if (connector.memberRoster[method] != null && typeof connector.memberRoster[method] !== "function") throw new TypeError(`ChatConnector ${connector.platform} memberRoster ${method} must be a function`);
+    }
+  }
   return connector;
 }
 
