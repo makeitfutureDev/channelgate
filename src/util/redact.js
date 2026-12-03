@@ -42,24 +42,66 @@ export function installConsoleRedaction(target = console) {
 // finalize() checks that the streamed text is a prefix of the final content.
 export const MIN_REDACTABLE_LENGTH = 8;
 
-export function redactSecretValues(text, values = []) {
-  let out = typeof text === "string" ? text : String(text ?? "");
-  if (!out) return out;
-  // Longest first: a short secret that happens to be a substring of a long one must not carve the
-  // long one into pieces that no longer match.
-  for (const value of [...new Set(values)].filter((v) => typeof v === "string" && v.length >= MIN_REDACTABLE_LENGTH).sort((a, b) => b.length - a.length)) {
-    if (out.includes(value)) out = out.split(value).join("[REDACTED]");
-  }
-  return out;
-}
+// ── Egress placeholders ──────────────────────────────────────────────────────
+// A proxy-mode container holds PLACEHOLDERS instead of hidden secrets (gateway/egress/
+// placeholders.js: `cgph_<scope letter><32 base32>`, possibly wrapped as `sk-ant-oat01-cgph_…` or
+// as a JWT's signature). A placeholder is worthless outside the container, but it still names a
+// hidden credential, and the output contract is that a hidden secret reads `[REDACTED]` wherever a
+// person sees it — in the stream, the final reply, events, stored answers and job logs — whichever
+// form the process held. The run's own placeholders also ride in its exact-value list (grants.js
+// resolveEgressRunEnv), which covers the shapes without the `cgph_` text (`sbp_<hex>`); this
+// pattern covers every other core — engine relay tokens, a nested CLI login, an older run's — with
+// no inventory at all. The boundary is the one the egress detector uses: a core glued to a longer
+// alphanumeric run is not a placeholder. Kept inline (no import): this file is also shipped as
+// source into a detached container job's log wrapper (background-shell-log.js).
+const PLACEHOLDER_SOURCE = "(?<![A-Za-z0-9])cgph_[ocpr][a-z2-7]{32}";
+const PLACEHOLDER_LENGTH = 38; // "cgph_" + scope letter + 32 base32 characters
+// A suffix that could still GROW into a placeholder core: the stream holds it back like a pending
+// secret prefix. Only a suffix that starts at a word boundary qualifies, so prose ending in "…c"
+// mid-word ("magic") is never held.
+const PLACEHOLDER_PREFIX_RE = /^c(?:g(?:p(?:h(?:_(?:[ocpr][a-z2-7]{0,31})?)?)?)?)?$/;
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const isWordChar = (ch) => /[A-Za-z0-9]/.test(ch || "");
+
+function redactableValues(values) {
+  return [...new Set(values)].filter((v) => typeof v === "string" && v.length >= MIN_REDACTABLE_LENGTH).sort((a, b) => b.length - a.length);
+}
+
+// One matcher for both forms, so the stream and the whole-text redaction can never disagree about
+// what was redacted: exact values longest first, then any placeholder core.
+function redactionPattern(secrets) {
+  return new RegExp([...secrets.map(escapeRe), PLACEHOLDER_SOURCE].join("|"), "g");
+}
+
+// A run redacts every event field with the same values: compile each distinct list once. Keyed by
+// CONTENT, never by the array object — a run appends credentials to its list after resolving them.
+const patternCache = new Map();
+const PATTERN_CACHE_MAX = 32;
+
+function cachedPattern(values) {
+  const secrets = redactableValues(Array.isArray(values) ? values : []);
+  const key = secrets.join("\u0000");
+  let re = patternCache.get(key);
+  if (!re) {
+    re = redactionPattern(secrets);
+    if (patternCache.size >= PATTERN_CACHE_MAX) patternCache.delete(patternCache.keys().next().value);
+    patternCache.set(key, re);
+  }
+  return re;
+}
+
+export function redactSecretValues(text, values = []) {
+  const out = typeof text === "string" ? text : String(text ?? "");
+  if (!out) return out;
+  return out.replace(cachedPattern(values), "[REDACTED]");
+}
 
 // Streaming form for the delta path. Redacting each chunk independently would miss any value split
 // across two chunks — which is the common case, since the model streams a token at a time. Holds
 // back ONLY the tail that could still become a match: the longest suffix of the text so far that is
-// a proper prefix of some secret. Ordinary prose never begins a credential, so the holdback is
-// normally zero and the live reply keeps pace with the model.
+// a proper prefix of some secret (or of a placeholder core). Ordinary prose never begins a
+// credential, so the holdback is normally zero and the live reply keeps pace with the model.
 //
 // It used to hold back a flat (longest secret - 1) characters instead. With a 93-character GitHub
 // token in a channel's secrets, every live Slack reply therefore trailed the model by ~92
@@ -71,12 +113,12 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // ends inside a longer secret's pending prefix is never split by the boundary; a complete short
 // secret that is itself a prefix of a longer one stays pending until the longer one is decided.
 export function createSecretRedactor(values = []) {
-  const secrets = [...new Set(values)].filter((v) => typeof v === "string" && v.length >= MIN_REDACTABLE_LENGTH).sort((a, b) => b.length - a.length);
-  if (secrets.length === 0) return { push: (chunk) => (typeof chunk === "string" ? chunk : String(chunk ?? "")), flush: () => "" };
+  const secrets = redactableValues(values);
   // Longest first in the alternation, so the longer of two overlapping values wins at one index.
-  const re = new RegExp(secrets.map(escapeRe).join("|"), "g");
-  // The length of the longest suffix of `s` that is a PROPER prefix of some secret.
-  const holdback = (s) => {
+  const re = redactionPattern(secrets);
+  // The length of the longest suffix of `s` that is a PROPER prefix of some secret or placeholder.
+  // `before` is the raw character emitted just ahead of `s` (the placeholder boundary looks at it).
+  const holdback = (s, before) => {
     let best = 0;
     for (const secret of secrets) {
       for (let k = Math.min(secret.length - 1, s.length); k > best; k -= 1) {
@@ -86,21 +128,39 @@ export function createSecretRedactor(values = []) {
         }
       }
     }
+    for (let k = Math.min(PLACEHOLDER_LENGTH - 1, s.length); k > best; k -= 1) {
+      const start = s.length - k;
+      if (s[start] !== "c") continue;
+      if (isWordChar(start ? s[start - 1] : before)) continue;
+      if (PLACEHOLDER_PREFIX_RE.test(s.slice(start))) {
+        best = k;
+        break;
+      }
+    }
     return best;
   };
   let pending = "";
+  // The last raw character already emitted: a placeholder's boundary is decided against it, exactly
+  // as whole-text redaction decides it against the character before.
+  let before = "";
   const redactOut = (text, final) => {
-    const limit = final ? text.length : text.length - holdback(text);
+    const limit = final ? text.length : text.length - holdback(text, before);
+    // Match over one character of emitted context so the placeholder lookbehind sees what the
+    // whole text would show there; positions below are relative to `text`.
+    const scan = before + text;
+    const offset = before.length;
     let out = "";
     let last = 0;
-    re.lastIndex = 0;
-    for (let m = re.exec(text); m; m = re.exec(text)) {
-      if (m.index >= limit) break;
-      out += text.slice(last, m.index) + "[REDACTED]";
-      last = m.index + m[0].length;
+    re.lastIndex = offset;
+    for (let m = re.exec(scan); m; m = re.exec(scan)) {
+      const index = m.index - offset;
+      if (index >= limit) break;
+      out += text.slice(last, index) + "[REDACTED]";
+      last = index + m[0].length;
     }
     const cut = Math.max(last, limit);
     out += text.slice(last, cut);
+    if (cut > 0) before = text[cut - 1];
     pending = text.slice(cut);
     return out;
   };

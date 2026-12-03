@@ -10,6 +10,7 @@ import { answerImageBlocks, shareAnswerImageFiles } from "./images.js";
 import { setAgentSessionStatus, nativeSessionStatus, SESSION_STATUS } from "./agent-sessions.js";
 import { runtimeStatusLabel } from "../gateway/model-info.js";
 import { describeSilence } from "../engines/watchdog.js";
+import { createRunningSubagents } from "../platforms/running-subagents.ts";
 
 // Live feedback: while Claude runs, edit the placeholder every ~1.5s (Slack's chat.update rate
 // limit) with the streamed text + a cursor, falling back to an activity line before any text.
@@ -183,8 +184,7 @@ function startStatusAnimation(client, channel, threadTs, { channelSession = fals
   let terminalClear = null;
   let reassertTimer = null;
   let lastStatusQueuedAt = 0;
-  const activeAgents = new Set();
-  const agentAliases = new Map();
+  const activeAgents = createRunningSubagents();
   // Liveness heartbeat. Every other status update is EVENT-driven, so a turn that goes quiet —
   // a long reasoning block, a subagent working, the API backing off under a usage limit — leaves
   // the last status frozen on screen with no way to tell "still working" from "died". Elapsed
@@ -318,11 +318,7 @@ function startStatusAnimation(client, channel, threadTs, { channelSession = fals
       else if (e.kind === "run_queued")
         setActivity(e.position > 1 ? `is queued — ${e.position} runs ahead…` : "is queued — every run slot is busy…");
       else if (e.kind === "agent_activity") {
-        const identities = [e.id, ...(e.aliasIds || [])].filter(Boolean).map(String);
-        const canonical = identities.map((id) => agentAliases.get(id)).find(Boolean) || identities[0];
-        for (const id of identities) agentAliases.set(id, canonical);
-        if (e.status === "running") activeAgents.add(canonical);
-        else activeAgents.delete(canonical);
+        activeAgents.apply(e);
         if (activeAgents.size) {
           setActivity(`is coordinating ${activeAgents.size} ${activeAgents.size === 1 ? "agent" : "agents"}…`);
         } else {
@@ -1045,8 +1041,9 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
   let lastActivity = "starting";
   // Subagents are the longest silent stretches a turn has: the parent emits nothing at all while
   // a child works. Track which are still running so the row reports THAT rather than whatever
-  // event happened to be last before the silence began.
-  const runningAgents = new Set();
+  // event happened to be last before the silence began. Alias-aware, like the rows: a child that
+  // finishes under its thread id stops counting even though its row opened under the spawn call's.
+  const runningAgents = createRunningSubagents();
   // Set once the run reports where it resolved to (onRuntimeResolved). A turn behind an OS
   // boundary the daemon owns starts slower and stops differently, so the liveness row says so —
   // the elapsed seconds mean something different when the engine is not a process on this host.
@@ -1207,14 +1204,10 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
         timeline.toolResult(e.id, e.status);
       } else if (e.kind === "todos") timeline.todos(e.items);
       else if (e.kind === "agent_activity") {
-        const agentKey = String(e.id || e.name || "");
-        if (e.status === "running") {
-          runningAgents.add(agentKey);
-          lastActivity = `launched ${e.name || "subagent"}`;
-        } else {
-          runningAgents.delete(agentKey);
-          lastActivity = `${e.name || "subagent"} ${e.status || "finished"}`;
-        }
+        runningAgents.apply(e);
+        lastActivity = e.status === "running"
+          ? `launched ${e.name || "subagent"}`
+          : `${e.name || "subagent"} ${e.status || "finished"}`;
         timeline.agent(e);
       } else if (e.kind === "thinking") {
         lastActivity = e.summary ? `thinking — ${e.summary}` : "thinking";
