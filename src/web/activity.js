@@ -907,6 +907,9 @@ export function createActivityRouter({
   });
   // Calls can visit threads started by the bot or another member. The receipt proves the
   // caller visited it; current channel access is checked again before resolving any permalink.
+  // The link opens the Slack web client's thread route (a new browser tab), not the workspace
+  // permalink, which stops on Slack's "Redirecting… / Launching" page. The permalink lookup and
+  // its validation stay as the proof that Slack still serves this message to the bot.
   router.get("/:id/calls/:callId/thread/:index", async (req, res) => {
     try {
       const { session, client } = await context(req);
@@ -924,11 +927,11 @@ export function createActivityRouter({
       const link = await reader.permalink(client, thread.channelId, thread.messageTs || thread.threadTs);
       const target = new URL(link.permalink);
       if (target.protocol !== "https:" || target.username || target.password || !target.hostname.endsWith(".slack.com") || !target.pathname.startsWith("/archives/")) return unavailable(res, 403);
-      target.searchParams.set("thread_ts", thread.threadTs);
-      target.searchParams.set("cid", thread.channelId);
+      const web = slackWebThreadUrl(session.teamId, thread.channelId, thread.threadTs);
+      if (!web) return unavailable(res, 403);
       await check(); await context(req);
       if (version !== configVersion) return unavailable(res, 403);
-      return res.redirect(303, target.toString());
+      return res.redirect(303, web);
     } catch (error) { return unavailable(res, error.status || 503); }
   });
   // The viewer's OWN settings, masked. Secret values never leave the process (write-only).
