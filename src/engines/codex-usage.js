@@ -308,12 +308,10 @@ function codexChildLifecycle(parsed, startedMs) {
 // rollout, plus each child's own lifecycle (`status`, and once it finished its duration and tokens).
 // Called WHILE the turn runs, so the card opens a row per child as the parent starts waiting on
 // them AND closes a child's row as soon as that child finishes — not when the parent does.
-// `settledIds` names children the caller already closed; their rollouts are not read again.
 // `collectCodexChildAccounting` below remains the ONE source of billing.
-export async function listCodexChildThreads({ stateDir, rootSessionId, startedAtMs = 0, endedAtMs = Date.now(), settledIds = [] } = {}) {
+export async function listCodexChildThreads({ stateDir, rootSessionId, startedAtMs = 0, endedAtMs = Date.now() } = {}) {
   const root = String(rootSessionId || "").trim();
   if (!stateDir || !root) return [];
-  const settled = new Set((Array.isArray(settledIds) ? settledIds : []).map(String));
   const files = await walkJsonl(path.join(stateDir, "sessions"));
   const headers = [];
   for (const file of files) {
@@ -330,14 +328,12 @@ export async function listCodexChildThreads({ stateDir, rootSessionId, startedAt
   for (const header of headers) {
     if (header.id === root || !descendsFrom(header, byId, root)) continue;
     if (Number.isFinite(header.startedMs) && (header.startedMs < startedAtMs - 1_000 || header.startedMs > endedAtMs + 2_000)) continue;
-    let lifecycle = {};
-    if (!settled.has(header.id)) {
-      try {
-        lifecycle = codexChildLifecycle(await readMinimalRollout(header.file), header.startedMs);
-      } catch {
-        // A rollout rotated away or mid-write: the child stays as it was, never closed on a guess.
-        lifecycle = { status: "running" };
-      }
+    let lifecycle;
+    try {
+      lifecycle = codexChildLifecycle(await readMinimalRollout(header.file), header.startedMs);
+    } catch {
+      // A rollout rotated away or mid-write: the child stays running, never closed on a guess.
+      lifecycle = { status: "running" };
     }
     out.push({
       sessionId: header.id,

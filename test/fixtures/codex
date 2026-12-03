@@ -190,7 +190,14 @@ case "$*" in *CODEX_STUB_STAGGERED_CHILDREN*)
   printf '%s\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I will ask both reviewers."}}'
   printf '%s\n' '{"type":"item.started","item":{"id":"item_1","type":"collab_tool_call","tool":"wait","sender_thread_id":"codex-stub-staggered","receiver_thread_ids":[],"prompt":null,"agents_states":{},"status":"in_progress"}}'
   waited=0
-  while [ ! -f "$gate/release" ] && [ "$waited" -lt 300 ]; do sleep 0.05; waited=$((waited + 1)); done
+  while [ ! -f "$gate/release" ] && [ "$waited" -lt 300 ]; do
+    # `ping`: the parent hands a finished child more work and waits again — one more anonymous `wait`.
+    if [ -f "$gate/ping" ]; then
+      rm -f "$gate/ping"
+      printf '%s\n' '{"type":"item.started","item":{"id":"item_1b","type":"collab_tool_call","tool":"wait","sender_thread_id":"codex-stub-staggered","receiver_thread_ids":[],"prompt":null,"agents_states":{},"status":"in_progress"}}'
+    fi
+    sleep 0.05; waited=$((waited + 1))
+  done
   printf '%s\n' '{"type":"item.completed","item":{"id":"item_1","type":"collab_tool_call","tool":"wait","sender_thread_id":"codex-stub-staggered","receiver_thread_ids":[],"prompt":null,"agents_states":{},"status":"completed"}}'
   printf '%s\n' '{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"Both reviews are in."}}'
   printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":90,"output_tokens":12}}'

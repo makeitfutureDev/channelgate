@@ -347,6 +347,94 @@ test("a Codex child that finishes before its sibling and the parent closes its r
   }
 });
 
+// Review of the SLK-203 fix: a child closed live can be handed more work. Its row must reopen when its
+// own rollout starts a new task, and close again with the NEW metrics — never stay "completed" with the
+// first numbers while it works, and never be left running by the parent-close pass.
+test("a Codex child closed live reopens when it gets more work and closes again with its new metrics", async () => {
+  const { mkdirSync: mkdirs, writeFileSync: writeText, appendFileSync: appendText } = await import("node:fs");
+  const base = tempDir("cg-codex-reused-");
+  const gate = path.join(base, "gate");
+  const stateDir = path.join(base, ".codex");
+  const day = path.join(stateDir, "sessions", "2026", "12", "03");
+  mkdirs(gate, { recursive: true });
+  mkdirs(day, { recursive: true });
+  const iso = (offsetMs) => new Date(Date.now() + offsetMs).toISOString();
+  const seconds = (offsetMs) => Math.floor((Date.now() + offsetMs) / 1000);
+  const root = "codex-stub-staggered";
+  const line = (payload, offsetMs) => `${JSON.stringify({ timestamp: iso(offsetMs), type: "event_msg", payload })}\n`;
+  const tokens = (input) => line({ type: "token_count", info: { total_token_usage: { input_tokens: input, output_tokens: 10 }, last_token_usage: { input_tokens: input, output_tokens: 10 } } }, 20);
+  const fileB = path.join(day, "rollout-2026-12-03T06-00-52-child-b.jsonl");
+  writeText(path.join(day, `rollout-2026-12-03T06-00-50-${root}.jsonl`), `${JSON.stringify({ timestamp: iso(0), type: "session_meta", payload: { id: root, timestamp: iso(0) } })}\n`);
+  writeText(fileB, [
+    JSON.stringify({ timestamp: iso(5), type: "session_meta", payload: {
+      session_id: root, id: "child-b", parent_thread_id: root, forked_from_id: root, timestamp: iso(5), originator: "codex_exec",
+      thread_source: "subagent", agent_path: "/root/file_two",
+      source: { subagent: { thread_spawn: { parent_thread_id: root, depth: 1, agent_path: "/root/file_two" } } },
+    } }),
+    JSON.stringify({ timestamp: iso(6), type: "turn_context", payload: { model: "gpt-5.6-codex" } }),
+  ].join("\n") + "\n" + line({ type: "task_started", started_at: seconds(6) }, 6) + tokens(6_000));
+
+  const target = directTarget();
+  const { createContainerState } = await import("../src/runtimes/container/state.js");
+  const { execFileSync } = await import("node:child_process");
+  const state = createContainerState({ exec: { async runExec(t, args) {
+    return { code: 0, stdout: execFileSync(process.execPath, args.slice(2), { encoding: "utf8" }) };
+  } } });
+  target.runtime = { ...target.runtime, inspectUsage: state.inspectUsage };
+  target.container.codexHome = stateDir;
+  const previousPoll = process.env.CG_CODEX_CHILD_POLL_MS;
+  process.env.CG_CODEX_CHILD_POLL_MS = "50";
+  const events = [];
+  let parentClosed = false;
+  const until = async (label, predicate, ms = 8_000) => {
+    const deadline = Date.now() + ms;
+    while (!predicate()) {
+      if (Date.now() > deadline) throw new Error(`timed out waiting for ${label}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+  const own = () => events.filter((event) => event.kind === "agent_activity" && event.id === "child-b");
+  const run = runCodex({
+    cwd: projectRoot,
+    prompt: `CODEX_STUB_STAGGERED_CHILDREN gate=${gate}`,
+    sessionId: "",
+    isNewSession: true,
+    clean: true,
+    timeoutMs: 20_000,
+    target,
+    artifactDir: target.artifactDir,
+    onEvent: (event) => events.push(event),
+  }).finally(() => { parentClosed = true; });
+  try {
+    await until("child-b running", () => own().some((event) => event.status === "running"));
+    appendText(fileB, line({ type: "task_complete" }, 1_500));
+    await until("first live close", () => own().some((event) => event.status === "completed"));
+    assert.equal(own().find((event) => event.status === "completed").tokens, 6_010);
+
+    // The parent hands child-b more work and waits again (one more anonymous `wait` on stdout).
+    appendText(fileB, line({ type: "task_started", started_at: seconds(2_000) }, 2_000) + tokens(9_000));
+    writeText(path.join(gate, "ping"), "");
+    await until("row reopened", () => own().at(-1)?.status === "running");
+    assert.equal(parentClosed, false, "the parent turn is still running");
+
+    appendText(fileB, line({ type: "task_complete" }, 3_000));
+    await until("second live close", () => own().filter((event) => event.status === "completed").length === 2);
+    assert.equal(own().at(-1).tokens, 9_010, "the second close carries the child's new total");
+
+    writeText(path.join(gate, "release"), "");
+    const result = await run;
+    // The close pass agreed with the last live close, so it did not repeat it; the row ends completed.
+    assert.equal(own().filter((event) => event.status === "completed").length, 2);
+    assert.equal(own().at(-1).status, "completed");
+    assert.deepEqual(result.usageAccounting.children.map((child) => [child.sessionId, child.usage.total_tokens]), [["child-b", 9_010]]);
+  } finally {
+    writeText(path.join(gate, "release"), "");
+    await run.catch(() => {});
+    if (previousPoll === undefined) delete process.env.CG_CODEX_CHILD_POLL_MS;
+    else process.env.CG_CODEX_CHILD_POLL_MS = previousPoll;
+  }
+});
+
 test("Codex refuses an unreadable resume baseline before spawn and releases its session lock", async () => {
   const target = directTarget();
   let snapshots = 0;
