@@ -3203,7 +3203,10 @@ what tools return. It must assume, infer or complete nothing beyond them, report
 only as what the messages literally say with attribution, hand any detail it cannot find in a
 message to the agent with `run_task` (after a larger `read_thread` when the caller refers to
 something earlier), relay `[gateway]` results without additions and never announce an outcome
-before the result arrives. A call opened from a thread reads up to 40 recent messages (600
+before the result arrives. It sends the agent only requests (`DISPATCH_REQUESTS_ONLY_RULE`,
+2026-12-03, in both the Gemini and the ChatGPT briefing and the `run_task` description): a remark
+that asks for nothing ("This is the first thread", "I'm back", "OK") is answered by the voice
+itself and never posted into the thread; when it cannot tell, it asks. A call opened from a thread reads up to 40 recent messages (600
 characters each) before the voice says anything. A call is bound to one conversation and one
 thread at a time, or to none: an unbound call (the dashboard button) starts with the caller's
 eight most recent open conversations in its instructions and asks which to open. A channel

@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Voice calls: the voice now sends the agent only what the caller asks for. A remark that asks
+  for nothing ("This is the first thread", "I'm back", "OK") is answered by the voice and no
+  longer posted into the thread as a spoken request; when it cannot tell, it asks. Applies to the
+  Gemini and the ChatGPT voice.
 - Voice calls: a call started from a thread now records that thread with its title. Before, the
   call record and Activity → Calls listed the thread the call began in without a title unless the
   call later moved back to it.
