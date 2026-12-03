@@ -5254,7 +5254,10 @@ in a thread pinned to that engine (`/model claude` or `/model codex`).
     margins with the button size at 320–1920 px).
   - Hovering a row shows exactly three icon buttons; on touch devices they are always visible.
   - Plain click on the Slack icon opens the Slack app in the same tab; Ctrl/⌘-click opens the
-    HTTPS thread in a new tab.
+    thread directly in the Slack web client in a new tab
+    (`app.slack.com/client/<team>/<channel>/thread/<channel>-<root ts>`): no "Redirecting… /
+    Launching" page and no "open this link in your browser" step (`test/activity.test.js`, "Open
+    thread targets Slack app…" and "slackWebThreadUrl builds only the web client thread route…").
   - Pass rule: no horizontal scroll at any width.
 - Theme: the page follows the OS; the switch pins the other theme and survives reload and a new
   Dashboard link. Switching back to the OS theme removes the pin (the next page load has no
@@ -5444,7 +5447,8 @@ Slack icon, and the action buttons became icons.
 - Direct app routing: title and **Open in Slack** links use the current tab's authorized open
   endpoint, which redirects to `slack://channel` with the session workspace, channel, exact latest
   `message` and root `thread_ts`. **Browser** opens the same endpoint with `?browser=1` in a new
-  tab and redirects to the validated HTTPS permalink with `thread_ts` and `cid`. Both reject
+  tab and redirects to the Slack web client's thread route (superseded 2026-12-03: it was the
+  workspace permalink, which stops on Slack's launch page). Both reject
   revoked admission. Browser script tests verify targets, fallback URLs and hostile URL rejection.
   Live desktop fixture: install/sign in to Slack, open the private dashboard and click both app
   controls; allow the browser's external-protocol prompt if shown. Pass: Slack opens the correct

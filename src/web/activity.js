@@ -99,6 +99,12 @@ export function activityCallPath(channelId, threadTs = "") {
 }
 
 /** @param {{baseUrl?: string, ownerId: string, teamId: string, now?: number, next?: string}} options */
+// The Slack web client's own thread route, which opens the thread pane in the browser without
+// the workspace permalink's launch page. Every id is shape-checked; anything else yields null.
+export function slackWebThreadUrl(teamId, channelId, threadTs) {
+  if (!/^[TE][A-Z0-9_]{1,31}$/.test(String(teamId || "")) || !/^[CDG][A-Z0-9_]{1,31}$/.test(String(channelId || "")) || !isSlackTs(String(threadTs || ""))) return null;
+  return `https://app.slack.com/client/${teamId}/${channelId}/thread/${channelId}-${threadTs}`;
+}
 export function createActivityGrantUrl({ baseUrl = getPublicUrl(), ownerId, teamId, now = Date.now(), next = "" } = {}) {
   const base = baseFor(baseUrl);
   if (!base || !ownerId || !teamId) return "";
@@ -1026,16 +1032,18 @@ export function createActivityRouter({
       const link = await reader.permalink(client, req.params.channelId, latest);
       const target = new URL(link.permalink);
       if (target.protocol !== "https:" || target.username || target.password || !target.hostname.endsWith(".slack.com") || !target.pathname.startsWith("/archives/")) return unavailable(res, 403);
-      // Keep the thread pane open even for a root with no replies yet.
-      target.searchParams.set("thread_ts", req.params.threadTs);
-      target.searchParams.set("cid", req.params.channelId);
       const app = new URL("slack://channel");
       app.searchParams.set("team", session.teamId);
       app.searchParams.set("id", req.params.channelId);
       app.searchParams.set("message", latest);
       app.searchParams.set("thread_ts", req.params.threadTs);
+      // The browser alternative opens the Slack web client's thread route directly. The
+      // workspace permalink validated above stops on Slack's "Redirecting… / Launching" page
+      // with one more "open this link in your browser" step.
+      const web = req.query.browser === "1" ? slackWebThreadUrl(session.teamId, req.params.channelId, req.params.threadTs) : null;
+      if (req.query.browser === "1" && !web) return unavailable(res, 403);
       await recheckParticipant(req, client, session, req.params.channelId, req.params.threadTs);
-      return res.redirect(303, req.query.browser === "1" ? target.toString() : app.toString());
+      return res.redirect(303, web || app.toString());
     } catch (error) { return unavailable(res, error.status || 403); }
   });
   // Hide changes only the authenticated viewer's membership; it never completes work.

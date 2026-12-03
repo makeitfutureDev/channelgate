@@ -3892,7 +3892,10 @@ In the personal browser dashboard, **Open in Slack** and the conversation title 
 Slack app with `slack://channel`, targeting the latest reply inside its thread pane without
 Slack's web launch page or a new browser tab. The browser may ask permission to open the app.
 The **Open in Slack** control is an icon button with the Slack logo. Ctrl/⌘-click on it opens the
-HTTPS browser alternative in a new tab (the separate ↗ button was removed on 2026-11-13).
+same thread directly in the Slack web client in a new tab
+(`https://app.slack.com/client/<team>/<channel>/thread/<channel>-<root ts>`, after the same fresh
+access checks), not the workspace permalink, which stops on Slack's "Redirecting… / Launching" page
+with an extra "open this link in your browser" step (the separate ↗ button was removed on 2026-11-13).
 The controls keep consistent spacing and padding on desktop and mobile.
 Both routes use the same fresh access checks. Each click reads the root's live `latest_reply` metadata
 (`conversations.replies`, limit 1), preserves the exact Slack timestamp, and obtains that message's

@@ -20,7 +20,7 @@ const { recordActiveRun, clearActiveRun } = await import("../src/gateway/active-
 const { activityHomeActions } = await import("../src/slack/home-activity.js");
 const { handleReplyDashboardAction, registerReplyDashboardActions, REPLY_DASHBOARD_ACTION_ID } = await import("../src/slack/reply-dashboard.js");
 const { menuButtons } = await import("../src/slack/footer.js");
-const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests, forgetActivitySessionCacheForTests, ACTIVITY_GRANT_TTL_MS, ACTIVITY_SESSION_TTL_MS } = await import("../src/web/activity.js");
+const { createActivityRouter, createActivityGrantUrl, slackWebThreadUrl, resetActivityStateForTests, forgetActivitySessionCacheForTests, ACTIVITY_GRANT_TTL_MS, ACTIVITY_SESSION_TTL_MS } = await import("../src/web/activity.js");
 
 beforeEach(async () => {
   resetActivityStateForTests();
@@ -577,16 +577,25 @@ test("Open thread targets Slack app at the newest exact reply on each click with
   const web = await f.request(url + "?browser=1", { headers: user.headers });
   assert.equal(web.status, 303);
   const browserTarget = new URL(web.headers.get("location"));
-  assert.equal(browserTarget.protocol, "https:");
-  assert.equal(browserTarget.hostname, "example.slack.com");
-  assert.equal(browserTarget.pathname, "/archives/C_WORK/p100000001");
-  assert.equal(browserTarget.searchParams.get("thread_ts"), root.ts);
-  assert.equal(browserTarget.searchParams.get("cid"), "C_WORK");
+  // The browser alternative is the web client's thread route, never the workspace permalink
+  // that stops on Slack's "Redirecting… / Launching" page.
+  assert.equal(browserTarget.toString(), "https://app.slack.com/client/T_WORK/C_WORK/thread/C_WORK-100.000001");
+  assert.equal(browserTarget.hostname, "app.slack.com");
+  assert.equal(browserTarget.search, "");
   await setUser("U_MINE", { approved: false });
   for (const suffix of ["", "?browser=1"]) {
     const denied = await f.request(url + suffix, { headers: user.headers });
     assert.equal(denied.status, 403);
     assert.equal(denied.headers.get("location"), null);
+  }
+});
+
+test("slackWebThreadUrl builds only the web client thread route from shape-checked ids", () => {
+  assert.equal(slackWebThreadUrl("T04M8FGDHFG", "C0BT2F6AKFH", "1796284737.981039"),
+    "https://app.slack.com/client/T04M8FGDHFG/C0BT2F6AKFH/thread/C0BT2F6AKFH-1796284737.981039");
+  for (const args of [["", "C1", "1.000001"], ["T1", "", "1.000001"], ["T1", "C1", ""], ["T1/x", "C1", "1.000001"],
+    ["T1", "C1/../x", "1.000001"], ["T1", "C1", "1.000001/x"], ["X1", "C1", "1.000001"], ["T1", "gchat:spaces/A", "1.000001"]]) {
+    assert.equal(slackWebThreadUrl(...args), null, JSON.stringify(args));
   }
 });
 
