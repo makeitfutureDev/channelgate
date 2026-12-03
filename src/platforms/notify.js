@@ -15,6 +15,7 @@ import { createSlackConnector, slackAdapter } from "./slack.js";
 import { liveConnector } from "./live.js";
 import { platformOfConversation } from "./ids.js";
 import { rememberPostedOwn } from "./own-posts.ts";
+import { redactSecretFields, redactSecretValues } from "../util/redact.js";
 
 const wrapped = new WeakMap();
 
@@ -49,6 +50,15 @@ export function asConnector(clientOrConnector) {
 export async function postNotice(target, { conversationId, threadKey = "", text, blocks = null, card = null, chatCard = null, ephemeralTo = "", clientMessageId = "", mentions = null, ownPost = {}, persona = null } = {}) {
   const connector = asConnector(target);
   if (!connector) return null;
+  // A hidden secret's egress placeholder is never shown on any surface (src/util/redact.js). A
+  // turn's own output is already redacted; this backstop covers every unattended post. A rich
+  // payload is copied only when it carries one, so callers otherwise keep their own object.
+  if (typeof text === "string") text = redactSecretValues(text);
+  const scrub = (payload) => (payload && /cgph_|sbp_c9f0c9f/.test(JSON.stringify(payload)) ? redactSecretFields(payload) : payload);
+  blocks = scrub(blocks);
+  card = scrub(card);
+  chatCard = scrub(chatCard);
+  if (persona?.fallbackText) persona = { ...persona, fallbackText: redactSecretValues(persona.fallbackText) };
   const richCards = connector.capabilities?.richCards;
   const native = richCards === "adaptive-cards" ? card : richCards === "cards-v2" ? chatCard : null;
   const remember = (posted) => {

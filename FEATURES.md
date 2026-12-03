@@ -8223,7 +8223,12 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   background-job logs and agent mail read `[REDACTED]` for both engines on every chat surface.
   What the process RECEIVES is unchanged — the placeholder still reaches its environment and the
   proxy still swaps it on its declared hosts. The stream holds back at most a possible core
-  (`cgph_…` at a word boundary), never prose that merely ends in "c". → TEST-PLAN: CTR-08.
+  (`cgph_…` at a word boundary), never prose that merely ends in "c". The Supabase hex shape
+  (`sbp_c9f0c9f<scope digit><32 hex>`) is matched by its marker too, so a hex placeholder of any
+  scope is hidden even when the run did not list it, and every unattended post (`postNotice`:
+  text, Block Kit, Adaptive Cards, Cards v2) is scrubbed as a backstop on Slack, Teams and Google
+  Chat. A wrapped token keeps its visible wrapper (`sk-ant-oat01-`, a JWT's claims); the core is
+  hidden. → TEST-PLAN: CTR-08.
 - **Surfaces.** `/secrets` and a message shortcut in Slack, a 🔑 Variables button on every reply
   footer (including when the channel has none, so users can add the first), and a card on the
   channel's admin page. Managing them needs the same privilege as running

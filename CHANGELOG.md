@@ -26,6 +26,8 @@
   answer and background-job output show `[REDACTED]` instead of the placeholder, for Claude and
   Codex on Slack, Microsoft Teams and Google Chat. The process still receives the placeholder, so
   the egress proxy keeps swapping it for the real value on the secret's approved hosts.
+  A Supabase-shaped placeholder (`sbp_…`) is hidden too, even one the run did not hand out, and
+  scheduled notices and other automatic posts hide placeholders as well.
 - Progress: the "N subagents running" heartbeat now drops a subagent as soon as it finishes even
   when the engine reports the finish under a different id than the start (Codex spawn calls vs
   child threads). Before, Slack could keep counting a finished Codex subagent until the turn

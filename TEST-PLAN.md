@@ -61,6 +61,17 @@ Automated fixtures:
       final answer; the final content and the stream are both `present:true value=[REDACTED] done.`,
       the tool row shows `[REDACTED]`, and neither the placeholder nor the real value reaches any
       result/event/stream surface (`test/egress-run.test.js`; both engine cases fail without the fix).
+- [x] Unit (CTR-08 follow-up, engine-independent output processing): `node --test
+      test/redact-placeholders.test.ts` — with NO value list, every minted form and scope (org,
+      channel, personal and relay cores; the `sbp_c9f0c9f…` Supabase hex shape, which no
+      `cgph_` pattern covers; the `sk-ant-oat01-` and JWT wrappers, whose core is hidden) is
+      redacted alone, in a sentence, quoted, in a header, in code fences and inline code; the
+      stream in 1–64-character deltas never emits a held tail and equals the whole-text result;
+      near misses stay (unknown scope letter, one short, embedded in a word, uppercase, a
+      non-base32 digit, a real-looking `sbp_` token without the marker, a real JWT, prose naming
+      `cgph_`); prose streams word by word with zero lag; and `postNotice` hides a placeholder in
+      plain text, Block Kit, Adaptive Cards and Cards v2 (the unattended-post backstop on Slack,
+      Teams and Google Chat). The hex-shape and `postNotice` cases fail on the previous beta.
 
 Live (pending deploy; Claude and Codex):
 - [ ] CTR-08 — `#cg-testing-claude-bash` then `#cg-testing-codex-bash`, admin tester. A new
@@ -71,6 +82,9 @@ Live (pending deploy; Claude and Codex):
       and contain neither the `cgph_` placeholder nor the real value (private boolean scanner).
       A refusal or a WITHHELD variable is not a pass. Repeat as a background shell job
       (`run_in_background`): its report/tail shows `[REDACTED]` as well. Remove only the new entry.
+      Follow-up probe in the same turn: ask the agent to also print a second, unrelated
+      Supabase-shaped placeholder pasted from a test fixture (`sbp_c9f0c9f2` + 32 hex digits);
+      pass when that string also reads `[REDACTED]` on every surface.
 - [ ] SLK-203 — `#cg-testing-codex-auto` (and `#cg-testing-claude-auto` as regression), author
       observing with the thread open: "Launch two native agents named file_one and file_two…" with
       one.txt/two.txt. Pass: the child that finishes first stops spinning (elapsed/tokens shown)
