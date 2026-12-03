@@ -623,7 +623,8 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   secret with an egress rule (`src/gateway/egress/catalog-rules.js`, or the entry's own "used on
   hosts") is only its PLACEHOLDER — stable per scope/channel/owner/name, swapped for the live value
   by the proxy on the declared hosts — so rotation no longer needs to retire anything; the
-  redactor still carries every REAL value. A secret with NO known or declared destination is decided
+  redactor still carries every REAL value — and every placeholder, so a hidden secret reads
+  `[REDACTED]` in whichever form the process held it. A secret with NO known or declared destination is decided
   by its kind (`secretExposure` in `catalog-rules.js`): a web-API-looking one is HIDDEN — a
   placeholder swapped in a credential-like header or query parameter, but only on servers an admin APPROVED for
   that secret (`approvedHosts` on its entry); its first request to any other server is refused with

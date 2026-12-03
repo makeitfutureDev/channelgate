@@ -427,8 +427,9 @@ function strictSetting(target) {
 // listed `unprotected` — unless the gateway's egressSecretsStrict is on, when it is dropped and
 // listed `withheld`. An explicit stored `exposure: "readable"` opts that entry into raw injection
 // even under strict mode; automatic classification never grants this exception.
-// `realValues` inventories all real values; `redactionValues` contains only hidden values
-// for output redaction. Readable variables may appear in replies and job output.
+// `realValues` inventories all real values; `redactionValues` is the output redaction set: every
+// hidden real value plus, when the proxy is active, every placeholder this run holds (token and
+// core). Readable variables have no placeholder and may appear in replies and job output.
 // `personalPaused` is true when the author holds personal PLACEHOLDERS that the proxy will refuse
 // right now because a DIFFERENT person has an SSH session open in the channel (liveness.js) — the
 // per-attempt credential note says so instead of letting the agent chase a 403. A snapshot at
@@ -548,7 +549,12 @@ export async function resolveEgressRunEnv({ meta = {}, channelId = "", authorId 
     const otherOwnerActive = deps.otherOwnerActive || liveness.otherOwnerActive;
     personalPaused = Boolean(otherSshOpen(channelKey, personalOwner) || otherOwnerActive(channelKey, personalOwner));
   }
-  return { env, scopes, placeholders, hosts, unprotected, withheld, approval, realValues, redactionValues, personalPaused, threadWithheld, threadPaused };
+  // Every placeholder this run holds is redacted from its output like the hidden value behind it
+  // (owner decision, QA CTR-08): the token as injected AND its core, so a shaped token without the
+  // `cgph_` text (`sbp_<hex>`) is covered too. What the process RECEIVES is unchanged — `env` still
+  // carries the placeholders the proxy swaps; only what a person reads says [REDACTED].
+  const placeholderValues = Object.values(placeholders).flatMap((token) => [token, corePlaceholder(token)]).filter(Boolean);
+  return { env, scopes, placeholders, hosts, unprotected, withheld, approval, realValues, redactionValues: [...new Set([...redactionValues, ...placeholderValues])], personalPaused, threadWithheld, threadPaused };
 }
 
 // ── The Claude relay ──────────────────────────────────────────────────────────────────────────

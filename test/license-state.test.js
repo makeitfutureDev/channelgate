@@ -204,6 +204,7 @@ test("every reachable state is a declared one", () => {
     { keyPresent: true, cache: null, lastCheck: checked("revoked", "2026-06-01T00:00:00Z") },
     { keyPresent: true, cache: cacheOf("free", FREE, "2026-06-01T00:00:00Z"), lastCheck: checked("unreachable", "2026-06-20T00:00:00Z") },
     { keyPresent: true, cache: cacheOf("free", FREE, "2026-06-01T00:00:00Z", "2026-06-02T00:00:00Z"), lastCheck: checked("verified", "2026-06-01T00:00:00Z") },
+    { keyPresent: false, cache: null, lastCheck: null, offlineRejection: { problem: "signature", publicKeySource: "configured", reason: "rejected" } },
   ];
   const seen = new Set(cases.map((c) => resolveLicenseState({ ...c, now: at("2026-07-05T00:00:00Z") }).state));
   for (const state of seen) assert.ok(LICENSE_STATES.includes(state), `${state} must be declared`);

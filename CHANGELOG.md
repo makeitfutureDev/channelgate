@@ -11,6 +11,25 @@
   call (it was answered "I'm just a language model"), the voice knows the title of the thread it
   is in, and a list says the real total, that only the most recent were read, and each
   conversation's own channel. Applies to the Gemini and the ChatGPT voice.
+- License card: an offline license payload (`CHANNELGATE_LICENSE_PAYLOAD`) that fails its
+  signature check is now reported as exactly that, with a new `payload_rejected` state and a
+  banner saying whether it was checked against the configured `CHANNELGATE_LICENSE_PUBLIC_KEY` or
+  against the embedded production key because that variable is not set. Before, the card said
+  "the ChannelGate platform is unreachable" (or nothing, without a key). A platform answer that
+  fails its signature check is no longer described as an unreachable platform either. Nothing it
+  grants changed: a rejected payload still grants only the no-key limits.
+- Saving organization instructions without an Enterprise license now answers with the reason
+  ("…requires an active Enterprise license.", code `enterprise_required`) instead of a bare
+  403 "bad request".
+- Secrets: a hidden secret's proxy placeholder (`cgph_…`) is now redacted like the secret itself.
+  When an agent prints a hidden variable, the live stream, progress rows, final reply, stored
+  answer and background-job output show `[REDACTED]` instead of the placeholder, for Claude and
+  Codex on Slack, Microsoft Teams and Google Chat. The process still receives the placeholder, so
+  the egress proxy keeps swapping it for the real value on the secret's approved hosts.
+- Progress: the "N subagents running" heartbeat now drops a subagent as soon as it finishes even
+  when the engine reports the finish under a different id than the start (Codex spawn calls vs
+  child threads). Before, Slack could keep counting a finished Codex subagent until the turn
+  ended. Slack's heartbeat, its assistant status and the Google Chat heartbeat share one counter.
 - Activity Settings: a refused save now empties the write-only boxes (token, consumer key,
   passwords, a variable's value) and keeps the other fields, as Slack Settings does. A custom MCP
   server with an invalid name is refused before the address lookup, so the error under Name comes

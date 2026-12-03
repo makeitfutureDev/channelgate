@@ -108,3 +108,44 @@ test("a large chunk with many long secrets is redacted promptly", () => {
   assert.ok(out.endsWith("[REDACTED]\n"));
   assert.ok(!out.includes(secrets[7]));
 });
+
+// QA CTR-08: an egress placeholder (`cgph_…`, gateway/egress/placeholders.js) names a hidden
+// secret, so it reads [REDACTED] like the value behind it — even with no inventory at all (an
+// engine relay token, a nested CLI login, another run's placeholder).
+const PLACEHOLDER = `cgph_c${"abcdefghijklmnopqrstuvwxyz234567"}`;
+
+test("a placeholder core is redacted whole and in the stream with no value list", () => {
+  const text = `QA_SECRET=${PLACEHOLDER} and Bearer-ish sk-ant-oat01-${PLACEHOLDER.replace("cgph_c", "cgph_r")}.`;
+  const expected = "QA_SECRET=[REDACTED] and Bearer-ish sk-ant-oat01-[REDACTED].";
+  assert.equal(redactSecretValues(text), expected);
+  const redactor = createSecretRedactor([]);
+  let out = "";
+  for (const char of text) {
+    out += redactor.push(char);
+    assert.ok(!out.includes("cgph_c") && !out.includes("cgph_r"), `a placeholder fragment leaked at "${out.slice(-12)}"`);
+  }
+  out += redactor.flush();
+  assert.equal(out, expected);
+});
+
+test("placeholder holdback is bounded to a possible core and never holds prose mid-word", () => {
+  const redactor = createSecretRedactor([]);
+  assert.equal(redactor.push("this is magic"), "this is magic", "a word ending in c is not a placeholder start");
+  assert.equal(redactor.push(" and cgph_"), " and ", "a possible core waits");
+  assert.equal(redactor.push("x"), "cgph_x", "released the moment it cannot be a core");
+  assert.equal(redactor.flush(), "");
+});
+
+test("a core glued to a longer word is decided the same way by the stream and the whole text", () => {
+  // The egress detector's boundary: `xcgph_…` is not a placeholder token. Whatever is decided, the
+  // streamed text must equal the whole-text redaction (finalize() checks the prefix).
+  const text = `abc${PLACEHOLDER} then ${PLACEHOLDER}`;
+  for (const size of [1, 2, 3, 7, 40]) {
+    const redactor = createSecretRedactor(["unrelated-secret-1"]);
+    let out = "";
+    for (let i = 0; i < text.length; i += size) out += redactor.push(text.slice(i, i + size));
+    out += redactor.flush();
+    assert.equal(out, redactSecretValues(text, ["unrelated-secret-1"]), `chunk size ${size}`);
+    assert.ok(out.endsWith("then [REDACTED]"));
+  }
+});

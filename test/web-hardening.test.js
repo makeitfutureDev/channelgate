@@ -127,7 +127,8 @@ test("an error on a public route answers with a bare status and message, never a
   assert.doesNotMatch(text, /node_modules|\n\s+at\s|SyntaxError: Unexpected/);
   assert.match(text, /"error"/);
   // The factory registers a final 4-arity error handler (what makes the above hold for every route).
-  assert.match(read("src/web/app.js"), /app\.use\(\(err, req, res, _next\) => \{/);
+  assert.match(read("src/web/app.js"), /app\.use\(webErrorHandler\);\n  return app;/);
+  assert.match(read("src/web/error-handler.ts"), /export function webErrorHandler\(err: [^,]+, req: [^,]+, res: [^,]+, _next: unknown\)/);
 });
 
 test("the internal IPC secret is compared in constant time", () => {

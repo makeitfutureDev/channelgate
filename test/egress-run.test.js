@@ -140,3 +140,62 @@ for (const engine of ["claude", "codex"]) {
     } finally { backend.spawn = spawn; }
   });
 }
+
+// QA CTR-08 (owner decision: placeholders redact like values). A HIDDEN secret reaches a proxy-mode
+// container only as its `cgph_…` placeholder; when the agent prints it — in its live commentary, a
+// tool row, or the final answer — the person reads [REDACTED], never the placeholder. The process
+// itself still receives the placeholder unchanged, so the proxy can swap it on its declared host.
+for (const engine of ["claude", "codex"]) {
+  test(`${engine}: a hidden secret's placeholder is redacted from the stream, events and final reply, and still injected`, async () => {
+    saveSettings({ engine, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-5.6-sol", engineFallback: false,
+      engineEnabled: { claude: true, codex: true }, agentMemory: false, memoryReviewEvery: 0,
+      composioMode: "personal", containerClaudeOauthToken: SETUP_TOKEN, containerEgressSecretsStrict: true });
+    const channelId = `C_PLACEHOLDER_${engine}`;
+    const authorId = `U_PLACEHOLDER_${engine}`;
+    await setUser(authorId, { name: "Placeholder fixture", approved: true });
+    const channel = await upsertChannelEntry(channelId, { name: `placeholder-${engine}`, type: "channel" });
+    const real = "qa-hidden-synthetic-value-0001";
+    await saveChannelMeta(channel.slug, { channelId, type: "channel", engine, memory: false,
+      env: { QA_SECRET: { provider: "local", value: real, exposure: "hidden", hosts: ["fixture.example.test"] } } });
+    // The fixture engine prints exactly what its environment holds, the way the agent did live:
+    // split across stream deltas, inside a shell tool row, and in the final answer.
+    const script = (kind) => `
+      const ph = process.env.QA_SECRET || "missing";
+      const say = (event) => console.log(JSON.stringify(event));
+      const text = "present:true value=" + ph + " done.";
+      if (${JSON.stringify(kind)} === "claude") {
+        say({ type: "stream_event", event: { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "probe", name: "Bash" } } });
+        say({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({ command: "echo " + ph }) } } });
+        say({ type: "stream_event", event: { type: "content_block_stop", index: 0 } });
+        for (let i = 0; i < text.length; i += 5) say({ type: "stream_event", event: { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: text.slice(i, i + 5) } } });
+        say({ type: "result", subtype: "success", result: text, session_id: "placeholder-fixture", usage: { input_tokens: 1, output_tokens: 1 } });
+      } else {
+        say({ type: "thread.started", thread_id: "placeholder-fixture" });
+        say({ type: "item.started", item: { id: "cmd", type: "command_execution", command: "echo " + ph, status: "in_progress" } });
+        say({ type: "item.completed", item: { id: "cmd", type: "command_execution", command: "echo " + ph, aggregated_output: ph + "\\n", exit_code: 0, status: "completed" } });
+        say({ type: "item.completed", item: { id: "answer", type: "agent_message", text } });
+        say({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } });
+      }`;
+    const spawn = backend.spawn;
+    let injected = "";
+    backend.spawn = (target, spec) => {
+      if (!promptOf(spec)) return spawn(target, spec);
+      injected = spec.env?.QA_SECRET || "";
+      return spawn(target, { ...spec, cmd: process.execPath, args: ["-e", script(engine)] });
+    };
+    let streamed = "";
+    const events = [];
+    try {
+      const result = await runMessage({ channelId, authorId, threadKey: `placeholder-${engine}`, origin: "slack_foreground",
+        preferCold: true, text: "Print the QA fixture", onDelta: (chunk) => { streamed += chunk; }, onEvent: (event) => events.push(event) });
+      assert.match(injected, /^cgph_c[a-z2-7]{32}$/, "the process still receives the placeholder");
+      assert.equal(lookupGrant(injected).secretName, "QA_SECRET");
+      assert.equal(result.content, "present:true value=[REDACTED] done.");
+      assert.equal(streamed, result.content, "the live stream says [REDACTED] too");
+      const surfaces = JSON.stringify({ result, events, streamed });
+      assert.equal(surfaces.includes(injected), false, "the placeholder reaches no output surface");
+      assert.equal(surfaces.includes(real), false, "nor the real value");
+      assert.ok(events.some((event) => /\[REDACTED\]/.test(JSON.stringify(event))), "the tool row shows [REDACTED]");
+    } finally { backend.spawn = spawn; }
+  });
+}

@@ -36,6 +36,19 @@ test("detached job persists only redacted stdout and stderr across chunk boundar
   assert.equal(child.stdout.includes(secret) || child.stderr.includes(secret), false);
 });
 
+// QA CTR-08: a placeholder the job never got by name (an engine relay token, another scope's) is
+// still masked by its `cgph_` shape inside the detached wrapper, before the durable log.
+test("detached job log masks any egress placeholder, named or not", () => {
+  const logFile = path.join(scratch, "placeholder.log");
+  const named = `cgph_c${"a".repeat(32)}`;
+  const unnamed = `cgph_r${"b".repeat(32)}`;
+  const source = `process.stdout.write('named '+process.env.QA_SECRET.slice(0,9));setTimeout(()=>process.stdout.write(process.env.QA_SECRET.slice(9)+' relay ${unnamed}\\n'),20);`;
+  const child = spawnSync("bash", ["-c", containerJobScript(`node -e ${quote(source)}`, logFile, ["QA_SECRET"])], { env: { ...process.env, QA_SECRET: named }, encoding: "utf8", timeout: 5000 });
+  assert.equal(child.status, 0);
+  const output = stripContainerJobExit(readFileSync(logFile, "utf8"));
+  assert.equal(output, "named [REDACTED] relay [REDACTED]");
+});
+
 test("redacted detached log retains explicit failure status and quoted command/path", () => {
   const logFile = path.join(scratch, "o'ops log.txt");
   const child = spawnSync("bash", ["-c", containerJobScript("printf 'safe\\n'; exit 17", logFile)], { encoding: "utf8", timeout: 5000 });

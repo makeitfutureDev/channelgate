@@ -524,7 +524,8 @@ export class BackgroundJobs {
     //
     // Through the egress wrapper (src/gateway/egress/grants.js) with THIS job's target: in a
     // proxy-mode container a ruled secret is its placeholder, exactly as in the foreground. The
-    // redaction set contains hidden REAL values; readable configuration remains shareable.
+    // redaction set contains hidden real values and the job's placeholders; readable configuration
+    // remains shareable.
     // The launching thread's own variables apply too, resolved HERE from its store (a removal since
     // the launch is honoured): placeholders only in a proxy-mode container, withheld anywhere else.
     const threadSecrets = getThreadSettings(entry.slug, settingsKey, "secrets");

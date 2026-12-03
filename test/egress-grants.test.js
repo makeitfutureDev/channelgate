@@ -228,6 +228,33 @@ test("resolveEgressRunEnv: personalPaused while another person's SSH session is 
   }
 });
 
+// QA CTR-08 (owner decision): every placeholder a run holds is in its output redaction set — the
+// token as injected and its core, so the `sbp_<hex>` shape (no `cgph_` text) is covered too — while
+// the env the process receives still carries the placeholder, and a readable value stays shareable.
+test("resolveEgressRunEnv: every injected placeholder joins redactionValues; the env still holds it", async () => {
+  const { redactSecretValues } = await import("../src/util/redact.js");
+  const meta = await channel("C_GRANTS_PH_REDACT", {
+    SUPABASE_ACCESS_TOKEN: "sbp_channel_value_redact01",
+    QA_SECRET: { value: "qa-hidden-value-redact-01", hosts: ["fixture.example.test"], exposure: "hidden" },
+    SHARED_URL: { value: "https://readable.example.test", exposure: "readable" },
+  });
+  const out = await grants.resolveEgressRunEnv({ meta, channelId: "C_GRANTS_PH_REDACT", target: activeTarget("C_GRANTS_PH_REDACT") });
+  assert.match(out.env.QA_SECRET, /^cgph_c[a-z2-7]{32}$/, "the process still receives the placeholder");
+  assert.match(out.env.SUPABASE_ACCESS_TOKEN, /^sbp_[a-f0-9]{40}$/);
+  for (const name of ["QA_SECRET", "SUPABASE_ACCESS_TOKEN"]) {
+    assert.ok(out.redactionValues.includes(out.placeholders[name]), `${name}'s placeholder token is redacted`);
+    assert.ok(out.redactionValues.includes(corePlaceholder(out.placeholders[name])), `${name}'s core is redacted`);
+  }
+  assert.ok(out.redactionValues.includes("qa-hidden-value-redact-01"), "the real hidden value still is");
+  assert.equal(out.env.SHARED_URL, "https://readable.example.test");
+  const text = `token ${out.env.SUPABASE_ACCESS_TOKEN} / ${out.env.QA_SECRET} / ${out.env.SHARED_URL}`;
+  assert.equal(redactSecretValues(text, out.redactionValues), "token [REDACTED] / [REDACTED] / https://readable.example.test");
+  // Without the proxy nothing is a placeholder, so nothing extra is added.
+  const bridge = await grants.resolveEgressRunEnv({ meta, channelId: "C_GRANTS_PH_REDACT", target: inactiveTarget("C_GRANTS_PH_REDACT") });
+  assert.deepEqual(bridge.placeholders, {});
+  assert.ok(!bridge.redactionValues.some((value) => /^(cgph_|sbp_[a-f0-9]{40}$)/.test(value)));
+});
+
 test("strict mode withholds unruled secrets instead of injecting them raw", async () => {
   const meta = await channel("C_GRANTS_STRICT", { GITHUB_TOKEN: "ghp_strict_value_0001", RAW_ONLY_PASSWORD: "raw-only-value-00001" });
   const out = await grants.resolveEgressRunEnv({ meta, channelId: "C_GRANTS_STRICT", target: activeTarget("C_GRANTS_STRICT", { strict: true }) });

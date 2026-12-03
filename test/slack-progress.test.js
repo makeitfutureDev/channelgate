@@ -2388,6 +2388,94 @@ test("the heartbeat reports running subagents, and stops once they finish", asyn
   assert.ok(!/subagent[s]? running/.test(beats.at(-1).title), "finished agents must stop being counted");
 });
 
+// QA SLK-203 (Codex): two named children, file_two finishes while file_one and the parent still run.
+// A recorded Codex sequence, mapped by the real stdout mapper: the spawn items open each row under
+// the CALL id with the child's thread id as an alias, and the completion arrives under the THREAD
+// id alone (a `wait` item's agents_states, and the runner's own rollout poll, codex.js
+// announceChildAgents). The row closed on its alias already; the heartbeat used to count by the
+// raw id, so it kept saying "2 subagents running" until the parent ended. Both now close live.
+const SLK203_CODEX_RECORDING = [
+  { type: "item.completed", item: { type: "collab_tool_call", id: "call_spawn_one", tool: "spawn_agent", status: "completed",
+    receiver_thread_ids: ["019a-thread-one"], agents_states: { "019a-thread-one": { status: "pending_init" } },
+    arguments: JSON.stringify({ task_name: "file_one" }) } },
+  { type: "item.completed", item: { type: "collab_tool_call", id: "call_spawn_two", tool: "spawn_agent", status: "completed",
+    receiver_thread_ids: ["019a-thread-two"], agents_states: { "019a-thread-two": { status: "pending_init" } },
+    arguments: JSON.stringify({ task_name: "file_two" }) } },
+  { type: "item.started", item: { type: "collab_tool_call", id: "call_wait", tool: "wait", status: "in_progress",
+    receiver_thread_ids: ["019a-thread-one", "019a-thread-two"], agents_states: {} } },
+  // file_two finished first: the wait returns with ITS state only.
+  { type: "item.completed", item: { type: "collab_tool_call", id: "call_wait", tool: "wait", status: "completed",
+    receiver_thread_ids: ["019a-thread-one", "019a-thread-two"], agents_states: { "019a-thread-two": { status: "completed", message: "beta" } } } },
+];
+const slk203Events = () => SLK203_CODEX_RECORDING.flatMap((line) => {
+  const mapped = progressFromCodexEvent(line);
+  return mapped ? [mapped.event, ...(mapped.events || [])].filter(Boolean) : [];
+});
+// What the runner's rollout poll emits for the same child (multi-agent v2, where stdout names no
+// child at all): its own thread id, with its own elapsed time and tokens.
+const SLK203_POLL_CLOSE = { kind: "agent_activity", id: "019a-thread-two", engine: "codex", name: "file_two", status: "completed", elapsedMs: 12_000, tokens: 6_010 };
+
+test("SLK-203 Codex: a child that finishes first closes its row and leaves the heartbeat count while the parent runs", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const calls = [];
+  const streamer = {
+    ts: "1720000000.000100",
+    append: async (payload) => calls.push(["append", payload]),
+    stop: async (payload) => calls.push(["stopStream", payload]),
+  };
+  const client = { apiCall: refuseStatus(), chatStream: () => streamer, chat: { postMessage: async () => {}, update: async () => {} } };
+  const progress = startProgress("stream", client, cardChannel(), "1720000000.000000", { authorId: "U1", teamId: "T1", dir: null });
+  await cardReady();
+  const events = slk203Events();
+  const opening = events.slice(0, 2);
+  assert.deepEqual(opening.map((event) => [event.id, event.name, event.status, event.aliasIds]), [
+    ["call_spawn_one", "file_one", "running", ["019a-thread-one"]],
+    ["call_spawn_two", "file_two", "running", ["019a-thread-two"]],
+  ], "the recording opens two named rows under their call ids");
+  for (const event of opening) progress.onEvent(event);
+  t.mock.timers.tick(20_000);
+  await new Promise((r) => setImmediate(r));
+  assert.match(heartbeatUpdates(calls).at(-1).title, /2 subagents running/);
+
+  for (const event of events.slice(2)) progress.onEvent(event);
+  progress.onEvent(SLK203_POLL_CLOSE);
+  t.mock.timers.tick(20_000);
+  await new Promise((r) => setImmediate(r));
+  const rows = [...renderedRows(calls).values()].filter((row) => !row.id.startsWith("heartbeat-"));
+  assert.equal(rows.find((row) => /file_two/.test(row.title)).status, "complete", "file_two's row closed on its own completion");
+  assert.equal(rows.find((row) => /file_one/.test(row.title)).status, "in_progress", "file_one keeps its spinner");
+  assert.equal(rows.filter((row) => /file_(one|two)/.test(row.title)).length, 2, "the thread-id completion reused the call-id row");
+  assert.match(heartbeatUpdates(calls).at(-1).title, /1 subagent running/, "the heartbeat no longer counts the finished child");
+
+  progress.onEvent({ kind: "agent_activity", id: "019a-thread-one", engine: "codex", name: "file_one", status: "completed", elapsedMs: 14_000, tokens: 4_010 });
+  t.mock.timers.tick(20_000);
+  await new Promise((r) => setImmediate(r));
+  assert.doesNotMatch(heartbeatUpdates(calls).at(-1).title, /subagents? running/);
+});
+
+// Teams proves liveness with its typing indicator only (no status text); Google Chat edits the same
+// count into its placeholder through the shared conversation progress.
+test("SLK-203 Codex: the Google Chat heartbeat counts the same recording the same way", async (t) => {
+  const { createConversationProgress } = await import("../src/platforms/conversation-progress.js");
+  const { platformOr } = await import("../src/platforms/registry.js");
+  t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: 1000 });
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  for (const platform of ["googlechat"]) {
+    const edits = [];
+    const progress = createConversationProgress({ adapter: platformOr(platform), message: { rawConversationId: "wire" },
+      placeholder: { messageId: "1" }, connector: { edit: async (body) => edits.push(body) } });
+    const events = slk203Events();
+    for (const event of events.slice(0, 2)) progress.event(event);
+    t.mock.timers.tick(30_000); await flush();
+    assert.match(edits.at(-1).text, /2 subagent\(s\) running/, platform);
+    for (const event of events.slice(2)) progress.event(event);
+    progress.event(SLK203_POLL_CLOSE);
+    t.mock.timers.tick(30_000); await flush();
+    assert.match(edits.at(-1).text, /1 subagent\(s\) running/, `${platform}: the finished child stops counting`);
+    await progress.stop();
+  }
+});
+
 // Slack renders a card with an open task as FAILED at stream end. Heartbeat pulses are already
 // terminal, and a normal close additionally relabels the latest one for clarity.
 test("a finished run leaves the latest heartbeat pulse complete", async (t) => {

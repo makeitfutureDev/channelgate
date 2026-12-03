@@ -4306,7 +4306,7 @@ Generated `gateway-usage` and `channel-memory` guides satisfy shared and persona
 
 ## Environment output visibility
 
-- Reply streams, final replies, structured events and background-job logs honor the effective Hidden/Readable variable setting across organization, personal and channel scopes. Readable configuration such as public URLs remains shareable; hidden credentials and engine/service tokens remain redacted. A hidden value stays protected when another scope has a readable entry with identical bytes.
+- Reply streams, final replies, structured events and background-job logs honor the effective Hidden/Readable variable setting across organization, personal and channel scopes. Readable configuration such as public URLs remains shareable; hidden credentials, their egress placeholders (`cgph_…`) and engine/service tokens remain redacted. A hidden value stays protected when another scope has a readable entry with identical bytes.
 
 ## Public VPS sizing guide
 
@@ -7003,7 +7003,11 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   closes any row not already closed live and never closes one twice. Completed rows
   remain visible, elapsed/token/tool metadata appears when supplied, and
   failed/stopped/missing-terminal lifecycles close with an explicit warning instead of leaving a
-  spinner behind. The assistant shimmer also reports how many native agents are active. These
+  spinner behind. The assistant shimmer also reports how many native agents are active, and the
+  heartbeat row how many are still running; both count a child ONCE across every id it arrives
+  under (a Codex spawn call's id and the child's thread id are aliases), so a child that finishes
+  under its thread id stops counting at once — the same tracker drives the Google Chat heartbeat
+  (`src/platforms/running-subagents.ts`; Teams shows its typing indicator instead). These
   joined children are distinct from durable `run_agent_in_background` jobs, which retain their
   separate status-button message because they can outlive the turn. The card degrades quietly
   (answer keeps streaming) where task chunks can't render, and the whole reply falls back to a
@@ -8210,6 +8214,16 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   stopped mid-word until the run ended). A match that starts before the emit boundary is replaced
   whole, and a short value that is a prefix of a longer one stays pending until the longer one is
   decided, exactly like the egress response scrubber.
+- **Egress placeholders redact like values.** In a proxy-mode container a hidden secret is its
+  `cgph_…` placeholder, and printing it is printing the secret's stand-in: every placeholder a run
+  holds (the token as injected and its core, so the `sbp_<hex>` shape is covered too) joins that
+  run's redaction set (`resolveEgressRunEnv` → `redactionValues`), and the redactor also masks ANY
+  `cgph_` core by its shape (engine relay tokens, a nested CLI login, another scope's), at the egress
+  detector's word boundary. Replies, the live stream, progress/tool rows, stored answers,
+  background-job logs and agent mail read `[REDACTED]` for both engines on every chat surface.
+  What the process RECEIVES is unchanged — the placeholder still reaches its environment and the
+  proxy still swaps it on its declared hosts. The stream holds back at most a possible core
+  (`cgph_…` at a word boundary), never prose that merely ends in "c". → TEST-PLAN: CTR-08.
 - **Surfaces.** `/secrets` and a message shortcut in Slack, a 🔑 Variables button on every reply
   footer (including when the channel has none, so users can add the first), and a card on the
   channel's admin page. Managing them needs the same privilege as running
@@ -9288,7 +9302,7 @@ are retired, bullet by bullet; everything else stands.
   the `sk-ant-oat01-` shape (`containerClaudeCredential`), swapped on `api.anthropic.com` only.
   The per-attempt credential note names each protected name with its hosts, the unprotected ones
   and the withheld ones; `list_secrets` and the admin listings show "protected via egress proxy
-  (hosts)" / "unprotected (raw)"; the output redactor keeps every REAL value; `run_config` records
+  (hosts)" / "unprotected (raw)"; the output redactor keeps every REAL value and every placeholder; `run_config` records
   `networkEnforced`, `egress` (`proxy` / `proxy+raw` / `bridge` / `unavailable` / `host`) and the
   unprotected/withheld names. → TEST-PLAN: Egress proxy, placeholders and `--network none`.
 - **Thread-scoped settings (variables, MCP connections, skill additions).** A thread can carry its
@@ -10235,7 +10249,8 @@ are retired, bullet by bullet; everything else stands.
   coordinated rotation. The
   boot path never awaits it — Slack connects while the check is in flight and the run gate reads
   the cached state, so a slow or dead platform costs the daemon nothing.
-- **State machine** `no_key · valid · invalid · revoked · expired · grace · expired_grace`, all of
+- **State machine** `no_key · valid · invalid · revoked · expired · grace · expired_grace ·
+  payload_rejected`, all of
   them healthy daemon states. Unreachable keeps the last verified tier for 14 days (`grace`); past
   that the tier is STILL kept until the next UTC month boundary and only then falls back to the
   no-key limits — never mid-month, never silently. `invalid`/`revoked` drop immediately. So does
@@ -10245,6 +10260,20 @@ are retired, bullet by bullet; everything else stands.
   air-gapped promise true: an offline payload is stamped as verified at read time, so an expired one
   routed through grace would have looked freshly checked forever. A response whose signature does
   not verify changes nothing in either direction. An in-process event fires on every state change.
+- **Rejected answers say why** (OPS-11, 2026-12-03). A `CHANNELGATE_LICENSE_PAYLOAD` that is set
+  but cannot be trusted — unreadable, not a well-formed license, or failing its signature check —
+  grants nothing, exactly as before, and the reason is carried to the state: when nothing else
+  grants a tier (no key, or a key never verified online) the state is `payload_rejected` with an
+  error banner naming the problem. A signature failure names the key it was checked against: the
+  configured `CHANNELGATE_LICENSE_PUBLIC_KEY` ("changed after it was signed, or signed for a
+  different public key") or the embedded production key because `CHANNELGATE_LICENSE_PUBLIC_KEY`
+  is not set (the matching public key is missing from this deployment). It is never reported as an
+  unreachable platform. `payload_rejected` only renames resolutions that already carried the no-key
+  limits and no licence, so enforcement is unchanged; a key verified online keeps its state and the
+  card adds an *Offline payload: rejected — …* line (`offlinePayloadRejected` on `/api/license`
+  and in `get_license_status`). The boot warning carries the same reason. A platform answer whose
+  signature (or shape) is rejected keeps the `grace` lane and its limits, but its banner says the
+  platform's answer failed signature verification instead of "the platform is unreachable".
 - **Monthly enforcement**, in `licenseAdmission()` (`src/ee/limits.js`), called from the
   run orchestrator before a turn provisions a folder, mints a session, or spawns an engine:
   legacy active-channel admission and channel AI-run counts (persisted in `license_usage`), plus
@@ -10256,8 +10285,15 @@ are retired, bullet by bullet; everything else stands.
   is already getting. A refused turn returns a short, platform-degraded reply carrying the sign-up
   link — never an exception, never silence, and no run starts.
 - **Admin License card** (Settings → License): state banner, tier, key last four, last and next
-  verification, expiry, installation id, platform URL, *Verify now*, key set/clear via the shared
-  reveal control, and this month's per-conversation usage bars against the limit line.
+  verification, expiry, installation id, platform URL, a rejected offline payload's reason,
+  *Verify now*, key set/clear via the shared reveal control, and this month's per-conversation
+  usage bars against the limit line.
+- **Enterprise refusals carry their reason over HTTP.** `requireEnterpriseFeature()` marks its
+  fixed refusal sentence exposable, and the web error handler (`src/web/error-handler.ts`) answers
+  an exposed error with its message and machine code, so `PUT /api/settings` with new
+  organization instructions on a non-Enterprise license answers `403 {error: "Organization-wide
+  agent instructions requires an active Enterprise license.", code: "enterprise_required"}` instead
+  of `403 {error: "bad request"}`. Unexposed errors stay masked.
 - **Gateway MCP tools**: `get_license_status` (any allowed user; never shows the key) and
   `set_license_key` / `clear_license_key` (admins only, behind the control-plane approval click,
   and the key value is never echoed — not even into the approval card).
