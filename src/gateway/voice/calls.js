@@ -85,8 +85,9 @@ const VOICE_MUTE_RULE = "When the caller says only a mute phrase (\"mute\", \"mu
 
 // What counts as something to send to the agent, for both voices: only a request. A remark that asks
 // for nothing ("This is the first thread", "I'm back", "OK") is conversation; sent as a task it
-// would land in the thread as a visible message the caller never asked for.
-export const DISPATCH_REQUESTS_ONLY_RULE = "Send something to the agent only when the caller asks for something: a task to do or a question to answer. A statement or remark that asks for nothing (telling you which conversation this is, what they are about to do, that they are back, \"OK\", \"thanks\") is conversation, not a request: acknowledge it yourself in a few words and send nothing. If you cannot tell whether they want something done, ask them in one short question instead of sending it.";
+// would land in the thread as a visible message the caller never asked for. Call controls (switch,
+// mark done, goodbye) are never remarks: GPT-Live reaches them only by delegating.
+export const DISPATCH_REQUESTS_ONLY_RULE = "Send work or a question to the agent only when the caller asks for something: a task to do or a question to answer. A statement or remark that asks for nothing (telling you which conversation this is, that they are back, \"OK\", \"thanks\") is conversation, not a request: acknowledge it yourself in a few words and send nothing. Call controls are not remarks and keep their own rules even when said in passing: moving the call to another conversation, marking a thread done, and ending the call when the caller says goodbye or asks to hang up (\"bye, thanks\" ends the call). If you cannot tell whether they want something done, ask them in one short question instead of sending it.";
 
 export const TOOL_DECLARATIONS = Object.freeze([
   {

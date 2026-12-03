@@ -174,6 +174,8 @@ test("both voices send the agent only requests: a remark that asks for nothing s
   assert.match(DISPATCH_REQUESTS_ONLY_RULE, /only when the caller asks for something: a task to do or a question to answer/);
   assert.match(DISPATCH_REQUESTS_ONLY_RULE, /statement or remark that asks for nothing[^.]*which conversation this is[^.]*is conversation, not a request: acknowledge it yourself in a few words and send nothing/);
   assert.match(DISPATCH_REQUESTS_ONLY_RULE, /cannot tell whether they want something done, ask them in one short question instead of sending it/);
+  // A goodbye said with a "thanks" still ends the call: call controls are never treated as remarks.
+  assert.match(DISPATCH_REQUESTS_ONLY_RULE, /Call controls are not remarks[^.]*moving the call to another conversation, marking a thread done, and ending the call when the caller says goodbye or asks to hang up/);
   // Gemini: the rule follows "every action and every question goes through run_task", so the
   // routing rule cannot be read as "send every utterance".
   const gemini = buildSystemInstruction({ callerName: "A", channelName: "#x" });
