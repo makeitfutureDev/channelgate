@@ -20798,3 +20798,22 @@ Claude channel and once on a Codex channel):
 5. Restart the daemon while a message is held (before verification): after the restart the
    message is answered without being resent.
 
+
+
+### Claude warm → cold → warm session continuity (2026-12-03)
+
+- Automated: `node scripts/run-tests.mjs test/engine-runtime-seam.test.js test/runtime-lifecycle.test.js test/session-pool.test.js`.
+  The real adapter and runners use a fake runtime whose process history is distinct from its
+  saved transcript: warm create → cold update → cold delete → warm summary must retain all
+  four turns. Cover ephemeral personal plugins, explicit cold preference and zero keep-alive.
+  Pool retirement must wait for an outstanding turn and refuse stale reuse while draining.
+  A cold request stopped during that wait must reject as AbortError without spawning.
+- Live Claude, private Auto QA channel, one approved author with no existing personal grants:
+  create one disposable personal skill, update its description, delete it, then ask for the
+  actual create/update/delete tool outcomes in the same thread. Require a single session id,
+  summary ancestry descending from the delete result, and all three successful outcomes.
+  Verify the personal grant and disposable skill are absent afterwards. This is a repeat of
+  CP-APPROVAL-RECEIPT01; its separate organization/native-approval gates still apply.
+- Codex: the cold-to-warm process transition is Claude-only (Codex has no warm pool). Preserve
+  the existing dual-engine CP-APPROVAL-RECEIPT01 receipt coverage; rerun the Codex control
+  alongside the Claude retest after deployment. No live result is claimed by this code change.

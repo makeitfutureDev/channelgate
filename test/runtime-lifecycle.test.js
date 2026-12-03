@@ -95,6 +95,37 @@ test("warm fingerprint replacement drains the busy entry before terminating its 
   assert.deepEqual(sessions[1].sent, ["second"]);
 });
 
+test("cold retirement drains outstanding warm turns and prevents stale reuse", async (t) => {
+  const firstTurn = deferred();
+  const sessions = [];
+  const pool = createSessionPool({
+    createSession: () => {
+      const session = new FakeSession(sessions.length === 0
+        ? () => firstTurn.promise
+        : async () => ({ content: "resumed" }));
+      sessions.push(session);
+      return session;
+    },
+  });
+  t.after(() => pool.shutdownPool());
+  assert.equal(await pool.retirePooled("absent"), false);
+  const first = pool.runPooled(pooledArgs({ text: "first" }));
+  await nextTurn();
+  const retirement = pool.retirePooled("channel::thread");
+  const replacement = pool.runPooled(pooledArgs({ text: "later" }));
+  await nextTurn();
+  assert.equal(sessions[0].terminated, false, "retirement must not interrupt active work");
+  assert.equal(sessions.length, 1, "a later caller must wait for the draining entry");
+  assert.equal(pool.poolStats().draining, 1);
+  firstTurn.resolve({ content: "first" });
+  assert.equal((await first).content, "first");
+  assert.equal(await retirement, true);
+  assert.equal((await replacement).content, "resumed");
+  assert.equal(sessions[0].terminated, true);
+  assert.deepEqual(sessions[0].sent, ["first"]);
+  assert.deepEqual(sessions[1].sent, ["later"]);
+});
+
 test("warm-pool shutdown sweeps idle persistent sessions too", async () => {
   const sessions = [];
   const pool = createSessionPool({

@@ -14,6 +14,10 @@
 - Activity → Calls: a thread link under "Threads visited" now opens the thread in the Slack web
   client. Before, it opened the workspace permalink, which stopped on Slack's "Redirecting… /
   Launching" page.
+- Claude follow-ups retain tool results from intervening cold turns, including personal skill
+  updates and deletions. A cold resume now retires the earlier warm process before it can
+  resume an outdated conversation branch.
+
 - Codex: a subagent that finishes while its sibling or the parent is still working now stops
   spinning on the progress card right away, with its elapsed time and tokens. Before, every Codex
   subagent row stayed "running" until the whole turn ended. Billing is unchanged: each subagent is

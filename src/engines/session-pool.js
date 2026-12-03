@@ -165,6 +165,16 @@ export function createSessionPool({
     return entry.session.interrupt();
   }
 
+  // A cold resume advances the same transcript outside the warm process. Retire that process
+  // first or a later warm turn can reuse its stale in-memory branch, losing the cold turns.
+  // Drain outstanding turns just like a launch-configuration replacement; never kill live work.
+  async function retirePooled(key) {
+    const entry = pool.get(key);
+    if (!entry) return false;
+    await drainForReplacement(key, entry);
+    return true;
+  }
+
   // Explicit stop/heal remains immediate. Safe configuration replacement uses the drain path above.
   function abortPooled(key) {
     const entry = pool.get(key);
@@ -194,7 +204,7 @@ export function createSessionPool({
     return entries.length;
   }
 
-  return { runPooled, pooledBusy, interruptPooled, abortPooled, poolStats, shutdownPool };
+  return { runPooled, pooledBusy, interruptPooled, retirePooled, abortPooled, poolStats, shutdownPool };
 }
 
 const defaultPool = createSessionPool();
@@ -202,6 +212,7 @@ const defaultPool = createSessionPool();
 export const runPooled = (options) => defaultPool.runPooled(options);
 export const pooledBusy = (key) => defaultPool.pooledBusy(key);
 export const interruptPooled = (key) => defaultPool.interruptPooled(key);
+export const retirePooled = (key) => defaultPool.retirePooled(key);
 export const abortPooled = (key) => defaultPool.abortPooled(key);
 export const poolStats = () => defaultPool.poolStats();
 export const shutdownPool = () => defaultPool.shutdownPool();
