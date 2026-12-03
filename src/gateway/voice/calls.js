@@ -537,7 +537,9 @@ export function createCallManager({
     await openRecord(call);
     let context = { text: "" };
     try {
-      if (channelId) context = (await bind(call, { channelId, threadTs })).context;
+      // A call started from a thread names it like a move there does, so the record and the
+      // receipt do not list the thread the call began in without its title.
+      if (channelId) context = (await bind(call, { channelId, threadTs, title: await listedTitle(call, channelId, threadTs) })).context;
     } catch (error) { calls.delete(id); throw error; }
     let recent = [], history = [];
     try { recent = (await conversations(call)).conversations; } catch { recent = []; }
@@ -642,15 +644,23 @@ export function createCallManager({
     session.on("closed", ({ reason }) => { if (!call.ending) void end(call.id, call.ownerId, reason ? `voice service closed the connection (${clean(reason, 120)})` : "voice service closed the connection"); });
   }
 
+  // The title the caller's own list shows for a thread (the Activity title), or "" when the thread
+  // is not one of theirs. Every way a call reaches a thread labels it the same: the call's start,
+  // the dashboard's move and the voice's own switch.
+  async function listedTitle(call, channelId, threadTs) {
+    if (!channelId || !threadTs) return "";
+    const id = `${channelId}:${threadTs}`;
+    // Looked up by its exact id, not found in a page of the newest: an older thread keeps its title.
+    try { return (await conversations(call, { status: "all", channel: channelId, thread: id, limit: 1 })).conversations.find((c) => c.id === id)?.title || ""; } catch { return ""; /* a title is a courtesy */ }
+  }
+
   async function resolveSwitch(call, args) {
     const id = clean(args?.id, MAX_CONVERSATION_ID_CHARS);
     if (id) {
       const parsed = service.parseId(id);
       if (!parsed) throw new Error("That is not a conversation id; use one from list_conversations.");
       const { channelId, threadKey: threadTs } = parsed;
-      let title = "";
-      try { title = (await conversations(call, { status: "all", channel: channelId, limit: MAX_LISTED_CONVERSATIONS })).conversations.find((c) => c.id === id)?.title || ""; } catch { /* a title is a courtesy */ }
-      return { channelId, threadTs, title };
+      return { channelId, threadTs, title: await listedTitle(call, channelId, threadTs) };
     }
     const entry = await service.resolveChannel(args?.channel, person(call));
     return { channelId: entry.channelId, threadTs: "", title: "" };
