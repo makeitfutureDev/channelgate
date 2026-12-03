@@ -7,6 +7,8 @@ import { handleMemberLeftChannel } from "../src/slack/members.js";
 ensureTestEnv();
 
 const { createAdminRouter } = await import("../src/web/routes/admin.js");
+const { registerTransport } = await import("../src/platforms/live.js");
+const { requirePlatform } = await import("../src/platforms/registry.js");
 const {
   defaultChannelMeta,
   getChannelMeta,
@@ -46,6 +48,7 @@ let userInfoReached = null;
 let continueUserInfo = null;
 let userInfoGate = null;
 const client = {
+  chat: { postMessage: async () => ({}) },
   conversations: {
     members: async () => {
       if (clientMode === "upstream-error") throw new Error("missing conversations:read");
@@ -73,6 +76,16 @@ const slack = {
     teamId: "T_HOME",
   }),
 };
+
+// The production seam (src/platforms/boot.js): the live Slack connector, absent while disconnected.
+registerTransport("slack", {
+  snapshot: () => slack.snapshot(),
+  getConnector: () => {
+    const live = slack.getClient();
+    const adapter = requirePlatform("slack");
+    return live ? adapter.createConnector(live, { capabilities: adapter.capabilities, teamId: slack.snapshot().teamId }) : null;
+  },
+});
 
 const app = express();
 app.use(express.json());
@@ -113,6 +126,10 @@ test("channel members endpoint returns only the selected conversation's current 
 
   assert.equal(result.response.status, 200);
   assert.deepEqual(result.json, {
+    platform: "slack",
+    platformLabel: "Slack",
+    complete: true,
+    notes: [],
     members: [
       { id: "U_EXTERNAL", name: "External Person", isExternal: true, approved: false, admin: false },
       { id: "U_MEMBER", name: "Member Person", isExternal: false, approved: false, admin: false },

@@ -96,6 +96,9 @@ export const googleChatAdapter = validatePlatformAdapter({
     // spaces.get + the complete spaces.members.list roster (platforms/googlechat/agent-directory.js):
     // spaces join the agent directory and agent mail; DMs and group chats never do.
     agentDirectory: true,
+    // spaces.members.list with app authentication (platforms/googlechat/member-roster.ts): every
+    // joined person, Google Group memberships shown but not grantable, a capped roster said so.
+    memberRoster: true,
     // `propose_thread_forks` and `/fork`: a new top-level message in the same threaded space is a
     // new thread (src/platforms/googlechat/thread-forks.js). DMs, group chats and unthreaded
     // spaces are refused per conversation — `mixedThreading` above.

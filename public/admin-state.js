@@ -19,15 +19,37 @@ export function reconcileChannelMeta(current = {}, saved = {}) {
   return next;
 }
 
-export async function loadChannelGuestOptions(request, channelId) {
+// The conversation's live roster on its own chat system (GET /api/channels/:id/members). A row the
+// chat system cannot turn into a grant (a Google Group, a member the gateway cannot match yet) is
+// shown disabled with its reason; `notes` say when the list is partial. Never the org user list.
+export async function loadChannelGuestRoster(request, channelId) {
   const result = await request(`/api/channels/${encodeURIComponent(channelId)}/members`);
-  if (!Array.isArray(result?.members)) throw new Error("Slack did not return a valid member roster.");
-  return result.members.map((member) => ({
-    value: String(member.id),
-    label: `${member.name || member.id} (${member.id})${member.admin ? " · admin" : member.approved ? " · approved" : ""}${member.isExternal ? " · external" : ""}`,
-    inherited: Boolean(member.approved),
-    locked: Boolean(member.admin),
-  }));
+  const label = typeof result?.platformLabel === "string" && result.platformLabel ? result.platformLabel : "The chat system";
+  if (!Array.isArray(result?.members)) throw new Error(`${label} did not return a valid member roster.`);
+  const items = result.members.map((member) => {
+    const selectable = member.selectable !== false;
+    const flags = !selectable
+      ? ` · ${member.note || "cannot be granted guest access"}`
+      : `${member.admin ? " · admin" : member.approved ? " · approved" : ""}${member.isExternal ? " · external" : ""}`;
+    return {
+      value: String(member.id),
+      label: `${member.name || member.id} (${member.id})${flags}`,
+      inherited: selectable && Boolean(member.approved),
+      locked: !selectable || Boolean(member.admin),
+    };
+  });
+  const notes = Array.isArray(result.notes) ? result.notes.map(String).filter(Boolean) : [];
+  return { items, notes, complete: result.complete !== false, platformLabel: label };
+}
+
+export async function loadChannelGuestOptions(request, channelId) {
+  return (await loadChannelGuestRoster(request, channelId)).items;
+}
+
+// What the page says while the roster loads, and under the list: named for the conversation's
+// own chat system (the channel list carries `platformLabel`).
+export function channelGuestLoadingText(platformLabel) {
+  return `Loading current ${platformLabel || "conversation"} members…`;
 }
 
 export function channelGuestSavePatch(ready, selectedIds, changed = false) {

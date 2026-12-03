@@ -8,6 +8,7 @@ import { finalizeChatCard, optionListText } from "./card-controls.ts";
 import { buildNameDirectory } from "../format/mentions.js";
 import { normalizeName } from "../../slack/directory.js";
 import { createGoogleChatAgentDirectory } from "./agent-directory.js";
+import { createGoogleChatMemberRoster } from "./member-roster.ts";
 
 const DIRECTORY_TTL_MS = 15 * 60 * 1000;
 export const HISTORY_SCOPE_REMEDY = "Reading earlier Google Chat messages needs app authentication with administrator "
@@ -49,6 +50,8 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
   // Live space metadata and complete rosters for discovery and agent mail; a client without the
   // roster call (an older test double) simply has no provider, which every consumer fails closed on.
   const agentDirectory = chat.getSpace && chat.listMemberships ? createGoogleChatAgentDirectory({ api: chat, loadUsers }) : null;
+  // Every joined person of a space for the dashboard's guest picker (member-roster.ts).
+  const memberRoster = chat.listMembershipPages ? createGoogleChatMemberRoster({ api: chat, toSpace: toSpaceName, ...(loadUsers ? { loadUsers } : {}) }) : null;
   const endpoint = () => String((typeof actionEndpoint === 'function' ? actionEndpoint() : actionEndpoint) || '');
   // Every card's last pass: action buttons only where clicks can arrive (this connection's
   // `buttons`), long labels numbered, clicks routed to the endpoint, size checked. Dialog bodies
@@ -224,6 +227,7 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
     renderCard,
     botUserId,
     ...(agentDirectory ? { agentDirectory } : {}),
+    ...(memberRoster ? { memberRoster } : {}),
 
     async post({ conversationId, threadKey, text, footer = "", menu = null, ephemeralTo = "", buttons = null } = {}) {
       const space = toSpaceName(conversationId);

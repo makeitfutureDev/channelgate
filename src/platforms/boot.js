@@ -109,7 +109,7 @@ export function createPlatformTransports({ slack, log = console } = {}) {
     getConnector: () => {
       const client = slack.snapshot().connected ? slack.getClient() : null;
       const adapter = requirePlatform("slack");
-      return client ? adapter.createConnector(client, { capabilities: adapter.capabilities }) : null;
+      return client ? adapter.createConnector(client, { capabilities: adapter.capabilities, teamId: slack.snapshot().teamId || "" }) : null;
     },
   });
   const googlechat = createTransportManager({ platform: "googlechat", log, start: (config, lifecycle) => startGoogleChatTransport(config, log, lifecycle) });
