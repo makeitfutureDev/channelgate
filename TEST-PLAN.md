@@ -13843,15 +13843,27 @@ structural invariants are automated; rendered navigation and feature claims also
 - [x] Unit + stub e2e (SLK-203): a Codex turn whose stdout is what `codex exec --json` really sends
       for two subagents — the spawn calls absent and one anonymous `wait` item with empty
       `receiver_thread_ids`/`agents_states` — still yields a named row per child: the runner reads
-      the children's own rollouts, announces `sandbox_reviewer`/`connector_reviewer` live while the
-      parent waits, closes each row with its elapsed time and token spend from the same accounting
-      pass, keys both events on the child's thread id so it stays ONE row, keeps the `wait_agent`
+      the children's own rollouts, names `sandbox_reviewer`/`connector_reviewer` live while the
+      parent waits (children already finished at that scan close straight from their rollouts),
+      closes each row exactly once with its elapsed time and token spend, keys every event on the
+      child's thread id so it stays ONE row, keeps the `wait_agent`
       coordination row, and still bills the children by name
       (`test/codex-message-to-reply-e2e.test.js`, `test/slack-progress.test.js`).
+- [x] Stub e2e (SLK-203 lifecycle): two Codex children are running while the parent sits in one
+      `wait`; child-b's rollout gains its own `task_complete` (child-a's and child-b's copied parent
+      history carries an older one, which never closes a row). child-b's row closes with its elapsed
+      time and 6,010 tokens BEFORE the parent turn ends, child-a stays running, and after the parent
+      closes each child has exactly one running and one completed event and is billed exactly once
+      (`test/codex-message-to-reply-e2e.test.js`, "a Codex child that finishes before its sibling and
+      the parent closes its row live"; fails on the pre-fix runner by timing out on child-b's close).
 - [ ] Live Codex: in a Codex channel, ask for work that spawns two subagents. Verify the card shows
       a named row per child (not just one `wait_agent` row) for the whole wait, that each row ends
       with its elapsed/token metrics, and that the answer's stage narration and final answer are
-      separate paragraphs (no "…sentence.NextSentence" glue).
+      separate paragraphs (no "…sentence.NextSentence" glue). Ask for two children of clearly
+      different length (one trivial, one long): the short child's row must stop spinning and show
+      its metrics while the long one and the parent still run, and the heartbeat's running-subagent
+      count must drop to one. Run the same prompt in a Claude channel as well: Claude's subagent
+      lifecycle arrives on stdout, and both engines must show the same behavior.
 - [x] Unit: the native task card keeps two subagent rows `in_progress` concurrently, updates and
       completes them independently, formats available elapsed/token/tool metadata, shows
       failed/stopped warnings, terminalizes missing lifecycle events, drives the assistant shimmer

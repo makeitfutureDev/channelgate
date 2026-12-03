@@ -271,12 +271,49 @@ function descendsFrom(header, byId, rootSessionId) {
   return false;
 }
 
-// Every subagent thread this root turn spawned, by identity only — no token math, one line read per
-// candidate rollout. Called WHILE the turn runs so the card can open a row per child the moment the
-// parent starts waiting on them; `collectCodexChildAccounting` below closes those rows with metrics.
-export async function listCodexChildThreads({ stateDir, rootSessionId, startedAtMs = 0, endedAtMs = Date.now() } = {}) {
+// The token counters a child OWNS: everything after its first own task, measured against the copied
+// parent prefix before it. Shared by the live lifecycle and the final accounting so the metrics a
+// child closes with live are exactly the ones its accounting row carries.
+function childOwnUsage(parsed, boundary) {
+  const before = parsed.tokens.filter((token) => token.index < boundary).at(-1)?.total || ZERO;
+  const afterNodes = parsed.tokens.filter((token) => token.index > boundary);
+  const final = afterNodes.at(-1)?.total || before;
+  return { afterNodes, usage: subtractCodexTokenUsage(final, before) };
+}
+
+function childDurationMs(completed, parsed, startedMs) {
+  return Math.max(0, Date.parse(completed?.timestamp || parsed.lastTimestamp || "") - startedMs) || null;
+}
+
+// Where a live child stands, from its OWN part of the rollout. A child opens by replaying its
+// parent's history — older `task_complete` events included — so only task events after its first
+// own task count, and it is finished only while the LAST of them is a completion (a later
+// `task_started` means the parent handed it more work).
+function codexChildLifecycle(parsed, startedMs) {
+  const boundary = firstOwnTaskIndex(parsed);
+  if (!boundary) return { status: "running" };
+  const last = parsed.tasks.filter((task) => task.index >= boundary).at(-1);
+  if (last?.type !== "task_complete") return { status: "running" };
+  const { usage } = childOwnUsage(parsed, boundary);
+  const durationMs = Number.isFinite(startedMs) ? childDurationMs(last, parsed, startedMs) : null;
+  return {
+    status: "completed",
+    endedAt: last.timestamp || parsed.lastTimestamp || "",
+    ...(durationMs ? { durationMs } : {}),
+    ...(usage.total_tokens ? { tokens: usage.total_tokens } : {}),
+  };
+}
+
+// Every subagent thread this root turn spawned: identity from one header line per candidate
+// rollout, plus each child's own lifecycle (`status`, and once it finished its duration and tokens).
+// Called WHILE the turn runs, so the card opens a row per child as the parent starts waiting on
+// them AND closes a child's row as soon as that child finishes — not when the parent does.
+// `settledIds` names children the caller already closed; their rollouts are not read again.
+// `collectCodexChildAccounting` below remains the ONE source of billing.
+export async function listCodexChildThreads({ stateDir, rootSessionId, startedAtMs = 0, endedAtMs = Date.now(), settledIds = [] } = {}) {
   const root = String(rootSessionId || "").trim();
   if (!stateDir || !root) return [];
+  const settled = new Set((Array.isArray(settledIds) ? settledIds : []).map(String));
   const files = await walkJsonl(path.join(stateDir, "sessions"));
   const headers = [];
   for (const file of files) {
@@ -293,12 +330,22 @@ export async function listCodexChildThreads({ stateDir, rootSessionId, startedAt
   for (const header of headers) {
     if (header.id === root || !descendsFrom(header, byId, root)) continue;
     if (Number.isFinite(header.startedMs) && (header.startedMs < startedAtMs - 1_000 || header.startedMs > endedAtMs + 2_000)) continue;
+    let lifecycle = {};
+    if (!settled.has(header.id)) {
+      try {
+        lifecycle = codexChildLifecycle(await readMinimalRollout(header.file), header.startedMs);
+      } catch {
+        // A rollout rotated away or mid-write: the child stays as it was, never closed on a guess.
+        lifecycle = { status: "running" };
+      }
+    }
     out.push({
       sessionId: header.id,
       parentSessionId: header.parentId,
       startedAtMs: Number.isFinite(header.startedMs) ? header.startedMs : 0,
       source: sourceKind(header.meta),
       ...codexChildIdentity(header.meta),
+      ...lifecycle,
     });
   }
   return out.sort((a, b) => a.startedAtMs - b.startedAtMs);
@@ -378,11 +425,8 @@ export async function collectCodexChildAccounting({ stateDir, rootSessionId, sta
     if (!descendsFrom(header, byId, String(rootSessionId))) continue;
     const boundary = firstOwnTaskIndex(header.parsed);
     if (!boundary) continue;
-    const before = header.parsed.tokens.filter((token) => token.index < boundary).at(-1)?.total || ZERO;
-    const afterNodes = header.parsed.tokens.filter((token) => token.index > boundary);
-    const final = afterNodes.at(-1)?.total || before;
+    const { afterNodes, usage } = childOwnUsage(header.parsed, boundary);
     const requests = uniqueRequests(afterNodes).map((request) => ({ ...request, model: request.model || header.parsed.lastModel || "" }));
-    const usage = subtractCodexTokenUsage(final, before);
     const requestMatch = usageKey(usage) === usageKey(sumRequests(requests));
     const completed = header.parsed.tasks.filter((task) => task.type === "task_complete" && task.index > boundary).at(-1);
     out.push({
@@ -398,7 +442,7 @@ export async function collectCodexChildAccounting({ stateDir, rootSessionId, sta
       sourceId: `codex-child:${header.id}`,
       startedAt: new Date(header.startedMs).toISOString(),
       endedAt: completed?.timestamp || header.parsed.lastTimestamp || new Date(endedAtMs).toISOString(),
-      durationMs: Math.max(0, Date.parse(completed?.timestamp || header.parsed.lastTimestamp || "") - header.startedMs) || null,
+      durationMs: childDurationMs(completed, header.parsed, header.startedMs),
     });
   }
   return out;

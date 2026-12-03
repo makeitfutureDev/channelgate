@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Codex: a subagent that finishes while its sibling or the parent is still working now stops
+  spinning on the progress card right away, with its elapsed time and tokens. Before, every Codex
+  subagent row stayed "running" until the whole turn ended. Billing is unchanged: each subagent is
+  still accounted once, when the turn ends.
 - Activity Settings: saving a personal MCP server through the settings API now honours its
   `headers` and `queryParams` lists. An explicit empty list clears the saved headers or query
   parameters (before, it was ignored and they stayed); leaving a list out still keeps them.

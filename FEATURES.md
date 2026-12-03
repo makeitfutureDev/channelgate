@@ -6895,8 +6895,13 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   entirely), the Codex runner takes a child's identity from the only place it exists on the
   daemon's side: the child's OWN rollout, whose `session_meta` names it (`agent_path`,
   `agent_nickname`) and its parent. A collaboration item is the cue to read those rollouts and open
-  a named row per child while they work; the end-of-turn accounting pass — the same one that bills
-  subagent tokens — closes each row with the child's elapsed time and token spend. Completed rows
+  a named row per child while they work. Each child's row closes as soon as that child's OWN
+  rollout shows it finished (its last own task event is a `task_complete`, after the copied parent
+  history), with its elapsed time and token spend — while siblings and the parent keep running;
+  while any child is still running the runner re-reads the rollouts every 5 s
+  (`CG_CODEX_CHILD_POLL_MS`), because stdout says nothing when one child of a parent waiting on all
+  of them finishes. The end-of-turn accounting pass — the ONE place subagent tokens are billed —
+  closes any row not already closed live and never closes one twice. Completed rows
   remain visible, elapsed/token/tool metadata appears when supplied, and
   failed/stopped/missing-terminal lifecycles close with an explicit warning instead of leaving a
   spinner behind. The assistant shimmer also reports how many native agents are active. These
