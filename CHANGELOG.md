@@ -6,6 +6,9 @@
   for nothing ("This is the first thread", "I'm back", "OK") is answered by the voice and no
   longer posted into the thread as a spoken request; when it cannot tell, it asks. Applies to the
   Gemini and the ChatGPT voice.
+- Voice calls: a call started from a thread now records that thread with its title. Before, the
+  call record and Activity → Calls listed the thread the call began in without a title unless the
+  call later moved back to it.
 - Activity Settings: saving a personal MCP server through the settings API now honours its
   `headers` and `queryParams` lists. An explicit empty list clears the saved headers or query
   parameters (before, it was ignored and they stayed); leaving a list out still keeps them.

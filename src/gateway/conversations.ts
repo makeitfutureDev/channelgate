@@ -213,8 +213,10 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
   }
 
   /** The person's own conversations on every chat system they have an account on, most recent
-   *  first — each account's Activity list, never wider. */
-  async function list(person: Person, { status = "open", channel = "", query = "", limit = INITIAL_CONVERSATIONS, everything = false, channelId = "" }: { status?: string; channel?: string; query?: string; limit?: unknown; everything?: boolean; channelId?: string } = {}) {
+   *  first — each account's Activity list, never wider. `thread` ("<conversation>:<thread>")
+   *  narrows the list to that one conversation before the page is cut, so an exact lookup finds
+   *  an older thread however many newer ones the person has. */
+  async function list(person: Person, { status = "open", channel = "", query = "", limit = INITIAL_CONVERSATIONS, everything = false, channelId = "", thread = "" }: { status?: string; channel?: string; query?: string; limit?: unknown; everything?: boolean; channelId?: string; thread?: string } = {}) {
     if (everything) return listChannel(person, channelId || (await resolveChannel(channel, person)).channelId, { status, query, limit });
     const filter = CONVERSATION_STATUS_FILTERS.includes(status) ? status : "open";
     const requested = { filter: filter === "all" ? "all-statuses" : filter === "open" ? "all" : filter, search: clean(query, 200), pageSize: 1000 };
@@ -241,7 +243,9 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     // One chat system failing never hides the others; when every one failed, the failure is the answer.
     if (errors.length && !answered) throw errors[0];
     const direct = isDirectRequest(wanted.name);
+    const exact = clean(thread, MAX_CONVERSATION_ID_CHARS);
     const rows = [...found.values()].filter((row) => (direct && row.isDM) || sameChannel(wanted.name, row.channel_id, row.channelName))
+      .filter((row) => !exact || `${row.channel_id}:${row.thread_ts}` === exact)
       .sort((a, b) => (b.last_message_ms || 0) - (a.last_message_ms || 0) || (Number(b.thread_ts) || 0) - (Number(a.thread_ts) || 0));
     const size = Math.min(Math.max(Number(limit) || INITIAL_CONVERSATIONS, 1), MAX_LISTED_CONVERSATIONS);
     const where = (row: ConversationRow & { platform: string }) => `${row.isDM ? String(row.channelName || "") : `#${bare(row.channelName)}`}${several ? ` · ${platformLabel(row.platform)}` : ""}`;

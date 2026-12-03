@@ -3263,7 +3263,10 @@ another — those run in parallel, bounded only by the global run slots); a call
 minutes, after five silent minutes, on hang-up,
 on `end_call`, or when the voice service drops. On every end the record receives the whole call
 and every hub a closing line (above), the call's receipt lists the threads visited and the call's
-hubs, the `usage` ledger gets a `gemini-live` / `voice-call` row priced from
+hubs (each thread under the title the caller's Activity list shows for it, including the thread a
+call was started from — fixed 2026-12-03: that first thread was listed untitled unless the call
+moved back to it later; the thread is looked up by its exact id, so one older than the newest 20 of
+the caller's threads keeps its title too; a thread outside the caller's own list stays untitled), the `usage` ledger gets a `gemini-live` / `voice-call` row priced from
 the Gemini audio and text rates, one line describing the call (date, duration, conversations,
 tasks) is saved to the caller's own DM channel memory when they have a DM folder, and
 `voice_call_started` / `voice_call_bound` / `voice_call_ended` events are logged. Gateway
@@ -8664,6 +8667,14 @@ are retired, bullet by bullet; everything else stands.
   runs each hold a lease for their whole life, and a container with any lease is never stopped no
   matter how quiet it looks; the idle clock starts when the last lease is released.
   `containerIdleMinutes` (default 10) stops — never removes — an unleased container.
+  An engine process running in the container is activity too: when any engine exec in it exits,
+  the idle clock restarts (`reaper.touch` on exec close, `src/runtimes/container/exec.js`). A warm
+  Claude session holds no lease of its own, but it stays up for its keep-alive after the turn
+  (`SESSION_KEEPALIVE`, default 10 min, `src/engines/persistent-session.js`), and its exit at the
+  end of that keep-alive restarts the clock — so after a Claude turn that left a warm session the
+  container stops roughly keep-alive + `containerIdleMinutes` later (plus up to one 60-second
+  sweep), not `containerIdleMinutes` after the turn. A one-shot run (Codex, or Claude with warm
+  sessions off) starts the idle period when it exits.
   `containerMaxRunning` (default 8) makes room before a create or start by stopping the
   least-recently-used IDLE container; when every slot is leased it WAITS, announces the wait once,
   and after five minutes refuses with the remedy rather than killing someone's running job.
