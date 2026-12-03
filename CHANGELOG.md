@@ -5,6 +5,9 @@
 - Activity: Ctrl/⌘-click on **Open in Slack** now opens the thread directly in the Slack web client
   (`app.slack.com`). Before, it opened the workspace link, which stopped on Slack's "Redirecting… /
   Launching" page and needed one more "open this link in your browser" click.
+- Slack Home: the **Mark All Done** result now always states how many threads were marked, skipped
+  and failed, zeros included, like the browser dashboard. Before, it left out a zero skipped or
+  failed count.
 - Codex: a subagent that finishes while its sibling or the parent is still working now stops
   spinning on the progress card right away, with its elapsed time and tokens. Before, every Codex
   subagent row stayed "running" until the whole turn ended. Billing is unchanged: each subagent is
