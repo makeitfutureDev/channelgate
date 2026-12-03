@@ -3260,7 +3260,9 @@ another — those run in parallel, bounded only by the global run slots); a call
 minutes, after five silent minutes, on hang-up,
 on `end_call`, or when the voice service drops. On every end the record receives the whole call
 and every hub a closing line (above), the call's receipt lists the threads visited and the call's
-hubs, the `usage` ledger gets a `gemini-live` / `voice-call` row priced from
+hubs (each thread under the title the caller's Activity list shows for it, including the thread a
+call was started from — fixed 2026-12-03: that first thread was listed untitled unless the call
+moved back to it later; a thread outside the caller's own list stays untitled), the `usage` ledger gets a `gemini-live` / `voice-call` row priced from
 the Gemini audio and text rates, one line describing the call (date, duration, conversations,
 tasks) is saved to the caller's own DM channel memory when they have a DM folder, and
 `voice_call_started` / `voice_call_bound` / `voice_call_ended` events are logged. Gateway

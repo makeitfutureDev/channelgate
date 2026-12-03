@@ -491,7 +491,8 @@ test("a task finishing after the call moved elsewhere is announced without its r
   releaseFirst();
   await until(() => session.texts.some((t) => /^\[gateway\] Task 1 /.test(t)), "task 1's announcement");
   const notice = session.texts.at(-1);
-  assert.match(notice, /^\[gateway\] Task 1 \("Summarize"\) in #c_sales has finished, but the call is no longer in that conversation\. Do NOT read its result now/);
+  // The call began in this thread, so the task carries its title like any thread the call moved to.
+  assert.match(notice, /^\[gateway\] Task 1 \("Summarize"\) in #c_sales — Pipeline review for Q4 has finished, but the call is no longer in that conversation\. Do NOT read its result now/);
   assert.doesNotMatch(notice, /revenue up 12%/, "the content stays out of the announcement");
   session.emit("tool_call", { id: "c3", name: "check_tasks", args: {} });
   await until(() => session.responses.some((r) => r.id === "c3"), "check_tasks");
@@ -1183,6 +1184,24 @@ test("completed calls persist caller-owned receipts with exact duration, voice c
   assert.ok(listCallHistory("U_MINE", "T_WORK").calls.some((row) => row.id === call.id));
   assert.equal(f.manager.get(call.id), null, "receipt survives disposal of the live call");
   assert.equal(await f.manager.end(call.id, "U_MINE"), false, "repeated hangup cannot duplicate a receipt");
+});
+
+test("a call started from a thread records that thread with its title, even when the call never moves", async () => {
+  await channel();
+  let time = Date.now();
+  const f = fixture({ now: () => time });
+  const { readCallHistory } = await import("../src/gateway/voice/history.js");
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", teamId: "T_WORK", client: f.client });
+  assert.equal(f.manager.get(call.id).bound.title, "Build the voice page", "the bound thread carries its Activity title from the start");
+  time += 12_000;
+  await f.manager.end(call.id, "U_MINE", "the caller hung up");
+  const saved = readCallHistory(call.id, "U_MINE", "T_WORK");
+  assert.deepEqual({ threadTs: saved.threads[0].threadTs, title: saved.threads[0].title }, { threadTs: "55.000001", title: "Build the voice page" });
+  // A thread that is not in the caller's own list keeps an empty title rather than a guessed one.
+  const other = fixture({ now: () => time });
+  const second = await other.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "77.000001", teamId: "T_WORK", client: other.client });
+  assert.equal(other.manager.get(second.id).bound.title, "");
+  await other.manager.end(second.id, "U_MINE");
 });
 
 test("hangup duration excludes slow accounting and a failed summary post still saves history", async () => {

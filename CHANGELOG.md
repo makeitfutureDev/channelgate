@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- Voice calls: a call started from a thread now records that thread with its title. Before, the
+  call record and Activity → Calls listed the thread the call began in without a title unless the
+  call later moved back to it.
 - Activity Settings: saving a personal MCP server through the settings API now honours its
   `headers` and `queryParams` lists. An explicit empty list clears the saved headers or query
   parameters (before, it was ignored and they stayed); leaving a list out still keeps them.
