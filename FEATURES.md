@@ -3444,6 +3444,9 @@ themselves, from a browser, without opening Slack Settings → You:
   write-only `headers` and `queryParams` lists with the same semantics as Slack and the admin route:
   an omitted list keeps the saved rows, an explicit `[]` clears them, a given list replaces them
   (a blank value keeps that row's saved value); the snapshot reports only how many are set.
+  `query` is accepted as another name for `queryParams` (so `query: []` clears too); sending both
+  with different contents is refused on the `queryParams` field. A malformed name is refused on the
+  `name` field before the URL's address lookup, for personal and channel servers alike.
 - **Variables** — their personal environment variables: add (hidden by default, readable on
   request), replace (keeps type and allowed servers) and remove. Values are write-only.
 - **Skills** — the personal skill picker (the same list Slack offers; another person's personal
@@ -3458,7 +3461,9 @@ set, requires the Activity session, Origin and CSRF token, changes only the sess
 (caller-supplied owners and roles are ignored) and rechecks the session after slow work (DNS,
 mail logins) before writing. Its JSON limit is 48 KB so a 16 KB variable value fits; other
 Activity routes keep 8 KB. A refusal returns `{ error, field }` and the page keeps the form and
-what was typed. Losing access clears the page.
+its non-secret fields; every write-only box (password-type inputs such as a token, consumer key or
+mail password, and a variable's value) is emptied and typed again, as in Slack Settings. Losing
+access clears the page.
 
 ## Personal automatic reply mentions (2026-11-13)
 
@@ -4322,6 +4327,10 @@ their normal streaming behavior.
   admin one, so before this the browser got the sign-in page instead of Geist and Geist Mono and
   fell back to system fonts. The rest of `/fonts/` (other Poppins weights, `OFL.txt`, the
   directory itself) stays session-gated.
+- Every other static file an Activity page loads (its sign-in and opening screens' Poppins
+  weights, the app manifest and icons, the passkey script, the calls bundle and the call worklet)
+  is either on that list or served by the `/activity` router ahead of the admin gate, so no
+  Activity page depends on an admin session for any asset.
 
 ## Low-severity hardening (security audit batch 5)
 

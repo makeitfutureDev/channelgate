@@ -5100,11 +5100,16 @@ in a thread pinned to that engine (`/model claude` or `/model codex`).
   edits, MCP `headers`/`queryParams` lists through `mcp.save` (omitted keeps, explicit `[]` clears
   each list independently, given rows replace, blank values keep, a Custom-mode entry keeps its
   mode, malformed lists refused on their own field, no value in the snapshot; fails on the route
-  that forwarded only name/url/token/authType), mail-login verification and password keeping, skill availability (foreign personal
+  that forwarded only name/url/token/authType; `query` as another name for `queryParams`, so the
+  fire147 payload `headers: [], query: [], queryParams: []` clears both lists and two different
+  lists under both names are refused on `queryParams`; an invalid name such as `qa157f Invalid!`
+  refused on `name` before any DNS lookup for personal and channel servers, never echoing the
+  key), mail-login verification and password keeping, skill availability (foreign personal
   skills refused), SSH key ownership, the authorize-before-write recheck, CSRF/Origin/cookie
   refusals, another session's CSRF token, revocation, the 48 KB settings body limit, and the
   browser script (one nonce script, no `innerHTML`, hostile text as text, no prefilled secret
-  inputs, refusals keep the form, access loss clears the page).
+  inputs, refusals keep the form and its non-secret fields but empty every write-only box — a
+  variable's value, a custom MCP token or consumer key — access loss clears the page).
 - Live **SETTINGS-01**, Claude and Codex: open Dashboard from a Slack reply as an approved
   non-admin, choose **Settings**. Add variable `QA_SETTINGS_PROBE` (hidden) with a throwaway
   value, then in a channel ask the agent: "Is QA_SETTINGS_PROBE set in your environment? Say only
@@ -6810,6 +6815,12 @@ Running label acceptance (Claude and Codex; updated 2026-11-12): in a Slack agen
   `/fonts/OFL.txt`, `/fonts/poppins-500-latin.woff2`, look-alike names and the admin shell still
   302 to `/login.html`. Fails against the previous gate (`/fonts/geist-latin.woff2 must load for a
   signed-out Activity browser`).
+- [x] Every Activity asset (2026-12-03, same file, "every static asset any Activity page references
+  loads without an admin session"): renders every dashboard view and every sign-in/opening/manage
+  screen, plus `/activity/login`, `/activity/open` and an expired session id as served with no
+  cookie, collects every root-relative font, stylesheet, script, image and manifest they reference
+  (markup, CSS and quoted script paths — the call worklet included) and fetches each with no cookie:
+  200, no redirect, never HTML. Fails against the previous gate on `/fonts/geist-latin.woff2`.
 - [ ] Live, engine-independent (ACTIVITY-WEB-04): open Activity as a non-admin member in a fresh
   browser; `document.fonts` reports Geist and Geist Mono `loaded`, both font requests answer
   `font/woff2` without a redirect to `/login.html`. Browser asset loading does not invoke an

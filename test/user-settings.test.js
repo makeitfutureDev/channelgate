@@ -180,6 +180,46 @@ test("custom MCP header and query lists: omitted keeps them, explicit [] clears 
   for (const secret of [...SECRETS, "mcp-bearer-secret-0000"]) assert.ok(!json.includes(secret), `snapshot leaked ${secret}`);
 });
 
+test("custom MCP mcp.save takes query as another name for queryParams, so query: [] clears too", async () => {
+  // SLACK-CMCP-02-ORD2 (fire147): the live retest sent headers: [], query: [] and queryParams: []. An
+  // unknown `query` key used to be dropped silently, so a caller sending only it kept every row.
+  const stored = async () => (await getUser("U_ME")).customMcps.find((entry) => entry.name === "qa");
+  const rows = { headers: [{ name: "x-qa-proof", value: "proof-value-EEEE5555" }], queryParams: [{ name: "tenant", value: "tenant-value-FFFF6666" }] };
+  await change({ action: "mcp.save", name: "qa", url: PUBLIC_URL, token: "mcp-bearer-secret-0000", ...rows });
+  await change({ action: "mcp.save", name: "qa", url: PUBLIC_URL, query: [] });
+  assert.deepEqual((await stored()).queryParams, [], "query: [] clears the saved query parameters");
+  assert.equal((await stored()).headers.length, 1, "the omitted headers list is kept");
+  await change({ action: "mcp.save", name: "qa", url: PUBLIC_URL, query: [{ name: "tenant", value: "tenant-value-GGGG7777" }] });
+  assert.deepEqual((await stored()).queryParams, [{ name: "tenant", value: "tenant-value-GGGG7777" }]);
+  // The exact fire147 payload: every list explicitly empty.
+  await change({ action: "mcp.save", name: "qa", url: PUBLIC_URL, headers: [], query: [], queryParams: [] });
+  assert.deepEqual([(await stored()).headers, (await stored()).queryParams], [[], []]);
+  const view = (await userSettingsSnapshot("U_ME")).mcps.servers.find((server) => server.name === "qa");
+  assert.deepEqual([view.headers, view.queryParams], [0, 0]);
+  // Two different lists under both names are refused, not guessed, and nothing changes.
+  await change({ action: "mcp.save", name: "qa", url: PUBLIC_URL, queryParams: [{ name: "tenant", value: "tenant-value-HHHH8888" }] });
+  await refused({ action: "mcp.save", name: "qa", url: PUBLIC_URL, query: [], queryParams: [{ name: "tenant", value: "tenant-value-IIII9999" }] }, /once, as queryParams/, "queryParams");
+  assert.deepEqual((await stored()).queryParams, [{ name: "tenant", value: "tenant-value-HHHH8888" }]);
+});
+
+test("an invalid custom MCP name is refused on the name field before any address lookup, without echoing the key", async () => {
+  // SLACK-CMCP-03-ORD2 (fire157): the refusal must be quick and land under Name; the DNS check of a
+  // hostname URL could otherwise delay it. Channel and personal scope share the store's order.
+  const { saveUserCustomMcp, saveChannelCustomMcp } = await import("../src/gateway/custom-mcp-store.js");
+  const key = "synthetic-consumer-key-JJJJ0000";
+  const lookup = async () => assert.fail("a malformed name must be refused before DNS");
+  await assert.rejects(saveUserCustomMcp("U_ME", { name: "qa157f Invalid!", url: "https://mcp.example.com/composio", token: key, authType: "composio" }, { lookup }), /^Error: Name must be/);
+  await assert.rejects(saveChannelCustomMcp("no-such-channel", { name: "qa157f Invalid!", url: "https://mcp.example.com/composio", token: key, authType: "composio" }, { lookup }), /^Error: Name must be/);
+  await assert.rejects(change({ action: "mcp.save", name: "qa157f Invalid!", url: PUBLIC_URL, token: key, authType: "composio" }), (error) => {
+    assert.ok(error instanceof UserSettingsError);
+    assert.equal(error.status, 400);
+    assert.equal(error.field, "name");
+    assert.ok(!error.message.includes(key), "the refusal never echoes the key");
+    return true;
+  });
+  assert.deepEqual((await getUser("U_ME")).customMcps, [], "the personal list is unchanged");
+});
+
 test("email accounts: logins are tested, updates keep stored passwords, removal works", async () => {
   setEmailAccountVerifierForTests(async () => { throw new Error("IMAP login failed: authentication rejected"); });
   await refused({ action: "email.save", name: "work", address: "me@example.com", imapHost: "imap.example.com", imapUser: "me", imapPassword: "bad", smtpHost: "smtp.example.com" }, /IMAP login failed/);
