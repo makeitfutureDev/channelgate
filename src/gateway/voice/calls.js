@@ -96,7 +96,7 @@ export const TOOL_DECLARATIONS = Object.freeze([
   },
   {
     name: "read_thread",
-    description: "Read the most recent messages of the conversation the call is currently in, newest last. Use it before saying anything about what the thread contains, and only report what the messages literally say.",
+    description: "Read the most recent messages of the conversation the call is currently in, newest last. Use it before saying anything about what the thread contains, and only report what the messages literally say. It reads only that one thread: to say which threads a channel or the caller's direct messages contain, use list_conversations.",
     parameters: { type: "object", properties: { limit: { type: "integer", description: "How many recent messages to read (1-40, default 15)." } } },
   },
   {
@@ -157,7 +157,12 @@ const PATIENCE_RULES = Object.freeze({
 
 // A direct message has no channel name: the list shows it as "Personal conversation with <name>"
 // and switch_conversation reaches it by what it is.
-export const DIRECT_MESSAGE_RULE = "The caller's own direct message with the agent (their DM, private or personal messages, in any language) appears in the list as \"Personal conversation with <name>\". When the caller asks for it, switch_conversation with channel \"direct messages\" opens it at its top level (the next run_task starts a new thread there), or use the id of one of its threads from the list; list_conversations with channel \"direct messages\" lists its threads. Never say the caller has no direct messages without having tried this.";
+export const DIRECT_MESSAGE_RULE = "The caller's own direct message with the agent (their DM, private or personal messages, in any language) appears in the list as \"Personal conversation with <name>\". When the caller asks for it, switch_conversation with channel \"direct messages\" opens it at its top level (the next run_task starts a new thread there), or use the id of one of its threads from the list; list_conversations with channel \"direct messages\" lists its threads. When the caller asks what is in their direct messages (their DMs, \"ce am în mesajele directe\"), call list_conversations with channel \"direct messages\" and name its threads by title, even when the call is already in one of them: the conversation labelled \"your direct messages\" that the call is in is only one of those threads, so read_thread or a task result does not answer it. Never say the caller has no direct messages without having tried this.";
+
+// Bound in the caller's DM, "your direct messages" names the call's current place, which is ONE of
+// the DM's threads. "What is in my direct messages?" asks for all of them (list_conversations),
+// not for the current thread (read_thread) — said where the voice sees the binding.
+export const DM_BOUND_NOTE = "The call is in the caller's direct messages, which hold several threads. If they ask what is in their direct messages, call list_conversations with channel \"direct messages\" and name its threads; read_thread reads only the one thread the call is in.";
 
 export function buildSystemInstruction({ callerName, channelName = "", conversationId = "", topLevel = false, agentName = "the channel agent", isAdmin = false, threadContext = "", conversations = [], preferences = null, history = [] }) {
   const prefs = preferences || {};
@@ -697,6 +702,7 @@ export function createCallManager({
         const result = await bind(call, target);
         return respond({ switched: true, conversation: result.channelName, title: result.title, topLevel: result.topLevel,
           ...(result.topLevel ? { note: "The call is at the top level of the channel: the next run_task is posted as a new channel message and the call follows its thread." } : {}),
+          ...(call.bound?.isDM && call.provider !== "chatgpt" ? { directMessages: DM_BOUND_NOTE } : {}),
           id: result.threadTs ? `${target.channelId}:${result.threadTs}` : "", recentMessages: result.context.messages.slice(-10) }, "INTERRUPT");
       }
       if (name === "mark_thread_done") {
@@ -955,9 +961,11 @@ export function createCallManager({
     const target = threadTs ? await resolveSwitch(call, { id: `${channelId}:${threadTs}` }) : { channelId, threadTs };
     const result = await bind(call, target);
     touch(call);
-    if (!result.unchanged) call.session.sendText(result.topLevel
+    // Gemini names its tools; GPT-Live delegates, and the router lists the DM for it.
+    const dmNote = call.bound?.isDM && call.provider !== "chatgpt" ? `\n${DM_BOUND_NOTE}` : "";
+    if (!result.unchanged) call.session.sendText((result.topLevel
       ? `[gateway] The caller moved this active call using the dashboard. You are now at the top level of ${result.channelName}: the next run_task is posted as a new channel message and the call follows its thread. You have read no messages here.`
-      : `[gateway] The caller moved this active call using the dashboard. You are now in ${result.channelName}, thread ${result.threadTs}, conversation id ${channelId}:${result.threadTs}${result.title ? ` — ${result.title}` : ""}. Use this conversation for subsequent tasks. The messages you have read there, oldest first (use read_thread for more):\n${result.context.text || "No recent messages."}`);
+      : `[gateway] The caller moved this active call using the dashboard. You are now in ${result.channelName}, thread ${result.threadTs}, conversation id ${channelId}:${result.threadTs}${result.title ? ` — ${result.title}` : ""}. Use this conversation for subsequent tasks. The messages you have read there, oldest first (use read_thread for more):\n${result.context.text || "No recent messages."}`) + dmNote);
     return { id, bound: boundView(call), switched: !result.unchanged };
   }
 

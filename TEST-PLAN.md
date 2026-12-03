@@ -4488,7 +4488,12 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
   another's; a real channel named `personal` keeps its name; the list narrowed to "direct
   messages" shows only the DM's threads; a person with a DM on Slack and Teams is asked which)
   and `test/voice-calls.test.js` (a Gemini call lists and switches into the caller's DM at top
-  level; the ChatGPT spoken "Switch to my direct messages" switches there).
+  level; the ChatGPT spoken "Switch to my direct messages" switches there; bound in the DM, the
+  switch result carries the DM note, `list_conversations` "direct messages" lists every DM thread
+  labelled "Personal conversation with <name>", and a channel binding carries no note) and
+  `test/voice-delegation-router.test.ts` ("what's in my direct messages?", "show me my DMs" and
+  "ce am în mesajele directe" route to the DM list; "what's in this thread?" still reads the
+  thread; a compound request stays a task).
 - Live, Claude and Codex (the dispatched task reaches the engine), on Slack, Teams and Google Chat
   where a direct message with the agent exists. Fixture: an approved user who has messaged the
   agent directly at least once; voice calls on. Start a call from the Activity page without a
@@ -4497,7 +4502,9 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
   there. Then say "check whether I have an urgent email". Expected: a new top-level thread in the
   caller's DM with "🎙️ <name>" and the request, the selected engine answers in that thread, and
   the voice relays the result. Then say "what's in my direct messages?". Expected: the voice lists
-  the DM's threads, labelled "Personal conversation with <name>". Negative: a user with no DM
+  the DM's threads by title (more than the one the call is in when the DM has several), labelled
+  "Personal conversation with <name>" — not only the current thread's request and result, which
+  is a FAIL (the 2026-12-02 regression). Negative: a user with no DM
   hears that they have no direct message with the agent yet, and no thread is opened anywhere.
   Pass: the call binds only to the caller's own DM, the request is posted once, and the answer
   comes from the selected engine.

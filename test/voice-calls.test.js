@@ -1117,6 +1117,45 @@ test("asked for the caller's direct messages, the voice opens the caller's own D
   await f.manager.end(call.id, "U_MINE", "test");
 });
 
+test("bound in the caller's DM, \"what is in my direct messages\" is a list of the DM's threads, not a read of the current one", async () => {
+  // VOICE-DM-01 (fire146): after "open my direct messages" and one task, both calls answered
+  // "what is in my direct messages?" with the current thread's request and result. The current
+  // conversation's spoken label is "your direct messages", so the voice is told, where it sees the
+  // binding, that the question asks for list_conversations over the whole DM.
+  const { DIRECT_MESSAGE_RULE, DM_BOUND_NOTE, TOOL_DECLARATIONS } = await import("../src/gateway/voice/calls.js");
+  assert.match(DIRECT_MESSAGE_RULE, /asks what is in their direct messages[^.]*list_conversations with channel "direct messages"[^.]*even when the call is already in one of them/);
+  assert.match(TOOL_DECLARATIONS.find((t) => t.name === "read_thread").description, /reads only that one thread[^.]*direct messages[^.]*list_conversations/);
+  await channel();
+  await upsertChannelEntry("D_MINE", { name: "D_MINE", type: "im", isDM: true });
+  await saveChannelMeta((await getChannelEntry("D_MINE")).slug, { access: "approved", isDM: true, dmUserId: "U_MINE" });
+  const dmRows = [
+    { channel_id: "D_MINE", thread_ts: "77.000001", title: "Check my inbox", channelName: "Personal conversation with Tiberiu", isDM: true, status: "idle", last_message_ms: 5_000 },
+    { channel_id: "D_MINE", thread_ts: "78.000001", title: "Plan the offsite", channelName: "Personal conversation with Tiberiu", isDM: true, status: "idle", last_message_ms: 4_000 },
+  ];
+  const f = fixture({ snapshot: async () => ({ rows: [...dmRows, ...ROWS] }) });
+  f.client.conversations.members = async () => ({ ok: true, members: ["U_MINE", "U_BOT"] });
+  const call = await f.manager.start({ ownerId: "U_MINE", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances[0];
+  assert.ok(session.options.systemInstruction.includes(DIRECT_MESSAGE_RULE));
+  session.live();
+  session.emit("tool_call", { id: "s1", name: "switch_conversation", args: { channel: "direct messages" } });
+  await until(() => session.responses.some((r) => r.id === "s1"), "the DM switch");
+  const switched = session.responses.find((r) => r.id === "s1").response;
+  assert.equal(switched.conversation, "your direct messages");
+  assert.match(DM_BOUND_NOTE, /what is in their direct messages, call list_conversations with channel "direct messages"/);
+  assert.equal(switched.directMessages, DM_BOUND_NOTE, "the binding itself says how to answer what is in the DM");
+  session.emit("tool_call", { id: "l1", name: "list_conversations", args: { channel: "direct messages" } });
+  await until(() => session.responses.some((r) => r.id === "l1"), "the DM list");
+  const listed = session.responses.find((r) => r.id === "l1").response.conversations;
+  assert.deepEqual(listed.map((c) => c.id), ["D_MINE:77.000001", "D_MINE:78.000001"]);
+  assert.ok(listed.every((c) => c.channel === "Personal conversation with Tiberiu"), JSON.stringify(listed));
+  // A channel binding carries no DM note.
+  session.emit("tool_call", { id: "s2", name: "switch_conversation", args: { id: "C_WORK:55.000001" } });
+  await until(() => session.responses.some((r) => r.id === "s2"), "the channel switch");
+  assert.equal(session.responses.find((r) => r.id === "s2").response.directMessages, undefined);
+  await f.manager.end(call.id, "U_MINE", "test");
+});
+
 test("completed calls persist caller-owned receipts with exact duration, voice cost, the threads visited and the call's hubs", async () => {
   await channel(); await channel("C_SALES");
   let time = Date.now();
