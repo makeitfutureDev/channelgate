@@ -11,6 +11,24 @@
   call (it was answered "I'm just a language model"), the voice knows the title of the thread it
   is in, and a list says the real total, that only the most recent were read, and each
   conversation's own channel. Applies to the Gemini and the ChatGPT voice.
+- Activity Settings: a refused save now empties the write-only boxes (token, consumer key,
+  passwords, a variable's value) and keeps the other fields, as Slack Settings does. A custom MCP
+  server with an invalid name is refused before the address lookup, so the error under Name comes
+  back at once. `mcp.save` also accepts `query` as another name for `queryParams`, so `query: []`
+  clears the saved query parameters instead of being ignored.
+- Slack: `/home` now works in Slack too, as on Teams and Google Chat. Send `/home` in your DM with
+  the bot, or `@agent /home` in a channel thread, to see the conversations you can talk in, your
+  open conversations and a personal Activity sign-in link that expires in 10 minutes. In a channel
+  only you see the answer. The app manifest also registers `/home` as a Slack command; existing apps
+  get it after re-importing the manifest, and the typed form works without that. App Home is
+  unchanged.
+- Teams and Google Chat: anyone who may talk in a conversation can now stop its work, as on Slack.
+  `/stop`, `/cancel`, `/clear` and the 🛑 reaction stop the running and queued requests of that
+  thread or session, whoever asked for them; before, only the person who asked or an admin could.
+  People who are not approved, and guests without access to that conversation, are still refused.
+  `stop active` and a queued message's own **Cancel request** button still act only for that
+  message's sender or an admin, as on Slack.
+
 - Gateways with many conversations no longer lose their Slack connection under load. Every
   channel-settings read used to re-read and re-resolve every conversation's folder, so a
   deployment with ~190 conversations kept its main thread at 100% CPU, missed Slack's pings, and
