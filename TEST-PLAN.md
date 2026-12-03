@@ -4509,6 +4509,23 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
   Pass: the call binds only to the caller's own DM, the request is posted once, and the answer
   comes from the selected engine.
 
+## A voice call sends the agent only requests (2026-12-03)
+
+- Automated (prompt text; engine-independent): `test/voice-calls.test.js` "both voices send the
+  agent only requests" — the shared `DISPATCH_REQUESTS_ONLY_RULE` follows the Gemini briefing's
+  "every action and every question goes through run_task" rule, sits in the ChatGPT briefing's
+  delegation policy, appears once in each, and the `run_task` description excludes a remark that
+  asks for nothing. Fails on the earlier briefing.
+- Live acceptance — run for Claude AND Codex (the second step reaches the channel engine), once
+  with Gemini voice and once with ChatGPT voice where a ChatGPT sign-in exists. Fixture: a Worker
+  channel per engine with one native root thread the caller started. Start 📞 Call from that
+  thread. (1) Say "This is the first thread." → the voice acknowledges it in a few words, no
+  "🎙️ … (voice call)" message and no agent answer appear in the thread, the hub segment shows the
+  sentence. (2) Say "Reply with the words switch marker bravo seven in this thread." → exactly one
+  spoken request is posted and the engine answers with the marker. Pass when (1) posts nothing
+  and (2) posts exactly one request on every engine and voice tried. This is the CALL-SWITCH-01
+  "thread A stays clean" gate in isolation.
+
 ## Mute and unmute a voice call by voice (2026-12-02)
 
 - Automated (engine-independent: no task is dispatched): `test/voice-mute-words.test.js` (whole

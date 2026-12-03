@@ -169,6 +169,23 @@ test("a call without a thread binds at the channel's top level and posts nothing
   await f.manager.end(bound.id, "U_MINE");
 });
 
+test("both voices send the agent only requests: a remark that asks for nothing stays conversation", async () => {
+  const { DISPATCH_REQUESTS_ONLY_RULE } = await import("../src/gateway/voice/calls.js");
+  assert.match(DISPATCH_REQUESTS_ONLY_RULE, /only when the caller asks for something: a task to do or a question to answer/);
+  assert.match(DISPATCH_REQUESTS_ONLY_RULE, /statement or remark that asks for nothing[^.]*which conversation this is[^.]*is conversation, not a request: acknowledge it yourself in a few words and send nothing/);
+  assert.match(DISPATCH_REQUESTS_ONLY_RULE, /cannot tell whether they want something done, ask them in one short question instead of sending it/);
+  // Gemini: the rule follows "every action and every question goes through run_task", so the
+  // routing rule cannot be read as "send every utterance".
+  const gemini = buildSystemInstruction({ callerName: "A", channelName: "#x" });
+  const routing = gemini.indexOf("Every action and every question for the agent goes through run_task");
+  assert.ok(routing >= 0 && gemini.indexOf(DISPATCH_REQUESTS_ONLY_RULE) > routing, "the requests-only rule follows the run_task routing rule");
+  assert.match(TOOL_DECLARATIONS.find((t) => t.name === "run_task").description, /Only for something the caller actually asked for: never for a statement or remark that asks for nothing/);
+  // GPT-Live delegates instead of calling tools; the same rule bounds its delegation policy.
+  const gpt = buildChatgptInstruction({ callerName: "A", channelName: "#x" });
+  assert.ok(gpt.indexOf(DISPATCH_REQUESTS_ONLY_RULE) > gpt.indexOf("Delegation policy."), "GPT-Live's delegation policy carries the same rule");
+  for (const prompt of [gemini, gpt]) assert.equal(prompt.split(DISPATCH_REQUESTS_ONLY_RULE).length, 2, "stated exactly once");
+});
+
 test("at a channel's top level the first spoken task is posted as a new channel message whose thread the call follows", async () => {
   await channel();
   const f = fixture();
