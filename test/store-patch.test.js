@@ -11,7 +11,7 @@ import { ensureTestEnv, tempDir } from "./helpers.js";
 
 const dir = ensureTestEnv();
 
-const { saveChannelMeta, getChannelMeta, patchChannelMeta, defaultChannelMeta, getUser, setUser, listChannels, upsertChannelEntry } = await import("../src/config/store.js");
+const { saveChannelMeta, getChannelMeta, patchChannelMeta, defaultChannelMeta, getUser, setUser, listChannels, upsertChannelEntry, resetWorkspaceSnapshot, WORKSPACE_SNAPSHOT_TTL_MS } = await import("../src/config/store.js");
 const { getDb } = await import("../src/db/index.js");
 const { getProgressView, saveSettings, settingsForApi, getChannelTemplate, applyChannelTemplate, getDmTemplates } = await import("../src/config/settings.js");
 
@@ -173,17 +173,98 @@ test("channel listing reads metadata once, preserves missing rows and observes l
     if (/\bSELECT\b.*\bFROM channel_meta\b/i.test(sql)) metadataReads++;
     return Reflect.apply(prepare, this, [sql, ...args]);
   });
+  resetWorkspaceSnapshot();
   const first = await listChannels();
   assert.equal(metadataReads, 1, "a listing takes one snapshot, not one full table scan per channel");
   assert.equal(first.find((row) => row.slug === entries[7].slug).meta, null);
   await patchChannelMeta(entries[0].slug, { allowedUsers: [], access: "none" });
   metadataReads = 0;
   const second = await listChannels();
-  assert.equal(metadataReads, 1);
+  assert.ok(metadataReads <= 1, "the write invalidates the snapshot; one rebuild at most");
   const changed = second.find((row) => row.slug === entries[0].slug).meta;
   assert.deepEqual(changed.allowedUsers, []);
   assert.equal(changed.access, "none");
   assert.deepEqual(first.find((row) => row.slug === entries[0].slug).meta.allowedUsers, ["U_BEFORE"]);
+});
+
+test("metadata reads reuse one snapshot until any channel_meta write, from any module", async (t) => {
+  const slugs = [];
+  for (let n = 0; n < 6; n++) {
+    const channelId = `C_SNAPSHOT_REUSE_${n}`;
+    const entry = await upsertChannelEntry(channelId, { name: `snapshot-reuse-${n}`, type: "channel", platform: "slack" });
+    await saveChannelMeta(entry.slug, { channelId, access: "approved", allowedUsers: ["U_BEFORE"] });
+    slugs.push(entry.slug);
+  }
+  const db = getDb();
+  const prepare = db.prepare;
+  let scans = 0;
+  t.mock.method(db, "prepare", function (sql, ...args) {
+    if (/\bSELECT\b.*\bFROM channel_meta\b/i.test(sql)) scans++;
+    return Reflect.apply(prepare, this, [sql, ...args]);
+  });
+  await getChannelMeta(slugs[0]);
+  scans = 0;
+  for (let round = 0; round < 5; round++) {
+    for (const slug of slugs) await getChannelMeta(slug);
+    await listChannels();
+  }
+  assert.equal(scans, 0, "unchanged rows are not parsed and resolved again on every read");
+  // A raw write outside store.js (as channel-codex-migration.js makes) is seen by the very next read.
+  const row = prepare.call(db, "SELECT data FROM channel_meta WHERE slug = ?").get(slugs[1]);
+  const raw = { ...JSON.parse(row.data), access: "none", allowedUsers: [] };
+  prepare.call(db, "UPDATE channel_meta SET data = ? WHERE slug = ?").run(JSON.stringify(raw), slugs[1]);
+  const after = await getChannelMeta(slugs[1]);
+  assert.equal(after.access, "none");
+  assert.deepEqual(after.allowedUsers, []);
+  assert.equal(scans, 1);
+  // A deleted row disappears at once too.
+  prepare.call(db, "DELETE FROM channel_meta WHERE slug = ?").run(slugs[2]);
+  assert.equal(await getChannelMeta(slugs[2]), null);
+});
+
+test("the metadata snapshot expires, so folder changes outside channel_meta reach the projection", async (t) => {
+  const root = tempDir("snapshot-ttl-root");
+  const shared = path.join(root, "shared");
+  mkdirSync(shared, { recursive: true });
+  const previousRoot = process.env.CG_FS_ROOT;
+  process.env.CG_FS_ROOT = root;
+  const owner = await upsertChannelEntry("C_SNAPSHOT_TTL_OWNER", { name: "snapshot-ttl-owner", type: "channel", platform: "slack" });
+  const follower = await upsertChannelEntry("C_SNAPSHOT_TTL_FOLLOWER", { name: "snapshot-ttl-follower", type: "channel", platform: "slack" });
+  try {
+    await saveChannelMeta(owner.slug, { channelId: "C_SNAPSHOT_TTL_OWNER", workDir: shared, access: "none" });
+    await saveChannelMeta(follower.slug, { channelId: "C_SNAPSHOT_TTL_FOLLOWER", workDir: shared, access: "approved" });
+    let now = Date.now();
+    t.mock.method(Date, "now", () => now);
+    resetWorkspaceSnapshot();
+    assert.equal((await getChannelMeta(follower.slug)).workspaceLink?.slug, owner.slug);
+    fs.rmSync(shared, { recursive: true, force: true });
+    // Within the window the snapshot may still show the old folder; after it, never.
+    now += WORKSPACE_SNAPSHOT_TTL_MS + 1;
+    assert.equal((await getChannelMeta(follower.slug)).workspaceLink, undefined);
+  } finally {
+    if (previousRoot === undefined) delete process.env.CG_FS_ROOT;
+    else process.env.CG_FS_ROOT = previousRoot;
+    resetWorkspaceSnapshot();
+  }
+});
+
+test("a read inside an open transaction neither uses nor keeps the shared snapshot", async () => {
+  const entry = await upsertChannelEntry("C_SNAPSHOT_TX", { name: "snapshot-tx", type: "channel", platform: "slack" });
+  await saveChannelMeta(entry.slug, { channelId: "C_SNAPSHOT_TX", access: "approved" });
+  const db = getDb();
+  assert.equal((await getChannelMeta(entry.slug)).access, "approved");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const row = db.prepare("SELECT data FROM channel_meta WHERE slug = ?").get(entry.slug);
+    db.prepare("UPDATE channel_meta SET data = ? WHERE slug = ?").run(JSON.stringify({ ...JSON.parse(row.data), access: "none" }), entry.slug);
+    assert.equal((await getChannelMeta(entry.slug)).access, "none", "the transaction sees its own write");
+  } finally {
+    db.exec("ROLLBACK");
+  }
+  // The rolled-back counter is reused by the next write; the uncommitted view must not answer it.
+  const row = db.prepare("SELECT data FROM channel_meta WHERE slug = ?").get(entry.slug);
+  db.prepare("UPDATE channel_meta SET data = ? WHERE slug = ?").run(JSON.stringify({ ...JSON.parse(row.data), access: "admins" }), entry.slug);
+  assert.equal((await getChannelMeta(entry.slug)).access, "admins");
 });
 
 test("patchChannelMeta merges only the supplied keys", async () => {

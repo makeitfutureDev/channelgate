@@ -2,6 +2,13 @@
 
 ## 0.7.1 — in development
 
+- Gateways with many conversations no longer lose their Slack connection under load. Every
+  channel-settings read used to re-read and re-resolve every conversation's folder, so a
+  deployment with ~190 conversations kept its main thread at 100% CPU, missed Slack's pings, and
+  held messages while it reconnected. Reads now share one snapshot until a channel's settings
+  change, or for at most one second, and the five-second skills check resolves each distinct
+  skill selection once per pass.
+
 - Voice calls: a call now knows how many open conversations you have in all, not only the eight
   most recent it starts with. Before, asking "how many conversations do I have?" could be answered
   with "eight" when there were hundreds.

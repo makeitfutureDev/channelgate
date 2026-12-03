@@ -43,9 +43,16 @@ async function snapshot() {
   return { channels, organization, fingerprint: digest({ shared, channels: entries }), signatures };
 }
 
-function selectionSignature(meta, organization) {
+// Resolving a profile walks the catalog and compares every pair of granted descriptions, and a
+// pass asks for every conversation while most share the same grants: `resolved` lets one pass
+// (or one compatibility check) resolve each distinct grant list once. Never keep it longer —
+// the catalog can change between passes.
+function selectionSignature(meta, organization, resolved = new Map()) {
   meta = workspaceSetup(meta);
-  const grants = withDependencies([...(organization.skills || []), ...channelSkillGrants(meta)]).names.sort();
+  const requested = [...(organization.skills || []), ...channelSkillGrants(meta)];
+  const key = JSON.stringify(requested);
+  if (!resolved.has(key)) resolved.set(key, withDependencies(requested).names.sort());
+  const grants = resolved.get(key);
   return JSON.stringify({ grants, platform: platformFolderName(meta.workspaceLink?.platform || meta.platform), memory: meta.memory !== false });
 }
 
@@ -55,11 +62,12 @@ export async function assertWorkspaceSkillsCompatible(slug, meta) {
   const { effectiveWorkDir } = await import("../folders.js");
   const cwd = effectiveWorkDir(slug, { ...meta, cleanMode: false });
   const organization = getOrgAccessGrants();
-  const signature = selectionSignature(meta, organization);
+  const resolved = new Map();
+  const signature = selectionSignature(meta, organization, resolved);
   for (const channel of await listChannels()) {
     if (!channel.meta || channel.meta.archived || channel.slug === slug) continue;
     if (effectiveWorkDir(channel.slug, { ...channel.meta, cleanMode: false }) !== cwd) continue;
-    if (selectionSignature(channel.meta, organization) !== signature) {
+    if (selectionSignature(channel.meta, organization, resolved) !== signature) {
       throw Object.assign(new Error("The linked working-folder setup could not be resolved. Open the source conversation in Settings and repair its folder assignment."), { code: "workspace_selection_conflict" });
     }
   }
@@ -78,9 +86,10 @@ async function syncPass({ channelSlugs = null, force = true, log = console.warn 
   const { ensureChannelFolder, effectiveWorkDir } = await import("../folders.js");
   const selected = channelSlugs ? new Set(channelSlugs) : null;
   const destinations = new Map();
+  const resolved = new Map();
   for (const channel of state.channels) {
     const cwd = effectiveWorkDir(channel.slug, { ...channel.meta, cleanMode: false });
-    const signature = selectionSignature(channel.meta, state.organization);
+    const signature = selectionSignature(channel.meta, state.organization, resolved);
     if (!destinations.has(cwd)) destinations.set(cwd, new Set());
     destinations.get(cwd).add(signature);
   }

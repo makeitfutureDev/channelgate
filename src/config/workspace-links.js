@@ -18,9 +18,10 @@ export function workspaceSetup(meta) {
   return next;
 }
 
-// A listing projects one stored metadata snapshot. Resolve filesystem paths once per slug,
-// rather than once for every pair of conversations. The reader accepts only captured rows;
-// save-time projections with replacement metadata must not reuse these path observations.
+// A listing projects one stored metadata snapshot. Resolve filesystem paths once per slug, and
+// group the snapshot by folder once, rather than once for every pair of conversations: a reader
+// answers each slug from its own folder's peers. The reader accepts only captured rows; save-time
+// projections with replacement metadata must not reuse these path observations.
 export function createWorkspaceProjectionReader(rows, effectiveWorkDir) {
   const bySlug = new Map(rows.map((row) => [row.slug, row.meta]));
   const directories = new Map();
@@ -30,19 +31,35 @@ export function createWorkspaceProjectionReader(rows, effectiveWorkDir) {
     }
     return directories.get(slug);
   };
+  let byDirectory = null;
+  const peersIn = (cwd) => {
+    if (!byDirectory) {
+      byDirectory = new Map();
+      for (const row of rows) {
+        const dir = resolveDirectory(row.slug);
+        if (!byDirectory.has(dir)) byDirectory.set(dir, []);
+        byDirectory.get(dir).push(row);
+      }
+    }
+    return byDirectory.get(cwd) || [];
+  };
   return (slug) => {
     const meta = bySlug.get(slug);
     if (!meta) return null;
     // Linked results inherit nested owner fields. Keep each result independent, as when
     // each conversation was read from SQLite separately, without retaining a global cache.
-    return structuredClone(workspaceProjection(slug, meta, rows, resolveDirectory));
+    return structuredClone(projectAmongPeers(slug, meta, peersIn(resolveDirectory(slug))));
   };
 }
 
 export function workspaceProjection(slug, meta, rows, effectiveWorkDir) {
   if (!meta) return meta;
   const cwd = effectiveWorkDir(slug, { ...meta, cleanMode: false });
-  const peers = rows.filter((row) => effectiveWorkDir(row.slug, { ...row.meta, cleanMode: false }) === cwd);
+  return projectAmongPeers(slug, meta, rows.filter((row) => effectiveWorkDir(row.slug, { ...row.meta, cleanMode: false }) === cwd));
+}
+
+// `peers` are the snapshot's conversations whose work folder is this conversation's, in stored order.
+function projectAmongPeers(slug, meta, peers) {
   const preferred = meta.codeChannel?.originSlug || meta.workspaceOwnerSlug;
   const isRoot = (row) => !row.meta.workspaceOwnerSlug || !peers.some((parent) => parent.slug === row.meta.workspaceOwnerSlug);
   const owner = peers.find((row) => row.slug === preferred && isRoot(row))

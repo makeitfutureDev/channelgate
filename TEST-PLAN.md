@@ -6600,6 +6600,39 @@ unexecuted; private QA registry remains pending. These automated checks are not 
   apart each answer in under two seconds. Force one Slack reconnect (disable and re-enable
   network on the host, or `systemctl --user restart` counts as one) and repeat the probes.
 
+## Shared metadata snapshot between reads (2026-12-03)
+
+Engine-independent: the path runs before engine selection, spawns no engine, and is the same for
+Claude and Codex.
+
+- Automated (`test/store-patch.test.js`):
+  - "metadata reads reuse one snapshot until any channel_meta write, from any module": six
+    conversations; after one warm read, five rounds of `getChannelMeta` for each plus
+    `listChannels`. Pass: zero `SELECT … FROM channel_meta` scans. Then a raw `UPDATE` (as
+    `channel-codex-migration.js` writes) is visible on the very next read with exactly one
+    rebuild, and a raw `DELETE` makes the next read return `null`.
+  - "the metadata snapshot expires…": two conversations share a scratch custom folder (owner and
+    follower). Delete the folder, advance `Date.now` past `WORKSPACE_SNAPSHOT_TTL_MS`. Pass: the
+    follower's projection no longer carries `workspaceLink`.
+  - "a read inside an open transaction neither uses nor keeps the shared snapshot": an
+    uncommitted update is seen inside the transaction, rolled back, then a different raw update
+    reuses the same counter value. Pass: the read returns the committed value (fails if the
+    uncommitted view is cached).
+  - "channel listing reads metadata once…" now allows the listing after a write to be answered
+    from the rebuilt snapshot (at most one scan).
+- Automated (`test/skills-workspace-sync.test.js`, "a full workspace listing resolves each stored
+  directory only once"): 256 rows in four-conversation groups; every reader projection must equal
+  `workspaceProjection` for the same row, with one directory resolution per conversation.
+- Automated (`test/migrations.test.js`): migration 69 applies on a fresh and an existing database.
+- Benchmark (record, not a pass gate): a scratch store with 191 conversations, 60 with custom
+  folders. Before: 3.56 ms per `getChannelMeta`, 676 ms to read every conversation once. After:
+  0.02 ms and 3.7 ms.
+- Live gate (engine-independent): repeat the "Channel metadata write scaling" live gate above on
+  the deployment with the most conversations (Atlas, 191). Also record the daemon main thread's
+  CPU over ten seconds before and after, with `/proc/<pid>/task/<pid>/stat` ticks. Pass: idle main
+  thread under 25% of one core, and no `A pong wasn't received` lines for ten minutes after a
+  forced Slack reconnect.
+
 ## Workspace projection startup scaling (2026-11-11)
 
 - Automated regression (`test/skills-workspace-sync.test.js`): project 256 metadata rows in
