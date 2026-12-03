@@ -98,13 +98,13 @@ export function activityCallPath(channelId, threadTs = "") {
   return ACTIVITY_NEXT_PATTERN.test(path) ? path : "";
 }
 
-/** @param {{baseUrl?: string, ownerId: string, teamId: string, now?: number, next?: string}} options */
 // The Slack web client's own thread route, which opens the thread pane in the browser without
 // the workspace permalink's launch page. Every id is shape-checked; anything else yields null.
 export function slackWebThreadUrl(teamId, channelId, threadTs) {
   if (!/^[TE][A-Z0-9_]{1,31}$/.test(String(teamId || "")) || !/^[CDG][A-Z0-9_]{1,31}$/.test(String(channelId || "")) || !isSlackTs(String(threadTs || ""))) return null;
   return `https://app.slack.com/client/${teamId}/${channelId}/thread/${channelId}-${threadTs}`;
 }
+/** @param {{baseUrl?: string, ownerId: string, teamId: string, now?: number, next?: string}} options */
 export function createActivityGrantUrl({ baseUrl = getPublicUrl(), ownerId, teamId, now = Date.now(), next = "" } = {}) {
   const base = baseFor(baseUrl);
   if (!base || !ownerId || !teamId) return "";
