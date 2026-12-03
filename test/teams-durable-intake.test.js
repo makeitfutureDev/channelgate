@@ -371,9 +371,9 @@ for (const command of ["/stop", "/clear", "reaction stop"]) {
   });
 }
 
-test("an approved nonauthor cannot cancel another author's durable quoted-session pending work", async t => {
+test("an approved nonauthor stops another author's durable quoted-session work and queue (Slack's rule); an unapproved person cannot", async t => {
   const appId = randomUUID(), held = heldRuns();
-  await setUser("29:other", { name: "Other author", approved: true });
+  await setUser("29:other", { name: "Other participant", approved: true });
   const { current, posted } = await integratedTransport(appId, held.run);
   t.after(async () => { held.finish(); await current.stop(); });
   const group = { id: `19:${randomUUID()}@thread.v2`, conversationType: "groupChat" };
@@ -384,16 +384,18 @@ test("an approved nonauthor cannot cancel another author's durable quoted-sessio
   await until(() => held.seen.length === 1);
   await current.handler(request(appId, pending), response());
   await until(() => posted.some(payload => /Queued in this session/.test(payload.text)));
-  const unauthorizedStop = activity(appId, { conversation: group, text: "/stop", from: { id: "29:other" }, entities: [...first.entities, quoted] });
-  await current.handler(request(appId, unauthorizedStop), response());
-  await until(() => row(appId, unauthorizedStop, true)?.status === "done");
-  assert.equal(row(appId, pending)?.status, "queued");
+  const strangerStop = activity(appId, { conversation: group, text: "/stop", from: { id: "29:unapproved-stopper" }, entities: [...first.entities, quoted] });
+  await current.handler(request(appId, strangerStop), response());
+  await until(() => row(appId, strangerStop, true)?.status === "done");
+  assert.equal(row(appId, pending)?.status, "queued", "an unapproved person never reaches the stop");
   assert.equal(held.seen[0].signal.aborted, false);
-  assert.ok(posted.some(payload => /Only the run author/.test(payload.text)));
-  const authorStop = { ...unauthorizedStop, id: randomUUID(), from: first.from };
-  await current.handler(request(appId, authorStop), response());
-  await until(() => row(appId, authorStop, true)?.status === "done" && row(appId, first)?.status === "done");
-  assert.equal(row(appId, pending)?.status, "done");
+  const otherStop = { ...strangerStop, id: randomUUID(), from: { id: "29:other" } };
+  await current.handler(request(appId, otherStop), response());
+  await until(() => row(appId, otherStop, true)?.status === "done" && row(appId, first)?.status === "done");
+  assert.equal(row(appId, pending)?.status, "done", "the other author's queued request is cancelled");
+  assert.equal(held.seen[0].signal.aborted, true, "the other author's running request is stopped");
+  assert.ok(posted.some(payload => /Stop requested for this session/.test(payload.text)));
+  assert.ok(posted.every(payload => !/Only the run author/.test(payload.text)));
   assert.equal(held.seen.length, 1);
 });
 

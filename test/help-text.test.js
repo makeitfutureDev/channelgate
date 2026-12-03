@@ -14,7 +14,7 @@ test("Teams /help includes practical workflows and its supported commands", () =
     '**How to use me**', '`@agent /help`', 'quote the original message', '👽 Alien',
     'Heart eyes robot', '👍 Like', 'Smile robot', '🛑 Stop sign', 'Tick button (Checkmark button)',
     'typing a code as a message does not add a reaction', 'Acknowledge a tracked reminder', 'Removing a reaction does not reopen',
-    'local Whisper', 'Only the run author or an administrator', 'requests for the same session queue',
+    'local Whisper', 'Anyone who may talk here can stop', 'requests for the same session queue',
     'allowed drives and Microsoft permissions', '10 MB', 'Public URL', 'personal chat',
     'Stored credential values are never shown', 'Composio', 'list skills', 'remember that …',
     'always …', 'gateway-usage', 'channel-memory', 'remind me in 2 hours', 'list schedules',

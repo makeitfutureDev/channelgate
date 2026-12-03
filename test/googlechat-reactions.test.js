@@ -215,9 +215,10 @@ const OTHER = { name: 'users/other', email: 'other@rx.test', displayName: 'Other
 await setUser('owner@rx.test', { approved: true, name: 'Owner', googleChatUserName: 'users/owner' });
 await setUser('other@rx.test', { approved: true, name: 'Other', googleChatUserName: 'users/other' });
 await setUser('admin@rx.test', { approved: true, isAdmin: true, name: 'Admin', googleChatUserName: 'users/admin' });
+await setUser('unapproved@rx.test', { approved: false, name: 'Unapproved', googleChatUserName: 'users/unapproved' });
 const settle = async (predicate, label) => { for (let i = 0; i < 2000 && !predicate(); i++) await new Promise(r => setTimeout(r, 2)); assert.ok(predicate(), label); };
 
-test('🛑 on the working message interrupts the RUNNING turn, as the reactor, with ownership enforced', async () => {
+test('🛑 on the working message interrupts the RUNNING turn, as the reactor, for any admitted person (Slack\'s rule), never an unapproved one', async () => {
   const started = deferred(); let signal; let runs = 0;
   const f = await fixture({ run: async args => {
     runs++; signal = args.signal; started.resolve();
@@ -231,12 +232,13 @@ test('🛑 on the working message interrupts the RUNNING turn, as the reactor, w
     assert.ok(working, 'placeholder posted');
     const workingName = `${f.space}/messages/bot-${f.posts.indexOf(working) + 1}`;
     f.store.set(workingName, { name: workingName, text: '_Working on it…_', sender: { name: 'users/app', type: 'BOT' }, thread: { name: `${f.space}/threads/T1` } });
-    await f.react(`bot-${f.posts.indexOf(working) + 1}`, { user: 'users/other' });
-    await settle(() => f.posts.some(p => /Only the run author/.test(p.text)), 'non-author refused');
+    await f.react(`bot-${f.posts.indexOf(working) + 1}`, { user: 'users/unapproved', id: 'unapproved-stop' });
+    await settle(() => f.posts.some(p => /Unapproved/.test(p.text) && /approved|access/i.test(p.text)), 'unapproved reactor refused by the access gate');
     assert.equal(signal.aborted, false);
-    await f.react(`bot-${f.posts.indexOf(working) + 1}`, { user: 'users/owner' });
-    await settle(() => signal.aborted, 'author Stop aborts the running engine');
-    const stopEvent = f.delivered.find(m => m.reactionAction === 'stop' && m.userId === 'owner@rx.test');
+    await f.react(`bot-${f.posts.indexOf(working) + 1}`, { user: 'users/other', id: 'other-stop' });
+    await settle(() => signal.aborted, 'an approved non-author Stop aborts the running engine');
+    assert.ok(f.posts.every(p => !/Only the run author/.test(p.text)));
+    const stopEvent = f.delivered.find(m => m.reactionAction === 'stop' && m.userId === 'other@rx.test');
     assert.equal(stopEvent.trigger, 'reaction');
     assert.equal(stopEvent.replyToId, workingName);
     assert.equal(stopEvent.conversationId, `gchat:${f.space}`);

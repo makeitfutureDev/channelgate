@@ -1,8 +1,8 @@
 // The session controls Teams and Google Chat share (src/platforms/session-controls.ts): /tasks,
 // /context, /compact, /loop [status|stop], loop arming from a delivered turn, loop cleanup on
-// /stop and /clear — any admitted participant may stop a loop (Slack's rule), while another
-// person's request keeps the non-Slack author rule — and a scheduled loop tick serialized in the
-// same session lane as people's turns.
+// /stop and /clear — any admitted participant may stop the session's loop AND another person's
+// running or queued request (Slack's stopRunsInChannel rule), while an unapproved person is refused
+// before any command — and a scheduled loop tick serialized in the same session lane as people's turns.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
@@ -111,7 +111,7 @@ test("/loop shows the session's loop and any participant's /loop stop ends it, a
   stopThreadLoops(channel, "group:another-session");
 });
 
-test("/stop, /cancel and /clear drop the session's loop for any admitted participant, as on Slack", async () => {
+test("/stop, /cancel, /clear and 🛑 stop another person's requests and the loop for any admitted participant, as on Slack", async () => {
   const controls = createConversationControls();
   const channel = "teams:19:stoploop@thread.v2", session = "group:stop-root";
   const replies = [];
@@ -127,18 +127,43 @@ test("/stop, /cancel and /clear drop the session's loop for any admitted partici
   assert.match(replies.at(-1), /Session cleared.*Its loop was stopped too/);
   assert.equal(threadLoops(channel, session).length, 0);
 
-  // Another person's REQUEST still needs its author or an admin; the loop stays until then.
+  // Another person's REQUEST too (Slack's stopRunsInChannel rule): any admitted participant stops
+  // the running request, the queued ones and the loop, no admin needed.
   const hold = Promise.withResolvers(), started = Promise.withResolvers();
-  const running = controls.execute({ message: { conversationId: channel, userId: "29:creator" }, sessionKey: session, queued: async () => {}, work: async () => { started.resolve(); await hold.promise; } });
+  let signal = null;
+  const running = controls.execute({ message: { conversationId: channel, userId: "29:creator" }, sessionKey: session, queued: async () => {}, work: async (s) => { signal = s; started.resolve(); await hold.promise; } });
   await started.promise;
+  const queuedOutcome = controls.execute({ message: { conversationId: channel, userId: "29:third" }, sessionKey: session, queued: async () => {}, work: async () => "ran" });
   arm(channel, session);
-  await command("29:other", "/stop");
-  assert.match(replies.at(-1), /Only the run author or an administrator/);
-  assert.equal(threadLoops(channel, session).length, 1);
-  await command("29:admin", "/stop", true);
+  const cancelledScopes = [];
+  await controls.command({ message: { conversationId: channel, userId: "29:other", text: "/stop", trigger: "message" }, sessionKey: session, slug: "stoploop", meta: {}, authorIsAdmin: false,
+    reply: async value => replies.push(value),
+    pendingForSession: async () => ({ count: 1, authors: ["29:third"] }),
+    cancelPendingForSession: async scope => { cancelledScopes.push(scope); return { allowed: true, cancelled: 1 }; } });
   assert.match(replies.at(-1), /Stop requested.*Loop stopped/);
+  assert.equal(signal.aborted, true, "the other person's running request is interrupted");
+  assert.deepEqual(await queuedOutcome, { skipped: "cancelled" }, "a request queued in the lane never starts");
+  assert.deepEqual(cancelledScopes, [{ conversationId: channel, sessionKey: session }], "the durable queue is cancelled whoever sent it");
   assert.equal(threadLoops(channel, session).length, 0);
   hold.resolve(); await running;
+
+  // A 🛑 reaction from a non-author is the same stop.
+  const hold2 = Promise.withResolvers(), started2 = Promise.withResolvers();
+  let signal2 = null;
+  const running2 = controls.execute({ message: { conversationId: channel, userId: "29:creator" }, sessionKey: session, queued: async () => {}, work: async (s) => { signal2 = s; started2.resolve(); await hold2.promise; } });
+  await started2.promise;
+  await controls.command({ message: { conversationId: channel, userId: "29:other", text: "", trigger: "reaction", reactionAction: "stop" }, sessionKey: session, slug: "stoploop", meta: {}, authorIsAdmin: false, reply: async value => replies.push(value) });
+  assert.match(replies.at(-1), /Stop requested/);
+  assert.equal(signal2.aborted, true);
+  hold2.resolve(); await running2;
+
+  // /clear by a non-author stops the other person's request and clears the session.
+  const hold3 = Promise.withResolvers(), started3 = Promise.withResolvers();
+  const running3 = controls.execute({ message: { conversationId: channel, userId: "29:creator" }, sessionKey: session, queued: async () => {}, work: async (s) => { started3.resolve(); await new Promise(r => { s.addEventListener("abort", r, { once: true }); hold3.promise.then(r); }); } });
+  await started3.promise;
+  await command("29:other", "/clear");
+  assert.match(replies.at(-1), /Session cleared/);
+  hold3.resolve(); await running3;
 });
 
 test("/tasks lists running and queued work and the loop of this session", async () => {
@@ -192,6 +217,31 @@ test("session controls answer before the engine on Teams and Google Chat ingest"
       assert.deepEqual(result, { command: true }, `${adapter.id} ${text}`);
     }
     assert.ok(await getChannelEntry(`${adapter.id === "msteams" ? "teams" : "gchat"}:${conversationId}`));
+  }
+});
+
+test("Teams and Google Chat ingest: an admitted participant stops another person's running request; an unapproved person is refused", async () => {
+  await setUser("29:stranger", { name: "Stranger", approved: false });
+  for (const adapter of [teamsAdapter, googleChatAdapter]) {
+    const connector = { ...teamsConnector(), platform: adapter.id, capabilities: adapter.capabilities };
+    const controls = createConversationControls();
+    const started = Promise.withResolvers();
+    let signal = null;
+    const ingest = createIngest({ connector, controls, log: { info() {}, warn() {}, error() {} },
+      run: async (args) => { signal = args.signal; started.resolve(); await new Promise(resolve => args.signal.addEventListener("abort", resolve, { once: true })); return { content: "stopped" }; } });
+    const conversationId = adapter.id === "msteams" ? "19:stopany@thread.v2" : "spaces/STOPANY";
+    const threadKey = adapter.id === "msteams" ? "stopany-root" : "spaces/STOPANY/threads/T";
+    const base = { platform: adapter.id, conversationId, kind: "channel", threadKey, mentionsBot: true };
+    const turn = ingest(makeInbound({ ...base, userId: "29:creator", userName: "Creator", text: "long work", messageId: `work-${adapter.id}` }));
+    await started.promise;
+    const refused = await ingest(makeInbound({ ...base, userId: "29:stranger", userName: "Stranger", text: "/stop", messageId: `stranger-${adapter.id}` }));
+    assert.equal(refused.skipped, "unauthorized", `${adapter.id}: an unapproved person never reaches the stop`);
+    assert.equal(signal.aborted, false, `${adapter.id}: the request keeps running`);
+    const stopped = await ingest(makeInbound({ ...base, userId: "29:other", userName: "Other", text: "/stop", messageId: `other-${adapter.id}` }));
+    assert.deepEqual(stopped, { command: true });
+    assert.equal(signal.aborted, true, `${adapter.id}: an admitted non-author stops the request, no admin needed`);
+    assert.ok(connector.posted.some(item => /Stop requested for this session/.test(item.text)));
+    await turn;
   }
 });
 

@@ -119,8 +119,9 @@ export const CAPABILITY_SPEC = Object.freeze({
   privateReplies: { default: "none", values: ["none", "ephemeral", "viewer", "direct-message"] },
   // A person's own overview: the conversations they may use, their open conversations and a link
   // to the Activity page.
-  //   "app-home" — the platform's own home surface (Slack App Home); there is no typed command
-  //   "command"  — the typed `/home`, answered privately (src/gateway/chat-home.ts)
+  //   "command"  — the typed `/home`, answered privately (src/gateway/chat-home.ts). A surface may
+  //                ALSO have its own home tab (Slack App Home), which this does not describe.
+  //   "app-home" — only the platform's own home surface; the typed command is left to that surface
   //   "none"     — not available
   homeOverview: { default: "none", values: ["none", "app-home", "command"] },
   // Live metadata and complete membership proof for audience-scoped specialist discovery.

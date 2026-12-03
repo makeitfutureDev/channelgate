@@ -2,10 +2,10 @@
 // counterparts of Slack's `/context`, `/compact`, the pending-work view and native `/loop`
 // pacing. Everything here is scoped to ONE session — the conversation plus the session key
 // ingest derived for the message (a native thread, a group chat's synthetic `group:<root>` key or
-// the conversation itself for a personal chat). A person's request follows the non-Slack author
-// rule: only its author, or an organization admin, may stop it. A loop follows Slack's rule: any
-// participant admitted to the conversation (`isAuthorized`, checked before any command) may stop
-// it, exactly as Slack's `stop`, 🛑, `/stop` and `/clear` drop a thread's loop for whoever sends them.
+// the conversation itself for a personal chat). Stopping follows Slack's rule for requests and
+// loops alike: any participant admitted to the conversation (`isAuthorized`, checked before any
+// command) may stop them, exactly as Slack's `stop`, 🛑, `/stop` and `/clear` do for whoever sends
+// them. Only a queued message's own Cancel request button stays its sender's (or an admin's).
 //
 // Loops are the harness's own `/loop` (gateway/loops.js adopts its ScheduleWakeup/CronCreate
 // pacing as durable schedule rows). This module arms them after a delivered foreground turn,
@@ -181,7 +181,7 @@ function tasksText({ message, sessionKey, lanes, pending }: { message: Message; 
     : "⏳ Queued: nothing.");
   const loops = sessionLoopLines(message.conversationId, sessionKey, message.userId);
   lines.push(...(loops.length ? loops : ["🔁 Loop: none."]));
-  lines.push("Controls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Only a request’s author or an administrator may stop another person’s request; anyone here may stop the loop.");
+  lines.push("Controls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it.");
   return lines.join("\n\n");
 }
 

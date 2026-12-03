@@ -131,25 +131,13 @@ export async function startTeams({
     for (const row of rows) if (await isEligible(pendingInbound(row))) eligible.push(row);
     return { count: eligible.length, authors: [...new Set(eligible.map(pendingAuthor))] };
   };
-  connector.cancelPendingForSession = async ({ conversationId, sessionKey, authorId, authorIsAdmin, isEligible = async () => true }) => {
-    const eligibility = new Map();
-    for (const row of pendingRows(conversationId, sessionKey)) {
-      eligibility.set(`${row.namespace}:${row.event_id}`, await isEligible(pendingInbound(row)));
-    }
+  // `/stop`, `/cancel`, `/clear` and 🛑 drop every queued request of the session, whoever sent it:
+  // the caller already admitted the person to the conversation (Slack's stop rule).
+  connector.cancelPendingForSession = async ({ conversationId, sessionKey }) => {
     const db = getDb();
     db.exec("BEGIN IMMEDIATE");
     try {
       const rows = pendingRows(conversationId, sessionKey);
-      // Admission lookups happen outside the transaction. If another row appeared during them,
-      // refuse this attempt rather than cancel an author whose current authority is unknown.
-      if (rows.some(row => !eligibility.has(`${row.namespace}:${row.event_id}`))) {
-        db.exec("ROLLBACK");
-        return { allowed: false, changed: true, cancelled: 0 };
-      }
-      if (!authorIsAdmin && rows.some(row => eligibility.get(`${row.namespace}:${row.event_id}`) && pendingAuthor(row) !== authorId)) {
-        db.exec("ROLLBACK");
-        return { allowed: false, cancelled: 0 };
-      }
       const cancel = db.prepare("UPDATE inbound_events SET status = 'done', data = '{}' WHERE namespace = ? AND event_id = ? AND status = 'queued'");
       let cancelled = 0;
       for (const row of rows) cancelled += Number(cancel.run(row.namespace, row.event_id).changes);

@@ -68,8 +68,8 @@ will deliver is not.
   session, mentioning you outside a personal chat; `/loop` there shows the loop's next tick and
   remaining budget. That cancels the run AND the pending tick; the gateway's "Stopped" notice
   carries the number of loop ticks it dropped. Anyone who may talk in the conversation can stop a
-  loop, on every surface (on Teams and Google Chat another person's running request still needs its
-  author or an admin). A sentence like "please stop the loop" is NOT the stop word
+  loop and the running or queued requests of that thread or session, whoever asked for them, on
+  every surface. A sentence like "please stop the loop" is NOT the stop word
   while a tick is running — it lands as an ordinary message behind the running work — so tell the
   user the exact form for this surface (`@you stop` on Slack, `/loop stop` on Teams and Google
   Chat) when you announce a loop.
