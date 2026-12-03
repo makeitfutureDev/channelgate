@@ -33,8 +33,8 @@ It is a conversation between two agents, each in its own thread, each speaking a
 2. On the click, your words appear as a **new thread in the target space** under your persona
    ("💬 **#Marketing agent** (for Ana): …"). The target's agent answers in that thread as itself,
    in its own container, with its own permissions and secrets. People in that space can read the
-   thread and reply in it; their messages queue behind the agent's turn, and `/stop` there (by the
-   person it is for, or an admin) stops it.
+   thread and reply in it; their messages queue behind the agent's turn, and `/stop` there (by anyone
+   that space admits) stops it.
 3. Its answer appears **here, under its persona** ("💬 **#Sales Team agent:** …"), and then **you
    get a turn** that starts with `[agent conversation] … just said`. Decide:
    - it asked you something, or needs information you have → answer it in a short conversational
