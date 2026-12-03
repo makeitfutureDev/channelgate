@@ -3713,7 +3713,9 @@ search. Completed, foreign, inaccessible and unengaged threads are excluded; eve
 fresh root ownership and current gateway, private-membership and sudo access. Browser mutations
 also require the current personal session, same-origin CSRF and explicit confirmation.
 Completion uses the existing shared Done state and durable root ✅ queue; running work continues.
-The result reports marked, skipped and failed counts, and failures can be retried. Duplicate
+The result reports marked, skipped and failed counts, and failures can be retried. Slack Home states
+all three counts every time, zeros included ("Marked 230 threads done. 1 skipped (already done or
+unavailable). 0 failed."), and adds the retry hint only when something failed. Duplicate
 submissions are serialized per viewer. Cancel/Escape performs no mutation. Unindexed historical
 conversations are not scanned or backfilled by this action.
 

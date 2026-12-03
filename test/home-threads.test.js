@@ -14,7 +14,7 @@ const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta, patchChan
 const { setThreadSudo } = await import("../src/gateway/thread-engine.js");
 const { getSlackThread, setSlackThreadHidden, indexSlackThread, indexSlackFork, slackThreadRootOwner, trackSlackThread, recordSlackThreadOutcome, setSlackThreadDone, setSlackThreadLater,
   slackThreadRuntime, slackThreadStatus, updateSlackThreadRootCompletion, slackThreadCandidates, eligibleSlackThreadsForUser, renameSlackThread } = await import("../src/gateway/slack-threads.js");
-const { HOME_THREADS_ACTION, homeThreadsSnapshot, homeThreadBlocks, registerHomeThreadActions, normalizeThreadView, homeThreadsRefreshKey, activityThreadSnapshot, discoverSlackThreadHistory, markAllSlackThreadsDone } = await import("../src/slack/home-threads.js");
+const { HOME_THREADS_ACTION, homeThreadsSnapshot, homeThreadBlocks, registerHomeThreadActions, bulkCompletionSummary, normalizeThreadView, homeThreadsRefreshKey, activityThreadSnapshot, discoverSlackThreadHistory, markAllSlackThreadsDone } = await import("../src/slack/home-threads.js");
 const { createHomeThreadReader } = await import("../src/slack/home-thread-reader.js");
 
 let roots;
@@ -1345,6 +1345,22 @@ test("Home Mark All Done requires native confirmation and covers all owned open 
   assert.equal(getSlackThread(c.channelId, "200.000001").done_ms, 0);
   assert.equal(getDb().prepare("SELECT count(*) n FROM slack_threads WHERE completion_marker_retry_ms>0 AND starter_id='U_MINE'").get().n, 13);
   await handler(args); assert.deepEqual(published.bulkResult, { marked: 0, skipped: 0, failed: 0 });
+});
+
+test("Home Mark All Done summary always states marked, skipped and failed counts", () => {
+  assert.equal(bulkCompletionSummary({ marked: 230, skipped: 1, failed: 0 }),
+    "Marked 230 threads done. 1 skipped (already done or unavailable). 0 failed.");
+  assert.equal(bulkCompletionSummary({ marked: 12, skipped: 0, failed: 0 }),
+    "Marked 12 threads done. 0 skipped (already done or unavailable). 0 failed.");
+  assert.equal(bulkCompletionSummary({ marked: 1, skipped: 0, failed: 2 }),
+    "Marked 1 thread done. 0 skipped (already done or unavailable). 2 failed. Please try again.");
+  assert.equal(bulkCompletionSummary({ marked: 0, skipped: 0, failed: 0 }),
+    "Marked 0 threads done. 0 skipped (already done or unavailable). 0 failed.");
+  // The rendered Home context line carries the same full summary.
+  const blocks = homeThreadBlocks({ rows: [], filter: "open", bulkResult: { marked: 3, skipped: 0, failed: 0 } });
+  const text = blocks.filter((block) => block.type === "context").flatMap((block) => block.elements).map((el) => el.text).join("\n");
+  assert.match(text, /Marked 3 threads done\. 0 skipped \(already done or unavailable\)\. 0 failed\./);
+  assert.doesNotMatch(text, /try again/);
 });
 
 test("Mark All Done dismisses owned shared Done completed by another participant", async () => {

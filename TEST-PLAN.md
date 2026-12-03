@@ -20109,6 +20109,9 @@ Enterprise deployment without deleting saved data. Never record a live pass from
   then Cancel: require unchanged completion and reactions. Repeat and confirm. Require every
   accessible open indexed thread owned by that viewer to be Done, Completed visibility, shared
   reminder suppression, queued then visible bot root ✅, and accurate marked/skipped/failed counts.
+  Home's result line states all three counts even when zero (e.g. "… 1 skipped (already done or
+  unavailable). 0 failed."), with "Please try again." only when failed > 0
+  (`test/home-threads.test.js`, "Home Mark All Done summary always states…"; fixed 2026-12-03).
   Foreign/inaccessible/already-done/unengaged controls retain their state; active work is not stopped.
   Reopen owned roots, open the personal browser dashboard at desktop/mobile sizes, apply a search
   or Completed filter, repeat Cancel/Escape and confirmed completion. Confirm only the dedicated

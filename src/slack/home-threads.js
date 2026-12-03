@@ -549,10 +549,15 @@ export async function markAllSlackThreadsDone(client, userId, { beforeWrite = as
   } finally { unsubscribe(); release(); }
 }
 
+// Always states all three counts, zeros included, like the browser dialog; the retry hint
+// appears only when something failed.
 export function bulkCompletionSummary(result) {
-  return `Marked ${result.marked} thread${result.marked === 1 ? "" : "s"} done.`
-    + (result.skipped ? ` ${result.skipped} skipped because they were already done or unavailable.` : "")
-    + (result.failed ? ` ${result.failed} could not be updated. Please try again.` : "");
+  const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
+  const marked = count(result?.marked), skipped = count(result?.skipped), failed = count(result?.failed);
+  return `Marked ${marked} thread${marked === 1 ? "" : "s"} done.`
+    + ` ${skipped} skipped (already done or unavailable).`
+    + ` ${failed} failed.`
+    + (failed ? " Please try again." : "");
 }
 
 export function registerHomeThreadActions(app, { publishHome } = {}) {

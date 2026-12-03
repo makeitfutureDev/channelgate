@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- Slack Home: the **Mark All Done** result now always states how many threads were marked, skipped
+  and failed, zeros included, like the browser dashboard. Before, it left out a zero skipped or
+  failed count.
 - Codex: a subagent that finishes while its sibling or the parent is still working now stops
   spinning on the progress card right away, with its elapsed time and tokens. Before, every Codex
   subagent row stayed "running" until the whole turn ended. Billing is unchanged: each subagent is
