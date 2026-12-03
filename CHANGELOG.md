@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Codex: a subagent that finishes while its sibling or the parent is still working now stops
+  spinning on the progress card right away, with its elapsed time and tokens. Before, every Codex
+  subagent row stayed "running" until the whole turn ended. Billing is unchanged: each subagent is
+  still accounted once, when the turn ends.
 - Voice calls: the voice now sends the agent only what the caller asks for. A remark that asks
   for nothing ("This is the first thread", "I'm back", "OK") is answered by the voice and no
   longer posted into the thread as a spoken request; when it cannot tell, it asks. Applies to the

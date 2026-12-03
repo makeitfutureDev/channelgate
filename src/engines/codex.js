@@ -53,6 +53,14 @@ import { CODEX_NO_TELEMETRY } from "./codex-telemetry.js";
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|bmp|heic|heif)$/i;
 const MAX_RETAINED = 64_000; // stdout/stderr/delta kept for error context — tail only, never unbounded
 const NOTE_INTERVAL_MS = 15_000; // floor between stderr diagnostics shown to the user (see handleStderrLine)
+// How often a turn with a child still running re-reads the children's rollouts. stdout says nothing
+// when ONE child finishes while the parent waits on another, so this is the only way its row closes
+// before the parent does. Read per run; CG_CODEX_CHILD_POLL_MS overrides (tests use a short one).
+const CHILD_POLL_MS = 5_000;
+function codexChildPollMs() {
+  const value = Number(process.env.CG_CODEX_CHILD_POLL_MS);
+  return Number.isFinite(value) && value >= 10 ? value : CHILD_POLL_MS;
+}
 // The daemon-side helpers an engine spawns during a run (the gateway control MCP, the secret
 // bridges) are NOT resolved from this checkout any more: on the host they are these scripts, but
 // inside a channel container they are the image's baked bundle and the checkout is not mounted.
@@ -1219,12 +1227,16 @@ export async function runCodex({
     let lastNote = "";
     let lastNoteAt = 0;
     const startedAt = Date.now();
-    // Child rows already opened on the card, by the child's own thread id. `codex exec --json`
-    // reports collaboration as ONE anonymous `wait` item, so the identity comes from the children's
-    // rollouts instead (see announceChildAgents) and this set is what keeps a repeated scan from
-    // re-announcing the same child.
-    const announcedChildren = new Set();
+    // The state each child's card row was last given ("running" | "completed:<tokens>:<ms>"), by the child's own
+    // thread id. `codex exec --json` reports collaboration as ONE anonymous `wait` item and nothing
+    // when a child finishes, so both the identity and the lifecycle come from the children's
+    // rollouts (see announceChildAgents). This map is what makes a repeated scan emit only CHANGES,
+    // and what tells the parent-close pass which rows were already closed live.
+    const childStates = new Map();
     let childScan = Promise.resolve();
+    let childPollTimer = null;
+    const childPollMs = codexChildPollMs();
+    const clearChildPoll = () => { clearTimeout(childPollTimer); childPollTimer = null; };
     let inspectionWarning = false;
     const warnInspection = () => {
       if (inspectionWarning) return;
@@ -1232,31 +1244,46 @@ export async function runCodex({
       try { onEvent?.({ kind: "engine_note", source: "codex", text: "Codex usage inspection is unavailable; subagent details and accounting may be incomplete." }); } catch { /* status only */ }
     };
 
-    // Open a row per spawned child. Triggered by a collaboration item — the one signal stdout gives
-    // that children exist — and serialized, because two `wait` items in a row would otherwise scan
-    // the same rollouts twice and announce each child twice. Purely additive: a failed scan leaves
-    // the coordination row exactly as it was.
+    // Open a row per spawned child, and close it the moment that child's own rollout says it
+    // finished. Triggered by a collaboration item — the one signal stdout gives that children
+    // exist — then re-polled while any child is still running, because a parent waiting on ALL of
+    // its children prints nothing when the first one finishes. Serialized, so two triggers in a
+    // row never scan the same rollouts twice and emit a change twice. Purely additive: a failed
+    // scan leaves every row exactly as it was. Live closes carry no billing; the usage ledger
+    // still comes only from the parent-close accounting below.
     const announceChildAgents = () => {
-      if (!resolvedSessionId) return;
+      if (!resolvedSessionId || closing) return;
+      clearChildPoll();
       childScan = childScan.then(async () => {
         const children = await usageReader.children({
           rootSessionId: resolvedSessionId,
           startedAtMs: accountingStartedAt,
         }).catch(() => { warnInspection(); return []; });
         for (const thread of children) {
-          if (announcedChildren.has(thread.sessionId)) continue;
-          announcedChildren.add(thread.sessionId);
+          const status = thread.status === "completed" ? "completed" : "running";
+          // A finished child can be handed more work (a later `task_started` in its own rollout),
+          // so a closed row reopens, and closes again with its NEW metrics; only a change is emitted.
+          const state = status === "completed" ? `completed:${thread.tokens || 0}:${thread.durationMs || 0}` : "running";
+          if (childStates.get(thread.sessionId) === state) continue;
+          childStates.set(thread.sessionId, state);
           try {
             onEvent?.({
               kind: "agent_activity",
               id: thread.sessionId,
               engine: "codex",
               ...(thread.name ? { name: thread.name } : {}),
-              status: "running",
+              status,
+              ...(status === "completed" && thread.durationMs ? { elapsedMs: thread.durationMs } : {}),
+              ...(status === "completed" && thread.tokens ? { tokens: thread.tokens } : {}),
             });
           } catch {
             /* a status callback must never end a live run */
           }
+        }
+        if (!closing && [...childStates.values()].includes("running")) {
+          clearChildPoll();
+          childPollTimer = setTimeout(() => { childPollTimer = null; announceChildAgents(); }, childPollMs);
+          childPollTimer.unref?.();
         }
       }).catch(() => {});
     };
@@ -1372,8 +1399,17 @@ export async function runCodex({
             deltaText = appendTail(deltaText, progress.delta, MAX_RETAINED); // fallback content only — outFile is authoritative
             onDelta?.(progress.delta);
           }
-          if (progress?.event) onEvent?.(progress.event);
-          for (const event of progress?.events || []) onEvent?.(event);
+          for (const event of [progress?.event, ...(progress?.events || [])]) {
+            if (!event) continue;
+            // A collaboration item that names a child (send_input, wait) can reopen its row; the
+            // close pass below must then close it again rather than trust the earlier live close.
+            if (event.kind === "agent_activity" && event.status === "running") {
+              for (const id of [event.id, ...(event.aliasIds || [])].filter(Boolean).map(String)) {
+                if (childStates.has(id)) childStates.set(id, "running");
+              }
+            }
+            onEvent?.(event);
+          }
         }
       }
     };
@@ -1461,6 +1497,7 @@ export async function runCodex({
     child.on("error", (err) => {
       closing = true;
       clearResourceTimer();
+      clearChildPoll();
       watchdog.stop();
       rm(scratchDir, { recursive: true, force: true }).catch(() => {});
       for (const file of removeRunSecrets()) rm(file, { force: true }).catch(() => {});
@@ -1474,6 +1511,7 @@ export async function runCodex({
     child.on("close", async (code, exitSignal) => {
       closing = true;
       clearResourceTimer();
+      clearChildPoll();
       watchdog.stop();
       if (buffer.trim()) handleLine(buffer.trim());
       if (stderrBuffer.trim()) { handleStderrLine(stderrBuffer.trim()); stderrBuffer = ""; }
@@ -1676,8 +1714,13 @@ export async function runCodex({
       await childScan;
       // Close each child's row with what only the rollouts know: its name, how long it ran and what
       // it spent. A child announced live gets its own row updated (same thread id); one that only
-      // the accounting pass found opens its row here rather than staying invisible.
+      // the accounting pass found opens its row here rather than staying invisible. A child the live
+      // scan already closed with exactly these metrics is not closed twice; one that was reopened
+      // since (more work, or a stdout collaboration item naming it) or whose final numbers differ is
+      // closed again here. Its spend is billed once, through `children` below.
       for (const thread of children) {
+        const finalState = `completed:${thread.usage?.total_tokens || 0}:${thread.durationMs || 0}`;
+        if (childStates.get(thread.sessionId) === finalState) continue;
         try {
           onEvent?.({
             kind: "agent_activity",
