@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- Slack Settings: adding a custom MCP server under **You** with an invalid name no longer fails
+  with "We had some trouble connecting". The error now appears under Name at once and the token or
+  consumer key box is cleared. The channel's own MCP form gets the same immediate answer.
 - Codex: a subagent that finishes while its sibling or the parent is still working now stops
   spinning on the progress card right away, with its elapsed time and tokens. Before, every Codex
   subagent row stayed "running" until the whole turn ended. Billing is unchanged: each subagent is
