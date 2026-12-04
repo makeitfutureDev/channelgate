@@ -6,6 +6,9 @@
   card. **Renew** refreshes the access token the way a turn would (usually all "Login expired"
   needs); **Sign in again** signs Claude in by pasting the code from Claude's sign-in page, and
   Codex with a ChatGPT device code, with the gateway-host terminal command as a fallback.
+- Activity → Settings → General has a **Pending-decision summaries** switch: each person can turn
+  off the twice-daily "I'm waiting on your decision" direct message on Slack, Teams and Google
+  Chat. It stays on by default; `/pending` still shows the list on demand.
 - `sync_skill_sources` (and the admin API's folder-source sync result) reports how many skills
   were unchanged as a number again; a re-sync of a folder source used to say
   "[object Object] unchanged".

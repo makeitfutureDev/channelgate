@@ -3,9 +3,9 @@
 // authenticated owner only and goes through the same stores as Slack Settings → You, so
 // validation, audit lines and live-relay revocation cannot differ between surfaces. Secret
 // values are write-only: the snapshot carries configured/last4 facts and never a value.
-import { getComposioMode, getEmailAccountsEnabled, userNudgesEnabled } from "../config/settings.js";
+import { getComposioMode, getEmailAccountsEnabled, getFollowupDigestHours, getFollowupRemindersEnabled, getFollowupTimeZone, userNudgesEnabled } from "../config/settings.js";
 import { getUser, setUser } from "../config/store.js";
-import { userReplyMentionsEnabled, userVoiceAutoStartEnabled, userVoicePreferences, VOICE_STYLES, VOICE_PATIENCE, VOICE_LANGUAGE_MAX, VOICE_INSTRUCTIONS_MAX, VOICE_PROVIDER_CHOICES, VOICE_TASK_SPEED_CHOICES, VOICE_PHRASES_MAX } from "../config/user-preferences.js";
+import { userFollowupDigestsEnabled, userReplyMentionsEnabled, userVoiceAutoStartEnabled, userVoicePreferences, VOICE_STYLES, VOICE_PATIENCE, VOICE_LANGUAGE_MAX, VOICE_INSTRUCTIONS_MAX, VOICE_PROVIDER_CHOICES, VOICE_TASK_SPEED_CHOICES, VOICE_PHRASES_MAX } from "../config/user-preferences.js";
 import { voiceMinutesView, voiceProviderState } from "../config/settings.js";
 import { MIN_MASKABLE_LENGTH, assertValidEnvName, assertValidEnvValue } from "../config/channel-env.js";
 import { listUserEnv, patchUserEnv } from "../config/scoped-env.js";
@@ -93,7 +93,10 @@ export async function userSettingsSnapshot(userId) {
   ]);
   return {
     account: { id: userId, name: str(user.name, 120), role: isAdmin ? "admin" : user.approved ? "member" : "guest" },
-    general: { nudges: userNudgesEnabled(user), replyMentions: userReplyMentionsEnabled(user), voiceAutoStart: userVoiceAutoStartEnabled(user) },
+    general: { nudges: userNudgesEnabled(user),
+      followupDigests: userFollowupDigestsEnabled(user),
+      followupDigestSchedule: { available: getFollowupRemindersEnabled(), hours: getFollowupDigestHours(), timeZone: getFollowupTimeZone() },
+      replyMentions: userReplyMentionsEnabled(user), voiceAutoStart: userVoiceAutoStartEnabled(user) },
     // How the voice talks to this person on a call (gateway/voice/calls.js). Plain preferences,
     // nothing secret; the closed sets travel with the values so the page offers exactly them.
     voice: { ...userVoicePreferences(user), styles: [...VOICE_STYLES], patience_options: [...VOICE_PATIENCE], task_speeds: [...VOICE_TASK_SPEED_CHOICES], providers: voiceProvidersView(), minutes: voiceProviderState().chatgpt ? voiceMinutesView({ ownerId: userId }) : null, limits: { language: VOICE_LANGUAGE_MAX, instructions: VOICE_INSTRUCTIONS_MAX, phrases: VOICE_PHRASES_MAX }, defaultPhrases: { mute: [...DEFAULT_MUTE_PHRASES], unmute: [...DEFAULT_UNMUTE_PHRASES] }, unmuteListener: unmuteListenerAvailable() },
@@ -138,6 +141,13 @@ export async function applyUserSettingsChange(userId, input = {}, { authorize = 
       await setUser(userId, { nudges: input.enabled });
       await logEvent("user_nudges_changed", { author: userId, enabled: input.enabled, via: "activity_settings" });
       return { notice: `Quiet-thread reminders are ${input.enabled ? "on" : "off"}.` };
+    }
+    case "followupDigests": {
+      if (typeof input.enabled !== "boolean") fail("Choose on or off.");
+      await authorize();
+      await setUser(userId, { followupDigests: input.enabled });
+      await logEvent("user_followup_digests_changed", { author: userId, enabled: input.enabled, via: "activity_settings" });
+      return { notice: `Pending-decision summaries are ${input.enabled ? "on" : "off"}.` };
     }
     case "replyMentions": {
       if (typeof input.enabled !== "boolean") fail("Choose on or off.");

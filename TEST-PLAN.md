@@ -34,6 +34,25 @@ license and a disposable Codex sign-in license on throwaway accounts — never t
 - Negative: paste a wrong code. Pass: "That code was not accepted…", the license's previous
   login is unchanged, and **Start again** works. Activity users never see the buttons.
 
+## Personal switch for pending-decision summaries (0.7.1, 2026-12-04)
+
+Automated: `node scripts/run-tests.mjs test/user-settings.test.js test/platform-followups.test.js
+test/activity-settings-page.test.js`.
+
+- [x] The settings snapshot reports `followupDigests: true` by default with the configured hours;
+  `followupDigests` changes only the caller's own record and refuses a non-boolean.
+- [x] Slack's `digestRecipients` skips an approved person with `followupDigests: false`; the
+  Teams/Google Chat digest tick posts nothing to such a person.
+- [x] The Activity Settings General page shows the card with "08:00 and 14:00 (Europe/Bucharest)"
+  and its Turn off button posts `{ action: "followupDigests", enabled: false }` with CSRF.
+- [ ] Live (engine-independent: the digest is built and sent by the gateway, no engine runs): as
+  an approved Slack user with at least one thread where the agent spoke last, open Activity →
+  Settings → General, press **Turn off** on Pending-decision summaries, then wait for the next
+  digest slot (or set Settings → follow-up hours to the next hour). Pass: no "I'm waiting on your
+  decision" DM arrives for that user while a second approved user with a pending thread still
+  gets theirs; `/pending` still lists the thread; turning it back on restores the next slot's DM.
+  Repeat on Teams or Google Chat when connected.
+
 ## Skill source sync reports numeric counts (0.7.1, 2026-12-04)
 
 Automated: `node scripts/run-tests.mjs test/skill-source-sync-text.test.js test/skills-admin-api.test.js

@@ -3,6 +3,13 @@ export function userReplyMentionsEnabled(user) {
   return user?.replyMentions === true;
 }
 
+// On unless the person turned it off: the twice-daily "I'm waiting on your decision" DM digest
+// (gateway/followups.js on Slack, gateway/platform-followups.ts on Teams and Google Chat). The
+// organization-wide `followupRemindersEnabled` switch still turns it off for everyone.
+export function userFollowupDigestsEnabled(user) {
+  return user?.followupDigests !== false;
+}
+
 // Off unless the person turned it on: a voice clip they reply with in a thread the agent is
 // already working in starts the agent without a mention (src/slack/voice-auto-trigger.js).
 export function userVoiceAutoStartEnabled(user) {

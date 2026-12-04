@@ -79,6 +79,14 @@ test("every change targets only the owner; caller-supplied owners, roles and fie
   assert.notEqual((await getUser("U_OTHER")).voiceAutoStart, true);
   assert.equal((await userSettingsSnapshot("U_ME")).general.voiceAutoStart, true);
   await refused({ action: "voiceAutoStart", enabled: "yes" }, /on or off/);
+  const digestSnapshot = (await userSettingsSnapshot("U_ME")).general;
+  assert.equal(digestSnapshot.followupDigests, true, "pending-decision summaries start on");
+  assert.deepEqual(digestSnapshot.followupDigestSchedule.hours, [8, 14]);
+  await change({ action: "followupDigests", enabled: false, userId: "U_OTHER" });
+  assert.equal((await getUser("U_ME")).followupDigests, false);
+  assert.notEqual((await getUser("U_OTHER")).followupDigests, false);
+  assert.equal((await userSettingsSnapshot("U_ME")).general.followupDigests, false);
+  await refused({ action: "followupDigests", enabled: "no" }, /on or off/);
   await refused({ action: "isAdmin", value: true }, /Unknown setting/);
   await refused({}, /Unknown setting/);
   await assert.rejects(applyUserSettingsChange("", { action: "nudges", enabled: true }), (error) => error.status === 403);
