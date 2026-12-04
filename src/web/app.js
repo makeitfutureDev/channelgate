@@ -39,6 +39,7 @@ import { canEditChannelFiles } from "../slack/file-explorer.js";
 import { ADMIN_CONVERSATION_PATH_RE, ADMIN_VIEW_PATHS } from "../../public/admin-routes.js";
 import { runUpdateSmoke } from "../gateway/update-smoke.js";
 import { webErrorHandler } from "./error-handler.ts";
+import { resumePage } from "./resume-page.ts";
 import { callsReleaseSession, dashboardHealth } from "./dashboard-release.ts";
 import { callsViewAssets } from "./calls-view-assets.ts";
 import { runningRevision, startUpdate } from "../gateway/updater.js";
@@ -52,9 +53,6 @@ import { requestSkillSwap } from "../gateway/skill-runtime.js";
 import { CREDENTIAL_NOTICE_IPC, postCredentialNotice } from "../gateway/credential-tools.ts";
 import { verifyGatewayCapability } from "../gateway/mcp-capability.js";
 import { withCapabilityLiveness } from "../gateway/capability-liveness.js";
-
-const escapeHtml = (s) =>
-  String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, "..", "..", "public");
@@ -544,29 +542,12 @@ export function createWebApp({
     }
     const workDir = target?.workDir || effectiveWorkDir(slug, meta);
     const cmd = buildResumeCommand(workDir, session, engine, target) || `cd ${JSON.stringify(workDir)} && ${resumeCommandFor(engine, session)}`;
-    const cmdJs = JSON.stringify(cmd);
-    res.type("html").send(`<!doctype html>
-<html><head><meta charset="utf-8"><title>Resume — ${escapeHtml(slug)}</title>
-<style>
-  body{font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0f1117;color:#e7e9ee;display:grid;place-items:center;min-height:100vh;margin:0}
-  .card{background:#171a23;border:1px solid #2a2f3d;border-radius:12px;padding:24px;max-width:680px;width:90%}
-  h1{font-size:16px;margin:0 0 4px}.sub{color:#9aa3b2;font-size:12px;margin:0 0 16px}
-  pre{background:#1e222e;border:1px solid #2a2f3d;border-radius:8px;padding:12px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#e7e9ee}
-  button{background:#c98a3a;color:#1a1206;border:none;padding:9px 16px;border-radius:8px;cursor:pointer;font-weight:600}
-  .ok{color:#45c46a;font-size:12px;margin-left:10px}
-</style></head><body>
-  <div class="card">
-    <h1>Resume this session in your terminal</h1>
-    <p class="sub">Channel: <code>${escapeHtml(slug)}</code> · session <code>${escapeHtml(session)}</code></p>
-    <pre id="cmd">${escapeHtml(cmd)}</pre>
-    <button onclick="copy()">Copy command</button><span id="ok" class="ok"></span>
-  </div>
-  <script>
-    const CMD=${cmdJs};
-    function copy(){navigator.clipboard.writeText(CMD).then(()=>{document.getElementById('ok').textContent='Copied ✓';}).catch(()=>{document.getElementById('ok').textContent='Press ⌘C to copy';});}
-    copy();
-  </script>
-</body></html>`);
+    // Rendered by resume-page.ts: the command is escaped for HTML and for the inline script, and
+    // the page gets a per-response nonce policy (nothing else on it can run or load).
+    const page = resumePage({ slug, session, command: cmd });
+    res.setHeader("Content-Security-Policy", page.csp);
+    res.setHeader("Cache-Control", "no-store");
+    res.type("html").send(page.html);
   });
 
   // Every sidebar page has a real URL. Serve the same authenticated SPA shell for direct visits
