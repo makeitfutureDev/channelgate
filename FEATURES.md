@@ -2132,7 +2132,7 @@ effort:
   (all, whole harnesses or single licenses; an Enterprise control) is changed in the admin UI or by
   an administrator on the Slack Settings Agent page; a member sees neither the control nor a way to
   submit it. Every pick is checked against that list where it is written, so a pick outside it is
-  answered ("Codex is not an approved harness for this channel. …") and changes nothing — a
+  answered ("Codex is not approved for this conversation. Approved here: …") and changes nothing — a
   button left on an older wizard card included, which used to answer "check the gateway logs".
   The Settings Agent page's channel-default harness dropdown does not offer "Inherited default
   (…)" while the list leaves that inherited harness out and another harness is stored, because

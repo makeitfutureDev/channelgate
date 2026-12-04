@@ -3721,7 +3721,7 @@ further licenses of the same harness, and failover walks the selection before it
       other harness never answers.
 - [ ] Live `LICENSE-05` lock (Enterprise; engine-independent apart from the harness named). Lock
       `C` to *Codex — any license*. Pass: the Harness picker offers only Codex on every surface, a
-      `claude` directive is refused with "… is not an approved harness for this channel", a Codex
+      `claude` directive is refused with "… is not approved for this conversation. Approved here: …", a Codex
       license added afterwards is selectable in `C` without touching the lock. Then lock `C` to
       one license only: the License control disappears in `C` (one usable license) while another
       channel still shows it.
