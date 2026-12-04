@@ -36,8 +36,10 @@ function fakeClient() {
     updates,
     chat: {
       postMessage: async (payload) => {
-        posted.push(payload);
-        return { ts: `1800.${posted.length}` };
+        // The record carries the ts Slack answered with, so a click can name the card it is on.
+        const record = { ...payload, ts: `1800.${posted.length + 1}` };
+        posted.push(record);
+        return { ts: record.ts };
       },
       postEphemeral: async () => {},
       update: async (payload) => updates.push(payload),

@@ -10,6 +10,7 @@ import { logEvent } from "../util/logger.js";
 import { getChannelMeta, patchChannelMeta, isAdmin, isAdminPrincipal, isApproved } from "../config/store.js";
 import { effectiveMeta } from "../gateway/run.js";
 import { postureAutoApproves, postureAllowsRememberedApproval } from "../gateway/approval-posture.ts";
+import { permissionRequestedDirectly } from "../gateway/direct-permission-requests.ts";
 import { canManage, isApiPrincipal, isAgentPrincipal, agentPrincipalSlug, isAuthorized, isIndividuallyAuthorized } from "../gateway/modes.js";
 import { CONTROL_PLANE_ACTION, splitControlPlaneSecrets, stashControlPlaneSecrets } from "../gateway/control-plane-approvals.js";
 import { toolTarget } from "../engines/stream.js";
@@ -66,8 +67,37 @@ const APPROVAL_TIMEOUT_MS = 4 * 60 * 1000;
 export const APPROVAL_SCOPES = ["once", "thread", "forever"];
 // Remembered grants apply only to native tool permissions. Plans and durable actions
 // require a decision about this exact request, even when their titles match an earlier one.
-export function approvalScopesFor({ approvalType, durable = false } = {}) {
-  return approvalType === "permission" && !durable ? [...APPROVAL_SCOPES] : ["once"];
+// Nor is a permission request the MODEL made itself ever remembered: its tool name is whatever
+// the model wrote, not a tool the harness stopped (gateway/direct-permission-requests.ts).
+export function approvalScopesFor({ approvalType, durable = false, modelRequested = false } = {}) {
+  return approvalType === "permission" && !durable && !modelRequested ? [...APPROVAL_SCOPES] : ["once"];
+}
+// Did the model ask for this permission itself? Read from the entry (set when the request came
+// in) and from the run's stream record again, because the stream and the control socket are two
+// pipes: the mark can land after the card is up. Asked at every point a scope is offered or
+// applied, and by the two functions below that write a remembered grant.
+export function approvalIsModelRequested(entry) {
+  if (!entry || entry.approvalType !== "permission") return false;
+  return entry.modelRequested === true || permissionRequestedDirectly({ slug: entry.slug, threadKey: entry.threadKey, toolName: entry.toolName });
+}
+export const MODEL_REQUESTED_REFUSAL = "This request came from the model itself, not from a tool it tried to run, so it can be approved once or denied — it is never remembered.";
+// What every surface's card says about such a request (the Slack blocks, and the details line of
+// a Teams or Google Chat card), so it is not mistaken for a tool the harness stopped.
+export const MODEL_REQUESTED_NOTE = "Asked for by the model itself — no tool is waiting on it. Approving answers this one request and is never remembered.";
+// THE two writers of a remembered grant. Each refuses a model-requested entry itself, so no
+// caller — a button, a link, the admin API, another chat system's card — can store one.
+function rememberForThread(entry) {
+  if (approvalIsModelRequested(entry)) return false;
+  if (!threadAllow.has(entry.runKey)) threadAllow.set(entry.runKey, new Set());
+  threadAllow.get(entry.runKey).add(entry.toolName);
+  return true;
+}
+async function rememberForever(entry) {
+  if (approvalIsModelRequested(entry)) return false;
+  await patchChannelMeta(entry.slug, (meta) => ({
+    approvedTools: [...new Set([...(meta?.approvedTools || []), entry.toolName])],
+  }));
+  return true;
 }
 const SCOPE_BY_ACTION = {
   cg_approve: "once",
@@ -139,7 +169,7 @@ function tierNotice(requiredTier = "") {
   return "";
 }
 
-function approvalBlocks(id, toolName, target, authorId, { approvalType = "permission", approveText = "Approve", denyText = "Deny", durable = false, requiredTier = "" } = {}) {
+function approvalBlocks(id, toolName, target, authorId, { approvalType = "permission", approveText = "Approve", denyText = "Deny", durable = false, requiredTier = "", modelRequested = false } = {}) {
   const preview = fencedPreview(target);
   if (approvalType === "agent") {
     return [
@@ -154,8 +184,23 @@ function approvalBlocks(id, toolName, target, authorId, { approvalType = "permis
       },
     ];
   }
+  const requester = isApiPrincipal(authorId) || isAgentPrincipal(authorId) ? requesterLabel(authorId) : `<@${authorId}>'s request`;
+  // A request the model made itself gates nothing and offers no remembered scope; the card says
+  // so, because it otherwise looks exactly like a tool the harness stopped.
+  if (modelRequested) {
+    return [
+      { type: "section", text: { type: "mrkdwn", text: `🔒 *Permission asked for by the model* — \`${toolName}\`${preview}\n${requester}: ${MODEL_REQUESTED_NOTE}` } },
+      {
+        type: "actions",
+        elements: [
+          { type: "button", style: "primary", text: { type: "plain_text", text: "Approve once" }, action_id: "cg_approve_once", value: id },
+          { type: "button", style: "danger", text: { type: "plain_text", text: "Deny" }, action_id: "cg_deny", value: id },
+        ],
+      },
+    ];
+  }
   return [
-    { type: "section", text: { type: "mrkdwn", text: `🔒 *Permission needed* — \`${toolName}\`${preview}\n${isApiPrincipal(authorId) || isAgentPrincipal(authorId) ? requesterLabel(authorId) : `<@${authorId}>'s request`} wants to do this. Approve?` } },
+    { type: "section", text: { type: "mrkdwn", text: `🔒 *Permission needed* — \`${toolName}\`${preview}\n${requester} wants to do this. Approve?` } },
     {
       type: "actions",
       elements: [
@@ -210,7 +255,7 @@ async function approvalLinkChoices(entry, { durable = false, approveText = "Appr
   if (!authority.allowed) return [];
   const choices = [];
   if (authority.meetsTier) {
-    if (entry.approvalType === "permission" && !durable) {
+    if (entry.approvalType === "permission" && !durable && !approvalIsModelRequested(entry)) {
       choices.push({ action: "approve", scope: "once", label: "Approve once" });
       choices.push({ action: "approve", scope: "thread", label: "Approve for this thread" });
       // Persisting a forever-approval changes the channel's security posture — admins only, on a
@@ -259,7 +304,7 @@ async function deliverApprovalLinks(client, entry, { id, threadKey, durable = fa
 
 // Called by the daemon's /internal/approval route. Posts buttons, returns { allow, reason } once
 // resolved (click or timeout). Pre-approves via the per-thread cache without re-asking.
-export async function requestApproval(slack, { channelId, slug, authorId, threadKey, toolName, toolInput, approvalType = "permission", approveText = "Approve", denyText = "Deny", requiredTier = "", durableAction = null, runPosture = undefined } = {}) {
+export async function requestApproval(slack, { channelId, slug, authorId, threadKey, toolName, toolInput, approvalType = "permission", approveText = "Approve", denyText = "Deny", requiredTier = "", durableAction = null, runPosture = undefined, modelRequested = false } = {}) {
   const adapter = platformOr(platformOfConversation(channelId));
   const delivery = approvalDeliveryFor(channelId);
   const client = delivery ? { approvalDelivery: delivery } : adapter.capabilities.richCards === "block-kit" ? slack?.getClient?.() || currentClient : null;
@@ -413,14 +458,17 @@ export async function requestApproval(slack, { channelId, slug, authorId, thread
 
   if (!client) return { allow: false, reason: `gateway can't reach ${adapter.label} to ask for approval` };
   const id = randomUUID();
+  // The model's own request (the tool said so from the signed engine, or the run's stream showed
+  // the model calling the permission tool): one decision about this request, nothing remembered.
+  const direct = approvalIsModelRequested({ approvalType, modelRequested: modelRequested === true, slug, threadKey, toolName });
   let msgTs = null;
   try {
     msgTs = await postApprovalCard(client, {
       channelId,
       threadTs: cardThread(threadKey),
-        approval: { id, title: toolName, target, authorId, approvalType, scopes: approvalScopesFor({ approvalType, durable }) },
+        approval: { id, title: toolName, target: direct ? [MODEL_REQUESTED_NOTE, target].filter(Boolean).join("\n") : target, authorId, approvalType, scopes: approvalScopesFor({ approvalType, durable, modelRequested: direct }) },
       text: approvalType === "agent" ? `Approval requested: ${toolName}` : `🔒 Permission needed: ${toolName}`,
-      blocks: approvalBlocks(id, toolName, target, authorId, { approvalType, approveText, denyText, requiredTier }),
+      blocks: approvalBlocks(id, toolName, target, authorId, { approvalType, approveText, denyText, requiredTier, modelRequested: direct }),
       context: { approvalId: id, toolName, slug },
     });
   } catch (error) {
@@ -455,6 +503,7 @@ export async function requestApproval(slack, { channelId, slug, authorId, thread
       authorId,
       approvalType,
       requiredTier,
+      modelRequested: direct,
       createdAt,
       expiresAt: createdAt + APPROVAL_TIMEOUT_MS,
     });
@@ -462,7 +511,7 @@ export async function requestApproval(slack, { channelId, slug, authorId, thread
     // exist the instant the card does, or a click landing in the gap between the two would find
     // no request and answer "already handled" while the run waits forever. The links are an
     // addition to a card that already works.
-    void deliverApprovalLinks(client, { channelId, slug, authorId, toolName, approvalType, requiredTier }, { id, threadKey, approveText, denyText }).then((links) => {
+    void deliverApprovalLinks(client, { channelId, slug, authorId, threadKey, toolName, approvalType, requiredTier, modelRequested: direct }, { id, threadKey, approveText, denyText }).then((links) => {
       if (delivery?.requiresLinks && !links.length) {
         finish({ allow: false, reason: "Approval refused: private decision links could not be delivered." });
         rememberResolved(id, { decision: "deny", scope: "" });
@@ -518,6 +567,9 @@ export function listPendingApprovals() {
       tool: entry.toolName || "",
       label: "",
       requiredTier: entry.requiredTier || "",
+      // A model's own request is decided once and never remembered; the admin API derives the
+      // scopes it offers from this row (approvalScopesFor).
+      modelRequested: approvalIsModelRequested(entry),
       createdAt: entry.createdAt || 0,
       expiresAt: entry.expiresAt || null,
       ...summarize(entry.target),
@@ -569,8 +621,9 @@ export async function applyApprovalDecision({
   if (!entry) return { ok: false, code: 404, error: "no such approval" };
   // A comment is a request for CHANGES: it never approves, whichever button carried it.
   const approve = decision === "approve" && !comment;
-  if (approve && !approvalScopesFor({ approvalType: entry.approvalType, durable }).includes(scope)) {
-    return { ok: false, code: 400, error: "Approval scope is not supported for this request." };
+  const modelRequested = !durable && approvalIsModelRequested(entry);
+  if (approve && !approvalScopesFor({ approvalType: entry.approvalType, durable, modelRequested }).includes(scope)) {
+    return { ok: false, code: 400, error: modelRequested ? MODEL_REQUESTED_REFUSAL : "Approval scope is not supported for this request." };
   }
   const who = actorLabel || (actorId ? `<@${actorId}>` : "the admin UI");
   const cardTs = entry.msgTs || messageTs;
@@ -643,14 +696,11 @@ export async function applyApprovalDecision({
   entry.deciding = true;
   // Volatile (long-poll) approval: apply the scope, then release the waiting MCP call.
   if (approve && scope === "thread") {
-    if (!threadAllow.has(entry.runKey)) threadAllow.set(entry.runKey, new Set());
-    threadAllow.get(entry.runKey).add(entry.toolName);
+    rememberForThread(entry);
   } else if (approve && scope === "forever") {
     // Persist: this tool is approved forever in this channel (auto-approved on future prompts).
     try {
-      await patchChannelMeta(entry.slug, (meta) => ({
-        approvedTools: [...new Set([...(meta?.approvedTools || []), entry.toolName])],
-      }));
+      await rememberForever(entry);
     } catch {
       /* persist failed — still approve this one */
     }
@@ -712,18 +762,38 @@ export async function canResolveApproval(entry, clicker) {
   return { allowed, clickerIsAdmin, clickerCanManage, canApproveForever: clickerCanManage, meetsTier, tier };
 }
 
+// Is this click on the card the approval was posted as? The approval id in a button is
+// unguessable, so this is defence in depth, and the same binding the other chat systems' path
+// enforces (handlePlatformApproval): an id carried by a button in any other message, or in
+// another conversation, decides nothing. A durable row whose card id was never recorded (a crash
+// between posting the card and saving its id) can only be matched by conversation.
+export function approvalClickMatchesCard(entry, { channelId = "", messageTs = "" } = {}) {
+  if (!entry?.channelId || String(channelId || "") !== String(entry.channelId)) return false;
+  if (!entry.msgTs) return true;
+  return String(messageTs || "") === String(entry.msgTs);
+}
+
 export async function handleApprovalClick({ ack, body, action, client }) {
   await ack();
   const id = action?.value;
   const { entry, durable } = lookupApproval(id);
   const clicker = body?.user?.id;
-  const channel = body?.channel?.id;
-  const ts = body?.message?.ts;
+  const channel = body?.channel?.id || body?.container?.channel_id;
+  const ts = body?.message?.ts || body?.container?.message_ts;
   if (!entry) {
     try {
       await client.chat.update({ channel, ts, text: "Approval handled", blocks: [{ type: "section", text: { type: "mrkdwn", text: durable ? "✅ _This durable approval was already handled and cannot be used twice._" : "⏱ _This approval expired or was already handled._" } }] });
     } catch {
       /* message gone */
+    }
+    return;
+  }
+  if (!approvalClickMatchesCard(entry, { channelId: channel, messageTs: ts })) {
+    await logEvent("approval_click_mismatch", { channel: String(channel || ""), approvalId: String(id || ""), user: String(clicker || "") }).catch(() => {});
+    try {
+      await client.chat.postEphemeral({ channel, user: clicker, thread_ts: ts, text: "This button is not on the card this approval was posted as, so it decides nothing. Use the approval card in the conversation where it was requested." });
+    } catch {
+      /* no ephemeral scope, or not a conversation the bot can post in — ignore */
     }
     return;
   }
@@ -806,6 +876,13 @@ export async function handleApprovalClick({ ack, body, action, client }) {
   if (!result.ok && result.code === 503) {
     try {
       await client.chat.postEphemeral({ channel, user: clicker, thread_ts: ts, text: "The gateway cannot start durable approvals right now. This request remains pending; try the button again after restart." });
+    } catch { /* no ephemeral scope */ }
+  }
+  // A card posted before the run's stream showed that the model asked for this itself still
+  // carries the two remembered buttons: say why they do nothing; the request stays pending.
+  if (!result.ok && result.code === 400 && result.error === MODEL_REQUESTED_REFUSAL) {
+    try {
+      await client.chat.postEphemeral({ channel, user: clicker, thread_ts: ts, text: `${MODEL_REQUESTED_REFUSAL} Use *Approve once* or *Deny*.` });
     } catch { /* no ephemeral scope */ }
   }
 }

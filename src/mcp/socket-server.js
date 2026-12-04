@@ -46,7 +46,8 @@
 // ── containers/bin/cg-mcp-bridge env contract (implemented by ./socket-bridge.js) ────────────
 //   CG_GATEWAY_CAPABILITY  the signed run capability — the ONLY authority on this socket
 //   CG_ENGINE              "claude" | "codex"        (hint; the signed claim wins)
-//   CG_TOOLSET             ""|"memory-review"|…      (hint; the signed claim wins)
+//   CG_TOOLSET             ""|"memory-review"|…      (ignored whenever the capability carries a
+//                          toolset claim, blank included — every capability this build mints does)
 //   CG_PROGRESS_REPORT     "1" enables report_progress (hint; the signed claim wins)
 //   CG_MCP_SOCKET          default "/run/channelgate/mcp.sock"
 //   CG_MCP_SERVICE         default "gateway"; "composio-sdk" for the SDK-mode Composio bridge;
@@ -268,6 +269,8 @@ export function serveMcpConnection(socket, { handlers = {}, secret = () => proce
       if (frame.service === "gateway") {
         const ctx = ctxFromClaims(checked.claims, {
           engine: typeof frame.engine === "string" ? frame.engine : "",
+          // A container wrote this frame. ctxFromClaims reads the value only for a capability
+          // without a signed toolset claim; with one, the claim is the whole answer.
           toolset: typeof frame.toolset === "string" ? frame.toolset : "",
           progressReport: frame.progressReport === true,
           daemon: createDirectDaemonIpc(handlers),
