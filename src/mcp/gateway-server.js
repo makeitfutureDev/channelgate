@@ -216,6 +216,10 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
     questionThreadKey: claims.questionThreadKey,
     sudoSchedule: claims.sudoSchedule === true,
     origin,
+    // Who clicked the card a saved call is being applied for (server.js's control-plane invoker).
+    // Attribution only, never authority, and honored only on that path: a run's own capability
+    // naming an approver is not an approval.
+    approvedBy: origin === "approval" ? String(claims.approvedBy || "") : "",
     activeEngine,
     principalTrusted,
     apiPrincipal,

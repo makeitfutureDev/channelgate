@@ -21298,6 +21298,14 @@ scope, actor, `user` for personal scope, the asking conversation's channel id an
 `via: gateway_tool`; a refused organization write and a reserved name log nothing; no event in
 the table carries the value; every kind is in the Activity feed's default slice.
 
+Approver attribution (2026-12-04): `node --test test/egress-secret-approval.test.js
+test/control-plane-approvals.test.js test/secrets-tool.test.js`. A first-use card approved by an
+admin click and by a decision link each log one `secret_host_approved` with `via: approval_card`,
+the normalized host, the approver as `actor` and the asker as `requester`; a refused member click
+logs nothing; no event carries the value. A saved control-plane call is invoked with the clicker
+as `approvedBy`, and a secret tool applied that way (`origin: approval`) records `approvedBy` beside
+the requester as `actor`; a run capability that merely claims `approvedBy` records none.
+
 Live acceptance (Claude and Codex — the engine picks and calls the tool):
 - [ ] IFACE-SCOPED-SECRETS-01 audit leg: in each engine's Bash test channel, as an approved
   member, ask "save a personal secret QA_SCOPE_<run> with value <throwaway>", then "make it
@@ -21307,3 +21315,10 @@ Live acceptance (Claude and Codex — the engine picks and calls the tool):
   set" and "Organization secret removed" rows naming the secret, scope, the asking user and the
   channel, `via: gateway_tool`; `GET /api/audit/events?limit=200` returns the same rows; no row,
   reply or log line carries the throwaway value.
+- [ ] IFACE-SCOPED-SECRETS-01 card-approval leg (Claude and Codex): in each engine's Bash test
+  channel, as an approved member, have the agent call an HTTPS API with a hidden conversation
+  secret that has no approved server (for example a throwaway `QA_CARD_<run>` sent as a Bearer
+  header to `httpbin.org/bearer`), so the first-use card is posted; an admin clicks **Allow**.
+  Pass: Activity shows one "secret server approved" row for that secret and host with the admin
+  as actor, the member as requester and `via: approval_card`; no row carries the value. Remove
+  the throwaway secret afterwards.

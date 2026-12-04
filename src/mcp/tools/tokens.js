@@ -11,6 +11,7 @@ import { revokeRemoteMcpsForAuthor } from "../remote-mcp-registry.js";
 import { listOrgEnv, listUserEnv, patchOrgEnv, patchSecretEntry, patchUserEnv } from "../../config/scoped-env.js";
 import { engineHostsFor } from "../../gateway/egress/engine-hosts.js";
 import { hostMatches } from "../../gateway/egress/rules.js";
+import { normalizeRuleHost } from "../../gateway/egress/catalog-rules.js";
 import { listChannelEnv, normalizeEnvName } from "../../config/channel-env.js";
 import { logEvent } from "../../util/logger.js";
 import { setterMention } from "../../config/setter-identity.ts";
@@ -61,16 +62,21 @@ function renderVars(vars, empty, runtime = {}) {
 export function register(server, ctx) {
   const { createdBy, text, requireAdmin, requireManage, principalTrusted, loadMeta, slug, channelId } = ctx;
 
-  // Every secret mutation made here is audited with the SAME event kinds the admin API, the Slack
-  // forms and the Activity settings record (user_env_set, org_env_removed, secret_mode_set, …), so
-  // the trail does not depend on which surface changed it. Names, scope, actor and the conversation
-  // it was asked from — never a value. Logged only after the store accepted the change.
+  // Every secret mutation made here is audited: the set/remove kinds are the SAME ones the admin
+  // API, the Slack forms and the Activity settings record (user_env_set, org_env_removed, …), so
+  // the trail does not depend on which surface changed it; secret_mode_set and secret_host_approved
+  // are shared with the first-use approval card (gateway/secret-host-approvals.js). Names, scope,
+  // actor and the conversation it was asked from — never a value. Logged only after the store
+  // accepted the change. A call applied on a card's click still acts as its requester (`actor`);
+  // `approvedBy` names who clicked.
+  const approvedBy = String(ctx.approvedBy || "");
   const auditSecret = (event, { scope, name, ...fields }) =>
     logEvent(event, {
       scope,
       ...(scope === "personal" ? { user: createdBy } : {}),
       name: normalizeEnvName(name),
       actor: createdBy,
+      ...(approvedBy ? { approvedBy } : {}),
       via: "gateway_tool",
       channel: channelId || "",
       slug: slug || "",
@@ -378,7 +384,7 @@ export function register(server, ctx) {
         target = await scopeTarget(scope);
         if (target.refusal) return text(target.refusal);
       }
-      const wanted = String(host || "").trim().toLowerCase().replace(/\.$/, "");
+      const wanted = normalizeRuleHost(host);
       let modelHosts = engineHostsFor();
       try { modelHosts = (await import("../../gateway/egress/service.js")).modelApiHosts(); } catch { /* the fixed engine list */ }
       if (modelHosts.some((pattern) => hostMatches(pattern, wanted))) return text(`❌ ${wanted} is a model API: a secret is never swapped there.`);

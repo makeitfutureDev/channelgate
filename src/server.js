@@ -422,9 +422,9 @@ async function main() {
   // restart) runs through the same gateway MCP server a turn uses — in-process, as the original
   // requester, with the handler's own authz check and the daemon's direct IPC — so the click
   // applies exactly what the card showed and nothing the engine would have had to re-decide.
-  setControlPlaneInvoker(async ({ tool, args, channelId, slug, authorId, threadKey }) => {
+  setControlPlaneInvoker(async ({ tool, args, channelId, slug, authorId, threadKey, approvedBy }) => {
     const ctx = ctxFromClaims(
-      { channelId, slug, authorId, threadKey, origin: "approval", principalTrusted: true, toolset: "full" },
+      { channelId, slug, authorId, threadKey, approvedBy, origin: "approval", principalTrusted: true, toolset: "full" },
       { daemon: createDirectDaemonIpc(daemonHandlers) },
     );
     return createGatewayMcpServer(ctx).invokeApproved(tool, args);
