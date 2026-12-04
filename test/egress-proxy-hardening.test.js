@@ -20,6 +20,7 @@ import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import tls from "node:tls";
+import zlib from "node:zlib";
 import path from "node:path";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { ensureTestEnv, tempDir, trackTempDir } from "./helpers.js";
@@ -64,6 +65,13 @@ const upstream = https.createServer({ key: upstreamLeaf.keyPem, cert: upstreamLe
 upstream.on("upgrade", (req, socket) => {
   seen.push({ url: req.url, headers: req.headers, upgrade: true });
   const body = `denied for ${req.headers.authorization}`;
+  if (req.url === "/ws-gzip") {
+    // The same refusal, compressed although the proxy asked for `identity`.
+    const packed = zlib.gzipSync(body);
+    socket.write(`HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain\r\nContent-Encoding: gzip\r\nContent-Length: ${packed.length}\r\n\r\n`);
+    socket.end(packed);
+    return;
+  }
   socket.end(`HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain\r\nX-Echo: ${req.headers.authorization}\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
 });
 const port = await new Promise((resolve) => upstream.listen(0, "127.0.0.1", () => resolve(upstream.address().port)));
@@ -238,6 +246,16 @@ test("a non-101 answer to an Upgrade is scrubbed, headers and body", async () =>
   assert.ok(!out.includes(REAL), "neither the X-Echo header nor the body carries it back");
   assert.ok(out.includes(`denied for Bearer ${PH}`));
   assert.match(out, new RegExp(`x-echo: Bearer ${PH}`, "i"));
+});
+
+test("a compressed non-101 answer to an Upgrade is decoded and scrubbed", async () => {
+  const out = await rawVia({
+    request: [`GET /ws-gzip HTTP/1.1`, `Host: upstream.test:${port}`, "Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Version: 13", `Authorization: Bearer ${PH}`, "", ""].join("\r\n"),
+  });
+  assert.equal(statusOf(out), 401);
+  assert.equal(seen.at(-1).headers.authorization, `Bearer ${REAL}`, "the upstream did get the value");
+  assert.ok(!/content-encoding/i.test(out.slice(0, out.indexOf("\r\n\r\n"))), "the answer is no longer labelled compressed");
+  assert.equal(bodyOf(out), `denied for Bearer ${PH}`);
 });
 
 test("a DNS lookup that never answers is cut off, and in-flight lookups per channel are capped", async () => {

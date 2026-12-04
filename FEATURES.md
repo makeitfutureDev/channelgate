@@ -9570,7 +9570,15 @@ are retired, bullet by bullet; everything else stands.
   for `accept-encoding: identity`, and its response is scrubbed (`scrub.js`) of every swapped value
   in the header values and in any body that is text-like or declares no type — including a non-101
   answer to an Upgrade, now sent through Node's HTTP client — even across chunks; declared binary
-  bodies pass through. Deadlines and caps: DNS 5 s (504 `dns-timeout`), 16 destination decisions in
+  bodies pass through. A body the upstream compresses anyway (gzip, deflate in either framing, br,
+  zstd) is decoded as it streams (`decode.ts`), scrubbed and sent on without `content-encoding`,
+  so a compressed echo no longer returns the real value (security review 2026-12-05,
+  recommendation 17). A response is never altered on a guess: the first raw bytes (at most 1 MiB)
+  are held until the decoder produces output, and a body whose header lies, that fails before
+  that, or that is empty goes out byte for byte with the upstream's own headers; a failure after
+  decoded bytes were sent drops the response instead of ending it short. Stacked codings and
+  codings Node cannot decode still pass through unscrubbed, as does everything on a request that
+  swapped nothing. Deadlines and caps: DNS 5 s (504 `dns-timeout`), 16 destination decisions in
   flight per channel (503 `too-many-lookups`), connect 15 s, response headers 60 s after the request
   was sent (504). Upstream TLS is verified (`rejectUnauthorized`) against Node's roots plus the
   host's CA bundle. Audit events carry names, counts and reasons only. HTTP/1.1 only (ALPN), request

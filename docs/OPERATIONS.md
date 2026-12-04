@@ -595,8 +595,10 @@ another host than the one the connection was approved for is `403 host-mismatch`
 fronting through an allowed CDN host); a request with no `Host` gets the approved host and no
 secret. A request that carried a swapped secret asks the upstream for an uncompressed answer, and
 the real value is scrubbed back to the placeholder in response headers and in any readable body
-(text, JSON, or no declared type) — a declared binary body, or one the upstream compresses anyway,
-passes through unscrubbed. Deadlines: DNS 5 s (`504 dns-timeout`), at most 16 destination lookups
+(text, JSON, or no declared type). A body the upstream compresses anyway is decoded first (gzip,
+deflate, br, zstd), scrubbed and delivered uncompressed, without its `Content-Encoding` header;
+a declared binary body, a stacked or unknown coding, and a body that does not decode as its header
+says pass through exactly as the upstream sent them, unscrubbed. Deadlines: DNS 5 s (`504 dns-timeout`), at most 16 destination lookups
 in flight per channel (`503 too-many-lookups`), 256 open connections per channel socket, connect
 15 s, response headers 60 s after the request was sent (`504 upstream-timeout`). Upstream TLS is
 always verified, against Node's bundled roots plus the host's `/etc/ssl/certs/ca-certificates.crt`.

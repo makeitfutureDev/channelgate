@@ -15,7 +15,8 @@
 //                    request inside is parsed by an internal http.Server and forwarded over
 //                    https to the pinned address with `servername` = the CONNECT host, headers
 //                    swapped (rules.js), body streamed unbuffered, and — when a grant was swapped
-//                    and the response is uncompressed text — the response scrubbed (scrub.js).
+//                    and the response is text — the response scrubbed (scrub.js), decoded first
+//                    when the upstream compressed it anyway (decode.ts).
 //                    WebSocket upgrades are swapped, then tunnelled byte-for-byte.
 //   GET http://host/… (absolute-form) → policy, then plain-http forwarding; a grant swaps over
 //                    plain http only when it sets `plainHttp: true`.
@@ -35,8 +36,10 @@
 //
 // Audit: one event per request or tunnel with names, counts and reasons — never a header value,
 // a body, a placeholder or a real value. Limits (deliberate): HTTP/1.1 only (ALPN offers only
-// http/1.1), a body the upstream compresses despite `identity` is passed through unscrubbed, as is
-// a declared binary type; request bodies are never swapped; trailers are dropped.
+// http/1.1); a body the upstream compresses despite `identity` is decoded and scrubbed for gzip,
+// deflate, br and zstd, and passed through unscrubbed only when it is stacked, in another coding,
+// or not what its header says (decode.ts); a declared binary type passes through; request bodies
+// are never swapped; trailers are dropped.
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
@@ -45,6 +48,7 @@ import { readFileSync } from "node:fs";
 import { checkDestination, DNS_LOOKUP_TIMEOUT_MS } from "./policy.js";
 import { grantAllowsHost, hostHeaderName, normalizeHost, placeholdersInRequest, swapRequest } from "./rules.js";
 import { createScrubber, scrubText, shouldScrubContentType } from "./scrub.js";
+import { decodableCoding, openDecodedBody } from "./decode.ts";
 
 const HEAD_LIMIT = 64 * 1024;
 const META = Symbol("cgEgressMeta");
@@ -125,6 +129,31 @@ function stripRawHopByHop(rawHeaders, extra = []) {
 }
 
 const pathOnly = (p) => String(p ?? "").split("?")[0].split("#")[0] || "/";
+
+// The body a response is relayed with, and what was done to it: → ready({ stream, scrubbed,
+// decoded }). Scrubbed when a grant was swapped (`map`) and the body is readable: text types, and
+// a response that declares NO type (an omitted Content-Type must not be a way around the scrub).
+// Declared binary passes through. A body the upstream compressed despite `identity` is decoded
+// first (decode.ts) — `decoded` then tells the caller to drop `content-encoding` — and passes
+// through byte for byte when it cannot be decoded.
+// `ready` runs before this returns, except while a compressed body is probed; the listeners that
+// read the upstream are attached before this returns in both cases, so no chunk is missed.
+function relayedBody(upRes, { map, method, onError }, ready) {
+  const contentType = upRes.headers["content-type"];
+  const untouched = (stream) => ({ stream, scrubbed: false, decoded: false });
+  if (!map || !shouldScrubContentType(contentType)) return ready(untouched(upRes));
+  const type = contentType === undefined || contentType === "" ? undefined : contentType;
+  const scrubbed = (stream, decoded) => ({ stream: stream.pipe(createScrubber(map, type)), scrubbed: true, decoded });
+  const coding = decodableCoding(upRes.headers["content-encoding"]);
+  if (coding === "identity") return ready(scrubbed(upRes, false));
+  // A stacked or unknown coding stays unread; a response without a body has nothing to decode.
+  if (!coding || method === "HEAD" || upRes.statusCode === 204 || upRes.statusCode === 304) return ready(untouched(upRes));
+  openDecodedBody(upRes, coding).then((body) => {
+    // A failure after decoded bytes went out cannot be repaired: the response is dropped.
+    body.stream.on("error", onError);
+    ready(body.decoded ? scrubbed(body.stream, true) : untouched(body.stream));
+  });
+}
 
 export function createEgressProxy({
   ca,
@@ -444,25 +473,26 @@ export function createEgressProxy({
     });
     upReq.on("response", (upRes) => {
       status = upRes.statusCode;
-      const contentType = upRes.headers["content-type"];
-      // Scrubbed when a grant was swapped and the body is readable: text types, and a response that
-      // declares NO type (an omitted Content-Type must not be a way around the scrub). Declared
-      // binary passes through; so does a body the upstream compressed despite `identity`.
-      const scrubbing = swap.swapped.length > 0 && !upRes.headers["content-encoding"] && shouldScrubContentType(contentType);
-      // A scrubbed body can change length, so it goes out chunked instead.
-      const outRaw = scrubRawHeaders(stripRawHopByHop(upRes.rawHeaders, scrubbing ? ["content-length"] : []), swap.swapped.length ? swap.scrub : null, swap.protectedCookies);
+      const scrubMap = swap.swapped.length ? swap.scrub : null;
       upRes.on("data", (chunk) => { bytesDown += chunk.length; });
       upRes.on("error", () => res.destroy());
       upRes.on("close", () => { if (!upRes.complete) res.destroy(); });
-      try {
-        res.writeHead(status, upRes.statusMessage, outRaw);
-      } catch (err) {
-        log?.warn?.(`[egress] upstream response headers rejected: ${err?.message || err}`);
-        upRes.destroy();
-        res.destroy();
-        return;
-      }
-      (scrubbing ? upRes.pipe(createScrubber(swap.scrub, contentType === undefined || contentType === "" ? undefined : contentType)) : upRes).pipe(res);
+      relayedBody(upRes, { map: scrubMap, method: req.method, onError: () => res.destroy() }, ({ stream, scrubbed, decoded }) => {
+        if (res.destroyed) return; // the client left while a compressed body was probed
+        // A scrubbed body can change length, so it goes out chunked instead; a decoded one is no
+        // longer in the coding its header names.
+        const dropped = [...(scrubbed ? ["content-length"] : []), ...(decoded ? ["content-encoding"] : [])];
+        const outRaw = scrubRawHeaders(stripRawHopByHop(upRes.rawHeaders, dropped), scrubMap, swap.protectedCookies);
+        try {
+          res.writeHead(status, upRes.statusMessage, outRaw);
+        } catch (err) {
+          log?.warn?.(`[egress] upstream response headers rejected: ${err?.message || err}`);
+          upRes.destroy();
+          res.destroy();
+          return;
+        }
+        stream.pipe(res);
+      });
     });
     res.once("close", () => { if (!res.writableFinished) upReq.destroy(); });
     req.on("data", (chunk) => { bytesUp += chunk.length; });
@@ -557,16 +587,17 @@ export function createEgressProxy({
       // and scrubbed when a grant was swapped.
       responded = true;
       status = upRes.statusCode;
-      const contentType = upRes.headers["content-type"];
-      const scrubbing = Boolean(scrubMap) && !upRes.headers["content-encoding"] && shouldScrubContentType(contentType);
-      const raw = scrubRawHeaders(stripRawHopByHop(upRes.rawHeaders, ["content-length"]), scrubMap, swap.protectedCookies);
-      const lines = [`HTTP/1.1 ${status} ${upRes.statusMessage || http.STATUS_CODES[status] || ""}`];
-      for (let i = 0; i < raw.length; i += 2) lines.push(`${raw[i]}: ${raw[i + 1]}`);
-      lines.push("Connection: close");
-      socket.write(`${lines.join("\r\n")}\r\n\r\n`);
       upRes.on("data", (chunk) => { bytesDown += chunk.length; });
       upRes.on("error", () => socket.destroy());
-      (scrubbing ? upRes.pipe(createScrubber(scrubMap, contentType === undefined || contentType === "" ? undefined : contentType)) : upRes).pipe(socket);
+      relayedBody(upRes, { map: scrubMap, method: req.method, onError: () => socket.destroy() }, ({ stream, decoded }) => {
+        if (socket.destroyed) return; // the client left while a compressed body was probed
+        const raw = scrubRawHeaders(stripRawHopByHop(upRes.rawHeaders, ["content-length", ...(decoded ? ["content-encoding"] : [])]), scrubMap, swap.protectedCookies);
+        const lines = [`HTTP/1.1 ${status} ${upRes.statusMessage || http.STATUS_CODES[status] || ""}`];
+        for (let i = 0; i < raw.length; i += 2) lines.push(`${raw[i]}: ${raw[i + 1]}`);
+        lines.push("Connection: close");
+        socket.write(`${lines.join("\r\n")}\r\n\r\n`);
+        stream.pipe(socket);
+      });
       socket.once("close", finish);
     });
     socket.once("close", () => { if (!responded) finish(); });

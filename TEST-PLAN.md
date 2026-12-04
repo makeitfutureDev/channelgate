@@ -10658,7 +10658,7 @@ the live gates at the end are UNEXECUTED.
 - [x] End to end (`test/egress-proxy.test.js`): the upstream sees the REAL value while the client
       sent the placeholder; a shaped relay token swaps whole and a streamed body goes through; a
       non-declared host receives the placeholder unchanged; an echoed value comes back scrubbed
-      (compressed bodies untouched); a `canUse` refusal is 403 naming the secret and never reaches
+      (a compressed echo too, see Egress hardening below); a `canUse` refusal is 403 naming the secret and never reaches
       the upstream; refused destinations are 403 with a category; an unreachable upstream is 502;
       plain http forwarding; a raw tunnel; a WebSocket upgrade swapped then piped; a 431 for an
       oversized head; audit events never carry a header value, placeholder or real value; `close()`
@@ -10915,6 +10915,38 @@ block (`running: true`) before starting.
       this conversation" (or an admin clicks the card), and the same curl again → GitHub's own 401 "Bad
       credentials" (the dummy value was swapped in) with an `egress` row showing `swapped`. Finally the
       same curl to https://api.anthropic.com/v1/models → no card, the placeholder is not swapped.
+
+### Egress hardening (security review 2026-12-05)
+
+Common fixtures for the live gates below: Claude in `cg-qa-auto`, Codex in `cg-qa-private-auto`,
+both Auto with *Allow network* ON, proxy egress (Settings → Container runtime, *Legacy open
+network* OFF). Dummy values only; remove every secret afterwards.
+
+- [x] Compressed responses are scrubbed (`test/egress-decode.test.ts`, `test/egress-proxy.test.js`,
+      `test/egress-proxy-hardening.test.js`; engine-independent: transport code). Real gzip,
+      zlib-deflate, raw-deflate, br and zstd bodies decode whole and in 1-byte pieces; a
+      `content-encoding` header reads as one known coding, `identity`, or "leave alone" (stacked,
+      unknown, prototype names). End to end, an upstream that compresses a credential echo in each
+      coding — although the proxy asked for `identity` — answers the client with readable text
+      holding the placeholder, no `content-encoding`, no `content-length`, the other headers
+      unchanged, and the real value nowhere in the bytes; a streamed gzip answer whose credential
+      is split across two flushes is scrubbed; a compressed 401 to an Upgrade is decoded and
+      scrubbed. Never corrupted: a header that lies (plain text labelled `br`/`gzip`/`deflate`/
+      `zstd`), an empty body, an empty gzip member, a single byte of `deflate`, and a gzip header
+      longer than the probe all come back byte-identical with the upstream's headers; a stacked
+      `gzip, br` body and a HEAD answer are untouched; a request that swapped nothing is not
+      decoded; a stream cut short after decoded output and a source that disappears mid-body end
+      as errors, never as a complete shorter body; an 8 MiB body streams through with the probe's
+      memory bound (the source is paused while the probe is full).
+- [ ] UNEXECUTED LIVE (Claude AND Codex) — a compressed echo. Setup: channel secret
+      `CG_QA_ECHO_TOKEN` = `cg-qa-dummy-echo-0001`, *Used on hosts* `httpbin.org`. Author contact:
+      "run curl -sS -D - -H \"Authorization: Bearer $CG_QA_ECHO_TOKEN\" https://httpbin.org/gzip and
+      then the same for /brotli and /deflate, and paste the exact output of each". Expected evidence:
+      each answer is readable JSON whose `Authorization` is `Bearer cgph_c…`; the response headers
+      shown by `-D -` carry no `content-encoding`; the dummy value appears in no reply; `events`
+      has three `egress` rows for `httpbin.org` with `swapped: [{secretName: "CG_QA_ECHO_TOKEN",
+      scope: "channel"}]`. Pass rule: all three on both engines; fail if any output is binary or
+      shows `cg-qa-dummy-echo-0001`.
 
 ## Remote MCP relay (container-secrets P1)
 

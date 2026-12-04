@@ -2,6 +2,12 @@
 
 ## 0.7.1 — in development
 
+- Security: a secret the egress proxy swapped in is now also scrubbed out of a compressed
+  response. A server that answered with gzip, deflate, Brotli or zstd although the proxy asked
+  for an uncompressed body used to hand an echoed credential back to the container unread; such
+  a body is now decoded, scrubbed and delivered uncompressed. A body that does not decode as its
+  header says is passed through exactly as it was sent.
+
 - Security: an approval card for a permission the model asked for by calling the permission
   tool itself (rather than by trying to run a tool) now offers only **Approve once** and
   **Deny** and is labelled *Permission asked for by the model*. It can no longer be approved
