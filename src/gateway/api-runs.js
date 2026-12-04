@@ -146,17 +146,35 @@ function isTerminal(status) {
   return status === "completed" || status === "failed" || status === "interrupted" || status === "stopped";
 }
 
-// Find a prior job created under the same idempotency key within the TTL window (memory first, then
-// the durable rows so a retry that spans a restart still dedupes). Returns the job record or null.
-function findByIdempotencyKey(key) {
+// Whose idempotency keys these are. The admin key's keys share one namespace, as they always
+// have. A channel token's keys belong to its conversation: the same string sent under the admin
+// key, or under a token of another conversation, is a DIFFERENT key. A caller invents its keys
+// (an execution id, an order number), so they are guessable; without the scope a conversation
+// token that reused another conversation's key was handed that job — its id, session id, resume
+// command and thread link — as an "idempotent hit".
+export function idempotencyScopeOf(principal) {
+  return principal?.channelId ? `channel:${principal.channelId}` : "";
+}
+
+// A row written before the scope was stored names its token, which is enough to place it.
+function jobIdempotencyScope(job) {
+  if (typeof job?.idempotencyScope === "string") return job.idempotencyScope;
+  return job?.apiTokenId ? `channel:${job.channelId}` : "";
+}
+
+// Find a prior job created under the same idempotency key IN THE SAME SCOPE within the TTL window
+// (memory first, then the durable rows so a retry that spans a restart still dedupes). Returns
+// the job record or null.
+function findByIdempotencyKey(key, scope = "") {
   if (!key) return null;
   const cutoff = Date.now() - IDEM_TTL_MS;
-  for (const j of jobs.values()) if (j.idempotencyKey === key && j.createdMs >= cutoff) return j;
+  const same = (j) => j && j.idempotencyKey === key && jobIdempotencyScope(j) === scope;
+  for (const j of jobs.values()) if (same(j) && j.createdMs >= cutoff) return j;
   try {
     const rows = getDb().prepare("SELECT data FROM api_jobs WHERE created_ms >= ? ORDER BY created_ms DESC").all(cutoff);
     for (const r of rows) {
       const j = fromJson(r.data, null);
-      if (j && j.idempotencyKey === key) return j;
+      if (same(j)) return j;
     }
   } catch {
     /* best-effort */
@@ -218,21 +236,24 @@ export function getApiJob(id) {
 
 // Recent jobs, newest first, from the durable table (survives restarts). The live in-memory record
 // (freshest status) wins per id; a persisted running/queued row with no live job reads as interrupted.
-export function listApiJobs({ status = "", limit = 50 } = {}) {
+// `channelId` narrows the listing to one conversation (a channel token's view). Every filter is
+// applied BEFORE the limit, over the rows newest first: a caller asking for its 50 most recent
+// runs gets them even when other conversations ran more recently, instead of whatever was left of
+// a page that had already been cut.
+export function listApiJobs({ status = "", limit = 50, channelId = "" } = {}) {
   const n = Math.max(1, Math.min(LIST_MAX, Number(limit) || 50));
-  let rows;
+  const out = [];
   try {
-    rows = getDb().prepare("SELECT id, data FROM api_jobs ORDER BY created_ms DESC LIMIT ?").all(n * 3);
+    for (const r of getDb().prepare("SELECT id, data FROM api_jobs ORDER BY created_ms DESC").iterate()) {
+      const job = jobs.get(r.id) || fromJson(r.data, null);
+      if (!job) continue;
+      if (status && job.status !== status) continue;
+      if (channelId && job.channelId !== channelId) continue;
+      out.push(job);
+      if (out.length >= n) break;
+    }
   } catch {
     return [];
-  }
-  const out = [];
-  for (const r of rows) {
-    const job = jobs.get(r.id) || fromJson(r.data, null);
-    if (!job) continue;
-    if (status && job.status !== status) continue;
-    out.push(job);
-    if (out.length >= n) break;
   }
   return out;
 }
@@ -580,7 +601,8 @@ async function fireWebhook(job) {
 // prior job and each started a paid run, and 25 simultaneous POSTs each read inflight = 0. Both
 // facts are now claimed SYNCHRONOUSLY — no await between the check and the claim — and released on
 // every failure path, so the window has no gap to race through.
-const pendingStarts = new Map(); // idempotency key -> promise of the outcome of the start holding it
+const pendingStarts = new Map(); // scoped idempotency key -> promise of the outcome of the start holding it
+const pendingStartKey = (scope, key) => JSON.stringify([scope, key]);
 let reservedStarts = 0; // claims made but not yet represented by a record in `jobs`
 
 function countInflight() {
@@ -658,14 +680,17 @@ async function startApiRunUnchecked(input) {
   // instead of starting a second run (dedupes automation retries). The caller invents the key —
   // any unique-per-logical-request string (e.g. a Make.com execution id); no job id needed up front.
   const idemKey = idempotencyKey ? String(idempotencyKey).slice(0, 200) : "";
+  // The key is looked up, and a pending start shared, only within the caller's own scope.
+  const idemScope = idempotencyScopeOf(input.principal);
+  const pendingKey = idemKey ? pendingStartKey(idemScope, idemKey) : "";
   if (idemKey) {
-    const existing = findByIdempotencyKey(idemKey);
+    const existing = findByIdempotencyKey(idemKey, idemScope);
     if (existing) {
       noteApiDuplicate(existing.id);
       return dedupedShape(startShape(existing, true));
     }
     // A same-key POST is mid-start: share its outcome instead of racing a duplicate run.
-    const pending = pendingStarts.get(idemKey);
+    const pending = pendingStarts.get(pendingKey);
     if (pending) {
       const shared = await pending;
       if (shared?.ok && shared.jobId) noteApiDuplicate(shared.jobId);
@@ -682,24 +707,24 @@ async function startApiRunUnchecked(input) {
   }
   reservedStarts += 1;
   let settle = () => {};
-  if (idemKey) pendingStarts.set(idemKey, new Promise((resolve) => { settle = resolve; }));
+  if (pendingKey) pendingStarts.set(pendingKey, new Promise((resolve) => { settle = resolve; }));
 
   let outcome;
   try {
-    outcome = await startClaimedRun(input, { msg, hasFile, idemKey, overrides, engineOv, conversationKey, conversationEntry, outcomeOptions });
+    outcome = await startClaimedRun(input, { msg, hasFile, idemKey, idemScope, overrides, engineOv, conversationKey, conversationEntry, outcomeOptions });
   } catch (e) {
-    releaseStart(idemKey, settle, { ok: false, code: 500, error: e.message });
+    releaseStart(pendingKey, settle, { ok: false, code: 500, error: e.message });
     throw e;
   }
   // Released only here: on success the record is already in `jobs` (so it counts itself), and on
   // failure the key is free for an honest retry. Waiters on the same key see a reused job.
-  releaseStart(idemKey, settle, outcome.ok ? { ...outcome, reused: true } : outcome);
+  releaseStart(pendingKey, settle, outcome.ok ? { ...outcome, reused: true } : outcome);
   return outcome;
 }
 
-function releaseStart(idemKey, settle, outcome) {
+function releaseStart(pendingKey, settle, outcome) {
   reservedStarts = Math.max(0, reservedStarts - 1);
-  if (idemKey) pendingStarts.delete(idemKey);
+  if (pendingKey) pendingStarts.delete(pendingKey);
   settle(outcome);
 }
 
@@ -720,7 +745,7 @@ async function userPrincipalRefusal(principal, entry, meta) {
   return null;
 }
 
-async function startClaimedRun({ author, channel, file, fileUrl, fileName, webhook, slack, principal = null, driver = runInBackground, queueMemoryReview = maybeQueueMemoryReview }, { msg, hasFile, idemKey, overrides, engineOv, conversationKey, conversationEntry, outcomeOptions = { successCriteria: "", reportOutcome: false, visibility: "visible" } }) {
+async function startClaimedRun({ author, channel, file, fileUrl, fileName, webhook, slack, principal = null, driver = runInBackground, queueMemoryReview = maybeQueueMemoryReview }, { msg, hasFile, idemKey, idemScope = "", overrides, engineOv, conversationKey, conversationEntry, outcomeOptions = { successCriteria: "", reportOutcome: false, visibility: "visible" } }) {
   if (webhook) {
     // Resolved-address check, not just a scheme check: this POST leaves from inside the host, so
     // an internal target would make the run API a proxy into the private network (including the
@@ -877,6 +902,7 @@ async function startClaimedRun({ author, channel, file, fileUrl, fileName, webho
     webhookPending: Boolean(webhook),
     deliveryPending: false,
     idempotencyKey: idemKey,
+    idempotencyScope: idemKey ? idemScope : "",
     overrides: overrides || null,
     successCriteria: outcomeOptions.successCriteria,
     reportOutcome: outcomeOptions.reportOutcome,
