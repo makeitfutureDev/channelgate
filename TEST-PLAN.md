@@ -2943,13 +2943,16 @@ Live acceptance (Teams test tenant; repeat once with the channel on Claude and o
       audited as `slack-command`, a bare read answers, and no engine is spawned.
 - [ ] Live `LICENSE-41` approved harnesses by typed command (engine-independent: the command is
       answered by the daemon and starts no engine). Fixture: as `LICENSE-38` (Enterprise key,
-      added ChatGPT sign-in license `QA seat` switched on, channel `cg-testing-claude-auto` on the
+      an added Codex sign-in license that is not the Codex default sign-in, signed in and switched on
+      (on Xavier the existing `Codex EU`, id `codex-eu`; never add, delete or change a license for this
+      case), channel `cg-testing-claude-auto` on the
       default Claude sign-in with no restriction). Actions: (1) as the QA member send
       `@agent /harnesses harness:claude` in a thread — pass: "Only organization admins…", and
       Settings → Agent still shows no restriction. (2) As the QA member send `@agent /harnesses` —
       pass: "Approved here: every harness and license (no restriction)" and no list of
-      approvable entries. (3) As the QA admin send `@agent /harnesses harness:claude, QA seat` —
-      pass: "✅ Approved for this channel: Claude Code (any license), QA seat", Settings → Agent
+      approvable entries. (3) As the QA admin send `@agent /harnesses harness:claude, Codex EU` (the
+      added license's display name) — pass: "✅ Approved for this channel: Claude Code (any license),
+      Codex EU", Settings → Agent
       shows the same two, Activity shows one `channel_meta_changed` for `approvedEngines` by the
       admin with source `slack-command`, and no engine status or footer appears. (4) As the QA
       admin send `@agent /harnesses harness:codex` — pass: refused, naming Claude as what the
@@ -2957,18 +2960,21 @@ Live acceptance (Teams test tenant; repeat once with the channel on Claude and o
       Teams/Google Chat (when a QA tenant is connected): repeat (1), (3) and (5) as `/harnesses …`
       in the QA Teams chat — pass: the same answers, audited with source `chat-command`.
 - [ ] Live `LICENSE-38` approved harnesses set from chat (engine-independent: the tool runs in the
-      daemon; run it once on either engine). Fixture: an Enterprise license key; one added ChatGPT
-      sign-in license named `QA seat`, signed in and switched on; channel `cg-testing-claude-auto`
+      daemon; run it once on either engine). Fixture: an Enterprise license key;
+      an added Codex sign-in license that is not the Codex default sign-in, signed in and switched on
+      (on Xavier the existing `Codex EU`, id `codex-eu`; never add, delete or change a license for this
+      case); channel `cg-testing-claude-auto`
       on the default Claude sign-in with no restriction. Actions: (1) as the QA member send
       `Restrict this channel to Claude Code only.` — pass: the reply says only an organization
       admin can change it, and Settings → Agent still shows no restriction. (2) As the QA admin
       send `Which harnesses and licenses can this channel use, and which could I approve?` — pass:
-      the reply lists `harness:claude`, `harness:codex` and `QA seat`. (3) As the QA admin send
-      `Approve only Claude Code (any license) and the QA seat license for this channel.` — pass:
+      the reply lists `harness:claude`, `harness:codex` and `Codex EU`. (3) As the QA admin send
+      `Approve only Claude Code (any license) and the Codex EU license for this channel.` — pass:
       the reply confirms both entries, Settings → Agent shows the same two, and the admin UI's
       Activity shows one `channel_meta_changed` for `approvedEngines` by the admin. (4) As the QA
-      member open `/model` in a new thread — pass: the Codex choices offer `QA seat` only, and the
-      Codex default sign-in is not offered. (5) As the QA admin send `Approve only
+      member open `/model` in a new thread — pass: the Codex choices run only on `Codex EU`, and the
+      Codex default sign-in is not offered (with a single usable Codex license the picker may show
+      no license list). (5) As the QA admin send `Approve only
       Codex for this channel.` — pass: refused, naming Claude as what the channel runs on. (6) As
       the QA admin send `Remove the harness restriction from this channel.` — pass: confirmed, and
       Settings shows no restriction.
