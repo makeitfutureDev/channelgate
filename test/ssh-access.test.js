@@ -21,7 +21,7 @@ const { POLICY_KEYS, policyDiff } = await import("../src/config/channel-audit.js
 const { defaultChannelMeta, saveChannelMeta, upsertChannelEntry, setUser, getChannelMeta } = await import("../src/config/store.js");
 const { readEvents } = await import("../src/util/logger.js");
 const { register } = await import("../src/mcp/tools/ssh-access.js");
-const { ctxFromClaims, buildControlPlane, gateAuthz } = await import("../src/mcp/gateway-server.js");
+const { ctxFromClaims, buildControlPlane, gateAuthz, gateCardTier, savedRequesterTier } = await import("../src/mcp/gateway-server.js");
 const { GATEWAY_TOOL_NAMES } = await import("../src/gateway/mcp-catalog.js");
 
 // Throwaway public keys generated for this test file (public halves only; the private halves were discarded).
@@ -326,34 +326,66 @@ const entry = await upsertChannelEntry(CHANNEL_ID, { name: "ssh-tools", type: "c
 // people (new channels default to member-managed since 2026-10-07).
 await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId: CHANNEL_ID, name: "ssh-tools", type: "channel", isDM: false }), allowBash: true, manageAccess: "admins" });
 
-function toolsFor(authorId) {
+function toolsFor(authorId, claims = {}) {
   const tools = new Map();
-  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId, threadKey: "1700000000.000200", principalTrusted: true, engine: "claude" });
+  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId, threadKey: "1700000000.000200", principalTrusted: true, engine: "claude", ...claims });
   register({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
   return tools;
 }
+// The tools as the daemon runs them for a saved call a manager approved on its card (server.js's
+// control-plane invoker): the only way a non-manager's own grant is applied.
+const approvedToolsFor = (authorId, approvedBy = ADMIN) => toolsFor(authorId, { origin: "approval", approvedBy });
+const NEEDS_MANAGER = /needs the approval of one of this channel's managers \(or an admin\)\. Nothing was changed/;
 const reply = (result) => result.content[0].text;
 
-test("tools: registered names, permission list and control-plane gates line up", () => {
+test("tools: registered names, permission list and control-plane gates line up", async () => {
   const names = [...toolsFor(DEV).keys()];
   assert.deepEqual(names.sort(), ["add_my_ssh_key", "grant_channel_ssh", "list_my_ssh_keys", "remove_my_ssh_key", "revoke_channel_ssh", "show_channel_ssh"]);
   for (const name of names) assert.ok(GATEWAY_TOOL_NAMES.includes(name), `${name} must be on the Claude permission allowlist`);
+  // DEV is an approved member who does not manage this conversation (managed by admins).
   const plane = buildControlPlane({ loadMeta: async () => ({}), principalTrusted: true, createdBy: DEV });
   assert.equal(plane.has("add_my_ssh_key"), false);
   assert.equal(plane.has("remove_my_ssh_key"), false);
   for (const name of ["grant_channel_ssh", "revoke_channel_ssh"]) {
-    for (const args of [{}, { user: DEV }, { user: `<@${DEV}|apps>` }]) {
-      assert.equal(gateAuthz(plane.get(name), args), "any");
-      assert.equal(plane.get(name).details(args), null);
-    }
+    for (const args of [{}, { user: DEV }, { user: `<@${DEV}|apps>` }]) assert.equal(gateAuthz(plane.get(name), args), "any");
     assert.equal(gateAuthz(plane.get(name), { user: ADMIN }), "manage");
     assert.equal(gateAuthz(plane.get(name), { user: "" }), "manage");
     const untrusted = buildControlPlane({ loadMeta: async () => ({}), principalTrusted: false, createdBy: DEV });
     assert.equal(gateAuthz(untrusted.get(name), { user: DEV }), "manage");
     // A grant for someone else is a manager's call and automatic for them (2026-10-07): no card.
-    assert.equal(untrusted.get(name).details({ user: DEV }), null);
-    assert.equal(plane.get(name).details({ user: "<@U1>" }), null);
+    assert.equal(await untrusted.get(name).details({ user: DEV }), null);
+    assert.equal(await plane.get(name).details({ user: "<@U1>" }), null);
   }
+  // Removing one's own access only reduces: never a card.
+  for (const args of [{}, { user: DEV }, { user: `<@${DEV}|apps>` }]) assert.equal(await plane.get("revoke_channel_ssh").details(args), null);
+  // A person's OWN grant: a manager's card unless it is theirs to decide (2026-12-05).
+  const grant = plane.get("grant_channel_ssh");
+  assert.equal(gateCardTier(grant, {}), "manage", "one of the channel's managers (or an admin) clicks it");
+  for (const args of [{}, { user: DEV }, { user: `<@${DEV}|apps>` }]) {
+    const card = await grant.details(args);
+    assert.match(card, /^Give Apps SSH access to THIS channel's container\?/);
+    assert.match(card, /full interactive shell as the channel/);
+    assert.equal(await grant.precheck(args), "", "an admitted member's request can be carded");
+  }
+  // The saved call holds the requester to "still allowed here", not to the clicker's rank.
+  assert.deepEqual(savedRequesterTier(grant, gateAuthz(grant, {}), gateCardTier(grant, {})), { requesterTier: "" });
+  const automatic = async (createdBy, meta) => buildControlPlane({ loadMeta: async () => meta, principalTrusted: true, createdBy }).get("grant_channel_ssh").details({});
+  assert.equal(await automatic(ADMIN, {}), null, "an admin");
+  assert.equal(await automatic(DEV, { manageAccess: "members" }), null, "an approved member of a member-managed channel is a manager");
+  assert.equal(await automatic(DEV, { manageAccess: "custom", managers: [DEV] }), null, "a listed manager");
+  assert.equal(await automatic(DEV, { isDM: true, dmUserId: DEV }), null, "the owner of a direct message");
+  assert.equal(await automatic(DEV, { sshUsers: [DEV] }), null, "already granted: nothing to approve");
+  assert.match(await automatic(DEV, { manageAccess: "custom", managers: [ADMIN] }), /^Give Apps SSH access/, "a member who is not listed");
+  assert.match(await automatic(DEV, { isDM: true, dmUserId: ADMIN }), /^Give Apps SSH access/, "someone else's direct message");
+  assert.match(await automatic(OUTSIDER, { manageAccess: "members", allowedUsers: [OUTSIDER] }), /^Give Nobody SSH access/, "a named guest is never a manager");
+  // A request that would need a card but could never be applied says why, and posts no card.
+  const problem = async (createdBy, meta) => buildControlPlane({ loadMeta: async () => meta, principalTrusted: true, createdBy }).get("grant_channel_ssh").precheck({});
+  assert.match(await problem(DEV, null), /isn't set up yet/);
+  assert.match(await problem(OUTSIDER, {}), /not allowed in this channel/);
+  assert.match(await problem(OUTSIDER, { access: "everyone" }), /not allowed in this channel/, "an open channel admits strangers to talk, never to a shell");
+  assert.equal(await problem(OUTSIDER, { allowedUsers: [OUTSIDER] }), "", "a named guest may ask");
+  assert.equal(await problem(ADMIN, {}), "", "an automatic grant posts no card and keeps the tool's own answers");
+  assert.equal(await plane.get("grant_channel_ssh").precheck({ user: ADMIN }), "", "a grant for another person is the tool's own check");
   assert.equal(plane.has("show_channel_ssh"), false, "reads carry no approval card");
   assert.equal(plane.has("list_my_ssh_keys"), false);
 });
@@ -395,7 +427,7 @@ test("tools: revocation guidance describes closing open sessions on refresh", as
   }
 });
 
-test("tools: own grants are self-service and audited; granting other people needs a manager", async () => {
+test("tools: a non-manager's own grant is applied only once a manager approved it, and is audited; granting other people needs a manager", async () => {
   const dev = toolsFor(DEV);
   const admin = toolsFor(ADMIN);
   assert.match(reply(await dev.get("grant_channel_ssh")({ user: ADMIN })), /Only this channel's managers/);
@@ -404,13 +436,27 @@ test("tools: own grants are self-service and audited; granting other people need
   const shownBefore = reply(await dev.get("show_channel_ssh")({}));
   assert.match(shownBefore, /Granted: nobody yet/);
   assert.match(shownBefore, /You are not granted here/);
-  const granted = reply(await dev.get("grant_channel_ssh")({}));
+  assert.match(shownBefore, /anyone else's request is saved and one of this channel's managers \(or an admin\) approves it on a card/);
+  assert.doesNotMatch(shownBefore, /no manager or admin approval/i);
+  // The tool itself refuses a non-manager's own grant that did not come through the approval,
+  // whatever reached it: the gate posts the card, this is the same rule where the grant is written.
+  for (const args of [{}, { user: DEV }, { user: `<@${DEV}|apps>` }]) assert.match(reply(await dev.get("grant_channel_ssh")(args)), NEEDS_MANAGER);
+  assert.deepEqual((await getChannelMeta(entry.slug)).sshUsers || [], []);
+  // A run cannot name its own approver: `approvedBy` counts only on the daemon's approval origin.
+  assert.match(reply(await toolsFor(DEV, { approvedBy: ADMIN, origin: "slack_foreground" }).get("grant_channel_ssh")({})), NEEDS_MANAGER);
+  assert.match(reply(await toolsFor(DEV, { origin: "approval" }).get("grant_channel_ssh")({})), NEEDS_MANAGER, "an approval origin with nobody who clicked is not an approval");
+  assert.deepEqual((await getChannelMeta(entry.slug)).sshUsers || [], []);
+  const granted = reply(await approvedToolsFor(DEV).get("grant_channel_ssh")({}));
   assert.match(granted, /✅ @Apps may now SSH/);
   assert.doesNotMatch(granted, /not registered a key/);
   assert.deepEqual((await getChannelMeta(entry.slug)).sshUsers, [DEV]);
   const audit = readEvents({ limit: 20 }).find((event) => event.event === "channel_meta_changed" && event.slug === entry.slug && event.keys?.includes("sshUsers"));
   assert.ok(audit, "the grant must leave a channel_meta_changed row naming sshUsers");
   assert.equal(audit.author, DEV);
+  const approval = readEvents({ limit: 20 }).find((event) => event.event === "ssh_self_grant_approved" && event.slug === entry.slug);
+  assert.ok(approval, "the approved grant names who approved it");
+  assert.equal(approval.author, DEV);
+  assert.equal(approval.approvedBy, ADMIN);
   assert.match(reply(await admin.get("grant_channel_ssh")({ user: DEV })), /already has SSH access/);
   const shown = reply(await dev.get("show_channel_ssh")({}));
   assert.match(shown, /Gateway endpoint: `channelgate-ssh@gw\.example\.com`/);
@@ -428,7 +474,19 @@ test("tools: own grants are self-service and audited; granting other people need
   assert.deepEqual((await getChannelMeta(entry.slug)).sshUsers, [DEV]);
   assert.match(reply(await dev.get("revoke_channel_ssh")({})), /revoked here/);
   assert.deepEqual((await getChannelMeta(entry.slug)).sshUsers, []);
-  assert.match(reply(await dev.get("grant_channel_ssh")({ user: `<@${DEV}>` })), /may now SSH/);
+  // Having held access once is not a standing approval: after a removal the rule applies again.
+  assert.match(reply(await dev.get("grant_channel_ssh")({ user: `<@${DEV}>` })), NEEDS_MANAGER);
+  assert.deepEqual((await getChannelMeta(entry.slug)).sshUsers, []);
+  // A manager's own access, and a member's once the channel is managed by its members, is immediate.
+  const managed = await getChannelMeta(entry.slug);
+  await saveChannelMeta(entry.slug, { ...managed, manageAccess: "custom", managers: [DEV] });
+  assert.match(reply(await dev.get("grant_channel_ssh")({})), /may now SSH/);
+  assert.match(reply(await dev.get("revoke_channel_ssh")({})), /revoked here/);
+  await saveChannelMeta(entry.slug, { ...(await getChannelMeta(entry.slug)), manageAccess: "members", managers: [] });
+  assert.match(reply(await dev.get("grant_channel_ssh")({})), /may now SSH/);
+  assert.match(reply(await dev.get("revoke_channel_ssh")({})), /revoked here/);
+  await saveChannelMeta(entry.slug, { ...(await getChannelMeta(entry.slug)), manageAccess: "admins", managers: [] });
+  assert.match(reply(await approvedToolsFor(DEV).get("grant_channel_ssh")({ user: `<@${DEV}>` })), /may now SSH/);
   assert.match(reply(await dev.get("remove_my_ssh_key")({ key: "SHA256:nope" })), /No key of yours/);
   assert.match(reply(await dev.get("remove_my_ssh_key")({ key: ED25519_FP })), /✅ Removed/);
   assert.ok(!readFileSync(path.join(SSH_DIR, "authorized_keys"), "utf8").includes(ED25519.split(" ")[1]), "the host file follows a removal at once");
@@ -442,10 +500,19 @@ test("tools: named guests can register and self-grant only while admitted; revok
     assert.match(reply(await outsider.get("grant_channel_ssh")({})), /not allowed in this channel/);
     await saveChannelMeta(entry.slug, { ...original, allowedUsers: [OUTSIDER] });
     assert.match(reply(await outsider.get("add_my_ssh_key")({ public_key: ECDSA })), /Registered your ECDSA key/);
-    assert.match(reply(await outsider.get("grant_channel_ssh")({})), /may now SSH/);
+    // A named guest may ask; the grant itself waits for a manager, in a member-managed channel too.
+    assert.match(reply(await outsider.get("grant_channel_ssh")({})), NEEDS_MANAGER);
+    await saveChannelMeta(entry.slug, { ...(await getChannelMeta(entry.slug)), manageAccess: "members" });
+    assert.match(reply(await outsider.get("grant_channel_ssh")({})), NEEDS_MANAGER);
+    await saveChannelMeta(entry.slug, { ...(await getChannelMeta(entry.slug)), manageAccess: "admins" });
+    assert.ok(!((await getChannelMeta(entry.slug)).sshUsers || []).includes(OUTSIDER));
+    assert.match(reply(await approvedToolsFor(OUTSIDER).get("grant_channel_ssh")({})), /may now SSH/);
     assert.ok((await getChannelMeta(entry.slug)).sshUsers.includes(OUTSIDER));
-    await saveChannelMeta(entry.slug, { ...(await getChannelMeta(entry.slug)), allowedUsers: [] });
+    // An approval clicked for someone who has since lost access applies nothing.
+    await saveChannelMeta(entry.slug, { ...(await getChannelMeta(entry.slug)), allowedUsers: [], sshUsers: [] });
     assert.match(reply(await outsider.get("grant_channel_ssh")({})), /not allowed in this channel/);
+    assert.match(reply(await approvedToolsFor(OUTSIDER).get("grant_channel_ssh")({})), /not allowed in this channel/);
+    assert.ok(!((await getChannelMeta(entry.slug)).sshUsers || []).includes(OUTSIDER));
     const tools = new Map();
     register({ registerTool: (name, _def, handler) => tools.set(name, handler) }, {
       ...ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: DEV, principalTrusted: false }),

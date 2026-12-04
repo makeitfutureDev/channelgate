@@ -236,3 +236,10 @@ export function canManage(meta = {}, { authorId = "", isAdminUser = false, isApp
   if (mode === "custom") return Array.isArray(meta.managers) && meta.managers.includes(authorId);
   return false;
 }
+
+// Whether this conversation is the person's OWN direct message: a direct message has one member
+// and no Access page, so its owner decides what a manager decides in a channel (its shared
+// connections, their own SSH access). A stored peer id means nothing outside a direct message.
+export function ownsDirectMessage(meta, authorId) {
+  return (meta?.isDM === true || meta?.type === "im") && Boolean(authorId) && Boolean(meta.dmUserId) && meta.dmUserId === authorId;
+}

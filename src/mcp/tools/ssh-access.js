@@ -1,12 +1,16 @@
 // SSH access to this channel's container, from chat (docs/SSH-ACCESS.md): a person registers
-// their ONE public key (bound to the identity that pasted it), then enables their own SSH
-// on this channel, and `show_channel_ssh` hands out the ssh config block. The daemon-side broker
-// (src/gateway/ssh-broker.js) does the actual attach; nothing here can open a session.
+// their ONE public key (bound to the identity that pasted it), then asks for their own SSH on
+// this channel — immediate for an admin, a channel manager and a direct message's owner, a
+// manager's approval card for anyone else (gateway/ssh-self-grant.ts) — and `show_channel_ssh`
+// hands out the ssh config block. The daemon-side broker (src/gateway/ssh-broker.js) does the
+// actual attach; nothing here can open a session.
 import { z } from "zod";
 import { getUser, patchChannelMeta, isAdmin, isApproved } from "../../config/store.js";
 import { isIndividuallyAuthorized } from "../../gateway/modes.js";
 import { logChannelPolicyChange } from "../../config/channel-audit.js";
 import { getContainerRuntime } from "../../config/settings.js";
+import { logEvent } from "../../util/logger.js";
+import { SSH_SELF_GRANT_NEEDS_MANAGER, sshSelfGrantIsAutomatic } from "../../gateway/ssh-self-grant.ts";
 import { effectiveWorkDir } from "../../gateway/folders.js";
 import {
   addSshKey, connectSnippet, exportHostAuthorizedKeys, grantSshUser, keysForUsers, listSshKeys, listSshSessions,
@@ -14,6 +18,8 @@ import {
 } from "../../gateway/ssh-access.js";
 
 const KEY_DOC = "Keys are per PERSON (one laptop key registered once), never per channel; the channel is chosen when connecting.";
+// Who gets their own access at once and who waits, in the words every SSH answer uses.
+const OWN_ACCESS_RULE = "An admin, a channel manager and the owner of a direct message get their own access at once; anyone else's request is saved and one of this channel's managers (or an admin) approves it on a card";
 
 function when(ms) {
   return ms ? new Date(ms).toISOString().replace("T", " ").slice(0, 16) + " UTC" : "never";
@@ -21,6 +27,9 @@ function when(ms) {
 
 export function register(server, ctx) {
   const { channelId, slug, createdBy, text, principalTrusted, requireManage, requireChannelAccess, loadMeta } = ctx;
+  // A saved call a manager approved on its card (server.js's control-plane invoker): the only way
+  // a non-manager's own grant is applied.
+  const approvedBy = ctx.origin === "approval" ? String(ctx.approvedBy || "") : "";
   // SSH hands over the channel's whole runtime, so it needs an INDIVIDUAL admission: an admin, an
   // approved member the policy admits, or a named guest. A channel open to everyone does not count.
   const admittedAuthor = async () => {
@@ -58,7 +67,7 @@ export function register(server, ctx) {
     "add_my_ssh_key",
     {
       description:
-        `Register YOUR OWN SSH public key with the gateway, then enable your own SSH access with grant_channel_ssh. No manager or admin approval is needed for your own access. ${KEY_DOC} `
+        `Register YOUR OWN SSH public key with the gateway, then ask for your own SSH access with grant_channel_ssh. Registering a key needs no approval and opens nothing by itself. ${OWN_ACCESS_RULE}. ${KEY_DOC} `
         + `Pass the single line of the .pub file exactly as pasted. Never accept a private key. ${SSH_PUBLIC_KEY_HELP}`,
       inputSchema: { public_key: z.string(), label: z.string().optional() },
     },
@@ -75,7 +84,7 @@ export function register(server, ctx) {
         ? "The gateway host now accepts it."
         : `The gateway host is not set up for SSH access yet (${exported.reason}); the key is stored and will be exported once it is.`;
       return text(`${result.created ? "✅ Registered" : "ℹ️ Already registered"} your ${result.parsed.family} key **${result.key.fingerprint}**${result.key.label ? ` (${result.key.label})` : ""}. ${host}\n`
-        + "Next: say “enable SSH access for me” in the channel you need (grant_channel_ssh with no user), then show_channel_ssh gives you the ssh config block. No manager or admin approval is needed.");
+        + `Next: say “enable SSH access for me” in the channel you need (grant_channel_ssh with no user), then show_channel_ssh gives you the ssh config block. ${OWN_ACCESS_RULE}.`);
     },
   );
 
@@ -106,9 +115,11 @@ export function register(server, ctx) {
     "grant_channel_ssh",
     {
       description:
-        "Enable YOUR OWN SSH access into THIS channel's container immediately, without manager or admin approval. Omit user or pass your own id/mention. This gives a full shell as the channel (its files, its CLI logins, Claude and Codex), "
+        "Enable YOUR OWN SSH access into THIS channel's container: omit user or pass your own id/mention. "
+        + `${OWN_ACCESS_RULE} — the tool then answers that the request is awaiting approval, nothing has changed yet, and the gateway applies it on the click (a manager can also simply grant it to that person). `
+        + "This gives a full shell as the channel (its files, its CLI logins, Claude and Codex), "
         + "the same credential/runtime scope as your own ordinary chat turns (admin or project, based on your current role), with channel-shared Claude/Codex conversation files. You must already be allowed in this channel; connecting requires your own registered key (add_my_ssh_key). "
-        + "Granting another person access requires a channel manager/admin and their approval. Pass that person's user id or @mention.",
+        + "Granting another person access requires a channel manager/admin, for whom it is immediate. Pass that person's user id or @mention.",
       inputSchema: { user: z.string().optional() },
     },
     async ({ user }) => {
@@ -124,7 +135,20 @@ export function register(server, ctx) {
       if (!meta) return text("Channel isn't set up yet — send a normal message first.");
       const grant = grantSshUser(meta, userId);
       if (!grant.changed) return text(`${await displayName(userId)} already has SSH access here.`);
-      if (!(await patchAuditedMeta(current => ({ sshUsers: grantSshUser(current, userId).sshUsers })))) return text("Channel isn't set up yet — send a normal message first.");
+      // A person's own grant that needs a manager is applied only as the saved call a manager
+      // approved. The control-plane gate posts that card; this is the same rule asked again where
+      // the grant is written, against the record being replaced, so the two cannot drift apart.
+      const roles = self ? { isAdminUser: await isAdmin(createdBy), isApprovedUser: await isApproved(createdBy) } : null;
+      const needsManager = (current) => self && !approvedBy && !sshSelfGrantIsAutomatic(current, userId, roles);
+      if (needsManager(meta)) return text(SSH_SELF_GRANT_NEEDS_MANAGER);
+      let unapproved = false;
+      const saved = await patchAuditedMeta((current) => {
+        if (needsManager(current)) { unapproved = true; return null; }
+        return { sshUsers: grantSshUser(current, userId).sshUsers };
+      });
+      if (unapproved) return text(SSH_SELF_GRANT_NEEDS_MANAGER);
+      if (!saved) return text("Channel isn't set up yet — send a normal message first.");
+      if (self && approvedBy) await logEvent("ssh_self_grant_approved", { channel: channelId, slug, author: createdBy, approvedBy });
       const keys = await keysForUsers([userId]);
       const setup = sshAccessState();
       const notes = [];
@@ -137,7 +161,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "revoke_channel_ssh",
-    { description: "Remove YOUR OWN SSH access immediately (omit user or pass your own id/mention). Revoking another person's access requires a channel manager/admin and their approval. New connections are refused at once; open sessions are closed on the next refresh.", inputSchema: { user: z.string().optional() } },
+    { description: "Remove YOUR OWN SSH access immediately (omit user or pass your own id/mention); getting it back follows grant_channel_ssh's rule again. Revoking another person's access requires a channel manager/admin, for whom it is immediate. New connections are refused at once; open sessions are closed on the next refresh.", inputSchema: { user: z.string().optional() } },
     async ({ user }) => {
       const userId = sshRequestTarget(user, createdBy);
       if (!userId) return text("Name the person as a user id or @mention.");
@@ -177,7 +201,7 @@ export function register(server, ctx) {
       if (sshBlockedByHomeGrant(meta, getContainerRuntime())) {
         lines.push("• ⚠️ Connections are REFUSED right now: this channel is in Admin mode while the gateway's `containerFullAccessHome` switch is on (its container would expose the operator's whole home). Turn one of them off.");
       }
-      if (!granted.length) lines.push("• Granted: nobody yet — say “enable SSH access for me”; no manager or admin approval is needed.");
+      if (!granted.length) lines.push(`• Granted: nobody yet — say “enable SSH access for me”. ${OWN_ACCESS_RULE}.`);
       else {
         const parts = [];
         for (const userId of granted) {
@@ -195,7 +219,7 @@ export function register(server, ctx) {
       const myKeys = createdBy ? await listSshKeys(createdBy) : [];
       const mine = createdBy && granted.includes(createdBy);
       if (mine && !myKeys.length) lines.push(`• You are granted but have no key registered: ${SSH_PUBLIC_KEY_HELP} Then add_my_ssh_key.`);
-      else if (!mine && createdBy) lines.push(`• You are not granted here${myKeys.length ? "" : " and have no key registered"}. Say “enable SSH access for me”; no manager or admin approval is needed.`);
+      else if (!mine && createdBy) lines.push(`• You are not granted here${myKeys.length ? "" : " and have no key registered"}. Say “enable SSH access for me”. ${OWN_ACCESS_RULE}.`);
       if (setup.configured) {
         lines.push("", "Once granted, add this to `~/.ssh/config` on your laptop (your usual key; nothing per channel), then `ssh " + slug + "` or open it with VS Code Remote-SSH:", "```", connectSnippet({ endpoint: setup.endpoint, channel: slug }), "```",
           `To open VS Code straight on the channel folder: \`code --remote ssh-remote+${slug} ${effectiveWorkDir(slug, meta)}\` (from Remote-SSH's own connect menu, File → Open Folder starts in that folder; press OK).`,

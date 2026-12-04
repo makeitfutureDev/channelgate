@@ -260,8 +260,8 @@ test("both engines keep ordinary schedules automatic and persist sudo work only 
 // above only POSTs the exact action to the stub; this is the other half.
 const { executeControlPlaneApproval, setControlPlaneInvoker, CONTROL_PLANE_ACTION } = await import("../src/gateway/control-plane-approvals.js");
 const { createGatewayMcpServer: createInProcessServer, ctxFromClaims: ctxForSaved, createDirectDaemonIpc } = await import("../src/mcp/gateway-server.js");
-setControlPlaneInvoker(async ({ tool, args, channelId, slug, authorId, threadKey }) => {
-  const ctx = ctxForSaved({ channelId, slug, authorId, threadKey, origin: "approval", principalTrusted: true, toolset: "full" }, { daemon: createDirectDaemonIpc({}) });
+setControlPlaneInvoker(async ({ tool, args, channelId, slug, authorId, threadKey, approvedBy }) => {
+  const ctx = ctxForSaved({ channelId, slug, authorId, threadKey, approvedBy, origin: "approval", principalTrusted: true, toolset: "full" }, { daemon: createDirectDaemonIpc({}) });
   return createInProcessServer(ctx).invokeApproved(tool, args);
 });
 let savedSeq = 0;
@@ -629,50 +629,139 @@ test("an unauthorized caller gets the handler refusal, not an approval card", as
   assert.equal(approvalRequests.length, 0, "no approval spam for callers who could never pass authz");
 });
 
-test("both engine contexts enable own SSH without approvals; other-user changes keep the manager gate", async () => {
+test("both engine contexts: a non-manager's own SSH access waits for a manager's card; managers, admins and other-user changes stay automatic", async () => {
   const original = await getChannelMeta(SLUG);
+  const { readEvents } = await import("../src/util/logger.js");
   const publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA ssh-self-service-fixture";
-  approvalResponse = { allow: false, reason: "self-service must not ask" };
+  const GUEST = "U_CTRL_SSH_GUEST";
+  await setUser(GUEST, { name: "Ctrl Guest", approved: false, isAdmin: false });
   try {
     for (const engine of ["claude", "codex"]) {
+      // ── A member who does not manage the channel: the exact call is saved, nothing is granted.
       approvalRequests.length = 0;
+      approvalResponse = { allow: false, pending: true, approvalId: `ssh-own-${engine}` };
       await saveChannelMeta(SLUG, { ...original, sshUsers: [], manageAccess: "admins" });
       await withGateway({ author: "U_CTRL_MEMBER", engine }, async client => {
         const registered = await client.callTool({ name: "add_my_ssh_key", arguments: { public_key: publicKey } });
         assert.match(resultText(registered), /Registered your ED25519 key/);
-        for (const args of [{}, { user: "U_CTRL_MEMBER" }, { user: "<@U_CTRL_MEMBER|member>" }]) {
-          const granted = await client.callTool({ name: "grant_channel_ssh", arguments: args });
-          assert.match(resultText(granted), /may now SSH|already has SSH access/);
-          assert.doesNotMatch(resultText(granted), approvalReceipt);
-        }
-        assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, ["U_CTRL_MEMBER"]);
+        assert.match(resultText(registered), /anyone else's request is saved and one of this channel's managers \(or an admin\) approves it on a card/);
+        assert.equal(approvalRequests.length, 0, `${engine}: registering a key opens nothing and asks nobody`);
+        const asked = await client.callTool({ name: "grant_channel_ssh", arguments: {} });
+        assert.match(resultText(asked), awaitingCard);
+        assert.match(resultText(asked), /applies it when one of this channel's managers \(or an admin\) clicks Approve/);
+        assert.match(resultText(asked), /Nothing has changed yet/);
+        assert.doesNotMatch(resultText(asked), /may now SSH/);
+        assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, [], `${engine}: nothing is granted before the click`);
+        // A grant for somebody else is still refused outright, with no card.
         const other = await client.callTool({ name: "grant_channel_ssh", arguments: { user: "U_CTRL_ADMIN" } });
         assert.match(resultText(other), /Only this channel's managers/);
-        assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, ["U_CTRL_MEMBER"]);
-        const revoked = await client.callTool({ name: "revoke_channel_ssh", arguments: {} });
-        assert.match(resultText(revoked), /revoked here/);
+      });
+      assert.equal(approvalRequests.length, 1, `${engine}: one card for the member's own request`);
+      const request = approvalRequests[0].body;
+      assert.equal(request.toolName, "grant_channel_ssh");
+      assert.equal(request.approvalType, "agent", "never auto-approved: Auto mode cannot answer this card");
+      assert.equal(request.requiredTier, "manage");
+      assert.equal(request.authorId, "U_CTRL_MEMBER");
+      assert.match(request.toolInput.details, /^Give Ctrl Member SSH access to THIS channel's container\?/);
+      assert.deepEqual({ kind: request.durableAction.kind, tool: request.durableAction.tool, args: request.durableAction.args, tier: request.durableAction.tier, requesterTier: request.durableAction.requesterTier, authorId: request.durableAction.authorId },
+        { kind: "control_plane", tool: "grant_channel_ssh", args: {}, tier: "manage", requesterTier: "", authorId: "U_CTRL_MEMBER" });
+      // The requester's own click, and another member's, are not a manager's.
+      for (const clicker of ["U_CTRL_MEMBER", GUEST]) {
+        const refused = await applySaved(request, clicker);
+        assert.equal(refused.ok, false);
+        assert.match(refused.error, /Only one of this channel's managers \(or an admin\) can approve this/);
+      }
+      assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
+      // A manager's click applies the saved call as the requester and names who approved.
+      const applied = await applySaved(request, "U_CTRL_ADMIN");
+      assert.equal(applied.ok, true, applied.error);
+      assert.match(applied.message, /@Ctrl Member may now SSH/);
+      assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, ["U_CTRL_MEMBER"]);
+      const receipt = readEvents({ limit: 50 }).find((event) => event.event === "ssh_self_grant_approved" && event.slug === SLUG);
+      assert.equal(receipt?.author, "U_CTRL_MEMBER");
+      assert.equal(receipt?.approvedBy, "U_CTRL_ADMIN");
+
+      // ── Already granted: nothing to approve. Removing one's own access is immediate, and getting
+      // it back asks again — a past approval is not a standing one.
+      approvalRequests.length = 0;
+      await withGateway({ author: "U_CTRL_MEMBER", engine }, async client => {
+        for (const args of [{}, { user: "U_CTRL_MEMBER" }, { user: "<@U_CTRL_MEMBER|member>" }]) {
+          assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: args })), /already has SSH access/);
+        }
+        assert.equal(approvalRequests.length, 0, `${engine}: no card when nothing would change`);
+        assert.match(resultText(await client.callTool({ name: "revoke_channel_ssh", arguments: {} })), /revoked here/);
         assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
+        assert.equal(approvalRequests.length, 0, `${engine}: removing one's own access never asks`);
+        assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: { user: "<@U_CTRL_MEMBER|member>" } })), awaitingCard);
+        assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
+      });
+      assert.equal(approvalRequests.length, 1);
+      // The requester lost access before anyone clicked: the saved call applies nothing.
+      await saveChannelMeta(SLUG, { ...(await getChannelMeta(SLUG)), access: "admins" });
+      const lapsed = await applySaved(approvalRequests[0].body, "U_CTRL_ADMIN");
+      assert.equal(lapsed.ok, false);
+      assert.match(lapsed.error, /requester is no longer authorized in this channel/);
+      assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
+
+      // ── A gateway that does not answer "pending" never falls through to the grant.
+      approvalRequests.length = 0;
+      approvalResponse = { allow: true };
+      await saveChannelMeta(SLUG, { ...original, sshUsers: [], manageAccess: "admins" });
+      await withGateway({ author: "U_CTRL_MEMBER", engine }, async client => {
+        assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: {} })), /Couldn't save the approval for `grant_channel_ssh`/);
+      });
+      assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
+
+      // ── A named guest may ask, in a member-managed channel too; a guest is never a manager.
+      approvalRequests.length = 0;
+      approvalResponse = { allow: false, pending: true, approvalId: `ssh-guest-${engine}` };
+      await saveChannelMeta(SLUG, { ...original, sshUsers: [], manageAccess: "members", allowedUsers: [GUEST] });
+      await withGateway({ author: GUEST, engine }, async client => {
+        assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: {} })), awaitingCard);
+      });
+      assert.equal(approvalRequests.length, 1);
+      assert.match(approvalRequests[0].body.toolInput.details, /^Give Ctrl Guest SSH access/);
+      assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
+      // There an approved member IS a manager: their click applies it, and their own access is immediate.
+      assert.equal((await applySaved(approvalRequests[0].body, "U_CTRL_MEMBER")).ok, true);
+      assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, [GUEST]);
+      approvalRequests.length = 0;
+      approvalResponse = { allow: false, reason: "a manager's own access must not ask" };
+      await withGateway({ author: "U_CTRL_MEMBER", engine }, async client => {
+        const granted = await client.callTool({ name: "grant_channel_ssh", arguments: {} });
+        assert.match(resultText(granted), /may now SSH/);
+        assert.doesNotMatch(resultText(granted), approvalReceipt);
+        assert.match(resultText(await client.callTool({ name: "revoke_channel_ssh", arguments: {} })), /revoked here/);
+      });
+      assert.equal(approvalRequests.length, 0, `${engine}: a channel manager's own access is automatic`);
+
+      // ── An admin: their own access and a grant for someone else are automatic (2026-10-07).
+      await saveChannelMeta(SLUG, { ...original, sshUsers: [], manageAccess: "admins" });
+      await withGateway({ engine }, async client => {
+        assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: {} })), /may now SSH/);
+        assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: { user: "U_CTRL_MEMBER" } })), /may now SSH/);
+        assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, ["U_CTRL_ADMIN", "U_CTRL_MEMBER"]);
+        assert.match(resultText(await client.callTool({ name: "revoke_channel_ssh", arguments: { user: "U_CTRL_MEMBER" } })), /revoked/);
+        assert.match(resultText(await client.callTool({ name: "revoke_channel_ssh", arguments: {} })), /revoked/);
+      });
+      assert.equal(approvalRequests.length, 0, `${engine}: an admin's own access and a manager's grant for someone else are automatic`);
+      assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
+
+      // ── Someone the channel does not admit is told so, and no manager is asked to approve it.
+      await saveChannelMeta(SLUG, { ...original, sshUsers: [], access: "admins", allowedUsers: [] });
+      await withGateway({ author: "U_CTRL_MEMBER", engine }, async client => {
+        const refused = resultText(await client.callTool({ name: "grant_channel_ssh", arguments: {} }));
+        assert.match(refused, /not allowed in this channel/);
+        assert.match(refused, /No approval card was posted and nothing was changed/);
         const keys = await client.callTool({ name: "list_my_ssh_keys", arguments: {} });
         const fingerprint = resultText(keys).match(/SHA256:[A-Za-z0-9+/]+/)[0];
         assert.match(resultText(await client.callTool({ name: "remove_my_ssh_key", arguments: { key: fingerprint } })), /Removed your key/);
-      });
-      assert.equal(approvalRequests.length, 0, `${engine}: own SSH never contacts the approval service`);
-      await withGateway({ engine }, async client => {
-        assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: { user: "U_CTRL_MEMBER" } })), /may now SSH/);
-        assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, ["U_CTRL_MEMBER"]);
-        assert.match(resultText(await client.callTool({ name: "revoke_channel_ssh", arguments: { user: "U_CTRL_MEMBER" } })), /revoked/);
-      });
-      assert.equal(approvalRequests.length, 0, `${engine}: a manager's grant for someone else is automatic (operator decision 2026-10-07)`);
-      assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
-      approvalRequests.length = 0;
-      await saveChannelMeta(SLUG, { ...original, sshUsers: [], access: "admins", allowedUsers: [] });
-      await withGateway({ author: "U_CTRL_MEMBER", engine }, async client => {
-        assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: {} })), /not allowed in this channel/);
       });
       assert.equal(approvalRequests.length, 0);
       assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
     }
   } finally {
+    approvalResponse = { allow: false, reason: "denied in test" };
     await saveChannelMeta(SLUG, original);
   }
 });

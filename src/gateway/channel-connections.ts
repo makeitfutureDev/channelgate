@@ -12,7 +12,7 @@
 // holds, and every handler asks it again with the person's current roles before writing.
 // A person's own connection (`composio-user`, their personal token) is never decided here: it is
 // theirs to set and clear.
-import { canManage } from "./modes.js";
+import { canManage, ownsDirectMessage } from "./modes.js";
 
 export interface ConnectionRoles { authorId?: string; isAdminUser?: boolean; isApprovedUser?: boolean }
 interface ConnectionMeta { isDM?: boolean; type?: string; dmUserId?: string; manageAccess?: string; managers?: string[] }
@@ -25,7 +25,7 @@ export function canManageChannelConnections(meta: ConnectionMeta | null | undefi
   if (!authorId) return false;
   // A direct message is its owner's own conversation: only they write there, and its Make
   // toolbox is the only one they can have (there is no personal Make connection).
-  if ((meta?.isDM === true || meta?.type === "im") && Boolean(meta.dmUserId) && meta.dmUserId === authorId) return true;
+  if (ownsDirectMessage(meta, authorId)) return true;
   return canManage(meta || {}, { authorId, isAdminUser, isApprovedUser });
 }
 

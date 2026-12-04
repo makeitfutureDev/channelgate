@@ -20,7 +20,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { getChannelMeta, isAdmin, isApproved } from "../config/store.js";
+import { getChannelMeta, getUser, isAdmin, isApproved } from "../config/store.js";
 import { listForChannel } from "../config/schedules.js";
 import { API_PRINCIPAL, canManage, isApiPrincipal, isAgentPrincipal, isAuthorized } from "../gateway/modes.js";
 import { getEngine as getDefaultEngine } from "../config/settings.js";
@@ -48,6 +48,7 @@ import { register as registerSshAccess } from "./tools/ssh-access.js";
 import { register as registerEgressHosts } from "./tools/egress-hosts.js";
 import { isChannelWorker, prepareEgressHost, preparePrivateHost } from "../gateway/egress-hosts.js";
 import { sshRequestTarget } from "../gateway/ssh-access.js";
+import { SSH_SELF_GRANT_TIER, sshSelfGrantCard, sshSelfGrantIsAutomatic, sshSelfGrantProblem } from "../gateway/ssh-self-grant.ts";
 import { register as registerFileSharing, describeDuration } from "./tools/file-sharing.js";
 import { SHARE_LINK_DEFAULT_MINUTES } from "../gateway/public-file-links.js";
 import { register as registerEmail } from "./tools/email.js";
@@ -332,6 +333,18 @@ export function gateCardTier(gate, args = {}) {
   return authz === "any" ? "" : authz;
 }
 
+// What a saved call records about its REQUESTER, for a gate whose card is stricter than who may
+// ask: the executor (gateway/control-plane-approvals.js) holds the requester to this tier when the
+// click is applied, and to the card's own tier when it is absent. A worker who asks for what an
+// admin clicks is held to "worker"; someone who asks for what only THEY needed no rank for (their
+// own SSH access, which a manager clicks) is held to "" — still authorized here, nothing more.
+// Cards anyone or the requester clicks ("" / "owner") never asked a rank of the requester.
+export function savedRequesterTier(gate, asked, tier) {
+  if (gate?.tier === undefined || typeof asked !== "string" || asked === tier) return {};
+  if (asked !== "any") return { requesterTier: asked };
+  return ["admin", "manage", "worker"].includes(tier) ? { requesterTier: "" } : {};
+}
+
 // What the table says per tool: `authz` is who may CALL it (checked first; a caller without it is
 // refused with no card), `details(args)` is the card text — or null, which means the change is
 // AUTOMATIC for that caller — and `tier` is who must click the card (defaults to the authz).
@@ -360,6 +373,14 @@ function channelDecided(id) {
 
 export function buildControlPlane({ loadMeta, createdBy, principalTrusted, channelId, slug, threadKey, apiPrincipal, agentPrincipal, daemon, codeSpaces: codeSpacesOverride }) {
   const ownSsh = ({ user }) => principalTrusted === true && Boolean(createdBy) && sshRequestTarget(user, createdBy) === createdBy;
+  // A person's own SSH access (gateway/ssh-self-grant.ts): automatic for an admin, the channel's
+  // managers and a direct message's owner; anyone else's waits for a manager's click. Read fresh
+  // on every call: the stored record and the person's roles of that moment decide.
+  const ownSshState = async () => {
+    const [meta, isAdminUser, isApprovedUser, user] = await Promise.all([loadMeta(), isAdmin(createdBy), isApproved(createdBy), getUser(createdBy)]);
+    const roles = { isAdminUser: Boolean(isAdminUser), isApprovedUser: Boolean(isApprovedUser) };
+    return { meta, roles, name: user?.name || createdBy, automatic: sshSelfGrantIsAutomatic(meta, createdBy, roles) };
+  };
   const sudoEdit = (args = {}) => args.sudo === true || (args.sudo !== false && listForChannel(channelId).some((s) => s.id === args.id && s.sudo === true));
   return new Map([
     ["create_schedule", { authz: ({ sudo }) => sudo === true ? "admin" : "any", details: ({ sudo, description, prompt }) => sudo === true
@@ -471,9 +492,23 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
     // itself. Same tiers as the proxy's first-use card; the handler enforces who may ask per scope.
     ["allow_secret_host", { authz: ({ scope }) => secretCardTier(scope) === "admin" ? "admin" : "any", tier: ({ scope }) => secretCardTier(scope), details: ({ name, host, scope }) =>
       `Allow the ${secretModeLabel(scope)} secret ${summarize(name)} to be sent to ${summarize(host)} — the egress proxy will swap in its real value on that server.` }],
-    // Personal keys and a trusted user's own SSH grant are self-service; grants for OTHER people
-    // are a manager's call and automatic for them.
-    ["grant_channel_ssh", { authz: args => ownSsh(args) ? "any" : "manage", details: AUTOMATIC }],
+    // Personal keys are self-service. A person's OWN SSH grant is automatic for an admin, the
+    // channel's managers and a direct message's owner; anyone else's is saved and one of the
+    // channel's managers clicks it (operator decision 2026-12-05: an interactive shell in the
+    // container is never one unapproved sentence away for a member or guest). A grant for ANOTHER
+    // person is a manager's own call and automatic for them; removing access only reduces.
+    ["grant_channel_ssh", { authz: args => ownSsh(args) ? "any" : "manage", tier: SSH_SELF_GRANT_TIER,
+      // Only a request that would post a card is refused here; every other refusal is the tool's own.
+      precheck: async (args) => {
+        if (!ownSsh(args)) return "";
+        const own = await ownSshState();
+        return own.automatic ? "" : sshSelfGrantProblem(own.meta, createdBy, own.roles);
+      },
+      details: async (args) => {
+        if (!ownSsh(args)) return null;
+        const own = await ownSshState();
+        return own.automatic ? null : sshSelfGrantCard(own.name);
+      } }],
     ["revoke_channel_ssh", { authz: args => ownSsh(args) ? "any" : "manage", details: AUTOMATIC }],
     // The license key is in the admin's own message, the admin UI sets it with no second step,
     // and the worst unasked outcome (the no-key limits) is undone by setting it again.
@@ -674,9 +709,7 @@ export function createGatewayMcpServer(ctx) {
             // Every other surviving card is durable: the exact call is saved and applied on the
             // click by the daemon, so no engine waits and no card expires. The public-link card
             // stays inline because the model needs the minted URL in the same turn.
-            const asked = gateAuthz(gate, args);
-            durableAction = buildControlPlaneAction(ctx, { tool: name, args: args ?? {}, tier,
-              ...(gate.tier !== undefined && typeof asked === "string" && asked !== "any" && asked !== tier ? { requesterTier: asked } : {}) });
+            durableAction = buildControlPlaneAction(ctx, { tool: name, args: args ?? {}, tier, ...savedRequesterTier(gate, gateAuthz(gate, args), tier) });
           }
           const d = await requireToolApproval(name, details, tier, durableAction);
           if (d.pending) {

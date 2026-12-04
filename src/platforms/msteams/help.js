@@ -87,7 +87,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
       { title: 'Approvals & SSH', rows: [
         'Use the approval card here to Approve, Deny or Request changes. Your current authority is checked. If the card cannot be delivered, retry the original request here; no decision links are sent to a separate chat.',
         'When the host supports SSH, register your `.pub` key, then ask `enable SSH access for me` and `show my SSH connection instructions`.',
-        'Users already allowed here can enable or revoke their own SSH access. A manager must grant access for another person. Containers with the operator home mounted cannot be opened through SSH.',
+        'A manager or admin gets their own SSH access at once; a request from anyone else waits for an approval card that a manager approves, and everyone can remove their own. A manager must grant access for another person. Containers with the operator home mounted cannot be opened through SSH.',
       ] },
     ] },
     { id: 'skills', title: 'Skills & memory', sections: [
