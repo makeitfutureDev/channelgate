@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Run API: narrowed runs also ask again when a native tool has an “Approve forever” or “Approve
+  for this thread” grant from the wider channel mode. Read on Worker/Auto and Worker on Auto
+  cannot silently reuse those approvals; ordinary turns retain their remembered grants.
+
 - Run API: a run with `mode: "read"` (or `"worker"`) on an Auto or Admin channel no longer has
   its permission prompts approved automatically by the channel's own Auto or Admin mode. On
   Claude, a read-mode run asked to write a file used to write it; it now gets an approval card

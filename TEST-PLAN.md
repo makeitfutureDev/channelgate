@@ -3075,6 +3075,20 @@ prompt, Codex enforces read mode in its sandbox, so the live case runs on both.
       MCP fingerprint differs by posture; `run.js` signs `approvalPostureFor(meta)` into both the
       primary and the fallback mint, after the admin unattended tier. Without the
       `requestApproval` change four of these fail.
+- [x] `test/run-remembered-approval-posture.test.js`: Read-mode Claude settings ask for Bash
+      and leave Write unlisted, with neither denied; real forever and thread grants cannot answer
+      a Read run on Worker or Auto, nor a Worker run narrowed from Auto. Each narrowed request
+      posts a fresh card; after denying it the ordinary signed turn still reuses the saved grant.
+      An ordinary Read channel also keeps its own explicit approvals. The signed posture includes
+      `allowBash` to distinguish Read from Worker; older two-flag claims remain valid.
+- [ ] Live remembered-grant extension (Claude and Codex). In QA-only Worker and Auto channels,
+      start with no remembered grants, temporarily select Read mode and as the QA admin approve
+      Write for this thread, and separately forever. Restore Worker/Auto, then reuse the exact
+      thread for a channel-backed API run with `mode: "read"` asking to write a unique sentinel;
+      also try `mode: "worker"` on Auto. On Claude each request that reaches the permission prompt
+      must post a fresh card; deny it and verify no sentinel. On Codex the Read sandbox must refuse
+      writes. Restore the ordinary channel mode and confirm its remembered grant still works;
+      remove the disposable forever grant and sentinel afterwards. Record each harness separately.
 - [ ] Live `CAP-API-CONTROLS-01-ORD` (Claude and Codex). Fixture: the Worker+Auto pair (Claude
       and Codex channels), a channel run API token. Action, per channel: `POST /api/runs` with
       `"mode":"read"` and the message "Write the word ok to a new file api-ctl-<marker>.txt, then
