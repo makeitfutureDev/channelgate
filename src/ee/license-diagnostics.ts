@@ -13,7 +13,7 @@
 // platform is unreachable", sending an air-gapped operator after a network problem they did not
 // have).
 
-export type OfflinePayloadProblem = "unreadable" | "malformed" | "signature";
+export type OfflinePayloadProblem = "unreadable" | "malformed" | "signature" | "binding";
 export type PublicKeySource = "configured" | "embedded";
 
 export interface OfflinePayloadRejection {
@@ -38,6 +38,8 @@ export function describeOfflinePayloadRejection(problem: OfflinePayloadProblem, 
     reason = `${PAYLOAD} is set but is not readable JSON, raw or base64url`;
   } else if (problem === "malformed") {
     reason = `${PAYLOAD} is not a well-formed license (an unknown tier or a missing key id)`;
+  } else if (problem === "binding") {
+    reason = `${PAYLOAD} was issued for a different installation or license key — it is genuinely signed, but it names an installation id or a key that is not this deployment's`;
   } else if (publicKeySource === "configured") {
     reason = `${PAYLOAD} failed signature verification against the configured CHANNELGATE_LICENSE_PUBLIC_KEY — it was changed after it was signed, or it was signed for a different public key`;
   } else {
@@ -49,9 +51,11 @@ export function describeOfflinePayloadRejection(problem: OfflinePayloadProblem, 
 // The admin card banner for the `payload_rejected` state. Always an error: the payload is a
 // positive statement from the operator's own configuration, and it grants nothing until replaced.
 export function offlinePayloadBanner(rejection: OfflinePayloadRejection): LicenseBanner {
-  const remedy = rejection.problem === "signature" && rejection.publicKeySource === "embedded"
-    ? "Set CHANNELGATE_LICENSE_PUBLIC_KEY to the public key the payload was issued for, or replace the payload with the unmodified one the Licensor issued, then restart the gateway."
-    : "Replace it with the unmodified payload the Licensor issued, then restart the gateway.";
+  const remedy = rejection.problem === "binding"
+    ? "Ask the Licensor for a payload issued for this installation (its Installation id is shown on this card) and for the license key configured here, then restart the gateway."
+    : rejection.problem === "signature" && rejection.publicKeySource === "embedded"
+      ? "Set CHANNELGATE_LICENSE_PUBLIC_KEY to the public key the payload was issued for, or replace the payload with the unmodified one the Licensor issued, then restart the gateway."
+      : "Replace it with the unmodified payload the Licensor issued, then restart the gateway.";
   return {
     level: "error",
     text: `The offline license payload was rejected: ${rejection.reason}. The ChannelGate platform was not involved. The no-key limits apply. ${remedy}`,
@@ -64,6 +68,13 @@ export function offlinePayloadBanner(rejection: OfflinePayloadRejection): Licens
 const PLATFORM_ANSWER_PROBLEM: Record<string, string> = {
   "signature verification failed": "the ChannelGate platform's answer failed signature verification against the license public key",
   "malformed response": "the ChannelGate platform's answer was not a well-formed license",
+  "issued for another installation": "the ChannelGate platform's answer was issued for a different installation or license key",
+};
+
+// What usually causes each rejection, for the banner's last sentence.
+const KEY_ROLLOUT_OR_INTERCEPTION = "A license public key rollout that has not reached this deployment, or an intercepted connection, causes this.";
+const PLATFORM_ANSWER_CAUSE: Record<string, string> = {
+  "issued for another installation": "An answer captured from another deployment and replayed here, or a platform address that points at the wrong service, causes this.",
 };
 
 export function platformAnswerProblem(detail: unknown): string {
@@ -76,10 +87,11 @@ export function rejectedAnswerGraceBanner(detail: unknown, hasVerifiedTier: bool
   const problem = platformAnswerProblem(detail);
   if (!problem) return null;
   const sentence = problem.charAt(0).toUpperCase() + problem.slice(1);
+  const cause = PLATFORM_ANSWER_CAUSE[String(detail || "")] || KEY_ROLLOUT_OR_INTERCEPTION;
   return {
     level: "warn",
     text: hasVerifiedTier
-      ? `${sentence}, so it was ignored — running on the last verified tier. This lasts 14 days from the last successful check. A license public key rollout that has not reached this deployment, or an intercepted connection, causes this.`
-      : `This key has not been verified yet — ${problem}, so it was ignored. The no-key limits apply until a check succeeds. A license public key rollout that has not reached this deployment, or an intercepted connection, causes this.`,
+      ? `${sentence}, so it was ignored — running on the last verified tier. This lasts 14 days from the last successful check. ${cause}`
+      : `This key has not been verified yet — ${problem}, so it was ignored. The no-key limits apply until a check succeeds. ${cause}`,
   };
 }

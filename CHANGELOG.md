@@ -2,6 +2,11 @@
 
 ## 0.7.1 — in development
 
+- Licensing: a signed license can now name the installation and the license key it is for
+  (`installationId`, `keyHash`). A gateway that receives one for another installation or key
+  ignores it and says so on the License card; an offline payload for another installation is
+  rejected with that reason. Licenses without these fields work as before, so nothing changes
+  until the licensing platform starts signing them.
 - Security: the gateway no longer follows symbolic links inside a channel's runtime artifact
   folder. That folder is shared with the channel's container, and a process there could replace
   a file or folder in it with a link. The gateway then wrote SSH session files, the editor's

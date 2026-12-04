@@ -208,6 +208,7 @@ function inspectOfflinePayload() {
   if (!parsed || typeof parsed !== "object") problem = "unreadable";
   else if (!isWellFormedLicense(parsed.license)) problem = "malformed";
   else if (!verifySignature(parsed.license, parsed.signature)) problem = "signature";
+  else if (licenseBindingProblem(parsed.license)) problem = "binding";
   if (!problem) return { parsed };
   const rejection = describeOfflinePayloadRejection(problem, publicKeySource());
   if (!offlineWarned) {
@@ -298,6 +299,22 @@ export function isWellFormedLicense(license) {
   if (typeof license.keyId !== "string" || !license.keyId) return false;
   if (license.expiresAt != null && typeof license.expiresAt !== "string") return false;
   return true;
+}
+
+// ── Binding ───────────────────────────────────────────────────────────────────────────────────
+// A signature says what the Licensor granted, not to whom the answer was sent: on its own, the
+// answer one deployment received verifies on every other. The license object may therefore carry
+// two optional signed fields, and a daemon that finds one requires it to name itself:
+//   installationId — this install's id, which every verification request already sends;
+//   keyHash        — lowercase hex SHA-256 of the license key the answer is for.
+// A license with neither is accepted exactly as before: every license issued before these fields
+// existed carries none, and refusing those would switch paying deployments off. Returns "" when
+// the license is not bound to anything else, otherwise which binding failed.
+export function licenseBindingProblem(license, { key = getLicenseKey(), installation = installationId } = {}) {
+  if (!license || typeof license !== "object") return "";
+  if (license.installationId != null && license.installationId !== installation()) return "installation";
+  if (license.keyHash != null && (!key || String(license.keyHash).toLowerCase() !== sha256Hex(key))) return "key";
+  return "";
 }
 
 // ── The state machine ─────────────────────────────────────────────────────────────────────────
@@ -581,6 +598,11 @@ export async function verifyLicense({ fetchImpl = globalThis.fetch, now = () => 
         // that has not reached this checkout (see license-public-key.js).
         console.warn("[license] platform response failed signature verification — ignoring it and staying on the cached state");
         detail = "signature verification failed";
+      } else if (licenseBindingProblem(body.license, { key })) {
+        // Genuinely signed, but for someone else: an answer captured from another deployment and
+        // replayed here. Treated like any other answer that cannot be trusted.
+        console.warn("[license] platform response was issued for a different installation or license key — ignoring it and staying on the cached state");
+        detail = "issued for another installation";
       } else {
         outcome = "verified";
         verifiedCache = { license: body.license, signature: body.signature, verifiedAt: at, keyHash };
