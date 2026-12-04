@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Run API: stopping a Claude run (`POST /api/runs/<id>/stop`) now ends it. The stop used to be
+  accepted while a warm Claude session kept working, tools included, until someone stopped it
+  from Slack. The same fix applies to `/stop` in Microsoft Teams and Google Chat, `/loop stop` and
+  steering there. Codex runs and Slack's stop already ended the run.
 - Activity dashboard: the top bar no longer drops the theme switch onto a second row on wide
   screens. The subscription meters now switch to compact rings whenever the theme switch or Call
   would not fit beside the page links, not only when the page links themselves would wrap.

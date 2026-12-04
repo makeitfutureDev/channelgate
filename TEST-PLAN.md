@@ -3097,6 +3097,30 @@ prompt, Codex enforces read mode in its sandbox, so the live case runs on both.
       says the write was not allowed; on Codex the sandbox refuses the write; the channel stays
       Worker+Auto, and an ordinary Auto turn in the same channel still writes without a card.
 
+## A run API stop ends a warm Claude turn (2026-12-04)
+
+Regression for QA `CAP-API-CONTROLS-01-ORD` (Claude leg): `POST /api/runs/<id>/stop` answered 202
+but the run stayed `running` for minutes and its Bash loop kept counting until a Slack stop. The
+warm Claude pool checked the run's abort signal only while a turn waited for its thread; an
+in-flight turn ended only through Slack's extra `abortPooled`. The pool now ends the session that
+carries an in-flight turn when that turn's signal aborts, so every stop that aborts the signal
+(run API, the shared `/stop` on Teams and Google Chat, `/loop stop`, steering there) works the
+same on every engine. Both engines are reachable through the run API, so the live case runs on both.
+
+- [x] `test/warm-turn-stop.test.ts` (always runs): a real warm session over a fake CLI whose turn
+      starts a ticking tool process and never answers; aborting only the turn's signal (what
+      `stopApiRun` does) settles the turn as an `AbortError` with `explicitStop`, kills the tool
+      process, evicts the session, and the next turn in the thread relaunches and answers; a
+      signal aborted after an answer leaves the warm session alone; `runStoppableTurn` passes
+      ordinary failures through and refuses a pre-aborted signal. Without the pool change the
+      first case reports "still running".
+- [ ] Live `CAP-API-CONTROLS-01-ORD` stop leg (Claude and Codex). Fixture: the Worker+Auto pair, a
+      channel run API token. Action, per channel: `POST /api/runs` asking the agent to count from 1
+      to 400 in Bash with one second between numbers, then, once the thread shows the Bash activity,
+      `POST /api/runs/<id>/stop`. Pass: the stop answers 202; `GET /api/runs/<id>` reports
+      `stopped` within 30 seconds; a same-container observer finds no remaining counting loop; no
+      Slack stop is sent. Record each harness separately.
+
 ## A health check starts each CLI once (2026-11-22)
 
 Engine-independent: the check runs `--version`, never a turn, and no model is involved.
