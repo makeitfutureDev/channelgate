@@ -49,6 +49,7 @@ import { runQueue } from "./thread-turn-owner.ts";
 import { isMemorySaveTool } from "./channel-memory.js";
 import { maybeQueueMemoryReview } from "./memory-review.js";
 import { ensureChannelFolder, effectiveWorkDir } from "./folders.js";
+import { isMembershipUnverifiedError } from "./channel-membership.js";
 import { getEngine, ENGINES, getProgressView } from "../config/settings.js";
 import { recordUsage } from "./usage.js";
 import { logEvent } from "../util/logger.js";
@@ -771,7 +772,19 @@ async function startClaimedRun({ author, channel, file, fileUrl, fileName, webho
       if (unserved) return { ok: false, code: 400, error: `${unserved} Name the license that serves it in \`harness\`, or omit \`model\` to use the license's default.` };
     }
   } catch (error) { return { ok: false, code: error.statusCode || error.status || 400, error: error.message }; }
-  await ensureChannelFolder(slug, meta); // idempotent — writes the lockdown + uploads root exists
+  // Idempotent — writes the lockdown + uploads root exists. Its channel gates refuse a removed bot
+  // and the pause while Slack membership is re-verified after a reconnect (an admin Settings save
+  // reconnects Slack). Thrown, both reached the caller as a bare 409 "bad request" (2026-12-04 QA,
+  // API-CONV-02); answered here, the pause is a retryable 503 like the chat-unavailable one above.
+  try {
+    await ensureChannelFolder(slug, meta);
+  } catch (error) {
+    if (isMembershipUnverifiedError(error)) {
+      return { ok: false, code: 503, error: "This conversation's Slack membership is being verified again after Slack reconnected. Retry shortly." };
+    }
+    if (error?.code === "channel_archived") return { ok: false, code: 409, error: error.message };
+    throw error;
+  }
   const cwd = effectiveWorkDir(slug, meta);
 
   const jobId = randomUUID().slice(0, 12);
