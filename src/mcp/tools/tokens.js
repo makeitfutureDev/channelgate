@@ -11,7 +11,8 @@ import { revokeRemoteMcpsForAuthor } from "../remote-mcp-registry.js";
 import { listOrgEnv, listUserEnv, patchOrgEnv, patchSecretEntry, patchUserEnv } from "../../config/scoped-env.js";
 import { engineHostsFor } from "../../gateway/egress/engine-hosts.js";
 import { hostMatches } from "../../gateway/egress/rules.js";
-import { listChannelEnv } from "../../config/channel-env.js";
+import { listChannelEnv, normalizeEnvName } from "../../config/channel-env.js";
+import { logEvent } from "../../util/logger.js";
 import { setterMention } from "../../config/setter-identity.ts";
 import { getContainerRuntime } from "../../config/settings.js";
 
@@ -58,7 +59,23 @@ function renderVars(vars, empty, runtime = {}) {
 }
 
 export function register(server, ctx) {
-  const { createdBy, text, requireAdmin, requireManage, principalTrusted, loadMeta, slug } = ctx;
+  const { createdBy, text, requireAdmin, requireManage, principalTrusted, loadMeta, slug, channelId } = ctx;
+
+  // Every secret mutation made here is audited with the SAME event kinds the admin API, the Slack
+  // forms and the Activity settings record (user_env_set, org_env_removed, secret_mode_set, …), so
+  // the trail does not depend on which surface changed it. Names, scope, actor and the conversation
+  // it was asked from — never a value. Logged only after the store accepted the change.
+  const auditSecret = (event, { scope, name, ...fields }) =>
+    logEvent(event, {
+      scope,
+      ...(scope === "personal" ? { user: createdBy } : {}),
+      name: normalizeEnvName(name),
+      actor: createdBy,
+      via: "gateway_tool",
+      channel: channelId || "",
+      slug: slug || "",
+      ...fields,
+    });
 
   server.registerTool(
     "set_my_reply_mentions",
@@ -243,6 +260,7 @@ export function register(server, ctx) {
           const refusal = await requireOrgAdmin();
           if (refusal) return text(refusal);
           const vars = patchOrgEnv({ set: { name, value, ...rules }, actor: createdBy });
+          await auditSecret("org_env_set", { scope: "organization", name });
           const saved = vars.find((v) => v.name === String(name || "").trim().toUpperCase());
           return text(`✅ Saved the organization secret \`${saved?.name || name}\`${protectionNote(saved)}. Every conversation's next run receives it.${DELETE_MSG_WARNING}`);
         }
@@ -250,6 +268,7 @@ export function register(server, ctx) {
         const refusal = requireSelf();
         if (refusal) return text(refusal);
         const vars = await patchUserEnv(createdBy, { set: { name, value, ...rules } });
+        await auditSecret("user_env_set", { scope: "personal", name });
         const saved = vars.find((v) => v.name === String(name || "").trim().toUpperCase());
         return text(`✅ Saved your personal secret \`${saved?.name || name}\`${protectionNote(saved)}. It'll be injected into runs you author.${DELETE_MSG_WARNING}`);
       } catch (e) {
@@ -272,12 +291,14 @@ export function register(server, ctx) {
           const refusal = await requireOrgAdmin();
           if (refusal) return text(refusal);
           patchOrgEnv({ remove: name, actor: createdBy });
+          await auditSecret("org_env_removed", { scope: "organization", name });
           return text(`🗑️ Removed the organization secret \`${shown}\`.`);
         }
         if (target !== "personal") return text(`\`remove_secret\` removes a personal or organization secret; a conversation's own are managed in its Secrets modal or the admin UI.`);
         const refusal = requireSelf();
         if (refusal) return text(refusal);
         await patchUserEnv(createdBy, { remove: name });
+        await auditSecret("user_env_removed", { scope: "personal", name });
         return text(`🗑️ Removed your personal secret \`${shown}\`.`);
       } catch (e) {
         return text(`❌ ${e.message}`);
@@ -322,6 +343,7 @@ export function register(server, ctx) {
       if (target.refusal) return text(target.refusal);
       try {
         const row = await patchSecretEntry({ ...target, name, exposure: mode });
+        await auditSecret("secret_mode_set", { scope: target.scope, name, exposure: mode });
         const runtime = getContainerRuntime();
         return text(`✅ \`${row?.name || name}\` is now ${row?.exposure === "hidden" ? "hidden" : "readable"}${mode === "auto" ? " (decided automatically)" : ""}${egressNote(row || {}, { bridge: runtime.egressMode === "bridge", strict: runtime.egressSecretsStrict !== false })}. A process that already started keeps its environment; the next one gets the change.`);
       } catch (e) {
@@ -362,6 +384,7 @@ export function register(server, ctx) {
       if (modelHosts.some((pattern) => hostMatches(pattern, wanted))) return text(`❌ ${wanted} is a model API: a secret is never swapped there.`);
       try {
         const row = await patchSecretEntry({ ...target, name, addApprovedHost: wanted });
+        await auditSecret("secret_host_approved", { scope: target.scope, name, host: wanted });
         if (row && !row.approval) return text(`ℹ️ Recorded, but \`${row.name}\` is not a hidden-with-approval secret${egressNote(row)} — its known or declared servers decide where it is swapped.`);
         return text(`✅ \`${row?.name || name}\` may now be used on ${wanted}${egressNote(row || {})}.`);
       } catch (e) {

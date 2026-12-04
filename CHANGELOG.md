@@ -6,6 +6,11 @@
   Slack reconnects, for example after an admin saves Settings) with a bare 409 "bad request": it
   answers 503 with a message to retry shortly. A channel archived because the bot was removed
   answers 409 with that reason.
+- Secrets: changes made through the chat tools (`set_secret`, `remove_secret`, `set_secret_mode`,
+  `allow_secret_host`) are now audited like the same change in the admin UI or a Slack form —
+  personal, organization and conversation scope, with the name, scope, acting user and
+  conversation, never the value. Personal and organization secret events and mode changes now
+  also show in the admin Activity feed's default view.
 - Refusing an unapproved harness now names the approved choices in run API responses and
   background-agent results, using the same message as a typed directive. Channel/thread settings,
   scheduled runs and nested/editor Claude sign-in diagnostics share it; API status and error

@@ -240,3 +240,47 @@ test("set_secret_mode reports automatic password withholding under the current s
     saveSettings({ containerEgressSecretsStrict: previous });
   }
 });
+
+// Regression (QA IFACE-SCOPED-SECRETS-01, 2026-12-04): a secret changed through the gateway tools
+// left no audit event, while the admin API, Slack and the Activity settings each record one. Every
+// tool mutation now logs the same event kind those surfaces use — name, scope, actor and the
+// conversation it was asked from — and never the value.
+test("secret tool mutations are audited like every other secret surface, never with the value", async () => {
+  const { readEvents } = await import("../src/util/logger.js");
+  const baseline = readEvents({ limit: 1000 }).length;
+  const fresh = () => { const all = readEvents({ limit: 1000 }); return all.slice(0, all.length - baseline).filter((e) => /_env_|secret_/.test(e.event) && e.via === "gateway_tool"); };
+  const VALUE = "audit-value-ab12cd34ef56";
+  assert.match(await reply(toolsFor(DEV), "set_secret", { name: "audit_tool_token", value: VALUE }), /Saved your personal secret/);
+  assert.match(await reply(toolsFor(DEV), "set_secret_mode", { name: "AUDIT_TOOL_TOKEN", mode: "readable" }), /now readable/);
+  assert.match(await reply(toolsFor(DEV), "allow_secret_host", { name: "AUDIT_TOOL_TOKEN", host: "api.audit.example" }), /may now|Recorded/);
+  assert.match(await reply(toolsFor(DEV), "remove_secret", { name: "audit_tool_token" }), /Removed your personal secret/);
+  assert.match(await reply(toolsFor(ADMIN), "set_secret", { name: "AUDIT_ORG_TOKEN", value: VALUE, scope: "org" }), /Saved the organization secret/);
+  assert.match(await reply(toolsFor(ADMIN), "set_secret_mode", { name: "AUDIT_ORG_TOKEN", mode: "hidden", scope: "organization" }), /now hidden/);
+  assert.match(await reply(toolsFor(ADMIN), "remove_secret", { name: "AUDIT_ORG_TOKEN", scope: "organization" }), /Removed the organization secret/);
+  assert.match(await reply(toolsFor(DEV), "set_secret_mode", { name: "CHAN_TOKEN", mode: "hidden", scope: "conversation" }), /now hidden/);
+  assert.match(await reply(toolsFor(DEV), "allow_secret_host", { name: "CHAN_TOKEN", host: "api.audit.example", scope: "conversation" }), /may now/);
+  // Refusals change nothing and log nothing.
+  assert.match(await reply(toolsFor(DEV), "set_secret", { name: "AUDIT_REFUSED", value: VALUE, scope: "org" }), /Only organization admins/);
+  assert.match(await reply(toolsFor(DEV), "set_secret", { name: "PATH", value: VALUE }), /❌/);
+
+  const events = fresh().reverse();
+  const shape = events.map((e) => [e.event, e.scope, e.name, e.actor, e.user || "", e.slug || "", e.channel || ""]);
+  assert.deepEqual(shape, [
+    ["user_env_set", "personal", "AUDIT_TOOL_TOKEN", DEV, DEV, SLUG, "C_SEC"],
+    ["secret_mode_set", "personal", "AUDIT_TOOL_TOKEN", DEV, DEV, SLUG, "C_SEC"],
+    ["secret_host_approved", "personal", "AUDIT_TOOL_TOKEN", DEV, DEV, SLUG, "C_SEC"],
+    ["user_env_removed", "personal", "AUDIT_TOOL_TOKEN", DEV, DEV, SLUG, "C_SEC"],
+    ["org_env_set", "organization", "AUDIT_ORG_TOKEN", ADMIN, "", SLUG, "C_SEC"],
+    ["secret_mode_set", "organization", "AUDIT_ORG_TOKEN", ADMIN, "", SLUG, "C_SEC"],
+    ["org_env_removed", "organization", "AUDIT_ORG_TOKEN", ADMIN, "", SLUG, "C_SEC"],
+    ["secret_mode_set", "channel", "CHAN_TOKEN", DEV, "", SLUG, "C_SEC"],
+    ["secret_host_approved", "channel", "CHAN_TOKEN", DEV, "", SLUG, "C_SEC"],
+  ]);
+  assert.equal(events.find((e) => e.event === "secret_mode_set" && e.scope === "personal").exposure, "readable");
+  assert.equal(events.find((e) => e.event === "secret_host_approved" && e.scope === "channel").host, "api.audit.example");
+  // The admin Activity feed shows them in its default "admin & security" slice.
+  const { isAdminEvent } = await import("../public/admin-events.js");
+  for (const e of events) assert.ok(isAdminEvent(e), `${e.event} is labeled in the audit feed`);
+  const raw = JSON.stringify(readEvents({ limit: 1000 }));
+  assert.ok(!raw.includes(VALUE), "no audit event carries a secret value");
+});
