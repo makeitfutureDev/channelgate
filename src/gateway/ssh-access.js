@@ -12,7 +12,8 @@
 // construction, and a live session holds a container lease so the idle reaper never stops a box
 // someone is inside.
 import { createHash, randomUUID } from "node:crypto";
-import { chmodSync, closeSync, constants as fsConstants, existsSync, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants as fsConstants, fchmodSync, fstatSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { openSharedDir, readSharedFile, writeInSharedDir } from "./shared-files.ts";
 import path from "node:path";
 import { getDb } from "../db/index.js";
 import { sshAccessDir } from "../config/paths.js";
@@ -437,13 +438,6 @@ export function renderContainerAuthorizedKeys(keys) {
   return `${lines.join("\n")}\n`;
 }
 
-function writePrivate(file, body) {
-  const temporary = `${file}.${process.pid}.tmp`;
-  writeFileSync(temporary, body, { mode: 0o600 });
-  chmodSync(temporary, 0o600);
-  renameSync(temporary, file);
-}
-
 /**
  * sshd refuses a private host key that group or others can read ("UNPROTECTED PRIVATE KEY FILE",
  * then every session dies before the handshake). A key carried over by a copy, a restore or a
@@ -468,20 +462,30 @@ function protectContainerHostKey(file) {
   }
 }
 
-/** Write sshd_config + authorized_keys into `<artifactDir>/ssh` (0700/0600); the host key is the container's job. */
+/**
+ * Write sshd_config + authorized_keys into `<artifactDir>/ssh` (0700/0600); the host key is the
+ * container's job. The container can write that directory and runs as the daemon's own uid, so it
+ * is opened as a REAL directory and written through that descriptor (shared-files.ts): a link
+ * planted on `ssh` — to the operator's ~/.ssh, say — is replaced, never written through. These
+ * authorized_keys lines carry no `restrict`, so on the host they would be full logins.
+ */
 export function materializeContainerSshFiles(target, keys, { env = {} } = {}) {
   const dir = containerSshDir(target);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  chmodSync(dir, 0o700);
-  writePrivate(path.join(dir, "sshd_config"), renderContainerSshdConfig(dir, env));
-  writePrivate(path.join(dir, "authorized_keys"), renderContainerAuthorizedKeys(keys));
-  return { dir, keyCount: keys.length, hostKeyPresent: protectContainerHostKey(path.join(dir, "host_key")) };
+  const pinned = openSharedDir(target.artifactDir, CONTAINER_SSH_SUBDIR, { create: true, mode: 0o700, enforceMode: true });
+  try {
+    writeInSharedDir(pinned, "sshd_config", renderContainerSshdConfig(dir, env));
+    writeInSharedDir(pinned, "authorized_keys", renderContainerAuthorizedKeys(keys));
+    return { dir, keyCount: keys.length, hostKeyPresent: protectContainerHostKey(`${pinned.path}/host_key`) };
+  } finally {
+    pinned.close();
+  }
 }
 
 /** The channel's own host-key fingerprint, once a first session generated it (so a dev can verify it). */
 export function containerHostKeyFingerprint(target) {
   try {
-    const pub = readFileSync(path.join(containerSshDir(target), "host_key.pub"), "utf8").trim().split(/\s+/)[1];
+    containerSshDir(target);
+    const pub = readSharedFile(target.artifactDir, `${CONTAINER_SSH_SUBDIR}/host_key.pub`, { maxBytes: 16 * 1024 })?.toString("utf8").trim().split(/\s+/)[1];
     return pub ? sshFingerprint(Buffer.from(pub, "base64")) : "";
   } catch {
     return "";

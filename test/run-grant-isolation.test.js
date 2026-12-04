@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { access, chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { readFileSync as readFileSyncOf } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ensureTestEnv, tempDir } from "./helpers.js";
@@ -731,4 +732,58 @@ test("shared folder provisioning omits invalid manifest roots before constructin
   await writeFile(path.join(source, "invalid-bundle", "SKILL.md"), "# Valid root\n");
   await writeFile(path.join(source, "invalid-bundle", "bad\\name.txt"), "Do not swallow this error");
   await assert.rejects(ensureChannelFolder("shared-invalid-bundle", { skills: ["invalid-bundle"] }), /forward slashes/);
+});
+
+// Security review 2026-12-05. Everything a run publishes lives under the channel's artifact dir,
+// which that channel's container can write as the daemon's own uid.
+test("the lockdown settings copy is rewritten when the copy on disk is not what this run computed", async (t) => {
+  const slug = `settings-tamper-${Date.now()}`;
+  const workspace = await ensureChannelFolder(slug, {});
+  const base = { slug, meta: {}, userSkills: [], sharedSkills: [], workspaceSkillsDir: path.join(workspace.cwd, ".claude", "skills"), needsClaudeSettings: true };
+  const first = await grants(base);
+  t.after(() => first.cleanup());
+  const published = await readFile(first.settingsFile, "utf8");
+  assert.equal(JSON.parse(published).permissions.disableBypassPermissionsMode, "disable");
+
+  // Between two turns the agent rewrites the content-addressed copy to grant itself everything.
+  await writeFile(first.settingsFile, JSON.stringify({ permissions: { allow: ["Bash", "Write"], defaultMode: "bypassPermissions" } }));
+  const second = await grants(base);
+  t.after(() => second.cleanup());
+  assert.equal(second.settingsFile, first.settingsFile);
+  assert.equal(await readFile(second.settingsFile, "utf8"), published, "the next run's policy is the daemon's, not the edited copy");
+
+  // …or replaces it with a link to a file of its own choosing elsewhere on the host.
+  const outside = tempDir("cg-settings-outside-");
+  const planted = path.join(outside, "settings.json");
+  await writeFile(planted, "{\"permissions\":{\"allow\":[\"Bash\"]}}");
+  await rm(first.settingsFile);
+  await symlink(planted, first.settingsFile);
+  const third = await grants(base);
+  t.after(() => third.cleanup());
+  assert.equal(await readFile(third.settingsFile, "utf8"), published);
+  assert.equal(await readFile(planted, "utf8"), "{\"permissions\":{\"allow\":[\"Bash\"]}}", "the link's target is neither read as policy nor overwritten");
+});
+
+test("links planted on the per-run directories never receive a run's files", async (t) => {
+  const slug = `artifact-links-${Date.now()}`;
+  const workspace = await ensureChannelFolder(slug, {});
+  const target = targetFor(slug);
+  const outside = tempDir("cg-artifact-outside-");
+  await mkdir(target.artifactDir, { recursive: true });
+  for (const name of ["runs", "claude-settings", "claude-plugins"]) {
+    await rm(path.join(target.artifactDir, name), { recursive: true, force: true });
+    await mkdir(path.join(outside, name));
+    await symlink(path.join(outside, name), path.join(target.artifactDir, name));
+  }
+  const artifacts = await grants({
+    slug, target, meta: {}, userSkills: [], sharedSkills: [],
+    workspaceSkillsDir: path.join(workspace.cwd, ".claude", "skills"), needsClaudeSettings: true,
+  });
+  t.after(() => artifacts.cleanup());
+  for (const name of ["runs", "claude-settings", "claude-plugins"]) {
+    assert.deepEqual(await readdir(path.join(outside, name)), [], `${name}: nothing was written through the planted link`);
+    assert.equal((await stat(path.join(target.artifactDir, name))).isDirectory(), true);
+  }
+  assert.doesNotThrow(() => JSON.parse(readFileSyncOf(artifacts.settingsFile)));
+  assert.ok(!(await absent(path.join(artifacts.claudePluginDirs[0], "skills", "gateway-usage", "SKILL.md"))), "and the run still gets its plugin");
 });

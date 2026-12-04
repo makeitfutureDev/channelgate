@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { ensureTestEnv } from "./helpers.js";
 
 const scratch = ensureTestEnv();
@@ -174,6 +174,42 @@ test("when the login file cannot be written the token rides the environment inst
   assert.equal(r2.claude.account, true, "the login itself still works");
   assert.equal(session.sshUsersDir(t), path.join(containerSshDir(t), "users"));
   assert.throws(() => session.sshUserDir(t, "../escape"), /invalid user id/);
+});
+
+// Security review 2026-12-05: a session's files carry the developer's secrets and MCP capability.
+// They were written by path under `<artifactDir>/ssh/users/<id>`, which the container can replace
+// with a link — to anywhere the daemon can write.
+test("a link planted on the users folder, or on one developer's folder, never receives the session's files", async () => {
+  const t = target("ssh-planted");
+  const outside = path.join(scratch, "ssh-planted-operator");
+  mkdirSync(path.join(outside, "victim"), { recursive: true });
+  writeFileSync(path.join(outside, "victim", "env"), "OPERATOR FILE\n");
+  mkdirSync(path.join(t.artifactDir, "ssh"), { recursive: true });
+  symlinkSync(outside, session.sshUsersDir(t));
+  const { deps } = fakes();
+  const e = { slug: "ssh-planted", channelId: "C_PLANTED" };
+
+  await session.prepareSshSession({ target: t, entry: e, meta: {}, user, cliBin: "podman", log: { warn() {} } }, deps);
+  assert.deepEqual(readdirSync(outside), ["victim"], "nothing was written into the directory the link named");
+  const dir = session.sshUserDir(t, user.id);
+  assert.equal(lstatSync(session.sshUsersDir(t)).isDirectory(), true, "the link was replaced by a real directory");
+  assert.ok(readFileSync(path.join(dir, "env"), "utf8").includes("export "), "and the session still got its files");
+
+  // The developer's own folder is swapped for a link between two sessions: the stale-file sweep
+  // and the rewrite both stay on the node, never on what it points at.
+  rmSync(dir, { recursive: true });
+  symlinkSync(path.join(outside, "victim"), dir);
+  await session.prepareSshSession({ target: t, entry: e, meta: {}, user, cliBin: "podman", log: { warn() {} } }, deps);
+  assert.equal(readFileSync(path.join(outside, "victim", "env"), "utf8"), "OPERATOR FILE\n");
+  assert.deepEqual(readdirSync(path.join(outside, "victim")), ["env"]);
+  assert.equal(lstatSync(dir).isDirectory(), true);
+
+  // Release removes the developer's folder as a node.
+  rmSync(dir, { recursive: true });
+  symlinkSync(path.join(outside, "victim"), dir);
+  await session.releaseSshSession({ target: t, user, cliBin: "podman", lastForUser: true, lastInChannel: false, log: { log() {} } }, { runCommand: deps.runCommand });
+  assert.equal(existsSync(path.join(outside, "victim", "env")), true, "the link is removed, its target is not");
+  assert.equal(existsSync(dir), false);
 });
 
 test("release: the developer's last session drops their files; the channel's last session removes the login file and the account record", async () => {

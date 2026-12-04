@@ -515,6 +515,7 @@ export function createContainerLifecycle({
   // (0700, bind-mounted at its identical path), the workdir and the clean workspace. Nothing
   // credential-shaped is ever staged here (see credentials.js).
   function prepareHostSide(target) {
+    // static-check: allow-shared-path — the base itself, a daemon-derived path; nothing below it is touched here
     if (target.artifactDir) mkdirSync(target.artifactDir, { recursive: true, mode: 0o700 });
     sweepRunCredentials(target);
     for (const dir of [target.workDir, target.cleanWorkDir]) {

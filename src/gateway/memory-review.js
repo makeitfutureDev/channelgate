@@ -17,7 +17,7 @@ import { assertChannelBudget } from "./channel-budget.js";
 // review at a time daemon-wide, one queued per channel. Skipped for schedules/background/API runs
 // (they never call in), trivial prompts, clean runs, and channels with memory off.
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile, rm } from "node:fs/promises";
+import { removeSharedPath, writeSharedFile } from "./shared-files.ts";
 import path from "node:path";
 import { getChannelMeta } from "../config/store.js";
 import { isChannelEngineApproved } from "./channel-engines.js";
@@ -227,8 +227,8 @@ export async function runMemoryReview({
     gatewayFsRoot: allowedFsRoot(), gatewayWorkspaceRoot: workspaceRoot(), toolset: REVIEW_TOOLSET, target,
   });
   const mcpConfigFile = path.join(target.artifactDir, `cg-mcp-review-${randomUUID()}.json`);
-  await mkdir(path.dirname(mcpConfigFile), { recursive: true, mode: 0o700 });
-  await writeFile(mcpConfigFile, mcpConfigJson, { mode: 0o600 });
+  // The container can write its artifact dir: an exclusive no-follow create (shared-files.ts).
+  writeSharedFile(target.artifactDir, mcpConfigFile, mcpConfigJson, { mode: 0o600 });
   // The container's own HOME plus a settings copy under the artifact dir, because neither the
   // daemon's engine state nor the metadata folder is reachable from inside.
   const artifacts = await createRunGrantArtifacts({ slug, meta, needsClaudeSettings: true, target });
@@ -291,7 +291,7 @@ export async function runMemoryReview({
   } finally {
     try { lease.release(); } catch { /* the review is over either way */ }
     try { releaseLive(); } catch { /* bookkeeping only */ }
-    await rm(mcpConfigFile, { force: true }).catch(() => {});
+    try { removeSharedPath(target.artifactDir, mcpConfigFile); } catch { /* the stale-file sweep is the backstop */ }
     await artifacts?.cleanup().catch(() => {});
   }
 }

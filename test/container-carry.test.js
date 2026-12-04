@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ensureTestEnv, tempDir } from "./helpers.js";
 
@@ -172,6 +172,65 @@ test("copyOut: a file the container stages OUTSIDE the requested state dirs is r
   assert.deepEqual(result, { copied: 1 }, "the legitimate file still lands");
   assert.equal(existsSync(rogue), false, "…and a path outside the requested state dirs never gets written");
   assert.match(h.logs.join("\n"), /refusing a carried file outside the requested state dirs/);
+});
+
+// Security review 2026-12-05: the drain copied staged files by path and dereferenced links, so a
+// link the container staged under a requested name arrived in the daemon's own engine state as the
+// CONTENT of whatever host file it named — readable from the next resumed session.
+test("copyOut: a link the container stages in place of a file is never drained as the host file it names", async () => {
+  const h = harness("carry-link");
+  const hostRoot = tempDir("cg-host-");
+  const hostSecret = path.join(tempDir("cg-operator-"), "credentials.json");
+  write(hostSecret, "HOST CREDENTIAL\n");
+  const ctrClaude = path.join(h.inside, ".claude");
+  write(path.join(ctrClaude, "projects/k", `${SESSION}.jsonl`), "legit\n");
+  const linker = {
+    async runExec(t, args, opts) {
+      h.calls.push({ args: [...args], opts });
+      execFileSync("/bin/sh", ["-c", args[3]]);
+      const staging = path.join(h.target.artifactDir, args[3].match(/carry\/[a-z0-9-]+/)[0]);
+      // The legitimate staged file is replaced by a link to a host file, and a staged directory
+      // on the way to a second name is a link to a host directory.
+      const staged = path.join(staging, path.join(hostRoot, ".claude", "projects/k", `${SESSION}.jsonl`).replace(/^\//, ""));
+      rmSync(staged);
+      symlinkSync(hostSecret, staged);
+      symlinkSync(path.dirname(hostSecret), path.join(path.dirname(staged), "linked-dir"));
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  };
+  const carry = createContainerCarry({ exec: linker, lifecycle: { async ensureUp() {} }, log: (m) => h.logs.push(m) });
+  const hostClaude = path.join(hostRoot, ".claude");
+
+  const result = await carry.copyOut(h.target, [{
+    rel: `projects/k/${SESSION}.jsonl`, kind: "file",
+    from: path.join(ctrClaude, "projects/k", `${SESSION}.jsonl`),
+    to: path.join(hostClaude, "projects/k", `${SESSION}.jsonl`),
+  }]);
+
+  assert.deepEqual(result, { copied: 0 }, "a link is not a staged file");
+  assert.equal(existsSync(path.join(hostClaude, "projects/k", `${SESSION}.jsonl`)), false, "the host file's content never lands in the engine state");
+  assert.deepEqual(walkFiles(hostRoot), []);
+  assert.equal(readFileSync(hostSecret, "utf8"), "HOST CREDENTIAL\n", "and cleanup removes the links, never their targets");
+  assert.deepEqual(walkFiles(path.join(h.target.artifactDir, "carry")), []);
+});
+
+// The other direction: a link planted on the staging root must not receive the daemon's own
+// session files, which may hold another conversation's history.
+test("copyIn: a link planted on the carry staging folder is replaced, never written through", async () => {
+  const h = harness("carry-in-link");
+  const outside = tempDir("cg-operator-");
+  symlinkSync(outside, path.join(h.target.artifactDir, "carry"));
+  const hostClaude = path.join(tempDir("cg-host-"), ".claude");
+  write(path.join(hostClaude, "projects/k", `${SESSION}.jsonl`), "history\n");
+
+  await h.carry.copyIn(h.target, [{
+    rel: `projects/k/${SESSION}.jsonl`, kind: "file",
+    from: path.join(hostClaude, "projects/k", `${SESSION}.jsonl`),
+    to: path.join(h.inside, ".claude", "projects/k", `${SESSION}.jsonl`),
+  }]);
+
+  assert.deepEqual(walkFiles(outside), [], "nothing was staged in the directory the link named");
+  assert.equal(readFileSync(path.join(h.inside, ".claude", "projects/k", `${SESSION}.jsonl`), "utf8"), "history\n", "the carry itself still works");
 });
 
 test("scripts: copyIn merges a directory instead of nesting it, copyOut guards every source", () => {

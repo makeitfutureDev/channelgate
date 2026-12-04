@@ -10,7 +10,7 @@ import { runAdmissionRefusalKind } from "./run-admission-result.js";
 import { backgroundStartedCard, backgroundStartedChatCard } from "./background-status.js";
 import { randomUUID } from "node:crypto";
 import { createWriteStream, mkdirSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { ensureSharedDir, readSharedFile } from "./shared-files.ts";
 import path from "node:path";
 import { getChannelEntry, getChannelMeta, defaultChannelMeta, isAdminPrincipal } from "../config/store.js";
 import { buildShellEnv, serviceSecretValues } from "../engines/child-env.js";
@@ -48,6 +48,9 @@ import { channelEngineRefusal } from "./channel-engines.js";
 export { containerJobScript } from "./background-shell-log.js";
 
 const MAX_TAIL = 6_000; // chars of combined stdout/stderr fed back to the agent
+// How much of a log's end is read to produce that tail: far more than MAX_TAIL characters can
+// occupy, so redaction and the exit marker see whole lines, and bounded whatever the job wrote.
+const LOG_TAIL_BYTES = 256 * 1024;
 // Runtime caps are a runaway backstop, NOT a budget — the same philosophy as the turn watchdog
 // (a run is never killed for being quiet or merely long). Agent jobs get a week; raw shell jobs
 // bypass the engine's own sandbox (normally inside the channel container, directly on the daemon
@@ -486,13 +489,15 @@ export class BackgroundJobs {
     let logFile = "";
     try {
       if (isolatedJob) {
-        const dir = path.join(target.artifactDir, "jobs");
-        mkdirSync(dir, { recursive: true, mode: 0o700 });
-        logFile = path.join(dir, `${id}.log`);
+        // The container can write its artifact dir: `jobs` is made a REAL directory (a link
+        // planted on the name is replaced), so the job's log lands inside the mount.
+        ensureSharedDir(target.artifactDir, "jobs");
+        logFile = path.join(target.artifactDir, "jobs", `${id}.log`);
       } else {
         const dir = path.join(gatewayRoot(), "logs", "bg");
         mkdirSync(dir, { recursive: true });
         logFile = path.join(dir, `${entry.slug}__${id}.log`);
+        // static-check: allow-shared-path — this branch's log is under the gateway root, which no container mounts
         logStream = createWriteStream(logFile, { flags: "a" });
         // A WriteStream emits 'error' ASYNCHRONOUSLY (disk full, the log dir removed under us, an
         // EBADF on a stream we already ended). An unhandled 'error' on a stream is a process-level
@@ -998,10 +1003,16 @@ export class BackgroundJobs {
   // after a restart). Best-effort.
   // `rec` is optional. New isolated jobs redact before persistence; keep this second layer for
   // legacy logs and delivery defense in depth. The wrapper's exit marker is bookkeeping, not output.
+  //
+  // An isolated job writes its own log inside the container, into a directory it can also plant
+  // links in — and this tail is posted back into the thread. So the file is read without
+  // following a link at the log's name or at its directory (shared-files.ts): a job that swaps
+  // its log for a link to a host file reports no output, not that file. Both layouts are
+  // `<trusted base>/<dir>/<file>`: `<artifactDir>/jobs/<id>.log` and `<root>/logs/bg/<name>.log`.
   async _tailFromLog(logFile, rec = null) {
     if (!logFile) return "";
     try {
-      const txt = await readFile(logFile, "utf8");
+      const txt = readSharedFile(path.dirname(path.dirname(logFile)), logFile, { maxBytes: LOG_TAIL_BYTES, from: "end" })?.toString("utf8") || "";
       if (!rec) return txt.slice(-MAX_TAIL); // internal exit-marker inspection needs the original bytes
       const safe = redactSecretValues(txt, [...(rec.secretValues || []), ...serviceSecretValues()]);
       return (rec.runtimeChild ? stripContainerJobExit(safe) : safe).slice(-MAX_TAIL);

@@ -20,7 +20,7 @@
 //   - timeoutMs is an inactivity watchdog, not a wall-clock runtime cap: a busy Codex turn may run
 //     as long as it keeps producing JSONL/progress output.
 import { resourceSnapshotFacts } from "../runtimes/resource-snapshot.js";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { makeSharedTempDir, readInSharedDir, removeSharedPath, writeSharedFile } from "../gateway/shared-files.ts";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
@@ -1147,6 +1147,7 @@ export async function runCodex({
   const releaseSession = await acquireKeyedLock("codex-session", sessionId || `fresh:${cwd}`, { signal });
   const accountingStartedAt = Date.now();
   const usageReader = createCodexUsageReader(runtime, codexStateDir);
+  let scratch = null;
   try {
   const usageSnapshot = isNewSession
     ? { file: "", offset: 0, total: {}, model: "" }
@@ -1155,28 +1156,37 @@ export async function runCodex({
   // writes the answer to the -o file and the secret bridges read the bundle, so both live in the
   // run's artifact dir — bind-mounted at the identical absolute path — never under the gateway
   // root, which a container is deliberately denied.
-  const scratchBase = artifactDir ? path.join(artifactDir, "tmp") : path.join(gatewayRoot(), "tmp");
-  await mkdir(scratchBase, { recursive: true, mode: 0o700 });
-  const scratchDir = await mkdtemp(path.join(scratchBase, "run-"));
-  const outFile = path.join(scratchDir, `cg-codex-${randomUUID()}.txt`);
+  //
+  // That directory is writable from inside the container, as the daemon's own uid. So the scratch
+  // dir is created and PINNED here (shared-files.ts), and the answer is later read through that
+  // descriptor, never by path: a link planted on the answer file, on the run directory or on
+  // `tmp` — to the operator's keys, say — must never be read back as this turn's reply.
+  const scratchRoot = artifactDir || gatewayRoot();
+  scratch = makeSharedTempDir(scratchRoot, "tmp", "run-");
+  const scratchDir = path.join(scratchRoot, "tmp", scratch.name);
+  const outName = `cg-codex-${randomUUID()}.txt`;
+  const outFile = path.join(scratchDir, outName);
+  const secretRoot = artifactDir || runTmpDir();
   const secretDir = artifactDir ? path.join(artifactDir, "run") : runTmpDir();
   const bundle = codexSecretBundle({ isolated, gatewayCapability, composioUserToken, composioToken, makeToolboxKey, customMcps });
   const secretBundlePath = !clean && Object.values(bundle).some(Boolean)
     ? path.join(secretDir, `cg-codex-secrets-${randomUUID()}.json`)
     : "";
-  if (secretBundlePath) {
-    await mkdir(secretDir, { recursive: true, mode: 0o700 });
-    await writeFile(secretBundlePath, JSON.stringify(bundle), { mode: 0o600 });
-  }
+  if (secretBundlePath) writeSharedFile(secretRoot, secretBundlePath, JSON.stringify(bundle), { mode: 0o600 });
   // The `http_headers_helper` scripts the argv names: written here because buildCodexArgs stays a
   // pure argv builder. They carry no credential of their own — each one reads its entry out of the
   // 0600 bundle above — but they are still per-run files, created and removed with it.
   const headerHelpers = [];
   const args = buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSessionId, cwd, dangerouslySkip, writable, networkMode, clean, autoApprove, composioUserEndpoint, composioEndpoint, composioUserToken, composioToken, makeToolboxUrl, makeToolboxKey, customMcps, secretBundlePath, codexMcpPolicy, gatewayCapability, gatewayFsRoot, gatewayWorkspaceRoot, progressReport, model, effort, codexStateDir, personalSkills, pluginSkills, attachments, target: runtime, outFile, headerHelpers, provider });
   for (const spec of headerHelpers) {
-    await writeFile(spec.path, headerHelperSource({ ...spec, bundlePath: secretBundlePath }), { mode: 0o700 });
+    writeSharedFile(secretRoot, spec.path, headerHelperSource({ ...spec, bundlePath: secretBundlePath }), { mode: 0o700 });
   }
-  const removeRunSecrets = () => [secretBundlePath, ...headerHelpers.map((spec) => spec.path)].filter(Boolean);
+  const removeRunFiles = () => {
+    try { removeSharedPath(scratchRoot, scratchDir); } catch { /* best effort: the stale-file sweep is the backstop */ }
+    for (const file of [secretBundlePath, ...headerHelpers.map((spec) => spec.path)].filter(Boolean)) {
+      try { removeSharedPath(secretRoot, file); } catch { /* as above */ }
+    }
+  };
 
   return await new Promise((resolve, reject) => {
     // Minimal allowlisted env — the sandbox can't hide the child's own environment (see child-env.js).
@@ -1499,8 +1509,7 @@ export async function runCodex({
       clearResourceTimer();
       clearChildPoll();
       watchdog.stop();
-      rm(scratchDir, { recursive: true, force: true }).catch(() => {});
-      for (const file of removeRunSecrets()) rm(file, { force: true }).catch(() => {});
+      removeRunFiles();
       reject(commandError(processFailureMessage("Codex", { spawnError: err, diagnostic: withoutNodeRuntimeNoise(stderr), pendingToolNames: [...pendingTools.values()] }), {
         stderr: stderr.slice(0, 4000),
         exitCode: null,
@@ -1519,12 +1528,13 @@ export async function runCodex({
       // The output file is answer content, never proof that the process finished successfully.
       let finalText = "";
       try {
-        finalText = (await readFile(outFile, "utf8")).trim();
+        // Through the directory pinned before the engine started, and only a regular file: what
+        // the container left on this name can be anything, including a link out of the mount.
+        finalText = (readInSharedDir(scratch.dir, outName)?.toString("utf8") || "").trim();
       } catch {
         /* no file (failed turn) */
       }
-      await rm(scratchDir, { recursive: true, force: true }).catch(() => {});
-      for (const file of removeRunSecrets()) await rm(file, { force: true }).catch(() => {});
+      removeRunFiles();
 
       // Failed turns often have no terminal usage event. Inspect their rollouts through the same
       // runtime reader as successful turns before choosing the outcome, including child spend.
@@ -1755,6 +1765,7 @@ export async function runCodex({
     });
   });
   } finally {
+    scratch?.dir.close();
     releaseSession();
   }
 }

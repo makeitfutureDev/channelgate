@@ -7,7 +7,7 @@
 // Admin mode itself on every admin-wide request.
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeSharedFile } from "./shared-files.ts";
 import { mintGatewayCapability } from "./mcp-capability.js";
 import { sdkGrant } from "./mcp.js";
 import { runtimeSocketFile } from "../config/paths.js";
@@ -41,8 +41,8 @@ export async function writeComposioExecGrant({
   });
   const socket = target && runtimeSupports(target, "isolated") ? CONTAINER_SOCKET_FILE : runtimeSocketFile();
   const file = path.join(artifactRoot, `cg-composio-${randomUUID()}.json`);
-  await mkdir(artifactRoot, { recursive: true, mode: 0o700 });
-  await writeFile(file, `${JSON.stringify({ v: 1, socket, capability })}\n`, { mode: 0o600 });
+  // The container can write its artifact dir: an exclusive no-follow create (shared-files.ts).
+  writeSharedFile(artifactRoot, file, `${JSON.stringify({ v: 1, socket, capability })}\n`, { mode: 0o600 });
   const kinds = composioSessions.map((grant) => (grant.kind === "user" ? '"user"' : '"agent"')).join(" and ");
   const client = cwd ? path.join(cwd, COMPOSIO_CLIENT_REL) : COMPOSIO_CLIENT_REL;
   const prefix = `[Composio script relay for THIS turn: code in this container can call this run's Composio connections (identity ${kinds}) with no API key — \`node ${client} --grant ${file} …\`, or import it from a script and pass the grant path (CG_COMPOSIO_GRANT). The daemon runs each call; the grant stops working when this turn ends. See gateway-usage references/composio-scripts.md.]\n\n`;

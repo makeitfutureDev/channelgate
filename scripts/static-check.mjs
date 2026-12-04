@@ -13,6 +13,7 @@ import { parse } from "acorn";
 import detectGlobals from "acorn-globals";
 import { stripTypeScriptTypes } from "node:module";
 import { findSecretArtifactWrites } from "./static-secret-writes.mjs";
+import { findSharedPathCalls } from "./static-shared-paths.mjs";
 import { BASELINE_FILE, compareWithBaseline, findLayerCrossings, readBaseline } from "./static-layer-imports.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -78,6 +79,13 @@ for (const file of files.sort()) {
       } catch (e) {
         errors.push(`${file}: secret-write parse failed: ${e.message}`);
       }
+      // No plain filesystem call on a path under the artifact dir a container can write
+      // (scripts/static-shared-paths.mjs explains the rule).
+      try {
+        errors.push(...findSharedPathCalls(file, source));
+      } catch (e) {
+        errors.push(`${file}: shared-path parse failed: ${e.message}`);
+      }
     }
     // Layering: no new import of a chat system from outside it (scripts/static-layer-imports.mjs
     // explains the rule). Collected here, compared with the recorded baseline after the loop.
@@ -104,4 +112,4 @@ if (errors.length) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
-console.log(`Static check passed: ${files.length} JavaScript/TypeScript files parse, no undeclared identifiers, no secret written under an artifact dir, no new import of a chat system from outside it; whitespace is clean.`);
+console.log(`Static check passed: ${files.length} JavaScript/TypeScript files parse, no undeclared identifiers, no secret written under an artifact dir, no plain file call on a path under one, no new import of a chat system from outside it; whitespace is clean.`);

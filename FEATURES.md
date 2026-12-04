@@ -1,5 +1,57 @@
 # ChannelGate — Features
 
+## The gateway never follows a link inside a channel's runtime artifact folder (0.7.1, 2026-12-05)
+
+A channel's runtime artifact folder (`~/ChannelGate/.runtime/<platform>/<slug>`, and the project
+lane's twin) is the one host directory the daemon and the channel's container both write. Under
+rootless Podman the agent in the container is the daemon's own user, so any name in that folder
+can be replaced, at any moment, by a symbolic link to somewhere else on the host. The daemon is
+not confined, so a read or write that followed such a link acted on the host file instead.
+
+Every daemon-side read and write below that folder now goes through
+`src/gateway/shared-files.ts`, which never resolves a container-controlled name by path:
+- each directory on the way is opened with `O_DIRECTORY | O_NOFOLLOW` relative to its already
+  open parent, so a directory that is a link is refused, and a swap after the open changes
+  nothing (the descriptor names the directory, not the path);
+- a managed directory whose name holds a link or a file is replaced by a real directory, with one
+  warning in the log; the link's target is never written, re-moded or removed;
+- a write goes to an exclusive temporary file in the pinned directory and is renamed over the
+  name, which replaces a planted link's node and never its target;
+- a read opens the final name with `O_NOFOLLOW`, requires a regular file, is bounded, and treats
+  a link as "no file".
+
+What uses it:
+- **SSH sessions**: the in-container `sshd_config` and `authorized_keys`
+  (`materializeContainerSshFiles`), the host-key fingerprint read, and each developer's session
+  files (`src/gateway/ssh-session.js`: settings, MCP payload, environment, Codex files), including
+  their removal when the session ends.
+- **Editor attach**: the Claude relay file (`src/runtimes/container/vscode.js`).
+- **Codex turns**: the run's scratch directory is created and kept open for the whole turn; the
+  answer file is read through that descriptor, so the reply can only be the file Codex wrote
+  there. The secret bundle and header helpers are written the same way.
+- **Background jobs**: the log tail that is posted into the thread.
+- **Session carry between the host and a container**: staging in both directions; the drain
+  copies only regular files it opened itself, so a staged link is skipped.
+- **Per-run engine files**: the MCP config, the Composio script grant, personal and shared plugin
+  folders, and the lockdown settings copy Claude loads with `--settings`. That copy is
+  content-addressed, but "it exists" no longer counts: it is kept only when it reads back as
+  exactly what this run computed and is rewritten otherwise, so an edited copy is not the next
+  run's tool policy.
+
+`npm run check:static` enforces the rule (`scripts/static-shared-paths.mjs`): a plain `node:fs`
+call that reads, writes, creates or removes a path built from an artifact-folder root fails the
+check unless it carries a reviewed `static-check: allow-shared-path <why>` marker. Five calls
+carry one today: the two that create the base folder itself, a log under the gateway root, an
+`unlink` (which never follows a link) and a read that only feeds a digest.
+
+Not changed: the folder is still one read-write mount. A process in the container can still read
+and edit the files placed there for it; what it can no longer do is redirect the daemon. Channel
+work folders keep their own helper (`src/gateway/safe-fs.js`), where an operator's links inside
+the tree are legitimate; the voice-call history line now reads `MEMORY.md` through it as well.
+Platform scope: independent of the chat surface. Harness scope: Claude and Codex (the answer file
+is Codex's; the lockdown copy is Claude's).
+→ TEST-PLAN: The gateway never follows a link inside a channel's runtime artifact folder.
+
 ## Claude native subagent row names (0.7.1, 2026-12-04)
 
 Claude's native Agent and legacy Task progress rows use the launch's explicit name or short task

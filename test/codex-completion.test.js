@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, writeFile, readdir } from "node:fs/promises";
+import { mkdir, writeFile, readdir, readFile, rename, symlink } from "node:fs/promises";
 import path from "node:path";
 import { ensureTestEnv, tempDir } from "./helpers.js";
 import { createFakeRuntime } from "./fixtures/fake-runtime-backend.js";
@@ -183,4 +183,39 @@ test("Codex unrecovered retries and terminal failures remain failures after work
     assert.ok(error);
     assert.equal(error.details.replaySafe, false);
   }
+});
+
+// Security review 2026-12-05: the answer file sits in the artifact dir, which the container can
+// write as the daemon's own uid. The daemon read it by path, so a link planted there came back as
+// the turn's reply — any host file the daemon can read, posted into the thread.
+test("Codex never returns what a link planted on its answer file, or on its run directory, points at", async () => {
+  const outside = tempDir("cg-codex-operator-home-");
+  const hostFile = path.join(outside, "id_ed25519");
+  await writeFile(hostFile, "HOST PRIVATE KEY");
+  const outFileOf = (runtime) => runtime.spawns[0].args[runtime.spawns[0].args.indexOf("-o") + 1];
+
+  // The answer file itself is a link to a host file.
+  const linked = await simulate({ events: [message("Streamed answer"), completed], setup: (runtime) => symlink(hostFile, outFileOf(runtime)) });
+  assert.equal(linked.result.content, "Streamed answer", "the link is not read; the streamed answer stands");
+
+  // The run directory is moved away and its name is a link to a host directory that holds a file
+  // of exactly the answer file's name.
+  const swapped = await simulate({
+    events: [message("Streamed answer"), completed],
+    setup: async (runtime, artifactDir) => {
+      const outFile = outFileOf(runtime);
+      await rename(path.dirname(outFile), path.join(artifactDir, "moved-run"));
+      await symlink(outside, path.dirname(outFile));
+      await writeFile(path.join(outside, path.basename(outFile)), "HOST DIRECTORY CONTENT");
+    },
+  });
+  assert.equal(swapped.result.content, "Streamed answer", "the directory is read through the descriptor pinned at creation, not by name");
+
+  // A failed turn's partial content takes the same path.
+  const failed = await simulate({ code: 1, events: [completed], setup: (runtime) => symlink(hostFile, outFileOf(runtime)) });
+  assert.ok(failed.error);
+  assert.doesNotMatch(String(failed.error.details.partialContent || ""), /HOST/);
+
+  assert.equal(await readFile(hostFile, "utf8"), "HOST PRIVATE KEY", "and cleanup removes the planted link, never its target");
+  assert.deepEqual((await readdir(outside)).filter((name) => name === "id_ed25519"), ["id_ed25519"]);
 });
