@@ -175,11 +175,50 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
     document.addEventListener("click", (event) => { if (usageTipFor && !quickRoot.contains(event.target)) hideUsageTip(); });
     document.addEventListener("keydown", (event) => { if (event.key === "Escape") hideUsageTip(); });
   }
+  // An organization administrator's view also carries the default license and where each license
+  // is hard-coded (subscription-ui.js renders them); Make default asks first, then moves it.
+  const openHardcoded = new Set();
+  let defaultNotice = null;
+  if (subscriptionRoot) {
+    defaultNotice = document.createElement("p");
+    defaultNotice.className = "subscriptions-copy subscriptions-default-notice";
+    defaultNotice.setAttribute("role", "status");
+    defaultNotice.setAttribute("aria-live", "polite");
+    subscriptionRoot.before?.(defaultNotice);
+    subscriptionRoot.addEventListener("toggle", (event) => {
+      const id = event.target?.dataset?.hardcoded;
+      if (id) { if (event.target.open) openHardcoded.add(id); else openHardcoded.delete(id); }
+    }, true);
+    subscriptionRoot.addEventListener("click", async (event) => {
+      const target = event.target?.closest?.("[data-make-default]");
+      if (!target || ended) return;
+      const id = target.dataset.makeDefault, name = target.dataset.licenseName || id;
+      if (!browser.confirm(`Make "${name}" the default license?\n\nEvery channel and thread without a license of its own moves to it. Existing threads that are not pinned start a fresh session on it with their next message, with the thread's history carried over. Hard-coded channels and pinned threads keep their license.`)) return;
+      target.disabled = true;
+      defaultNotice.textContent = `Making ${name} the default…`;
+      try {
+        const response = await fetch(base + "/api/subscriptions/" + encodeURIComponent(id) + "/default", { method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CG-CSRF": csrf }, body: "{}" });
+        const body = await response.json().catch(() => ({}));
+        if (response.status === 401) { endAccess(); return; }
+        if (!response.ok) throw new Error(body.error || "The default license could not be changed.");
+        const moving = Number(body.threadsMoving) || 0;
+        defaultNotice.textContent = `${name} is now the default license.${moving ? ` ${moving} existing thread${moving === 1 ? "" : "s"} move${moving === 1 ? "s" : ""} to it on the next message.` : ""}`;
+        void refreshSubscriptions();
+      } catch (error) {
+        target.disabled = false;
+        defaultNotice.textContent = `${name} could not be made the default: ${error.message}`;
+      }
+    });
+  }
   function paintSubscriptions() {
     if (!subscriptionData) return;
     const subscriptions = subscriptionData.subscriptions.filter(subscriptionUi.isSubscription);
     if (quickRoot) { hideUsageTip(); quickRoot.innerHTML = subscriptionUi.summary(subscriptions); quickRoot.hidden = subscriptions.length === 0; fitSubscriptions(); }
-    if (subscriptionRoot) subscriptionRoot.innerHTML = subscriptionUi.grouped(subscriptions);
+    if (subscriptionRoot) {
+      subscriptionRoot.innerHTML = subscriptionUi.grouped(subscriptions);
+      for (const details of subscriptionRoot.querySelectorAll("details[data-hardcoded]")) if (openHardcoded.has(details.dataset.hardcoded)) details.open = true;
+    }
     if (subscriptionNotice) subscriptionNotice.textContent = subscriptions.length ? "" : "No subscription accounts connected.";
   }
   async function refreshSubscriptions() {

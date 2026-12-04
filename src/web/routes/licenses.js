@@ -22,6 +22,7 @@ import { isProviderKind } from "../../engines/license-state.js";
 import { cancelLicenseCodexLogin, licenseCodexLoginStatus, startLicenseCodexLogin } from "../../gateway/channel-codex-login.js";
 import { getChannelEntry } from "../../config/store.js";
 import { logEvent } from "../../util/logger.js";
+import { licenseDefaultFacts, makeDefaultLicense } from "../../gateway/default-license.ts";
 
 const ADMIN_UI = "admin-ui";
 // Only the fields a form may set; everything else on the record is the gateway's.
@@ -54,7 +55,16 @@ export function createLicensesRouter({ verify = verifyLicense } = {}) {
 
   router.get("/engine-licenses", async (_req, res, next) => {
     res.set("Cache-Control", "no-store");
-    try { res.json({ ok: true, catalog: licenseCatalog(), licenses: await listLicensesForApi(), removed: listRemovedBuiltinLicenses() }); } catch (error) { fail(res, next, error); }
+    try { res.json({ ok: true, catalog: licenseCatalog(), licenses: await listLicensesForApi(), removed: listRemovedBuiltinLicenses(), defaults: await licenseDefaultFacts() }); } catch (error) { fail(res, next, error); }
+  });
+
+  // Make a license the gateway default: every conversation without a license of its own — and
+  // every existing thread in it that is not pinned — moves to it (gateway/default-license.ts).
+  router.post("/engine-licenses/:id/make-default", async (req, res, next) => {
+    try {
+      const result = await makeDefaultLicense(String(req.params.id || ""), { author: ADMIN_UI });
+      res.json({ ok: true, ...result });
+    } catch (error) { fail(res, next, error); }
   });
 
   router.post("/engine-licenses", async (req, res, next) => {

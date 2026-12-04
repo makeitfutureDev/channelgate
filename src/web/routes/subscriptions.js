@@ -2,12 +2,13 @@ import express, { Router } from "express";
 import { readSubscriptionUsage } from "../../gateway/subscription-usage.js";
 import { publicSignIn, renewSubscriptionLogin, subscriptionSignIn } from "../../gateway/subscription-signin.ts";
 import { logEvent } from "../../util/logger.js";
+import { licenseDefaultFacts } from "../../gateway/default-license.ts";
 
 const ADMIN_UI = "admin-ui";
 
 // Mounted behind the existing admin identity gate, never exposed through public health/MCP.
 // The Activity dashboard reads the same usage without these admin actions.
-export function createSubscriptionsRouter({ readUsage = readSubscriptionUsage, signInFor = subscriptionSignIn, log = logEvent } = {}) {
+export function createSubscriptionsRouter({ readUsage = readSubscriptionUsage, signInFor = subscriptionSignIn, log = logEvent, readDefaults = licenseDefaultFacts } = {}) {
   const router = Router();
   const signInTarget = (req) => {
     const target = signInFor(String(req.params.engine || ""));
@@ -24,10 +25,12 @@ export function createSubscriptionsRouter({ readUsage = readSubscriptionUsage, s
     res.set("Cache-Control", "no-store");
     try {
       const usage = await readUsage();
+      let defaults = null;
+      try { defaults = await readDefaults(); } catch { /* the reading stays usable */ }
       const subscriptions = (usage.subscriptions || []).map((row) => {
         let signIn = null;
         try { signIn = publicSignIn(signInFor(row.provider)); } catch { /* the reading stays usable */ }
-        return { ...row, signIn };
+        return { ...row, signIn, defaults: defaults?.licenses?.[row.provider] || null };
       });
       res.json({ ...usage, subscriptions });
     } catch (error) { next(error); }
