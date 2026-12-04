@@ -80,6 +80,27 @@ test("General renders hostile names as text and saves the reminder preference wi
   assert.ok(find(panel, "button", "Turn off"));
 });
 
+test("General offers the pending-decision summaries switch with the configured times and saves it", async () => {
+  let data = snapshot({ general: { nudges: true, replyMentions: true, voiceAutoStart: true, followupDigests: true,
+    followupDigestSchedule: { available: true, hours: [8, 14], timeZone: "Europe/Bucharest" } } });
+  const { panel, requests, status } = browser(async (url, options) => {
+    if (options.method === "POST") {
+      data = snapshot({ general: { ...data.general, followupDigests: false } });
+      return reply({ notice: "Pending-decision summaries are off.", settings: data });
+    }
+    return reply(data);
+  });
+  await flush();
+  assert.ok(panel.all().some((n) => n.text === "Pending-decision summaries"), "the card is rendered");
+  assert.ok(find(panel, "p", "A direct message listing every thread where the agent is waiting on your decision, sent at 08:00 and 14:00 (Europe/Bucharest). Only sent when something is waiting. /pending still shows the list on demand."));
+  const offButtons = panel.all().filter((n) => n.tag === "button" && n.textContent === "Turn off");
+  assert.equal(offButtons.length, 4, "reminders, summaries, mentions and voice clips are all on");
+  offButtons[1].listeners.click();
+  await flush();
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), { action: "followupDigests", enabled: false });
+  assert.equal(status.textContent, "Pending-decision summaries are off.");
+});
+
 test("a refused save keeps the form and the non-secret fields, empties the write-only value, and shows the reason beside it", async () => {
   const { panel, nav, requests } = browser(async (url, options) => options.method === "POST"
     ? reply({ error: "\"PATH\" is reserved.", field: "name" }, 400) : reply(snapshot()), { hash: "#variables" });

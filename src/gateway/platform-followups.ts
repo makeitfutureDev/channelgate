@@ -16,6 +16,7 @@
 // Robot (activation) reactions never count as an acknowledgement — only the ✅ intent does.
 import { getUsers as loadUsers } from "../config/store.js";
 import { getFollowupRemindersEnabled, getFollowupDigestHours, getFollowupTimeZone, userNudgesEnabled } from "../config/settings.js";
+import { userFollowupDigestsEnabled } from "../config/user-preferences.js";
 import { getDb, metaGet, metaSet } from "../db/index.js";
 import { logEvent } from "../util/logger.js";
 import { liveConnector } from "../platforms/live.js";
@@ -253,7 +254,7 @@ export async function sendPlatformNudge(rec: NudgeRecord, { nowMs, thresholdMs, 
 const slotKey = (platform: string, hour: number): string => `followup_digest_last:${platform}:${hour}`;
 
 export async function runPlatformDigestTick({ now = nowInTz(getFollowupTimeZone()), connectorFor = liveConnector, platforms = PLATFORM_IDS, users = getUsers }:
-  { now?: { dateKey: string; hour: number; minute: number }; connectorFor?: (platform: string) => Connector | null; platforms?: readonly string[]; users?: () => Promise<Record<string, { platform?: string; approved?: boolean; isAdmin?: boolean }>> } = {}): Promise<number> {
+  { now?: { dateKey: string; hour: number; minute: number }; connectorFor?: (platform: string) => Connector | null; platforms?: readonly string[]; users?: () => Promise<Record<string, { platform?: string; approved?: boolean; isAdmin?: boolean; followupDigests?: boolean }>> } = {}): Promise<number> {
   if (!getFollowupRemindersEnabled()) return 0;
   let sent = 0;
   for (const platform of platforms) {
@@ -266,6 +267,7 @@ export async function runPlatformDigestTick({ now = nowInTz(getFollowupTimeZone(
     for (const h of due) metaSet(slotKey(platform, h), now.dateKey);
     for (const [userId, user] of Object.entries(await users())) {
       if (user?.platform !== platform || !(user.approved || user.isAdmin)) continue;
+      if (!userFollowupDigestsEnabled(user)) continue;
       if (await sendPlatformDigest(connector, userId)) sent++;
     }
   }

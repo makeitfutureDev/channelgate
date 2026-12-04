@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- Activity → Settings → General has a **Pending-decision summaries** switch: each person can turn
+  off the twice-daily "I'm waiting on your decision" direct message on Slack, Teams and Google
+  Chat. It stays on by default; `/pending` still shows the list on demand.
 - `sync_skill_sources` (and the admin API's folder-source sync result) reports how many skills
   were unchanged as a number again; a re-sync of a folder source used to say
   "[object Object] unchanged".
