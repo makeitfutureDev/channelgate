@@ -848,6 +848,20 @@ with the app, both engines configured; the gateway Public URL set.
   `recipient_user_id` error and no `chat.startStream` rate-limit retry for the first run; the second
   run's answer streams live.
 
+## Run API refusals while Slack membership is re-verified (0.7.1, 2026-12-04)
+
+- [x] `test/api-run-membership-refusal.test.ts` (real route + the web error handler, no engine): with
+  Slack membership invalidated (what a reconnect does), two concurrent valid `POST /api/runs` to a
+  registered Slack channel each answer 503 `{ok:false}` whose `error` names the membership check
+  and says to retry — never `{"error":"bad request"}` — and create no job; a channel archived
+  because the bot was removed answers 409 with "archived because the bot was removed".
+- [ ] UNEXECUTED live, engine-independent (refused before any engine is chosen): as an admin, save
+  any setting in Settings (it reconnects Slack), and within one second `POST /api/runs`
+  `{"message":"Reply OK.","channel":"<private QA Auto channel>","harness":"claude"}` with the run
+  API key. Pass: either 202 (verification already finished) or 503 whose `error` says the
+  membership is being verified again and to retry; never 409 `bad request`; a retry a few seconds
+  later is accepted. Repeat with `"harness":"codex"`.
+
 ## API runs post into Google Chat spaces (0.7.1, 2026-11-25)
 
 - [x] `test/api-runs-chat-platforms.test.js` (real driver, stub engine, fake container backend,

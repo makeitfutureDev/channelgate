@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- The run API no longer answers a run refused during Slack membership re-verification (right after
+  Slack reconnects, for example after an admin saves Settings) with a bare 409 "bad request": it
+  answers 503 with a message to retry shortly. A channel archived because the bot was removed
+  answers 409 with that reason.
 - Refusing an unapproved harness now names the approved choices in run API responses and
   background-agent results, using the same message as a typed directive. Channel/thread settings,
   scheduled runs and nested/editor Claude sign-in diagnostics share it; API status and error
