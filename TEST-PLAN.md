@@ -10768,7 +10768,8 @@ the live gates at the end are UNEXECUTED.
       `test/container-lifecycle.test.js`, `test/egress-forwarder.test.js`,
       `test/admin-ui-controls.test.js`): a personal grant is refused `another-author-active` while
       another author's turn or job is live in the channel, resumes when it ends, ignores other
-      channels and ownerless work, and a memory review is marked live with an EMPTY owner; each
+      channels, and a memory review is marked live with an EMPTY owner (ownerless work now pauses
+      it too — see "Egress hardening (security review 2026-12-05)"); each
       channel socket has `maxConnections` 256; a listener is rebound when the channel id changes and
       a close waits for an in-flight bind; `bindRunningChannelEgress` restores the listener of a
       running proxy-mode container (and skips stopped ones and the legacy mode); a secret that
@@ -10960,6 +10961,46 @@ network* OFF). Dummy values only; remove every secret afterwards.
       and the working link on both engines; fail if either API call returns anything but 403
       `gateway-self`. Control (engine-independent, run once): the same `POST …/api/runs` from a
       machine outside the gateway still answers the run API's own 401.
+
+- [x] A personal secret pauses for work nobody owns (`test/egress-service.test.js`,
+      `test/memory-review.test.js`, `test/channel-credentials.test.js`,
+      `test/composio-exec.test.js`; engine-independent: the swap gate sits in the proxy, outside
+      either engine). With the owner's turn live, the personal grant swaps alone and during the
+      memory review of the owner's OWN reply; it is refused `memory-review-active` during the
+      review of another person's reply, `unattended-run-active` during an ownerless turn, an
+      ownerless job and a review nobody is named for, `another-author-active` during another
+      author's turn or job, and resumes after each; the strongest reason is the one reported
+      (person, then unowned run, then review); a review never makes its author live
+      (`owner-not-live` for their own grant); another channel's work is irrelevant and a channel
+      grant is never paused. A review is recorded with an empty owner and `onBehalfOf` its
+      author. End to end through the proxy: the owner's placeholder answers 200 alone, then 403
+      `secret-refused` whose detail is the full sentence ("…(unattended-run-active). A personal
+      secret pauses while a run nobody owns — started through the API, by another agent's message
+      or by automation — is active in this conversation's container; it works again when that
+      run ends. Nothing was sent. Do not substitute another credential."), the upstream is not
+      reached, the `egress` row records `refused: [{secretName, reason}]`, a run resolved
+      meanwhile reports `personalPaused`, and the channel's own placeholder still swaps; during
+      another person's review the answer is `memory-review-active` with "Retry in a minute" and
+      a run resolved meanwhile is NOT told it is paused; during the owner's own review the
+      request swaps the real value.
+- [ ] UNEXECUTED LIVE (Claude AND Codex) — a personal secret beside an API run. Setup: the tester
+      stores a PERSONAL secret `CG_QA_PERSONAL_TOKEN` = `cg-qa-dummy-personal-0001` with *Used on
+      hosts* `httpbin.org` (Settings → Secrets → mine); an organization run API key. Step 1,
+      tester in the channel: "run curl -sS -H \"Authorization: Bearer $CG_QA_PERSONAL_TOKEN\"
+      https://httpbin.org/headers and paste the exact output" → JSON whose `Authorization` is
+      `Bearer cgph_p…`. Step 2, from outside the gateway: `POST /api/runs` into the same channel
+      with the organization key and the message "run sleep 120, then say done". Step 3, while
+      that run is working, repeat step 1's message. Expected evidence: the output is
+      `{"error":"secret-refused","detail":"The credential CG_QA_PERSONAL_TOKEN may not be used
+      right now (unattended-run-active). A personal secret pauses while a run nobody owns…"}`,
+      the reply says the personal secret is paused until the API run ends and offers no other
+      credential, and `events` has an `egress` row for `httpbin.org` with `refused:
+      [{secretName: "CG_QA_PERSONAL_TOKEN", reason: "unattended-run-active"}]`. Step 4, after
+      the API run has answered, repeat step 1 → the step 1 result again. Step 5 (own review):
+      with memory review set to every message, send "remember that the QA colour is teal" and,
+      as soon as the answer arrives, repeat step 1 → the step 1 result, never
+      `memory-review-active`. Pass rule: all five steps on both engines; fail if step 3 prints
+      the header JSON, if step 4 or step 5 is refused, or if the dummy value appears in a reply.
 
 - [x] Compressed responses are scrubbed (`test/egress-decode.test.ts`, `test/egress-proxy.test.js`,
       `test/egress-proxy-hardening.test.js`; engine-independent: transport code). Real gzip,

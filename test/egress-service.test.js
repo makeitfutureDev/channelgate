@@ -457,29 +457,106 @@ test("another developer attached over SSH: the author's personal placeholder is 
   }
 });
 
-test("a personal grant pauses while ANOTHER author has a turn or job in the channel; ownerless work does not pause it", () => {
+test("a personal grant pauses while work that is not its owner's is live: another author, a run nobody owns, another person's review", () => {
   const ctx = { channelId: "C_AUTHORS", slug: "c-authors", platform: "slack" };
   const personal = { scope: "personal", channelId: "C_AUTHORS", owner: "U_OWNER" };
   const mine = liveness.markLive({ channelId: "C_AUTHORS", ownerId: "U_OWNER", kind: "turn", id: "mine" });
+  const during = (entry, expected, why) => {
+    const release = liveness.markLive({ channelId: "C_AUTHORS", ...entry });
+    try { assert.deepEqual(service.canUseGrant(personal, ctx), expected, why); } finally { release(); }
+    assert.deepEqual(service.canUseGrant(personal, ctx), { ok: true }, `resumes afterwards: ${why}`);
+  };
   try {
     assert.deepEqual(service.canUseGrant(personal, ctx), { ok: true });
-    const review = liveness.markLive({ channelId: "C_AUTHORS", ownerId: "", kind: "review", id: "r" });
-    assert.deepEqual(service.canUseGrant(personal, ctx), { ok: true }, "a memory review carries no personal env and pauses nothing");
+    // The review that follows the owner's OWN reply is the tail of their turn: their next message
+    // must not be refused its personal secrets because of it.
+    during({ ownerId: "", onBehalfOf: "U_OWNER", kind: "review", id: "r-own" }, { ok: true }, "the owner's own review");
+    assert.equal(liveness.foreignWorkIn("C_AUTHORS", "U_OWNER"), "");
+    // Everything else that is not the owner's is another process in the shared container.
+    during({ ownerId: "", onBehalfOf: "U_OTHER", kind: "review", id: "r-theirs" }, { ok: false, reason: "memory-review-active" }, "another person's review");
+    during({ ownerId: "", kind: "review", id: "r-nobody" }, { ok: false, reason: "unattended-run-active" }, "a review nobody is named for");
+    during({ ownerId: "", kind: "turn", id: "api-thread" }, { ok: false, reason: "unattended-run-active" }, "a run-API, agent-message or automation turn");
+    during({ ownerId: "", kind: "job", id: "j-nobody" }, { ok: false, reason: "unattended-run-active" }, "an ownerless job");
+    during({ ownerId: "U_OTHER", kind: "turn", id: "theirs" }, { ok: false, reason: "another-author-active" }, "another author's turn");
+    during({ ownerId: "U_OTHER", kind: "job", id: "j" }, { ok: false, reason: "another-author-active" }, "another author's job");
+    // A review never makes its author live: it wakes nobody's personal grants.
+    assert.equal(liveness.isOwnerLive("C_AUTHORS", "U_OTHER"), false);
+    during({ ownerId: "", onBehalfOf: "U_OTHER", kind: "review", id: "r-wake" }, { ok: false, reason: "memory-review-active" }, "…and a review on someone's behalf does not make them live");
+    assert.deepEqual(service.canUseGrant({ ...personal, owner: "U_OTHER" }, ctx), { ok: false, reason: "owner-not-live" });
+
+    // The strongest reason is the one reported: a person, then an unowned run, then a review.
+    const review = liveness.markLive({ channelId: "C_AUTHORS", ownerId: "", onBehalfOf: "U_OTHER", kind: "review", id: "r2" });
+    const api = liveness.markLive({ channelId: "C_AUTHORS", ownerId: "", kind: "turn", id: "api2" });
+    assert.equal(liveness.foreignWorkIn("C_AUTHORS", "U_OWNER"), "unattended");
+    const theirs = liveness.markLive({ channelId: "C_AUTHORS", ownerId: "U_OTHER", kind: "turn", id: "theirs2" });
+    assert.equal(liveness.foreignWorkIn("C_AUTHORS", "U_OWNER"), "person");
+    assert.equal(liveness.otherOwnerActive("C_AUTHORS", "U_OWNER"), true);
+    theirs(); api();
+    assert.equal(liveness.foreignWorkIn("C_AUTHORS", "U_OWNER"), "review");
     review();
-    const theirs = liveness.markLive({ channelId: "C_AUTHORS", ownerId: "U_OTHER", kind: "turn", id: "theirs" });
-    assert.deepEqual(service.canUseGrant(personal, ctx), { ok: false, reason: "another-author-active" });
-    theirs();
-    const job = liveness.markLive({ channelId: "C_AUTHORS", ownerId: "U_OTHER", kind: "job", id: "j" });
-    assert.deepEqual(service.canUseGrant(personal, ctx), { ok: false, reason: "another-author-active" });
-    job();
-    assert.deepEqual(service.canUseGrant(personal, ctx), { ok: true }, "resumes when the other author's work ends");
-    const elsewhere = liveness.markLive({ channelId: "C_ELSEWHERE", ownerId: "U_OTHER", kind: "turn", id: "e" });
+    assert.equal(liveness.otherOwnerActive("C_AUTHORS", "U_OWNER"), false);
+
+    const elsewhere = liveness.markLive({ channelId: "C_ELSEWHERE", ownerId: "", kind: "turn", id: "e" });
     assert.deepEqual(service.canUseGrant(personal, ctx), { ok: true }, "another channel's work is irrelevant");
     elsewhere();
-    // Channel grants are shared by design: another author's work does not pause them.
-    const other = liveness.markLive({ channelId: "C_AUTHORS", ownerId: "U_OTHER", kind: "turn", id: "o" });
+    // Channel grants are shared by design: nobody else's work pauses them.
+    const other = liveness.markLive({ channelId: "C_AUTHORS", ownerId: "", kind: "turn", id: "o" });
     assert.deepEqual(service.canUseGrant({ scope: "channel", channelId: "C_AUTHORS" }, ctx), { ok: true });
     other();
+  } finally {
+    mine();
+  }
+});
+
+// The proxy end to end: while a run nobody owns is live in the channel's container, the author's
+// personal placeholder is refused with a sentence that says what it is waiting for, the run that
+// starts now is told its personal secrets are paused, and the same request passes once it ends.
+test("a run nobody owns in the channel: the author's personal placeholder is refused with the reason, then swaps again", async () => {
+  const { setUser } = await import("../src/config/store.js");
+  const { patchUserEnv } = await import("../src/config/scoped-env.js");
+  const AUTHOR = "U_EGSVC_AUTHOR_C";
+  await setUser(AUTHOR, { name: "C", approved: true });
+  await patchUserEnv(AUTHOR, { set: { name: "C_PERSONAL_KEY", value: "c-personal-real-value-0001", hosts: ["upstream.test"] } });
+  const meta = await getChannelMeta(entry.slug);
+  const mine = liveness.markLive({ channelId: CHANNEL, ownerId: AUTHOR, kind: "turn", id: "c-turn" });
+  try {
+    const turn = await grants.resolveEgressRunEnv({ meta, channelId: CHANNEL, authorId: AUTHOR, target });
+    const placeholder = turn.env.C_PERSONAL_KEY;
+    assert.match(placeholder, /^cgph_p[a-z2-7]{32}$/);
+    assert.equal(turn.personalPaused, false);
+    assert.equal((await request({ headers: { authorization: `Bearer ${placeholder}` } })).status, 200, "alone, the owner's secret is swapped");
+
+    // A run started through the API (or by an agent message, or by automation) carries no owner.
+    const api = liveness.markLive({ channelId: CHANNEL, ownerId: "", kind: "turn", id: "api-thread" });
+    const before = seen.length;
+    const refused = await request({ headers: { authorization: `Bearer ${placeholder}` } });
+    assert.equal(refused.status, 403);
+    assert.deepEqual(JSON.parse(refused.body), {
+      error: "secret-refused",
+      detail: "The credential C_PERSONAL_KEY may not be used right now (unattended-run-active). A personal secret pauses while a run nobody owns — started through the API, by another agent's message or by automation — is active in this conversation's container; it works again when that run ends. Nothing was sent. Do not substitute another credential.",
+    });
+    assert.equal(seen.length, before, "the upstream never saw the request");
+    assert.deepEqual(egressEvents().at(-1).data.refused, [{ secretName: "C_PERSONAL_KEY", reason: "unattended-run-active" }]);
+    assert.equal((await grants.resolveEgressRunEnv({ meta, channelId: CHANNEL, authorId: AUTHOR, target })).personalPaused, true, "a run that starts now is told");
+    // The channel's own placeholder is not personal and is not paused.
+    assert.equal((await request({ headers: { authorization: `Bearer ${PLACEHOLDER}` } })).status, 200);
+    api();
+
+    // Another person's memory review: refused for the moment with "retry", and a run that starts
+    // meanwhile is NOT told its secrets are paused — the review is over before that would help.
+    const review = liveness.markLive({ channelId: CHANNEL, ownerId: "", onBehalfOf: "U_EGSVC_SOMEONE", kind: "review", id: "their-review" });
+    const briefly = await request({ headers: { authorization: `Bearer ${placeholder}` } });
+    assert.equal(briefly.status, 403);
+    assert.match(JSON.parse(briefly.body).detail, /^The credential C_PERSONAL_KEY may not be used right now \(memory-review-active\)\. A personal secret pauses for the moment: the short memory review that follows another person's reply is running[^.]*\. Retry in a minute\./);
+    assert.equal((await grants.resolveEgressRunEnv({ meta, channelId: CHANNEL, authorId: AUTHOR, target })).personalPaused, false);
+    review();
+
+    // The author's own review does not stand in their way.
+    const own = liveness.markLive({ channelId: CHANNEL, ownerId: "", onBehalfOf: AUTHOR, kind: "review", id: "own-review" });
+    const ok = await request({ headers: { authorization: `Bearer ${placeholder}` } });
+    assert.equal(ok.status, 200);
+    assert.equal(seen.at(-1).headers.authorization, "Bearer c-personal-real-value-0001");
+    own();
   } finally {
     mine();
   }

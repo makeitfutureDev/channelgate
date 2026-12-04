@@ -228,7 +228,11 @@ These channel modes do not leave the container. The separate organization-admin-
   If a hidden secret really needs its real value (it is used outside HTTPS), `set_secret_mode`
   readable posts a durable card the same tier approves. A 403 `secret-refused` from the proxy names the secret and the reason
   (`channel-idle`, `owner-not-live`, `another-author-active`, `another-person-ssh-session`,
-  `approval-required`) — report it; never try to route around the proxy.
+  `unattended-run-active`, `memory-review-active`, `approval-required`) — report it; never try to
+  route around the proxy. The four middle reasons are PAUSES of a personal secret while work that
+  is not its owner's runs in the conversation's container (another person's turn, job or SSH
+  session; a run nobody owns, such as an API run; briefly, the memory review after another
+  person's reply): say so and retry when that work has ended.
 
 ## Admin access, the container, and `/sudo` (read this before diagnosing "file not found")
 

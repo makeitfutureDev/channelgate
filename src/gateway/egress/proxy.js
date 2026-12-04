@@ -71,6 +71,15 @@ export const RESPONSE_HEADER_TIMEOUT_MS = 60_000;
 export const TUNNEL_MODE_HEADER = "X-ChannelGate-Tunnel";
 // Refusals that are about load or time, not policy, get their own status codes.
 const REFUSAL_STATUS = { "too-many-lookups": 503, "dns-timeout": 504 };
+// Why a personal secret is paused, for the reasons the swap gate gives (service.js canUseGrant).
+// The container is shared, so a personal secret is used only while nobody else's work runs in it.
+const PAUSE_TAIL = "Nothing was sent. Do not substitute another credential.";
+const PAUSE_HINTS = Object.freeze({
+  "another-author-active": `A personal secret pauses while another person's turn or background job runs in this conversation's container; it works again when that ends. ${PAUSE_TAIL}`,
+  "another-person-ssh-session": `A personal secret pauses while another person has an SSH session open in this conversation's container; it works again when they disconnect. ${PAUSE_TAIL}`,
+  "unattended-run-active": `A personal secret pauses while a run nobody owns — started through the API, by another agent's message or by automation — is active in this conversation's container; it works again when that run ends. ${PAUSE_TAIL}`,
+  "memory-review-active": `A personal secret pauses for the moment: the short memory review that follows another person's reply is running in this conversation's container. Retry in a minute. ${PAUSE_TAIL}`,
+});
 const statusFor = (category) => REFUSAL_STATUS[category] || 403;
 
 // "host:port" / "[v6]:port" → { hostname, port } or null.
@@ -372,7 +381,8 @@ export function createEgressProxy({
 
   // One sentence per refusal reason: a request can be refused for several (a hidden secret awaiting
   // approval for this server beside a personal one whose owner is not working here), and each
-  // needs its own remedy — only the approval one has a card.
+  // needs its own remedy — only the approval one has a card. A PAUSE says what it is waiting for:
+  // read bare, "may not be used right now" sends an agent hunting for another credential.
   function deniedDetail(refused, unavailable) {
     const denied = refused.filter((r) => r.denied);
     if (!denied.length) return null;
@@ -396,7 +406,10 @@ export function createEgressProxy({
       if (!byReason.has(r.reason)) byReason.set(r.reason, []);
       byReason.get(r.reason).push(r);
     }
-    for (const [reason, list] of byReason) sentences.push(`The credential ${namesOf(list)} may not be used right now (${reason}).`);
+    for (const [reason, list] of byReason) {
+      const hint = Object.hasOwn(PAUSE_HINTS, reason) ? PAUSE_HINTS[reason] : "";
+      sentences.push(`The credential ${namesOf(list)} may not be used right now (${reason}).${hint ? ` ${hint}` : ""}`);
+    }
     return sentences.join(" ");
   }
 

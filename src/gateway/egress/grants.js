@@ -431,7 +431,8 @@ function strictSetting(target) {
 // hidden real value plus, when the proxy is active, every placeholder this run holds (token and
 // core). Readable variables have no placeholder and may appear in replies and job output.
 // `personalPaused` is true when the author holds personal PLACEHOLDERS that the proxy will refuse
-// right now because a DIFFERENT person has an SSH session open in the channel (liveness.js) — the
+// right now because work that is not theirs is live in the channel — another person's SSH session,
+// turn or job, or a run nobody owns (liveness.js) — the
 // per-attempt credential note says so instead of letting the agent chase a 403. A snapshot at
 // resolve time: the proxy re-checks on every request.
 //
@@ -542,12 +543,14 @@ export async function resolveEgressRunEnv({ meta = {}, channelId = "", authorId 
   let personalPaused = false;
   if (channelKey && personalOwner && Object.keys(placeholders).some((name) => scopes[name] === "personal")) {
     // Imported lazily: liveness.js reads the SSH broker, whose import graph reaches back here.
-    // Paused for the same two reasons the proxy refuses (service.js canUseGrant): another person's
-    // SSH session, or another author's live turn or job in this channel.
+    // Paused for the reasons the proxy refuses (service.js canUseGrant): another person's SSH
+    // session, another author's live turn or job in this channel, or a run nobody owns. The memory
+    // review of another person's reply pauses a swap too, but it is over in moments, so it is not
+    // worth telling a run that starts now that its secrets are paused: the proxy's 403 says "retry".
     const liveness = await import("./liveness.js");
     const otherSshOpen = deps.otherSshOpen || liveness.otherSshOpen;
-    const otherOwnerActive = deps.otherOwnerActive || liveness.otherOwnerActive;
-    personalPaused = Boolean(otherSshOpen(channelKey, personalOwner) || otherOwnerActive(channelKey, personalOwner));
+    const foreign = (deps.foreignWorkIn || liveness.foreignWorkIn)(channelKey, personalOwner);
+    personalPaused = Boolean(otherSshOpen(channelKey, personalOwner) || (foreign && foreign !== "review"));
   }
   // Every placeholder this run holds is redacted from its output like the hidden value behind it
   // (owner decision, QA CTR-08): the token as injected AND its core, so a shaped token without the

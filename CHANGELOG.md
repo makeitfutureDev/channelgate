@@ -2,6 +2,16 @@
 
 ## 0.7.1 — in development
 
+- Security: a personal secret now also pauses while a run nobody owns is working in the same
+  conversation — a run started through the run API with the organization key, by another
+  agent's message or by a meeting-transcript automation — and, for the moment it takes, during
+  the memory review that follows another person's reply. Until now only another person's turn,
+  background job or SSH session paused it. The refusal says what the secret is waiting for
+  (`403 unattended-run-active` or `memory-review-active`) and it works again when that run
+  ends; the memory review after your own reply does not pause your secrets. If a conversation
+  receives long API runs while people use personal secrets there, give the automation its own
+  conversation or store the credential as a conversation secret.
+
 - Security: a channel can no longer call the gateway that runs it. Requests from a channel
   container to the gateway's own Public URL — the run API, the admin API, approval links, upload
   and editor pages, the skills endpoint — are now refused with `403 gateway-self`; only a public

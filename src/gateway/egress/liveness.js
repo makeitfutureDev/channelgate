@@ -5,10 +5,12 @@
 //   • channel / organization / relay grants swap only while the channel has SOME live work — a
 //     turn, a background job, a memory review or an SSH session. A container with nothing live has
 //     no business talking to a credentialed API.
-//   • a PERSONAL grant swaps only while its OWNER has live work in that channel, and never while a
-//     DIFFERENT person has live work there — a turn, a background job or an SSH session (the
-//     container is shared, so another author's process could otherwise drive the owner's personal
-//     token while the owner's turn is running).
+//   • a PERSONAL grant swaps only while its OWNER has live work in that channel, and never while
+//     work that is NOT the owner's is live there (`foreignWorkIn`): another person's turn,
+//     background job or SSH session, a run nobody owns (the run API, an agent message, automation),
+//     or the memory review of another person's reply. The container is shared, so any of those
+//     processes could otherwise drive the owner's personal token while the owner's turn is running.
+//     The one exception is the review that follows the owner's OWN reply.
 //   • a THREAD grant (a thread-scope variable, gateway/thread-settings.js) swaps only while work of
 //     THAT thread is live — its turns, its background agents and jobs, which carry the thread they
 //     take their settings from — and never while any OTHER work is live in the channel: another
@@ -24,7 +26,7 @@ import { liveSshSessions } from "../ssh-broker.js";
 
 export const LIVE_KINDS = Object.freeze(["turn", "job", "ssh", "review"]);
 
-const live = new Map(); // key → { channelId, ownerId, kind, id, threadKey, since }
+const live = new Map(); // key → { channelId, ownerId, onBehalfOf, kind, id, threadKey, since }
 // channel → when its LAST live entry was released. The run-capability check (capability-liveness.js)
 // allows a short grace after that moment: the engine's final tool call and the daemon's release of
 // the turn are not ordered by a lock, so a call that was in flight when the turn ended must still
@@ -38,13 +40,16 @@ let sshSource = () => liveSshSessions();
 // both call it.
 // `threadKey` is the thread whose settings the work runs with (a turn's own thread by default; a
 // background agent or job passes its signed source thread). Work with none is never a thread's.
-export function markLive({ channelId, ownerId = "", kind, id = "", threadKey = "" } = {}) {
+// `onBehalfOf` names the person an OWNERLESS entry follows from — today only a memory review, the
+// tail of that person's turn. It never makes them "live" (a review wakes nobody's personal
+// grants); it only keeps their own review from counting as somebody else's work against them.
+export function markLive({ channelId, ownerId = "", onBehalfOf = "", kind, id = "", threadKey = "" } = {}) {
   if (!LIVE_KINDS.includes(kind)) throw new Error(`unknown liveness kind: ${kind}`);
   const channel = String(channelId || "");
   if (!channel) return () => {};
   const key = `${kind}:${id || randomUUID()}:${randomUUID()}`;
   const thread = String(threadKey || (kind === "turn" ? id : "") || "");
-  live.set(key, { channelId: channel, ownerId: String(ownerId || ""), kind, id: String(id || ""), threadKey: thread, since: Date.now() });
+  live.set(key, { channelId: channel, ownerId: String(ownerId || ""), onBehalfOf: String(onBehalfOf || ""), kind, id: String(id || ""), threadKey: thread, since: Date.now() });
   let released = false;
   return () => {
     if (released) return;
@@ -156,17 +161,42 @@ export function isOwnerLive(channelId, ownerId) {
   return sshSessionsIn(channel).some((session) => String(session.userId || "") === owner);
 }
 
-// Is a DIFFERENT person working in this channel right now — a turn, a background job or an SSH
-// session with a non-empty owner that is not `ownerId`? Ownerless work (a memory review, an HTTP
-// run-API turn, which carries no personal scope) does not count.
-export function otherOwnerActive(channelId, ownerId) {
+// What work that is NOT `ownerId`'s own is live in this channel right now? Every process in the
+// container runs as the same uid and shares the channel's egress socket, so any of them could
+// present a personal placeholder it read from another process:
+//   "person"     — another person's turn, background job or SSH session;
+//   "unattended" — work nobody owns: a turn or job with no owner (a run started through the HTTP
+//                  run API, by another agent's message or by automation — full-tool runs whose
+//                  text nobody in this conversation typed), or a review nobody is named for;
+//   "review"     — only the memory review of ANOTHER person's reply (short, reduced tools);
+//   ""           — nothing.
+// The strongest answer wins, in that order. The memory review that follows the owner's OWN reply
+// is not foreign work: it is the tail of their turn, and counting it would refuse the owner's
+// personal secrets in the very next message they send (security review 2026-12-05, rec. 18).
+export function foreignWorkIn(channelId, ownerId) {
   const channel = String(channelId || "");
   const owner = String(ownerId || "");
-  if (!channel) return false;
+  if (!channel) return "";
+  let found = "";
   for (const entry of live.values()) {
-    if (entry.channelId === channel && entry.ownerId && entry.ownerId !== owner) return true;
+    if (entry.channelId !== channel) continue;
+    if (entry.ownerId) {
+      if (entry.ownerId !== owner) return "person";
+      continue;
+    }
+    if (entry.kind === "review" && entry.onBehalfOf) {
+      if (entry.onBehalfOf !== owner && !found) found = "review";
+      continue;
+    }
+    found = "unattended";
   }
-  return sshSessionsIn(channel).some((session) => session.userId && String(session.userId) !== owner);
+  if (sshSessionsIn(channel).some((session) => session.userId && String(session.userId) !== owner)) return "person";
+  return found;
+}
+
+// Is ANY work other than this person's own live in the channel (see foreignWorkIn)?
+export function otherOwnerActive(channelId, ownerId) {
+  return foreignWorkIn(channelId, ownerId) !== "";
 }
 
 // Is a DIFFERENT person's SSH session open in this channel?

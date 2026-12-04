@@ -142,7 +142,7 @@ export function createComposioExecHandler({
     }
     // A person's accounts are theirs: never while someone else is working in this container.
     if (kind !== "agent" && otherPersonActive(claims.channelId, claims.authorId)) {
-      fail("Another person is working in this conversation right now; personal Composio identities pause until they finish. Retry later.");
+      fail("Someone else's work is running in this conversation right now (another person's, or a run nobody owns); personal Composio identities pause until it ends. Retry later.");
     }
     return { userId, kind };
   }
@@ -205,7 +205,7 @@ export function createComposioExecHandler({
     },
     async users(claims, request, sdk) {
       if (!(await adminWide(claims))) fail("Listing every user's connections is only for an admin, in a channel with Admin mode on.");
-      if (otherPersonActive(claims.channelId, claims.authorId)) fail("Another person is working in this conversation right now; retry when they finish.");
+      if (otherPersonActive(claims.channelId, claims.authorId)) fail("Someone else's work is running in this conversation right now (another person's, or a run nobody owns); retry when it ends.");
       const toolkit = request.toolkit === undefined ? "" : String(request.toolkit).toLowerCase();
       if (toolkit && !TOOLKIT_RE.test(toolkit)) fail("Invalid toolkit slug.");
       const out = [];

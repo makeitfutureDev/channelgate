@@ -552,9 +552,17 @@ the real value only on that secret's declared hosts and headers — GitHub, Verc
 and Composio token names have built-in rules; any other secret is protected once an admin fills
 **Used on hosts** in the secrets editor (or passes `hosts` to `set_secret`) — and only while the
 channel has live work (a turn, a background job, a memory review or an SSH session); a personal
-secret additionally only while its owner is the one working there and NO other person has live
-work there — another author's turn, background job or SSH session pauses it (`403
-another-author-active` / `another-person-ssh-session`) until that work ends. Everything else about
+secret additionally only while its owner is the one working there and NO work that is not theirs
+is live there. Another author's turn, background job or SSH session pauses it (`403
+another-author-active` / `another-person-ssh-session`); so does a run nobody owns — a run started
+through the run API with the organization key, by another agent's message or by a
+meeting-transcript automation (`403 unattended-run-active`) — and, for the moment it takes, the
+memory review that follows another person's reply (`403 memory-review-active`). The review that
+follows the owner's own reply does not pause their secrets. The pause ends when that work ends,
+and each refusal says in a sentence what it is waiting for. If a channel receives long run API
+runs while people use personal secrets in it, expect those secrets to pause for the length of
+each run: give the automation its own channel, or store the credential as a channel secret.
+Everything else about
 a placeholder is forwarded unchanged: a placeholder sent to a host it was not declared for arrives
 as the useless string it is. When declaring **Used on hosts**, avoid multi-tenant suffixes such as
 `*.vercel.app`, `*.herokuapp.com` or `*.github.io`: a wildcard there covers every other customer's

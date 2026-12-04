@@ -9746,9 +9746,19 @@ are retired, bullet by bullet; everything else stands.
   value per request from the store that owns it (rotation is live; the relay cached 60 s), and only
   while `canUse` passes: the placeholder's own channel (the organization's from any), live work in
   that channel (a turn, a job, a review or an SSH session — `liveness.js`), and for a personal
-  secret its OWNER live there with NO other person's turn, job or SSH session live there (403
-  `another-author-active` / `another-person-ssh-session`; a memory review is ownerless and pauses
-  nothing). Removing a secret revokes its placeholder (the config-change listener, every run's own
+  secret its OWNER live there with NO work that is not the owner's live there
+  (`liveness.foreignWorkIn`): another person's turn, job or SSH session (403
+  `another-author-active` / `another-person-ssh-session`), a run nobody owns — an organization-key
+  run API run, an agent message, a meeting-transcript automation — (403 `unattended-run-active`),
+  or the memory review of another person's reply (403 `memory-review-active`, "retry in a
+  minute"). Every such process shares the container and the channel's egress socket, so it could
+  present a placeholder it read from the owner's process. The one exception is the review that
+  follows the owner's OWN reply: a review is ownerless (it wakes nobody's personal secrets) but
+  records whose reply it follows, so the owner's next message is not refused because of it. Each
+  pause reason is answered with a sentence saying what the secret is waiting for and that nothing
+  was sent; a run that starts while a person's or an unowned run's work is live is told its
+  personal secrets are paused. The Composio script relay pauses personal identities by the same
+  rule. Removing a secret revokes its placeholder (the config-change listener, every run's own
   reconcile — keyed by the STORED names, so a secret that briefly resolves empty keeps its
   placeholder — and the resolver itself); re-adding mints a new one. Limits: a Qwen provider key and
   a daemon `CODEX_API_KEY` still reach a proxy-mode container raw (Codex's own sign-in is the shared

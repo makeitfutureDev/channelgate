@@ -31,7 +31,10 @@ work; `FEATURES.md` and `TEST-PLAN.md` are updated phase by phase as code lands.
    (channel, author) and is swapped only while that author has a live turn or SSH session in the
    channel, and never while a *different* person has a turn, a background job or an SSH session
    active there (the proxy answers 403 `another-author-active` / `another-person-ssh-session`, and
-   the turn's credential note says the personal secrets are paused). That closes the practical
+   the turn's credential note says the personal secrets are paused). Since the 2026-12-05 security
+   review the same holds for work nobody owns: a run API, agent-message or automation run (403
+   `unattended-run-active`) and the memory review of another person's reply (403
+   `memory-review-active`) pause it too; only the review of the owner's own reply does not. That closes the practical
    cross-member leak (another process in the same container reading an author's environment)
    without OS accounts. The residual — two admitted members reusing each other's
    *shared-channel* handles while both are inside — is bounded, provider-scoped, time-limited and

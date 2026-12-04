@@ -45,7 +45,7 @@ import { egressActive as hookEgressActive, egressModeOf, setEgressProvider } fro
 import { loadOrCreateEgressCa } from "./ca.js";
 import { createEgressProxy } from "./proxy.js";
 import { resolveEgressGrant, revokeMissing } from "./grants.js";
-import { approvalTurnIn, isChannelLive, isOwnerLive, isThreadLive, otherOwnerActive, otherSshOpen, otherThreadActive } from "./liveness.js";
+import { approvalTurnIn, foreignWorkIn, isChannelLive, isOwnerLive, isThreadLive, otherSshOpen, otherThreadActive } from "./liveness.js";
 import { activeEditorLeases } from "../../runtimes/container/editor-lease.js";
 import { containerName } from "../../runtimes/container/names.js";
 import { engineHostsFor, hostOfUrl } from "./engine-hosts.js";
@@ -158,11 +158,16 @@ function editorAttached(ctx) {
   }
 }
 
+// Why a personal grant is paused, per kind of foreign work (liveness.foreignWorkIn).
+const FOREIGN_WORK_REASONS = Object.freeze({ person: "another-author-active", unattended: "unattended-run-active", review: "memory-review-active" });
+
 // canUse: the swap-time gate. Channel binding first (a placeholder only swaps from the channel it
 // was issued to; the organization's from any channel), then liveness (liveness.js).
 // A THREAD grant (a thread's own variable) swaps only while work of that thread is live and nothing
 // else is: another thread, ownerless work, an SSH session or an attached editor would otherwise be
-// able to drive it from the shared container. An unknown scope never swaps.
+// able to drive it from the shared container. A PERSONAL grant swaps only while its owner is live
+// and no work that is not the owner's is (liveness.foreignWorkIn): each kind of foreign work has
+// its own reason, which the proxy turns into a sentence. An unknown scope never swaps.
 export function canUseGrant(grant, ctx) {
   const channelId = String(ctx?.channelId || "");
   if (!["organization", "channel", "thread", "personal", "relay"].includes(grant?.scope)) return { ok: false, reason: "unknown-scope" };
@@ -176,7 +181,8 @@ export function canUseGrant(grant, ctx) {
   if (grant.scope === "personal") {
     if (!isOwnerLive(channelId, grant.owner)) return { ok: false, reason: "owner-not-live" };
     if (otherSshOpen(channelId, grant.owner)) return { ok: false, reason: "another-person-ssh-session" };
-    if (otherOwnerActive(channelId, grant.owner)) return { ok: false, reason: "another-author-active" };
+    const foreign = foreignWorkIn(channelId, grant.owner);
+    if (foreign) return { ok: false, reason: FOREIGN_WORK_REASONS[foreign] || "another-author-active" };
     return { ok: true };
   }
   if (!isChannelLive(channelId) && !editorAttached(ctx)) return { ok: false, reason: "channel-idle" };
