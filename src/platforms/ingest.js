@@ -11,9 +11,10 @@ import { dispatchIncomingMessage } from "../gateway/message-flow.ts";
 import { accessRequestReply, authorizationDenialReason } from "../gateway/modes.js";
 import { requestChannelAccess } from "../gateway/channel-access-approvals.js";
 import { autoApproveUser } from "../gateway/user-auto-approval.js";
-import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUser, setUser } from "../config/store.js";
+import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, defaultChannelMeta, getUser, setUser } from "../config/store.js";
 import { getDefaultChannelAccess, applyChannelTemplate, getDefaultNudges } from "../config/settings.js";
 import { effectiveWorkDir, ensureChannelFolder } from "../gateway/folders.js";
+import { adoptConversationName } from "../gateway/conversation-name.ts";
 import { runMessage, effectiveMeta } from "../gateway/run.js";
 import { referencedWorkspaceFiles } from "../gateway/reply-files.js";
 import { logEvent } from "../util/logger.js";
@@ -71,8 +72,10 @@ export async function ensureConversation(message, connector = null) {
     if (info.isDM) meta.dmUserId = message.userId;
     await saveChannelMeta(entry.slug, meta);
   }
-  if (meta.name !== entry.name) meta = await patchChannelMeta(entry.slug, () => ({ name: entry.name }));
-  await ensureChannelFolder(entry.slug, meta);
+  // The stored name follows the platform's current one (the shared rule Slack uses too).
+  const adopted = await adoptConversationName(entry.slug, meta, entry.name);
+  meta = adopted.meta;
+  await ensureChannelFolder(entry.slug, meta, { renamedFrom: adopted.renamedFrom });
   return { entry, meta };
 }
 

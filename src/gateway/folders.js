@@ -528,7 +528,7 @@ async function ensureProjectInstructions(cwd) {
 // the user/agent — the gateway only ever upserts the delimited block above it. A custom
 // (real-project) work dir is never block-managed: we keep whichever instruction file the project
 // has and only fill in the missing counterpart. Controlled by the "agentsFile" setting.
-async function ensureInstructionFiles(cwd, slug, meta) {
+async function ensureInstructionFiles(cwd, slug, meta, renamedFrom = /** @type {string | undefined} */ (undefined)) {
   if (!getAgentsFile()) return;
   const agents = path.join(cwd, "AGENTS.md");
   const claude = path.join(cwd, "CLAUDE.md");
@@ -566,8 +566,10 @@ async function ensureInstructionFiles(cwd, slug, meta) {
     // boilerplate stripped once on migration. Seed when empty; preserved verbatim ever after.
     let own = legacyChannelContent(cur, meta);
     if (!own) own = (typeof meta.instructions === "string" && meta.instructions.trim()) || channelSeed(meta.name || slug);
-    // An untouched seed is the gateway's own stub: it follows a channel rename (QA CH-09).
-    else own = refreshUntouchedSeed(own, meta.name || slug);
+    // An untouched seed is the gateway's own stub: it follows a channel rename (QA CH-09) — only
+    // while it is byte-equal to the seed for the name the gateway had stored (`renamedFrom`, from
+    // conversation-name.ts). A heading a person edited is a seed for some OTHER name and is kept.
+    else if (typeof renamedFrom === "string") own = refreshUntouchedSeed(own, renamedFrom || slug, meta.name || slug);
     const want = `${gatewayInstructionsBlock(meta)}\n\n${own.replace(/\s+$/, "")}\n`;
     if (cur !== want) await writeNoFollow(claude, want);
     await ensureMirrorSymlink(agents, "CLAUDE.md", claude);
@@ -929,7 +931,10 @@ async function prepareWorkspaceSkills(cwd, backupDir) {
 // `workspaceConflictsChecked` is set ONLY by the daemon's own sync pass, which has already checked
 // every destination against every channel once; the per-channel assertion below scans the whole
 // channel list, so running it again per channel makes a full pass quadratic in the deployment.
-export async function ensureChannelFolder(slug, meta, { runMeta = meta, target = null, workspaceConflictsChecked = false } = {}) {
+// `renamedFrom`: the stored name this message replaced (adoptConversationName in
+// conversation-name.ts), so the channel's own untouched seed can follow the rename. Applies only to
+// the channel's OWN default folder, never a linked owner's workspace.
+export async function ensureChannelFolder(slug, meta, { runMeta = meta, target = null, workspaceConflictsChecked = false, renamedFrom = /** @type {string | undefined} */ (undefined) } = {}) {
   const { assertWorkspaceSkillsCompatible } = await import("./skills/workspace-sync.js");
   const { getChannelMeta } = await import("../config/store.js");
   const { workspaceSetup } = await import("../config/workspace-links.js");
@@ -974,7 +979,7 @@ export async function ensureChannelFolder(slug, meta, { runMeta = meta, target =
     await rm(adminSettingsFile, { force: true });
   }
 
-  const configureWorkspace = async (cwd, workspaceMeta, skills, workspaceSlug = slug) => {
+  const configureWorkspace = async (cwd, workspaceMeta, skills, workspaceSlug = slug, seedRenamedFrom = /** @type {string | undefined} */ (undefined)) => {
     const release = await acquireKeyedLock("workspace-skills", cwd);
     try {
       await assertChannelNotArchived(slug, meta);
@@ -993,7 +998,7 @@ export async function ensureChannelFolder(slug, meta, { runMeta = meta, target =
       // PLATFORM, so a Teams channel is never told to post a Slack List. Marker-guarded +
       // write-on-change, so a channel that changes surface re-materializes on its next message.
       await applyGatewayGuide(cwd, { platform: workspaceMeta?.platform || DEFAULT_PLATFORM, target });
-      await ensureInstructionFiles(cwd, workspaceSlug, workspaceMeta);
+      await ensureInstructionFiles(cwd, workspaceSlug, workspaceMeta, seedRenamedFrom);
       await applyChannelMemory(cwd, { ...workspaceMeta, _slug: slug });
       if (skillSync.missing.length) console.warn(`[skills] ${slug}: unavailable selected skills: ${skillSync.missing.join(", ")}`);
       return skillSync;
@@ -1011,7 +1016,7 @@ export async function ensureChannelFolder(slug, meta, { runMeta = meta, target =
   const ownerMeta = workspaceSetup(meta.workspaceLink ? await getChannelMeta(meta.workspaceLink.slug) : meta);
   const durableMeta = { ...(ownerMeta || meta), workDir: effectiveWorkDir(slug, { ...meta, cleanMode: false }), cleanMode: false };
   const durableCwd = effectiveWorkDir(slug, { ...meta, cleanMode: false });
-  const skillSync = await configureWorkspace(durableCwd, durableMeta, channelSkills, meta.workspaceLink?.slug || slug);
+  const skillSync = await configureWorkspace(durableCwd, durableMeta, channelSkills, meta.workspaceLink?.slug || slug, meta.workspaceLink ? undefined : renamedFrom);
 
   const cwd = effectiveWorkDir(slug, runMeta);
   if (cwd !== durableCwd) {
