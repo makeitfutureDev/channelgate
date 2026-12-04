@@ -1,5 +1,18 @@
 # ChannelGate — Test Plan
 
+## Skill source sync reports numeric counts (0.7.1, 2026-12-04)
+
+Automated: `node scripts/run-tests.mjs test/skill-source-sync-text.test.js test/skills-admin-api.test.js
+test/skills-platform.test.js`.
+
+- [x] A folder source synced twice with no change on disk returns `unchanged: 2` (a number) from
+  `syncOneSource`, keeps the importer's `presentSlugs`, and the `sync_skill_sources` reply reads
+  "2 skill(s) — 0 new, 0 updated, 0 staged for review, 2 unchanged" with no `[object Object]`.
+- [ ] Live (engine-independent: the reply text is built by the gateway tool, not the model): in an
+  admin channel with a disposable folder source already synced once, ask the agent on Claude and
+  on Codex to run `sync_skill_sources` for that source. Pass: the quoted tool result shows a
+  numeric unchanged count and never `[object Object]`.
+
 ## Harness refusals name the approved choices (0.7.1, 2026-12-04)
 
 Automated: `node scripts/run-tests.mjs test/harness-refusals.test.js test/channel-engines.test.js
