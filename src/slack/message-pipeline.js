@@ -29,6 +29,7 @@ import { impliedLicensePool } from "../gateway/license-pool.js";
 import { channelEngineRefusal } from "../gateway/channel-engines.js";
 import { plainFailureText, runFailureDiagnostics } from "../util/process-outcome.js";
 import { ensureChannelFolder, effectiveWorkDir } from "../gateway/folders.js";
+import { adoptConversationName } from "../gateway/conversation-name.ts";
 import { runMessage, isEmptyResult, effectiveMeta } from "../gateway/run.js";
 import { modeLabel, modeNetworkGuidance, MODES, modeSettingsPatch, canManage, isAuthorized, authorizationDenialReason, accessRequestReply } from "../gateway/modes.js";
 import { requestChannelAccess } from "../gateway/channel-access-approvals.js";
@@ -671,10 +672,14 @@ export async function ensureRegistered(client, event) {
   } else if (info.isDM && !meta.dmUserId && event.user) {
     meta = await patchChannelMeta(entry.slug, { dmUserId: event.user }); // backfill old DMs
   }
+  // The stored name follows Slack's current one (the shared rule Teams and Google Chat use too).
+  // A failed conversations.info falls back to the raw channel id, which is no name: never adopt it.
+  const adopted = await adoptConversationName(entry.slug, meta, info.name !== event.channel ? info.name : "");
+  meta = adopted.meta;
   // A code channel is a CHILD of the channel it was opened from: its policy, secrets, skills and
   // folder are the origin's, re-projected on every message so a change there reaches it at once.
   meta = await syncCodeChannelMeta(entry.slug, meta);
-  await ensureChannelFolder(entry.slug, meta);
+  await ensureChannelFolder(entry.slug, meta, { renamedFrom: adopted.renamedFrom });
   // Seed allowedUsers from the channel's MIF members the first time we see a channel.
   if (isNew && !info.isDM) meta = await syncAllowedFromMembers(client, event.channel, entry.slug, meta);
   return { entry, meta };

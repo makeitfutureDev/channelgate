@@ -21253,6 +21253,39 @@ Live acceptance (engine-independent):
 - [ ] DASH-ROSTER-SLACK-REG: repeat the Admin UI (Slice 5) guest-roster checks on a Slack channel:
   identical rows, flags and save validation; the loading text says "Slack".
 
+## Channel-instructions seed follows a rename (CH-09, 2026-12-04)
+
+Automated: `node --test test/channel-seed-rename.test.ts test/conversation-source-names.test.js test/folders-generator-paths.test.js`.
+- A default channel folder provisioned as `#old-channel-name` has the seed as its own section;
+  provisioning with the name `new-channel-name` and `renamedFrom: "#old-channel-name"` rewrites it
+  to the new seed, keeps the managed block and leaves no old name in the file; provisioning again
+  with the same name leaves the file byte-identical.
+- A section with an added rule, a seed with one character changed, and a seed whose HEADING alone
+  a person changed are each kept byte-for-byte — on the next message with the same name and
+  after a rename (`assert.equal` on the whole section).
+- `refreshUntouchedSeed(own, seededName, currentName)` rewrites only `channelSeed(seededName)`;
+  a seed for any other name, a lone heading, or extra lines are returned unchanged; the unnamed
+  "Channel" seed takes the name.
+- Slack through `ensureRegistered` with a fake WebClient: `conversations.info` renames the channel
+  → the stored meta name becomes `#<new>`, the slug is unchanged and the untouched seed follows;
+  a failing `conversations.info` (fallback name = the raw channel id) leaves the stored name and
+  the seed as they were.
+- Microsoft Teams and Google Chat through `ensureConversation` with a connector that renames the
+  conversation: the stored name and the untouched seed follow (same shared rule).
+
+Live acceptance (Claude and Codex — the engine reads the instructions and names the channel):
+- [ ] CH-09 rename leg: on a test channel whose own instructions are still the untouched seed
+  (Admin UI → the channel → Instructions shows only `# <name> — channel instructions` and the
+  note), rename the Slack channel, then in a new thread ask "What is this conversation called?"
+  once per engine. Pass: the Admin UI shows the channel under its new name, the Instructions tab
+  heading shows the new name after that message, and each engine's answer uses the new name and
+  never the old one.
+- [ ] CH-09 edited leg: change only the heading in the Instructions tab (for example to
+  `# QA heading — channel instructions`), send one message, then rename the channel and send one
+  more. Pass: the heading stays exactly as typed after both messages. Then add one rule, rename
+  the channel back and send one message: the heading and the rule are unchanged. Restore the
+  channel name and instructions afterwards.
+
 ## Secret tool mutations are audited (IFACE-SCOPED-SECRETS-01, 2026-12-04)
 
 Automated: `node --test test/secrets-tool.test.js test/admin-events-view.test.js`. The regression

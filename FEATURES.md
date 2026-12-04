@@ -9911,6 +9911,17 @@ are retired, bullet by bullet; everything else stands.
   generated files migrate once (boilerplate collapses into the block, real channel text is kept);
   legacy AGENTS.md-first folders still migrate to CLAUDE.md-first automatically; the global
   Settings toggle (`agentsFile`) still governs the whole feature. → TEST-PLAN: Admin UI.
+  The channel section starts as the gateway's seed stub, `# <channel name> — channel
+  instructions` plus a one-paragraph note (`src/gateway/channel-seed.ts`). A conversation's stored
+  name follows the name its chat platform reports on every message — Slack, Teams and Google Chat
+  through one shared rule (`src/gateway/conversation-name.ts`); a failed Slack lookup (which falls
+  back to the raw channel id) never replaces a good name. When the stored name changes and the
+  section is still byte-for-byte the seed the gateway wrote for the PREVIOUS stored name, it is
+  rewritten for the new name, so neither engine calls the conversation by its old name
+  (2026-12-04, QA CH-09). A section anyone edited — one character, or only the heading — keeps its
+  heading and text verbatim; a seed naming anything other than the previous stored name (a seed
+  that went stale before this rule shipped included) counts as edited and is fixed by hand in the
+  Instructions tab. → TEST-PLAN: Channel-instructions seed follows a rename.
 - Optional admin **password login** for the UI/API (httpOnly session cookie); set, change, or remove it
   from Settings → System (or `ADMIN_PASSWORD`). `/api/health` and the login routes stay open.
 - Daemon controls (Settings → System): **Restart daemon** asks for **Wait until idle**,
