@@ -1,4 +1,5 @@
 import { sessionRuntimeStamp, sharesChannelHistory as targetSharesChannelHistory } from "./session-runtime.js";
+import { takeFollowDefault } from "./default-license.ts";
 import { assertChannelBudget, budgetRefusal } from "./channel-budget.js";
 import { requireEnterpriseFeature } from "../ee/feature-entitlements.js";
 import { effectiveMeta } from "./effective-meta.js";
@@ -1167,7 +1168,12 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     // transcript replayed into it below); a mere channel/global harness change does NOT — the
     // thread sticks to its own engine and resumes normally. Pre-v4 rows (engine '') are treated as
     // a match and left to the resume-not-found safety net below (then back-filled on success).
-    const picked = decideThreadEngine({ requested: engine, sessionEngine, isNew, explicit: engineExplicit });
+    // An administrator's "Make default" (default-license.ts) moves every thread that follows the
+    // gateway default onto the new license once, as if this thread had been re-picked: the
+    // thread's pending move is honoured only while nothing above the default names a license.
+    const followsDefault = !threadEngine && !channelEngine && !(overrides?.engine && ENGINES.includes(overrides.engine));
+    const followDefault = followsDefault && !nativeCompact ? takeFollowDefault(entry.slug, threadKey) : "";
+    const picked = decideThreadEngine({ requested: engine, sessionEngine, isNew, explicit: engineExplicit || (Boolean(followDefault) && followDefault === engine) });
     if (picked.switch) {
       if (nativeCompact) throw new Error("Compaction cannot switch this thread to a different session. Send a normal message first, then use /compact.");
       // Evict any warm process still bound to the old session id first, so the new --session-id

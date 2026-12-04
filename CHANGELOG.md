@@ -5,6 +5,16 @@
 - Slack: Slack's streaming renderer shows a bare URL (or a link labelled with its own URL)
   shortened, such as `example.com/logs/…/42`. The agent's Slack writing guide now tells Claude
   and Codex to add the URL in inline code when you need its full text to copy or compare.
+- Licenses: **Make default** on Subscriptions, Settings → Licenses and (for administrators) the
+  Activity Subscriptions tab makes a license the gateway default. Every channel and thread without
+  a license of its own moves to it — existing unpinned threads on their next message, in a fresh
+  session with the thread's history. Each license also shows where it is hard-coded ("Hard-coded
+  in 2 channels · 3 pinned threads"), and clicking the line lists those channels.
+- Admin → Subscriptions and Activity: a Claude card's "Usage limit resets" now shows the same
+  resets as claude.ai (for example Weekly reset · 1 and Fable reset · 2) instead of "0 available".
+  Anthropic reports reset grants only to the Claude Code CLI, so the read now identifies itself as
+  the CLI version the gateway runs. Grants of the same kind and expiry are grouped into one row, and
+  a reply that says the caller is not eligible no longer appears as zero.
 - Admin → Subscriptions: an expired or disconnected Claude or Codex login can be fixed from its
   card. **Renew** refreshes the access token the way a turn would (usually all "Login expired"
   needs); **Sign in again** signs Claude in by pasting the code from Claude's sign-in page, and

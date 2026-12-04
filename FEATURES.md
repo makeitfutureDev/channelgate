@@ -1,5 +1,40 @@
 # ChannelGate — Features
 
+## Make a license the default; see where each license is hard-coded (0.7.1, 2026-12-04)
+
+An administrator can make any license the gateway default with one button, from three places:
+Admin → **Subscriptions** (each card), Settings → **Licenses** (each row) and, for an
+organization-admin owner, the **Subscriptions** tab of their Activity dashboard. The current
+default shows a *Default license* badge instead. A license that cannot be the default (switched
+off, limited to one conversation, the per-channel Codex account) says why.
+
+Make default (`src/gateway/default-license.ts`, `POST /api/engine-licenses/:id/make-default`,
+Activity `POST /activity/:id/api/subscriptions/:engine/default`) writes the gateway default
+(`engine`; the default's further licenses are kept minus the new one when the harness stays and
+dropped when it changes) and moves every conversation that follows the default:
+- channels and DMs without a license of their own, and every new thread in them, run on it;
+- every existing thread there that is not pinned moves on its next message. Without this an
+  unpinned thread keeps the license its session started on (`decideThreadEngine`); the button
+  records a one-shot pending move per thread (`thread_overrides` kind `follow_default`), so the
+  next turn switches like a person's own re-pick — a fresh native session on the new license with
+  the thread's chat history replayed (a native session belongs to the login that minted it). The
+  move happens once: a later failover onto another license is not undone;
+- channels whose own license is set and threads pinned to a license keep theirs.
+Re-applying the current default moves threads that are still on another license. The change is
+audited as `engine_default_changed` (from, to, threads moving, author). It is refused with the
+reason, and nothing changes, for a license that cannot be the default.
+
+**Hard-coded** (`licenseDefaultFacts`): each card and row says *Hard-coded in N channels · M
+pinned threads* (or *Not hard-coded to any channel or thread*). A channel counts when its own
+license is this one; a thread when it is pinned to it. Clicking the line expands the list of
+channels (with Teams / Google Chat marked) and of channels with pinned threads and their counts.
+The list stays open across the page's refresh. These facts are added only for administrators:
+the admin routes, and the Activity reading of an owner who is an organization admin right now
+(re-checked on every request; Make default from Activity also needs the session's CSRF token).
+Platform scope: admin web UI and Activity dashboard, independent of the chat surface; the move
+applies to conversations on every surface. Harness scope: Claude and Codex.
+→ TEST-PLAN: Make a license the default; see where each license is hard-coded.
+
 ## Renew or sign in again from Subscriptions (0.7.1, 2026-12-04)
 
 An administrator can fix an expired or disconnected login straight from its card on Admin →
@@ -3968,7 +4003,12 @@ matching private session cookie, rechecks admission after provider latency, and 
 12-hour session deadline. Other users' conversations and admin configuration stay inaccessible.
 The reader obtains existing access tokens through the canonical login/relay helpers. Codex reads reset-credit details through a separate fixed read-only
 endpoint only when its usage summary reports available credits. Claude reads reset grants through
-the official CLI's usage query. Fixed HTTPS destinations, redirect refusal, a ten-second timeout,
+the official CLI's usage query, identifying itself as the Claude Code CLI at the image's pinned
+version (`claude-cli/<containers/versions.json pin> (external, cli)`): Anthropic answers the reset
+block only to that surface at a current version, and anything else gets an ineligible block with no
+grants. An ineligible block shows no reset count rather than "0 available". Grants are grouped
+like the provider's own usage page — one row per kind (Weekly, Fable, 5-hour, Full) and expiry,
+with the summed count — and the provider's promotional grant titles are not shown. Fixed HTTPS destinations, redirect refusal, a ten-second timeout,
 a 256 KiB response cap and an allowlisted projection keep credentials and raw provider responses
 out of the browser. The reader never starts an engine turn, refreshes tokens or changes login
 files; the admin-only Renew and Sign in again actions on a card do, on request (see "Renew or sign

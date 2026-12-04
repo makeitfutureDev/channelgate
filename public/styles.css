@@ -290,6 +290,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--orange); }
 .lic-status.bad { color: var(--danger); border-color: rgba(229, 96, 77, .5); }
 .lic-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .lic-actions:empty { display: none; }
+.lic-default-badge { align-self: center; font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; border: 1px solid var(--accent, var(--line)); border-radius: 4px; padding: 1px 6px; color: var(--ink); }
+.lic-hardcoded { flex-basis: 100%; font-size: 11.5px; color: var(--muted); }
+.lic-hardcoded summary { cursor: pointer; }
+.lic-hardcoded p { margin: 4px 0 0; }
+.lic-hardcoded ul { margin: 4px 0 0; padding-left: 18px; max-height: 200px; overflow: auto; }
+.lic-hardcoded li { overflow-wrap: anywhere; }
 .lic-detail, .lic-notice { flex-basis: 100%; font-size: 11.5px; color: var(--faint); font-style: normal; line-height: 1.5; }
 .lic-notice { margin-top: 6px; color: var(--muted); }
 .lic-notice.bad { color: var(--danger); }

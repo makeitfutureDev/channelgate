@@ -1,5 +1,39 @@
 # ChannelGate — Test Plan
 
+## Make a license the default; see where each license is hard-coded (0.7.1, 2026-12-04)
+
+Automated:
+- [x] `test/default-license.test.js` (real orchestrator, stub CLIs): only a switched-on,
+  gateway-wide license can be the default; the facts list the channel whose own license it is and
+  the pinned threads per channel; Make default changes the default, audits
+  `engine_default_changed`, and on the next turn moves an unpinned thread in a following channel
+  to the new license in a fresh session, while a pinned thread and a hard-coded channel keep
+  theirs and a new thread starts on the new default; the pending move is one-shot; the default's
+  pool keeps its harness; on Activity only an organization-admin owner sees the facts and may
+  change the default, with the session's CSRF token, and a demoted admin loses both at once.
+- [x] `test/subscription-usage.test.js`: an Activity viewer who is not an admin never receives
+  the facts.
+- [x] Chromium (`CG_BROWSER_MODULE=… CG_BROWSER_EXECUTABLE=…`):
+  `test/admin-subscriptions-browser.test.js` (badge, "Hard-coded in 2 channels · 3 pinned
+  threads" expanding to the channels with Teams marked, confirm text, Make default, the result
+  message, the list staying open across the repaint) and
+  `test/settings-licenses-default-browser.test.js` (Settings → Licenses badge, hard-coded list
+  and Make default through the confirm dialog against the real admin API).
+
+Live acceptance (Claude and Codex; special fixture: beta admin UI, a QA-only second license of the
+harness, the test channels cg-testing-claude-auto / cg-testing-codex-auto plus one QA channel
+hard-coded to the current default, and one pinned thread):
+- Per harness: in a channel that follows the default, start thread A (no pin) and note the license
+  in its footer. Pin thread B to the current default. On Subscriptions, expand the current
+  default's "Hard-coded in …" line. Pass: it lists the hard-coded QA channel and the pinned
+  thread's channel.
+- Press **Make default** on the second license and confirm. Pass: the card shows *Default
+  license*; Settings → Licenses shows the same; reply in thread A — the footer shows the second
+  license and the agent still knows the thread's earlier request; thread B and the hard-coded
+  channel answer on the old license; a new thread starts on the second license.
+- Restore the original default the same way. As a non-admin Activity user, the Subscriptions tab
+  shows no Make default button or hard-coded line.
+
 ## Renew or sign in again from Subscriptions (0.7.1, 2026-12-04)
 
 Automated (no live login is changed):
@@ -6073,10 +6107,23 @@ never alter production credentials or send real access tokens to fixture servers
   still invalidate old-account readings. No browser directly calls a provider.
 - Reset provider fixtures: Claude `limits[]` numeric percentages replace matching flat legacy
   windows; `cedar_ember.grants[]` preserves held reset counts even when unavailable until the
-  limit is hit, records paused/usable flags separately, and uses `ends_at` for expiry, never the normal weekly reset date. Codex `rate_limit_reset_credits.available_count`
+  limit is hit, records paused/usable flags separately, and uses `ends_at` for expiry, never the normal weekly reset date. The Claude
+  read sends `User-Agent: claude-cli/<pinned Claude Code version> (external, cli)`; an
+  `eligible:false` block (`ineligible_reason` "surface" or "cli_version") yields no reset count,
+  never "0 available"; grants of the same kind and expiry collapse into one row with the summed
+  count (two Fable grants expiring together → "Fable reset (2 remaining)"), labelled by kind, not by
+  the provider's promotional title. Codex `rate_limit_reset_credits.available_count`
   is supplemented by the bounded read-only reset-credit detail endpoint with identical account
   headers. Detail endpoint errors retain valid quota data and summary count; invalid/raw IDs,
   redeemed grants and secret response fields are excluded. Missing fields remain unknown.
+- Live Claude reset-grant regression (2026-12-04, Claude only — Codex reads its own
+  `rate_limit_reset_credits` endpoint and is unaffected): on Xavier, a Claude subscription login
+  whose claude.ai Settings → Usage → Limit resets lists N resets (fixture at the time: Weekly reset ·
+  1, Fable reset · 2 → "3 available"). Open Admin → Subscriptions and the Activity Subscriptions
+  view, press Refresh after the ten-minute cache. Pass: the card's "Usage limit resets" count equals
+  claude.ai's "N available", one row per kind with the same expiry dates (in the viewer's zone) and
+  counts; fail on "0 available" while claude.ai lists resets. A login with no resets shows "0
+  available"; a login the provider declares ineligible shows no reset section.
 - Login identity regression (2026-11-12, engine-independent): synthetic Claude profile and distinct
   normal/EU Codex tokens, usage emails and account lists. Open both admin and approved-user
   Subscriptions at desktop/390px; require each card's own email/workspace, escaped as text and

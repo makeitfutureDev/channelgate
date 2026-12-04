@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { ensureTestEnv, tempDir } from "./helpers.js";
 
 // The default reader imports the daemon login resolvers. Pin their homes before import even
@@ -10,7 +11,7 @@ ensureTestEnv();
 // reader before restoring normal fetch for the local HTTP client below.
 const localFetch = globalThis.fetch;
 globalThis.fetch = async () => { throw new Error("Provider networking is disabled in this fixture"); };
-const { createSubscriptionUsageReader: createReader, createDaemonSubscriptionCredentials, codexSubscriptionAccount, codexSubscriptionWorkspace, normalizeSubscriptionUsage } = await import("../src/gateway/subscription-usage.js");
+const { createSubscriptionUsageReader: createReader, createDaemonSubscriptionCredentials, codexSubscriptionAccount, codexSubscriptionWorkspace, normalizeSubscriptionUsage, claudeUsageUserAgent } = await import("../src/gateway/subscription-usage.js");
 globalThis.fetch = localFetch;
 const { createSubscriptionsRouter } = await import("../src/web/routes/subscriptions.js");
 const { createSubscriptionPoller, subscriptionCard, subscriptionReset } = await import("../public/admin-subscriptions.js");
@@ -121,7 +122,8 @@ test("outbound calls use exact fixed endpoints, bearer auth and provider-specifi
   } });
   const result = await read();
   assert.deepEqual(requests.map((row) => row.url), ["https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1", "https://chatgpt.com/backend-api/wham/usage"]);
-  assert.deepEqual(requests[0].options.headers, { Authorization: "Bearer fixture-claude-access", Accept: "application/json", "User-Agent": "ChannelGate/subscription-usage", "anthropic-beta": "oauth-2025-04-20" });
+  assert.deepEqual(requests[0].options.headers, { Authorization: "Bearer fixture-claude-access", Accept: "application/json", "User-Agent": claudeUsageUserAgent(readFileSync(new URL("../containers/versions.json", import.meta.url), "utf8")), "anthropic-beta": "oauth-2025-04-20" });
+  assert.match(requests[0].options.headers["User-Agent"], /^claude-cli\/\d+\.\d+\.\d+ \(external, cli\)$/);
   assert.deepEqual(requests[1].options.headers, { Authorization: "Bearer fixture-codex-access", Accept: "application/json", "User-Agent": "ChannelGate/subscription-usage", "ChatGPT-Account-Id": "fixture-account" });
   for (const { options } of requests) { assert.equal(options.redirect, "error"); assert.ok(options.signal instanceof AbortSignal); assert.equal(options.signal.aborted, false); }
   assert.equal(result.refreshAfterSeconds, 600);
@@ -412,8 +414,9 @@ test("admin and multiple Activity sessions share ten-minute quota checks and rat
     assert.equal(response.status, 200);
     const body = await response.json();
     // Only the admin route adds the renew / sign-in facts; an Activity viewer never sees them.
-    if (target.headers.cookie) assert.ok(body.subscriptions.every((row) => !Object.hasOwn(row, "signIn")));
-    else for (const row of body.subscriptions) { assert.ok(Object.hasOwn(row, "signIn")); delete row.signIn; }
+    // Nor the default-license facts, for an Activity owner who is not an administrator.
+    if (target.headers.cookie) assert.ok(body.subscriptions.every((row) => !Object.hasOwn(row, "signIn") && !Object.hasOwn(row, "defaults")) && !body.canManageDefaults);
+    else for (const row of body.subscriptions) { assert.ok(Object.hasOwn(row, "signIn") && Object.hasOwn(row, "defaults")); delete row.signIn; delete row.defaults; }
     return body;
   }));
   const initial = batch();
@@ -632,6 +635,29 @@ test("Claude reset grants preserve banked counts, usability and grant expiry wit
   assert.doesNotMatch(JSON.stringify(result), /private-reset-id|2026-12-08/);
   assert.deepEqual(normalizeSubscriptionUsage("claude", { cedar_ember: { grants: [] } }).resetCredits, { available: 0, resets: [] });
   assert.equal(normalizeSubscriptionUsage("claude", { cedar_ember: {} }).resetCredits, undefined);
+  // An ineligible block (the provider did not recognize the caller) says nothing about resets.
+  assert.equal(normalizeSubscriptionUsage("claude", { cedar_ember: { eligible: false, ineligible_reason: "surface", grants: [] } }).resetCredits, undefined);
+});
+
+test("Claude reset grants group by kind and expiry like the provider's usage page", () => {
+  const grant = (extra) => ({ resets_total: 1, resets_left: 1, paused: false, usable_now: true, use_requires_limit: false, ...extra });
+  const result = normalizeSubscriptionUsage("claude", { ...claudeBody(), cedar_ember: { eligible: true, grants: [
+    grant({ id: "full-reset-2611", label: "One full limit reset (November 2026)", type: "weekly", clears: ["seven_day", "seven_day_overage_included"], ends_at: "2026-12-10T22:00:00+00:00", gives_back_weekly: false }),
+    grant({ id: "launch-fable", label: "New model launch: one Fable reset", type: "full", clears: ["seven_day_overage_included"], ends_at: "2027-03-09T07:59:00+00:00", gives_back_weekly: true }),
+    grant({ id: "launch-fable-6mo", label: "New model launch: one more Fable reset", type: "full", clears: ["seven_day_overage_included"], ends_at: "2027-03-09T07:59:00+00:00", gives_back_weekly: true }),
+  ] } });
+  assert.deepEqual(result.resetCredits, { available: 3, resets: [
+    { label: "Weekly reset", expiresAt: "2026-12-10T22:00:00.000Z", remaining: 1, paused: false, usableNow: true },
+    { label: "Fable reset", expiresAt: "2027-03-09T07:59:00.000Z", remaining: 2, paused: false, usableNow: true },
+  ] });
+  assert.doesNotMatch(JSON.stringify(result), /launch|November/);
+});
+
+test("the Claude usage read identifies as the pinned Claude Code CLI", () => {
+  assert.equal(claudeUsageUserAgent(JSON.stringify({ npm: { "@anthropic-ai/claude-code": "2.1.336" } })), "claude-cli/2.1.336 (external, cli)");
+  for (const bad of ["", "{", JSON.stringify({ npm: { "@anthropic-ai/claude-code": "latest" } })]) {
+    assert.match(claudeUsageUserAgent(bad), /^claude-cli\/\d+\.\d+\.\d+ \(external, cli\)$/);
+  }
 });
 
 test("Codex identity comes from its own token and only the exact selected workspace", () => {

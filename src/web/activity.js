@@ -8,6 +8,7 @@ import { activityIcon } from "./activity-icons.js";
 import express from "express";
 import { getPublicUrl, getLogoColor } from "../config/settings.js";
 import { getChannelEntry, getUser, setUser } from "../config/store.js";
+import { licenseDefaultFacts, makeDefaultLicense } from "../gateway/default-license.ts";
 import { onConfigChange } from "../config/change-events.js";
 import { getSlackThread, slackThreadRootOwner, isSlackThreadEligible, isSlackThreadParticipant, setSlackThreadHidden, setSlackThreadLater, setSlackThreadDone, slackThreadIsLive } from "../gateway/slack-threads.js";
 import { pendingActivityTurns } from "../platforms/pending-activity.ts";
@@ -970,8 +971,27 @@ export function createActivityRouter({
       // login material inside the canonical reader, and recheck access after provider latency.
       const current = await context(req);
       if (current.session !== session || version !== configVersion) return unavailable(res, 503);
-      return res.json(data);
+      // An organization administrator also sees which license is the default and where each one is
+      // hard-coded, and may change the default. Re-read live: a demoted admin loses both at once.
+      if ((await getUser(session.ownerId))?.isAdmin !== true) return res.json(data);
+      const defaults = await licenseDefaultFacts();
+      return res.json({ ...data, canManageDefaults: true, subscriptions: data.subscriptions.map((row) => ({ ...row, defaults: defaults.licenses[row.provider] || null })) });
     } catch (error) { return unavailable(res, error.status || 503); }
+  });
+  router.post("/:id/api/subscriptions/:engine/default", async (req, res) => {
+    let session;
+    try {
+      ({ session } = await context(req));
+      if (req.headers.origin !== req.activityOrigin || !timingSafeEqualStr(String(req.headers["x-cg-csrf"] || ""), session.csrf)) return unavailable(res, 403);
+      if ((await getUser(session.ownerId))?.isAdmin !== true) return res.status(403).json({ error: "Only an organization administrator can change the default license." });
+    } catch (error) { return unavailable(res, error.status || 403); }
+    try {
+      const result = await makeDefaultLicense(String(req.params.engine || ""), { author: session.ownerId });
+      return res.json({ ok: true, engine: result.engine, previous: result.previous, threadsMoving: result.threadsMoving });
+    } catch (error) {
+      if (error?.statusCode >= 400 && error.statusCode < 500) return res.status(error.statusCode).json({ error: error.message });
+      return unavailable(res, 503);
+    }
   });
   router.get("/:id/api/threads", async (req, res) => {
     try {
