@@ -3968,7 +3968,12 @@ matching private session cookie, rechecks admission after provider latency, and 
 12-hour session deadline. Other users' conversations and admin configuration stay inaccessible.
 The reader obtains existing access tokens through the canonical login/relay helpers. Codex reads reset-credit details through a separate fixed read-only
 endpoint only when its usage summary reports available credits. Claude reads reset grants through
-the official CLI's usage query. Fixed HTTPS destinations, redirect refusal, a ten-second timeout,
+the official CLI's usage query, identifying itself as the Claude Code CLI at the image's pinned
+version (`claude-cli/<containers/versions.json pin> (external, cli)`): Anthropic answers the reset
+block only to that surface at a current version, and anything else gets an ineligible block with no
+grants. An ineligible block shows no reset count rather than "0 available". Grants are grouped
+like the provider's own usage page — one row per kind (Weekly, Fable, 5-hour, Full) and expiry,
+with the summed count — and the provider's promotional grant titles are not shown. Fixed HTTPS destinations, redirect refusal, a ten-second timeout,
 a 256 KiB response cap and an allowlisted projection keep credentials and raw provider responses
 out of the browser. The reader never starts an engine turn, refreshes tokens or changes login
 files; the admin-only Renew and Sign in again actions on a card do, on request (see "Renew or sign
