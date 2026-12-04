@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- Slack: Slack's streaming renderer shows a bare URL (or a link labelled with its own URL)
+  shortened, such as `example.com/logs/…/42`. The agent's Slack writing guide now tells Claude
+  and Codex to add the URL in inline code when you need its full text to copy or compare.
 - Licenses: **Make default** on Subscriptions, Settings → Licenses and (for administrators) the
   Activity Subscriptions tab makes a license the gateway default. Every channel and thread without
   a license of its own moves to it — existing unpinned threads on their next message, in a fresh

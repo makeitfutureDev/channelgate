@@ -6866,6 +6866,19 @@ Automated: `node --test test/run-grant-isolation.test.js` covers shared/personal
 
 Live Claude and Codex acceptance (pending): in a dedicated writable test conversation pinned to each engine, grant a fixture skill `generated-protocol-probe` with `requires: [gateway-usage, channel-memory]`. Prompt: "Read the generated operating guide and memory protocol, then reply GUIDES-OK." Pass: both guides are readable and the streamed/final reply has no unavailable-skill warning. Repeat with the fixture granted only to the test author; the same pass rule applies and personal files remain isolated. Then add `requires: [gateway-usage, channel-memory, nonexistent-protocol-probe]`; pass only if the reply warns for the nonexistent dependency, omits both available guides from the warning and completes. Remove fixture grants afterward. Actual engine turns remain a deployment acceptance gate; unit tests are not a live pass.
 
+## Exact URLs in streamed Slack replies (2026-12-04)
+
+Automated: `node --test test/slack-tables.test.js` asserts the Slack writing guide says a bare or
+self-labelled URL is displayed shortened by Slack's streaming renderer and that the full text goes
+in inline code, while a descriptive label is never shortened.
+
+Live acceptance (Claude and Codex): in each engine's Auto test channel ask "Give me
+https://public.example.test/8175/scenarios/123/logs/example as a clickable link and as plain text I
+can copy." Pass: the final streamed reply shows the complete URL text (inline code) and a link
+whose target is the complete URL; a shortened `public.example.test/8175/…/example` label alone is
+not a pass for the plain-text leg. This is the ENV-READABLE-OUTPUT-CHANNEL delivery gate's
+exact-text half.
+
 ## Environment output visibility
 
 Automated: `test/egress-grants.test.js` checks auto-readable URLs, explicit Readable, hidden values, personal/organization/channel scopes and identical-byte collisions across active/inactive/no-target runtimes, character-split streaming, final and structured output. `test/egress-run.test.js` executes both engine parsers through `runMessage` with deterministic fake engine output. `test/runtime-integration-jobs.test.js` verifies readable URLs in persisted shell logs and recovered tails alongside hidden-value redaction.

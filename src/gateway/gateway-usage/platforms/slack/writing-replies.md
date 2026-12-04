@@ -19,6 +19,11 @@ answer to Slack mrkdwn and posts it normally, so simple Markdown degrades safely
 - `- ` bullets and `1.` numbered lists.
 - `> ` blockquote.
 - Links: `[label](https://example.com)`.
+- Exact URLs: Slack's streaming renderer DISPLAYS a bare URL, or a link whose label is the URL
+  itself, shortened (`example.com/logs/…/42`); only its click target stays complete. When the
+  reader needs the URL's full text — to copy, compare or quote it — also write it in inline code:
+  `` `https://example.com/logs/2026/12/42` ``. A descriptive label (`[Run log](https://…)`) is
+  never shortened.
 - Images you create: save the image inside the working folder and write
   `![descriptive alt text](reports/chart.png)`. When the answer finishes, the gateway uploads up to
   five unique referenced images into the thread as native Slack files, giving the reader Slack's

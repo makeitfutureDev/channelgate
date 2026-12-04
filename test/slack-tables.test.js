@@ -222,3 +222,12 @@ test("gateway-usage skill routes tables to streamed, native, export, or editable
   assert.match(replies, /native streaming API as `markdown_text`/);
   assert.match(replies, /Wide pipe tables or hand-aligned fenced-code tables/);
 });
+
+test("the Slack writing guide says how to keep an exact URL's full text visible in a streamed reply", () => {
+  // QA fire178 (ENV-READABLE-OUTPUT-CHANNEL): Slack's markdown_text renderer stores every
+  // self-labelled link as a rich_text link with `truncated: true` and a shortened label
+  // (`public.example.test/8175/…/example`) — on both engines. Inline code is left verbatim.
+  const replies = readFileSync(new URL("../src/gateway/gateway-usage/platforms/slack/writing-replies.md", import.meta.url), "utf8");
+  assert.match(replies, /bare URL, or a link whose label is the URL[\s\S]*shortened[\s\S]*inline code/);
+  assert.match(replies, /descriptive label[^\n]*\n?[^\n]*never shortened/);
+});
