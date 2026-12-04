@@ -193,12 +193,12 @@ export function createSubscriptionUsageReader({ credentials = daemonCredentials,
     if (credential.kind !== "subscription" || !credential.token) {
       base.account = publicAccount(null);
       cache.delete(engine);
-      return { ...base, status: credential.kind === "api-key" ? "api-key" : "not-connected", message: credential.kind === "api-key" ? "API-key billing has no subscription quota. View token usage and estimated costs on Overview." : "No subscription login is available. Sign in to this engine on the gateway host." };
+      return { ...base, status: credential.kind === "api-key" ? "api-key" : "not-connected", message: credential.kind === "api-key" ? "API-key billing has no subscription quota. View token usage and estimated costs on Overview." : "No subscription login is available. An administrator can sign it in on the Subscriptions page." };
     }
     base.plan = planLabel(credential.plan);
     if (credential.expiresAt && credential.expiresAt <= now()) {
       cache.delete(engine);
-      return { ...base, status: "expired", message: "The access token has expired. Renew the engine login on the gateway host; this page never refreshes credentials." };
+      return { ...base, status: "expired", message: "The access token has expired. The next turn on this license renews it, or an administrator can renew it or sign in again on the Subscriptions page." };
     }
     // Bound to the actual token/account: a login change must never show the previous account's
     // cached usage. Only one entry per harness is retained; hashes never leave this closure.
@@ -226,7 +226,7 @@ export function createSubscriptionUsageReader({ credentials = daemonCredentials,
             if (Number.isFinite(retryMs)) entry.ttl = Math.max(CACHE_MS, Math.min(3_600_000, retryMs));
           }
           await response.body?.cancel?.();
-          result = { ...base, status: status === 401 ? "expired" : "unavailable", message: status === 401 ? "The provider rejected this login. Renew it on the gateway host." : status === 403 ? "This login cannot read subscription usage. Check its subscription and usage permissions." : status === 429 ? "The provider is rate limiting usage checks. Try again later." : "The provider could not return usage. Try again later." };
+          result = { ...base, status: status === 401 ? "expired" : "unavailable", message: status === 401 ? "The provider rejected this login. An administrator can renew it or sign in again on the Subscriptions page." : status === 403 ? "This login cannot read subscription usage. Check its subscription and usage permissions." : status === 429 ? "The provider is rate limiting usage checks. Try again later." : "The provider could not return usage. Try again later." };
         } else {
           const bytes = await readBoundedBytes(response, 256 * 1024);
           const payload = JSON.parse(bytes.toString("utf8"));

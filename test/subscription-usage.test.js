@@ -410,7 +410,11 @@ test("admin and multiple Activity sessions share ten-minute quota checks and rat
     const target = targets[i % targets.length];
     const response = await fetch(target.url, { headers: target.headers });
     assert.equal(response.status, 200);
-    return response.json();
+    const body = await response.json();
+    // Only the admin route adds the renew / sign-in facts; an Activity viewer never sees them.
+    if (target.headers.cookie) assert.ok(body.subscriptions.every((row) => !Object.hasOwn(row, "signIn")));
+    else for (const row of body.subscriptions) { assert.ok(Object.hasOwn(row, "signIn")); delete row.signIn; }
+    return body;
   }));
   const initial = batch();
   await started.promise;

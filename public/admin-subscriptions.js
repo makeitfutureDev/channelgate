@@ -1,5 +1,6 @@
 import { api } from "./admin-api.js";
 import { createSubscriptionUi, SUBSCRIPTION_CSS } from "./subscription-ui.js";
+import { mountSubscriptionActions, SUBSCRIPTION_SIGNIN_CSS } from "./admin-ui-subscription-signin.js";
 const subscriptionUi = createSubscriptionUi();
 export const subscriptionReset = subscriptionUi.reset;
 export const subscriptionCard = subscriptionUi.card;
@@ -37,18 +38,38 @@ export function createSubscriptionPoller({ request = api, render, visible = () =
   };
 }
 
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch {
+    // Self-hosted HTTP pages may have no Clipboard API.
+    const input = document.createElement("textarea");
+    input.value = text;
+    input.setAttribute("readonly", "");
+    input.style.position = "fixed";
+    input.style.opacity = "0";
+    document.body.append(input);
+    input.select();
+    let copied = false;
+    try { copied = document.execCommand("copy"); } catch { copied = false; }
+    input.remove();
+    return copied;
+  }
+}
+
 let controller;
 export function setSubscriptionsActive(active) {
   if (!controller && active) {
     const root = document.getElementById("view-subscriptions");
     const style = document.createElement("style");
-    style.textContent = SUBSCRIPTION_CSS;
-    root.innerHTML = `<div class="view-head dash-head"><div><h2>Subscriptions</h2><p class="hint">Usage and resets for every license that is switched on.</p></div><button type="button" class="ghost" id="subscriptions-refresh">Refresh</button></div>
+    style.textContent = SUBSCRIPTION_CSS + SUBSCRIPTION_SIGNIN_CSS;
+    root.innerHTML = `<div class="view-head dash-head"><div><h2>Subscriptions</h2><p class="hint">Usage and resets for every license that is switched on. Renew or sign in again an expired login right on its card.</p></div><button type="button" class="ghost" id="subscriptions-refresh">Refresh</button></div>
       <p class="hint">Account-wide usage · refreshes every 10 minutes.</p>
       <div id="subscriptions-notice" role="status" aria-live="polite"></div><div id="subscriptions-cards" class="subscription-grid"></div><div id="subscriptions-notes"></div>
 `;
     root.append(style);
     const button = root.querySelector("#subscriptions-refresh");
+    // Renew / sign in again: the admin API only, never the Activity dashboard.
+    const actions = mountSubscriptionActions({ api, copyText, onChanged: () => void controller.refresh() });
     controller = createSubscriptionPoller({ render({ data, error, loading }) {
       button.disabled = loading;
       button.textContent = loading ? "Refreshing…" : "Refresh";
@@ -56,6 +77,7 @@ export function setSubscriptionsActive(active) {
       const cards = root.querySelector("#subscriptions-cards");
       cards.setAttribute("aria-busy", String(loading));
       cards.innerHTML = data ? subscriptionUi.cards(data.subscriptions) : "";
+      actions.decorate(cards, data?.subscriptions || []);
       root.querySelector("#subscriptions-notes").innerHTML = data ? subscriptionUi.notes(data.subscriptions) : "";
     } });
     button.addEventListener("click", () => void controller.refresh());

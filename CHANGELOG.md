@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Admin → Subscriptions: an expired or disconnected Claude or Codex login can be fixed from its
+  card. **Renew** refreshes the access token the way a turn would (usually all "Login expired"
+  needs); **Sign in again** signs Claude in by pasting the code from Claude's sign-in page, and
+  Codex with a ChatGPT device code, with the gateway-host terminal command as a fallback.
 - Activity → Settings → General has a **Pending-decision summaries** switch: each person can turn
   off the twice-daily "I'm waiting on your decision" direct message on Slack, Teams and Google
   Chat. It stays on by default; `/pending` still shows the list on demand.

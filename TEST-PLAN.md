@@ -1,5 +1,39 @@
 # ChannelGate — Test Plan
 
+## Renew or sign in again from Subscriptions (0.7.1, 2026-12-04)
+
+Automated (no live login is changed):
+- [x] `test/subscription-signin.test.js`: only Claude's own `https://…/oauth/authorize` URL ever
+  reaches a browser; the sign-in CLI runs `claude auth login --claudeai` with the login's own
+  `CLAUDE_CONFIG_DIR` and no `ANTHROPIC_*`, `CLAUDE_CODE_OAUTH_TOKEN`, Bedrock routing or display;
+  a code is refused before the URL is known, refused when malformed and accepted once; success
+  needs the resolver to see a usable login; a rejected code, an unsaved login and a cancel each
+  end with their own state; every card resolves to its own login (default Claude/Codex, Codex EU;
+  none for the per-channel Codex account); renewals coalesce and a failure says to sign in again
+  without leaking the error; the admin routes add only `{flow, command, note, renewable}`,
+  dispatch start/code/cancel/renew to the card's login, audit sign-in and renewal and answer 404
+  for a license without a sign-in.
+- [x] `test/subscription-usage.test.js`: the Activity viewer's reading carries no sign-in facts.
+- [x] `CG_BROWSER_MODULE=<playwright index.mjs> CG_BROWSER_EXECUTABLE=<chromium> node --test
+  test/admin-subscriptions-browser.test.js`: on synthetic expired Claude and Codex license cards,
+  Renew shows the "sign in again" answer; Claude's panel shows the authorize link
+  (`rel="noopener noreferrer"`) and the collapsed terminal command, survives a Refresh, posts the
+  pasted code once and closes on success; Codex shows the device code and link, and Cancel
+  removes the panel; no page errors or overflow at 390px.
+
+Live acceptance (special fixture: the beta gateway's admin UI, a disposable Claude sign-in
+license and a disposable Codex sign-in license on throwaway accounts — never the default login):
+- Claude: let the license's access token expire (or wait 8 h unused), open Subscriptions, press
+  **Renew** on its card. Pass: the card turns Connected with fresh usage on the next Refresh, and
+  Activity → Events shows `engine_license_renewed` with `renewed: true`. Then press **Sign in
+  again**, open the Claude link, approve with the throwaway account, paste the code, press
+  **Finish sign-in**. Pass: the panel closes, the card shows that account's email and usage, a
+  turn pinned to that license answers, and no browser window opened on the gateway host.
+- Codex: same two steps on the Codex license; the sign-in uses the ChatGPT device code. Pass as
+  for Claude, plus the chosen ChatGPT workspace on the card.
+- Negative: paste a wrong code. Pass: "That code was not accepted…", the license's previous
+  login is unchanged, and **Start again** works. Activity users never see the buttons.
+
 ## Personal switch for pending-decision summaries (0.7.1, 2026-12-04)
 
 Automated: `node scripts/run-tests.mjs test/user-settings.test.js test/platform-followups.test.js
