@@ -654,6 +654,7 @@ test("subscription strip switches to compact rings only when the header does not
   const source = activityPage({ sessionId: "s", csrf: "c" }).html;
   assert.match(source, /quickRoot\.dataset\.fit = "full"/);
   assert.match(source, /if \(!oneRow \|\| !oneLine\) quickRoot\.dataset\.fit = "compact"/);
+  assert.match(source, /node\.classList\?\.contains\("page-menu"\) \? \[\.\.\.node\.children\]/, "measures the nav and theme switch inside the display:contents menu");
   const css = readFileSync(new URL("../public/activity/dashboard.css", import.meta.url), "utf8");
   assert.doesNotMatch(css, /@media\(max-width:1500px\)/, "no fixed breakpoint decides it");
   assert.match(css, /\[data-fit=compact\] :is\(progress,\.subscription-quick-name,strong\)\{display:none\}/, "compact shows circles only");

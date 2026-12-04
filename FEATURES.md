@@ -3062,8 +3062,8 @@ desktop layout:
   visible; on phones Call shows only its icon. The menu closes on Escape, a click outside it, or the button again.
 - **Subscription meters never widen the page.** While the whole header fits on one row, each
   meter shows its name (up to 180px with an ellipsis), a short bar and the percentage, grouped
-  Claude first, then Codex. When it does not fit — the meters would push the page links to a
-  second row or wrap themselves, at any window width — the page measures that and switches to
+  Claude first, then Codex. When it does not fit — the meters would push the page links, the theme
+  switch or Call to a second row, or wrap themselves, at any window width — the page measures that and switches to
   compact: a **Claude** label followed by one ring per Claude subscription, then **Codex** and its
   rings, with no names or percentages. The ring's fill and colour still show the highest limit
   (green, amber from 75%, red from 90%). Hovering a meter, focusing it with the keyboard or
