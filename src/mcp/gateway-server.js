@@ -494,9 +494,10 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
       `Allow the ${secretModeLabel(scope)} secret ${summarize(name)} to be sent to ${summarize(host)} — the egress proxy will swap in its real value on that server.` }],
     // Personal keys are self-service. A person's OWN SSH grant is automatic for an admin, the
     // channel's managers and a direct message's owner; anyone else's is saved and one of the
-    // channel's managers clicks it (operator decision 2026-12-05: an interactive shell in the
-    // container is never one unapproved sentence away for a member or guest). A grant for ANOTHER
-    // person is a manager's own call and automatic for them; removing access only reduces.
+    // channel's managers clicks it (security review 2026-12-05, recommendation 7: an interactive
+    // shell in the container is never one unapproved sentence away for a member or guest). A grant
+    // for ANOTHER person is a manager's own call and automatic for them; removing access only
+    // reduces.
     ["grant_channel_ssh", { authz: args => ownSsh(args) ? "any" : "manage", tier: SSH_SELF_GRANT_TIER,
       // Only a request that would post a card is refused here; every other refusal is the tool's own.
       precheck: async (args) => {
