@@ -2,6 +2,11 @@
 
 ## 0.7.1 — in development
 
+- Admin → Subscriptions and Activity: a Claude card's "Usage limit resets" now shows the same
+  resets as claude.ai (for example Weekly reset · 1 and Fable reset · 2) instead of "0 available".
+  Anthropic reports reset grants only to the Claude Code CLI, so the read now identifies itself as
+  the CLI version the gateway runs. Grants of the same kind and expiry are grouped into one row, and
+  a reply that says the caller is not eligible no longer appears as zero.
 - Admin → Subscriptions: an expired or disconnected Claude or Codex login can be fixed from its
   card. **Renew** refreshes the access token the way a turn would (usually all "Login expired"
   needs); **Sign in again** signs Claude in by pasting the code from Claude's sign-in page, and

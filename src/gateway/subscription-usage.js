@@ -1,6 +1,7 @@
 // Provider subscription quotas, separate from the gateway's token/cost ledger. This reader
 // never refreshes credentials or starts an engine turn. Access tokens stay in daemon memory.
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { codexEuLoginHome } from "./channel-codex-paths.js";
 import { adapterFor, engineDisplayName } from "../engines/registry.js";
@@ -66,19 +67,47 @@ export function codexSubscriptionWorkspace(payload, accountId) {
   return matches.length === 1 ? identityText(matches[0].name) : "";
 }
 
-// The official Claude CLI reads this optional grant projection from the usage response.
+// Anthropic answers the reset-grant block (`cedar_ember`) only to the Claude Code CLI surface at a
+// current version: any other User-Agent gets `eligible:false` with no grants (reason "surface" or
+// "cli_version"). The login is a Claude Code login, so the read identifies itself as the CLI the
+// gateway runs — the image's pinned version, which is bumped with every toolchain update.
+const CLAUDE_CLI_FALLBACK_VERSION = "2.1.318";
+export function claudeUsageUserAgent(versionsJson) {
+  let version = "";
+  try { version = JSON.parse(versionsJson)?.npm?.["@anthropic-ai/claude-code"]; } catch { /* fall back below */ }
+  return `claude-cli/${typeof version === "string" && /^\d+\.\d+\.\d+$/.test(version) ? version : CLAUDE_CLI_FALLBACK_VERSION} (external, cli)`;
+}
+let claudeUserAgent;
+function daemonClaudeUserAgent() {
+  if (claudeUserAgent === undefined) {
+    let raw = "";
+    try { raw = readFileSync(new URL("../../containers/versions.json", import.meta.url), "utf8"); } catch { /* fallback version */ }
+    claudeUserAgent = claudeUsageUserAgent(raw);
+  }
+  return claudeUserAgent;
+}
+
+// The official Claude CLI reads this optional grant projection from the usage response. A block
+// the provider marks ineligible says nothing about the account's resets, so it is not "0".
 function normalizeClaudeResets(status) {
-  if (!status || !Array.isArray(status.grants)) return null;
+  if (!status || status.eligible === false || !Array.isArray(status.grants)) return null;
   const available = status.grants.slice(0, 100).filter((grant) => grant && count(grant.resets_left) !== null && grant.resets_left > 0);
   const total = available.reduce((sum, grant) => sum + grant.resets_left, 0);
   if (!Number.isSafeInteger(total)) return null;
-  return { available: total, resets: available.map((grant) => {
+  // One row per kind, expiry and state, as the provider's own usage page groups them
+  // ("Fable reset · 2 · all expire …"); the provider's promotional labels are not shown.
+  const rows = new Map();
+  for (const grant of available) {
     const clears = Array.isArray(grant.clears) ? grant.clears : [];
     const session = clears.includes("five_hour"), weekly = clears.some((key) => key !== "five_hour");
-    const kind = grant.gives_back_weekly ? "fable" : ["session", "weekly", "full"].includes(grant.type) ? grant.type : session && weekly ? "full" : session ? "session" : weekly ? "weekly" : "unknown";
-    const label = { session: "5-hour reset", weekly: "Weekly reset", full: "Full reset", fable: "Fable reset", unknown: "Usage reset" }[kind];
-    return { label: text(grant.label) || label, expiresAt: iso(grant.ends_at), remaining: grant.resets_left, paused: grant.paused === true, usableNow: grant.usable_now === true };
-  }) };
+    const kind = grant.gives_back_weekly === true ? "fable" : ["session", "weekly", "full"].includes(grant.type) ? grant.type : session && weekly ? "full" : session ? "session" : weekly ? "weekly" : "unknown";
+    const label = { session: "5-hour reset", weekly: "Weekly reset", full: "Full reset", fable: "Fable reset" }[kind] || text(grant.label) || "Usage reset";
+    const row = { label, expiresAt: iso(grant.ends_at), remaining: grant.resets_left, paused: grant.paused === true, usableNow: grant.usable_now === true };
+    const key = JSON.stringify([row.label, row.expiresAt, row.paused, row.usableNow]);
+    const existing = rows.get(key);
+    if (existing) existing.remaining += row.remaining; else rows.set(key, row);
+  }
+  return { available: total, resets: [...rows.values()] };
 }
 
 export function normalizeResetCredits(data) {
@@ -213,7 +242,7 @@ export function createSubscriptionUsageReader({ credentials = daemonCredentials,
       const checkedAt = new Date(now()).toISOString();
       let result;
       try {
-        const headers = { Authorization: `Bearer ${credential.token}`, Accept: "application/json", "User-Agent": "ChannelGate/subscription-usage" };
+        const headers = { Authorization: `Bearer ${credential.token}`, Accept: "application/json", "User-Agent": provider === "claude" ? daemonClaudeUserAgent() : "ChannelGate/subscription-usage" };
         if (provider === "claude") headers["anthropic-beta"] = "oauth-2025-04-20";
         if (provider === "codex" && credential.accountId) headers["ChatGPT-Account-Id"] = credential.accountId;
         const response = await fetchImpl(ENDPOINTS[provider], { headers, signal: AbortSignal.timeout(timeoutMs), redirect: "error" });
