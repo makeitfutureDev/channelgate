@@ -1,5 +1,18 @@
 # ChannelGate — Features
 
+## Personal switch for pending-decision summaries (0.7.1, 2026-12-04)
+
+The scheduled "I'm waiting on your decision in N threads" direct message (08:00 and 14:00 in the
+follow-up time zone by default) now has a per-person switch: Activity → Settings → General →
+**Pending-decision summaries**, on by default. Turning it off (`followupDigests: false` on the
+user record) stops that person's scheduled digest on Slack (`digestRecipients` in
+`gateway/followups.js`) and on Teams and Google Chat (`runPlatformDigestTick`); everyone else is
+unaffected. The card shows the configured hours and time zone, and says when an administrator
+has turned the organization-wide `followupRemindersEnabled` switch off. `/pending`, Done/✅
+tracking and quiet-thread reminders are unchanged. The change is audited as
+`user_followup_digests_changed`.
+→ TEST-PLAN: Personal switch for pending-decision summaries.
+
 ## Harness refusals name the approved choices (0.7.1, 2026-12-04)
 
 A harness excluded by **Approved harnesses** is refused with the same message everywhere:

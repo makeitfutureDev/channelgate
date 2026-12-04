@@ -1598,6 +1598,12 @@ function settingsBrowser(config, browser, theme, connections) {
       const reminders = card("Quiet-thread reminders", "When the agent answers you and the thread stays quiet, it mentions you there once after the reminder window. Applies in every channel and DM.");
       const enabled = Boolean(data.general.nudges);
       reminders.append(row(enabled ? "On" : "Off", "", [button(enabled ? "Turn off" : "Turn on", () => { void send({ action: "nudges", enabled: !enabled }); }, "settings-button" + (enabled ? "" : " primary"))]));
+      const schedule = data.general.followupDigestSchedule || {};
+      const slots = (schedule.hours || []).map((h) => String(h).padStart(2, "0") + ":00").join(" and ");
+      const digests = card("Pending-decision summaries", "A direct message listing every thread where the agent is waiting on your decision" + (slots ? ", sent at " + slots + (schedule.timeZone ? " (" + schedule.timeZone + ")" : "") : "") + ". Only sent when something is waiting. /pending still shows the list on demand.");
+      const digestsOn = Boolean(data.general.followupDigests);
+      if (schedule.available === false) digests.append(node("p", "settings-copy", "An administrator turned these summaries off for the whole gateway, so none are sent right now."));
+      digests.append(row(digestsOn ? "On" : "Off", "", [button(digestsOn ? "Turn off" : "Turn on", () => { void send({ action: "followupDigests", enabled: !digestsOn }); }, "settings-button" + (digestsOn ? "" : " primary"))]));
       const mentions = card("Mention me in replies", "Automatically mention you when delivering your replies in channels and group conversations. Follows you across conversations; direct messages never need a mention.");
       const mentioned = Boolean(data.general.replyMentions);
       mentions.append(row(mentioned ? "On" : "Off", "", [button(mentioned ? "Turn off" : "Turn on", () => { void send({ action: "replyMentions", enabled: !mentioned }); }, "settings-button" + (mentioned ? "" : " primary"))]));
@@ -1607,7 +1613,7 @@ function settingsBrowser(config, browser, theme, connections) {
       const keys = card("Passkeys", "Sign back in to this dashboard without a new Slack link.");
       const link = node("a", "settings-button", "Manage passkeys"); link.href = base + "/passkeys";
       keys.append(link);
-      return [account, appearance, reminders, mentions, voiceStart, keys];
+      return [account, appearance, reminders, digests, mentions, voiceStart, keys];
     },
     voice() {
       const v = data.voice || { language: "", style: "brief", patience: "normal", instructions: "", provider: "", taskSpeed: "normal", styles: ["brief", "conversational", "thinking-partner"], patience_options: ["quick", "normal", "patient"], limits: { language: 60, instructions: 2000 } };

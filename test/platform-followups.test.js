@@ -161,6 +161,21 @@ test("each surface's digest slot fires once per day on its own transport, catchi
   assert.equal(await pf.runPlatformDigestTick({ now, connectorFor: () => connector, users }), 0, "never twice in one day");
 });
 
+test("a person who turned pending-decision summaries off gets no scheduled digest on any surface", async () => {
+  const connector = teamsConnector();
+  const nativeId = `19:${randomUUID()}@thread.tacv2`;
+  const ingest = createIngest({ connector, log, run: async () => ({ content: "Ready?", engine: "claude" }) });
+  await ingest(message(nativeId, { threadKey: "4100", messageId: "4100", userId: "29:fu-optout", raw: at(Date.now() - 2 * 3_600_000) }));
+  const before = connector.posts.length;
+  const now = { dateKey: "2026-11-29", hour: 9, minute: 0 };
+  const users = async () => ({ "29:fu-optout": { platform: "msteams", approved: true, followupDigests: false } });
+  assert.equal(await pf.runPlatformDigestTick({ now, connectorFor: () => connector, users }), 0);
+  assert.equal(connector.posts.length, before, "nothing posted to a person who opted out");
+  const { digestRecipients } = await import("../src/gateway/followups.js");
+  assert.deepEqual(digestRecipients({ U_ON: { approved: true }, U_OFF: { approved: true, followupDigests: false },
+    U_ADMIN: { isAdmin: true, followupDigests: true }, U_GUEST: {} }), ["U_ON", "U_ADMIN"]);
+});
+
 test("quiet-thread nudges post through the surface with a native mention, independent of Slack", async () => {
   const connector = teamsConnector();
   const map = new Map();

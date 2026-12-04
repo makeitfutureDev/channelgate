@@ -18,6 +18,7 @@
 // Confinement note: this can only ever see channels the bot is in and that are already registered
 // with the gateway (used at least once). It never reads a user's private DMs/threads with others.
 import { getUsers } from "../config/store.js";
+import { userFollowupDigestsEnabled } from "../config/user-preferences.js";
 import {
   getFollowupRemindersEnabled,
   getFollowupDigestHours,
@@ -467,11 +468,15 @@ async function runDigest(slack) {
   const c = client(slack);
   if (!c) return;
   const botUserId = slack?.snapshot?.().botUserId || "";
-  const users = await getUsers();
-  for (const [userId, u] of Object.entries(users)) {
-    if (!(u?.approved || u?.isAdmin)) continue; // only people cleared to use the gateway
-    await sendDigest(c, userId, botUserId, Date.now());
-  }
+  for (const userId of digestRecipients(await getUsers())) await sendDigest(c, userId, botUserId, Date.now());
+}
+
+// Who gets the scheduled digest: people cleared to use the gateway (approved or admin) who have
+// not turned it off on their Activity Settings page. Exported for tests.
+export function digestRecipients(users) {
+  return Object.entries(users || {})
+    .filter(([, u]) => (u?.approved || u?.isAdmin) && userFollowupDigestsEnabled(u))
+    .map(([userId]) => userId);
 }
 
 // Durable "already fired today" marker per slot hour, in the shared `_meta` key-value table
