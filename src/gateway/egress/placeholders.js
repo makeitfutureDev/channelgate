@@ -117,6 +117,7 @@ export function jwtClaimSegments(jwt) {
 
 // Wrap an EXISTING core placeholder in a token shape. `jwt` shape: `claimsFrom` is the real JWT
 // whose header and payload the placeholder carries (throws when it is not a JWT).
+/** @param {unknown} core @param {{ shape?: string, claimsFrom?: string }} [options] */
 export function wrapPlaceholder(core, { shape, claimsFrom = "" } = {}) {
   const text = String(core ?? "");
   if (!/^cgph_[ocpr][a-z2-7]{32}$/.test(text)) throw new Error("wrapPlaceholder needs a core placeholder");

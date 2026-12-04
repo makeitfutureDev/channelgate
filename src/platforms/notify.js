@@ -47,6 +47,7 @@ export function asConnector(clientOrConnector) {
 // `ownPost` describes the post for surfaces that let a reply under the bot's own unattended post
 // continue it without a mention (`ownPostReplies`, src/platforms/own-posts.ts): `{ kind,
 // sessionKey, ownerId }`, or `false` for a post nobody replies under. Slack ignores both.
+/** @param {any} target @param {{ conversationId?: string, threadKey?: string, text?: string, blocks?: any, card?: any, chatCard?: any, ephemeralTo?: string, clientMessageId?: string, mentions?: any, ownPost?: any, persona?: any }} [options] */
 export async function postNotice(target, { conversationId, threadKey = "", text, blocks = null, card = null, chatCard = null, ephemeralTo = "", clientMessageId = "", mentions = null, ownPost = {}, persona = null } = {}) {
   const connector = asConnector(target);
   if (!connector) return null;
