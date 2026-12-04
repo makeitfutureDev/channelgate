@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- Slack: Slack's streaming renderer shows a bare URL (or a link labelled with its own URL)
+  shortened, such as `example.com/logs/…/42`. The agent's Slack writing guide now tells Claude
+  and Codex to add the URL in inline code when you need its full text to copy or compare.
 - Admin → Subscriptions: an expired or disconnected Claude or Codex login can be fixed from its
   card. **Renew** refreshes the access token the way a turn would (usually all "Login expired"
   needs); **Sign in again** signs Claude in by pasting the code from Claude's sign-in page, and
