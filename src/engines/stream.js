@@ -5,8 +5,9 @@
 // (onEvent) — while assembling each tool call's input from its incremental input_json_delta
 // chunks so we can show a useful target ("Read meta.json", "Bash: npm test").
 
+import { createClaudeAgentNames } from "./claude-agent-names.ts";
 import { isProgressReportTool, normalizeProgressReport } from "./progress-report.js";
-import { isReplyBlocksTool, normalizeReplyBlocks } from "../slack/reply-blocks.js";
+import { isReplyBlocksTool, normalizeReplyBlocks } from "../platforms/slack.js";
 import { isLoopTool, normalizeLoopWakeup } from "./loop-wakeup.js";
 
 const CLAUDE_PROVIDER_ERROR_MAX = 500;
@@ -168,10 +169,14 @@ export function thinkingSummary(buf) {
 // Create a per-run consumer. Feed every parsed JSON line to consume(p); it accumulates the
 // assistant text (exposed via .text) and fires onDelta/onEvent. The caller still handles the
 // terminal `type === "result"` line itself.
+/**
+ * @param {{ onDelta?: ((text: string) => void) | null, onEvent?: ((event: {kind: string, [key: string]: unknown}) => void) | null }} [callbacks]
+ */
 export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
   const toolBlocks = new Map(); // content-block index → { id, name, json }
   const toolCalls = new Map(); // tool-use id → { name, target }, retained until its result arrives
   const thinkingBlocks = new Map(); // content-block index → { buf, emittedAt, last }
+  const agentNames = createClaudeAgentNames();
   const taskAliases = new Map(); // Claude task_id → originating Agent/Task tool_use_id
   const agentIds = new Set(); // stable ids known to represent native subagents
   const nonAgentTaskIds = new Set(); // explicit Bash/other task identities, including later aliases
@@ -276,7 +281,7 @@ export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
     if (subtype === "task_started") {
       onEvent?.({
         ...common,
-        ...(p.subagent_type || p.subagentType ? { name: String(p.subagent_type || p.subagentType) } : {}),
+        ...agentNames.observe(id, p, "task"),
         ...(p.description ? { description: String(p.description) } : {}),
         status: "running",
       });
@@ -285,7 +290,7 @@ export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
     if (subtype === "task_progress") {
       onEvent?.({
         ...common,
-        ...(p.subagent_type || p.subagentType ? { name: String(p.subagent_type || p.subagentType) } : {}),
+        ...agentNames.observe(id, p, "task"),
         ...(p.description || p.summary ? { description: String(p.description || p.summary) } : {}),
         status: "running",
         ...usage,
@@ -358,6 +363,9 @@ export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
       for (const block of content) {
         if (block?.type !== "tool_use") continue;
         if (primary) observeBackgroundLaunch(block.name, block.input);
+        if (block.id && (block.name === "Agent" || block.name === "Task")) {
+          agentNames.observe(String(block.id), block.input, "launch");
+        }
         markToolUse(block.id);
         if (block.id && !toolCalls.has(String(block.id))) toolCalls.set(String(block.id), { name: block.name, target: "" });
       }
@@ -501,7 +509,7 @@ export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
             kind: "agent_activity",
             id,
             engine: "claude",
-            ...(input?.subagent_type ? { name: String(input.subagent_type) } : {}),
+            ...agentNames.observe(id, input, "launch"),
             ...(input?.description || input?.prompt ? { description: String(input.description || input.prompt) } : {}),
             status: "running",
           });

@@ -8,9 +8,6 @@
     "src/engines/codex.js": [
       "src/slack/reply-blocks.js"
     ],
-    "src/engines/stream.js": [
-      "src/slack/reply-blocks.js"
-    ],
     "src/gateway/active-runs.js": [
       "src/slack/busy-thread-choice.js",
       "src/slack/deliver.js",

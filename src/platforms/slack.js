@@ -14,6 +14,9 @@ import { MAX_SLACK_CHARS } from "../slack/util.js";
 import { createSlackAgentDirectory } from "../slack/agent-directory.js";
 import { slackPersonaPayload } from "../slack/person-requests.ts";
 
+// Engines observe composed replies through the chat-surface adapter.
+export { isReplyBlocksTool, normalizeReplyBlocks } from "../slack/reply-blocks.js";
+
 export { PERSON_REQUEST_EVENT, slackPersonaPayload, slackPersonRequestAuthor } from "../slack/person-requests.ts";
 
 // Slack's answers when the app may not post under a custom name and picture.
