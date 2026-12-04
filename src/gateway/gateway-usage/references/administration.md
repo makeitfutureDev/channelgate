@@ -15,7 +15,9 @@ chooses one global Composio mode in Settings. **This gateway currently runs Pers
 
 - **Personal:** a saved user token backs `composio-user`; the channel's own token backs
   `composio-agent`. There is no organization-wide Composio token: a channel without its own token
-  (and every DM) has no `composio-agent`.
+  (and every DM) has no `composio-agent`. The channel's own token and its Make toolbox are set,
+  replaced or removed in Settings only by the channel's managers or an admin; everyone else sees
+  whether they are connected. A person's own token is always theirs to change.
 - **SDK:** one organization SDK key dynamically provisions stable identities for each Slack user
   and channel, with a separate Composio session per Slack thread. Every user can manage the
   connections on their personal identity. Managing `composio-agent`'s connections follows this
@@ -306,11 +308,16 @@ THIS channel's container, the same box you work in. One key per person, granted 
   repeat key material back; quote the fingerprint the tool returns.
 - `list_my_ssh_keys` / `remove_my_ssh_key` — the requester's own keys only.
 - `grant_channel_ssh` / `revoke_channel_ssh` — users already allowed here (including named guests)
-  enable or remove their OWN SSH access immediately: omit `user` or pass their own id/mention.
-  Personal key registration/removal and own grants need no manager or admin approval. Use this
-  for "enable SSH access for me"; never send the requester to an admin for their own grant.
-  Changes for OTHER people require a manager/admin and their approval. Granting gives a full
-  shell as the channel (its files, its CLI logins, Claude and Codex); announce that result.
+  ask for or remove their OWN SSH access: omit `user` or pass their own id/mention. Use this for
+  "enable SSH access for me"; call the tool, never tell the requester to find an admin first.
+  For an admin, a channel manager and the owner of a direct message the grant is immediate. For
+  anyone else the tool answers that the request is *awaiting approval*: the exact call is saved,
+  one of the channel's managers (or an admin) approves its card, and the gateway applies it then.
+  Say that nothing has changed yet and who can approve, and end your turn; do not retry, and do
+  not claim access was enabled. A manager can also grant it directly ("grant SSH access to
+  @person"), which is immediate. Removing one's own access is always immediate, as are personal
+  key registration and removal. Changes for OTHER people require a manager/admin. Granting gives
+  a full shell as the channel (its files, its CLI logins, Claude and Codex); announce that result.
 - `show_channel_ssh` — whether the host is set up, who is granted, live sessions, and the
   `~/.ssh/config` block to paste (the channel rides in the ProxyCommand; one key reaches several
   channels). Use it for "how do I SSH in", "who has SSH here", "give me the connection info".
