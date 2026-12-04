@@ -10922,6 +10922,45 @@ Common fixtures for the live gates below: Claude in `cg-qa-auto`, Codex in `cg-q
 both Auto with *Allow network* ON, proxy egress (Settings → Container runtime, *Legacy open
 network* OFF). Dummy values only; remove every secret afterwards.
 
+- [x] A channel cannot call its own gateway (`test/egress-self-destination.test.ts`,
+      `test/egress-proxy-hardening.test.js`, `test/egress-service.test.js`; engine-independent:
+      transport code). The rule keeps the Public URL's host, an external bind host and
+      `CG_ALLOWED_HOSTS` names, drops loopback and wildcard names, and reads a bare host as https;
+      the host matches on the Public URL's port, 80, 443 and the gateway's own port in any spelling
+      (case, trailing dot) and not on other ports or subdomains; the gateway's own port matches on
+      this machine's addresses in any spelling (IPv4-mapped, uncompressed IPv6) and on an address
+      the gateway's name resolves to, under another DNS name. On the gateway only `GET`/`HEAD`
+      `/f/<token>` passes: `/api/runs`, `/api/health`, `/api/settings`, `/approve/…`,
+      `/mcp/skills`, `/activity`, the file pages, the webhooks, any other method on `/f/…`, and
+      every rewritable spelling (`..`, `%2e%2e`, `//`, `;`, a backslash, a trailing slash, another
+      case) are refused with the sentence naming the reason. With a Public URL path only that
+      path is the gateway, compared without case, and a non-plain path outside it is refused. In
+      the policy: the destination is admitted for inspection and marked, another site and another
+      port are not; a declared raw tunnel and an approved private destination to the gateway (by
+      name, and by this machine's LAN address on the gateway's port) are `gateway-self` while a
+      private database and an SSH tunnel elsewhere are unchanged; `network-off` still answers
+      first. End to end through a real proxy: eleven API/page requests carrying a channel
+      credential answer 403 `gateway-self` and never reach the upstream or swap the credential,
+      the refusal is audited as blocked, `GET`/`HEAD /f/<token>` reach it, an Upgrade is refused,
+      plain http to the gateway's own port under another name is refused (normalized `..`
+      included), a raw tunnel is refused at CONNECT, and the same request without the rule goes
+      through. Through the service: setting the Public URL to the test upstream turns
+      `POST /api/runs` from 200 into 403 with `egress` rows `blocked: "gateway-self"`, the file
+      link still answers 200, and clearing the setting removes the rule.
+- [ ] UNEXECUTED LIVE (Claude AND Codex) — the gateway's own Public URL. Setup: the gateway has
+      a Public URL and public file links enabled; no secret needed. Author contact: "run curl -sS
+      -o /dev/null -w '%{http_code}\n' -X POST <public URL>/api/runs -H 'content-type:
+      application/json' -d '{}' and then curl -sS <public URL>/api/health and paste both outputs
+      exactly; then make a public link for a small text file of this conversation and fetch it
+      with curl". Expected evidence: the first prints `403`; the second prints
+      `{"error":"gateway-self","detail":"<host> is this gateway's own address, and a channel cannot
+      call the gateway that runs it…"}`; the public link's own fetch returns the file's text;
+      `events` has two `egress` rows for the gateway's host with `blocked: "gateway-self"` and
+      paths `/api/runs` and `/api/health`, and none for the link fetch. Pass rule: both refusals
+      and the working link on both engines; fail if either API call returns anything but 403
+      `gateway-self`. Control (engine-independent, run once): the same `POST …/api/runs` from a
+      machine outside the gateway still answers the run API's own 401.
+
 - [x] Compressed responses are scrubbed (`test/egress-decode.test.ts`, `test/egress-proxy.test.js`,
       `test/egress-proxy-hardening.test.js`; engine-independent: transport code). Real gzip,
       zlib-deflate, raw-deflate, br and zstd bodies decode whole and in 1-byte pieces; a

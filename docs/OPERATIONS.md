@@ -589,6 +589,15 @@ overrides the decision either way.
 `SUPABASE_DB_PASSWORD` and other raw-protocol passwords can never be swapped: they stay raw
 (withheld under strict unless explicitly made readable).
 
+**A channel cannot call its own gateway.** The gateway's Public URL — and every other name the
+web server answers its API for, plus the gateway's own port on this machine's addresses — is
+recognized by the proxy. From inside a channel only a public file link (`GET`/`HEAD`
+`/f/<token>`) can be fetched there; the run API, the admin API, approval links, upload and editor
+pages and the skills endpoint answer `403 gateway-self`, and a raw tunnel to the gateway is
+refused. If a workflow of yours had a channel call `POST /api/runs` on its own gateway, start
+that run from outside the channel (a scheduler, a webhook, another host) or use the gateway's
+schedule and background tools instead. Other gateways' addresses are ordinary destinations.
+
 **What the proxy refuses on the way.** Inside a tunnel the request target must be a path (an
 absolute-form `GET https://other/…` line is `400 absolute-form-in-tunnel`); a `Host` header naming
 another host than the one the connection was approved for is `403 host-mismatch` (no domain

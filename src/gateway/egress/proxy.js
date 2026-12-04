@@ -22,6 +22,8 @@
 //                    plain http only when it sets `plainHttp: true`.
 // A swap `canUse` refuses (owner not live, revoked) answers 403 naming the secret and the reason;
 // a placeholder on a host, header or position its grant does not declare is forwarded UNCHANGED.
+// A destination that is the gateway ITSELF (its Public URL, self-destination.ts) is path-checked
+// per request: only a public file link passes, everything else is 403 `gateway-self`.
 //
 // Pinning (review fixes): inside a tunnel the request target must be origin-form (an absolute-form
 // line is 400 `absolute-form-in-tunnel`); a Host header naming another host than the CONNECT (or
@@ -49,6 +51,7 @@ import { checkDestination, DNS_LOOKUP_TIMEOUT_MS } from "./policy.js";
 import { grantAllowsHost, hostHeaderName, normalizeHost, placeholdersInRequest, swapRequest } from "./rules.js";
 import { createScrubber, scrubText, shouldScrubContentType } from "./scrub.js";
 import { decodableCoding, openDecodedBody } from "./decode.ts";
+import { SELF_CATEGORY, selfRequestProblem } from "./self-destination.ts";
 
 const HEAD_LIMIT = 64 * 1024;
 const META = Symbol("cgEgressMeta");
@@ -399,7 +402,7 @@ export function createEgressProxy({
 
   // ── HTTP forwarding (inside a terminated TLS connection, or plain absolute-form http) ─────────
 
-  async function forward({ req, res, ctx, secure, hostname, port, address, path }) {
+  async function forward({ req, res, ctx, secure, hostname, port, address, path, self = null }) {
     const base = { ctx, hostname, port, method: req.method, path: pathOnly(path), started: Date.now() };
     let bytesUp = 0;
     let bytesDown = 0;
@@ -430,6 +433,9 @@ export function createEgressProxy({
     if (frontedHost(req.headers, hostname)) {
       return reject(403, "host-mismatch", "The Host header does not name the destination this connection was approved for.");
     }
+    // The gateway's own address: a channel may fetch a public file link there and nothing else.
+    const selfProblem = self ? selfRequestProblem({ method: req.method, path, pathPrefix: self.pathPrefix, host: hostname }) : "";
+    if (selfProblem) return reject(403, SELF_CATEGORY, selfProblem);
 
     const headers = stripHopByHop(req.headers);
     const prepared = await prepareSwap(ctx, headers, path, hostname);
@@ -505,7 +511,7 @@ export function createEgressProxy({
   // anything else as an ordinary response — which is scrubbed like any other when a grant was
   // swapped (an auth failure page echoing the credential is exactly the case the scrub exists for).
 
-  async function upgrade({ req, socket, head, ctx, secure, hostname, port, address, path }) {
+  async function upgrade({ req, socket, head, ctx, secure, hostname, port, address, path, self = null }) {
     const base = { ctx, hostname, port, method: req.method, path: pathOnly(path), started: Date.now() };
     let bytesUp = head.length;
     let bytesDown = 0;
@@ -521,6 +527,8 @@ export function createEgressProxy({
     if (frontedHost(req.headers, hostname)) {
       return refuse(403, "host-mismatch", "The Host header does not name the destination this connection was approved for.", { blocked: "host-mismatch" });
     }
+    const selfProblem = self ? selfRequestProblem({ method: req.method, path, pathPrefix: self.pathPrefix, host: hostname }) : "";
+    if (selfProblem) return refuse(403, SELF_CATEGORY, selfProblem, { blocked: SELF_CATEGORY });
     const headers = stripHopByHop(req.headers, { keepUpgrade: true });
     const prepared = await prepareSwap(ctx, headers, path, hostname);
     if (socket.destroyed) return;
@@ -614,19 +622,19 @@ export function createEgressProxy({
   inner.on("request", (req, res) => {
     const meta = req.socket[META];
     req.socket.setTimeout(0);
-    forward({ req, res, ctx: meta.ctx, secure: true, hostname: meta.hostname, port: meta.port, address: meta.address, path: req.url })
+    forward({ req, res, ctx: meta.ctx, secure: true, hostname: meta.hostname, port: meta.port, address: meta.address, path: req.url, self: meta.self })
       .catch((err) => { log?.warn?.(`[egress] forward failed: ${err?.message || err}`); res.destroy(); });
   });
   inner.on("upgrade", (req, socket, head) => {
     const meta = socket[META];
     socket.setTimeout(0);
-    upgrade({ req, socket, head, ctx: meta.ctx, secure: true, hostname: meta.hostname, port: meta.port, address: meta.address, path: req.url })
+    upgrade({ req, socket, head, ctx: meta.ctx, secure: true, hostname: meta.hostname, port: meta.port, address: meta.address, path: req.url, self: meta.self })
       .catch((err) => { log?.warn?.(`[egress] upgrade failed: ${err?.message || err}`); socket.destroy(); });
   });
   inner.on("connect", (_req, socket) => socket.end(rawResponse(405, "Method Not Allowed", "nested-connect", "CONNECT inside a tunnel is not supported.")));
   inner.on("clientError", (err, socket) => clientError(err, socket));
 
-  function terminate({ socket, head, ctx, hostname, port, address }) {
+  function terminate({ socket, head, ctx, hostname, port, address, self = null }) {
     let context;
     try {
       context = secureContextFor(hostname);
@@ -648,7 +656,7 @@ export function createEgressProxy({
       },
       ALPNProtocols: ["http/1.1"],
     }));
-    tlsSocket[META] = { ctx, hostname, port, address };
+    tlsSocket[META] = { ctx, hostname, port, address, self };
     tlsSocket.setTimeout(headTimeoutMs);
     tlsSocket.on("timeout", () => tlsSocket.destroy());
     tlsSocket.once("close", () => socket.destroy());
@@ -706,7 +714,7 @@ export function createEgressProxy({
     if (socket.destroyed) return undefined;
     if (!decision.ok) return deny(decision.category, decision.reason);
     if (decision.tunnel) return tunnel({ socket, head, base, address: decision.address, port: target.port });
-    return terminate({ socket, head, ctx, hostname: target.hostname, port: target.port, address: decision.address });
+    return terminate({ socket, head, ctx, hostname: target.hostname, port: target.port, address: decision.address, self: decision.self || null });
   }
 
   // ── The plain side (what the client socket speaks first) ──────────────────────────────────────
@@ -727,7 +735,7 @@ export function createEgressProxy({
     if (!url || url.protocol !== "http:") return reject(400, "not-a-proxy-request", "Send CONNECT for https, or an absolute http:// URL.");
     const decision = await decide(ctx, hostname, port);
     if (!decision.ok) return reject(statusFor(decision.category), decision.category, decision.reason);
-    return forward({ req, res, ctx, secure: false, hostname, port, address: decision.address, path: `${url.pathname}${url.search}` });
+    return forward({ req, res, ctx, secure: false, hostname, port, address: decision.address, path: `${url.pathname}${url.search}`, self: decision.self || null });
   }
 
   async function onPlainUpgrade(req, socket, head) {
@@ -747,7 +755,7 @@ export function createEgressProxy({
       auditEvent({ ctx, hostname, port, method: req.method, path: pathOnly(url.pathname), started: Date.now() }, { status: statusFor(decision.category), blocked: decision.category });
       return;
     }
-    await upgrade({ req, socket, head, ctx, secure: false, hostname, port, address: decision.address, path: `${url.pathname}${url.search}` });
+    await upgrade({ req, socket, head, ctx, secure: false, hostname, port, address: decision.address, path: `${url.pathname}${url.search}`, self: decision.self || null });
   }
 
   // A parse error gets a JSON 400/431; a transport error (reset, TLS alert) just closes.

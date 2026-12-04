@@ -487,7 +487,8 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   is the daemon's egress proxy (`src/gateway/egress/`) over that per-channel socket, whose PATH is
   the channel identity. The per-channel *Allow network* switch (`allowNetwork`) is the proxy's live
   policy — off admits only the engine endpoints and the channel's selected remote MCPs, on admits
-  public destinations, and private/loopback/metadata addresses are always refused — and is also
+  public destinations, private/loopback/metadata addresses are always refused, and the gateway's
+  own address answers a channel for public file links only (`self-destination.ts`) — and is also
   checked against the engine's declared `networkModes` (Codex read mode refuses network on its
   own); there is no per-domain allow-list. A proxy-mode container holds no
   ruled secret and no Claude login: it holds placeholders the proxy swaps for real values only on

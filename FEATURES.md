@@ -9584,6 +9584,30 @@ are retired, bullet by bullet; everything else stands.
   host's CA bundle. Audit events carry names, counts and reasons only. HTTP/1.1 only (ALPN), request
   bodies are never swapped, trailers are dropped. → TEST-PLAN: Egress proxy, placeholders and
   `--network none`.
+- **A channel cannot call the gateway that runs it (security review 2026-12-05, recommendation
+  9).** The gateway's Public URL is a public destination, so until this rule a container with the
+  network on could call back into its own gateway: the run API with a key it was handed or minted,
+  the admin API, an approval link, an upload or editor page, the skills endpoint. The egress proxy
+  now recognizes the gateway itself (`src/gateway/egress/self-destination.ts`, fed by
+  `gatewaySelf()` in `service.js` on every decision, so a changed Public URL applies at once): by
+  NAME — the Public URL's host and every other non-loopback host the web server answers its API
+  for (an external bind host, `CG_ALLOWED_HOSTS`) on the Public URL's port, 80, 443 and the
+  gateway's own listening port — and by ADDRESS — the gateway's own listening port on one of this
+  machine's interface addresses or on an address one of those names resolves to, whatever DNS name
+  led there. Such a connection is always TLS-inspected, and every request on it is checked before
+  anything is sent or swapped: only a public file link passes (`GET`/`HEAD` on exactly
+  `/f/<token>`, matched as sent — no escapes, dot segments, doubled slashes or path parameters);
+  everything else, WebSocket upgrades included, is `403 gateway-self` with a sentence that says
+  why and is audited as blocked. A raw tunnel to the gateway (declared pass-through or an
+  admin-approved private destination) is refused at CONNECT, because no path can be checked in it.
+  The channel's network switch still answers first (`network-off`). When the Public URL has a
+  path (`https://example.com/gateway`), only that path is the gateway: the rest of that site stays
+  reachable, but only for plainly written paths. Other services on the same host or name, on
+  other ports, are untouched, and so is another gateway's address. Nothing in a channel needs
+  the gateway's HTTP surface: gateway state is read and changed through the control MCP. Not
+  covered: a channel with the admin-set `rawNetwork` or the legacy `bridge` egress mode has a
+  network of its own and never passes this proxy; an authorized `/sudo` host thread is outside
+  the container by design. → TEST-PLAN: Egress hardening.
 - **Channel containers run with `--network none` behind the egress proxy (container-secrets P2).**
   The gateway setting `containerEgressMode` (Settings → Container runtime) is `"proxy"` by default:
   every channel container is created with no network of its own, its channel's egress socket

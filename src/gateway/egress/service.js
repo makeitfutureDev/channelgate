@@ -22,13 +22,16 @@
 // channels); those refusals are expected, carry no secret a person set, and are still counted.
 // Everything is counted per channel in memory for egressStatus().
 import { effectiveMeta } from "../effective-meta.js";
-import { privateDestinationsFor } from "./private-hosts.js";
+import { gatewayOwnPorts, privateDestinationsFor } from "./private-hosts.js";
+import { gatewaySelfFrom } from "./self-destination.ts";
 import crypto from "node:crypto";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { configDir, gatewayRoot, runtimeSocketDir } from "../../config/paths.js";
-import { getContainerRuntime, getQwenConfig } from "../../config/settings.js";
+import { getContainerRuntime, getPublicUrl, getQwenConfig } from "../../config/settings.js";
+import { allowedHosts } from "../../web/security.js";
 import { getChannelMeta, getChannelsIndex } from "../../config/store.js";
 import { normalizeChannelEnv } from "../../config/channel-env.js";
 import { getOrgEnv, getUserEnv } from "../../config/scoped-env.js";
@@ -255,6 +258,14 @@ export async function egressPolicyFor(ctx) {
   return policyForCtx(ctx);
 }
 
+// The gateway's own web surface, as a channel could reach it (self-destination.ts): the names the
+// web server answers its API for, this machine's addresses, and the gateway's own port. Read per
+// decision, so a changed Public URL applies to the next request.
+export function gatewaySelf() {
+  const interfaceAddresses = Object.values(os.networkInterfaces()).flat().map((entry) => entry?.address).filter(Boolean);
+  return gatewaySelfFrom({ publicUrl: getPublicUrl(), hosts: allowedHosts(), ownPorts: gatewayOwnPorts(), interfaceAddresses });
+}
+
 async function policyForCtx(ctx) {
   const meta = effectiveMeta((await getChannelMeta(ctx?.slug)) || {});
   const runHosts = [];
@@ -268,6 +279,7 @@ async function policyForCtx(ctx) {
     engineHosts: [...new Set([...engineHostsFor(), ...qwenHosts(), ...runHosts])],
     rawPassthrough: rawPassthroughFor(meta),
     privateDestinations: privateDestinationsFor(meta),
+    self: gatewaySelf(),
   };
 }
 

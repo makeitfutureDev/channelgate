@@ -91,7 +91,7 @@ function egressEvents() {
 }
 
 // CONNECT through the channel's socket, then one HTTPS request trusting the written bundle.
-async function request({ socketPath = bound.socketPath, host = "upstream.test", port = upstreamPort, headers = {} } = {}) {
+async function request({ socketPath = bound.socketPath, host = "upstream.test", port = upstreamPort, headers = {}, method = "GET", reqPath = "/v1/thing" } = {}) {
   const socket = net.connect(socketPath);
   const head = await new Promise((resolve, reject) => {
     let buf = Buffer.alloc(0);
@@ -114,7 +114,7 @@ async function request({ socketPath = bound.socketPath, host = "upstream.test", 
   const secure = tls.connect({ socket, servername: host, ca: readFileSync(bundlePath, "utf8"), ALPNProtocols: ["http/1.1"] });
   await new Promise((resolve, reject) => { secure.once("secureConnect", resolve); secure.once("error", reject); });
   return new Promise((resolve, reject) => {
-    const req = http.request({ createConnection: () => secure, host, port, path: "/v1/thing", headers }, (res) => {
+    const req = http.request({ createConnection: () => secure, host, port, method, path: reqPath, headers }, (res) => {
       let body = "";
       res.on("data", (c) => { body += c; });
       res.on("end", () => { secure.destroy(); resolve({ connect: 200, status: res.statusCode, body }); });
@@ -305,6 +305,47 @@ for (const template of ["user", "admin"]) {
     }
   });
 }
+
+test("the gateway's own Public URL: a channel is refused everything there but a public file link", async () => {
+  const previous = getSettings().publicUrl;
+  const done = liveness.markLive({ channelId: CHANNEL, ownerId: "U_AUTHOR", kind: "turn", id: "self-turn" });
+  try {
+    // Before a Public URL names it, the upstream is an ordinary web site.
+    assert.equal(service.gatewaySelf().hosts.includes("upstream.test"), false);
+    assert.equal((await request({ method: "POST", reqPath: "/api/runs" })).status, 200);
+
+    saveSettings({ publicUrl: `https://upstream.test:${upstreamPort}` });
+    const self = service.gatewaySelf();
+    assert.deepEqual(self.hosts, ["upstream.test"]);
+    assert.equal(self.publicPort, upstreamPort);
+    assert.ok(self.ports.includes(443) && self.ports.includes(upstreamPort));
+    assert.ok(self.ownPorts.length === 1 && self.ports.includes(self.ownPorts[0]), "the gateway's own listening port is the gateway too");
+    assert.deepEqual((await service.egressPolicyFor({ slug: entry.slug, channelId: CHANNEL })).self, self);
+
+    const before = seen.length;
+    const eventsBefore = egressEvents().length;
+    // The run API with a credential the channel holds: refused before anything is sent.
+    const refused = await request({ method: "POST", reqPath: "/api/runs", headers: { authorization: `Bearer ${PLACEHOLDER}` } });
+    assert.equal(refused.connect, 200, "the connection is inspected, not tunnelled");
+    assert.equal(refused.status, 403);
+    const body = JSON.parse(refused.body);
+    assert.equal(body.error, "gateway-self");
+    assert.match(body.detail, /upstream\.test is this gateway's own address, and a channel cannot call the gateway that runs it/);
+    assert.equal((await request({ reqPath: "/approve/abc" })).status, 403);
+    assert.equal(seen.length, before, "nothing reached the gateway");
+    const rows = egressEvents().slice(eventsBefore);
+    assert.deepEqual(rows.map((row) => [row.data.blocked, row.data.path, row.data.status]), [["gateway-self", "/api/runs", 403], ["gateway-self", "/approve/abc", 403]]);
+    assert.deepEqual(rows[0].data.swapped, [], "the credential was never swapped in");
+
+    const link = await request({ reqPath: "/f/AbC_d-09" });
+    assert.equal(link.status, 200);
+    assert.equal(seen.at(-1).url, "/f/AbC_d-09");
+  } finally {
+    saveSettings({ publicUrl: previous || "" });
+    done();
+  }
+  assert.equal(service.gatewaySelf().hosts.includes("upstream.test"), false);
+});
 
 test("raw passthrough: legacy hosts use 22/5432/6543 and a scoped SQL host uses only 1433", () => {
   assert.deepEqual(service.rawPassthroughFor({ egressRawHosts: ["db.example.com", "sql.example.com:1433", "not a host"] }), [

@@ -315,6 +315,93 @@ test("upstream trust: the host bundle is added to Node's roots, and verification
   }
 });
 
+test("the gateway's own address: a public file link is fetched, everything else is refused before it is sent", async () => {
+  const { gatewaySelfFrom } = await import("../src/gateway/egress/self-destination.ts");
+  const plain = http.createServer((req, res) => { seen.push({ url: req.url, method: req.method, headers: req.headers, plain: true }); res.end("ok"); });
+  const plainPort = await new Promise((resolve) => plain.listen(0, "127.0.0.1", () => resolve(plain.address().port)));
+  // This gateway's Public URL is the test upstream; `front.test` is another name it answers for.
+  const self = gatewaySelfFrom({ publicUrl: `https://upstream.test:${port}`, hosts: ["front.test"], ownPorts: [plainPort] });
+  const selfAudits = [];
+  const proxy = makeProxy({ policyFor: () => ({ mode: "on", engineHosts: [], rawPassthrough: [], self }), audit: (event) => selfAudits.push(event) });
+  const { socketPath, server } = await listenFor(proxy);
+  try {
+    const before = seen.length;
+    const refusedRequests = [
+      ["POST", "/api/runs"], ["GET", "/api/runs/run_1"], ["GET", "/api/settings"], ["GET", "/api/health"], ["POST", "/approve/tok"],
+      ["POST", "/mcp/skills"], ["GET", "/"], ["GET", "/f/../api/runs"], ["GET", "/f/%2e%2e/api/runs"], ["GET", "//f/AbC"], ["POST", "/f/AbC"],
+    ];
+    for (const [method, target] of refusedRequests) {
+      const out = await rawVia({ socketPath, request: `${method} ${target} HTTP/1.1\r\nHost: upstream.test:${port}\r\nAuthorization: Bearer ${PH}\r\nContent-Length: 0\r\n\r\n`, until: complete });
+      assert.equal(statusOf(out), 403, `${method} ${target}`);
+      const body = jsonOf(out);
+      assert.equal(body.error, "gateway-self", `${method} ${target}`);
+      assert.match(body.detail, /^upstream\.test is this gateway's own address, and a channel cannot call the gateway that runs it/);
+      assert.ok(!out.includes(REAL));
+    }
+    assert.equal(seen.length, before, "none of them reached the gateway");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const runs = selfAudits.find((event) => event.blocked === "gateway-self" && event.path === "/api/runs");
+    assert.deepEqual({ status: runs?.status, method: runs?.method, swapped: runs?.swapped }, { status: 403, method: "POST", swapped: [] });
+
+    // A public file link still downloads, by GET and by HEAD.
+    const link = await rawVia({ socketPath, request: `GET /f/AbC_d-09?x=1 HTTP/1.1\r\nHost: upstream.test:${port}\r\nConnection: close\r\n\r\n` });
+    assert.equal(statusOf(link), 200);
+    assert.equal(seen.at(-1).url, "/f/AbC_d-09?x=1");
+    const head = await rawVia({ socketPath, request: `HEAD /f/AbC_d-09 HTTP/1.1\r\nHost: upstream.test:${port}\r\nConnection: close\r\n\r\n` });
+    assert.equal(statusOf(head), 200);
+
+    // A WebSocket upgrade is a request like any other.
+    const upgradesBefore = seen.filter((entry) => entry.upgrade).length;
+    const ws = await rawVia({
+      socketPath,
+      request: [`GET /ws HTTP/1.1`, `Host: upstream.test:${port}`, "Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Version: 13", "", ""].join("\r\n"),
+    });
+    assert.equal(statusOf(ws), 403);
+    assert.equal(jsonOf(ws).error, "gateway-self");
+    assert.equal(seen.filter((entry) => entry.upgrade).length, upgradesBefore);
+
+    // The gateway's own port over plain http, under the other name it answers for.
+    const ask = (target, method = "GET") => new Promise((resolve, reject) => {
+      const req = http.request({ socketPath, method, path: `http://front.test:${plainPort}${target}`, headers: { host: `front.test:${plainPort}` }, agent: false }, (r) => {
+        let body = "";
+        r.on("data", (c) => { body += c; });
+        r.on("end", () => resolve({ status: r.statusCode, body }));
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    const plainBefore = seen.length;
+    for (const [method, target] of [["POST", "/api/runs"], ["GET", "/x/../api/runs"], ["GET", "/activity"]]) {
+      const res = await ask(target, method);
+      assert.equal(res.status, 403, `${method} ${target}`);
+      assert.equal(JSON.parse(res.body).error, "gateway-self");
+    }
+    assert.equal(seen.length, plainBefore);
+    assert.equal((await ask("/f/AbC")).status, 200);
+    assert.equal(seen.at(-1).url, "/f/AbC");
+
+    // A raw tunnel cannot be read, so it is refused at CONNECT.
+    const rawProxy = makeProxy({ policyFor: () => ({ mode: "on", engineHosts: [], rawPassthrough: [{ host: "upstream.test", port }], self }) });
+    const raw = await listenFor(rawProxy);
+    try {
+      const refused = await connectVia(raw.socketPath, "upstream.test");
+      assert.equal(refused.status, 403);
+      assert.equal(JSON.parse(refused.body).error, "gateway-self");
+    } finally {
+      rawProxy.close();
+      await new Promise((resolve) => raw.server.close(resolve));
+    }
+
+    // Without the rule (another gateway's address is just a web site) the same request goes through.
+    const other = await rawVia({ request: `GET /api/runs/run_1 HTTP/1.1\r\nHost: upstream.test:${port}\r\nConnection: close\r\n\r\n` });
+    assert.equal(statusOf(other), 200);
+  } finally {
+    proxy.close();
+    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => plain.close(resolve));
+  }
+});
+
 test.after(async () => {
   main.close();
   await new Promise((resolve) => mainListener.server.close(resolve));

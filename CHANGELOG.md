@@ -2,6 +2,13 @@
 
 ## 0.7.1 — in development
 
+- Security: a channel can no longer call the gateway that runs it. Requests from a channel
+  container to the gateway's own Public URL — the run API, the admin API, approval links, upload
+  and editor pages, the skills endpoint — are now refused with `403 gateway-self`; only a public
+  file link (`/f/<token>`) can still be fetched there. If a channel of yours started runs by
+  calling `POST /api/runs` on its own gateway, start them from outside the channel or use a
+  schedule or background task instead. Other gateways and other sites are unaffected.
+
 - Security: a secret the egress proxy swapped in is now also scrubbed out of a compressed
   response. A server that answered with gzip, deflate, Brotli or zstd although the proxy asked
   for an uncompressed body used to hand an echoed credential back to the container unread; such

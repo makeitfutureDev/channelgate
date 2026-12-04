@@ -175,7 +175,7 @@ These channel modes do not leave the container. The separate organization-admin-
   no network of its own: everything goes through the gateway's **egress proxy**, which applies the
   switch on every request — off: only the engine endpoints and this channel's selected connectors
   (anything else answers HTTP 403 `network-off`); on: public hosts; private and loopback addresses are refused unless an organization admin approved that exact host and port for this channel.
-  Cloud-metadata addresses are always refused. A flip applies to the next request. Raw sockets (`ssh`, `psql`) go
+  Cloud-metadata addresses are always refused, and so is this gateway's own address (HTTP 403 `gateway-self`: only a public file link can be fetched there — use the gateway tools for anything about the gateway itself). A flip applies to the next request. Raw sockets (`ssh`, `psql`) go
   through the same proxy: tunnelled only while the switch is on, only to `github.com:22` and hosts
   in this channel's `egressRawHosts`, plus exact admin-approved private destinations described below (off refuses them too). For a new
   public SSH server, call `allow_channel_ssh_host` with the exact hostname or public IP address and the actual SSH `port` (use 22 if unspecified). It posts a durable
