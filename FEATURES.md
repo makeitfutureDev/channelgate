@@ -7051,7 +7051,14 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   stored as a rich_text link with `truncated: true`; the click target stays complete) — a Slack
   presentation the gateway does not apply and cannot switch off. The Slack writing guide
   therefore tells the agent to add the URL in inline code when the reader needs its full text
-  (2026-12-04, QA fire178/179). A rejected footer block is retried without
+  (2026-12-04, QA fire178/179). The rule is also in rule 1 of the guide's `SKILL.md`, its entry
+  point read before any reference, inside a Slack-only platform section (`<!--platform:slack-->` …
+  `<!--endplatform-->`, resolved by `applyPlatformSections` in `src/gateway/guide.js`), because a
+  turn that never opened the writing reference showed the shortened link alone (QA fire186).
+  `platforms/slack/platform.md` carries the same one-line rule (it is also what a linked-folder
+  turn reads). Microsoft Teams and Google Chat display a URL in full, so their guide does not carry
+  it; a daemon that predates platform sections passes the section through verbatim, so until it is
+  updated they also see the Slack-labelled paragraph. A rejected footer block is retried without
   controls (and classic delivery preserves the stats as text), so cosmetic Block Kit validation can
   never turn an already-completed engine answer into `run_error`. If Slack rejects the stream's
   terminal call outright (a rate-limited `stopStream`), the classic recovery removes the partial

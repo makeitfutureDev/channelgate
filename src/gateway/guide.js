@@ -172,8 +172,34 @@ export function applyGuideConditions(content) {
   return out.join("\n");
 }
 
+// Platform sections: a few lines of a SHARED file that only one surface needs, without forking the
+// whole file into platforms/<id>/ (a SKILL.md overlay would copy every line and drift). Same two
+// forms as the conditions, keyed on the channel's platform id:
+//   • a line ending in ` <!--platform:ID-->` is kept (minus the marker) only on platform ID;
+//   • a line that is exactly `<!--platform:ID-->` opens a block kept only on platform ID, closed by
+//     a line that is exactly `<!--endplatform-->` (blocks do not nest).
+// An id that is not the channel's — an unknown one included — keeps nothing; a malformed marker is
+// left as plain text (test/guide-platform-sections.test.js lints the shipped files). The markers are a
+// separate grammar from `<!--if:…-->` on purpose: a renderer that predates them passes them through
+// verbatim instead of hiding the text, so a guide-file edit reaches its surface before the daemon
+// that understands the marker is deployed.
+export function applyPlatformSections(content, platformId) {
+  const out = [];
+  let block = null; // null outside a block, else whether the block is kept
+  for (const line of String(content).split("\n")) {
+    const open = /^<!--platform:([a-z0-9-]+)-->$/.exec(line.trim());
+    if (open && block === null) { block = open[1] === platformId; continue; }
+    if (line.trim() === "<!--endplatform-->" && block !== null) { block = null; continue; }
+    if (block === false) continue;
+    const inline = / <!--platform:([a-z0-9-]+)-->$/.exec(line);
+    if (inline) { if (inline[1] === platformId) out.push(line.slice(0, inline.index)); continue; }
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
 function substitutePlatform(content, adapter, target) {
-  return applyGuideConditions(content)
+  return applyGuideConditions(applyPlatformSections(content, adapter.id))
     .replaceAll("{{PLATFORM}}", adapter.label)
     .replaceAll("{{PLATFORM_ID}}", adapter.id)
     .replaceAll("{{CONTAINER_ACCESS}}", containerAccessNote(target));
