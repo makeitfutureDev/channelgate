@@ -132,7 +132,10 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
     const header = quickRoot?.parentElement;
     if (!quickRoot || quickRoot.hidden || !header || typeof quickRoot.getBoundingClientRect !== "function") return;
     quickRoot.dataset.fit = "full";
-    const shown = [...header.children].filter((node) => node.getClientRects().length > 0);
+    // The page menu is display:contents on wide screens, so its nav and theme switch are the
+    // header's flex items: measure them, not the box-less wrapper.
+    const items = [...header.children].flatMap((node) => node.classList?.contains("page-menu") ? [...node.children] : [node]);
+    const shown = items.filter((node) => node.getClientRects().length > 0);
     const anchor = shown[0]?.getBoundingClientRect();
     if (!anchor) return;
     const middle = (anchor.top + anchor.bottom) / 2;

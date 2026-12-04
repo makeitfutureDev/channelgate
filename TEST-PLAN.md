@@ -4691,6 +4691,20 @@ Engine-independent daemon command: as an approved member, send mentioned `/mode`
   actions toggle). Visual checks: headless Chromium at 375, 768, 834, 1180 and 1440px, with
   `(hover: none) and (pointer: coarse)` emulated for the touch cases.
 
+## Activity header keeps the theme switch on its row (2026-12-04)
+
+- Engine-independent: Activity header layout in the browser; no Claude/Codex engine is selected
+  or run. Fixture: an approved viewer, voice calls enabled (the 📞 Call button shows) and five
+  subscription accounts with long names (two `Claude Code · <email>`, `Codex`, `Codex EU`,
+  `Codex · Codex Arise`).
+- Desktop browser and the installed macOS app: open Activity and drag the window width slowly
+  from about 2400px down to 1240px. Pass: the logo, meters, page links, ☀/☾ theme switch and
+  Call always share one row; the meters show names and bars only while everything fits, then turn
+  into Claude/Codex rings instead of the theme switch dropping under the logo.
+- Automated: `test/activity-reuse-browser.test.js` "Activity header never wraps the theme switch
+  …" (real Chromium, 40px steps from 2400 to 1240px, sees both the full and compact strip) and
+  `test/activity-page.test.js` (the fit check measures the menu wrapper's nav and theme switch).
+
 ## Installed Activity window header (2026-11-14)
 
 - Engine-independent: this behavior is browser manifest/CSS/theme rendering and does not

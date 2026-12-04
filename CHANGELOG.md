@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- Activity dashboard: the top bar no longer drops the theme switch onto a second row on wide
+  screens. The subscription meters now switch to compact rings whenever the theme switch or Call
+  would not fit beside the page links, not only when the page links themselves would wrap.
 - Admin API docs: wide token and reference tables scroll inside their cards on phone screens,
   keeping the page heading in place and every column reachable.
 - Run API: narrowed runs also ask again when a native tool has an “Approve forever” or “Approve

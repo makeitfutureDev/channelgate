@@ -829,3 +829,45 @@ test("Activity channel pins collect future open threads, retain empty channels a
   await page.waitForFunction(() => globalThis.document.getElementById("pinned-section").hidden);
   assert.deepEqual(errors, []);
 });
+
+test("Activity header never wraps the theme switch while the subscription strip shows full names", { skip: !process.env.CG_BROWSER_MODULE, timeout: 45_000 }, async (t) => {
+  resetActivityStateForTests();
+  await setUser("UHEADERFIT", { approved: true, isAdmin: false });
+  const meter = (name, email, used) => ({ name, account: { email, workspace: name }, kind: "subscription", status: "ok", plan: "Pro", windows: [{ label: "Weekly", usedPercent: used }] });
+  let base;
+  const app = express(); serveBrandAssets(app);
+  app.use("/activity", createActivityRouter({ getClient: () => ({}), getTeamId: () => "THEAD", getBaseUrl: () => base, voiceAvailable: () => true,
+    snapshot: async () => ({ rows: [], total: 0 }), refreshKey: () => "fixture",
+    readSubscriptions: async () => ({ refreshAfterSeconds: 600, subscriptions: [
+      meter("Claude Code", "contact@example-company.com", 48), meter("Claude Code", "someone@example-company.com", 57),
+      meter("Codex", "codex@example.com", 19), meter("Codex EU", "eu@example.com", 13), meter("Codex · Codex Arise", "arise@example.com", 15),
+    ] }) }));
+  const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+  base = `http://127.0.0.1:${server.address().port}`;
+  t.after(() => new Promise((resolve) => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));
+  const { chromium } = await import(process.env.CG_BROWSER_MODULE);
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CG_BROWSER_EXECUTABLE });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 2400, height: 900 } }), errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(createActivityGrantUrl({ baseUrl: base, ownerId: "UHEADERFIT", teamId: "THEAD" }));
+  await page.locator(".subscription-quick").nth(4).waitFor();
+  await page.locator("#call-agent").waitFor();
+  // Every control the header lays out, including the nav and theme switch inside the
+  // display:contents menu wrapper, sits on the logo's row.
+  const rows = () => page.evaluate(() => {
+    const doc = globalThis.document, items = [".agent", "#subscription-quick", ".page-nav", "#call-agent", "#theme-toggle"].map((sel) => doc.querySelector(sel).getBoundingClientRect());
+    const middle = (items[0].top + items[0].bottom) / 2;
+    return { fit: doc.getElementById("subscription-quick").dataset.fit, oneRow: items.every((box) => box.top <= middle && box.bottom >= middle) };
+  });
+  const seen = new Set();
+  for (let width = 2400; width >= 1240; width -= 40) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(() => new Promise((resolve) => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve))));
+    const state = await rows();
+    seen.add(state.fit);
+    assert.equal(state.oneRow, true, `${width}px (${state.fit}): the header controls share one row`);
+  }
+  assert.deepEqual([...seen].sort(), ["compact", "full"], "the sweep covers both the full and the compact strip");
+  assert.deepEqual(errors, []);
+});
