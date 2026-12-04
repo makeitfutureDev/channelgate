@@ -49,6 +49,7 @@ import { automationBoardModuleSource } from "./automation-board.js";
 import { handleDriveSyncIpc } from "../gateway/drivesync.js";
 import { searchAgentDirectory } from "../gateway/agent-directory.js";
 import { requestSkillSwap } from "../gateway/skill-runtime.js";
+import { CREDENTIAL_NOTICE_IPC, postCredentialNotice } from "../gateway/credential-tools.ts";
 import { verifyGatewayCapability } from "../gateway/mcp-capability.js";
 import { withCapabilityLiveness } from "../gateway/capability-liveness.js";
 
@@ -228,6 +229,19 @@ export function createWebApp({
       res.json(await dmConversations({ action, channelId, slug, createdBy, threadKey, principalTrusted, id, channel, request, status, query, limit, everything }));
     } catch {
       res.status(500).json({ ok: false, error: "The request could not be handled." });
+    }
+  });
+
+  // Host stdio tools' path for the thread notice a new self-service token is announced with
+  // (gateway/credential-tools.ts); socket-backed tools reach the same function in-process. Only
+  // the named fields cross, and the daemon writes the text: a caller chooses no wording.
+  app.post(`/internal/${CREDENTIAL_NOTICE_IPC}`, async (req, res) => {
+    if (internalForbidden(req)) return res.status(403).json({ ok: false, error: "forbidden" });
+    try {
+      const { channelId, threadKey, createdBy, kind, name, id } = req.body || {};
+      res.json(await postCredentialNotice({ channelId, threadKey, createdBy, kind, name, id }));
+    } catch (e) {
+      res.json({ ok: false, error: e.message });
     }
   });
 

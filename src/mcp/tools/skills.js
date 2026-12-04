@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import { getUser, isAdminPrincipal, isApproved, getChannelMeta, getChannelEntry } from "../../config/store.js";
 import { getOrgAccessGrants, getSkillsContextWarnTokens, getSkillsPublish, getEngine, getPublicUrl } from "../../config/settings.js";
 import { createUserAccessToken, listUserAccessTokens, revokeUserAccessToken } from "../../gateway/skills/tokens.js";
+import { announceCredential, credentialOriginRefusal, CREDENTIAL_NOTICE_MISSING } from "../../gateway/credential-tools.ts";
 import { isForeignPersonalSkill, resolveAccessGrants, resolveRunAccessGrants } from "../../gateway/access-grants.js";
 import { getSkill, listSkills, listCategories, skillBundle, revisionFile, listProposals, getProposal, listSources, addSource, updateSource, removeSource, excludeSkill, restoreSkill, effectiveRevisionFor, listRevisions, usageCountsBySlug, setSkillDiscoverable, getTemplate, SOURCE_KINDS, SOURCE_MODES } from "../../gateway/skills/catalog.js";
 import { resolveSkillProfile, checkCompatibility, skillGrantContextChange } from "../../gateway/skills/resolve.js";
@@ -973,19 +974,23 @@ export function register(server, ctx) {
   const tokenEndpoint = () => (getPublicUrl() ? `${getPublicUrl()}/mcp/skills` : "<the gateway's public URL>/mcp/skills");
   server.registerTool(
     "create_my_skill_token",
-    { description: "Create YOUR personal access token for the skill catalog's MCP endpoint (laptop Claude Code, Codex, any MCP client). It reaches exactly what you reach: organization skills, the skills of channels that admit you, and your own personal skills; it can read, propose and edit within those rules, never export the library. Shown once; up to 5 active per person.", inputSchema: { name: z.string().describe("A label, e.g. 'work laptop'") } },
+    { description: "Create YOUR personal access token for the skill catalog's MCP endpoint (laptop Claude Code, Codex, any MCP client). It reaches exactly what you reach: organization skills, the skills of channels that admit you, and your own personal skills; it can read, propose and edit within those rules, never export the library. Shown once; up to 5 active per person. Works only in a turn the person started by writing here (never from a schedule, a background agent, a loop or an API run), and the gateway announces every new token in the thread.", inputSchema: { name: z.string().describe("A label, e.g. 'work laptop'") } },
     async ({ name }) => {
       if (!(await personalAuthor())) return text("Only an approved person can mint a personal skill token from their own message (not an HTTP API run).");
+      // A person's own foreground turn only, announced in the thread (gateway/credential-tools.ts).
+      const unattended = credentialOriginRefusal(ctx);
+      if (unattended) return text(unattended);
       try {
         const { token, record } = createUserAccessToken({ ownerId: createdBy, name });
         await logEvent("skill_token_created", { token: record.id, kind: "user", scopes: record.scopes, author: createdBy });
+        const announced = await announceCredential(ctx, { kind: "skill_token", name: record.name, id: record.id });
         return text(`🔑 Personal skill token **${record.name}** (id ${record.id}) — copy it now, it is not shown again:
 \`${token}\`
 
 Use it with any MCP client, e.g. Claude Code:
 \`claude mcp add --transport http channelgate-skills ${tokenEndpoint()} --header "Authorization: Bearer ${token}"\`
 
-It acts as you: organization skills, the skills of channels that admit you, your personal skills; edits follow the same rules as here. Revoke it any time with revoke_my_skill_token.`);
+It acts as you: organization skills, the skills of channels that admit you, your personal skills; edits follow the same rules as here. Revoke it any time with revoke_my_skill_token.${announced ? "" : CREDENTIAL_NOTICE_MISSING}`);
       } catch (err) {
         return text(`🚫 ${err?.message || err}`);
       }
