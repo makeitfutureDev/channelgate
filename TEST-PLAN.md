@@ -1,5 +1,33 @@
 # ChannelGate — Test Plan
 
+## Claude native subagent row names (SLK-203) (0.7.1, 2026-12-04)
+
+Automated:
+- [x] `test/claude-agent-names.test.ts`: realistic stream-json fixture with parallel Agent/Task
+  tool inputs, completed assistant tool calls, task_started aliases, task_progress and staggered
+  task_notification completion. Launch descriptions `file_one` / `file_two` survive generic
+  `subagent_type` updates. The real Slack progress writer renders two stable named rows, closes
+  the first while the second runs, and seals elapsed/token totals on both. Covers completed-only
+  launch metadata, explicit names, missing/invalid labels, legacy type fallback, camel-case task
+  metadata, late task labels and per-consumer isolation.
+- [x] `test/progress-report.test.js`, `test/claude-message-boundaries.test.js`,
+  `test/slack-progress.test.js`, `test/slack-reply-blocks.test.js`: native Claude lifecycle,
+  background joins and composed replies retain their behavior. The stream reaches the composed
+  reply normalizer through the Slack platform adapter, removing its direct chat-system import.
+- [x] `test/codex-runtime-usage.test.js`, `test/codex-usage-accounting.test.js`,
+  `test/claude-session-cost.test.js`, `test/usage-components.test.js`: Codex child rows/accounting
+  and Claude per-model session deltas retain their existing accounting contracts.
+
+Live acceptance (pending daemon restart; existing registry SLK-203, Claude and Codex Auto fixtures,
+Apps author and native observer; preserve the stored setup/action/pass rule):
+- [ ] Claude: launch file_one/file_two, capture both live named rows through independent completion
+  on the original row IDs with elapsed/tokens, alpha/beta answer, then a non-delegating resumed
+  read returning alpha. Confirm Codex behavior stays as in its existing passing leg.
+- [ ] Keep the separate ledger gate open: distinct child source identities exactly once and no
+  earlier children on resume. Claude exposes per-child progress token totals, duration and tool
+  counts, but the current ledger records terminal session deltas by model, not by child identity.
+  This naming fix does not implement that accounting split or establish a live PASS.
+
 ## Make a license the default; see where each license is hard-coded (0.7.1, 2026-12-04)
 
 Automated:

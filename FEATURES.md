@@ -1,5 +1,15 @@
 # ChannelGate — Features
 
+## Claude native subagent row names (0.7.1, 2026-12-04)
+
+Claude's native Agent and legacy Task progress rows use the launch's explicit name or short task
+**description** as their label, such as `file_one` and `file_two`. The agent type (for example
+`general-purpose`) is a fallback when no task label is supplied. Task start/progress frames keep
+that label on the same tool-use identity, while changing descriptions and completion summaries
+remain row details. Each child still closes independently with its elapsed time and token total.
+The shared cold/warm Claude stream consumer owns the mapping; Codex row naming is unchanged.
+→ TEST-PLAN: Claude native subagent row names (SLK-203).
+
 ## Make a license the default; see where each license is hard-coded (0.7.1, 2026-12-04)
 
 An administrator can make any license the gateway default with one button, from three places:

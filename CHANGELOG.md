@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Claude: parallel native subagent rows now show the task's name or description, such as
+  `file_one` and `file_two`, instead of labelling both `general-purpose`. Progress updates retain
+  each label while the rows close independently with elapsed time and token totals.
+
 - Run API: stopping a Claude run (`POST /api/runs/<id>/stop`) now ends it. The stop used to be
   accepted while a warm Claude session kept working, tools included, until someone stopped it
   from Slack. The same fix applies to `/stop` in Microsoft Teams and Google Chat, `/loop stop` and
