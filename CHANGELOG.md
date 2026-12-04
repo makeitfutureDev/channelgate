@@ -2,6 +2,29 @@
 
 ## 0.7.1 — in development
 
+- Security: an approval card for a permission the model asked for by calling the permission
+  tool itself (rather than by trying to run a tool) now offers only **Approve once** and
+  **Deny** and is labelled *Permission asked for by the model*. It can no longer be approved
+  "for this thread" or "forever". Requests raised by Claude Code for a tool it tried to run are
+  unchanged.
+- Security, Microsoft Teams: the endpoint now refuses activities from another Microsoft 365
+  organization when a tenant ID is saved, and tokens signed by a key that is not endorsed for
+  Teams. A connection without a tenant ID still accepts every organization and now says so on
+  its status line; save the tenant ID to restrict it.
+- Security, Google Chat: once your app has signed an endpoint request as itself (project-number
+  audience or the add-on's service account), requests signed only by Google's shared Chat
+  account for the URL are refused. Standalone apps should use the *Project Number* audience; a
+  connection that can only verify the URL audience says so on its status line. If you switch a
+  standalone app back to the *HTTP endpoint URL* audience, clear the project number in Settings.
+- Run API: an `idempotencyKey` is matched only against runs started by a token of the same
+  conversation (the organization-wide key has its own key space), and `GET /api/runs?limit=N`
+  with a channel token returns that conversation's N newest runs. Clients that reused one key
+  across two conversations' tokens now get one run per conversation.
+- Security, Slack: an approval button decides only from the card its approval was posted as.
+- Security: the Activity dashboard accepts its CSRF token only in the `X-CG-CSRF` header, never
+  in the URL. Reload an Activity tab that was open during the update; until then a call does not
+  suspend when that tab is hidden. The Resume page now carries a Content-Security-Policy, and a
+  gateway tool connection's tool surface is taken only from its signed run capability.
 - Attachments: an attached video now tells the agent to use the built-in video analyzer (frames
   plus a timestamped transcript) instead of installing its own tools, on Slack, Microsoft Teams,
   Google Chat and the HTTP run API. Files attached in Microsoft Teams and Google Chat are now

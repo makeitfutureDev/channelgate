@@ -187,10 +187,11 @@ short-circuit that.
       — the *Service account email* shown under Connection settings on the Chat API Configuration
       page (`service-<project-number>@gcp-sa-gsuiteaddons.iam.gserviceaccount.com`, the step 5
       identity). Google signs every endpoint request as that account; ChannelGate accepts no other
-      sender, so the field is required for an add-on. **Standalone apps** sign as
-      `chat@system.gserviceaccount.com`, which is always accepted; if the app's *Authentication
-      Audience* is set to the project number rather than the URL, also enter the **Google Cloud
-      project number**.
+      sender, so the field is required for an add-on. **Standalone apps:** set the app's
+      *Authentication Audience* to **Project Number** and enter the **Google Cloud project
+      number** here. That is the recommended setup, because it is the only standalone form that
+      names *your* app (see "Which requests the endpoint trusts" below). The *HTTP endpoint URL*
+      audience still works with the field left empty, with the limit described there.
    3. Choose **Connection → HTTP endpoint URL**, **Save**, then **Connect** (the endpoint is armed
       at connect time; the status line reads `HTTP endpoint connection (https://…/api/googlechat/events;
       buttons and dialogs)`). The Pub/Sub subscription may be left empty; keep it (and the topic)
@@ -200,8 +201,9 @@ short-circuit that.
       as `Pub/Sub connection (…; buttons and dialogs unavailable …)` until **HTTP endpoint URL** is
       selected and saved.
    4. On the Chat API Configuration page set **Connection settings → HTTP endpoint URL** to that
-      exact URL (for a standalone app choose the *HTTP endpoint URL* authentication audience unless
-      you entered the project number) and **Save**.
+      exact URL (for a standalone app choose the *Project Number* authentication audience, matching
+      the project number you entered; choose *HTTP endpoint URL* only if you left it empty) and
+      **Save**.
    5. **Test:** mention the app, then press **Files** under its answer: a "Conversation files"
       dialog only you can see must open with no red error line. Press **Settings**: a settings
       dialog must open. Switching both settings back to the topic restores the Pub/Sub behaviour;
@@ -211,6 +213,29 @@ short-circuit that.
    `accounts.google.com`, audience equal to the configured endpoint URL (or the project number for
    the standalone JWT form), `email_verified`, and the sender exactly as configured. Requests that
    fail answer `401` with no detail; an endpoint with no Public URL answers `503` naming the remedy.
+
+   **Which requests the endpoint trusts.** Google signs an endpoint request in one of three ways,
+   and they are not equally specific:
+
+   | The Chat app | Token | What it proves |
+   |---|---|---|
+   | Workspace add-on | Google ID token from the app's own service account, audience = the URL | This app sent it |
+   | Standalone, audience **Project Number** | JWT from Google's Chat account, audience = your project number | An app in your project sent it |
+   | Standalone, audience **HTTP endpoint URL** | Google ID token from the shared `chat@system.gserviceaccount.com`, audience = the URL | *Some* standalone Chat app whose endpoint is this URL sent it |
+
+   The third form carries nothing that identifies your app: anyone can create a standalone Chat
+   app in their own Cloud project, point it at your endpoint URL, and Google will sign its events
+   the same way. Those events are genuine Google events about that other app's own spaces and
+   people, and a sender who is not an approved user here is still refused, but the endpoint has
+   accepted and queued a request your app never sent. Use the first or second form.
+
+   ChannelGate narrows the third form on its own: as soon as it has verified one request signed
+   the first or second way, it refuses the shared-account form from then on (`401`, logged as
+   `shared Chat account refused: this app signs as itself`). That is remembered across restarts
+   for as long as the same project number or app service account stays saved. If you move a
+   standalone app back to the *HTTP endpoint URL* audience, clear the project number in
+   Settings → Google Chat and reconnect, or its requests are refused. While the connection can
+   verify by URL audience only (neither field saved), the status line and the connect log say so.
    Google waits at most 30 seconds for a synchronous reply. Ordinary events are acknowledged with an
    empty object as soon as they are durably queued, and everything ChannelGate says back goes
    through the Chat REST API, exactly as for a pulled event. **Dialog** events are the exception:
@@ -943,6 +968,28 @@ request's thread or quote it):
   altered activities — any text, any claimed sender — until it expires, and nothing in the request
   distinguishes them from Microsoft's. Every turn still re-checks the claimed sender's
   authorization. Keep the endpoint behind TLS you control and never log `Authorization` headers.
+- **Which organization and which channel an activity may come from.** The Bot Framework token
+  names the bot it was issued for, not the organization that sent the activity, and Microsoft
+  signs activities of every channel it runs (Teams, Web Chat, Direct Line, Skype and others) with
+  keys from one published set. ChannelGate therefore applies two more checks to every inbound
+  activity:
+  - **Teams keys only.** Each published signing key lists the channels it is endorsed for. A token
+    signed by a key that does not list `msteams` — or lists nothing — is refused with `401`
+    (`signing key is not endorsed for Teams`), so a bot registration that also has another channel
+    enabled cannot be reached through that channel's key.
+  - **Your tenant only, when a tenant ID is saved.** The activity's tenant
+    (`channelData.tenant.id`, or `conversation.tenantId`) must equal the saved **tenant ID**
+    (compared without regard to letter case). An activity from another organization, or one that
+    names no organization, is answered `403` before it is queued, dispatched or shown anywhere, and
+    the log says `rejected inbound activity: it is not from the configured tenant`. Teams puts the
+    tenant on every activity it sends, so a single-tenant deployment notices nothing.
+  - **No tenant ID saved: every organization is accepted.** A multi-tenant registration can be
+    installed in other organizations, and without a tenant ID ChannelGate has nothing to compare
+    against — this is the behaviour before this check existed, kept so such a deployment keeps
+    working. The connection status and the log at connect say so (`activities are accepted from
+    any Microsoft 365 organization, because no tenant ID is saved`). Who may talk is then decided
+    only by ChannelGate's own approval of each person, as everywhere. Save the tenant ID
+    (step 4 above) unless the bot is deliberately offered to more than one organization.
 
 ---
 
