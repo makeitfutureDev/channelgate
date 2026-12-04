@@ -51,7 +51,7 @@ test('fingerprint retries collapse but different authors, revisions and event cl
 });
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'events-key' };
+const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'events-key', endorsements: ['msteams'] };
 function token() {
   const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'events-key' })).toString('base64url');
   const body = Buffer.from(JSON.stringify({ iss: 'https://api.botframework.com', aud: appId, exp: Math.floor(Date.now() / 1000) + 600, serviceurl: serviceUrl })).toString('base64url');

@@ -6,13 +6,15 @@
 // adding a second listener. (An Azure Relay Hybrid Connection would remove the public URL
 // requirement; it is a transport swap in FRONT of this handler — everything below stays.)
 //
-// Two rules the handler exists to enforce:
+// Three rules the handler exists to enforce:
 //   • authenticate BEFORE looking at the body — the endpoint is public
+//   • when the deployment names its tenant, accept only that tenant's activities: the token proves
+//     Azure Bot Service sent the request for THIS bot, not which organization installed it
 //   • persist verified activity before answering 200, then dispatch asynchronously — Bot Service
 //     retries anything else, and an acknowledged request must survive a daemon restart
 import { createHash } from "node:crypto";
 import { isTeamsCardInteraction, teamsCardErrorResponse } from "./interactions.js";
-import { verifyTeamsRequest, activityFingerprint, createJwksCache } from "./verify.js";
+import { verifyTeamsRequest, activityFingerprint, activityFromConfiguredTenant, createJwksCache } from "./verify.js";
 import { normalizeActivity } from "./activity.js";
 import { validateServiceUrl } from "./api.js";
 import { createDedupe } from "../googlechat/pubsub.js";
@@ -30,7 +32,7 @@ export function createTeamsActivityDispatcher({ botId = "", onMessage, onActivit
   };
 }
 
-export function createTeamsWebhook({ appId, botId = "", onMessage, jwks = null, log = console, dedupe = null, onActivity = null, graphEventsEnabled = false, onInvoke = null, resolveFile = null, getActivationReactions = () => undefined, acceptActivity = null } = {}) {
+export function createTeamsWebhook({ appId, botId = "", tenantId = "", onMessage, jwks = null, log = console, dedupe = null, onActivity = null, graphEventsEnabled = false, onInvoke = null, resolveFile = null, getActivationReactions = () => undefined, acceptActivity = null } = {}) {
   if (!appId) throw new Error("Teams webhook requires the bot app id");
   if (typeof onMessage !== "function") throw new TypeError("Teams webhook requires an onMessage handler");
   const keys = jwks || createJwksCache();
@@ -59,6 +61,13 @@ export function createTeamsWebhook({ appId, botId = "", onMessage, jwks = null, 
     if (activity.serviceUrl && !serviceUrl) {
       log.warn?.("[msteams] rejected inbound activity: serviceUrl is not a Bot Framework host");
       res.status(401).json({ error: "unauthorized" });
+      return;
+    }
+    // Before anything is queued, answered or welcomed: an installation of this bot in another
+    // organization is not this deployment's to serve.
+    if (!activityFromConfiguredTenant(activity, tenantId)) {
+      log.warn?.("[msteams] rejected inbound activity: it is not from the configured tenant");
+      res.status(403).json({ error: "forbidden" });
       return;
     }
 
