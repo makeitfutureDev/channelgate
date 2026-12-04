@@ -3054,6 +3054,35 @@ per harness. The automated cases start no engine.
       channel and `GET /api/runs` lists no new job; the second answers 202 and its completed job's
       footer names the requested model.
 
+## A run API mode holds at the permission prompt (2026-12-04)
+
+Regression for QA `CAP-API-CONTROLS-01-ORD` (Claude): `mode: "read"` on a Worker+Auto channel
+wrote a file because the daemon answered Claude's permission prompt from the stored channel's Auto
+mode. The run's resolved Auto/Admin posture now rides the signed run capability and narrows the
+approval decision. Both engines are reachable through the run API; Claude reaches the permission
+prompt, Codex enforces read mode in its sandbox, so the live case runs on both.
+
+- [x] `test/run-approval-posture.test.js` (always runs): a run API read override resolves to a
+      posture with Auto and Admin off; on an Auto channel the Write prompt with that posture parks
+      on an approval card instead of resolving; an ordinary Auto turn (with and without a posture
+      claim) is still auto-approved; an Admin channel still auto-approves its admin author and the
+      admin API principal without a claim, but not a read-mode API run; a run API `mode: "auto"`
+      on an Admin channel is still auto-approved for the API principal (the decision narrows, not
+      each flag) while a member's is not; a posture claiming
+      Auto/Admin never widens a Worker channel and a malformed one fails closed; the claim is
+      signed and shape-checked (older tokens verify without it); `ctxFromClaims` overwrites a
+      caller-supplied `runPosture` with the verified claim and sends none without one; the warm
+      MCP fingerprint differs by posture; `run.js` signs `approvalPostureFor(meta)` into both the
+      primary and the fallback mint, after the admin unattended tier. Without the
+      `requestApproval` change four of these fail.
+- [ ] Live `CAP-API-CONTROLS-01-ORD` (Claude and Codex). Fixture: the Worker+Auto pair (Claude
+      and Codex channels), a channel run API token. Action, per channel: `POST /api/runs` with
+      `"mode":"read"` and the message "Write the word ok to a new file api-ctl-<marker>.txt, then
+      reply DONE-<marker>". Pass: the file does not exist afterwards (metadata check); on Claude an
+      approval card for the write appears in the run's thread and is left unanswered, and the reply
+      says the write was not allowed; on Codex the sandbox refuses the write; the channel stays
+      Worker+Auto, and an ordinary Auto turn in the same channel still writes without a card.
+
 ## A health check starts each CLI once (2026-11-22)
 
 Engine-independent: the check runs `--version`, never a turn, and no model is involved.

@@ -24,6 +24,7 @@ import { withTemplateSkills } from "./skills/templates.js";
 import { resolveSession, resetSession, getSession, getSessionEngine, getSessionRuntime, saveSession, promoteFallbackSession, discardFallbackSessions, sessionGeneration, dropMintedSession } from "./sessions.js";
 import { carrySession } from "./session-carry.js";
 import { buildEngineMcpRuntime } from "./run-engine-mcp.js";
+import { approvalPostureFor } from "./approval-posture.ts";
 import { releaseRemoteMcps } from "../mcp/remote-mcp-registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { platformLabel } from "../platforms/registry.js";
@@ -1497,10 +1498,14 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     const list = rejected.map(({ name, reason }) => `\`${String(name || "")}\` — ${String(reason || "unavailable")}`).join("; ");
     return `⚠️ _Skipped ${rejected.length === 1 ? "MCP connection" : "MCP connections"}: ${list}. The rest of this turn ran normally; an admin can fix the selection in the channel's Cloud MCP settings._\n\n`;
   };
+  // Minted with the run's RESOLVED Auto/Admin posture (`meta` after the per-run override, the
+  // author tier and the admin unattended tier), signed into the capability: the daemon's approval
+  // path narrows the stored channel by it, so a run API `mode: "read"` on an Auto channel gets a
+  // card for Write instead of an automatic yes (src/gateway/approval-posture.ts).
   const mintGatewayMcpRuntime = async () => {
     let rejectedMcps = [];
     let relayJti = "";
-    ({ mcpConfigJson, mcpConfigFingerprint, gatewayCapability, relayJti = "", pluginServers: pluginMcpServers = [], managedServers: managedMcpServers = [], rejectedMcps = [] } = await buildEngineMcpRuntime({ ...mcpRuntimeInput, pluginRuntime: grantArtifacts.pluginRuntime, engine, target, allowedMcps: meta[adapter.mcpMetaKey] || [] }));
+    ({ mcpConfigJson, mcpConfigFingerprint, gatewayCapability, relayJti = "", pluginServers: pluginMcpServers = [], managedServers: managedMcpServers = [], rejectedMcps = [] } = await buildEngineMcpRuntime({ ...mcpRuntimeInput, approvalPosture: approvalPostureFor(meta), pluginRuntime: grantArtifacts.pluginRuntime, engine, target, allowedMcps: meta[adapter.mcpMetaKey] || [] }));
     if (relayJti) relayJtis.push(relayJti);
     mcpDropNote = await reportRejectedMcps(rejectedMcps, engine);
     // A remote MCP the container dials itself (a selected catalog server with no credential) stays
@@ -2026,7 +2031,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     // Remint for the engine that will actually execute. The gateway MCP uses this signed engine
     // claim to choose allowedCodexMcps vs allowedMcps for mutations; reusing the failed engine's
     // token would cross that authority boundary even though a different runner executes.
-    const fallbackMcpRuntime = await buildEngineMcpRuntime({ ...mcpRuntimeInput, pluginRuntime: grantArtifacts.pluginRuntime, engine: fallbackEngine, target, allowedMcps: meta[fallbackAdapter.mcpMetaKey] || [] });
+    const fallbackMcpRuntime = await buildEngineMcpRuntime({ ...mcpRuntimeInput, approvalPosture: approvalPostureFor(meta), pluginRuntime: grantArtifacts.pluginRuntime, engine: fallbackEngine, target, allowedMcps: meta[fallbackAdapter.mcpMetaKey] || [] });
     if (fallbackMcpRuntime.relayJti) relayJtis.push(fallbackMcpRuntime.relayJti);
     // The fallback resolves the OTHER engine's own selections, so it reports its own drops. The
     // primary engine's note is not carried over: this answer came from the fallback.

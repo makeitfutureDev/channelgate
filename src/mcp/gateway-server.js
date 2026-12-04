@@ -235,8 +235,16 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
     progressReport: claims.progressReport === true || progressReport === true,
     daemon: (() => {
       const transport = daemon || createDirectDaemonIpc({});
+      // An approval request carries the run's SIGNED Auto/Admin posture, never one a caller chose:
+      // the verified claim overwrites any `runPosture` in the body, and a token without the claim
+      // sends none (the daemon then decides from the stored channel, as for older tokens).
+      const approvalBody = (body) => {
+        const { runPosture: _ignored, ...rest } = body || {};
+        return claims.approvalPosture !== undefined ? { ...rest, runPosture: claims.approvalPosture } : rest;
+      };
       return { ...transport, call: (kind, body, options) => transport.call(kind,
-        kind === "background" ? { ...body, admissionThreadKey: claims.admissionThreadKey ?? threadKey, settingsThreadKey: claims.settingsThreadKey || threadKey } : body, options) };
+        kind === "background" ? { ...body, admissionThreadKey: claims.admissionThreadKey ?? threadKey, settingsThreadKey: claims.settingsThreadKey || threadKey }
+          : kind === "approval" ? approvalBody(body) : body, options) };
     })(),
     // Re-checked at every tool call. Defaults to "the claims we were built from are still valid",
     // which is only correct for a caller that has no token to re-verify (tests).

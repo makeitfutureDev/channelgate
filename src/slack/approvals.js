@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { logEvent } from "../util/logger.js";
 import { getChannelMeta, patchChannelMeta, isAdmin, isAdminPrincipal, isApproved } from "../config/store.js";
 import { effectiveMeta } from "../gateway/run.js";
+import { postureAutoApproves } from "../gateway/approval-posture.ts";
 import { canManage, isApiPrincipal, isAgentPrincipal, agentPrincipalSlug, isAuthorized, isIndividuallyAuthorized } from "../gateway/modes.js";
 import { CONTROL_PLANE_ACTION, splitControlPlaneSecrets, stashControlPlaneSecrets } from "../gateway/control-plane-approvals.js";
 import { toolTarget } from "../engines/stream.js";
@@ -258,7 +259,7 @@ async function deliverApprovalLinks(client, entry, { id, threadKey, durable = fa
 
 // Called by the daemon's /internal/approval route. Posts buttons, returns { allow, reason } once
 // resolved (click or timeout). Pre-approves via the per-thread cache without re-asking.
-export async function requestApproval(slack, { channelId, slug, authorId, threadKey, toolName, toolInput, approvalType = "permission", approveText = "Approve", denyText = "Deny", requiredTier = "", durableAction = null } = {}) {
+export async function requestApproval(slack, { channelId, slug, authorId, threadKey, toolName, toolInput, approvalType = "permission", approveText = "Approve", denyText = "Deny", requiredTier = "", durableAction = null, runPosture = undefined } = {}) {
   const adapter = platformOr(platformOfConversation(channelId));
   const delivery = approvalDeliveryFor(channelId);
   const client = delivery ? { approvalDelivery: delivery } : adapter.capabilities.richCards === "block-kit" ? slack?.getClient?.() || currentClient : null;
@@ -279,14 +280,19 @@ export async function requestApproval(slack, { channelId, slug, authorId, thread
   if (approvalType === "permission") {
     try {
       const meta = effectiveMeta((await getChannelMeta(slug)) || {});
-      if (meta.autoMode) return { allow: true, reason: "auto mode (auto-approved)" };
+      const adminAuthor = async () => Boolean(authorId) && (await isAdminPrincipal(authorId));
       // Admin outranks auto (run.js adminUnattendedTier): the admin's own runs in an adminMode
       // channel behave at least like auto mode, so their unattended turns don't stall on a click
       // nobody sees. Non-admin authors in the same channel still get buttons.
       // The AUTHOR's rank: the HTTP run API principal is an admin key (config/api-principal.js).
-      if (meta.adminMode && authorId && (await isAdminPrincipal(authorId))) {
-        return { allow: true, reason: "admin mode (auto-approved for the admin author)" };
-      }
+      const channelReason = meta.autoMode ? "auto mode (auto-approved)"
+        : meta.adminMode && (await adminAuthor()) ? "admin mode (auto-approved for the admin author)" : "";
+      // `runPosture` is the run's own Auto/Admin posture from its daemon-signed capability (the
+      // gateway MCP server sets it from the verified claim; a tool argument cannot). A run narrowed
+      // below the channel — the run API's `mode: "read"` on an Auto channel — must not have its
+      // prompts answered by the stored channel's Auto or Admin mode. Both halves must agree, so the
+      // run's posture only ever narrows (src/gateway/approval-posture.ts).
+      if (channelReason && (await postureAutoApproves(runPosture, adminAuthor))) return { allow: true, reason: channelReason };
       if ((meta.approvedTools || []).includes(toolName)) return { allow: true, reason: "approved forever for this channel" };
     } catch {
       /* fall through to buttons */
