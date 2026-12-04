@@ -3066,11 +3066,15 @@ prompt, Codex enforces read mode in its sandbox, so the live case runs on both.
       posture with Auto and Admin off; on an Auto channel the Write prompt with that posture parks
       on an approval card instead of resolving; an ordinary Auto turn (with and without a posture
       claim) is still auto-approved; an Admin channel still auto-approves its admin author and the
-      admin API principal without a claim, but not a read-mode API run; a posture claiming
+      admin API principal without a claim, but not a read-mode API run; a run API `mode: "auto"`
+      on an Admin channel is still auto-approved for the API principal (the decision narrows, not
+      each flag) while a member's is not; a posture claiming
       Auto/Admin never widens a Worker channel and a malformed one fails closed; the claim is
       signed and shape-checked (older tokens verify without it); `ctxFromClaims` overwrites a
       caller-supplied `runPosture` with the verified claim and sends none without one; the warm
-      MCP fingerprint differs by posture. Without the `requestApproval` change three of these fail.
+      MCP fingerprint differs by posture; `run.js` signs `approvalPostureFor(meta)` into both the
+      primary and the fallback mint, after the admin unattended tier. Without the
+      `requestApproval` change four of these fail.
 - [ ] Live `CAP-API-CONTROLS-01-ORD` (Claude and Codex). Fixture: the Worker+Auto pair (Claude
       and Codex channels), a channel run API token. Action, per channel: `POST /api/runs` with
       `"mode":"read"` and the message "Write the word ok to a new file api-ctl-<marker>.txt, then

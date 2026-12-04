@@ -7228,7 +7228,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   A per-run `mode` holds at the permission prompt as well as in the tool settings: the run's
   resolved Auto/Admin posture is signed into its gateway capability
   (`src/gateway/approval-posture.ts`), the gateway MCP server forwards the verified claim with
-  every approval request, and the daemon narrows the stored channel by it before deciding. So
+  every approval request, and a prompt is answered without a card only when BOTH the stored
+  channel (Auto, or Admin with an admin author) and the run's posture would answer it. So
   `mode: "read"` or `"worker"` on an Auto or Admin channel gets an approval card for a Write or
   Bash prompt instead of the channel's automatic yes; the posture only narrows, never widens, and
   a token without the claim decides from the stored channel as before. Claude asks through the

@@ -44,17 +44,19 @@ export function validApprovalPosture(value: unknown): boolean {
 }
 
 /**
- * The stored channel view the approval decision reads, narrowed by the run's signed posture.
- * Without a (valid) posture the stored view is returned unchanged; with one, each grant survives
- * only when BOTH the channel and the run hold it.
+ * Does the run's own posture let a permission prompt be answered without a card?
+ *
+ * The daemon first asks whether the STORED channel would auto-approve (Auto mode, or Admin mode
+ * with an admin author); this is the second, independent half, and both must agree. It is the
+ * DECISION that narrows, not each flag: a run API `mode: "auto"` on an Admin channel resolves to
+ * Auto on and Admin off, and must still be answered — the channel would auto-approve (Admin + admin
+ * author) and so would the run (Auto). Without a posture (an older token) the stored channel alone
+ * decides, as before; a malformed one never auto-approves.
  */
-export function narrowByRunPosture<T extends PostureMeta>(stored: T, posture: unknown): T {
-  if (posture === undefined || posture === null) return stored;
-  // A malformed posture never reaches here through a verified capability; if one does, fail closed.
-  const run = validApprovalPosture(posture) ? (posture as ApprovalPosture) : { autoMode: false, adminMode: false };
-  return {
-    ...stored,
-    autoMode: Boolean(stored?.autoMode) && run.autoMode,
-    adminMode: Boolean(stored?.adminMode) && run.adminMode,
-  };
+export async function postureAutoApproves(posture: unknown, isAdminAuthor: () => Promise<boolean> | boolean): Promise<boolean> {
+  if (posture === undefined || posture === null) return true;
+  if (!validApprovalPosture(posture)) return false;
+  const run = posture as ApprovalPosture;
+  if (run.autoMode) return true;
+  return run.adminMode && Boolean(await isAdminAuthor());
 }

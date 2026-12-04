@@ -8,6 +8,7 @@
 // copies the VERIFIED claim onto the approval request, and requestApproval narrows by it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
@@ -18,7 +19,7 @@ const { mintGatewayCapability, verifyGatewayCapability } = await import("../src/
 const { ctxFromClaims, createDirectDaemonIpc } = await import("../src/mcp/gateway-server.js");
 const { buildEngineMcpRuntime } = await import("../src/gateway/run-engine-mcp.js");
 const { applyRunOverrides } = await import("../src/gateway/run.js");
-const { approvalPostureFor, narrowByRunPosture, validApprovalPosture } = await import("../src/gateway/approval-posture.ts");
+const { approvalPostureFor, postureAutoApproves, validApprovalPosture } = await import("../src/gateway/approval-posture.ts");
 
 const AUTO_SLUG = "approval-posture-auto";
 const AUTO_CHANNEL = "C_POSTURE_AUTO";
@@ -98,12 +99,28 @@ test("admin path: an Admin channel still auto-approves its admin author, but not
   assert.equal(apiRead.cards, 1, "mode read on an Admin channel removes the admin auto-approval too");
 });
 
+test("run API mode auto on an Admin channel is still auto-approved (the decision narrows, not each flag)", async () => {
+  const posture = approvalPostureFor(applyRunOverrides({ adminMode: true, autoMode: false }, { mode: "auto" }));
+  assert.deepEqual(posture, { autoMode: true, adminMode: false });
+  const result = await prompt({ channelId: ADMIN_CHANNEL, slug: ADMIN_SLUG, authorId: "api", threadKey: "1800.000650", runPosture: posture });
+  assert.equal(result.settled?.allow, true, "channel (Admin + admin author) and run (Auto) both auto-approve");
+  assert.equal(result.cards, 0);
+  // A member's Auto-posture run in that Admin channel is not auto-approved: the CHANNEL half fails.
+  const member = await prompt({ channelId: ADMIN_CHANNEL, slug: ADMIN_SLUG, authorId: MEMBER, threadKey: "1800.000660", runPosture: posture });
+  assert.equal(member.settled, null);
+  assert.equal(member.cards, 1);
+});
+
 test("a posture never widens the stored channel", async () => {
   const widened = await prompt({ channelId: WORKER_CHANNEL, slug: WORKER_SLUG, authorId: MEMBER, threadKey: "1800.000700", runPosture: { autoMode: true, adminMode: true } });
   assert.equal(widened.settled, null);
   assert.equal(widened.cards, 1, "a Worker channel asks even when a posture claims Auto/Admin");
-  assert.deepEqual(narrowByRunPosture({ autoMode: false, adminMode: false }, { autoMode: true, adminMode: true }), { autoMode: false, adminMode: false });
-  assert.deepEqual(narrowByRunPosture({ autoMode: true, adminMode: true }, { autoMode: "yes" }), { autoMode: false, adminMode: false }, "a malformed posture fails closed");
+  assert.equal(await postureAutoApproves({ autoMode: "yes" }, () => true), false, "a malformed posture fails closed");
+  assert.equal(await postureAutoApproves(undefined, () => false), true, "no claim leaves the stored channel to decide");
+  assert.equal(await postureAutoApproves({ autoMode: false, adminMode: true }, () => false), false, "Admin posture needs an admin author");
+  const malformed = await prompt({ channelId: AUTO_CHANNEL, slug: AUTO_SLUG, authorId: MEMBER, threadKey: "1800.000750", runPosture: { autoMode: "true", adminMode: false } });
+  assert.equal(malformed.settled, null);
+  assert.equal(malformed.cards, 1, "a malformed posture on an Auto channel asks");
 });
 
 test("the posture is a signed, shape-checked capability claim", () => {
@@ -152,4 +169,13 @@ test("the warm-pool fingerprint changes with the posture, and the minted token c
   const verified = verifyGatewayCapability(read.gatewayCapability, { secret: process.env.CG_APPROVAL_SECRET });
   assert.equal(verified.ok, true);
   assert.deepEqual(verified.claims.approvalPosture, READ);
+});
+
+test("run.js signs the RESOLVED posture into both the primary and the fallback MCP mint", () => {
+  const source = readFileSync(new URL("../src/gateway/run.js", import.meta.url), "utf8");
+  const mints = source.split("\n").filter((line) => line.includes("buildEngineMcpRuntime({ ...mcpRuntimeInput"));
+  assert.equal(mints.length, 2, "the primary mint and the cross-harness fallback mint");
+  for (const call of mints) assert.match(call, /approvalPosture: approvalPostureFor\(meta\)/);
+  // Minted lazily, after the admin unattended tier set autoMode on the run's meta.
+  assert.ok(source.indexOf("if (adminUnattended) meta = { ...meta, autoMode: true };") < source.indexOf("await mintGatewayMcpRuntime();"));
 });
