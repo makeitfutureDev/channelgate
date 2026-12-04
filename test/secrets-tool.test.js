@@ -284,3 +284,22 @@ test("secret tool mutations are audited like every other secret surface, never w
   const raw = JSON.stringify(readEvents({ limit: 1000 }));
   assert.ok(!raw.includes(VALUE), "no audit event carries a secret value");
 });
+
+test("a card-gated secret tool call applied on a click audits the approver beside the requester; a run's own claim cannot", async () => {
+  const { readEvents } = await import("../src/util/logger.js");
+  const baseline = readEvents({ limit: 1000 }).length;
+  const fresh = () => { const all = readEvents({ limit: 1000 }); return all.slice(0, all.length - baseline).filter((e) => /secret_/.test(e.event) && e.via === "gateway_tool").reverse(); };
+  const applied = (claims) => {
+    const tools = new Map();
+    register({ registerTool: (name, def, handler) => tools.set(name, { def, handler }) }, ctxFromClaims({ channelId: "C_SEC", slug: SLUG, authorId: DEV, threadKey: "1700000000.000300", principalTrusted: true, engine: "claude", ...claims }));
+    return tools;
+  };
+  // The saved call as server.js's control-plane invoker builds it: origin "approval" + the clicker.
+  assert.match(await reply(applied({ origin: "approval", approvedBy: ADMIN }), "allow_secret_host", { name: "CHAN_TOKEN", host: " API.Card.Example. ", scope: "conversation" }), /may now/);
+  // A run's own capability naming an approver is not an approval and is not recorded as one.
+  assert.match(await reply(applied({ approvedBy: ADMIN }), "set_secret_mode", { name: "CHAN_TOKEN", mode: "hidden", scope: "conversation" }), /now hidden/);
+  assert.deepEqual(fresh().map((e) => [e.event, e.actor, e.approvedBy ?? null, e.host ?? null]), [
+    ["secret_host_approved", DEV, ADMIN, "api.card.example"],
+    ["secret_mode_set", DEV, null, null],
+  ]);
+});

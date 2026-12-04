@@ -118,6 +118,8 @@ test("the executor checks the clicker's tier: owner, member, manager", async () 
     const lapsed = { ...manageRecord, authorId: MEMBER, action: { ...manage, authorId: MEMBER }, decidedBy: ADMIN };
     assert.match((await cp.executeControlPlaneApproval(lapsed)).error, /requester no longer manages/);
     assert.equal(calls.length, 4, "owner, admin, other member, managing member — and nothing for the refusals");
+    // The saved call still runs AS the requester, and carries who clicked so its audit names both.
+    assert.deepEqual(calls.map((c) => [c.authorId, c.approvedBy]), [[MEMBER, MEMBER], [MEMBER, ADMIN], [MEMBER, OTHER], [ADMIN, MEMBER]]);
   } finally {
     cp.__resetControlPlaneApprovals();
     await saveChannelMeta(SLUG, { ...(await getChannelMeta(SLUG)), manageAccess: "members" });

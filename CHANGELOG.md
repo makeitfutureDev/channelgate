@@ -40,6 +40,10 @@
   personal, organization and conversation scope, with the name, scope, acting user and
   conversation, never the value. Personal and organization secret events and mode changes now
   also show in the admin Activity feed's default view.
+- Secrets: approving a server for a hidden secret on its first-use card (the chat button, the
+  admin UI or an approval link) is now audited as `secret_host_approved` too, naming who approved
+  it and who asked. A secret change applied when someone clicks its approval card now records the
+  approver beside the person who asked, instead of only the asker.
 - Refusing an unapproved harness now names the approved choices in run API responses and
   background-agent results, using the same message as a typed directive. Channel/thread settings,
   scheduled runs and nested/editor Claude sign-in diagnostics share it; API status and error

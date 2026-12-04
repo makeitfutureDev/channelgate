@@ -8193,11 +8193,15 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
     admins, with the approval card's tier following the scope; a conversation's own are written in
     the Secrets modal or the admin UI, never pasted into a channel). A signed run capability is
     what names the author, so an unverified principal gets no personal scope at all. Every change
-    these tools make is audited with the same event kinds the admin API, the Slack forms and the
-    Activity settings record (2026-12-04): `user_env_set` / `user_env_removed`, `org_env_set` /
-    `org_env_removed`, `secret_mode_set` (any scope, conversation included) and
-    `secret_host_approved` (`allow_secret_host`), each carrying the name, scope, acting user, the
-    conversation it was asked from and `via: gateway_tool` — never the value; a refused call logs
+    these tools make is audited (2026-12-04): `user_env_set` / `user_env_removed`, `org_env_set` /
+    `org_env_removed` (the same kinds the admin API, the Slack forms and the Activity settings
+    record), `secret_mode_set` (any scope, conversation included) and `secret_host_approved`
+    (`allow_secret_host`), each carrying the name, scope, acting user, the conversation it was
+    asked from and `via: gateway_tool` — never the value; a refused call logs nothing. A call that
+    waited on an approval card and was applied on its click still acts as the person who asked
+    (`actor`) and adds `approvedBy` (the clicker's id, `admin UI` or `link`). Approving a server on
+    a hidden secret's first-use card logs the same `secret_host_approved` with `via: approval_card`,
+    the approver as `actor`, the asker as `requester` and the normalized host; a refused click logs
     nothing. The admin Activity feed labels these kinds, so they show in its default
     "admin & security" view. In an SSH
     session the env file the wrapper sourced is named by `CG_SESSION_ENV` and rewritten on every

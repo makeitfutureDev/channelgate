@@ -146,6 +146,9 @@ export async function executeControlPlaneApproval(record) {
       slug: action.slug,
       authorId: action.authorId,
       threadKey: action.threadKey,
+      // Who clicked ("admin UI", "link" or a user id): the call still runs AS the requester, and
+      // a handler that audits its change names both (mcp/tools/tokens.js auditSecret).
+      approvedBy: String(record.decidedBy || ""),
     });
     const message = String(outcome?.text ?? outcome ?? "").trim();
     if (outcome?.ok === false || /^(🚫|❌|Only |Couldn't|Could not|Channel isn't|No channel)/u.test(message)) {

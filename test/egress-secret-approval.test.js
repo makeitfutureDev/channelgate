@@ -242,6 +242,37 @@ test("executing an approval records the server on the secret itself — for an a
   scoped.patchOrgEnv({ remove: "PAY_API_TOKEN" });
 });
 
+test("a first-use card's approval is audited as secret_host_approved: the approver as actor, the requester beside it, never a value", async () => {
+  const { readEvents } = await import("../src/util/logger.js");
+  await store.setUser("U_AUD_ADMIN", { name: "Admin", isAdmin: true, approved: true });
+  await store.setUser("U_AUD_MEMBER", { name: "Member", approved: true });
+  const VALUE = "org-audit-value-9f8e7d6c5b";
+  scoped.patchOrgEnv({ set: { name: "AUDIT_CARD_TOKEN", value: VALUE } });
+  try {
+    const baseline = readEvents({ limit: 1000 }).length;
+    const fresh = () => { const all = readEvents({ limit: 1000 }); return all.slice(0, all.length - baseline).filter((e) => e.event === "secret_host_approved").reverse(); };
+    const action = { ...approvals.buildSecretHostAction({ channelId: "C_AUD", slug: "aud", secretName: "AUDIT_CARD_TOKEN", scope: "organization", host: "API.Audit-Card.example.", entrySetAt: scoped.getOrgEnv().AUDIT_CARD_TOKEN.setAt }), authorId: "U_AUD_MEMBER", threadKey: "1790000000.000200" };
+    const record = (decidedBy, overrides = {}) => ({ id: "appr-aud", status: "executing", channelId: "C_AUD", slug: "aud", decidedBy, action: { ...action, ...overrides } });
+
+    // A refused click (a member deciding an organization secret) changes nothing and logs nothing.
+    assert.equal((await approvals.executeSecretHostApproval(record("U_AUD_MEMBER"))).ok, false);
+    assert.deepEqual(fresh(), []);
+
+    const ok = await approvals.executeSecretHostApproval(record("U_AUD_ADMIN"));
+    assert.equal(ok.ok, true, ok.error);
+    const linked = await approvals.executeSecretHostApproval(record("link", { host: "b.audit-card.example" }));
+    assert.equal(linked.ok, true, linked.error);
+    const events = fresh();
+    assert.deepEqual(events.map((e) => [e.event, e.scope, e.name, e.host, e.actor, e.requester, e.via, e.channel, e.slug]), [
+      ["secret_host_approved", "organization", "AUDIT_CARD_TOKEN", "api.audit-card.example", "U_AUD_ADMIN", "U_AUD_MEMBER", "approval_card", "C_AUD", "aud"],
+      ["secret_host_approved", "organization", "AUDIT_CARD_TOKEN", "b.audit-card.example", "link", "U_AUD_MEMBER", "approval_card", "C_AUD", "aud"],
+    ]);
+    assert.ok(!JSON.stringify(readEvents({ limit: 1000 })).includes(VALUE), "no audit event carries the value");
+  } finally {
+    scoped.patchOrgEnv({ remove: "AUDIT_CARD_TOKEN" });
+  }
+});
+
 test("the per-attempt note tells the agent a hidden secret's first use on a new server needs an approval", () => {
   const ph = "cgph_oabcdefghijklmnopqrstuvwxyz234567";
   const prompt = channelCredentialsPreamble({ PAY_API_TOKEN: ph }, {

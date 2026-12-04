@@ -15,12 +15,14 @@
 import { getChannelEntry, getChannelMeta, isAdminPrincipal, isApproved } from "../config/store.js";
 import { isIndividuallyAuthorized } from "./modes.js";
 import { getSecretEntry, patchSecretEntry } from "../config/scoped-env.js";
+import { normalizeEnvName } from "../config/channel-env.js";
 import { listPendingApprovalRequests } from "./approval-requests.js";
 import { engineHostsFor } from "./egress/engine-hosts.js";
 import { hostMatches, normalizeHost } from "./egress/rules.js";
 import { isValidRuleHost } from "./egress/catalog-rules.js";
 import { approvalTurnIn } from "./egress/liveness.js";
 import { getDb, fromJson } from "../db/index.js";
+import { logEvent } from "../util/logger.js";
 
 export const SECRET_HOST_ACTION = "secret_host";
 
@@ -173,7 +175,21 @@ export async function executeSecretHostApproval(record, { enqueueContinuation } 
     const entry = await getSecretEntry({ scope: action.scope, slug: action.slug, userId: action.ownerId, name: action.secretName });
     if (!entry) throw new Error(`${action.secretName} no longer exists.`);
     if ((Number(entry.setAt) || 0) !== action.entrySetAt) throw new Error(`${action.secretName} was changed after this approval was requested. Retry the request to get a fresh card.`);
-    await patchSecretEntry({ scope: action.scope, slug: action.slug, userId: action.ownerId, name: action.secretName, addApprovedHost: host });
+    const row = await patchSecretEntry({ scope: action.scope, slug: action.slug, userId: action.ownerId, name: action.secretName, addApprovedHost: host });
+    // The same event allow_secret_host records (mcp/tools/tokens.js), so the trail of where a
+    // secret may go does not depend on which path approved it: the approver is the actor ("admin
+    // UI", "link" or the clicker), the requester rides beside it. Never a value.
+    await logEvent("secret_host_approved", {
+      scope: action.scope,
+      ...(action.scope === "personal" ? { user: action.ownerId } : {}),
+      name: row?.name || normalizeEnvName(action.secretName),
+      host,
+      actor: String(record.decidedBy || ""),
+      requester: action.authorId || "",
+      via: "approval_card",
+      channel: action.channelId || "",
+      slug: action.slug || "",
+    });
     let continuation = "Retry the request.";
     if (enqueueContinuation && action.authorId && action.threadKey) {
       try {
