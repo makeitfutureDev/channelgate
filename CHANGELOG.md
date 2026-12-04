@@ -2,6 +2,8 @@
 
 ## 0.7.1 — in development
 
+- Admin API docs: wide token and reference tables scroll inside their cards on phone screens,
+  keeping the page heading in place and every column reachable.
 - Run API: narrowed runs also ask again when a native tool has an “Approve forever” or “Approve
   for this thread” grant from the wider channel mode. Read on Worker/Auto and Worker on Auto
   cannot silently reuse those approvals; ordinary turns retain their remembered grants.

@@ -16229,6 +16229,15 @@ none` for its cases and live gates. Kept as history.
       existing `CLAUDE.md`/`AGENTS.md` is not overwritten; clearing it reverts to `~/ChannelGate/<platform>/<slug>`.
 
 ### Admin UI
+- [x] Local Chromium regression (`test/admin-api-docs-layout-browser.test.js`, with
+      `CG_BROWSER_MODULE` and `CG_BROWSER_EXECUTABLE`): render the real `/api-docs` shell,
+      styles, fonts and token renderer with 58 synthetic token rows. At 390px, both document
+      and `#view-api` fit, the heading cannot move sideways, every table's final column can
+      be reached by scrolling its own region, and wide code examples still scroll internally.
+      At 1440px, tables fit without scrolling and card/table/example geometry is unchanged.
+- [ ] Live engine-independent regression: as an administrator, open `/api-docs` with populated
+      token rows at 1440px and 390px. Verify the same width, heading and table/example scroll
+      rules, including `#view-api.scrollWidth === #view-api.clientWidth`; retain screenshots.
 - [x] Settings saves are a DIFF under a version check: a partial save leaves every key it does not
       carry intact (a `scheduleMaxPerChannel` save cannot revert `channelTemplate.effort`); a save
       echoing a stale `settingsVersion` is refused with `409`, writes nothing, and returns the

@@ -265,24 +265,28 @@
 
             <div class="setcard">
               <h4>Endpoints</h4>
-              <table class="utable apidoc-table">
-                <thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
-                <tbody>
-                  <tr><td><span class="apidoc-verb post">POST</span></td><td><code>/api/runs</code></td><td>Start a run</td></tr>
-                  <tr><td><span class="apidoc-verb get">GET</span></td><td><code>/api/runs/:id</code></td><td>Status + result of one run</td></tr>
-                  <tr><td><span class="apidoc-verb get">GET</span></td><td><code>/api/runs</code></td><td>List recent runs (<code>?status=&amp;limit=</code>)</td></tr>
-                  <tr><td><span class="apidoc-verb post">POST</span></td><td><code>/api/runs/:id/stop</code></td><td>Abort an in-flight run</td></tr>
-                </tbody>
-              </table>
+              <div class="apidoc-table-scroll" role="region" aria-label="API endpoints" tabindex="0">
+                <table class="utable apidoc-table">
+                  <thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
+                  <tbody>
+                    <tr><td><span class="apidoc-verb post">POST</span></td><td><code>/api/runs</code></td><td>Start a run</td></tr>
+                    <tr><td><span class="apidoc-verb get">GET</span></td><td><code>/api/runs/:id</code></td><td>Status + result of one run</td></tr>
+                    <tr><td><span class="apidoc-verb get">GET</span></td><td><code>/api/runs</code></td><td>List recent runs (<code>?status=&amp;limit=</code>)</td></tr>
+                    <tr><td><span class="apidoc-verb post">POST</span></td><td><code>/api/runs/:id/stop</code></td><td>Abort an in-flight run</td></tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
 
             <div class="setcard">
               <h4>Authentication</h4>
               <p class="desc">Ask the agent in a conversation to create an API token, or open <strong>Settings → API tokens</strong> on your Activity dashboard. Copy the token when you create it. Revoking it or losing access to the conversation stops future requests.</p>
-              <table class="utable apidoc-table" id="apitok-table">
-                <thead><tr><th>Token</th><th>Conversation</th><th>Created by</th><th>Created</th><th>Last used</th><th></th></tr></thead>
-                <tbody id="apitok-rows"><tr><td colspan="6" class="hint">Loading…</td></tr></tbody>
-              </table>
+              <div class="apidoc-table-scroll" role="region" aria-label="Authentication tokens" tabindex="0">
+                <table class="utable apidoc-table" id="apitok-table">
+                  <thead><tr><th>Token</th><th>Conversation</th><th>Created by</th><th>Created</th><th>Last used</th><th></th></tr></thead>
+                  <tbody id="apitok-rows"><tr><td colspan="6" class="hint">Loading…</td></tr></tbody>
+                </table>
+              </div>
             </div>
 
             <section id="api-legacy-token" class="setcard" hidden></section>
@@ -290,24 +294,26 @@
             <div class="setcard">
               <h4><span class="apidoc-verb post">POST</span> <code>/api/runs</code> — start a run</h4>
               <p class="desc">Provide a <code>message</code> (and/or a file). The response returns immediately with a <code>jobId</code>; the run itself proceeds in the background.</p>
-              <table class="utable apidoc-table">
-                <thead><tr><th>Field</th><th>Type</th><th>Notes</th></tr></thead>
-                <tbody>
-                  <tr><td><code>message</code></td><td>string</td><td>The prompt. Required unless a file is supplied.</td></tr>
-                  <tr><td><code>channel</code></td><td>string</td><td>Optional. Defaults to the token’s conversation. If supplied, the Slack channel ID, slug, or name must identify that conversation.</td></tr>
-                  <tr><td><code>conversationKey</code></td><td>string</td><td>Optional external conversation identifier (1–200 chars, no control characters). Requires a registered Slack channel and connected bot. The same channel + key reuses a persistent thread; different events still start separate jobs.</td></tr>
-                  <tr><td><code>author</code></td><td>string</td><td>Optional attribution label (≤64 chars). Defaults to <code>api</code>.</td></tr>
-                  <tr><td><code>file</code></td><td>object/string</td><td>Inline attachment: <code>{ name, dataBase64 }</code> (or a raw base64 string). ≤25&nbsp;MB.</td></tr>
-                  <tr><td><code>fileUrl</code></td><td>string</td><td>http(s) URL the daemon downloads into the run's <code>uploads/</code>. ≤25&nbsp;MB.</td></tr>
-                  <tr><td><code>fileName</code></td><td>string</td><td>Override the saved filename (with <code>fileUrl</code>/inline).</td></tr>
-                  <tr><td><code>webhook</code></td><td>string</td><td>http(s) URL POSTed once the run finishes (completed <em>or</em> failed).</td></tr>
-                  <tr><td><code>harness</code></td><td>string</td><td>Per-run harness ID, such as <code>claude</code>, <code>codex</code> (gateway account), <code>codex-channel</code> (channel account), or <code>codex-eu</code>. Must be enabled, configured and approved for this conversation.</td></tr>
-                  <tr><td><code>engine</code></td><td>string</td><td>Supported alias of <code>harness</code>. If both are supplied, they must name the same harness.</td></tr>
-                  <tr><td><code>model</code> / <code>effort</code></td><td>string</td><td>Per-run model / reasoning-effort override.</td></tr>
-                  <tr><td><code>mode</code></td><td>string</td><td>Capability profile: <code>read</code>, <code>worker</code>, <code>auto</code>, <code>full</code>, <code>lean</code> (aliases <code>bash</code>→worker, <code>admin</code>→full).</td></tr>
-                  <tr><td><code>idempotencyKey</code></td><td>string</td><td>Any unique-per-request string. A repeat POST with the same key within 15&nbsp;min returns the original job instead of starting a second run.</td></tr>
-                </tbody>
-              </table>
+              <div class="apidoc-table-scroll" role="region" aria-label="Run request fields" tabindex="0">
+                <table class="utable apidoc-table">
+                  <thead><tr><th>Field</th><th>Type</th><th>Notes</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>message</code></td><td>string</td><td>The prompt. Required unless a file is supplied.</td></tr>
+                    <tr><td><code>channel</code></td><td>string</td><td>Optional. Defaults to the token’s conversation. If supplied, the Slack channel ID, slug, or name must identify that conversation.</td></tr>
+                    <tr><td><code>conversationKey</code></td><td>string</td><td>Optional external conversation identifier (1–200 chars, no control characters). Requires a registered Slack channel and connected bot. The same channel + key reuses a persistent thread; different events still start separate jobs.</td></tr>
+                    <tr><td><code>author</code></td><td>string</td><td>Optional attribution label (≤64 chars). Defaults to <code>api</code>.</td></tr>
+                    <tr><td><code>file</code></td><td>object/string</td><td>Inline attachment: <code>{ name, dataBase64 }</code> (or a raw base64 string). ≤25&nbsp;MB.</td></tr>
+                    <tr><td><code>fileUrl</code></td><td>string</td><td>http(s) URL the daemon downloads into the run's <code>uploads/</code>. ≤25&nbsp;MB.</td></tr>
+                    <tr><td><code>fileName</code></td><td>string</td><td>Override the saved filename (with <code>fileUrl</code>/inline).</td></tr>
+                    <tr><td><code>webhook</code></td><td>string</td><td>http(s) URL POSTed once the run finishes (completed <em>or</em> failed).</td></tr>
+                    <tr><td><code>harness</code></td><td>string</td><td>Per-run harness ID, such as <code>claude</code>, <code>codex</code> (gateway account), <code>codex-channel</code> (channel account), or <code>codex-eu</code>. Must be enabled, configured and approved for this conversation.</td></tr>
+                    <tr><td><code>engine</code></td><td>string</td><td>Supported alias of <code>harness</code>. If both are supplied, they must name the same harness.</td></tr>
+                    <tr><td><code>model</code> / <code>effort</code></td><td>string</td><td>Per-run model / reasoning-effort override.</td></tr>
+                    <tr><td><code>mode</code></td><td>string</td><td>Capability profile: <code>read</code>, <code>worker</code>, <code>auto</code>, <code>full</code>, <code>lean</code> (aliases <code>bash</code>→worker, <code>admin</code>→full).</td></tr>
+                    <tr><td><code>idempotencyKey</code></td><td>string</td><td>Any unique-per-request string. A repeat POST with the same key within 15&nbsp;min returns the original job instead of starting a second run.</td></tr>
+                  </tbody>
+                </table>
+              </div>
               <p class="desc"><code>codex-channel</code> selects <strong>Codex (channel account)</strong> and requires Enterprise plus a Codex account connected to the target conversation. It keeps a separate session from the gateway's <code>codex</code> and <code>codex-eu</code> harnesses. An explicit <code>harness</code> or <code>engine</code> pins this run; a provider failure does not silently switch it to another harness. Omit both to use the thread/channel/gateway selection.</p>
               <p class="desc"><strong>Responses:</strong> <code>202</code> a fresh run started · <code>200</code> an idempotent hit (<code>reused:true</code>) · <code>400</code> validation error · <code>409</code> an event key belongs to another keyed conversation · <code>429</code> too many runs in flight (max 25) · <code>503</code> Slack unavailable or thread verification failed for a keyed conversation. <code>401</code> if the token is missing or wrong.</p>
               <p class="desc">POST, status, list and webhook responses include <code>harness</code> and the compatible <code>engine</code> alias with the same ID. At completion they identify the harness actually used. For a reused conversation the live thread selection resolves after waiting for its queue; the initial response reports the admission selection.</p>
@@ -391,30 +397,34 @@
             <div class="setcard">
               <h4>Make.com quick start</h4>
               <p class="desc">Use an <strong>HTTP → Make a request</strong> module:</p>
-              <table class="utable apidoc-table">
-                <tbody>
-                  <tr><td><strong>URL</strong></td><td><code class="apidoc-base">https://your-gateway</code><code>/api/runs</code></td></tr>
-                  <tr><td><strong>Method</strong></td><td><code>POST</code></td></tr>
-                  <tr><td><strong>Header</strong></td><td><code>X-API-Key: &lt;your token&gt;</code></td></tr>
-                  <tr><td><strong>Body</strong></td><td>JSON — <code>message</code> (required), optional <code>channel</code>, <code>webhook</code>, and <code>idempotencyKey</code> set to the Make execution id.</td></tr>
-                </tbody>
-              </table>
+              <div class="apidoc-table-scroll" role="region" aria-label="Make HTTP settings" tabindex="0">
+                <table class="utable apidoc-table">
+                  <tbody>
+                    <tr><td><strong>URL</strong></td><td><code class="apidoc-base">https://your-gateway</code><code>/api/runs</code></td></tr>
+                    <tr><td><strong>Method</strong></td><td><code>POST</code></td></tr>
+                    <tr><td><strong>Header</strong></td><td><code>X-API-Key: &lt;your token&gt;</code></td></tr>
+                    <tr><td><strong>Body</strong></td><td>JSON — <code>message</code> (required), optional <code>channel</code>, <code>webhook</code>, and <code>idempotencyKey</code> set to the Make execution id.</td></tr>
+                  </tbody>
+                </table>
+              </div>
               <p class="desc">Point the <code>webhook</code> at a Make custom-webhook trigger so the scenario continues when the run finishes. Set <code>conversationKey</code> to the external conversation ID to keep its events in one Slack thread, and <code>idempotencyKey</code> to a unique event ID to deduplicate retries within 15 minutes.</p>
             </div>
 
             <div class="setcard">
               <h4>Make.com → Slack message trigger</h4>
               <p class="desc">Use this alternative when the automation must post a visible Slack message that triggers the gateway bot. The Make connection below posts as the Integromat bot; its app/bot identity must be trusted, and its Slack bot user must be approved like any other author.</p>
-              <table class="utable apidoc-table">
-                <tbody>
-                  <tr><td><strong>Bot member ID</strong></td><td><code data-bot-user-id>your bot's member ID</code> (shown here once Slack is connected) — save <code>&lt;@<span data-bot-user-id>BOT_MEMBER_ID</span>&gt;</code> at the start of <code>mapper.text</code>.</td></tr>
-                  <tr><td><strong>Make bot user</strong></td><td>the member your Make Slack connection posts as (shown on its messages) — must be approved under Users.</td></tr>
-                  <tr><td><strong>Trusted identity</strong></td><td>Allow the Integromat app <code>A0X0JM3SB</code> or bot <code>B059F7J9QR4</code> under Settings → Trusted bot apps.</td></tr>
-                  <tr><td><strong>Channel access</strong></td><td>Both the gateway bot and the Make app must be members of the destination channel.</td></tr>
-                  <tr><td><strong>Message format</strong></td><td><code>mrkdwn: true</code>, <code>parse: false</code>; <code>link_names</code> is not required for an explicit member-ID mention.</td></tr>
-                  <tr><td><strong>Thread target</strong></td><td>Map the root timestamp: <code>{{ifempty(62.thread_ts; 62.ts)}}</code>. Replace <code>62</code> with the source module number in your scenario.</td></tr>
-                </tbody>
-              </table>
+              <div class="apidoc-table-scroll" role="region" aria-label="Make Slack trigger settings" tabindex="0">
+                <table class="utable apidoc-table">
+                  <tbody>
+                    <tr><td><strong>Bot member ID</strong></td><td><code data-bot-user-id>your bot's member ID</code> (shown here once Slack is connected) — save <code>&lt;@<span data-bot-user-id>BOT_MEMBER_ID</span>&gt;</code> at the start of <code>mapper.text</code>.</td></tr>
+                    <tr><td><strong>Make bot user</strong></td><td>the member your Make Slack connection posts as (shown on its messages) — must be approved under Users.</td></tr>
+                    <tr><td><strong>Trusted identity</strong></td><td>Allow the Integromat app <code>A0X0JM3SB</code> or bot <code>B059F7J9QR4</code> under Settings → Trusted bot apps.</td></tr>
+                    <tr><td><strong>Channel access</strong></td><td>Both the gateway bot and the Make app must be members of the destination channel.</td></tr>
+                    <tr><td><strong>Message format</strong></td><td><code>mrkdwn: true</code>, <code>parse: false</code>; <code>link_names</code> is not required for an explicit member-ID mention.</td></tr>
+                    <tr><td><strong>Thread target</strong></td><td>Map the root timestamp: <code>{{ifempty(62.thread_ts; 62.ts)}}</code>. Replace <code>62</code> with the source module number in your scenario.</td></tr>
+                  </tbody>
+                </table>
+              </div>
               <p class="desc"><strong>Important:</strong> verify the mention is present in the saved/exported <code>mapper.text</code>, not only visible in Make's editor. A trusted bot without the saved mention is intentionally ignored.</p>
               <p class="desc">Blueprint core (the connection ID and mapped module numbers are scenario-specific):</p>
               <pre class="apidoc-pre"><code>{
