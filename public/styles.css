@@ -1111,6 +1111,7 @@ button.clear-tok.armed { background: rgba(229, 96, 77, .14); border-color: rgba(
 .apidoc-verb { font: 600 10.5px/1 var(--mono); letter-spacing: .04em; padding: 3px 6px; border-radius: 5px; text-transform: uppercase; }
 .apidoc-verb.get { color: #0e2a2a; background: var(--light); }
 .apidoc-verb.post { color: #2a1c00; background: var(--warn); }
+.apidoc-table-scroll { max-width: 100%; overflow-x: auto; }
 .apidoc-table { width: 100%; border-collapse: collapse; }
 .apidoc-table thead th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600; padding: 4px 12px 6px 0; border-bottom: 1px solid var(--line); }
 .apidoc-table tbody tr { cursor: default; }

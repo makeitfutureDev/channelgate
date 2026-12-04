@@ -9819,6 +9819,8 @@ are retired, bullet by bullet; everything else stands.
   Settings**. Every sidebar page has a stable route (`/overview`, `/conversations`, `/users`,
   `/automations`, `/activity`, `/api-docs`, `/settings`), so refresh and browser back/forward keep
   the selected page; the sidebar uses real links while same-tab navigation stays instant.
+  API documentation tables scroll inside their cards at phone widths, keeping every column
+  reachable without horizontal page scrolling; code examples retain their own scroll areas.
   Every selected conversation is deep-linked too (`/conversations/channel/<id>`,
   `/conversations/dm/<id>`, `/conversations/group/<id>`): refreshing restores the same detail,
   browser Back/Forward restores selection, and rows remain real links for new-tab use.
