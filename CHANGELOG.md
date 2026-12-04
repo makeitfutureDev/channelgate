@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- The admin console's channel settings, secrets and instructions routes answer a change refused
+  while Slack membership is re-verified (right after Slack reconnects) with 503 and the run API's
+  "Retry shortly." message instead of a bare 409 "bad request"; an archived channel still answers
+  409 with its reason.
 - The run API no longer answers a run refused during Slack membership re-verification (right after
   Slack reconnects, for example after an admin saves Settings) with a bare 409 "bad request": it
   answers 503 with a message to retry shortly. A channel archived because the bot was removed

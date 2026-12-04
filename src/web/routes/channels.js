@@ -37,6 +37,7 @@ import {
   getUsers,
 } from "../../config/store.js";
 import { syncWorkspaceSkillsOrThrow } from "../../gateway/skills/workspace-sync.js";
+import { channelGateRefusal } from "../../gateway/membership-refusal.ts";
 import { ensureChannelFolder, assertChannelNotArchived, effectiveWorkDir, gatewayInstructionsBlock, splitGatewayBlock, channelSeed } from "../../gateway/folders.js";
 import { workspaceConflictsBySlug } from "../../gateway/workspace-assignments.js";
 import { listCustomMcps } from "../../gateway/custom-mcps.js";
@@ -162,7 +163,8 @@ export function createChannelsRouter({
       if (entry) await assertChannelNotArchived(entry.slug);
       next();
     } catch (error) {
-      if (error.code === "channel_archived") return res.status(409).json({ error: error.message, code: error.code });
+      const refusal = channelGateRefusal(error);
+      if (refusal) return res.status(refusal.status).json({ error: refusal.error, code: refusal.code });
       next(error);
     }
   });
@@ -1090,5 +1092,14 @@ export function createChannelsRouter({
     }
   });
 
+  // A channel gate can also refuse AFTER the write guard above: a DM's PUT (no guard), the
+  // instructions editor provisioning a folder on GET, or a Slack reconnect between the guard and a
+  // route's ensureChannelFolder. Thrown to the web error handler, those reached the admin as a bare
+  // 409 "bad request"; answer them with the same reason and status as the guard and the run API.
+  router.use((error, _req, res, next) => {
+    const refusal = channelGateRefusal(error);
+    if (!refusal || res.headersSent) return next(error);
+    return res.status(refusal.status).json({ error: refusal.error, code: refusal.code });
+  });
   return router;
 }

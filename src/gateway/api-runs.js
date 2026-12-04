@@ -49,7 +49,7 @@ import { runQueue } from "./thread-turn-owner.ts";
 import { isMemorySaveTool } from "./channel-memory.js";
 import { maybeQueueMemoryReview } from "./memory-review.js";
 import { ensureChannelFolder, effectiveWorkDir } from "./folders.js";
-import { isMembershipUnverifiedError } from "./channel-membership.js";
+import { channelGateRefusal } from "./membership-refusal.ts";
 import { getEngine, ENGINES, getProgressView } from "../config/settings.js";
 import { recordUsage } from "./usage.js";
 import { logEvent } from "../util/logger.js";
@@ -779,10 +779,8 @@ async function startClaimedRun({ author, channel, file, fileUrl, fileName, webho
   try {
     await ensureChannelFolder(slug, meta);
   } catch (error) {
-    if (isMembershipUnverifiedError(error)) {
-      return { ok: false, code: 503, error: "This conversation's Slack membership is being verified again after Slack reconnected. Retry shortly." };
-    }
-    if (error?.code === "channel_archived") return { ok: false, code: 409, error: error.message };
+    const refusal = channelGateRefusal(error);
+    if (refusal) return { ok: false, code: refusal.status, error: refusal.error };
     throw error;
   }
   const cwd = effectiveWorkDir(slug, meta);
