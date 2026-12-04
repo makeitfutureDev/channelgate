@@ -81,7 +81,9 @@ export async function syncFolderSource(source) {
   };
   const ok = result.errors.length === 0;
   recordSourceSync(src.id, { ok, ref: "", error: ok ? "" : result.errors.map((e) => `${e.slug}: ${e.error}`).join("; "), stats });
-  return { ok, error: ok ? "" : stats.errors.map((e) => e.error).join("; "), ...stats, ...result };
+  // The counts win over the importer's own fields of the same name: its `unchanged` is a slug list,
+  // and spreading it last made every sync summary read "[object Object] unchanged".
+  return { ok, error: ok ? "" : stats.errors.map((e) => e.error).join("; "), ...result, ...stats };
 }
 
 // Sync ONE source of any kind (git / folder / gateway) and log the outcome.

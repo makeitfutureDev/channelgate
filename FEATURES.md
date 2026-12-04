@@ -7111,7 +7111,15 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   under the same creation lock; Slack outages, missing scope or lost channel access return 503
   without starting a headless run or creating another root. `idempotencyKey` remains separate
   with its existing 15-minute window; a collision across keyed conversations returns 409.
-  Keyed session/resume fields are null until completion. → TEST-PLAN: HTTP run API conversations.
+  Keyed session/resume fields are null until completion. While a Slack channel's membership is
+  being verified again after Slack reconnected (an admin Settings save reconnects Slack), a run in
+  it is refused with 503 and a plain retry message instead of a bare 409 "bad request"; a channel
+  archived because the bot was removed answers 409 with that reason. No job is created in either
+  case. The admin console's channel routes (settings, secrets, instructions) answer the same
+  pause with the same 503 wording and `code: "channel_membership_unverified"`, and an archived
+  channel with 409 `code: "channel_archived"` and its reason — one shared mapping
+  (`src/gateway/membership-refusal.ts`). → TEST-PLAN: HTTP run API conversations; Run API refusals
+  while Slack membership is re-verified.
 - HTTP run API (`POST /api/runs`) for automations: accepts message/file input, optional target
   Slack channel, per-run engine/model/effort/mode overrides, idempotency keys, status polling,
   stop, and completion webhooks. Requests overriding only engine, model or mode retain the
@@ -8095,7 +8103,14 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
     with `scope`), `set_secret` and `remove_secret` (`personal` by default; `organization` for
     admins, with the approval card's tier following the scope; a conversation's own are written in
     the Secrets modal or the admin UI, never pasted into a channel). A signed run capability is
-    what names the author, so an unverified principal gets no personal scope at all. In an SSH
+    what names the author, so an unverified principal gets no personal scope at all. Every change
+    these tools make is audited with the same event kinds the admin API, the Slack forms and the
+    Activity settings record (2026-12-04): `user_env_set` / `user_env_removed`, `org_env_set` /
+    `org_env_removed`, `secret_mode_set` (any scope, conversation included) and
+    `secret_host_approved` (`allow_secret_host`), each carrying the name, scope, acting user, the
+    conversation it was asked from and `via: gateway_tool` — never the value; a refused call logs
+    nothing. The admin Activity feed labels these kinds, so they show in its default
+    "admin & security" view. In an SSH
     session the env file the wrapper sourced is named by `CG_SESSION_ENV` and rewritten on every
     change, and the session's own system-prompt note (`session.md`, appended by the wrapper with
     `--append-system-prompt-file`; the managed block's 4 KB budget is for every run's rules) tells

@@ -1,5 +1,18 @@
 # ChannelGate — Test Plan
 
+## Skill source sync reports numeric counts (0.7.1, 2026-12-04)
+
+Automated: `node scripts/run-tests.mjs test/skill-source-sync-text.test.js test/skills-admin-api.test.js
+test/skills-platform.test.js`.
+
+- [x] A folder source synced twice with no change on disk returns `unchanged: 2` (a number) from
+  `syncOneSource`, keeps the importer's `presentSlugs`, and the `sync_skill_sources` reply reads
+  "2 skill(s) — 0 new, 0 updated, 0 staged for review, 2 unchanged" with no `[object Object]`.
+- [ ] Live (engine-independent: the reply text is built by the gateway tool, not the model): in an
+  admin channel with a disposable folder source already synced once, ask the agent on Claude and
+  on Codex to run `sync_skill_sources` for that source. Pass: the quoted tool result shows a
+  numeric unchanged count and never `[object Object]`.
+
 ## Harness refusals name the approved choices (0.7.1, 2026-12-04)
 
 Automated: `node scripts/run-tests.mjs test/harness-refusals.test.js test/channel-engines.test.js
@@ -847,6 +860,32 @@ with the app, both engines configured; the gateway Public URL set.
   then with a channel token. Pass: both answers arrive in their threads; the daemon journal shows no
   `recipient_user_id` error and no `chat.startStream` rate-limit retry for the first run; the second
   run's answer streams live.
+
+## Run API refusals while Slack membership is re-verified (0.7.1, 2026-12-04)
+
+- [x] `test/api-run-membership-refusal.test.ts` (real route + the web error handler, no engine): with
+  Slack membership invalidated (what a reconnect does), two concurrent valid `POST /api/runs` to a
+  registered Slack channel each answer 503 `{ok:false}` whose `error` names the membership check
+  and says to retry — never `{"error":"bad request"}` — and create no job; a channel archived
+  because the bot was removed answers 409 with "archived because the bot was removed".
+- [ ] UNEXECUTED live, engine-independent (refused before any engine is chosen): as an admin, save
+  any setting in Settings (it reconnects Slack), and within one second `POST /api/runs`
+  `{"message":"Reply OK.","channel":"<private QA Auto channel>","harness":"claude"}` with the run
+  API key. Pass: either 202 (verification already finished) or 503 whose `error` says the
+  membership is being verified again and to retry; never 409 `bad request`; a retry a few seconds
+  later is accepted. Repeat with `"harness":"codex"`.
+- [x] `test/channel-routes-membership-refusal.test.ts` (real admin router + the web error handler):
+  with Slack membership invalidated, `PUT /channels/:id/meta`, `PUT`/`DELETE
+  /channels/:id/env/:name` and `PUT /channels/:id/instructions` each answer 503 with the run API's
+  retry wording and `code: "channel_membership_unverified"` and write nothing; the instructions
+  editor's first `GET` of an unprovisioned folder (which provisions it) answers the same and loads
+  once membership is confirmed; an archived channel still answers 409 `code: "channel_archived"`.
+- [ ] UNEXECUTED live, engine-independent (an admin console write; no engine runs): as an admin,
+  save any setting in Settings (it reconnects Slack) and within one second save a QA channel's
+  settings (for example toggle Memory) in the console. Pass: either the save succeeds
+  (verification already finished) or the console shows the "membership is being verified again …
+  Retry shortly." message from a 503; never a bare "bad request"; a retry a few seconds later
+  saves.
 
 ## API runs post into Google Chat spaces (0.7.1, 2026-11-25)
 
@@ -21193,3 +21232,25 @@ Live acceptance (Claude and Codex — the engine reads the instructions and name
   more. Pass: the heading stays exactly as typed after both messages. Then add one rule, rename
   the channel back and send one message: the heading and the rule are unchanged. Restore the
   channel name and instructions afterwards.
+
+## Secret tool mutations are audited (IFACE-SCOPED-SECRETS-01, 2026-12-04)
+
+Automated: `node --test test/secrets-tool.test.js test/admin-events-view.test.js`. The regression
+drives `set_secret`, `set_secret_mode`, `allow_secret_host` and `remove_secret` for a personal
+secret, the organization scope as an admin and the conversation scope as a manager, and asserts
+exactly one event per accepted change, in order: `user_env_set`, `secret_mode_set`,
+`secret_host_approved`, `user_env_removed`, `org_env_set`, `secret_mode_set`, `org_env_removed`,
+`secret_mode_set` (channel), `secret_host_approved` (channel), each with the canonical name,
+scope, actor, `user` for personal scope, the asking conversation's channel id and slug, and
+`via: gateway_tool`; a refused organization write and a reserved name log nothing; no event in
+the table carries the value; every kind is in the Activity feed's default slice.
+
+Live acceptance (Claude and Codex — the engine picks and calls the tool):
+- [ ] IFACE-SCOPED-SECRETS-01 audit leg: in each engine's Bash test channel, as an approved
+  member, ask "save a personal secret QA_SCOPE_<run> with value <throwaway>", then "make it
+  hidden", then "remove it"; as an admin in the same channel do the same with
+  `scope: organization`. Pass: Admin UI → Activity (default view) shows, for that minute,
+  "Personal secret set", "Secret mode changed", "Personal secret removed", "Organization secret
+  set" and "Organization secret removed" rows naming the secret, scope, the asking user and the
+  channel, `via: gateway_tool`; `GET /api/audit/events?limit=200` returns the same rows; no row,
+  reply or log line carries the throwaway value.
