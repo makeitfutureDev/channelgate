@@ -6926,7 +6926,10 @@ and Google Chat `SKILL.md`, that `applyPlatformSections` keeps only the channel 
 line-suffix sections (an unknown id keeps none), and that the deployed condition renderer
 (`applyGuideConditions`) keeps the rule — so a daemon that predates platform sections still delivers
 it to Slack after a guide-only landing (Teams and Google Chat then also see the Slack-labelled
-paragraph until that daemon is updated). It fails on the pre-fix source (3 of 4).
+paragraph until that daemon is updated). It also checks the one-line rule in the materialized Slack
+`references/platform.md`, and lints every shipped guide file (known platform ids, balanced blocks,
+suffixes at line end, no `platform:`/`if:` marker left after materializing for every platform). The
+first four tests were written first and fail on the pre-fix source (3 of 4).
 Before the live retest, confirm the channel's materialized
 `.claude/skills/gateway-usage/SKILL.md` contains "exact text of a URL" (the guide re-materializes
 on the channel's next message).

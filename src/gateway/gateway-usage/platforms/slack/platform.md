@@ -9,6 +9,8 @@ way out.
   all render. Headings come out bold. A Markdown image reference to an image you created in the
   working folder becomes a native Slack file preview when the answer finishes. Public HTTP(S)
   images still become Block Kit previews; the Markdown reference remains as the fallback.
+- The streaming renderer displays a bare URL, or a link labelled with its own URL, shortened
+  (`example.com/logs/…/42`). When the reader needs a URL's exact text, also write it in inline code.
 - Threads are real: every reply lands in the thread the message came from.
 - Long answers are split across several messages automatically; write naturally and don't
   pre-chunk.

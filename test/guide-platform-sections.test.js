@@ -8,29 +8,30 @@
 // Slack-only section: Microsoft Teams and Google Chat display a URL in full, so it is not their rule.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
-import os from "node:os";
+import { readFileSync, readdirSync } from "node:fs";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { ensureTestEnv } from "./helpers.js";
+import { fileURLToPath } from "node:url";
+import { ensureTestEnv, tempDir } from "./helpers.js";
 
 ensureTestEnv();
 
 const SOURCE = readFileSync(new URL("../src/gateway/gateway-usage/SKILL.md", import.meta.url), "utf8");
 const RULE = /exact text of a URL[\s\S]*inline code/;
 
-async function materialized(platform) {
-  const root = await mkdtemp(path.join(os.tmpdir(), "cg-guide-sections-"));
+async function materializedFile(platform, rel) {
+  const root = tempDir("cg-guide-sections-");
   try {
     const { applyGatewayGuide } = await import("../src/gateway/guide.js");
     const cwd = path.join(root, "channel");
     await mkdir(cwd, { recursive: true });
     await applyGatewayGuide(cwd, { platform });
-    return await readFile(path.join(cwd, ".claude", "skills", "gateway-usage", "SKILL.md"), "utf8");
+    return await readFile(path.join(cwd, ".claude", "skills", "gateway-usage", rel), "utf8");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 }
+const materialized = (platform) => materializedFile(platform, "SKILL.md");
 
 test("a Slack channel's SKILL.md carries the exact-URL rule inside rule 1, with no markers left", async () => {
   const skill = await materialized("slack");
@@ -40,6 +41,8 @@ test("a Slack channel's SKILL.md carries the exact-URL rule inside rule 1, with 
   assert.match(rule1, /shortened/);
   assert.match(rule1, /descriptive label/);
   assert.doesNotMatch(skill, /<!--platform:|<!--endplatform-->/);
+  // The Slack surface notes (read first, and injected for a linked-folder turn) carry it as well.
+  assert.match(await materializedFile("slack", "references/platform.md"), /shortened[\s\S]*exact text[\s\S]*inline code/);
 });
 
 test("Teams and Google Chat channels do not get Slack's exact-URL rule", async () => {
@@ -82,4 +85,38 @@ test("the rule is live under the deployed guide renderer too: no if: condition h
   assert.ok(block, "the exact-URL rule sits in a Slack platform section of SKILL.md");
   assert.match(block[1], RULE);
   assert.doesNotMatch(block[1], /<!--if:/);
+});
+
+test("every shipped guide file uses only well-formed platform sections, and none survives materialization", async () => {
+  const { isPlatformId, PLATFORM_IDS } = await import("../src/platforms/registry.js");
+  const { applyGatewayGuide } = await import("../src/gateway/guide.js");
+  const guideDir = fileURLToPath(new URL("../src/gateway/gateway-usage/", import.meta.url));
+  const files = readdirSync(guideDir, { recursive: true }).filter((f) => String(f).endsWith(".md"));
+  assert.ok(files.length > 10);
+  for (const rel of files) {
+    const text = readFileSync(path.join(guideDir, rel), "utf8");
+    let open = false;
+    for (const line of text.split("\n")) {
+      for (const m of line.matchAll(/<!--platform:([^>]*?)-->/g)) assert.ok(isPlatformId(m[1]), `${rel}: unknown platform id "${m[1]}"`);
+      if (/^<!--platform:[a-z0-9-]+-->$/.test(line.trim())) { assert.equal(open, false, `${rel}: nested platform block`); open = true; }
+      else if (line.trim() === "<!--endplatform-->") { assert.equal(open, true, `${rel}: stray endplatform`); open = false; }
+      else if (/<!--platform:/.test(line)) assert.match(line, / <!--platform:[a-z0-9-]+-->$/, `${rel}: a platform suffix must end the line`);
+    }
+    assert.equal(open, false, `${rel}: unclosed platform block`);
+  }
+  for (const platform of PLATFORM_IDS) {
+    const root = tempDir("cg-guide-lint-");
+    try {
+      const cwd = path.join(root, "channel");
+      await mkdir(cwd, { recursive: true });
+      await applyGatewayGuide(cwd, { platform });
+      const skillDir = path.join(cwd, ".claude", "skills", "gateway-usage");
+      for (const rel of readdirSync(skillDir, { recursive: true }).filter((f) => String(f).endsWith(".md"))) {
+        const text = readFileSync(path.join(skillDir, rel), "utf8");
+        assert.doesNotMatch(text, /<!--(platform:|endplatform-->|if:|endif-->)/, `${platform} ${rel} keeps a guide marker`);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
 });

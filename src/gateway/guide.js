@@ -178,7 +178,8 @@ export function applyGuideConditions(content) {
 //   • a line ending in ` <!--platform:ID-->` is kept (minus the marker) only on platform ID;
 //   • a line that is exactly `<!--platform:ID-->` opens a block kept only on platform ID, closed by
 //     a line that is exactly `<!--endplatform-->` (blocks do not nest).
-// An id that is not the channel's — an unknown one included — keeps nothing. The markers are a
+// An id that is not the channel's — an unknown one included — keeps nothing; a malformed marker is
+// left as plain text (test/guide-platform-sections.test.js lints the shipped files). The markers are a
 // separate grammar from `<!--if:…-->` on purpose: a renderer that predates them passes them through
 // verbatim instead of hiding the text, so a guide-file edit reaches its surface before the daemon
 // that understands the marker is deployed.
