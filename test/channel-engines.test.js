@@ -49,8 +49,8 @@ test("policy accepts registry harnesses, rejects invalid/empty lists, and preser
 
 test("thread selection refuses an unapproved harness and preserves the existing runtime triple", async () => {
   const f = await channel();
-  await assert.rejects(setThreadEngine(f.entry.slug, "thread", "codex"), /not an approved harness/);
-  assert.throws(() => setThreadRuntimeOverrides(f.entry.slug, "thread", { engine: "codex", model: "gpt-6-sol" }), /not an approved harness/);
+  await assert.rejects(setThreadEngine(f.entry.slug, "thread", "codex"), /not approved for this conversation/);
+  assert.throws(() => setThreadRuntimeOverrides(f.entry.slug, "thread", { engine: "codex", model: "gpt-6-sol" }), /not approved for this conversation/);
   assert.equal(getDb().prepare("SELECT count(*) AS n FROM thread_overrides WHERE slug = ?").get(f.entry.slug).n, 0);
   const buttons = JSON.stringify(modelWizardEngineBlocks({ meta: await getChannelMeta(f.entry.slug), scope: "thread", threadTs: "thread" }));
   assert.match(buttons, /cg_mw_engine_claude/);
@@ -63,6 +63,7 @@ test("explicit API overrides and stale sessions/pins are refused before any mana
   for (const origin of ["slack_foreground", "schedule", "background_agent", "api_foreground"]) {
     const out = await run(f, { origin, overrides: { engine: "codex" } });
     assert.equal(out.channelEngineRefused, true, origin);
+    assert.match(out.content, /^Codex is not approved for this conversation\. Approved here: Claude\./, origin);
     assert.equal(out.cwd, "");
     assert.equal(out.costUSD, 0);
   }
@@ -73,7 +74,7 @@ test("explicit API overrides and stale sessions/pins are refused before any mana
   assert.equal(backend.calls.spawn.length, before);
   const response = await startApiRun({ channel: f.channelId, message: "hello", engine: "codex" });
   assert.equal(response.code, 403);
-  assert.match(response.error, /not an approved harness/);
+  assert.match(response.error, /not approved for this conversation/);
 });
 
 test("automatic failover runs only when the other harness is approved, in either direction", async () => {
@@ -98,7 +99,7 @@ test("policy is re-read after runtime preparation and before the adapter can lau
     await patchChannelMeta(f.entry.slug, { approvedEngines: ["codex"], engine: "codex" });
     return result;
   };
-  try { await assert.rejects(run(f), /not an approved harness/); }
+  try { await assert.rejects(run(f), /not approved for this conversation/); }
   finally { backend.ensureUp = original; }
   assert.equal(backend.calls.spawn.length, before);
   assert.equal(await getSession(f.entry.slug, "thread"), null, "refused queued turn leaves no minted session");
@@ -154,8 +155,8 @@ test("fallback approval revoked while its context is prepared prevents the fallb
 
 test("metadata writes cannot bypass entitlement, remove a saved restriction, or select a disallowed engine", async () => {
   const f = await channel();
-  await assert.rejects(patchChannelMeta(f.entry.slug, { engine: "codex" }), /not an approved harness/);
-  await assert.rejects(patchChannelMeta(f.entry.slug, { codexAuthSource: "channel" }), /not an approved harness/);
+  await assert.rejects(patchChannelMeta(f.entry.slug, { engine: "codex" }), /not approved for this conversation/);
+  await assert.rejects(patchChannelMeta(f.entry.slug, { codexAuthSource: "channel" }), /not approved for this conversation/);
   clearTestLicense();
   await assert.rejects(saveChannelMeta(f.entry.slug, { approvedEngines: ["claude", "codex"] }), /Enterprise/);
   await saveChannelMeta(f.entry.slug, { name: "saved without policy" });
@@ -167,10 +168,10 @@ test("clearing a channel default never hands the channel to an inherited harness
   // channel() makes Claude the gateway default, so a cleared default inherits Claude.
   const f = await channel("codex", ["harness:codex"]);
   for (const clear of [{ engine: "" }, { engine: "", licensePool: "", model: "", effort: "" }]) {
-    await assert.rejects(patchChannelMeta(f.entry.slug, clear), /Claude is not an approved harness/);
+    await assert.rejects(patchChannelMeta(f.entry.slug, clear), /Claude is not approved for this conversation/);
   }
   const meta = await getChannelMeta(f.entry.slug);
-  await assert.rejects(saveChannelMeta(f.entry.slug, { ...meta, engine: "" }), /not an approved harness/);
+  await assert.rejects(saveChannelMeta(f.entry.slug, { ...meta, engine: "" }), /not approved for this conversation/);
   assert.equal((await getChannelMeta(f.entry.slug)).engine, "codex");
   // A policy that approves the inherited harness, or no policy at all ("all"), lets it clear.
   await patchChannelMeta(f.entry.slug, { approvedEngines: ["harness:codex", "harness:claude"] });

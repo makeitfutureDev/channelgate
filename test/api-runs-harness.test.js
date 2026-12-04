@@ -76,7 +76,7 @@ test("channel-account API selection requires the target's account and harness ap
   const restricted = await fixture({ connected: true, approvedEngines: ["claude"] });
   const refused = await startApiRun({ message: "Review changes", channel: restricted.channelId, harness: "codex-channel", driver: () => { started++; } });
   assert.equal(refused.code, 403);
-  assert.match(refused.error, /not an approved harness/);
+  assert.match(refused.error, /not approved for this conversation/);
   assert.equal(started, 0);
 });
 

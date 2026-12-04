@@ -1,5 +1,44 @@
 # ChannelGate — Test Plan
 
+## Harness refusals name the approved choices (0.7.1, 2026-12-04)
+
+Automated: `node scripts/run-tests.mjs test/harness-refusals.test.js test/channel-engines.test.js
+test/api-runs-harness.test.js test/bg-agent-jobs.test.js test/nested-claude-login.test.js
+test/vscode-container.test.js`.
+
+- [x] In both directions (Claude-only policy refusing Codex, Codex-only policy refusing Claude),
+  the real `POST /api/runs` router returns 403 and `{ok:false,error:<shared refusal>}`. The body
+  names the approved harness with `(any license)`; no job, kickoff or engine spawn occurs.
+- [x] Background-agent admission returns `{ok:false,error:<shared refusal>}` in both directions,
+  without reserving or starting work. The directive text remains byte-for-byte unchanged; the
+  assertion retains status/statusCode 403, `channel_engine_not_approved` and its details.
+- [x] Individual licenses use display labels; removed license ids are omitted. A policy with no
+  surviving choices keeps the directive's administrator-review message. Nested and editor
+  `claude` diagnostics name the approved list while still withholding the login.
+- [x] The shared runner refuses excluded overrides for foreground, API, schedule and background
+  origins before spawning, including stale sessions/pins and policy revocation during preparation
+  (`test/channel-engines.test.js`).
+
+Live acceptance — **UNEXECUTED by this fixer; required after coordinator landing/deployment**:
+
+1. On an Enterprise QA gateway with both harnesses enabled, prepare disposable Slack fixtures
+   `qa-approved-claude` (default Claude, Approved harnesses = `harness:claude`) and
+   `qa-approved-codex` (default Codex, Approved harnesses = `harness:codex`). Record channel ids,
+   initial settings and the deployed commit. Use the campaign's approved admin/member actors.
+2. Claude fixture: as the member, send `@agent codex Reply APPROVAL-X` in a fresh root. As the
+   admin, POST `/api/runs` with that channel id, `harness:"codex"`, and
+   `message:"Reply APPROVAL-X"`. In a separate Claude root ask:
+   `Start a background agent with engine codex and task Reply APPROVAL-X. Show the refusal.`
+   Observe the actual tool result, not only its paraphrase.
+3. Codex fixture: repeat in fresh roots requesting `claude`, with `harness:"claude"` in the
+   POST and engine `claude` in the background-agent request.
+4. Pass each direction only when the directive, API body and background tool result contain the
+   same refusal text, including `Approved here: Claude Code (any license).` or
+   `Approved here: Codex (any license).` respectively. API status remains 403. No excluded
+   `run_config`, usage, API job, background job or kickoff may appear. An allowed-harness
+   `Reply APPROVAL-OK` control must still run on the intended engine. Keep the original failure
+   and append retest evidence for both engines; restore and read back fixture settings.
+
 ## License verification failures carry their real reason (OPS-11, 0.7.1, 2026-12-03)
 
 Automated: `node --test test/license-rejection-reason.test.ts test/license-state.test.js
@@ -1943,7 +1982,7 @@ node --test test/nested-claude-login.test.js test/ssh-session.test.js test/vscod
       inherited" (always runs): the generated launcher run with that file, an editor token file
       present and a parent environment carrying an endpoint, a bearer, an API key, an OAuth
       placeholder and Bedrock routing → the CLI receives none of them and stderr is exactly the
-      `claude: Claude Code is not approved in this channel…` line.
+      `claude: ` line followed by the shared refusal with `Approved here: Codex (any license).`.
 - [x] "the proxy stops answering for the gateway's Claude login the moment a channel stops
       approving it, and resumes after" (always runs): a placeholder minted while approved resolves
       to the live token; under `["harness:codex"]`, `["codex"]` and `[]` the same placeholder

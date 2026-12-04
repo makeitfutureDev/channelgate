@@ -4,7 +4,7 @@ import path from "node:path";
 import { createEditorLease } from "./editor-lease.js";
 import { resolveContainerClaudeToken } from "../../gateway/claude-token-relay.js";
 import { containerClaudeCredential } from "../../gateway/egress/grants.js";
-import { isChannelEngineApproved } from "../../gateway/channel-engines.js";
+import { channelEngineRefusal, isChannelEngineApproved } from "../../gateway/channel-engines.js";
 import { CONTAINER_CLAUDE_CONFIG_DIR } from "./image-paths.js";
 
 export const VSCODE_AUTH_DIR = "vscode";
@@ -222,8 +222,6 @@ export function clearVscodeClaudeRelay(target) {
   rmSync(path.join(target.artifactDir, VSCODE_AUTH_DIR, "claude-token"), { force: true });
 }
 
-export const VSCODE_CLAUDE_NOT_APPROVED = "Claude Code is not approved in this channel — claude in the editor terminal is not signed in.";
-
 export async function launchVscodeContainer(target, {
   cliBin,
   codeBin = "code",
@@ -257,7 +255,7 @@ export async function launchVscodeContainer(target, {
     } else {
       clearVscodeClaudeRelay(target);
       await installSshClaudeWrapper(target, cliBin, { runCommand });
-      log.warn?.(`[vscode] ${VSCODE_CLAUDE_NOT_APPROVED}`);
+      log.warn?.(`[vscode] ${channelEngineRefusal(target?.meta || {}, "claude")}`);
     }
     const uri = vscodeAttachedContainerUri(target.container.name, target.workDir);
     await runCommand(codeBin, ["--wait", "--folder-uri", uri]);

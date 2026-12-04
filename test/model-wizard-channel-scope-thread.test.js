@@ -222,7 +222,7 @@ test("a member who is not an administrator changes the runtime, inside the chann
   assert.doesNotMatch(JSON.stringify(client.updates.at(-1).blocks), /cg_mw_engine_codex"/);
   for (const value of [wizardValue(), threadValue()]) {
     await click(client, "C_MW_MEMBER", "cg_mw_engine_codex", value, MEMBER);
-    assert.match(client.ephemerals.at(-1).text, /^Codex is not an approved harness for this channel\./);
+    assert.match(client.ephemerals.at(-1).text, /^Codex is not approved for this conversation\./);
   }
   assert.equal(client.ephemerals.length, 2);
   meta = await getChannelMeta(entry.slug);
@@ -259,7 +259,7 @@ test("\"Use defaults\" never clears a channel onto an inherited harness its Appr
   // A button left on an older card is refused in words with nothing written, thread included.
   const client = fakeClient();
   await click(client, "C_MW_RESET_POLICY", MODEL_WIZARD_ENGINE_RESET_ACTION, wizardValue());
-  assert.match(client.ephemerals.at(-1).text, /^Claude is not an approved harness for this channel\./);
+  assert.match(client.ephemerals.at(-1).text, /^Claude is not approved for this conversation\./);
   assert.equal((await getChannelMeta(entry.slug)).engine, "codex");
   assert.equal(await getThreadModel(entry.slug, THREAD), "gpt-6-sol");
 });

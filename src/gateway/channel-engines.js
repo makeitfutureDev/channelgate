@@ -112,7 +112,7 @@ export function assertChannelEngineApproved(meta, engine) {
       status: 403, statusCode: 403, code: "channel_engine_not_approved", details: { channelEngineRefused: true, engine, licenseLimit: limited },
     });
   }
-  throw Object.assign(new Error(`${engineLabel(engine)} is not an approved harness for this channel. Select an approved harness in channel or thread settings, or ask an Enterprise administrator to update Approved harnesses.`), {
+  throw Object.assign(new Error(channelEngineRefusal(meta, engine)), {
     status: 403, statusCode: 403, code: "channel_engine_not_approved", details: { channelEngineRefused: true, engine },
   });
 }

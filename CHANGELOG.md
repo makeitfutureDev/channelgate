@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Refusing an unapproved harness now names the approved choices in run API responses and
+  background-agent results, using the same message as a typed directive. Channel/thread settings,
+  scheduled runs and nested/editor Claude sign-in diagnostics share it; API status and error
+  codes are unchanged.
 - Voice calls: the gateway itself now holds back a remark ("This is the first thread.") or a
   request cut off mid-sentence instead of posting it as a spoken request; the voice acknowledges
   the remark or asks you to finish the request, and sends it once you confirm. After sending, the
