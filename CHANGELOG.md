@@ -2,6 +2,11 @@
 
 ## 0.7.1 — in development
 
+- Run API: a run with `mode: "read"` (or `"worker"`) on an Auto or Admin channel no longer has
+  its permission prompts approved automatically by the channel's own Auto or Admin mode. On
+  Claude, a read-mode run asked to write a file used to write it; it now gets an approval card
+  (and, with nobody to click it, the write is refused). Ordinary Auto turns and admin authors in
+  Admin channels are unchanged.
 - Slack: Slack's streaming renderer shows a bare URL (or a link labelled with its own URL)
   shortened, such as `example.com/logs/…/42`. The agent's Slack writing guide now tells Claude
   and Codex to add the URL in inline code when you need its full text to copy or compare.

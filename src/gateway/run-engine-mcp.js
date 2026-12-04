@@ -89,6 +89,9 @@ function finishEngineMcpRuntime({ payload, optional, managed, engine, pluginRunt
     origin: identity.origin || "",
     engine: parsed.mcpServers.gateway.env.CG_ENGINE || engine,
     principalTrusted: identity.principalTrusted !== false,
+    // A different Auto/Admin posture is a different authority: a warm process holding an Auto
+    // turn's token must not answer a read-mode run's permission prompts.
+    approvalPosture: identity.approvalPosture ?? null,
     renewalBucket: Math.floor(Number(fingerprintNow) / CAPABILITY_FINGERPRINT_BUCKET_MS),
   });
   for (const server of Object.values(fingerprintView.mcpServers)) {

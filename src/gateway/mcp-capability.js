@@ -1,5 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { KEY_PURPOSES, purposeKey } from "../util/purpose-keys.js";
+import { validApprovalPosture } from "./approval-posture.ts";
 
 const VERSION = 2;
 const DEFAULT_TTL_MS = 6 * 60 * 60 * 1000;
@@ -48,7 +49,7 @@ function validRemoteMcps(claims) {
 // token does not open the relay. Verification requires the exact scope the caller asks for.
 export const CAPABILITY_SCOPES = Object.freeze(["gateway-tools", "composio-exec"]);
 
-export function mintGatewayCapability({ secret, channelId, slug, authorId, threadKey, admissionThreadKey, settingsThreadKey, questionThreadKey, sudoSchedule = false, origin, engine, principalTrusted = true, toolset = "", progressReport = false, composioSessions = [], remoteMcps = undefined, jti = undefined, scope = "gateway-tools", now = Date.now(), ttlMs = DEFAULT_TTL_MS } = {}) {
+export function mintGatewayCapability({ secret, channelId, slug, authorId, threadKey, admissionThreadKey, settingsThreadKey, questionThreadKey, sudoSchedule = false, origin, engine, principalTrusted = true, toolset = "", progressReport = false, composioSessions = [], remoteMcps = undefined, approvalPosture = undefined, jti = undefined, scope = "gateway-tools", now = Date.now(), ttlMs = DEFAULT_TTL_MS } = {}) {
   if (!CAPABILITY_SCOPES.includes(scope)) throw new Error("Invalid gateway capability scope");
   if (!secret || !channelId || !slug || !authorId || !threadKey || !ORIGINS.has(origin)) {
     throw new Error("Cannot mint gateway capability without a complete run identity");
@@ -75,6 +76,9 @@ export function mintGatewayCapability({ secret, channelId, slug, authorId, threa
     progressReport: progressReport === true,
     composioSessions,
     ...(remoteMcps !== undefined ? { remoteMcps } : {}),
+    // The run's resolved Auto/Admin posture (src/gateway/approval-posture.ts). Optional: an older
+    // token without it leaves the approval decision to the stored channel, as before.
+    ...(approvalPosture !== undefined ? { approvalPosture } : {}),
     scope,
     iat: now,
     exp: now + ttl,
@@ -85,6 +89,7 @@ export function mintGatewayCapability({ secret, channelId, slug, authorId, threa
   if (!validComposioGrants(claims)) throw new Error("Invalid Composio session grants");
   if (!validQuestionRouting(claims)) throw new Error("Invalid question routing claims");
   if (!validRemoteMcps(claims)) throw new Error("Invalid remote MCP grants");
+  if (!validApprovalPosture(claims.approvalPosture)) throw new Error("Invalid approval posture claim");
   const payload = encode(JSON.stringify(claims));
   return `${payload}.${sign(payload, secret)}`;
 }
@@ -138,6 +143,7 @@ export function verifyGatewayCapability(token, { secret, now = Date.now(), scope
   if (claims.toolset !== undefined && typeof claims.toolset !== "string") return { ok: false, reason: "invalid capability toolset" };
   if (claims.progressReport !== undefined && typeof claims.progressReport !== "boolean") return { ok: false, reason: "invalid capability progress claim" };
   if (!validRemoteMcps(claims)) return { ok: false, reason: "invalid remote MCP grants" };
+  if (!validApprovalPosture(claims.approvalPosture)) return { ok: false, reason: "invalid approval posture claim" };
   if (!Number.isFinite(claims.iat) || !Number.isFinite(claims.exp) || claims.iat > now + 30_000 || claims.exp <= now || claims.exp - claims.iat > MAX_TTL_MS) {
     return { ok: false, reason: "expired or invalid capability lifetime" };
   }
