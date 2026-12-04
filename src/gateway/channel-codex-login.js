@@ -9,6 +9,7 @@ import path from "node:path";
 import { readCodexAuthState } from "../engines/codex-auth.js";
 import { codexEngineHome } from "../config/paths.js";
 import { channelCodexHome, codexAuthProcessEnv } from "./channel-codex-auth.js";
+import { codexEuLoginHome } from "./channel-codex-paths.js";
 import { invalidateEngineMcps } from "./mcp-discovery.js";
 import { licenseKindOfId, licenseLoginHome } from "../engines/license-state.js";
 
@@ -164,3 +165,8 @@ function codexLicenseHome(id) {
 export const licenseCodexLoginStatus = (id) => loginStatus(`license:${id}`, codexLicenseHome(id));
 export const startLicenseCodexLogin = (id, options) => startLogin(`license:${id}`, codexLicenseHome(id), "device", { ...options, key: "" });
 export const cancelLicenseCodexLogin = (id) => cancelLogin(`license:${id}`);
+
+// Codex EU's dedicated ChatGPT sign-in: the same device-code flow, into its own directory.
+export const codexEuLoginStatus = () => loginStatus("eu", codexEuLoginHome());
+export const startCodexEuLogin = (options) => startLogin("eu", codexEuLoginHome(), "device", { ...options, key: "" });
+export const cancelCodexEuLogin = () => cancelLogin("eu");

@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Admin → Subscriptions: an expired or disconnected Claude or Codex login can be fixed from its
+  card. **Renew** refreshes the access token the way a turn would (usually all "Login expired"
+  needs); **Sign in again** signs Claude in by pasting the code from Claude's sign-in page, and
+  Codex with a ChatGPT device code, with the gateway-host terminal command as a fallback.
 - `sync_skill_sources` (and the admin API's folder-source sync result) reports how many skills
   were unchanged as a number again; a re-sync of a folder source used to say
   "[object Object] unchanged".

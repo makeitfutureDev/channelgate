@@ -1,5 +1,39 @@
 # ChannelGate — Features
 
+## Renew or sign in again from Subscriptions (0.7.1, 2026-12-04)
+
+An administrator can fix an expired or disconnected login straight from its card on Admin →
+**Subscriptions**. Each card for a sign-in the gateway owns — the default Claude and Codex
+sign-ins, Codex EU, Claude Extra's subscription and every admin-added Claude or Codex sign-in
+license — gets two actions (`src/gateway/subscription-signin.ts`, admin routes in
+`src/web/routes/subscriptions.js`, panel in `ui/admin/admin-ui-subscription-signin.ts`):
+
+- **Renew** refreshes the access token exactly as a turn would before it runs (the relay's own
+  locked cheap refresh turn in that login's directory: `resolveContainerClaudeToken`,
+  `resolveExtraClaudeToken`, `resolveContainerCodexToken`). "Login expired" on a card usually means
+  only that the short-lived access token ran out while nobody used the license, so this one click
+  is normally enough. A login whose session has ended says to sign in again. Two clicks share one
+  refresh.
+- **Sign in again** opens a panel on the card. Claude uses a browser code flow
+  (`src/gateway/claude-signin.ts`): the daemon starts `claude auth login --claudeai` with that
+  login's own `CLAUDE_CONFIG_DIR`, shows only Claude's validated authorize URL, and the admin
+  pastes the code the Claude page shows. The CLI writes the login itself; the gateway never
+  reads, copies or returns a credential. The child gets no provider routing, API key, OAuth token
+  or display, so it cannot open a browser on the host. Codex uses the existing ChatGPT device
+  code (`channel-codex-login.js`, now also for Codex EU). Every panel also offers the equivalent
+  gateway-host terminal command with a Copy button. A default Claude login held as a setup token
+  shows `claude setup-token` and where to paste the result.
+
+The renew/sign-in facts (flow, command, note, renewable) are added only by the admin route; the
+Activity viewer's shared reading carries none of them. Sign-ins and renewals are audited
+(`engine_license_signed_in` with `via: "subscriptions"`, `engine_license_renewed`). An open panel
+survives the page's periodic refresh. The usage reader itself still never refreshes or changes a
+login: expired cards now say that the next turn renews the token, or that an administrator can
+renew it or sign it in on this page.
+Platform scope: an admin web UI feature, independent of the chat surface. Harness scope: Claude
+and Codex.
+→ TEST-PLAN: Renew or sign in again from Subscriptions.
+
 ## Harness refusals name the approved choices (0.7.1, 2026-12-04)
 
 A harness excluded by **Approved harnesses** is refused with the same message everywhere:
@@ -3923,7 +3957,9 @@ The reader obtains existing access tokens through the canonical login/relay help
 endpoint only when its usage summary reports available credits. Claude reads reset grants through
 the official CLI's usage query. Fixed HTTPS destinations, redirect refusal, a ten-second timeout,
 a 256 KiB response cap and an allowlisted projection keep credentials and raw provider responses
-out of the browser. It never starts an engine turn, refreshes tokens or changes login files.
+out of the browser. The reader never starts an engine turn, refreshes tokens or changes login
+files; the admin-only Renew and Sign in again actions on a card do, on request (see "Renew or sign
+in again from Subscriptions").
 API-key, missing, expired, unsupported and failing-provider states are explicit; missing quotas
 are never fabricated as zero. A failed read may show a clearly stale last successful reading
 for the same login, but a rejected/expired/changed login cannot inherit another account's data.
