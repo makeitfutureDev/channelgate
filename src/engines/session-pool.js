@@ -11,6 +11,7 @@
 //  - Dead processes (idle-terminated or crashed) are evicted; the next message relaunches.
 import { PersistentClaudeSession } from "./persistent-session.js";
 import { runtimeTargetOr } from "./runtime-target.js";
+import { runStoppableTurn } from "./warm-turn-stop.ts";
 
 // WHERE the process runs is part of the launch identity, exactly like the cwd and the resolved
 // tokens: a warm process started on the host cannot serve a turn that must run inside the
@@ -144,7 +145,10 @@ export function createSessionPool({
         return runPooled({ key, cwd, args: resumeArgs, env, idleMs, mcpConfigJson, dangerouslySkip,
           fingerprintExtra, target, text, turnTimeoutMs, maxSilenceMs, signal, onDelta, onEvent });
       }
-      return entry.session.send(text, { onDelta, onEvent, timeoutMs: turnTimeoutMs, maxSilenceMs });
+      // The in-flight turn honours its signal like every other engine run: a stop from ANY surface
+      // (run API, chat command, loop stop, steer) terminates this session, not only Slack's.
+      return runStoppableTurn(entry.session, signal,
+        () => entry.session.send(text, { onDelta, onEvent, timeoutMs: turnTimeoutMs, maxSilenceMs }));
     });
     entry.chain = run.then(settle, settle);
     return run;
