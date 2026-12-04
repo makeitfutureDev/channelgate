@@ -1,5 +1,24 @@
 # ChannelGate — Features
 
+## A signed license can name the installation and key it is for (0.7.1, 2026-12-05)
+
+A license answer is signed, but until now nothing in it said which deployment it was for: an
+answer captured from one deployment verified on every other. The signed `license` object may now
+carry `installationId` and `keyHash` (lowercase hex SHA-256 of the license key). A daemon that
+finds either requires it to equal its own installation id or the hash of its configured key
+(`licenseBindingProblem` in `src/ee/license.js`):
+- an online answer that names another installation or key is ignored like an answer with a bad
+  signature — nothing is cached, the last verified tier continues under grace, and the License
+  card's banner says the answer was issued for a different installation or license key;
+- an offline payload (`CHANNELGATE_LICENSE_PAYLOAD`) that names another installation or key is
+  `payload_rejected` with that reason and a remedy that points at the Installation id on the card.
+
+A license without either field is accepted as before, so every license issued so far keeps
+working. The check takes effect for a deployment once the licensing platform signs these fields
+into its answers; that is a platform change, not part of the gateway. `docs/LICENSE-KEYS.md`
+documents the two fields. Platform scope and harness scope: independent of both.
+→ TEST-PLAN: A signed license can name the installation and key it is for.
+
 ## The gateway never follows a link inside a channel's runtime artifact folder (0.7.1, 2026-12-05)
 
 A channel's runtime artifact folder (`~/ChannelGate/.runtime/<platform>/<slug>`, and the project

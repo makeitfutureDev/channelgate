@@ -1,5 +1,30 @@
 # ChannelGate — Test Plan
 
+## A signed license can name the installation and key it is for (0.7.1, 2026-12-05)
+
+Automated:
+- [x] `test/license-verify.test.js`: a correctly signed answer that names another installation
+  id, another key hash, or this installation with another key hash is not cached and leaves the
+  last verified tier in grace with the "issued for a different installation or license key"
+  banner; one that names this installation and this key (hash in either case) is accepted; a
+  license with neither field is accepted; a binding of the wrong type is a mismatch; a key-bound
+  license needs that key; an offline payload for another installation is rejected with the
+  `binding` reason and one for this installation is accepted.
+
+Live acceptance — engine-independent (the license check runs before any engine and neither
+Claude nor Codex can affect it). Special fixture: the scratch testing gateway with a staging
+license key pair (`CHANNELGATE_LICENSE_PUBLIC_KEY` set to the staging public key).
+- Sign an offline payload whose `license.installationId` is a random UUID, set it as
+  `CHANNELGATE_LICENSE_PAYLOAD`, restart. Pass: the License card shows `payload_rejected`, the
+  banner says the payload was issued for a different installation or license key and points at
+  the Installation id on the card, and the no-key limits apply.
+- Sign the same payload with the card's Installation id, restart. Pass: the card shows `valid`
+  with the payload's tier.
+- Sign a payload with neither field, restart. Pass: `valid`, as before this change.
+- Not yet executable: the online path needs the licensing platform to sign `installationId` or
+  `keyHash` into its answers. Until it does, online answers carry neither field and are accepted
+  as before; record this case as pending, not as a pass.
+
 ## The gateway never follows a link inside a channel's runtime artifact folder (0.7.1, 2026-12-05)
 
 Automated (each case plants what a container can plant — a link on a directory name, a link on a

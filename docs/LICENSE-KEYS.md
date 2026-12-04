@@ -125,6 +125,24 @@ key, so it can only ever say what the Licensor signed and it stops working at it
 An install running on one makes **no licensing request at all** — no verification and no usage
 report.
 
+## A license can name the installation it is for
+
+A signature proves what the Licensor granted. On its own it does not say to whom the answer was
+sent, so an answer one deployment received would verify on any other. The signed `license` object
+may therefore carry two optional fields, and a daemon that finds one requires it to match:
+
+| Field | Must equal |
+| --- | --- |
+| `installationId` | this deployment's installation id (the one each verification request sends, shown on the admin License card) |
+| `keyHash` | the lowercase hex SHA-256 of the license key configured here |
+
+A license with neither field is accepted exactly as before, so licenses issued before the fields
+existed keep working. A signed answer that names another installation or key is treated like an
+answer whose signature does not verify: it can neither raise nor lower a tier, and the banner says
+the answer was issued for a different installation or license key. An offline payload bound to
+another installation is `payload_rejected` with that reason; an offline payload bound to a key
+needs that key configured.
+
 ## States
 
 The gate is a small state machine. Every state is a *healthy* daemon state: no run is ever killed,
@@ -140,7 +158,7 @@ raises a banner on the admin License card that says what happened and what to do
 | `expired` | the licence passed its own `expiresAt` | no-key tier, immediately |
 | `grace` | the platform is unreachable, within 14 days of the last success | the last verified tier (no-key tier if there has never been one) |
 | `expired_grace` | unreachable for more than 14 days | the last verified tier **until the next UTC month boundary**, then the no-key tier |
-| `payload_rejected` | `CHANNELGATE_LICENSE_PAYLOAD` is set but unreadable, malformed or fails its signature check, and no key verified online grants a tier | no-key tier |
+| `payload_rejected` | `CHANNELGATE_LICENSE_PAYLOAD` is set but unreadable, malformed, fails its signature check or is issued for another installation or key, and no key verified online grants a tier | no-key tier |
 
 `invalid` and `revoked` drop immediately because the platform has positively stated that the key
 is not valid — that is a Section 3.2 statement, not a network problem. `expired` drops immediately

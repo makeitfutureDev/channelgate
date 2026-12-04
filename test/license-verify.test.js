@@ -21,6 +21,9 @@ const {
   offlineLicense,
   onLicenseKeyChanged,
   readLastCheck,
+  installationId,
+  licenseBindingProblem,
+  offlinePayloadRejection,
 } = await import("../src/ee/license.js");
 const { buildUsageReport, resetLicenseUsage, licenseAdmission } = await import("../src/ee/limits.js");
 const { saveSettings } = await import("../src/config/settings.js");
@@ -142,6 +145,54 @@ test("a 200 whose signature does not verify changes nothing", async () => {
   assert.equal(readCache().license.tier, "free");
   assert.equal(getLicenseStatus().state, "grace");
   assert.deepEqual(getEffectiveLimits(), { conversations: 100, conversationsPerChannelPerMonth: 100, messagesPerConversationPerMonth: 500, channels: 10, users: 10 });
+});
+
+// Security review 2026-12-05: a signed answer said what was granted, not to whom — one captured
+// from another deployment verified here too. The license object may now carry `installationId`
+// and `keyHash`; a daemon that finds one requires it to name itself.
+test("a signed answer bound to another installation or key changes nothing; one bound to this install is accepted", async () => {
+  networkMode();
+  const limits = { conversations: null, messagesPerConversationPerMonth: 500 };
+  const good = makeTestLicense({ tier: "free", limits });
+  await verifyLicense({ fetchImpl: async () => okResponse(good, signTestLicense(good)) });
+  assert.equal(getLicenseStatus().state, "valid");
+  const mine = installationId();
+  const keyHash = createHash("sha256").update("cg-net-key", "utf8").digest("hex");
+
+  for (const binding of [{ installationId: "00000000-0000-4000-8000-000000000000" }, { keyHash: "0".repeat(64) }, { installationId: mine, keyHash: "0".repeat(64) }]) {
+    const replayed = { ...makeTestLicense({ tier: "enterprise", limits: { conversations: null, messagesPerConversationPerMonth: null } }), ...binding };
+    const result = await verifyLicense({ fetchImpl: async () => okResponse(replayed, signTestLicense(replayed)) });
+    assert.equal(result.outcome, "unreachable", JSON.stringify(binding));
+    assert.equal(result.detail, "issued for another installation");
+    assert.equal(readCache().license.tier, "free", "the replayed tier is never cached");
+    assert.equal(getLicenseStatus().state, "grace");
+    assert.match(getLicenseStatus().banner.text, /issued for a different installation or license key/);
+  }
+
+  const bound = { ...makeTestLicense({ tier: "enterprise", limits: { conversations: null, messagesPerConversationPerMonth: null } }), installationId: mine, keyHash: keyHash.toUpperCase() };
+  const accepted = await verifyLicense({ fetchImpl: async () => okResponse(bound, signTestLicense(bound)) });
+  assert.equal(accepted.outcome, "verified");
+  assert.equal(readCache().license.tier, "enterprise");
+
+  assert.equal(licenseBindingProblem(makeTestLicense()), "", "a license without either field is accepted as before");
+  assert.equal(licenseBindingProblem({ ...makeTestLicense(), installationId: 42 }), "installation", "a binding of the wrong type is a mismatch, not an absence");
+  assert.equal(licenseBindingProblem({ ...makeTestLicense(), keyHash }, { key: "" }), "key", "a key-bound license needs that key configured");
+});
+
+test("an offline payload issued for another installation is rejected with its own reason", async () => {
+  networkMode();
+  const license = { ...makeTestLicense({ tier: "enterprise" }), installationId: "00000000-0000-4000-8000-000000000000" };
+  process.env.CHANNELGATE_LICENSE_PAYLOAD = JSON.stringify({ license, signature: signTestLicense(license) });
+  try {
+    assert.equal(offlineLicense(), null);
+    assert.equal(offlinePayloadRejection().problem, "binding");
+    assert.match(offlinePayloadRejection().reason, /issued for a different installation or license key/);
+    const own = { ...makeTestLicense({ tier: "enterprise" }), installationId: installationId() };
+    process.env.CHANNELGATE_LICENSE_PAYLOAD = JSON.stringify({ license: own, signature: signTestLicense(own) });
+    assert.equal(offlineLicense().license.tier, "enterprise");
+  } finally {
+    delete process.env.CHANNELGATE_LICENSE_PAYLOAD;
+  }
 });
 
 test("401 is invalid_key, 403 is revoked, and both drop to the no-key limits", async () => {
