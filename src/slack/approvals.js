@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { logEvent } from "../util/logger.js";
 import { getChannelMeta, patchChannelMeta, isAdmin, isAdminPrincipal, isApproved } from "../config/store.js";
 import { effectiveMeta } from "../gateway/run.js";
-import { postureAutoApproves } from "../gateway/approval-posture.ts";
+import { postureAutoApproves, postureAllowsRememberedApproval } from "../gateway/approval-posture.ts";
 import { canManage, isApiPrincipal, isAgentPrincipal, agentPrincipalSlug, isAuthorized, isIndividuallyAuthorized } from "../gateway/modes.js";
 import { CONTROL_PLANE_ACTION, splitControlPlaneSecrets, stashControlPlaneSecrets } from "../gateway/control-plane-approvals.js";
 import { toolTarget } from "../engines/stream.js";
@@ -278,6 +278,7 @@ export async function requestApproval(slack, { channelId, slug, authorId, thread
   const runKey = `${slug}::${threadKey}`;
   // Auto mode → approve without asking; tools "approved forever" here → likewise. Still sandboxed.
   if (approvalType === "permission") {
+    let reuseRemembered = runPosture === undefined || runPosture === null;
     try {
       const meta = effectiveMeta((await getChannelMeta(slug)) || {});
       const adminAuthor = async () => Boolean(authorId) && (await isAdminPrincipal(authorId));
@@ -293,11 +294,13 @@ export async function requestApproval(slack, { channelId, slug, authorId, thread
       // prompts answered by the stored channel's Auto or Admin mode. Both halves must agree, so the
       // run's posture only ever narrows (src/gateway/approval-posture.ts).
       if (channelReason && (await postureAutoApproves(runPosture, adminAuthor))) return { allow: true, reason: channelReason };
-      if ((meta.approvedTools || []).includes(toolName)) return { allow: true, reason: "approved forever for this channel" };
+      // Forever and thread grants cannot restore capabilities this run removed either.
+      reuseRemembered = await postureAllowsRememberedApproval(runPosture, meta, adminAuthor);
+      if (reuseRemembered && (meta.approvedTools || []).includes(toolName)) return { allow: true, reason: "approved forever for this channel" };
     } catch {
       /* fall through to buttons */
     }
-    if (threadAllow.get(runKey)?.has(toolName)) return { allow: true, reason: "pre-approved for this thread" };
+    if (reuseRemembered && threadAllow.get(runKey)?.has(toolName)) return { allow: true, reason: "pre-approved for this thread" };
   }
 
   let target = "";

@@ -19,7 +19,7 @@ const { mintGatewayCapability, verifyGatewayCapability } = await import("../src/
 const { ctxFromClaims, createDirectDaemonIpc } = await import("../src/mcp/gateway-server.js");
 const { buildEngineMcpRuntime } = await import("../src/gateway/run-engine-mcp.js");
 const { applyRunOverrides } = await import("../src/gateway/run.js");
-const { approvalPostureFor, postureAutoApproves, validApprovalPosture } = await import("../src/gateway/approval-posture.ts");
+const { approvalPostureFor, postureAutoApproves, postureAllowsRememberedApproval, validApprovalPosture } = await import("../src/gateway/approval-posture.ts");
 
 const AUTO_SLUG = "approval-posture-auto";
 const AUTO_CHANNEL = "C_POSTURE_AUTO";
@@ -68,9 +68,9 @@ async function prompt(request) {
 const READ = approvalPostureFor(applyRunOverrides({ allowBash: true, autoMode: true, adminMode: false }, { mode: "read" }));
 
 test("a run API read override resolves to a posture with Auto and Admin off", () => {
-  assert.deepEqual(READ, { autoMode: false, adminMode: false });
-  assert.deepEqual(approvalPostureFor(applyRunOverrides({ allowBash: true, autoMode: true }, { mode: "worker" })), { autoMode: false, adminMode: false });
-  assert.deepEqual(approvalPostureFor(applyRunOverrides({ allowBash: true, autoMode: true }, {})), { autoMode: true, adminMode: false });
+  assert.deepEqual(READ, { autoMode: false, adminMode: false, allowBash: false });
+  assert.deepEqual(approvalPostureFor(applyRunOverrides({ allowBash: true, autoMode: true }, { mode: "worker" })), { autoMode: false, adminMode: false, allowBash: true });
+  assert.deepEqual(approvalPostureFor(applyRunOverrides({ allowBash: true, autoMode: true }, {})), { autoMode: true, adminMode: false, allowBash: true });
 });
 
 test("run API read on an Auto channel: the Write permission prompt is NOT auto-approved", async () => {
@@ -101,7 +101,7 @@ test("admin path: an Admin channel still auto-approves its admin author, but not
 
 test("run API mode auto on an Admin channel is still auto-approved (the decision narrows, not each flag)", async () => {
   const posture = approvalPostureFor(applyRunOverrides({ adminMode: true, autoMode: false }, { mode: "auto" }));
-  assert.deepEqual(posture, { autoMode: true, adminMode: false });
+  assert.deepEqual(posture, { autoMode: true, adminMode: false, allowBash: true });
   const result = await prompt({ channelId: ADMIN_CHANNEL, slug: ADMIN_SLUG, authorId: "api", threadKey: "1800.000650", runPosture: posture });
   assert.equal(result.settled?.allow, true, "channel (Admin + admin author) and run (Auto) both auto-approve");
   assert.equal(result.cards, 0);
@@ -135,6 +135,10 @@ test("the posture is a signed, shape-checked capability claim", () => {
   assert.throws(() => mintGatewayCapability({ ...identity, approvalPosture: { autoMode: "true", adminMode: false } }), /approval posture/);
   assert.equal(validApprovalPosture({ autoMode: true, adminMode: false, extra: true }), false);
   assert.equal(validApprovalPosture([true, false]), false);
+  assert.equal(validApprovalPosture({ autoMode: false, adminMode: false, allowBash: "false" }), false);
+  assert.equal(validApprovalPosture({ ...READ, extra: true }), false);
+  const olderPosture = { autoMode: false, adminMode: false };
+  assert.equal(verifyGatewayCapability(mintGatewayCapability({ ...identity, approvalPosture: olderPosture }), { secret: identity.secret }).ok, true);
 });
 
 test("the gateway MCP server forwards the VERIFIED posture and overwrites one a caller supplies", async () => {
@@ -166,6 +170,8 @@ test("the warm-pool fingerprint changes with the posture, and the minted token c
   const auto = await buildEngineMcpRuntime({ ...input, approvalPosture: { autoMode: true, adminMode: false } });
   const read = await buildEngineMcpRuntime({ ...input, approvalPosture: READ });
   assert.notEqual(auto.mcpConfigFingerprint, read.mcpConfigFingerprint, "a warm Auto process must not serve a read-mode run");
+  const worker = await buildEngineMcpRuntime({ ...input, approvalPosture: { autoMode: false, adminMode: false, allowBash: true } });
+  assert.notEqual(worker.mcpConfigFingerprint, read.mcpConfigFingerprint, "Worker and Read must differ even with Auto/Admin both off");
   const verified = verifyGatewayCapability(read.gatewayCapability, { secret: process.env.CG_APPROVAL_SECRET });
   assert.equal(verified.ok, true);
   assert.deepEqual(verified.claims.approvalPosture, READ);
@@ -178,4 +184,15 @@ test("run.js signs the RESOLVED posture into both the primary and the fallback M
   for (const call of mints) assert.match(call, /approvalPosture: approvalPostureFor\(meta\)/);
   // Minted lazily, after the admin unattended tier set autoMode on the run's meta.
   assert.ok(source.indexOf("if (adminUnattended) meta = { ...meta, autoMode: true };") < source.indexOf("await mintGatewayMcpRuntime();"));
+});
+
+test("remembered grants compare effective capabilities and fail closed for malformed postures", async () => {
+  const adminChannel = { adminMode: true, autoMode: false, allowBash: true };
+  const autoRun = { adminMode: false, autoMode: true, allowBash: true };
+  assert.equal(await postureAllowsRememberedApproval(autoRun, adminChannel, () => true), true, "Admin to Auto retains automatic and write capabilities");
+  assert.equal(await postureAllowsRememberedApproval(READ, adminChannel, () => true), false);
+  assert.equal(await postureAllowsRememberedApproval({ autoMode: false, adminMode: false, allowBash: true }, adminChannel, () => false), true, "ordinary non-admin Worker fallback keeps remembered grants");
+  assert.equal(await postureAllowsRememberedApproval({ ...READ, allowBash: "true" }, {}, () => false), false);
+  assert.equal(await postureAllowsRememberedApproval(undefined, adminChannel, () => true), true, "a token without the claim retains compatibility");
+  assert.equal(await postureAllowsRememberedApproval({ autoMode: false, adminMode: false }, { allowBash: true }, () => false), true, "older two-flag Worker postures retain compatibility");
 });

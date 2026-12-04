@@ -17,9 +17,11 @@
 export interface ApprovalPosture {
   autoMode: boolean;
   adminMode: boolean;
+  allowBash?: boolean;
 }
 
 interface PostureMeta {
+  allowBash?: unknown;
   autoMode?: unknown;
   adminMode?: unknown;
 }
@@ -28,18 +30,21 @@ const POSTURE_KEYS = ["autoMode", "adminMode"] as const;
 
 /** The posture a run actually resolved (after per-run, per-thread and author narrowing). */
 export function approvalPostureFor(meta: PostureMeta | null | undefined): ApprovalPosture {
-  return { autoMode: Boolean(meta?.autoMode), adminMode: Boolean(meta?.adminMode) };
+  return { autoMode: Boolean(meta?.autoMode), adminMode: Boolean(meta?.adminMode), allowBash: Boolean(meta?.allowBash) };
 }
 
 /**
  * The exact shape a capability may carry: absent (an older token — the stored channel decides, as
- * before), or an object holding exactly the two booleans. Anything else is a tampered payload.
+ * before), or an object holding the two mode booleans and an optional allowBash boolean.
+ * Older signed postures lack allowBash; new ones include it to distinguish Read from Worker.
  */
 export function validApprovalPosture(value: unknown): boolean {
   if (value === undefined) return true;
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const keys = Object.keys(value);
-  return keys.length === POSTURE_KEYS.length &&
+  return (keys.length === POSTURE_KEYS.length ||
+      (keys.length === POSTURE_KEYS.length + 1 && keys.includes("allowBash") &&
+        typeof (value as Record<string, unknown>).allowBash === "boolean")) &&
     POSTURE_KEYS.every((key) => typeof (value as Record<string, unknown>)[key] === "boolean");
 }
 
@@ -59,4 +64,25 @@ export async function postureAutoApproves(posture: unknown, isAdminAuthor: () =>
   const run = posture as ApprovalPosture;
   if (run.autoMode) return true;
   return run.adminMode && Boolean(await isAdminAuthor());
+}
+
+/**
+ * A remembered tool grant must not restore channel capabilities this run removed.
+ * Do not reuse it when this run has removed automatic approval or shell/write access. Compare
+ * capabilities, not individual flags: Auto on an Admin channel still has both capabilities.
+ * Tokens without a posture keep their old behavior; older two-flag postures can narrow the
+ * Auto/Admin decision but cannot distinguish Read from Worker. Every new mint carries allowBash.
+ */
+export async function postureAllowsRememberedApproval(
+  posture: unknown,
+  channel: PostureMeta,
+  isAdminAuthor: () => Promise<boolean> | boolean,
+): Promise<boolean> {
+  if (posture === undefined || posture === null) return true;
+  if (!validApprovalPosture(posture)) return false;
+  const run = posture as ApprovalPosture;
+  const channelAuto = Boolean(channel.autoMode) || (Boolean(channel.adminMode) && Boolean(await isAdminAuthor()));
+  if (channelAuto && !await postureAutoApproves(run, isAdminAuthor)) return false;
+  const channelWrites = Boolean(channel.allowBash || channel.autoMode || channel.adminMode);
+  return run.allowBash === undefined || !channelWrites || Boolean(run.allowBash || run.autoMode || run.adminMode);
 }

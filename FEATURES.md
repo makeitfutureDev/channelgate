@@ -7226,14 +7226,18 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   ledger's priced estimate for that same run (Codex reports none), flagged `costEstimated` in the
   status response and the webhook — `null` only when nothing anywhere knows.
   A per-run `mode` holds at the permission prompt as well as in the tool settings: the run's
-  resolved Auto/Admin posture is signed into its gateway capability
+  resolved Auto/Admin and shell/write posture is signed into its gateway capability
   (`src/gateway/approval-posture.ts`), the gateway MCP server forwards the verified claim with
   every approval request, and a prompt is answered without a card only when BOTH the stored
   channel (Auto, or Admin with an admin author) and the run's posture would answer it. So
   `mode: "read"` or `"worker"` on an Auto or Admin channel gets an approval card for a Write or
   Bash prompt instead of the channel's automatic yes; the posture only narrows, never widens, and
   a token without the claim decides from the stored channel as before. Claude asks through the
-  permission prompt; Codex enforces read mode with its own read-only sandbox.
+  permission prompt; Codex enforces read mode with its own read-only sandbox. Remembered
+  “Approve forever” and “Approve for this thread” grants also require the run to retain the
+  channel's automatic-approval and shell/write capabilities. A Read run on a Worker channel,
+  or a Read/Worker run on an Auto channel, asks again instead of reusing a wider grant. Ordinary
+  turns keep reusing their remembered grants, including explicitly approved tools in Read channels.
   → TEST-PLAN: Automation; A run API mode holds at the permission prompt.
 - **An API run behaves like an admin's message in its channel.** The run API key (like an admin
   session on `/api/runs`) is an admin credential. Every run acts as one fixed principal, `api`

@@ -76,7 +76,7 @@ export function mintGatewayCapability({ secret, channelId, slug, authorId, threa
     progressReport: progressReport === true,
     composioSessions,
     ...(remoteMcps !== undefined ? { remoteMcps } : {}),
-    // The run's resolved Auto/Admin posture (src/gateway/approval-posture.ts). Optional: an older
+    // The run's resolved mode/write posture (src/gateway/approval-posture.ts). Optional: an older
     // token without it leaves the approval decision to the stored channel, as before.
     ...(approvalPosture !== undefined ? { approvalPosture } : {}),
     scope,
