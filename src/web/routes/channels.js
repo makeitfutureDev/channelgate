@@ -1092,8 +1092,8 @@ export function createChannelsRouter({
     }
   });
 
-  // A channel gate can also refuse AFTER the write guard above: a DM's PUT (no guard), the
-  // instructions editor provisioning a folder on GET, or a Slack reconnect between the guard and a
+  // A channel gate can also refuse AFTER the write guard above: the instructions editor
+  // provisioning a folder on GET, or a Slack reconnect between the guard and a
   // route's ensureChannelFolder. Thrown to the web error handler, those reached the admin as a bare
   // 409 "bad request"; answer them with the same reason and status as the guard and the run API.
   router.use((error, _req, res, next) => {
