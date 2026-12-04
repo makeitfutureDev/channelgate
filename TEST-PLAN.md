@@ -874,6 +874,18 @@ with the app, both engines configured; the gateway Public URL set.
   API key. Pass: either 202 (verification already finished) or 503 whose `error` says the
   membership is being verified again and to retry; never 409 `bad request`; a retry a few seconds
   later is accepted. Repeat with `"harness":"codex"`.
+- [x] `test/channel-routes-membership-refusal.test.ts` (real admin router + the web error handler):
+  with Slack membership invalidated, `PUT /channels/:id/meta`, `PUT`/`DELETE
+  /channels/:id/env/:name` and `PUT /channels/:id/instructions` each answer 503 with the run API's
+  retry wording and `code: "channel_membership_unverified"` and write nothing; the instructions
+  editor's first `GET` of an unprovisioned folder (which provisions it) answers the same and loads
+  once membership is confirmed; an archived channel still answers 409 `code: "channel_archived"`.
+- [ ] UNEXECUTED live, engine-independent (an admin console write; no engine runs): as an admin,
+  save any setting in Settings (it reconnects Slack) and within one second save a QA channel's
+  settings (for example toggle Memory) in the console. Pass: either the save succeeds
+  (verification already finished) or the console shows the "membership is being verified again …
+  Retry shortly." message from a 503; never a bare "bad request"; a retry a few seconds later
+  saves.
 
 ## API runs post into Google Chat spaces (0.7.1, 2026-11-25)
 

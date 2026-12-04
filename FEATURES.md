@@ -7115,7 +7115,11 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   being verified again after Slack reconnected (an admin Settings save reconnects Slack), a run in
   it is refused with 503 and a plain retry message instead of a bare 409 "bad request"; a channel
   archived because the bot was removed answers 409 with that reason. No job is created in either
-  case. → TEST-PLAN: HTTP run API conversations.
+  case. The admin console's channel routes (settings, secrets, instructions) answer the same
+  pause with the same 503 wording and `code: "channel_membership_unverified"`, and an archived
+  channel with 409 `code: "channel_archived"` and its reason — one shared mapping
+  (`src/gateway/membership-refusal.ts`). → TEST-PLAN: HTTP run API conversations; Run API refusals
+  while Slack membership is re-verified.
 - HTTP run API (`POST /api/runs`) for automations: accepts message/file input, optional target
   Slack channel, per-run engine/model/effort/mode overrides, idempotency keys, status polling,
   stop, and completion webhooks. Requests overriding only engine, model or mode retain the
