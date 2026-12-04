@@ -1,5 +1,39 @@
 # ChannelGate — Test Plan
 
+## Make a license the default; see where each license is hard-coded (0.7.1, 2026-12-04)
+
+Automated:
+- [x] `test/default-license.test.js` (real orchestrator, stub CLIs): only a switched-on,
+  gateway-wide license can be the default; the facts list the channel whose own license it is and
+  the pinned threads per channel; Make default changes the default, audits
+  `engine_default_changed`, and on the next turn moves an unpinned thread in a following channel
+  to the new license in a fresh session, while a pinned thread and a hard-coded channel keep
+  theirs and a new thread starts on the new default; the pending move is one-shot; the default's
+  pool keeps its harness; on Activity only an organization-admin owner sees the facts and may
+  change the default, with the session's CSRF token, and a demoted admin loses both at once.
+- [x] `test/subscription-usage.test.js`: an Activity viewer who is not an admin never receives
+  the facts.
+- [x] Chromium (`CG_BROWSER_MODULE=… CG_BROWSER_EXECUTABLE=…`):
+  `test/admin-subscriptions-browser.test.js` (badge, "Hard-coded in 2 channels · 3 pinned
+  threads" expanding to the channels with Teams marked, confirm text, Make default, the result
+  message, the list staying open across the repaint) and
+  `test/settings-licenses-default-browser.test.js` (Settings → Licenses badge, hard-coded list
+  and Make default through the confirm dialog against the real admin API).
+
+Live acceptance (Claude and Codex; special fixture: beta admin UI, a QA-only second license of the
+harness, the test channels cg-testing-claude-auto / cg-testing-codex-auto plus one QA channel
+hard-coded to the current default, and one pinned thread):
+- Per harness: in a channel that follows the default, start thread A (no pin) and note the license
+  in its footer. Pin thread B to the current default. On Subscriptions, expand the current
+  default's "Hard-coded in …" line. Pass: it lists the hard-coded QA channel and the pinned
+  thread's channel.
+- Press **Make default** on the second license and confirm. Pass: the card shows *Default
+  license*; Settings → Licenses shows the same; reply in thread A — the footer shows the second
+  license and the agent still knows the thread's earlier request; thread B and the hard-coded
+  channel answer on the old license; a new thread starts on the second license.
+- Restore the original default the same way. As a non-admin Activity user, the Subscriptions tab
+  shows no Make default button or hard-coded line.
+
 ## Renew or sign in again from Subscriptions (0.7.1, 2026-12-04)
 
 Automated (no live login is changed):

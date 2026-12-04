@@ -414,8 +414,9 @@ test("admin and multiple Activity sessions share ten-minute quota checks and rat
     assert.equal(response.status, 200);
     const body = await response.json();
     // Only the admin route adds the renew / sign-in facts; an Activity viewer never sees them.
-    if (target.headers.cookie) assert.ok(body.subscriptions.every((row) => !Object.hasOwn(row, "signIn")));
-    else for (const row of body.subscriptions) { assert.ok(Object.hasOwn(row, "signIn")); delete row.signIn; }
+    // Nor the default-license facts, for an Activity owner who is not an administrator.
+    if (target.headers.cookie) assert.ok(body.subscriptions.every((row) => !Object.hasOwn(row, "signIn") && !Object.hasOwn(row, "defaults")) && !body.canManageDefaults);
+    else for (const row of body.subscriptions) { assert.ok(Object.hasOwn(row, "signIn") && Object.hasOwn(row, "defaults")); delete row.signIn; delete row.defaults; }
     return body;
   }));
   const initial = batch();

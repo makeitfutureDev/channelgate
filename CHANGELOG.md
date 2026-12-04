@@ -2,6 +2,11 @@
 
 ## 0.7.1 — in development
 
+- Licenses: **Make default** on Subscriptions, Settings → Licenses and (for administrators) the
+  Activity Subscriptions tab makes a license the gateway default. Every channel and thread without
+  a license of its own moves to it — existing unpinned threads on their next message, in a fresh
+  session with the thread's history. Each license also shows where it is hard-coded ("Hard-coded
+  in 2 channels · 3 pinned threads"), and clicking the line lists those channels.
 - Admin → Subscriptions and Activity: a Claude card's "Usage limit resets" now shows the same
   resets as claude.ai (for example Weekly reset · 1 and Fable reset · 2) instead of "0 available".
   Anthropic reports reset grants only to the Claude Code CLI, so the read now identifies itself as

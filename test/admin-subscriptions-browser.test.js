@@ -152,3 +152,57 @@ test("an administrator renews a login and signs Claude and Codex in again from t
   if (process.env.CG_SUBSCRIPTIONS_SCREENSHOT) await page.screenshot({ path: process.env.CG_SUBSCRIPTIONS_SCREENSHOT.replace(/(\.png)?$/, "-signin.png"), fullPage: true });
   assert.deepEqual(errors, []);
 });
+
+// Make default and the hard-coded disclosure on a card. Synthetic replies only.
+test("an administrator makes a license the default and sees where each license is hard-coded", { skip: !process.env.CG_BROWSER_MODULE, timeout: 45_000 }, async (t) => {
+  saveSettings({ publicUrl: "", adminPassword: "disposable-subscriptions-fixture", apiKey: "" });
+  await setUser("USUBSADMIN3", { name: "Fixture administrator", isAdmin: true });
+  let cookie;
+  createAdminSession({ headers: {} }, { setHeader: (_name, value) => { cookie = value.split(";")[0]; } }, ensureUserAdminAccount("USUBSADMIN3"));
+  const app = createWebApp();
+  const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const base = `http://localhost:${server.address().port}`;
+  const { chromium } = await import(process.env.CG_BROWSER_MODULE);
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CG_BROWSER_EXECUTABLE });
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  await context.addCookies([{ name: "cg_session", value: cookie.split("=")[1], url: base }]);
+  const page = await context.newPage();
+  const errors = [], dialogs = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("dialog", (dialog) => { dialogs.push(dialog.message()); void dialog.accept(); });
+  let defaultId = "claude";
+  const made = [];
+  const facts = (id, extra = {}) => ({ isDefault: id === defaultId, canBeDefault: true, why: "", channels: [], threads: 0, threadChannels: [], ...extra });
+  await page.route("**/api/subscriptions", (route) => route.fulfill({ json: { refreshAfterSeconds: 600, subscriptions: [
+    { provider: "claude", harness: "claude", name: "Claude Code · tsocaci", account: { email: "a@example.com" }, kind: "subscription", plan: "Max 20x", status: "ok", windows: [{ label: "Weekly · all models", usedPercent: 54 }], signIn: null, defaults: facts("claude") },
+    { provider: "claude-lic-0000cccc", harness: "claude", name: "Claude Code · Contact", account: { email: "b@example.com" }, kind: "subscription", plan: "Max 20x", status: "ok", windows: [{ label: "Weekly · all models", usedPercent: 10 }], signIn: null,
+      defaults: facts("claude-lic-0000cccc", { channels: [{ channelId: "C1", name: "sales", isDM: false, platform: "slack" }, { channelId: "C2", name: "ops", isDM: false, platform: "msteams" }], threads: 3, threadChannels: [{ channelId: "C3", name: "dev", isDM: false, platform: "slack", threads: 3 }] }) },
+  ] } }));
+  await page.route("**/api/engine-licenses/*/make-default", (route) => {
+    const id = decodeURIComponent(route.request().url().split("/engine-licenses/")[1].split("/")[0]);
+    made.push(id); defaultId = id;
+    return route.fulfill({ json: { ok: true, engine: id, previous: "claude", threadsMoving: 4 } });
+  });
+  await page.goto(`${base}/subscriptions`);
+  const own = page.locator('.subscription-card[data-license="claude"]');
+  const contact = page.locator('.subscription-card[data-license="claude-lic-0000cccc"]');
+  await contact.locator(".subscription-defaults").waitFor();
+  assert.equal(await own.locator(".subscription-default-badge").innerText(), "Default license");
+  assert.match(await own.locator(".subscription-hardcoded-none").innerText(), /Not hard-coded/);
+  const summary = contact.locator(".subscription-hardcoded summary");
+  assert.equal(await summary.innerText(), "Hard-coded in 2 channels · 3 pinned threads");
+  await summary.click();
+  assert.deepEqual(await contact.locator(".subscription-hardcoded li").allInnerTexts(), ["#sales", "#ops Teams", "#dev — 3 pinned threads"]);
+  if (process.env.CG_SUBSCRIPTIONS_SCREENSHOT) await page.screenshot({ path: process.env.CG_SUBSCRIPTIONS_SCREENSHOT.replace(/(\.png)?$/, "-defaults.png") });
+  await contact.getByRole("button", { name: "Make default" }).click();
+  await page.locator("#subscriptions-default-notice", { hasText: "is now the default license" }).waitFor();
+  assert.deepEqual(made, ["claude-lic-0000cccc"]);
+  assert.match(dialogs[0], /Make "Claude Code · Contact" the default license\?[\s\S]*Hard-coded channels and pinned threads keep their license/);
+  assert.match(await page.locator("#subscriptions-default-notice").innerText(), /4 existing threads move to it on the next message/);
+  await contact.locator(".subscription-default-badge").waitFor();
+  assert.equal(await own.getByRole("button", { name: "Make default" }).count(), 1, "the previous default can be made the default again");
+  assert.equal(await contact.locator(".subscription-hardcoded").evaluate((el) => el.open), true, "an open list stays open across the repaint");
+  assert.deepEqual(errors, []);
+});

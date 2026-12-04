@@ -524,6 +524,8 @@ export function mountLicensesManager({
   let catalog = null;
   let licenses = [];
   let removed = []; // the shipped licenses an administrator removed: [{ id, harness, label }]
+  let defaults = {}; // id → { isDefault, canBeDefault, why, channels, threads, threadChannels }
+  const openHardcoded = new Set();
   let loadError = "";
   let loads = 0;
   let places = scope ? [{ id: scope.channelId, label: scope.label || scope.channelId }] : []; // [{ id, label }] the conversations a license can be limited to
@@ -561,6 +563,7 @@ export function mountLicensesManager({
       catalog = body.catalog || null;
       licenses = list(body.licenses);
       removed = list(body.removed);
+      defaults = body.defaults?.licenses && typeof body.defaults.licenses === "object" ? body.defaults.licenses : {};
       loadError = "";
       // Names only matter when a license is limited or a form is open; a list that cannot be
       // loaded leaves the ids, which still say that the license is limited.
@@ -582,6 +585,50 @@ export function mountLicensesManager({
     }
     await load();
   };
+
+  // Make a license the gateway default: every conversation without a license of its own, and the
+  // unpinned threads in it, move to it (gateway/default-license.ts). Settings reloads afterwards,
+  // since the default picker shows the same value.
+  async function makeDefault(id, name, harness) {
+    if (refuseIfBlocked(harness)) return;
+    const ok = await confirm({
+      title: `Make "${name}" the default license?`,
+      body: "Every channel and thread without a license of its own moves to it. Existing threads that are not pinned start a fresh session on it with their next message, with the thread's history carried over. Hard-coded channels and pinned threads keep their license.",
+      confirmLabel: "Make default",
+    });
+    if (!ok) return;
+    try {
+      const result = await api(`/api/engine-licenses/${encodeURIComponent(id)}/make-default`, { method: "POST", body: "{}" });
+      if (result.fromVersion && result.settingsVersion) versionMoved({ from: result.fromVersion, to: result.settingsVersion });
+      const moving = Number(result.threadsMoving) || 0;
+      say(harness, `${name} is now the default license.${moving ? ` ${moving} existing thread${moving === 1 ? "" : "s"} move${moving === 1 ? "s" : ""} to it on the next message.` : ""}`);
+    } catch (error) {
+      say(harness, `${name} could not be made the default: ${error.message}`, true);
+    }
+    await afterMutation();
+  }
+
+  // Where a license is hard-coded: channels whose own license it is, and threads pinned to it.
+  function hardcodedLine(id) {
+    const facts = defaults[id];
+    if (!facts) return null;
+    const channels = list(facts.channels), threadChannels = list(facts.threadChannels);
+    const threads = Number(facts.threads) || 0;
+    if (!channels.length && !threads) return null;
+    const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+    const details = make("details", "lic-hardcoded");
+    details.open = openHardcoded.has(id);
+    details.addEventListener("toggle", () => { if (details.open) openHardcoded.add(id); else openHardcoded.delete(id); });
+    details.append(make("summary", "", `Hard-coded in ${plural(channels.length, "channel")}${threads ? ` · ${plural(threads, "pinned thread")}` : ""}`));
+    details.append(make("p", "state", "These keep this license when the default changes."));
+    const ul = make("ul");
+    const surface = { msteams: "Teams", teams: "Teams", googlechat: "Google Chat", "google-chat": "Google Chat" };
+    const name = (item) => `${item.isDM ? "" : "#"}${item.name || item.channelId}${item.platform && item.platform !== "slack" ? ` (${surface[item.platform] || item.platform})` : ""}`;
+    for (const item of channels) ul.append(make("li", "", name(item)));
+    for (const item of threadChannels) ul.append(make("li", "", `${name(item)} — ${plural(Number(item.threads) || 0, "pinned thread")}`));
+    details.append(ul);
+    return details;
+  }
 
   async function verify(license, harness) {
     say(harness, `Checking ${license.label}…`);
@@ -1053,7 +1100,15 @@ export function mountLicensesManager({
       actions.append(button("Rename", "clear-tok lic-rename-open", () => openRename(manifest, harness)));
       if (manifest.removable) actions.append(button("Remove", "clear-tok lic-remove", () => removeBuiltin(manifest, harness)));
     }
+    // The gateway default: a badge on it, a button on every other license that may be it.
+    if (!scope) {
+      const facts = defaults[id];
+      if (facts?.isDefault) actions.prepend(make("span", "lic-default-badge", "Default"));
+      else if (facts?.canBeDefault) actions.prepend(button("Make default", "clear-tok lic-make-default", () => makeDefault(id, record?.label || licenseLabelOf(manifest), harness)));
+    }
     row.append(actions);
+    const hardcoded = scope ? null : hardcodedLine(id);
+    if (hardcoded) row.append(hardcoded);
     if (on && badge?.detail && badge.tone !== "ok") {
       const detail = make("div", "lic-detail state", badge.detail);
       // The remedy quotes the sign-in command inside a sentence, where it is awkward to select:
