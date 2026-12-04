@@ -135,6 +135,7 @@ import { readNoFollow, writeNoFollow, ensureRealDir, copyTreeContained } from ".
 // effectiveWorkDir, so the dependency has to stay one-way). contract.js imports nothing but
 // node:crypto, which is what makes that safe.
 import { IMAGE_HELPERS } from "../runtimes/container/image-paths.js";
+import { channelSeed, refreshUntouchedSeed } from "./channel-seed.ts";
 
 // Legacy markers — the old standalone memory block in CLAUDE.md; only stripped on migration now.
 // The memory system lives OUTSIDE the instruction file: a `channel-memory` skill (protocol) + the
@@ -328,15 +329,8 @@ export function splitGatewayBlock(content) {
   return { found: false, rest };
 }
 
-// Seed content for a channel whose own section is empty — explains the contract to whoever
-// opens the file (and to the agent).
-export function channelSeed(name) {
-  return `# ${name || "Channel"} — channel instructions
-
-(Standing rules and context for this channel go below. They persist across all sessions and are
-never overwritten by the gateway — edit them in the admin UI, by hand, or ask the agent to add a
-rule.)`;
-}
+// The channel section's seed stub and its rename refresh live in channel-seed.ts.
+export { channelSeed, refreshUntouchedSeed };
 
 // Detect any existing entry (file or symlink) at a path.
 async function pathKind(p) {
@@ -572,6 +566,8 @@ async function ensureInstructionFiles(cwd, slug, meta) {
     // boilerplate stripped once on migration. Seed when empty; preserved verbatim ever after.
     let own = legacyChannelContent(cur, meta);
     if (!own) own = (typeof meta.instructions === "string" && meta.instructions.trim()) || channelSeed(meta.name || slug);
+    // An untouched seed is the gateway's own stub: it follows a channel rename (QA CH-09).
+    else own = refreshUntouchedSeed(own, meta.name || slug);
     const want = `${gatewayInstructionsBlock(meta)}\n\n${own.replace(/\s+$/, "")}\n`;
     if (cur !== want) await writeNoFollow(claude, want);
     await ensureMirrorSymlink(agents, "CLAUDE.md", claude);

@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Channel instructions: after a channel is renamed, the untouched starter heading of its
+  instructions (`# <name> — channel instructions`) now shows the new name on the next message, so
+  Claude and Codex stop calling the conversation by its old name. Instructions anyone edited are
+  never changed.
 - Refusing an unapproved harness now names the approved choices in run API responses and
   background-agent results, using the same message as a typed directive. Channel/thread settings,
   scheduled runs and nested/editor Claude sign-in diagnostics share it; API status and error

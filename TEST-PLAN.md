@@ -21161,3 +21161,23 @@ Live acceptance (engine-independent):
 - [ ] DASH-ROSTER-SLACK-REG: repeat the Admin UI (Slice 5) guest-roster checks on a Slack channel:
   identical rows, flags and save validation; the loading text says "Slack".
 
+## Channel-instructions seed follows a rename (CH-09, 2026-12-04)
+
+Automated: `node --test test/channel-seed-rename.test.ts test/folders-generator-paths.test.js`.
+A default Slack channel folder provisioned as `#old-channel-name` has the seed as its own
+section; provisioning again with the name `new-channel-name` rewrites it to the new seed, keeps
+the managed block, and leaves no old name in the file; a third provisioning with the same name
+leaves the file byte-identical. A section with an added rule, and a seed with one character
+changed, keep the old heading and their text verbatim after a rename. `refreshUntouchedSeed`
+accepts only an exact seed (a lone heading or any extra line is left alone; the unnamed
+"Channel" seed takes the name).
+
+Live acceptance (Claude and Codex — the engine reads the instructions and names the channel):
+- [ ] CH-09 rename leg: on a test channel whose own instructions are still the untouched seed
+  (Admin UI → the channel → Instructions shows only `# <name> — channel instructions` and the
+  note), rename the Slack channel, then in a new thread ask "What is this conversation called?"
+  once per engine. Pass: the Instructions tab heading shows the new name after that message, and
+  each engine's answer uses the new name and never the old one. Then add one rule through the
+  Instructions tab, rename the channel back, send one message: the heading still shows the
+  previous name and the rule is unchanged. Restore the channel name and instructions afterwards.
+

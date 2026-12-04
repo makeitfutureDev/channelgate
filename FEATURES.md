@@ -9847,6 +9847,12 @@ are retired, bullet by bullet; everything else stands.
   generated files migrate once (boilerplate collapses into the block, real channel text is kept);
   legacy AGENTS.md-first folders still migrate to CLAUDE.md-first automatically; the global
   Settings toggle (`agentsFile`) still governs the whole feature. → TEST-PLAN: Admin UI.
+  The channel section starts as the gateway's seed stub, `# <channel name> — channel
+  instructions` plus a one-paragraph note (`src/gateway/channel-seed.ts`). While that section is
+  still byte-for-byte a seed, it follows a chat-side channel rename on the next message, so neither
+  engine calls the conversation by its old name (2026-12-04, QA CH-09); a section anyone edited —
+  even one character — keeps its heading and text verbatim. → TEST-PLAN: Channel-instructions
+  seed follows a rename.
 - Optional admin **password login** for the UI/API (httpOnly session cookie); set, change, or remove it
   from Settings → System (or `ADMIN_PASSWORD`). `/api/health` and the login routes stay open.
 - Daemon controls (Settings → System): **Restart daemon** asks for **Wait until idle**,
