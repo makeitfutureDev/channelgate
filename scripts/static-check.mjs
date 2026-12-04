@@ -15,6 +15,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { findSecretArtifactWrites } from "./static-secret-writes.mjs";
 import { findSharedPathCalls } from "./static-shared-paths.mjs";
 import { BASELINE_FILE, compareWithBaseline, findLayerCrossings, readBaseline } from "./static-layer-imports.mjs";
+import * as guardRails from "./static-guard-rails.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const roots = ["src", "scripts", "test", "public", "ui"];
@@ -60,6 +61,7 @@ function undeclaredIdentifiers(file, source) {
 for (const dir of roots) walk(dir);
 const errors = [];
 const crossings = [];
+const guardRailScan = guardRails.emptyScan();
 for (const file of files.sort()) {
   const syntax = spawnSync(process.execPath, ["--check", file], { cwd: root, encoding: "utf8" });
   if (syntax.status !== 0) errors.push(`${file}: ${String(syntax.stderr || syntax.stdout).trim()}`);
@@ -94,6 +96,14 @@ for (const file of files.sort()) {
     } catch (e) {
       errors.push(`${file}: layer-import parse failed: ${e.message}`);
     }
+    // Guard rails: no new comparison with a chat system's or a harness's name outside its layer,
+    // no new SQL statement in a chat folder or front door, no new JavaScript file under src/
+    // (scripts/static-guard-rails.mjs explains the rules). Compared with the baseline after the loop.
+    try {
+      guardRails.addFile(guardRailScan, file.split(path.sep).join("/"), source);
+    } catch (e) {
+      errors.push(`${file}: guard-rail parse failed: ${e.message}`);
+    }
   }
   const lines = rawSource.split("\n");
   lines.forEach((line, index) => {
@@ -108,8 +118,15 @@ try {
   errors.push(`${BASELINE_FILE}: ${e.message}`);
 }
 
+try {
+  errors.push(...guardRails.compareWithBaseline(guardRailScan, guardRails.readBaseline(readFileSync(path.join(root, guardRails.BASELINE_FILE), "utf8"))));
+} catch (e) {
+  errors.push(`${guardRails.BASELINE_FILE}: ${e.message}`);
+}
+
 if (errors.length) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
 console.log(`Static check passed: ${files.length} JavaScript/TypeScript files parse, no undeclared identifiers, no secret written under an artifact dir, no plain file call on a path under one, no new import of a chat system from outside it; whitespace is clean.`);
+console.log(guardRails.summaryLines(guardRailScan).join("\n"));
