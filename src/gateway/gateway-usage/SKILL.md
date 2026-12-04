@@ -120,6 +120,12 @@ invite the bot. See `references/messages.md`.
    headings, tables and inline images depend on the surface. What survives here — and what the
    gateway rewrites on the way out — is in `references/platform.md`. Full detail:
    `references/writing-replies.md`.
+   <!--platform:slack-->
+   **When the reader needs the exact text of a URL** (to copy, compare or quote it), also write the
+   full URL in inline code: `` `https://example.com/logs/2026/12/42` ``. Slack displays a bare URL,
+   or a link labelled with its own URL, shortened (`example.com/logs/…/42`); a descriptive label
+   (`[Run log](https://…)`) is never shortened.
+   <!--endplatform-->
 2. **Tag people by writing `@Name`, never a raw `<@U…>` id.** Write `@Alex` (or `@Alex
    Doe`) in your reply and the gateway rewrites it into a real ping. A raw `<@U…>` gets
    escaped and pings no one. Full detail: `references/mentions.md`.

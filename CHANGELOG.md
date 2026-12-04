@@ -14,6 +14,9 @@
 - Slack: Slack's streaming renderer shows a bare URL (or a link labelled with its own URL)
   shortened, such as `example.com/logs/…/42`. The agent's Slack writing guide now tells Claude
   and Codex to add the URL in inline code when you need its full text to copy or compare.
+  That instruction is now also on the Slack guide's opening page, read before its detailed
+  references, so a quick answer no longer shows only the shortened link. Teams and Google Chat,
+  which show URLs in full, are unchanged.
 - Licenses: **Make default** on Subscriptions, Settings → Licenses and (for administrators) the
   Activity Subscriptions tab makes a license the gateway default. Every channel and thread without
   a license of its own moves to it — existing unpinned threads on their next message, in a fresh

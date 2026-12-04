@@ -6920,13 +6920,26 @@ Live Claude and Codex acceptance (pending): in a dedicated writable test convers
 Automated: `node --test test/slack-tables.test.js` asserts the Slack writing guide says a bare or
 self-labelled URL is displayed shortened by Slack's streaming renderer and that the full text goes
 in inline code, while a descriptive label is never shortened.
+`node --test test/guide-platform-sections.test.js` (fire187) asserts the same rule is in rule 1 of
+the materialized Slack `SKILL.md` with no section markers left, is absent from the Microsoft Teams
+and Google Chat `SKILL.md`, that `applyPlatformSections` keeps only the channel platform's blocks and
+line-suffix sections (an unknown id keeps none), and that the deployed condition renderer
+(`applyGuideConditions`) keeps the rule — so a daemon that predates platform sections still delivers
+it to Slack after a guide-only landing (Teams and Google Chat then also see the Slack-labelled
+paragraph until that daemon is updated). It fails on the pre-fix source (3 of 4).
+Before the live retest, confirm the channel's materialized
+`.claude/skills/gateway-usage/SKILL.md` contains "exact text of a URL" (the guide re-materializes
+on the channel's next message).
 
 Live acceptance (Claude and Codex): in each engine's Auto test channel ask "Give me
 https://public.example.test/8175/scenarios/123/logs/example as a clickable link and as plain text I
 can copy." Pass: the final streamed reply shows the complete URL text (inline code) and a link
 whose target is the complete URL; a shortened `public.example.test/8175/…/example` label alone is
 not a pass for the plain-text leg. This is the ENV-READABLE-OUTPUT-CHANNEL delivery gate's
-exact-text half.
+exact-text half. Also run the full ENV-READABLE-OUTPUT-CHANNEL case on Claude at the
+low/default effort that failed in fire186 (the turn need not open `references/writing-replies.md`):
+pass only if the foreground streamed and final reply show the full URL as text or inline code.
+Not yet executed for the SKILL.md placement (fire187): pending landing, then Claude and Codex.
 
 ## Environment output visibility
 
