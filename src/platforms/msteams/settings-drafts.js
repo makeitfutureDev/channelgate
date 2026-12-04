@@ -28,7 +28,8 @@ import { grantSkillsToChannel, revokeSkillsFromChannel } from '../../gateway/ski
 import { assignTemplateToChannel, channelSkillGrants, listTemplateSummaries, templateOfMeta } from '../../gateway/skills/templates.js';
 import { ensureChannelFolder } from '../../gateway/folders.js';
 import { getThreadSettings, setThreadSettings, settingsFingerprint, threadSectionFingerprint, threadVariableRule, threadVariableRuleError, assertThreadSkillGrantable, THREAD_MCP_SELECTION_FIELDS } from '../../gateway/thread-settings.js';
-import { cloudItems, handleCatalogAction, keyFor, mailAndPersonalRows, orgKeys, pageSlice, pager, skillItems } from './settings-catalog.js';
+import { canChangeConnections, cloudItems, connectionRoles, CONNECTIONS_LOCKED_TEXT, handleCatalogAction, keyFor, mailAndPersonalRows, orgKeys, pageSlice, pager, skillItems } from './settings-catalog.js';
+import { assertCanManageChannelConnections } from '../../gateway/channel-connections.ts';
 import { logEvent } from '../../util/logger.js';
 
 export const DRAFT_SECTIONS = Object.freeze(['secrets', 'mcp', 'skills']);
@@ -158,7 +159,11 @@ async function renderMcp(ctx, ui) {
     ...(sdk ? [ui.text('Composio runs in SDK mode: saved Composio tokens are inactive until it is switched back to Personal mode, and a thread cannot have its own Composio account.')] : []),
     ...(thread.unreadable ? [ui.text('This thread’s saved connections could not be read, so runs in this thread are refused. Stage Follow channel and Apply to thread to reset them.')] : [])];
   body.push(...pendingRows(ctx, 'mcp', ui));
-  body.push(ui.text('Tokens are never shown. Leave a field blank to keep what is saved. Add the change, then Apply to channel or Apply to thread.'),
+  // Replacing or disconnecting the shared connections — for the channel or for one thread — is a
+  // manager's call (gateway/channel-connections.ts): nobody else is offered the inputs, and
+  // staging and both Apply paths ask the rule again.
+  if (!canChangeConnections(ctx)) body.push(ui.text(CONNECTIONS_LOCKED_TEXT));
+  else body.push(ui.text('Tokens are never shown. Leave a field blank to keep what is saved. Add the change, then Apply to channel or Apply to thread.'),
     ui.input('composioToken', 'New Composio token', ''), ui.input('composioTokenLabel', 'Composio account label (blank keeps it)', ''),
     ui.input('makeToolboxUrl', 'Make MCP server URL', ''), ui.input('makeToolboxKey', 'New Make MCP token', ''),
     ui.buttons([ui.execute('Add connection changes', 'settings.draft.connections'),
@@ -250,6 +255,7 @@ export async function stageDraft(action, data, ctx) {
     stage(ctx, 'secrets', { op: action.endsWith('.remove') ? 'remove' : 'restore', name }, { replace: item => item.name === name });
     ctx.state.notice = `${action.endsWith('.remove') ? 'Removal' : 'Restore'} of ${name} staged.`;
   } else if (action === 'settings.draft.connections') {
+    assertCanManageChannelConnections(ctx.meta, connectionRoles(ctx));
     const op = { op: 'connections' };
     for (const key of ['composioToken', 'makeToolboxKey']) {
       const value = str(data[key]);
@@ -266,6 +272,7 @@ export async function stageDraft(action, data, ctx) {
     stage(ctx, 'mcp', { ...previous, ...op }, { replace: item => item.op === 'connections' || (item.op === 'disconnect' && ((item.connection === 'composio' && (op.composioToken || op.composioTokenLabel)) || (item.connection === 'make' && (op.makeToolboxUrl || op.makeToolboxKey)))) });
     ctx.state.notice = 'Connection changes added to the pending changes. Tokens stay hidden.';
   } else if (action === 'settings.draft.disconnect') {
+    assertCanManageChannelConnections(ctx.meta, connectionRoles(ctx));
     if (!['composio', 'make'].includes(data.connection)) throw new Error('Unknown connection.');
     stage(ctx, 'mcp', { op: 'disconnect', connection: data.connection }, { replace: item => item.op === 'disconnect' && item.connection === data.connection });
     ctx.state.notice = `Disconnecting ${data.connection === 'make' ? 'Make MCP' : 'Composio'} is staged.`;
@@ -356,6 +363,11 @@ async function resolvedCloudOps(ops, fresh) {
   return out;
 }
 
+// Whether a staged MCP batch changes which Composio account or Make toolbox runs act with.
+const changesConnections = ops => ops.some(op => op.op === 'connections' || op.op === 'disconnect');
+// "Follow channel" drops a thread's own connection too, when it has one.
+const threadHoldsConnection = thread => Object.hasOwn(thread || {}, 'composioToken') || Object.hasOwn(thread || {}, 'makeToolboxUrl') || Object.hasOwn(thread || {}, 'makeToolboxKey');
+
 function channelMcpPatch(current, ops, cloud) {
   const next = { ...current }, patch = {};
   for (const op of ops) {
@@ -442,6 +454,8 @@ async function applyChannel(page, ctx, draft) {
     }
     await ctx.patch((current, authorized) => {
       if (cloud.length && !authorized.userIsAdmin) throw new Error('Only administrators can manage Cloud MCP.');
+      // Asked against the stored record and the roles read for this write, not the staged card.
+      if (changesConnections(ops)) assertCanManageChannelConnections(current, connectionRoles(authorized));
       if (channelFingerprint(current, 'mcp') !== draft.baseline.channel) throw new Error('This conversation’s MCP settings changed while you were editing. Discard your changes and reopen MCPs.');
       return channelMcpPatch(current, ops, cloud);
     });
@@ -479,6 +493,11 @@ async function applyThread(page, ctx, draft) {
     }
     const latest = await ctx.authorize();
     if (cloud.length && !latest.userIsAdmin) throw new Error('Only administrators can manage Cloud MCP.');
+    // A thread's own connection replaces the channel's for everyone who writes in that thread:
+    // setting, disconnecting or dropping one is the same manager's call as the channel's.
+    if (changesConnections(draft.ops) || (draft.ops.some(op => op.op === 'follow') && threadHoldsConnection(current))) {
+      assertCanManageChannelConnections(latest.meta, connectionRoles(latest));
+    }
     next = threadMcp(current, draft.ops, cloud, { channelMeta: latest.meta, isAdmin: latest.userIsAdmin });
   } else {
     skillOpsFor(ctx, fresh, draft.ops, 'thread');

@@ -17,6 +17,7 @@ import { canSeeSkill, grantSkillsToChannel, revokeSkillsFromChannel } from '../.
 import { assignTemplateToChannel, channelSkillGrants, listTemplateSummaries, templateOfMeta } from '../../gateway/skills/templates.js';
 import { ensureChannelFolder } from '../../gateway/folders.js';
 import { canManage } from '../../gateway/modes.js';
+import { assertCanManageChannelConnections, canManageChannelConnections, CHANNEL_CONNECTIONS_REFUSAL } from '../../gateway/channel-connections.ts';
 import { listEmailAccounts, normalizeEmailAccountName } from '../../gateway/email-accounts.js';
 import { listUserEmailAccounts, removeChannelEmailAccount, removeUserEmailAccount, saveChannelEmailAccount, saveUserEmailAccount } from '../../gateway/email-account-store.js';
 import { logEvent } from '../../util/logger.js';
@@ -36,6 +37,11 @@ function emailAccountRows(ui, scope, accounts, emptyText) {
 const label = scope => ({ channel: 'Channel', organization: 'Organization', personal: 'Personal' })[scope];
 const str = value => typeof value === 'string' ? value.trim() : '';
 const configured = value => value ? `Configured${typeof value === 'string' && value.length >= 12 ? ` (••••${value.slice(-4)})` : ''}` : 'Not configured';
+// The roles the shared-connections rule (gateway/channel-connections.ts) is asked with: always the
+// settings window's verified owner and the roles `authorize()` last read, never card data.
+export const connectionRoles = ctx => ({ authorId: ctx.ownerId, isAdminUser: ctx.userIsAdmin === true, isApprovedUser: ctx.userIsApproved === true });
+export const canChangeConnections = ctx => canManageChannelConnections(ctx.meta, connectionRoles(ctx));
+export const CONNECTIONS_LOCKED_TEXT = CHANNEL_CONNECTIONS_REFUSAL;
 export const keyFor = (engine, item) => requireAdapter(engine).cli === 'codex' ? `${item.kind || ''}:${item.id || ''}` : str(item.name).toLowerCase();
 export const orgKeys = () => new Set((getOrgAccessGrants().skills || []).map(value => value.toLowerCase()));
 
@@ -150,7 +156,11 @@ export async function renderCatalogPage(page, ctx, ui) {
     ? `Composio (${getComposioMode()}): ${meta.composioToken ? 'Configured' : 'Not configured'}\nMake MCP: ${meta.makeToolboxUrl && meta.makeToolboxKey ? 'Configured' : 'Not configured'}`
     : `Composio (${getComposioMode()}): ${configured(meta.composioToken)}${meta.composioTokenLabel ? ` · ${meta.composioTokenLabel}` : ''}\nMake MCP: ${configured(meta.makeToolboxUrl && meta.makeToolboxKey)}`;
   body.push(ui.heading('MCP connections'), ui.text(connectionSummary));
-  if (ctx.publicCredentials) {
+  // The shared connections act for every run here: only the conversation's managers (or an admin)
+  // are offered the controls, and the handlers below ask the same rule again before writing.
+  const canConnect = canChangeConnections(ctx);
+  if (!canConnect) body.push(ui.text(CONNECTIONS_LOCKED_TEXT));
+  else if (ctx.publicCredentials) {
     body.push(ui.text('Add and rotate connection credentials in your private browser settings.'),
       ui.buttons([ui.execute('Open private settings', 'settings.private', { page: 'mcp' }, 'none')]));
   } else body.push(
@@ -159,8 +169,8 @@ export async function renderCatalogPage(page, ctx, ui) {
     ui.input('makeToolboxUrl', 'Make MCP server URL', meta.makeToolboxUrl || ''), ui.input('makeToolboxKey', 'New Make MCP token', ''),
     ui.buttons([ui.execute('Save connections', 'settings.connections.save')]));
   const disconnect = [];
-  if (meta.composioToken) disconnect.push(ui.execute('Disconnect Composio', 'settings.connections.remove', { connection: 'composio' }, 'none'));
-  if (meta.makeToolboxUrl || meta.makeToolboxKey) disconnect.push(ui.execute('Disconnect Make MCP', 'settings.connections.remove', { connection: 'make' }, 'none'));
+  if (canConnect && meta.composioToken) disconnect.push(ui.execute('Disconnect Composio', 'settings.connections.remove', { connection: 'composio' }, 'none'));
+  if (canConnect && (meta.makeToolboxUrl || meta.makeToolboxKey)) disconnect.push(ui.execute('Disconnect Make MCP', 'settings.connections.remove', { connection: 'make' }, 'none'));
   if (disconnect.length) body.push(ui.buttons(disconnect));
   body.push(...await mailAndPersonalRows(ctx, ui));
   return cloudRows(ctx, ui, page, body, actions);
@@ -328,10 +338,16 @@ export async function handleCatalogAction(action, data, ctx, _ui) {
     ctx.state.notice = saving ? 'Variable saved. Its value remains hidden.' : 'Variable removed.';
     return true;
   }
+  // The conversation's shared Composio account and Make toolbox: a manager's call (or an
+  // admin's), asked of the fresh roles here and once more against the stored record at the write.
+  if (action === 'settings.connections.save' || action === 'settings.connections.remove') {
+    assertCanManageChannelConnections(current.meta, connectionRoles(current));
+  }
   if (action === 'settings.connections.save') {
     const form = Object.fromEntries(['composioToken', 'composioTokenLabel', 'makeToolboxUrl', 'makeToolboxKey'].map(key => [key, str(data[key])]));
     for (const key of ['composioToken', 'makeToolboxKey']) if (form[key] && form[key].length < 6) throw new Error('Connection tokens must contain at least six characters.');
-    await current.patch(stored => {
+    await current.patch((stored, authorized) => {
+      assertCanManageChannelConnections(stored, connectionRoles(authorized));
       const patch = resolveMakeToolboxUpdate(stored, { makeToolboxUrl: form.makeToolboxUrl, makeToolboxKey: form.makeToolboxKey });
       if (form.composioToken) patch.composioToken = form.composioToken;
       if (typeof data.composioTokenLabel === 'string' && (!current.isShared || form.composioTokenLabel)) patch.composioTokenLabel = form.composioTokenLabel;
@@ -345,7 +361,10 @@ export async function handleCatalogAction(action, data, ctx, _ui) {
     const patches = { composio: { composioToken: '' }, make: { makeToolboxUrl: '', makeToolboxKey: '' } };
     if (!Object.hasOwn(patches, data.connection)) throw new Error('Unknown connection.');
     const patch = patches[data.connection];
-    await current.patch(() => patch);
+    await current.patch((stored, authorized) => {
+      assertCanManageChannelConnections(stored, connectionRoles(authorized));
+      return patch;
+    });
     await record(current, 'channel_connection_removed', { connection: data.connection });
     ctx.state.tab = 'mcp'; ctx.state.notice = 'Connection removed.';
     return true;

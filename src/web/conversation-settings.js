@@ -7,6 +7,7 @@ import { requirePlatform } from '../platforms/registry.js';
 import { platformOfConversation } from '../platforms/ids.js';
 import { createTeamsSettingsContext } from '../platforms/msteams/settings.js';
 import { handleCatalogAction } from '../platforms/msteams/settings-catalog.js';
+import { canManageChannelConnections, CHANNEL_CONNECTIONS_REFUSAL } from '../gateway/channel-connections.ts';
 import { listChannelEnv } from '../config/channel-env.js';
 import { listUserEnv, listOrgEnv } from '../config/scoped-env.js';
 import { getUser } from '../config/store.js';
@@ -143,9 +144,15 @@ async function page(session, ctx) {
       + input('variableHosts', 'HTTPS hostnames', { placeholder: 'api.example.com, *.example.org', hint: 'Comma-separated. Used only with “Replace rule”.' }), 'Save variable'), true) + '</section>';
   const personal = await getUser(ctx.ownerId);
   const connection = (label, configured, action, key) => `<li class="row"><div class="row-main"><strong>${label}</strong><span class="badge${configured ? ' on' : ''}">${configured ? 'Configured' : 'Not configured'}</span></div>${configured ? rowAction(session, action, `<input type="hidden" name="connection" value="${key}">`, 'Disconnect') : ''}</li>`;
-  const connections = `<section><h2>Channel connections</h2><p class="lead">Shared by everyone in this conversation. Leave a field blank to keep what is stored.</p>`
-    + list([connection('Composio', ctx.meta.composioToken, 'settings.connections.remove', 'composio'), connection('Make MCP', ctx.meta.makeToolboxUrl && ctx.meta.makeToolboxKey, 'settings.connections.remove', 'make')])
-    + fold('Set or rotate channel tokens', form(session, 'settings.connections.save', input('composioToken', 'Composio token', { password: true }) + input('composioTokenLabel', 'Composio account label') + input('makeToolboxUrl', 'Make MCP server URL') + input('makeToolboxKey', 'Make MCP token', { password: true }), 'Save connections'))
+  // The shared connections act for every run here: only the conversation's managers (or an admin)
+  // get the Disconnect buttons and the form (gateway/channel-connections.ts); the save and remove
+  // handlers ask the same rule again. Everyone still sees whether each one is configured.
+  const canConnect = canManageChannelConnections(ctx.meta, { authorId: ctx.ownerId, isAdminUser: ctx.userIsAdmin === true, isApprovedUser: ctx.userIsApproved === true });
+  const shared = (label, configured, key) => canConnect ? connection(label, configured, 'settings.connections.remove', key)
+    : `<li class="row"><div class="row-main"><strong>${label}</strong><span class="badge${configured ? ' on' : ''}">${configured ? 'Configured' : 'Not configured'}</span></div></li>`;
+  const connections = `<section><h2>Channel connections</h2><p class="lead">${canConnect ? 'Shared by everyone in this conversation. Leave a field blank to keep what is stored.' : escapeHtml(CHANNEL_CONNECTIONS_REFUSAL)}</p>`
+    + list([shared('Composio', ctx.meta.composioToken, 'composio'), shared('Make MCP', ctx.meta.makeToolboxUrl && ctx.meta.makeToolboxKey, 'make')])
+    + (canConnect ? fold('Set or rotate channel tokens', form(session, 'settings.connections.save', input('composioToken', 'Composio token', { password: true }) + input('composioTokenLabel', 'Composio account label') + input('makeToolboxUrl', 'Make MCP server URL') + input('makeToolboxKey', 'Make MCP token', { password: true }), 'Save connections')) : '')
     + `</section><section><h2>My connections</h2><p class="lead">Used only for your own requests. Leave a field blank to keep what is stored.</p>`
     + list([connection('Composio', personal?.composioToken, 'settings.personal.remove', 'composio')])
     + fold('Set or rotate my tokens', form(session, 'settings.personal.save', input('personalComposioToken', 'Personal Composio token', { password: true }), 'Save my connections')) + '</section>';

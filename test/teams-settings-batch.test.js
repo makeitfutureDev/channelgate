@@ -175,7 +175,8 @@ test('revoked access refuses Apply before any write', async () => {
 });
 
 test('MCP connection overrides go to the thread masked, and invalid batches save nothing', async () => {
-  const f = await fixture({ admin: false });
+  // Replacing a connection is a manager's call; in a member-managed channel an approved member is one.
+  const f = await fixture({ admin: false, manageAccess: 'members' });
   await patchChannelMeta(f.entry.slug, { composioToken: 'channel-composio-token-0001', makeToolboxUrl: 'https://eu1.make.com/mcp/server/channel', makeToolboxKey: 'channel-make-key-0001' });
   let card = await f.go('mcp');
   for (const id of ['composioToken', 'makeToolboxKey']) assert.equal(input(card, id).value, '');
@@ -197,6 +198,39 @@ test('MCP connection overrides go to the thread masked, and invalid batches save
   assert.equal(getThreadSettings(f.entry.slug, SESSION, 'mcp').composioToken, TOKEN);
   // Cloud MCP stays administrator-only.
   assert.match(notSaved(await f.run('settings.draft.cloud', { engine: 'claude', key: 'anything', activate: true })), /Only administrators/);
+});
+
+test('someone who does not manage the conversation is offered no connection control and can stage or apply none', async () => {
+  const f = await fixture({ admin: false, manageAccess: 'admins' });
+  await patchChannelMeta(f.entry.slug, { composioToken: 'channel-composio-token-0001', makeToolboxUrl: 'https://eu1.make.com/mcp/server/channel', makeToolboxKey: 'channel-make-key-0001' });
+  const card = await f.go('mcp');
+  for (const id of ['composioToken', 'composioTokenLabel', 'makeToolboxUrl', 'makeToolboxKey']) assert.equal(input(card, id), undefined, `${id} is not offered`);
+  for (const verb of ['settings.draft.connections', 'settings.draft.disconnect']) assert.equal(action(card, verb), undefined, `${verb} is not offered`);
+  assert.match(texts(card), /Only this conversation's managers or an admin can change its shared connections/);
+  assert.match(texts(card), /Channel — Composio \(.*\): Configured · Make MCP: Configured/, 'the state stays visible');
+  // A hand-built submission is refused before anything is staged, for the channel and for the thread.
+  assert.match(notSaved(await f.run('settings.draft.connections', { composioToken: TOKEN })), /managers or an admin can change its shared connections/);
+  assert.match(notSaved(await f.run('settings.draft.disconnect', { connection: 'make' })), /managers or an admin can change its shared connections/);
+  for (const scope of ['thread', 'channel']) await f.run('settings.draft.apply', { page: 'mcp', scope });
+  assert.deepEqual(getThreadSettings(f.entry.slug, SESSION, 'mcp'), {});
+  const channel = await getChannelMeta(f.entry.slug);
+  assert.equal(channel.composioToken, 'channel-composio-token-0001');
+  assert.equal(channel.makeToolboxKey, 'channel-make-key-0001');
+  // A thread that already has its own connection cannot be switched back by them either.
+  setThreadSettings(f.entry.slug, SESSION, 'mcp', { composioToken: TOKEN });
+  await f.run('settings.draft.follow', { page: 'mcp' });
+  assert.match(notSaved(await f.run('settings.draft.apply', { page: 'mcp', scope: 'thread' })), /managers or an admin can change its shared connections/);
+  assert.equal(getThreadSettings(f.entry.slug, SESSION, 'mcp').composioToken, TOKEN);
+});
+
+test('a manager who loses the role between staging and Apply writes nothing', async () => {
+  const f = await fixture({ admin: false, manageAccess: 'members' });
+  await f.go('mcp');
+  await f.run('settings.draft.connections', { composioToken: TOKEN, composioTokenLabel: 'Staged' });
+  await patchChannelMeta(f.entry.slug, { manageAccess: 'admins' });
+  for (const scope of ['channel', 'thread']) assert.match(notSaved(await f.run('settings.draft.apply', { page: 'mcp', scope })), /managers or an admin can change its shared connections/);
+  assert.equal((await getChannelMeta(f.entry.slug)).composioToken || '', '');
+  assert.deepEqual(getThreadSettings(f.entry.slug, SESSION, 'mcp'), {});
 });
 
 test('Follow channel clears only this thread section on Apply to thread', async () => {
