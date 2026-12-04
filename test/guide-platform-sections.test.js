@@ -97,6 +97,11 @@ test("every shipped guide file uses only well-formed platform sections, and none
     const text = readFileSync(path.join(guideDir, rel), "utf8");
     let open = false;
     for (const line of text.split("\n")) {
+      // Any marker-like comment (spacing, capitals) must be in the exact form the renderer reads,
+      // or its text would ship to every platform inside an invisible comment.
+      for (const m of line.matchAll(/<!--\s*(end)?(platform|if)\b[^>]*-->/gi)) {
+        assert.match(m[0], /^<!--(platform:[a-z0-9-]+|endplatform|if:[a-z0-9-]+|endif)-->$/, `${rel}: malformed guide marker "${m[0]}"`);
+      }
       for (const m of line.matchAll(/<!--platform:([^>]*?)-->/g)) assert.ok(isPlatformId(m[1]), `${rel}: unknown platform id "${m[1]}"`);
       if (/^<!--platform:[a-z0-9-]+-->$/.test(line.trim())) { assert.equal(open, false, `${rel}: nested platform block`); open = true; }
       else if (line.trim() === "<!--endplatform-->") { assert.equal(open, true, `${rel}: stray endplatform`); open = false; }
