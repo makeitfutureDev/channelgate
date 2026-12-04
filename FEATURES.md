@@ -1,5 +1,16 @@
 # ChannelGate — Features
 
+## Harness refusals name the approved choices (0.7.1, 2026-12-04)
+
+A harness excluded by **Approved harnesses** is refused with the same message everywhere:
+the requested license's display name, `Approved here: …`, and how to change the policy. HTTP run
+API admission (403), background-agent admission, channel/thread selections and the shared runner
+(including schedules, loops and delegated turns) reuse the directive's existing
+`channelEngineRefusal` message. Nested `claude` and editor sign-in diagnostics use it too. License
+labels are shown instead of internal license ids; removed licenses are omitted. Existing status
+codes, error codes, approval enforcement and conversation-limit diagnostics are preserved.
+→ TEST-PLAN: Harness refusals name the approved choices.
+
 ## Slack `/home`; anyone in the conversation stops its work on Teams and Google Chat (0.7.1, 2026-12-03)
 
 - **`/home` on Slack** (`src/slack/message-pipeline.js`, `src/slack/home-command.ts`,
@@ -1323,9 +1334,8 @@ list decides, at three places.
   Before a turn in such a channel the gateway's login is not resolved or refreshed, and the
   protected login file in the channel HOME holds one line instead of a placeholder. The `claude`
   launcher, unchanged, still drops every credential and provider setting the calling process
-  carried, sources that line and so prints
-  `claude: Claude Code is not approved in this channel, so claude is not signed in here. An
-  administrator can change Approved harnesses in the channel settings.` on stderr; the CLI then
+  carried, sources that line and so prints `claude: ` followed by the shared harness refusal,
+  including the approved choices (for example `Approved here: Codex (any license).`) on stderr; the CLI then
   starts signed out. An editor token file an earlier attach left cannot stand in (the launcher
   ignores it while the login file exists).
 - **A terminal follows the same list** (`sshClaudeLicense`, `src/gateway/ssh-session.js`). Over
@@ -2122,7 +2132,7 @@ effort:
   (all, whole harnesses or single licenses; an Enterprise control) is changed in the admin UI or by
   an administrator on the Slack Settings Agent page; a member sees neither the control nor a way to
   submit it. Every pick is checked against that list where it is written, so a pick outside it is
-  answered ("Codex is not an approved harness for this channel. …") and changes nothing — a
+  answered ("Codex is not approved for this conversation. Approved here: …") and changes nothing — a
   button left on an older wizard card included, which used to answer "check the gateway logs".
   The Settings Agent page's channel-default harness dropdown does not offer "Inherited default
   (…)" while the list leaves that inherited harness out and another harness is stored, because

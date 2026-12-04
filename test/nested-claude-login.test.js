@@ -179,7 +179,7 @@ test("Qwen's main container process bypasses the Anthropic launcher and keeps it
 });
 
 // ── A channel whose approved harnesses leave the gateway's own Claude out ─────────────────────────
-const { NESTED_CLAUDE_NOT_APPROVED } = await import("../src/gateway/nested-claude-login.js");
+const { channelEngineRefusal } = await import("../src/gateway/channel-engines.js");
 const { containerClaudeCredential } = await import("../src/gateway/egress/grants.js");
 
 test("a channel that does not approve Claude gets no nested login: nothing resolved, only the reason", async () => {
@@ -191,7 +191,8 @@ test("a channel that does not approve Claude gets no nested login: nothing resol
       env: { ANTHROPIC_API_KEY: "fake-api-key" },
     }), false);
     assert.equal(t.writes[0].file, CLAUDE_NESTED_LOGIN_FILE);
-    assert.ok(t.writes[0].body.includes(NESTED_CLAUDE_NOT_APPROVED));
+    assert.ok(t.writes[0].body.includes(channelEngineRefusal(t.meta, "claude")));
+    if (Array.isArray(approvedEngines) && approvedEngines.length) assert.match(t.writes[0].body, /Approved here: Codex/);
     assert.ok(!/cgph_|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY|fake-api-key/.test(t.writes[0].body), "no credential name or placeholder is written");
     assert.equal(t.writes[1].file, "/home/agent/.local/bin/claude", "the launcher still replaces whatever an earlier turn installed");
   }
@@ -228,7 +229,7 @@ console.log(JSON.stringify(Object.fromEntries(${JSON.stringify(names)}.map(name 
   } });
   assert.deepEqual(JSON.parse(stdout), Object.fromEntries(names.map((name) => [name, ""])),
     "neither the parent's credential, nor an editor's token file, nor the gateway's login reaches it");
-  assert.equal(readFileSync(stderrFile, "utf8"), `claude: ${NESTED_CLAUDE_NOT_APPROVED}\n`);
+  assert.equal(readFileSync(stderrFile, "utf8"), `claude: ${channelEngineRefusal(t.meta, "claude")}\n`);
 });
 
 test("the proxy stops answering for the gateway's Claude login the moment a channel stops approving it, and resumes after", async () => {

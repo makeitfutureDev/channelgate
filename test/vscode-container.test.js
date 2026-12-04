@@ -4,15 +4,17 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { ensureTestEnv } from "./helpers.js";
 
+ensureTestEnv();
 const scratch = mkdtempSync(path.join(os.tmpdir(), "cg-vscode-test-"));
 process.env.CHANNELGATE_DIR = path.join(scratch, "gateway");
 const { createEditorLease, activeEditorLeases } = await import("../src/runtimes/container/editor-lease.js");
 const { createContainerReaper } = await import("../src/runtimes/container/reaper.js");
 const {
   vscodeAttachedContainerUri, installVscodeClaudeRelay, launchVscodeContainer, CLAUDE_ONBOARDING_SEED, CLAUDE_ONBOARDING_FILE,
-  VSCODE_CLAUDE_NOT_APPROVED,
 } = await import("../src/runtimes/container/vscode.js");
+const { channelEngineRefusal } = await import("../src/gateway/channel-engines.js");
 
 test.after(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -110,7 +112,8 @@ test("launcher in a channel that does not approve Claude: the wrapper alone, no 
   });
   assert.equal(result.auth, null);
   assert.equal(tokenAtAttach, null);
-  assert.deepEqual(warned, [`[vscode] ${VSCODE_CLAUDE_NOT_APPROVED}`]);
+  assert.deepEqual(warned, [`[vscode] ${channelEngineRefusal(t.meta, "claude")}`]);
+  assert.match(warned[0], /Approved here: Codex \(any license\)/);
   const podman = calls.filter((call) => call.bin === "podman");
   assert.equal(podman.length, 1, "one exec: the launcher — no onboarding seed, no refresh");
   assert.match(podman[0].input, /^#!\/bin\/sh/);

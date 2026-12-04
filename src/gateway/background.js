@@ -44,7 +44,7 @@ import { getThreadSudo } from "./thread-engine.js";
 import { sudoModeMeta } from "./modes.js";
 import { ENGINES, isEngineEnabled, getEngine } from "../config/settings.js";
 import { modelBelongsToEngine } from "../engines/registry.js";
-import { isChannelEngineApproved } from "./channel-engines.js";
+import { channelEngineRefusal } from "./channel-engines.js";
 export { containerJobScript } from "./background-shell-log.js";
 
 const MAX_TAIL = 6_000; // chars of combined stdout/stderr fed back to the agent
@@ -352,8 +352,9 @@ export class BackgroundJobs {
       }
       meta = sudoModeMeta(meta);
     }
-    if (overrideEngine && !isChannelEngineApproved(meta, overrideEngine)) {
-      return { ok: false, error: `Engine "${overrideEngine}" is not approved for this conversation.` };
+    const engineRefusal = overrideEngine ? channelEngineRefusal(meta, overrideEngine) : "";
+    if (engineRefusal) {
+      return { ok: false, error: engineRefusal };
     }
     if (overrideModel) {
       const spawnEngine = overrideEngine || (ENGINES.includes(meta.engine) ? meta.engine : "") || getEngine();

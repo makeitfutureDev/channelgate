@@ -79,7 +79,7 @@ test("Slack settings expose approvals only to Enterprise admins and filter ordin
   assert.equal(control(true), false);
   const scopes = await runtimeScopes(entry.slug, meta, { runtime }, "");
   assert.deepEqual(scopes.channel.options.engines.map(e => e.value), ["claude"]);
-  await assert.rejects(applyThreadRuntimeSelection({ entry, meta, state, actorId: state.ownerId, field: "engine", value: "codex" }), /not an approved harness/);
+  await assert.rejects(applyThreadRuntimeSelection({ entry, meta, state, actorId: state.ownerId, field: "engine", value: "codex" }), /not approved for this conversation/);
 });
 
 

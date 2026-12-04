@@ -383,7 +383,7 @@ test('the channel Harness never offers or saves an inherited harness its Approve
 
   // A card posted before (or forged) that still sends the default is refused, nothing written.
   await renderGeneral(Object.assign(ctx, { meta: stored }), ui);
-  await assert.rejects(handleGeneral('settings.runtime.apply', { scope: 'channel', channel_engine: '__default__', channel_model: '__default__', channel_effort: '__default__' }, ctx, ui), /Claude is not an approved harness/);
-  await assert.rejects(handleGeneral('settings.runtime', { scope: 'channel', field: 'engine', channel_engine: '__default__' }, ctx, ui), /not an approved harness/);
+  await assert.rejects(handleGeneral('settings.runtime.apply', { scope: 'channel', channel_engine: '__default__', channel_model: '__default__', channel_effort: '__default__' }, ctx, ui), /Claude is not approved for this conversation/);
+  await assert.rejects(handleGeneral('settings.runtime', { scope: 'channel', field: 'engine', channel_engine: '__default__' }, ctx, ui), /not approved for this conversation/);
   assert.equal((await getChannelMeta(entry.slug)).engine, 'codex');
 });
