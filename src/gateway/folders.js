@@ -957,6 +957,7 @@ export async function ensureChannelFolder(slug, meta, { runMeta = meta, target =
   // container daemon, so they are created HERE, 0700, before any backend is asked to start.
   // Host targets carry neither, so this is a no-op for them.
   if (target?.cleanWorkDir) await mkdir(target.cleanWorkDir, { recursive: true, mode: 0o700 });
+  // static-check: allow-shared-path — the base itself, a daemon-derived path; nothing below it is touched here
   if (target?.artifactDir) await mkdir(target.artifactDir, { recursive: true, mode: 0o700 });
 
   // Build ONCE per message; skip the write when on-disk content is already identical.

@@ -5,9 +5,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ensureTestEnv, tempDir } from "./helpers.js";
+
+const lstatIsLink = (file) => lstatSync(file).isSymbolicLink();
 
 ensureTestEnv();
 const SSH_DIR = tempDir("cg-ssh-access-");
@@ -205,6 +207,38 @@ test("container side: the generated sshd_config is key-only, forwards inside, no
   assert.equal(access.containerHostKeyFingerprint(target), ED25519_FP);
   await access.removeSshKey("U_FILES", ECDSA_FP);
   assert.throws(() => access.containerSshDir({}), /artifact directory/);
+});
+
+// Security review 2026-12-05: the container can write its artifact dir as the daemon's own uid, so
+// `<artifactDir>/ssh` may be a link by the time a session is prepared. The daemon wrote sshd_config
+// and authorized_keys there by path — into the operator's ~/.ssh, when that is where it pointed.
+test("container side: a link planted on the ssh folder, or on a file in it, never sends the daemon's files to the host", async () => {
+  const target = { artifactDir: path.join(SSH_DIR, "artifacts", "planted") };
+  const operatorSsh = path.join(SSH_DIR, "operator-dot-ssh");
+  mkdirSync(target.artifactDir, { recursive: true });
+  mkdirSync(operatorSsh, { recursive: true, mode: 0o755 });
+  chmodSync(operatorSsh, 0o755);
+  writeFileSync(path.join(operatorSsh, "authorized_keys"), "ssh-ed25519 OPERATOR-KEY operator\n", { mode: 0o644 });
+  writeFileSync(path.join(operatorSsh, "host_key.pub"), `${ED25519}\n`);
+  const key = (await access.addSshKey("U_PLANT", ECDSA)).key;
+
+  // 1. The whole folder is a link to the operator's ~/.ssh.
+  symlinkSync(operatorSsh, path.join(target.artifactDir, "ssh"));
+  assert.equal(access.containerHostKeyFingerprint(target), "", "a host file is never read as the container's host key");
+  const result = access.materializeContainerSshFiles(target, [key]);
+  assert.equal(readFileSync(path.join(operatorSsh, "authorized_keys"), "utf8"), "ssh-ed25519 OPERATOR-KEY operator\n", "the operator's authorized_keys is untouched");
+  assert.equal(existsSync(path.join(operatorSsh, "sshd_config")), false, "nothing is written through the link");
+  assert.equal(statSync(operatorSsh).mode & 0o777, 0o755, "and the directory behind it keeps its mode");
+  assert.equal(statSync(result.dir).isDirectory() && !lstatIsLink(result.dir), true, "the link was replaced by a real directory");
+  assert.match(readFileSync(path.join(result.dir, "authorized_keys"), "utf8"), /cg:U_PLANT/);
+
+  // 2. One file in a real folder is a link to a host file.
+  rmSync(path.join(result.dir, "authorized_keys"));
+  symlinkSync(path.join(operatorSsh, "authorized_keys"), path.join(result.dir, "authorized_keys"));
+  access.materializeContainerSshFiles(target, [key]);
+  assert.equal(readFileSync(path.join(operatorSsh, "authorized_keys"), "utf8"), "ssh-ed25519 OPERATOR-KEY operator\n");
+  assert.equal(lstatIsLink(path.join(result.dir, "authorized_keys")), false, "the link itself was replaced by the file");
+  await access.removeSshKey("U_PLANT", ECDSA_FP);
 });
 
 // Live finding (0.5.3): over SSH, `claude` showed onboarding and a login screen while `claude -p`

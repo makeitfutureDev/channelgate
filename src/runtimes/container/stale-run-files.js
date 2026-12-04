@@ -57,6 +57,7 @@ export function sweepStaleRunCredentialFiles(artifactDir, { now = Date.now(), ma
       try {
         const stat = lstatSync(file);
         if (!stat.isFile() || stat.mtimeMs >= cutoff) continue;
+        // static-check: allow-shared-path — unlink removes the node at this name and never follows it
         unlinkSync(file); // unlink never follows: a file swapped for a link now removes only the link
         removed += 1;
       } catch {

@@ -274,3 +274,35 @@ test("runtime caps: agents default to a week, shell stays short, everything clam
   assert.equal(resolveJobCap("agent", 100 * WEEK), WEEK, "nothing exceeds the ceiling");
   assert.equal(resolveJobCap("shell", -5), 60 * 60 * 1000, "nonsense falls back to the default");
 });
+
+// Security review 2026-12-05: an isolated job writes its log under the channel's artifact dir,
+// which the job itself can write. The daemon tailed that file by path and posted the tail into
+// the thread — a job that swapped its log for a link reported a host file's content.
+test("the log tail never reads through a link planted on the job log or on its folder", async () => {
+  const { symlinkSync, writeFileSync, rmSync, renameSync } = await import("node:fs");
+  const jobs = new BackgroundJobs({ resolveTarget: __resolveTarget });
+  const artifactDir = path.join(scratch, "artifacts", "tail-links");
+  const outside = path.join(scratch, "tail-links-operator");
+  mkdirSync(path.join(artifactDir, "jobs"), { recursive: true });
+  mkdirSync(outside, { recursive: true });
+  writeFileSync(path.join(outside, "id_ed25519"), "HOST PRIVATE KEY\n");
+  const logFile = path.join(artifactDir, "jobs", "job-1.log");
+
+  writeFileSync(logFile, `${"x".repeat(300_000)}\nlast line\n`);
+  const real = await jobs._tailFromLog(logFile, { secretValues: [] });
+  assert.match(real, /last line\n$/, "a real log is tailed from its end");
+  assert.ok(real.length < 300_000, "and bounded");
+
+  // The log itself is a link to a host file.
+  rmSync(logFile);
+  symlinkSync(path.join(outside, "id_ed25519"), logFile);
+  assert.equal(await jobs._tailFromLog(logFile, { secretValues: [] }), "");
+  assert.equal(await jobs._tailFromLog(logFile), "", "the exit-marker inspection takes the same path");
+
+  // The jobs folder is a link to a host directory holding a file of the log's name.
+  rmSync(logFile);
+  renameSync(path.join(artifactDir, "jobs"), path.join(artifactDir, "jobs-moved"));
+  symlinkSync(outside, path.join(artifactDir, "jobs"));
+  writeFileSync(path.join(outside, "job-1.log"), "HOST DIRECTORY CONTENT\n");
+  assert.equal(await jobs._tailFromLog(logFile, { secretValues: [] }), "");
+});

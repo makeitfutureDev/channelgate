@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ensureTestEnv } from "./helpers.js";
@@ -59,6 +59,29 @@ test("Claude editor wrapper uses the refreshed relay only when a run did not inj
   assert.equal(calls[0].bin, "podman");
   assert.match(calls[0].options.input, /\[ -z "\$\{CLAUDE_CODE_OAUTH_TOKEN:-\}" \]/);
   assert.match(calls[0].options.input, /exec \/usr\/local\/bin\/claude "\$@"/);
+});
+
+// Security review 2026-12-05: `<artifactDir>/vscode/claude-token` was written by path, so a link
+// planted there overwrote whatever host file it named with the relayed token.
+test("the editor relay never writes through a link planted on its token file or its folder", async () => {
+  const outside = path.join(scratch, "operator-files");
+  mkdirSync(outside, { recursive: true });
+  writeFileSync(path.join(outside, "bashrc"), "export OPERATOR=1\n");
+  const deps = { resolveToken: async () => ({ token: "test-oauth-value", source: "operator", expiresAt: 123 }), runCommand: async () => {} };
+
+  const linkedFile = target("link-on-file");
+  mkdirSync(path.join(linkedFile.artifactDir, "vscode"), { recursive: true });
+  symlinkSync(path.join(outside, "bashrc"), path.join(linkedFile.artifactDir, "vscode", "claude-token"));
+  const first = await installVscodeClaudeRelay(linkedFile, "podman", deps);
+  assert.equal(readFileSync(path.join(outside, "bashrc"), "utf8"), "export OPERATOR=1\n", "the link's target keeps its content");
+  assert.equal(lstatSync(first.tokenFile).isFile(), true);
+  assert.equal(readFileSync(first.tokenFile, "utf8"), "test-oauth-value");
+
+  const linkedDir = target("link-on-folder");
+  symlinkSync(outside, path.join(linkedDir.artifactDir, "vscode"));
+  const second = await installVscodeClaudeRelay(linkedDir, "podman", deps);
+  assert.deepEqual(readdirSync(outside), ["bashrc"], "nothing is created in the directory the link named");
+  assert.equal(lstatSync(path.dirname(second.tokenFile)).isDirectory(), true);
 });
 
 test("an API-key-only Claude identity is not disclosed to an interactive editor", async () => {

@@ -2,6 +2,14 @@
 
 ## 0.7.1 — in development
 
+- Security: the gateway no longer follows symbolic links inside a channel's runtime artifact
+  folder. That folder is shared with the channel's container, and a process there could replace
+  a file or folder in it with a link. The gateway then wrote SSH session files, the editor's
+  Claude token file or carried session files to wherever the link pointed, or read a Codex
+  answer, a background job's log or a carried session file from there. Every such read and write
+  now refuses links, and `npm run check:static` fails on a new one that does not. The lockdown
+  settings copy a Claude run loads is rewritten when the copy on disk is not the one the gateway
+  computed. Restart the gateway after updating; no setting changes.
 - Claude: parallel native subagent rows now show the task's name or description, such as
   `file_one` and `file_two`, instead of labelling both `general-purpose`. Progress updates retain
   each label while the rows close independently with elapsed time and token totals.

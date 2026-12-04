@@ -34,7 +34,8 @@
 // session ends. Everyone in a container is one uid, so these are per developer for correctness,
 // not secrecy from each other — the same trust class as the box itself (docs/SSH-ACCESS.md).
 import path from "node:path";
-import { mkdirSync, writeFileSync, chmodSync, renameSync, rmSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { ensureSharedDir, removeSharedPath, writeSharedFile } from "./shared-files.ts";
 import { allowedFsRoot } from "../web/security.js";
 import { workspaceRoot } from "../config/paths.js";
 import { safeSpawnEnv } from "../config/channel-env.js";
@@ -67,9 +68,9 @@ import { clearRemoteMcps, hasRemoteMcps, releaseRemoteMcps } from "../mcp/remote
 // Native Codex TUI fields, ordered so model/effort and context survive narrow terminals.
 export const SSH_CODEX_STATUS_LINE = ["model-with-reasoning", "context-used", "current-dir", "git-branch", "five-hour-limit", "weekly-limit"];
 const claudeStatuslineSource = readFileSync(new URL("./ssh-statusline.js", import.meta.url), "utf8");
-function withSshStatusline(settings, userDir) {
+function withSshStatusline(base, settings, userDir) {
   const helper = path.join(userDir, "statusline.mjs");
-  writePrivate(helper, claudeStatuslineSource);
+  writePrivate(base, helper, claudeStatuslineSource);
   const quoted = `'${helper.replaceAll("'", "'\\''")}'`;
   return { ...settings, statusLine: { type: "command", command: `node ${quoted}`, padding: 0 } };
 }
@@ -185,11 +186,12 @@ export function renderSessionNote({ slug, userId, envFile, egress = null, runtim
   return lines.join("\n");
 }
 
-function writePrivate(file, body) {
-  const temporary = `${file}.${process.pid}.tmp`;
-  writeFileSync(temporary, body, { mode: 0o600 });
-  chmodSync(temporary, 0o600);
-  renameSync(temporary, file);
+// Every session file sits under `<artifactDir>/ssh/users/<id>/`, which the container can write as
+// the daemon's own uid. `base` is that artifact dir: below it nothing is resolved by path, so a
+// link planted on `ssh`, `users`, the developer's directory or the file itself is replaced, never
+// written through (shared-files.ts).
+function writePrivate(base, file, body, mode = 0o600) {
+  writeSharedFile(base, file, body, { mode });
 }
 
 // The access-only login file: the relayed token — under the egress proxy the channel's relay
@@ -417,7 +419,7 @@ async function placeCodexLicense(target, license, meta, installCodexLogin) {
 }
 
 // `target` is the SELECTED LICENSE's target (engineRuntimeTarget) and `engine` that license.
-async function prepareCodexSessionFiles({ target, engine, userDir, integrations, meta, clean, entry, user, threadKey, now, buildMcpRuntime, listMcps }) {
+async function prepareCodexSessionFiles({ base, target, engine, userDir, integrations, meta, clean, entry, user, threadKey, now, buildMcpRuntime, listMcps }) {
   const allowed = meta[requireAdapter(engine).mcpMetaKey] || [];
   // Minted for Codex: the capability names the engine that holds it.
   const runtime = await buildMcpRuntime({
@@ -442,8 +444,8 @@ async function prepareCodexSessionFiles({ target, engine, userDir, integrations,
     customMcps: integrations.customMcps || {},
   });
   const secretBundlePath = !clean && Object.values(bundle).some(Boolean) ? path.join(userDir, "codex-secrets.json") : "";
-  if (secretBundlePath) writePrivate(secretBundlePath, JSON.stringify(bundle));
-  else rmSync(path.join(userDir, "codex-secrets.json"), { force: true }); // Lean: no stale tokens
+  if (secretBundlePath) writePrivate(base, secretBundlePath, JSON.stringify(bundle));
+  else removeSharedPath(base, path.join(userDir, "codex-secrets.json")); // Lean: no stale tokens
   const headerHelpers = [];
   const args = buildCodexArgs({
     prompt: "", sessionId: "", isNewSession: true, cwd: target.workDir || "/", dangerouslySkip: false, writable: true, clean,
@@ -454,11 +456,10 @@ async function prepareCodexSessionFiles({ target, engine, userDir, integrations,
     target, outFile: "/dev/null", headerHelpers,
   });
   for (const spec of headerHelpers) {
-    writeFileSync(spec.path, headerHelperSource({ ...spec, bundlePath: secretBundlePath }), { mode: 0o700 });
-    chmodSync(spec.path, 0o700);
+    writePrivate(base, spec.path, headerHelperSource({ ...spec, bundlePath: secretBundlePath }), 0o700);
   }
   const overrides = [...codexSessionOverrides(args), `tui.status_line=${JSON.stringify(SSH_CODEX_STATUS_LINE)}`];
-  writePrivate(path.join(userDir, "codex-args.sh"), renderCodexArgsScript(overrides));
+  writePrivate(base, path.join(userDir, "codex-args.sh"), renderCodexArgsScript(overrides));
   const servers = [...new Set(overrides.filter((v) => v.startsWith("mcp_servers.")).map((v) => v.split(".")[1]))];
   return { ready: true, mcpServers: servers.sort(), reason: "", relayJti: runtime.relayJti || "" };
 }
@@ -486,6 +487,7 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
   const slug = entry.slug;
   const userDir = sshUserDir(target, user.id);
   const usersDir = sshUsersDir(target);
+  const base = target.artifactDir;
   const exec = async (args, options) => {
     if (runCommand) return runCommand(cliBin, args, options);
     const { spawn } = await import("node:child_process");
@@ -542,10 +544,9 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
   }
   const writeClaudeLogin = () => {
     const file = path.join(userDir, "claude-login.sh");
-    if (claudeLicense === "claude") return rmSync(file, { force: true });
+    if (claudeLicense === "claude") return removeSharedPath(base, file);
     const strip = claudeProviderEnvStrip(claudeSeat.access?.env || null);
-    mkdirSync(userDir, { recursive: true, mode: 0o700 });
-    writePrivate(file, renderClaudeLoginScript({
+    writePrivate(base, file, renderClaudeLoginScript({
       home: claudeSeat.home, env: claudeSeat.access?.env || {}, unset: strip.names, unsetPrefixes: strip.prefixes,
       model: claudeSeat.access?.model || "", notice: claudeSeat.reason.slice(0, 300),
     }));
@@ -587,8 +588,7 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
   // the developer the Claude session.
   const result = { claude, toolset: SSH_TOOLSET, mcpServers: [], secrets: [], rejectedMcps: [], userDir, problems: [], codex: { ready: false, mcpServers: [], reason: "", license: "" } };
   const relayJtis = [];
-  mkdirSync(userDir, { recursive: true, mode: 0o700 });
-  chmodSync(userDir, 0o700);
+  ensureSharedDir(base, userDir);
   writeClaudeLogin();
 
   // 3a. Which Codex sign-in `codex` is here (sshCodexLicense): pointed at and placed BEFORE the
@@ -596,10 +596,9 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
   // would read whatever directory and sign-in an earlier license left in this HOME.
   const seat = { license: "", target: null, reason: "", routing: null };
   const writeCodexLogin = () => {
-    if (!seat.target && !seat.reason) return rmSync(path.join(userDir, "codex-login.sh"), { force: true });
+    if (!seat.target && !seat.reason) return removeSharedPath(base, path.join(userDir, "codex-login.sh"));
     const provider = Boolean(seat.license) && !isSignInLicense(seat.license);
-    mkdirSync(userDir, { recursive: true, mode: 0o700 });
-    writePrivate(path.join(userDir, "codex-login.sh"), renderCodexLoginScript(seat.target ? {
+    writePrivate(base, path.join(userDir, "codex-login.sh"), renderCodexLoginScript(seat.target ? {
       home: containerPaths(seat.target).codexHome,
       fileStore: isDedicatedCodex(seat.target.meta) || isChannelCodex(seat.target.meta) || provider,
       // An API/cloud license inherits no OpenAI key, endpoint, organization or project and none of
@@ -633,14 +632,14 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
   writeCodexLogin();
   const codexOff = (reason) => {
     result.codex = { ready: false, mcpServers: [], reason: String(reason).slice(0, 160), license: seat.license };
-    for (const name of ["codex-args.sh", "codex-secrets.json"]) rmSync(path.join(userDir, name), { force: true });
+    for (const name of ["codex-args.sh", "codex-secrets.json"]) removeSharedPath(base, path.join(userDir, name));
     log?.warn?.(`[ssh] ${slug}/${user.id}: Codex session files not prepared — ${result.codex.reason}`);
   };
   if (seat.reason) codexOff(seat.reason);
   else result.codex.license = seat.license;
   try {
     const lockdown = await buildLockdown({ ...meta, _slug: slug }, { target });
-    writePrivate(path.join(userDir, "settings.json"), `${JSON.stringify(withSshStatusline(lockdown, userDir), null, 2)}\n`);
+    writePrivate(base, path.join(userDir, "settings.json"), `${JSON.stringify(withSshStatusline(base, lockdown, userDir), null, 2)}\n`);
   } catch (error) {
     result.problems.push(`lockdown: ${String(error?.message || error).slice(0, 160)}`);
   }
@@ -662,14 +661,14 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
     if (Object.keys(integrations.customMcps || {}).length) {
       // Names only: an SSH session is always the container, whose entry is the relay bridge.
       const lockdown = admitCustomMcpsInSettings(await buildLockdown({ ...meta, _slug: slug }, { target }), Object.keys(integrations.customMcps).map((name) => ({ name })));
-      writePrivate(path.join(userDir, "settings.json"), `${JSON.stringify(withSshStatusline(lockdown, userDir), null, 2)}\n`);
+      writePrivate(base, path.join(userDir, "settings.json"), `${JSON.stringify(withSshStatusline(base, lockdown, userDir), null, 2)}\n`);
     }
-    writePrivate(path.join(userDir, "mcp.json"), runtime.mcpConfigJson);
+    writePrivate(base, path.join(userDir, "mcp.json"), runtime.mcpConfigJson);
     result.mcpServers = Object.keys(JSON.parse(runtime.mcpConfigJson).mcpServers || {});
     result.rejectedMcps = runtime.rejectedMcps || [];
     if (!seat.reason) {
       try {
-        const { relayJti: codexRelayJti = "", ...codex } = await prepareCodexSessionFiles({ target: seat.target, engine: seat.license, userDir, integrations, meta, clean, entry, user, threadKey, now, buildMcpRuntime, listMcps: listCodexMcps });
+        const { relayJti: codexRelayJti = "", ...codex } = await prepareCodexSessionFiles({ base, target: seat.target, engine: seat.license, userDir, integrations, meta, clean, entry, user, threadKey, now, buildMcpRuntime, listMcps: listCodexMcps });
         if (codexRelayJti) relayJtis.push(codexRelayJti);
         result.codex = { ...codex, license: seat.license };
       } catch (error) {
@@ -695,7 +694,7 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
     // process that already started keeps its environment — so a command that needs a secret
     // added since can source it first (the hard rules tell the model so).
     const sessionEnv = { ...(claude.account || !relay.token ? safe : { ...safe, CLAUDE_CODE_OAUTH_TOKEN: relay.token }), CG_SESSION_ENV: path.join(userDir, "env") };
-    writePrivate(path.join(userDir, "env"), renderSessionEnvFile(sessionEnv, { egress }));
+    writePrivate(base, path.join(userDir, "env"), renderSessionEnvFile(sessionEnv, { egress }));
     const names = Object.keys(safe).filter((name) => !Object.hasOwn(egress, name)).sort();
     const egressFacts = egressActive(target) ? {
       active: true,
@@ -704,7 +703,7 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
       withheld: [...(resolved.withheld || [])].sort(),
       personalPaused: Boolean(resolved.personalPaused),
     } : null;
-    writePrivate(path.join(userDir, "session.md"), renderSessionNote({ slug, userId: user.id, envFile: path.join(userDir, "env"), egress: egressFacts, runtimeScope: target.runtimeScope }));
+    writePrivate(base, path.join(userDir, "session.md"), renderSessionNote({ slug, userId: user.id, envFile: path.join(userDir, "env"), egress: egressFacts, runtimeScope: target.runtimeScope }));
     // Names, scopes and whether the proxy protects each — never a value or a placeholder.
     result.secrets = names.map((name) => ({ name, scope: scopes[name] || "channel", protected: Boolean(placeholders[name]) }));
     result.egress = egressFacts ? { active: true, unprotected: egressFacts.unprotected, withheld: egressFacts.withheld, personalPaused: egressFacts.personalPaused } : { active: false };
@@ -715,7 +714,7 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
   // An incomplete set must not half-apply: the wrapper's SSH branch needs all three files, so a
   // failed one removes the others and the session runs plain relayed Claude, reported as such.
   if (result.problems.length) {
-    rmSync(userDir, { recursive: true, force: true });
+    removeSharedPath(base, userDir);
     // The files that named these grants are gone, so nothing will ever connect with them.
     for (const jti of relayJtis.splice(0)) releaseRemoteMcps(jti);
     result.codex = { ready: false, mcpServers: [], reason: result.codex.reason || "the session files were not prepared", license: seat.license };
@@ -738,7 +737,7 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
  */
 export async function releaseSshSession({ target, entry = null, user, cliBin, lastForUser = true, lastInChannel = false, log = console }, { runCommand = null, clearEditorToken = clearVscodeClaudeRelay } = {}) {
   if (lastForUser) {
-    try { rmSync(sshUserDir(target, user.id), { recursive: true, force: true }); } catch { /* already gone */ }
+    try { removeSharedPath(target.artifactDir, sshUserDir(target, user.id)); } catch { /* already gone */ }
     // The developer's last session here ended: every relay grant any of its preparations minted
     // goes NOW, held or not — a process that outlived the session loses its relayed servers.
     const key = relayKey(target, user.id);

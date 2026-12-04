@@ -1,13 +1,14 @@
 // Engine-global discovery is outside the org/channel/user grant model, so every launch receives
 // isolated state roots. Claude's auth/session root and shared skill plugins are stable + immutable
 // to preserve safe warm sessions; user/library overlays and every Codex HOME are private per run.
-import { createHash, randomUUID } from "node:crypto";
-import { access, cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { access, lstat, readFile, readdir, readlink } from "node:fs/promises";
+import { copyTreeIntoShared, ensureSharedDir, makeSharedTempDir, readSharedFile, removeSharedPath, renameShared, writeSharedFile } from "./shared-files.ts";
 import os from "node:os";
 import path from "node:path";
 import { buildSettings, enableSkills } from "./folders.js";
 import { admitCustomMcpsInSettings } from "./custom-mcps.js";
-import { ensureRealDir } from "./safe-fs.js";
+import { readFileNoFollow } from "./safe-fs.js";
 import { parseFrontmatter, skillMetadata } from "./skills/frontmatter.js";
 import { grantedPluginPackages, compilePluginPackage, relocatePluginServers, pluginSkillCatalog } from "./plugin-runtime.js";
 import { ENGINE_IDS, requireAdapter } from "../engines/registry.js";
@@ -86,6 +87,7 @@ async function treeDigest(root) {
       hash.update(`${entry.isSymbolicLink() ? "l" : entry.isDirectory() ? "d" : "f"}:${rel}\0`);
       if (entry.isSymbolicLink()) hash.update(await readlink(file));
       else if (entry.isDirectory()) await visit(file, rel);
+      // static-check: allow-shared-path — feeds a digest only; no byte read here is ever returned or stored
       else hash.update(await readFile(file));
     }
   };
@@ -113,7 +115,7 @@ const isRealDir = async (dir) => {
 // somewhere else entirely (say ~/.ssh), and every `*.md` under it was copied into a plugin the run
 // is then allowed to read — a read escape from the daemon's filesystem into the run. Per-entry lstat closes the same hole
 // one level down (readdir's dirent can go stale between the listing and the copy).
-async function copyWorkspaceAgents(pluginDir, workspaceAgentsDir) {
+async function copyWorkspaceAgents(base, pluginDir, workspaceAgentsDir) {
   if (!workspaceAgentsDir || !(await isRealDir(workspaceAgentsDir))) return false;
   let entries;
   try {
@@ -137,17 +139,25 @@ async function copyWorkspaceAgents(pluginDir, workspaceAgentsDir) {
     if (!info.isFile()) continue; // a symlink swapped in after readdir listed a plain file
     const destination = path.join(agentsDir, entry.name);
     if (await exists(destination)) continue;
-    if (!copied) await ensureRealDir(pluginDir, "agents");
-    await cp(source, destination, { dereference: false });
+    let body;
+    try {
+      body = await readFileNoFollow(source); // a link swapped in after the lstat above is refused, not read
+    } catch {
+      continue;
+    }
+    writeSharedFile(base, destination, body, { mode: 0o644 });
     copied = true;
   }
   return copied;
 }
 
-async function materializePlugin({ pluginDir, name, description, skillNames = [], workspaceSkillsDir = "", workspaceAgentsDir = "" }) {
+// `base` is the artifact root the plugin is built under. A container can write there as the
+// daemon's own uid, so every directory this function creates is opened as a real directory and
+// every file it writes itself goes through shared-files.ts; enableSkills pins its own components.
+async function materializePlugin({ base, pluginDir, name, description, skillNames = [], workspaceSkillsDir = "", workspaceAgentsDir = "" }) {
   const skillsDir = path.join(pluginDir, "skills");
-  await mkdir(path.join(pluginDir, ".claude-plugin"), { recursive: true });
-  await mkdir(skillsDir, { recursive: true });
+  ensureSharedDir(base, path.join(pluginDir, ".claude-plugin"), { mode: 0o755, enforceMode: false });
+  ensureSharedDir(base, skillsDir, { mode: 0o755, enforceMode: false });
   // Engine plugins are immutable revision snapshots. A fresh materialization timestamp would
   // change their content hash on every turn and retire an otherwise reusable warm process.
   // Omit only that generated observation field here; ordinary workspace materialization keeps
@@ -155,7 +165,7 @@ async function materializePlugin({ pluginDir, name, description, skillNames = []
   const copied = await enableSkills(skillsDir, skillNames, { recordMaterializationTime: false, generatedProtocolsFromWorkspace: true });
   // A package is delivered through its own explicit native plugin or per-run catalog. Leaving
   // its wrapper here would let recursive engine discovery activate the unsanitized source tree.
-  for (const pkg of grantedPluginPackages(skillNames)) await rm(path.join(skillsDir, pkg.slug), { recursive: true, force: true });
+  for (const pkg of grantedPluginPackages(skillNames)) removeSharedPath(base, path.join(skillsDir, pkg.slug));
   // A legacy folder grant can name a parent directory rather than a skill. Do not
   // pass its children to native discovery or let catalog construction abort the run.
   const invalidSkillFolders = [];
@@ -167,7 +177,7 @@ async function materializePlugin({ pluginDir, name, description, skillNames = []
     });
     if (manifest?.isFile()) continue;
     invalidSkillFolders.push(entry.name);
-    await rm(path.join(skillsDir, entry.name), { recursive: true, force: true });
+    removeSharedPath(base, path.join(skillsDir, entry.name));
   }
   // Gateway-generated rather than source-library entries. Import fixed names only, never an
   // arbitrary project skill. `cp` retains references/, scripts/, and assets.
@@ -180,14 +190,15 @@ async function materializePlugin({ pluginDir, name, description, skillNames = []
     const source = path.join(workspaceSkillsDir, skillName);
     const destination = path.join(skillsDir, skillName);
     if (!(await isRealDir(source)) || await exists(destination)) continue;
-    await cp(source, destination, { recursive: true });
+    copyTreeIntoShared(base, destination, source, { dirMode: 0o755 });
     if ((await lstat(path.join(destination, "SKILL.md")).catch(() => null))?.isFile()) generatedSkills.push(skillName);
   }
-  const hasAgents = await copyWorkspaceAgents(pluginDir, workspaceAgentsDir);
+  const hasAgents = await copyWorkspaceAgents(base, pluginDir, workspaceAgentsDir);
   // The manifest is written LAST so it can declare the directories that actually exist. Claude Code
   // auto-discovers ./skills and ./agents, but naming them keeps an empty-agents plugin from
   // advertising a directory it never created.
-  await writeFile(
+  writeSharedFile(
+    base,
     path.join(pluginDir, ".claude-plugin", "plugin.json"),
     `${JSON.stringify({ name, version: "1.0.0", description, ...(hasAgents ? { agents: "./agents" } : {}) }, null, 2)}\n`,
     { mode: 0o600 },
@@ -224,9 +235,13 @@ export async function createRunGrantArtifacts({
   }
   const containerHomes = engineHomesFor(target);
   const artifactRoot = host ? (target.artifactDir || channelArtifactDir(slug, meta?.platform)) : target.artifactDir;
-  const runsRoot = path.join(artifactRoot, "runs");
-  await mkdir(runsRoot, { recursive: true, mode: 0o700 });
-  const root = await mkdtemp(path.join(runsRoot, "grants-"));
+  // A container can write its artifact dir, as the daemon's own uid. The fixed names below it —
+  // `runs`, `claude-plugins`, `claude-settings` — are therefore opened as REAL directories
+  // (shared-files.ts): a link planted on one would otherwise send this run's files, or the
+  // lockdown settings, to wherever it points.
+  const made = makeSharedTempDir(artifactRoot, "runs", "grants-");
+  made.dir.close();
+  const root = path.join(artifactRoot, "runs", made.name);
   try {
     // Container engines use the channel HOME volume, which the daemon only names. A direct host
     // target uses the daemon account's native engine homes (engineHomesFor).
@@ -294,6 +309,7 @@ export async function createRunGrantArtifacts({
     if (sharedSkills.length > 0 || workspaceSkillsDir || workspaceAgentsDir) {
       const staging = path.join(root, "shared-plugin-staging");
       const shared = await materializePlugin({
+        base: artifactRoot,
         pluginDir: staging,
         name: "gateway-shared-skills",
         description: "Versioned organization, channel, and gateway skills and agents",
@@ -308,12 +324,12 @@ export async function createRunGrantArtifacts({
         const digest = await treeDigest(staging);
         const stableRoot = path.join(stableArtifactRoot, "claude-plugins");
         const stablePlugin = path.join(stableRoot, digest);
-        await mkdir(stableRoot, { recursive: true, mode: 0o700 });
-        if (await exists(stablePlugin)) await rm(staging, { recursive: true, force: true });
+        ensureSharedDir(stableArtifactRoot, "claude-plugins");
+        if (await exists(stablePlugin)) removeSharedPath(artifactRoot, staging);
         else {
-          try { await rename(staging, stablePlugin); } catch (error) {
+          try { renameShared(artifactRoot, staging, stablePlugin); } catch (error) {
             if (!["EEXIST", "ENOTEMPTY"].includes(error?.code) || !(await exists(stablePlugin))) throw error;
-            await rm(staging, { recursive: true, force: true });
+            removeSharedPath(artifactRoot, staging);
           }
         }
         claudePluginDirs.push(stablePlugin);
@@ -327,6 +343,7 @@ export async function createRunGrantArtifacts({
     if (userSkills.length > 0) {
       const pluginDir = path.join(root, "user-grants-plugin");
       const personal = await materializePlugin({
+        base: artifactRoot,
         pluginDir,
         name: "gateway-user-grants",
         description: "Private skill grants for one gateway run",
@@ -346,7 +363,9 @@ export async function createRunGrantArtifacts({
           if (!entry.isDirectory()) continue;
           if (["gateway-usage", "channel-memory"].includes(entry.name)) continue;
           const file = path.join(personalDir, entry.name, "SKILL.md");
-          const metadata = skillMetadata(parseFrontmatter(await readFile(file, "utf8")).data);
+          const manifest = readSharedFile(artifactRoot, file, { maxBytes: 1024 * 1024 });
+          if (!manifest) continue; // swapped for a link since it was written
+          const metadata = skillMetadata(parseFrontmatter(manifest.toString("utf8")).data);
           personalSkillCatalog.push({ name: metadata.name || entry.name, description: metadata.description || `Personal skill ${entry.name}`, path: file });
         }
       }
@@ -368,19 +387,14 @@ export async function createRunGrantArtifacts({
       const digest = createHash("sha256").update(content).digest("hex").slice(0, 24);
       const settingsRoot = path.join(stableArtifactRoot, "claude-settings");
       settingsFile = path.join(settingsRoot, `${digest}.json`);
-      await mkdir(settingsRoot, { recursive: true, mode: 0o700 });
-      if (!(await exists(settingsFile))) {
-        // Publish only a complete JSON file. Concurrent first runs may create the same digest;
-        // atomic rename means Claude can never observe the truncate/write window of writeFile on
-        // the final path. POSIX replaces with identical content; Windows may report destination
-        // exists, which is equally successful after another publisher won the race.
-        const temporary = path.join(settingsRoot, `.${digest}-${randomUUID()}.tmp`);
-        await writeFile(temporary, content, { mode: 0o600 });
-        try { await rename(temporary, settingsFile); } catch (error) {
-          if (!["EEXIST", "ENOTEMPTY", "EPERM"].includes(error?.code) || !(await exists(settingsFile))) throw error;
-        } finally {
-          await rm(temporary, { force: true }).catch(() => {});
-        }
+      // Publish only a complete JSON file: an exclusive temporary file renamed over the name, so
+      // Claude can never observe a truncate/write window, and concurrent first runs of the same
+      // digest replace it with identical content. The name is content-addressed but the file sits
+      // where the container can write, so "it exists" proves nothing about what it says: it is
+      // kept only when it still reads back (never through a link) as exactly this content, and
+      // rewritten otherwise — a copy edited between runs does not become the next run's policy.
+      if (readSharedFile(stableArtifactRoot, settingsFile, { maxBytes: content.length * 4 + 1024 })?.toString("utf8") !== content) {
+        writeSharedFile(stableArtifactRoot, settingsFile, content, { mode: 0o600 });
       }
     }
 
@@ -402,10 +416,10 @@ export async function createRunGrantArtifacts({
       // Every engine-facing path this run produced sits under one root (the mkdtemp above for the
       // per-run pieces; the content-addressed stable roots survive on purpose, as they always did).
       artifactRoot,
-      cleanup: () => rm(root, { recursive: true, force: true }),
+      cleanup: async () => removeSharedPath(artifactRoot, root),
     };
   } catch (error) {
-    await rm(root, { recursive: true, force: true }).catch(() => {});
+    try { removeSharedPath(artifactRoot, root); } catch { /* the original failure is the one to report */ }
     throw error;
   }
 }

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { removeSharedPath, writeSharedFile } from "../../gateway/shared-files.ts";
 import path from "node:path";
 import { createEditorLease } from "./editor-lease.js";
 import { resolveContainerClaudeToken } from "../../gateway/claude-token-relay.js";
@@ -195,13 +195,12 @@ export async function installVscodeClaudeRelay(target, cliBin, {
     throw new Error(real.error || "Claude has no login available for the editor container");
   }
   const relay = containerClaudeCredential({ target, relay: real, channelId: channelId || target?.meta?.channelId || "" });
-  const dir = path.join(target.artifactDir, VSCODE_AUTH_DIR);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const tokenFile = path.join(dir, "claude-token");
+  const tokenFile = path.join(target.artifactDir, VSCODE_AUTH_DIR, "claude-token");
+  // The container can write this directory: a link planted on `vscode` or on the file is replaced,
+  // never written through (gateway/shared-files.ts).
   // static-check: allow-secret-artifact-write — the CONTAINER form of the relay: the channel's
   // placeholder behind the egress proxy; a real access token only in the legacy bridge mode, where every turn's env holds it too.
-  writeFileSync(tokenFile, relay.token, { mode: 0o600 });
-  chmodSync(tokenFile, 0o600);
+  writeSharedFile(target.artifactDir, tokenFile, relay.token, { mode: 0o600 });
   const wrapper = renderClaudeWrapper({ tokenFile, usersDir });
   await runCommand(cliBin, ["exec", "-i", target.container.name, "sh", "-c", "umask 077; mkdir -p /home/agent/.local/bin; cat > /home/agent/.local/bin/claude; chmod 700 /home/agent/.local/bin/claude"], { input: wrapper });
   // Best effort: without it the editor still works, it just greets the developer with onboarding.
@@ -219,7 +218,7 @@ export async function installSshClaudeWrapper(target, cliBin, { runCommand = run
 }
 
 export function clearVscodeClaudeRelay(target) {
-  rmSync(path.join(target.artifactDir, VSCODE_AUTH_DIR, "claude-token"), { force: true });
+  removeSharedPath(target.artifactDir, path.join(target.artifactDir, VSCODE_AUTH_DIR, "claude-token"));
 }
 
 export async function launchVscodeContainer(target, {

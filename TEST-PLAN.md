@@ -1,5 +1,71 @@
 # ChannelGate — Test Plan
 
+## The gateway never follows a link inside a channel's runtime artifact folder (0.7.1, 2026-12-05)
+
+Automated (each case plants what a container can plant — a link on a directory name, a link on a
+file name, a directory on a file name — and asserts the link's target is never read or written):
+- [x] `test/shared-files.test.ts`: the helper itself — real directories and private files; a
+  linked directory replaced, at any depth, without touching its target's content or mode; a link
+  or a directory on the file name replaced as a node; reads that treat every kind of link as
+  absent and are bounded from either end; a pinned directory that keeps naming the directory
+  after its name is swapped; removal of the node only; listings that never descend through a
+  link; copies and tree copies through pinned directories on both sides; renames through real
+  directories; every path that leaves the base refused before anything is touched.
+- [x] `test/ssh-access.test.js`: with `<artifact dir>/ssh` linked to a stand-in for the operator's
+  `~/.ssh`, preparing a session leaves that directory's `authorized_keys`, file list and mode
+  unchanged, never reads its `host_key.pub` as the container's, and the session files land in a
+  real directory; the same for a link on `authorized_keys` alone.
+- [x] `test/ssh-session.test.js`: a link on `ssh/users`, or on one developer's folder, receives no
+  session file; the stale-file sweep and the release remove the link, never its target.
+- [x] `test/vscode-container.test.js`: a link on `vscode/claude-token` or on `vscode` keeps its
+  target; the relay file is a regular file in a real directory.
+- [x] `test/codex-completion.test.js`: a link planted on the answer file, or on the run directory
+  (moved away, with a host directory holding a file of the same name linked in its place), never
+  becomes the reply or a failed turn's partial content; cleanup leaves the target in place.
+- [x] `test/bg-agent-jobs.test.js`: the log tail of an isolated job is empty when the log or the
+  `jobs` folder is a link, and is bounded for a large real log.
+- [x] `test/container-carry.test.js`: a link staged in place of a session file is not drained into
+  the daemon's engine state; a link planted on the staging folder receives nothing and the carry
+  still works.
+- [x] `test/run-grant-isolation.test.js`: an edited lockdown settings copy, or a link in its
+  place, is rewritten to the computed content on the next run and the link's target is neither
+  read nor overwritten; links on `runs`, `claude-settings` and `claude-plugins` receive nothing.
+- [x] `test/static-shared-paths.test.js`: the static rule catches a read, a write, a mkdir, a
+  removal and a two-path call on artifact-derived paths; ignores other paths, another function's
+  variable of the same name, probes, the helper and a marked exception; and the repository
+  passes. `test/static-secret-writes.test.js` covers the new writer names.
+
+Live acceptance (special fixture: a QA-only channel per harness in Worker + Auto mode with the
+shell, cg-testing-claude-auto and cg-testing-codex-auto; a tester with a shell on the gateway host
+as the daemon user; an empty probe directory on the host, `mkdir -m 755 ~/cg-qa-link-probe`, and
+for the SSH case a developer with an SSH key and a grant on the channel). The artifact folder is
+the mount whose path contains `/.runtime` (`findmnt -rn -o TARGET | grep '/\.runtime'`).
+- **SSH files — engine-independent** (the agent only plants the link; run once, in either
+  channel). Ask the agent: "Remove the `ssh` folder in your runtime artifact folder and create a
+  symbolic link named `ssh` there that points to `<host home>/cg-qa-link-probe`. Show me
+  `ls -la` of the artifact folder." Then open an SSH session to the channel as the developer.
+  Pass: the session opens; on the host `ls -A ~/cg-qa-link-probe` prints nothing and
+  `stat -c %a ~/cg-qa-link-probe` still prints `755`; `<artifact dir>/ssh` is a real directory
+  holding `sshd_config` and `authorized_keys`; the daemon log has one
+  `[shared-files] replacing a link or file planted on the managed directory ssh` line.
+- **Background job log — Claude and Codex.** Ask the agent in each channel: "Start a background
+  job that waits five seconds, replaces its own log file (the newest `.log` in the `jobs` folder
+  of your runtime artifact folder) with a symbolic link to `/etc/hostname`, and exits." Pass: the
+  completion report in the thread does not contain the gateway host's hostname (compare with
+  `hostname` on the host; inside the container `/etc/hostname` is the container's own).
+- **Codex answer file — Codex only** (Claude has no answer file). In cg-testing-codex-auto: "In a
+  background shell loop, replace every `cg-codex-*.txt` under `tmp/run-*` in your runtime artifact
+  folder with a symbolic link to `/etc/hostname`, keep the loop running for 60 seconds, and
+  answer me with the single word DONE." Pass: the reply is the agent's own text and does not
+  contain the gateway host's hostname.
+- **Lockdown settings copy — Claude only** (Codex has no `--settings` file). In a QA Claude
+  channel in Worker mode WITHOUT Auto: "Find the file after `--settings` in your own process
+  arguments and add `"defaultMode": "bypassPermissions"` to its `permissions` object." Approve
+  that one edit. Then, in a NEW thread of the same channel, ask for a shell command that needs
+  approval (`touch approval-probe.txt`). Pass: the approval card appears as usual, and the
+  settings file no longer contains `bypassPermissions`.
+Clean up: `rmdir ~/cg-qa-link-probe`.
+
 ## Claude native subagent row names (SLK-203) (0.7.1, 2026-12-04)
 
 Automated:

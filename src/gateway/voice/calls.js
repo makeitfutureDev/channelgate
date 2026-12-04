@@ -42,6 +42,7 @@ import { recordUsage } from "../usage.js";
 import { logEvent } from "../../util/logger.js";
 import { effectiveWorkDir } from "../folders.js";
 import { memoryEnabled, updateChannelMemory } from "../channel-memory.js";
+import { readNoFollow } from "../safe-fs.js";
 import { createGeminiLiveSession, estimateVoiceCost } from "./gemini-live.js";
 import { startChatgptLiveCall } from "./chatgpt-live.ts";
 import { CHATGPT_VOICE_ENGINE, GEMINI_VOICE_ENGINE, VOICE_PROVIDER_LABELS, chooseVoiceProvider } from "./providers.ts";
@@ -315,8 +316,10 @@ export const VOICE_HISTORY_LINES = 5;
 async function defaultLoadVoiceHistory({ ownerId }, deps = {}) {
   const dm = await dmMemoryFolder(ownerId, deps);
   if (!dm?.cwd) return [];
+  // The folder is the caller's own direct-message work folder, writable from its container: read
+  // the index the way channel memory does, never through a link planted on its name.
   let text = "";
-  try { text = fs.readFileSync(path.join(dm.cwd, "MEMORY.md"), "utf8"); } catch { return []; }
+  try { text = (await readNoFollow(path.join(dm.cwd, "MEMORY.md"))) ?? ""; } catch { return []; }
   return text.split("\n").map((line) => line.replace(/^\s*[-*]\s*/, "").trim()).filter((line) => /^Voice call on \d{4}-\d{2}-\d{2}/.test(line)).slice(-VOICE_HISTORY_LINES).map((line) => clean(line, 600));
 }
 

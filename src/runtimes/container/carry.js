@@ -14,10 +14,11 @@
 // lets the receiving side apply a carry by walking, with no second copy of the path arithmetic and
 // no knowledge of which entry a staged file came from — which matters because the container side
 // expands wildcards the daemon cannot (a Codex rollout's timestamped filename).
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, realpathSync, statSync, utimesSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { carrySegments, copyCarryPair, expandCarryEntry, hasWildcard, splitCarryPath, walkFiles } from "../copy.js";
+import { carrySegments, expandCarryEntry, hasWildcard, splitCarryPath } from "../copy.js";
+import { copyIntoShared, copyTreeIntoShared, ensureSharedDir, listSharedFiles, openSharedFile, removeSharedPath, writeSharedFile } from "../../gateway/shared-files.ts";
 
 // A carry copies transcripts, not a repository: generous, but never unbounded.
 export const CARRY_TIMEOUT_MS = 120_000;
@@ -50,6 +51,27 @@ function newCarryId() {
 // The staged mirror of an absolute destination path: `<staging>` + the destination path itself.
 function stagedPath(stagingDir, destination) {
   return path.join(stagingDir, String(destination).replace(/^[/\\]+/, ""));
+}
+
+// The staging dir is inside the artifact dir, which the container can write as the daemon's own
+// uid — it can plant a link on any name there while a carry is in flight. So the daemon's half of
+// a carry never resolves a staged name by path (gateway/shared-files.ts): what it stages is
+// written into directories it opened as real directories, and what it drains is opened as a
+// regular file first, so a link planted in the staged tree is neither written through nor copied
+// out as the host file it points at.
+//
+// Stage one already-expanded host-side pair. Same contract as copy.js copyCarryPair: a single file
+// arrives as content, a directory is mirrored with the links inside it kept as links, and the
+// result is the number of files staged.
+function stageCarryPair(base, { from, to, kind }) {
+  if (!existsSync(from)) return 0;
+  if (kind !== "dir") {
+    copyIntoShared(base, to, from);
+    return 1;
+  }
+  // The source is the daemon's own engine state: its name may be the operator's link, so it is
+  // resolved here; below it, nothing is reached through a link.
+  return statSync(from).isDirectory() ? copyTreeIntoShared(base, to, realpathSync(from)) : 0;
 }
 
 /**
@@ -167,9 +189,9 @@ export function createContainerCarry({ exec, lifecycle, log = () => {} } = {}) {
     return result;
   }
 
-  function cleanup(dir) {
+  function cleanup(target, dir) {
     try {
-      rmSync(dir, { recursive: true, force: true });
+      removeSharedPath(target.artifactDir, dir);
     } catch (error) {
       log(`[container] could not remove the carry staging dir ${dir}: ${error?.message || error}`);
     }
@@ -186,7 +208,7 @@ export function createContainerCarry({ exec, lifecycle, log = () => {} } = {}) {
       for (const entry of entries || []) {
         for (const pair of expandCarryEntry(entry)) {
           const staged = stagedPath(stagingDir, pair.to);
-          const wrote = copyCarryPair({ from: pair.from, to: staged, kind: pair.kind });
+          const wrote = stageCarryPair(target.artifactDir, { from: pair.from, to: staged, kind: pair.kind });
           if (!wrote) continue;
           copied += wrote;
           pairs.push({ staged, to: pair.to, kind: pair.kind, ifMissing: pair.ifMissing === true });
@@ -199,7 +221,7 @@ export function createContainerCarry({ exec, lifecycle, log = () => {} } = {}) {
       }
       return { copied };
     } finally {
-      cleanup(stagingDir);
+      cleanup(target, stagingDir);
     }
   }
 
@@ -207,7 +229,7 @@ export function createContainerCarry({ exec, lifecycle, log = () => {} } = {}) {
     if (!target?.artifactDir) throw new Error("this target has no artifact dir — a carry has nowhere to stage");
     const stagingDir = carryStagingDir(target, newCarryId());
     try {
-      mkdirSync(stagingDir, { recursive: true, mode: 0o700 });
+      ensureSharedDir(target.artifactDir, stagingDir);
       const result = await runScript(target, buildCopyOutScript(entries, stagingDir), opts);
       if (result.code !== 0) {
         throw new Error(`copying session state out of ${target.container.name} failed: ${String(result.stderr || "").trim() || `exit ${result.code}`}`);
@@ -217,17 +239,30 @@ export function createContainerCarry({ exec, lifecycle, log = () => {} } = {}) {
       // the caller actually asked for.
       const roots = destinationRoots(entries);
       let copied = 0;
-      for (const rel of walkFiles(stagingDir)) {
+      // Regular files only, each opened before it is copied: a link the container staged (or
+      // swapped in after the listing) is skipped, never dereferenced into the engine's state dir.
+      for (const rel of listSharedFiles(target.artifactDir, stagingDir)) {
         const to = path.resolve("/", rel);
         if (!withinRoots(to, roots)) {
           log(`[container] refusing a carried file outside the requested state dirs: ${to}`);
           continue;
         }
-        copied += copyCarryPair({ from: path.join(stagingDir, rel), to, kind: "file" });
+        const staged = openSharedFile(target.artifactDir, path.join(stagingDir, rel));
+        if (!staged) continue;
+        try {
+          // What copy.js copyCarryPair does for a file — overwrite, keep the times — from the
+          // opened descriptor instead of the staged name.
+          mkdirSync(path.dirname(to), { recursive: true });
+          copyFileSync(staged.path, to);
+          utimesSync(to, staged.atime, staged.mtime);
+          copied += 1;
+        } finally {
+          staged.close();
+        }
       }
       return { copied };
     } finally {
-      cleanup(stagingDir);
+      cleanup(target, stagingDir);
     }
   }
 
@@ -245,9 +280,8 @@ export function createContainerCarry({ exec, lifecycle, log = () => {} } = {}) {
     if (!target?.artifactDir) throw new Error("this target has no artifact dir — a home file has nowhere to stage");
     const stagingDir = carryStagingDir(target, newCarryId());
     try {
-      mkdirSync(stagingDir, { recursive: true, mode: 0o700 });
       const staged = path.join(stagingDir, "file");
-      writeFileSync(staged, String(body ?? ""), { mode: 0o600 });
+      writeSharedFile(target.artifactDir, staged, String(body ?? ""), { mode: 0o600 });
       const temporary = `${to}.${newCarryId()}.cg-tmp`;
       const script = [
         "set -e",
@@ -263,7 +297,7 @@ export function createContainerCarry({ exec, lifecycle, log = () => {} } = {}) {
         throw new Error(`writing ${to} into ${target.container.name} failed: ${String(result.stderr || "").trim() || `exit ${result.code}`}`);
       }
     } finally {
-      cleanup(stagingDir);
+      cleanup(target, stagingDir);
     }
   }
 

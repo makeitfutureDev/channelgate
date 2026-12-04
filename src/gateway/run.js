@@ -66,7 +66,7 @@ import { codexHarnessFor } from "./channel-codex-paths.js";
 import { engineRuntimeTarget } from "./engine-target.js";
 import { LICENSE_POOL_ANY, licensePoolCandidates, readLicensePool, selectableLicenses } from "./license-pool.js";
 import { poolAfterSessionMove, recordSelectionMove, selectionSessionLicense } from "./selection-session.ts";
-import { writeFile, rm, mkdir } from "node:fs/promises";
+import { removeSharedPath, writeSharedFile } from "./shared-files.ts";
 import path from "node:path";
 import { gatewayRoot, runTmpDir, workspaceRoot } from "../config/paths.js";
 import { randomUUID } from "node:crypto";
@@ -1643,9 +1643,10 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   const mcpConfigFiles = [];
   const materializeMcpConfig = async (forEngine, json) => {
     if (!usesMcpConfigFile(forEngine)) return "";
-    const file = path.join(runArtifactRoot(target), `cg-mcp-${randomUUID()}.json`);
-    await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-    await writeFile(file, json, { mode: 0o600 });
+    const root = runArtifactRoot(target);
+    const file = path.join(root, `cg-mcp-${randomUUID()}.json`);
+    // The container can write its artifact dir: an exclusive no-follow create (shared-files.ts).
+    writeSharedFile(root, file, json, { mode: 0o600 });
     mcpConfigFiles.push(file);
     return file;
   };
@@ -2879,7 +2880,9 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     // Best-effort: the config file only matters at spawn time. A leftover from a daemon crash
     // sits 0600 under the (read-denied) gateway root until the next boot sweeps it. A turn that
     // failed over wrote two — the primary engine's and the fallback's — so sweep every one.
-    for (const file of mcpConfigFiles) await rm(file, { force: true }).catch(() => {});
+    for (const file of mcpConfigFiles) {
+      try { removeSharedPath(runArtifactRoot(target), file); } catch { /* the stale-file sweep is the backstop */ }
+    }
     for (const jti of relayJtis) releaseRemoteMcps(jti);
     await grantArtifacts.cleanup().catch(() => {});
   }
