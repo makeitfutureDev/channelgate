@@ -21161,3 +21161,24 @@ Live acceptance (engine-independent):
 - [ ] DASH-ROSTER-SLACK-REG: repeat the Admin UI (Slice 5) guest-roster checks on a Slack channel:
   identical rows, flags and save validation; the loading text says "Slack".
 
+## Secret tool mutations are audited (IFACE-SCOPED-SECRETS-01, 2026-12-04)
+
+Automated: `node --test test/secrets-tool.test.js test/admin-events-view.test.js`. The regression
+drives `set_secret`, `set_secret_mode`, `allow_secret_host` and `remove_secret` for a personal
+secret, the organization scope as an admin and the conversation scope as a manager, and asserts
+exactly one event per accepted change, in order: `user_env_set`, `secret_mode_set`,
+`secret_host_approved`, `user_env_removed`, `org_env_set`, `secret_mode_set`, `org_env_removed`,
+`secret_mode_set` (channel), `secret_host_approved` (channel), each with the canonical name,
+scope, actor, `user` for personal scope, the asking conversation's channel id and slug, and
+`via: gateway_tool`; a refused organization write and a reserved name log nothing; no event in
+the table carries the value; every kind is in the Activity feed's default slice.
+
+Live acceptance (Claude and Codex — the engine picks and calls the tool):
+- [ ] IFACE-SCOPED-SECRETS-01 audit leg: in each engine's Bash test channel, as an approved
+  member, ask "save a personal secret QA_SCOPE_<run> with value <throwaway>", then "make it
+  hidden", then "remove it"; as an admin in the same channel do the same with
+  `scope: organization`. Pass: Admin UI → Activity (default view) shows, for that minute,
+  "Personal secret set", "Secret mode changed", "Personal secret removed", "Organization secret
+  set" and "Organization secret removed" rows naming the secret, scope, the asking user and the
+  channel, `via: gateway_tool`; `GET /api/audit/events?limit=200` returns the same rows; no row,
+  reply or log line carries the throwaway value.
