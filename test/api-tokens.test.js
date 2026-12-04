@@ -147,7 +147,8 @@ test("job list, status and stop answer only for the token's own conversation", a
 test("MCP tools: a person creates and sees their own tokens; managers/admins see all; the API principal gets none", async () => {
   const toolsFor = (claims) => {
     const map = new Map();
-    const ctx = ctxFromClaims({ channelId: main.channelId, slug: main.slug, threadKey: "1700000000.000100", engine: "claude", ...claims });
+    // A person's own foreground turn: the only run that may create a token (credential-tools.ts).
+    const ctx = ctxFromClaims({ channelId: main.channelId, slug: main.slug, threadKey: "1700000000.000100", engine: "claude", origin: "slack_foreground", ...claims });
     registerApiTokenTools({ registerTool: (name, _def, handler) => map.set(name, handler) }, ctx);
     return map;
   };

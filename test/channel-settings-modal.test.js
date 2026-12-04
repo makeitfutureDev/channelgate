@@ -244,10 +244,15 @@ test("each Settings page renders its part of the channel setup", () => {
   assert.ok(elements(orgAdmin).some((element) => parseActionValue(element.value).f === "var-add:o"));
   assert.match(secrets, /Your personal variables are under \*You\*/);
 
-  const mcp = buildChannelSettingsView(snapshot, state, { tab: "mcp" });
-  const forms = elements(mcp).filter((element) => element.action_id === "cg_channel_settings_form_open").map((element) => parseActionValue(element.value).f);
-  assert.deepEqual(forms, ["composio:c", "make:c"], "Composio and Make toolbox edit in place");
+  const openForms = (view) => elements(view).filter((element) => element.action_id === "cg_channel_settings_form_open").map((element) => parseActionValue(element.value).f);
+  const mcp = buildChannelSettingsView(snapshot, state, { tab: "mcp", canManageConnections: true });
+  assert.deepEqual(openForms(mcp), ["composio:c", "make:c"], "Composio and Make toolbox edit in place for a manager");
   for (const heading of ["Composio", "Make toolbox", "Custom MCP"]) assert.ok(mcp.blocks.some((block) => block.type === "header" && block.text.text === heading), heading);
+  // Someone who does not manage the conversation sees the same rows with no Connect / Edit control.
+  const locked = buildChannelSettingsView(snapshot, state, { tab: "mcp" });
+  assert.deepEqual(openForms(locked), [], "no shared-connection control for a non-manager");
+  assert.match(rendered(locked), /Managers change the shared Composio account and the Make toolbox/);
+  for (const heading of ["Composio", "Make toolbox", "Custom MCP"]) assert.ok(locked.blocks.some((block) => block.type === "header" && block.text.text === heading), heading);
 });
 
 test("Diagnostics shows this thread's resume commands for the gateway host and for a shell inside the container, escaped", () => {
@@ -571,9 +576,14 @@ test("Settings and secrets admit authorized members and guests, but Cloud MCP re
     // Nothing here gates the runtime pickers: any participant may pick the harness, license, model
     // and effort. What a member cannot do is change which harnesses the channel approves.
     assert.deepEqual(channelSettingsEditOptions({ ...base, ...flags }, false), {
-      canEnableAdmin: false, canApproveHarnesses: false, canEditSecrets: true, canEditOrgSecrets: false, canManageCloudMcp: false, canManageVpn: false,
+      canEnableAdmin: false, canApproveHarnesses: false, canEditSecrets: true, canManageConnections: false, canEditOrgSecrets: false, canManageCloudMcp: false, canManageVpn: false,
       canManageCustomMcp: false, canEditAccess: false,
     });
+    // The shared Composio account and the Make toolbox follow the channel's managers: a listed
+    // manager and an admin may change them, a plain member or guest may not.
+    assert.equal(channelSettingsEditOptions({ ...base, ...flags }, false, { authorId: "U_SETTINGS_MEMBER", isApprovedUser: true }).canManageConnections, false);
+    assert.equal(channelSettingsEditOptions({ ...base, ...flags }, false, { authorId: "U_SETTINGS_MANAGER", isApprovedUser: true }).canManageConnections, true);
+    assert.equal(channelSettingsEditOptions({ ...base, ...flags }, true).canManageConnections, true);
     assert.equal(channelSettingsEditOptions({ ...base, ...flags }, true).canApproveHarnesses, true);
     assert.equal(channelSettingsEditOptions({ ...base, ...flags }, true).canEditOrgSecrets, true);
   }
@@ -627,10 +637,16 @@ test("DM Settings has a mode dropdown (Admin only for admins) and independent Au
   assert.equal(byActionId(member, "cg_channel_settings_dm_mode").options.some((entry) => entry.value === "admin"), false);
 });
 
-test("non-admin Settings hides Cloud MCP while keeping connection editing", () => {
-  const view = buildChannelSettingsView(snapshot, state, { tab: "mcp", ...channelSettingsEditOptions({}, false) });
+test("non-admin Settings hides Cloud MCP; connection editing follows the channel's managers", () => {
+  // A member of a channel its members manage (the default for new channels) keeps the controls.
+  const view = buildChannelSettingsView(snapshot, state, { tab: "mcp", ...channelSettingsEditOptions({ manageAccess: "members" }, false, { authorId: "U_MEMBER", isApprovedUser: true }) });
   assert.ok(elements(view).some((element) => element.action_id === "cg_channel_settings_form_open"));
   assert.equal(elements(view).some((element) => String(element.action_id).startsWith("cg_channel_settings_cloud_")), false);
+  // A guest there, or anyone who is not a manager where only admins manage, gets none.
+  for (const options of [channelSettingsEditOptions({ manageAccess: "members" }, false, { authorId: "U_GUEST", isApprovedUser: false }), channelSettingsEditOptions({}, false, { authorId: "U_MEMBER", isApprovedUser: true })]) {
+    const locked = buildChannelSettingsView(snapshot, state, { tab: "mcp", ...options });
+    assert.equal(elements(locked).some((element) => element.action_id === "cg_channel_settings_form_open"), false);
+  }
   assert.equal(view.blocks.some((block) => block.type === "header" && block.text.text === "Cloud MCP"), false);
   const cloudMcp = { claude: { ready: true, options: [{ key: "github", label: "github" }], selected: ["github"], inherited: ["drive"] }, codex: { ready: false } };
   const adminView = buildChannelSettingsView({ ...snapshot, cloudMcp }, state, { tab: "mcp", ...channelSettingsEditOptions({}, true) });

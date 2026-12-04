@@ -1,5 +1,106 @@
 # ChannelGate — Features
 
+## Self-service tokens: only in a person's own foreground turn, announced in the thread (0.7.1, 2026-12-05)
+
+`create_api_token` (the conversation's HTTP run API token) and `create_my_skill_token` (the
+personal skill catalog token) return a long-lived bearer into the run that asked, and the token
+keeps acting as its owner after that run is over. Both tools carried a verified author in every
+kind of run, so a schedule or a background agent that read injected content could mint one with
+nobody watching. Two rules now live in one module (`src/gateway/credential-tools.ts`) for every
+tool of this kind, on Slack, Microsoft Teams and Google Chat and with Claude and Codex alike:
+
+- **Who may ask.** Only a turn a person started by writing in the conversation: the run's origin
+  must be that conversation's own chat foreground origin (`slack_foreground`,
+  `msteams_foreground` or `googlechat_foreground`, matched against the conversation's chat
+  system), with a verified author, a thread and the full tool surface. Every other run is
+  refused with one sentence that says what it is and what to do instead: a schedule or loop
+  tick, a background agent, a follow-up the gateway started on its own (a finished background
+  job, a reminder, a nudge), a turn replayed after a restart, the diagnosis run, the memory
+  review, a message from another channel's agent, a run started through the HTTP run API (so a
+  channel token cannot mint another token), a voice call or relayed request, an SSH session, a
+  meeting transcript run and a saved approval. Nothing is created.
+- **Everyone sees it.** After a token is created the daemon posts a notice in the thread it was
+  asked in, through the platform-neutral path (`postNotice`; daemon IPC `credential-notice`,
+  with the loopback route `/internal/credential-notice` for host runs): who created which kind
+  of token, its name and id, what it can do and who can revoke it. Never the value. The daemon
+  writes the sentence from the token's kind; the caller's label is stripped of markup and
+  mentions.
+- **A failed notice never hides the token.** When the chat system is down or refuses the post,
+  the tool still returns the value, logs `credential_notice_failed` (conversation, author, kind,
+  id, reason) and tells the agent to say in its reply that it created the token.
+- `list_api_tokens`, `revoke_api_token`, `list_my_skill_tokens` and `revoke_my_skill_token` work
+  from any run: they hand out nothing and only reduce. Tokens created from Slack Settings or the
+  Activity dashboard are a person's own click and are unchanged.
+→ TEST-PLAN: Self-service tokens need a person's own foreground turn (2026-12-05).
+
+## A conversation's shared connections are its managers' to change (0.7.1, 2026-12-05)
+
+A conversation's shared Composio account (`composio-agent`) and its Make toolbox act for every
+run there: whoever sets one decides which account later "use the channel's account" requests run
+through, other people's and admins' included. Any member or named guest could replace or remove
+them from the chat settings. One rule (`canManageChannelConnections`,
+`src/gateway/channel-connections.ts`) now decides who may set, replace or clear them: an admin,
+the conversation's managers (`canManage`: approved members where the conversation is managed by
+its members, the listed people where it is managed by a list, admins only otherwise) or the
+owner of a direct message. Every surface renders the controls only when the rule holds and asks
+it again, with the person's roles of that moment, before writing:
+
+- **Slack.** Settings → MCP shows the *Shared account* and *Make toolbox* rows and their state
+  to everyone, and the Connect / Edit control only to those who may; others read "🔒 Managers
+  change the shared Composio account and the Make toolbox. Your own account is under You." The
+  inline forms' open, save and Remove, and the older connections editor and clear buttons of a
+  view left open, all refuse with the rule's sentence.
+- **Microsoft Teams and Google Chat** (one shared settings page: card, dialog and task module).
+  The token inputs, *Save connections* and the Disconnect buttons are replaced by the rule's
+  sentence. The immediate handlers, the batch's staging, *Apply to channel* and *Apply to thread*
+  each ask again, the last two against the record being replaced, so a manager taken off the list
+  while a card is open writes nothing. A thread's own connection (replacing it, disconnecting it,
+  or dropping it with *Follow channel*) follows the same rule, because it changes the account
+  for everyone who writes in that thread.
+- **Private browser settings.** *Channel connections* lists the state without the form or the
+  Disconnect buttons; a hand-built POST is refused with "Not saved. Only this conversation's
+  managers or an admin can change its shared connections …" and stores nothing.
+- A person's own Composio account (the You page, *My connections*, `set_my_composio_token`) is
+  theirs to set and clear, guests included. No gateway tool writes a conversation's connection
+  tokens, and the admin UI's routes were already admin-only. Seeing which apps the shared account
+  has connected is unchanged.
+→ TEST-PLAN: Shared connections follow the conversation's managers (2026-12-05).
+
+## A non-manager's own SSH access waits for a manager (0.7.1, 2026-12-05)
+
+SSH hands a person an interactive shell as the conversation (its files, its CLI logins, Claude
+and Codex, its network) in a session nobody else reads. Anyone admitted to a conversation, a
+named guest included, could enable that for themselves with one sentence and no human in
+between. `grant_channel_ssh` for one's own access now follows one rule
+(`src/gateway/ssh-self-grant.ts`) on Slack, Microsoft Teams and Google Chat, with Claude and
+Codex alike:
+
+- An admin, one of the conversation's managers (`canManage`) and the owner of a direct message
+  get their own access at once, as before.
+- Anyone else (a member where only admins or a list manage, and every named guest) is answered
+  "awaiting approval". The exact call is saved as a durable control-plane approval (no deadline,
+  survives a restart) and a manager-tier card is posted in the thread: "Give <name> SSH access to
+  THIS channel's container? …". One of the conversation's managers or an admin approves it; the
+  requester's own click, another non-manager's click and Auto mode do not. The click applies the
+  grant as the requester, refuses it if they have lost access to the conversation meanwhile, and
+  logs `ssh_self_grant_approved` (requester and approver) beside the usual
+  `channel_meta_changed` (`sshUsers`) row.
+- The rule is asked on every request by someone who holds no grant, not only the first: access a
+  manager removed is not restored without a new approval. A request that could never be applied
+  (the conversation does not admit the person, or is not set up yet) is refused at once and no
+  card is posted.
+- Removing one's own access, registering and removing one's own keys, and a manager granting or
+  revoking another person stay immediate. The tool itself refuses a non-manager's own grant that
+  did not arrive as an approved card, so the gate and the write cannot drift apart.
+- A saved call records the tier its requester is held to whenever the card is stricter than who
+  may ask (`savedRequesterTier` in `src/mcp/gateway-server.js`): none for this card, and exactly
+  what every existing card already recorded.
+- On a chat connection that delivers no clickable card (Google Chat over Pub/Sub sends decision
+  links to the requester only, and a requester who is not a manager gets Deny and no Approve), a
+  manager grants directly ("grant SSH access to @person"), or an admin approves in the admin UI's
+  pending approvals.
+→ TEST-PLAN: A non-manager's own SSH access waits for a manager (2026-12-05).
+
 ## A signed license can name the installation and key it is for (0.7.1, 2026-12-05)
 
 A license answer is signed, but until now nothing in it said which deployment it was for: an
@@ -4396,7 +4497,9 @@ under **Enterprise organization controls** in `TEST-PLAN.md`.
   channel skills, with the existing read/propose/manage/sync scopes, and it never lists, reads,
   exports or edits a personal skill. A **user** token is minted by a person for themselves with the
   gateway tools `create_my_skill_token` / `list_my_skill_tokens` / `revoke_my_skill_token` (an
-  approved person's own Slack message; never the HTTP API principal; up to five active per person;
+  approved person's own message, since 2026-12-05 only in a turn they started by writing in the
+  conversation and announced in the thread, see "Self-service tokens" above; never the HTTP API
+  principal; up to five active per person;
   the value is shown once with the endpoint and a Claude Code example). It acts as that person,
   resolved live on every request from the stores: organization skills (granted org-wide or
   discoverable), the skills of every channel whose access policy admits them right now (the
@@ -4415,7 +4518,9 @@ under **Enterprise organization controls** in `TEST-PLAN.md`.
 
 - **A token per conversation and per person.** Anyone authorized in a conversation asks the agent
   for `create_api_token` (gateway tools `create_api_token`, `list_api_tokens`,
-  `revoke_api_token`; `src/gateway/api-tokens.js`, table `api_tokens`, migration 39). The value
+  `revoke_api_token`; `src/gateway/api-tokens.js`, table `api_tokens`, migration 39; since
+  2026-12-05 the create tool works only in a turn the person started by writing there and the
+  creation is announced in the thread, see "Self-service tokens" above). The value
   (`cgk_…`, 192 random bits) is returned once inside the tool result with a curl example and is
   stored only as a sha256 hash with a prefix and last four characters. A channel manager or admin
   lists and revokes every token of the conversation; others see and revoke their own. The Admin
@@ -9081,10 +9186,12 @@ are retired, bullet by bullet; everything else stands.
 - **Developers SSH into a channel container, not into the host** (`docs/SSH-ACCESS.md`). A person
   registers ONE public key once from chat (`add_my_ssh_key`, bound to the identity that pasted it,
   fingerprinted like `ssh-keygen -lf`, private keys and DSA refused, RSA under 2048 bits refused);
-  anyone already allowed in a channel, including a named guest, enables or removes their own SSH
-  access without manager/admin approval (`grant_channel_ssh` / `revoke_channel_ssh`, omit `user`
-  or pass their own id/mention). Personal key registration/removal are also self-service. Changes
-  for other people retain manager authorization and a manager approval card. Grants are audited
+  anyone already allowed in a channel, including a named guest, asks for or removes their own SSH
+  access (`grant_channel_ssh` / `revoke_channel_ssh`, omit `user` or pass their own id/mention).
+  Since 2026-12-05 their own grant is immediate only for an admin, a channel manager and a direct
+  message's owner; anyone else's waits for a manager's approval card (see "A non-manager's own
+  SSH access waits for a manager" above). Removal and personal key registration/removal are
+  self-service. Changes for other people need a manager and are immediate for them. Grants are audited
   as the `sshUsers` policy key and never admit anyone `isAuthorized()` would refuse;
   `show_channel_ssh` prints the `~/.ssh/config` block. The connection goes to a dedicated,
   unprivileged login account on the gateway host whose sshd Match block forces the

@@ -63,6 +63,11 @@ applies at once.
   bearer for the catalog's MCP endpoint (laptop Claude Code, Codex, any MCP client). It acts as
   you — organization skills, the skills of channels that admit you, your personal skills, same
   edit rules as here — never the library export. Shown once; up to 5 active per person.
+  Creating one works only in a turn the person started by writing here: a schedule, loop,
+  background agent, follow-up or run API call is refused (say why and that they ask in a
+  message). The gateway posts its own notice in the thread naming who created it — never the
+  value; if the tool says that notice could not be posted, say in your reply that you created
+  it. Listing and revoking work from any run.
 
 ## This channel's skills (any member)
 
