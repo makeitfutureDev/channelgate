@@ -282,7 +282,7 @@ test("the door the settings layer is handed: who acts, where the change is seen,
   const ctx = { ...authorized, authorize: async () => ctx } as SettingsDoorContext;
   const door = settingsDoor(ctx);
   assert.deepEqual([door.door, door.source, door.surface, door.actor], ["menu", "teams_settings", "private", { accountId: "29:someone", principal: "person", trusted: true }]);
-  assert.deepEqual(door.preserve, { whenBusy: "next-turn", effortKeep: "model", modelCheck: "belongs", effortCheck: "door", engineCheck: "door", selection: "door", staleModelList: true });
+  assert.deepEqual(door.preserve, { effortKeep: "model", modelCheck: "belongs", effortCheck: "door", engineCheck: "door", selection: "door", staleModelList: true });
   assert.equal(door.announce, undefined);
   await door.admission();
   // A card other people can see is a shared surface, under the surface's own audit label.

@@ -164,70 +164,39 @@ test("changeThreadRuntime ends a recorded license move with the pin it was recor
   assert.equal(threadRows(slug, "root").selection_move, undefined);
 });
 
-// ── Busy ──────────────────────────────────────────────────────────────────────────────────────
-test("a door that refuses while the session works answers busy before it looks at the value", async () => {
+// ── While the session works ───────────────────────────────────────────────────────────────────
+const WHILE_WORKING = "This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting.";
+
+test("a change is accepted while the session works, on every door, and the answer says when it applies", async () => {
   reset();
-  const busy = { code: "busy", detail: { kind: "busy" } };
-  const tried: [string, SettingChange[]][] = [
-    ["an effort nobody offers", [{ key: RUNTIME_EFFORT, value: "no-such-effort" }]],
-    ["a model of another harness", [{ key: RUNTIME_MODEL, value: "gpt-6-sol" }]],
-    ["a value that is not text", [{ key: RUNTIME_EFFORT, value: 7 }]],
-    ["a valid change", [{ key: RUNTIME_EFFORT, value: "high" }]],
-  ];
+  const high = [{ key: RUNTIME_EFFORT, value: "high" }];
   for (const state of [{ active: true }, { clearing: true }, { waiting: () => 1 }]) {
-    for (const [name, changes] of tried) {
-      const at = session();
-      const refusal = refusalOf(await changeSettings({ scope: "thread", target: at, changes }, menu({ whenBusy: "refuse" }, { lane: lane(state) })));
-      assert.deepEqual({ code: refusal.code, detail: refusal.detail }, busy, `${JSON.stringify(Object.keys(state))}: ${name}`);
-      assert.deepEqual(threadRows(at.slug, "root"), {});
-    }
-  }
-  // An unknown key is the one thing looked at first.
-  const unknown = refusalOf(await changeSettings({ scope: "thread", target: session(), changes: [{ key: "runtime.speed", value: "fast" }] }, menu({ whenBusy: "refuse" }, { lane: lane({ active: true }) })));
-  assert.equal(unknown.code, "unknown");
-  // The same values on an idle session are refused for what they are.
-  const idle = refusalOf(await changeSettings({ scope: "thread", target: session(), changes: tried[0][1] }, menu({ whenBusy: "refuse" }, { lane: lane() })));
-  assert.deepEqual([idle.code, idle.detail], ["invalid", { kind: "effort-unknown", available: ["low", "medium", "high", "xhigh"] }]);
-});
-
-test("the second busy check runs directly before the write", async () => {
-  reset();
-  const high = [{ key: RUNTIME_EFFORT, value: "high" }];
-  // Idle when the change is prepared; a request is waiting by the time it is written.
-  const queued = lane({ waiting: (call) => (call >= 2 ? 1 : 0) });
-  const first = session();
-  assert.equal(refusalOf(await changeSettings({ scope: "thread", target: first, changes: high }, menu({ whenBusy: "refuse" }, { lane: queued }))).code, "busy");
-  assert.equal(queued.asked, 2);
-  assert.deepEqual(threadRows(first.slug, "root"), {});
-
-  // A turn that starts while the wait for what is queued resolves is seen by the synchronous read after it.
-  const state = { active: false };
-  const starting: SettingLane & { asked: number } = { ...lane(), asked: 0,
-    work: () => ({ active: state.active ? [{ author: "U0SOMEBODY", kind: "turn" }] : [], clearing: false }),
-    waiting: async () => { starting.asked += 1; if (starting.asked === 2) state.active = true; return { count: 0, authors: [] }; } };
-  const second = session();
-  assert.equal(refusalOf(await changeSettings({ scope: "thread", target: second, changes: high }, menu({ whenBusy: "refuse" }, { lane: starting }))).code, "busy");
-  assert.deepEqual(threadRows(second.slug, "root"), {});
-  assert.equal(fx.events("thread_setting_changed").some((row) => row.slug === first.slug || row.slug === second.slug), false);
-
-  // An idle session: asked once when the change is prepared and once at the write.
-  const idle = lane(), third = session();
-  assert.equal((await changeSettings({ scope: "thread", target: third, changes: high }, menu({ whenBusy: "refuse" }, { lane: idle }))).ok, true);
-  assert.equal(idle.asked, 2);
-  assert.deepEqual(threadRows(third.slug, "root"), { effort: "high" });
-});
-
-test("a door that does not refuse while busy never asks the lane; one that does must hand it over", async () => {
-  reset();
-  const high = [{ key: RUNTIME_EFFORT, value: "high" }];
-  for (const preserve of [{}, { whenBusy: "next-turn" as const }]) {
-    const working = lane({ active: true }), at = session();
-    assert.equal((await changeSettings({ scope: "thread", target: at, changes: high }, menu(preserve, { lane: working }))).ok, true);
-    assert.equal(working.asked, 0);
+    const at = session(), working = lane(state);
+    const result = await changeSettings({ scope: "thread", target: at, changes: high }, menu({}, { lane: working }));
+    assert.ok(result.ok, JSON.stringify(Object.keys(state)));
+    assert.deepEqual([result.working, result.notes, result.changed.map((outcome) => outcome.key)], [true, [WHILE_WORKING], [RUNTIME_EFFORT]]);
     assert.deepEqual(threadRows(at.slug, "root"), { effort: "high" });
+    // The lane is asked once, to word the answer: never to decide the change.
+    assert.equal(working.asked, 1);
   }
-  // Without the lane, requests waiting outside it cannot be seen: refusing on that would be a guess.
-  await assert.rejects(changeSettings({ scope: "thread", target: session(), changes: high }, menu({ whenBusy: "refuse" })), TypeError);
+  // A value that is wrong is refused for what it is, working or not.
+  const wrong = refusalOf(await changeSettings({ scope: "thread", target: session(), changes: [{ key: RUNTIME_EFFORT, value: "no-such-effort" }] }, menu({}, { lane: lane({ active: true }) })));
+  assert.deepEqual([wrong.code, wrong.detail], ["invalid", { kind: "effort-unknown", available: ["low", "medium", "high", "xhigh"] }]);
+  // An idle session, and a change of nothing on a working one: no sentence about work.
+  const idle = session();
+  assert.deepEqual(await changeSettings({ scope: "thread", target: idle, changes: high }, menu({}, { lane: lane() })).then((result) => result.ok && [result.working, result.notes]), [undefined, []]);
+  assert.deepEqual(await changeSettings({ scope: "thread", target: idle, changes: high }, menu({}, { lane: lane({ active: true }) })), { ok: true, changed: [], notes: [] });
+});
+
+test("a door without the session's lane reads the run queue to word its answer, and a lane that cannot be read says nothing", async () => {
+  reset();
+  const high = [{ key: RUNTIME_EFFORT, value: "high" }];
+  const at = session();
+  assert.deepEqual(await changeSettings({ scope: "thread", target: at, changes: high }, menu()).then((result) => result.ok && [result.working, result.notes]), [undefined, []]);
+  const broken: SettingLane = { ...lane(), waiting: async () => { throw new Error("the inbox is unreadable"); } };
+  const other = session();
+  assert.deepEqual(await changeSettings({ scope: "thread", target: other, changes: high }, menu({}, { lane: broken })).then((result) => result.ok && [result.working, result.notes]), [undefined, []]);
+  assert.deepEqual(threadRows(other.slug, "root"), { effort: "high" });
   assert.equal(await sessionBusy("C0RUNTIMEIDLE", "root"), false);
   assert.equal(await sessionBusy("C0RUNTIMEIDLE", "root", lane({ waiting: () => 2 })), true);
   assert.equal(await sessionBusy("C0RUNTIMEIDLE", "root", lane()), false);
@@ -767,25 +736,24 @@ test("a typed /model, /license or /effort writes one `thread_setting_changed` ro
 
   // Reads and refusals: nothing.
   for (const command of ["model", "license", "effort"] as const) assert.deepEqual(await type(command, ""), { kind: command, asked: 0, rows: [] });
-  assert.deepEqual(await type("effort", "no-such-effort"), { kind: "effort-unknown", asked: 1, rows: [] });
-  assert.deepEqual(await type("model", "sonnet"), { kind: "model-usage", asked: 1, rows: [] });
-  assert.deepEqual(await type("license", "Nobody"), { kind: "license-unknown", asked: 1, rows: [] });
-  assert.deepEqual(await type("effort", "high", { active: true }), { kind: "runtime-busy", asked: 1, rows: [] });
+  assert.deepEqual(await type("effort", "no-such-effort"), { kind: "effort-unknown", asked: 0, rows: [] });
+  assert.deepEqual(await type("model", "sonnet"), { kind: "model-usage", asked: 0, rows: [] });
+  assert.deepEqual(await type("license", "Nobody"), { kind: "license-unknown", asked: 0, rows: [] });
   assert.deepEqual(threadRows(at.slug, "root"), {});
 
   // Each change: one row, naming the door, the source, the account and what moved.
-  assert.deepEqual(await type("effort", "high"), { kind: "effort-saved", asked: 2, rows: [row([{ key: RUNTIME_EFFORT, from: "", to: "high" }])] });
-  assert.deepEqual(await type("license", "Work, Spare"), { kind: "license-saved", asked: 2, rows: [row([
+  assert.deepEqual(await type("effort", "high"), { kind: "effort-saved", asked: 1, rows: [row([{ key: RUNTIME_EFFORT, from: "", to: "high" }])] });
+  assert.deepEqual(await type("license", "Work, Spare"), { kind: "license-saved", asked: 1, rows: [row([
     { key: RUNTIME_HARNESS, from: "", to: "codex" }, { key: RUNTIME_LICENSE, from: [], to: [work.id, spare.id] },
   ])] });
-  assert.deepEqual(await type("model", "gpt-6.2-sol"), { kind: "model-saved", asked: 2, rows: [row([{ key: RUNTIME_MODEL, from: "", to: "gpt-6.2-sol" }])] });
-  assert.deepEqual(await type("model", "claude"), { kind: "model-saved", asked: 2, rows: [row([
+  assert.deepEqual(await type("model", "gpt-6.2-sol"), { kind: "model-saved", asked: 1, rows: [row([{ key: RUNTIME_MODEL, from: "", to: "gpt-6.2-sol" }])] });
+  assert.deepEqual(await type("model", "claude"), { kind: "model-saved", asked: 1, rows: [row([
     { key: RUNTIME_HARNESS, from: "codex", to: "claude" }, { key: RUNTIME_LICENSE, from: [work.id, spare.id], to: ["claude"] },
     { key: RUNTIME_MODEL, from: "gpt-6.2-sol", to: "" }, { key: RUNTIME_EFFORT, from: "high", to: "" },
   ])] });
-  assert.deepEqual(await type("license", "default"), { kind: "license-saved", asked: 2, rows: [row([{ key: RUNTIME_HARNESS, from: "claude", to: "" }, { key: RUNTIME_LICENSE, from: ["claude"], to: [] }])] });
+  assert.deepEqual(await type("license", "default"), { kind: "license-saved", asked: 1, rows: [row([{ key: RUNTIME_HARNESS, from: "claude", to: "" }, { key: RUNTIME_LICENSE, from: ["claude"], to: [] }])] });
   // Saved again with nothing to change: answered as saved, as before, and no row.
-  assert.deepEqual(await type("license", "default"), { kind: "license-saved", asked: 2, rows: [] });
+  assert.deepEqual(await type("license", "default"), { kind: "license-saved", asked: 1, rows: [] });
   assert.deepEqual(threadRows(at.slug, "root"), {});
   assert.equal(audits().length, 5);
 });

@@ -67,8 +67,6 @@ export interface SettingLane {
  * the owner decision that deletes it. It never carries authority.
  */
 export interface DoorPreserve {
-  /** Deleted by owner decision 2. "refuse": a session with work refuses the change. */
-  whenBusy?: "refuse" | "next-turn";
   /** Deleted by owner decision 15. What a session's effort is kept against when its selection changes. */
   effortKeep?: "engine" | "model" | "model-if-same-licence" | "replace";
   /** Deleted by owner decision 15. How this door checks a model name. */
@@ -105,6 +103,10 @@ export interface DoorContext {
    * refusal. Nothing stored is read for the actor before it passes.
    */
   admission: () => Promise<void>;
+  /**
+   * The session's lane, where the door has it: the layer then also sees requests that wait
+   * outside the lane when it says whether the session was working (never to refuse a change).
+   */
   lane?: SettingLane | null;
   /** Post one line in the thread or conversation after a change. */
   announce?: boolean;
@@ -179,7 +181,6 @@ export type LicenseOption = { id: string; label: string };
 
 /** What exactly was refused, for a door that words refusals by a table. */
 export type RefusalDetail =
-  | { kind: "busy" }
   | { kind: "stale" }
   | { kind: "model-usage" }
   | { kind: "harness-unlicensed"; harness: string }
@@ -189,7 +190,7 @@ export type RefusalDetail =
   | { kind: "worded"; text: string };
 
 export interface SettingRefusal {
-  code: "unknown" | "door" | "card" | "authority" | "not-applicable" | "invalid" | "busy" | "stale" | "unavailable";
+  code: "unknown" | "door" | "card" | "authority" | "not-applicable" | "invalid" | "stale" | "unavailable";
   key: string;
   needs?: AuthorityRule;
   text: string;
@@ -197,8 +198,14 @@ export interface SettingRefusal {
   detail?: RefusalDetail;
 }
 
+/**
+ * `working`: the session the change is about had work when the change was stored. A change is
+ * never refused for that, on any door: the request that is running finishes on what it started
+ * with, and requests already queued for the session, and every later message, use the new
+ * setting. `notes` then says so (./wording.ts WHILE_WORKING).
+ */
 export type SettingsChangeResult =
-  | { ok: true; changed: SettingOutcome[]; notes: string[] }
+  | { ok: true; changed: SettingOutcome[]; notes: string[]; working?: true }
   | { ok: false; refusal: SettingRefusal };
 
 export interface PreparedChange {

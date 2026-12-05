@@ -1,7 +1,8 @@
 // The typed commands the shared ingest (Microsoft Teams, Google Chat) answers, as scenarios the
 // text-identity test replays: who types what, in which session state. The expected answers
 // (command-text-identity.json) were recorded from the implementation the command registry
-// replaced, so a reply that changes by one byte fails.
+// replaced, so a reply that changes by one byte fails. The rows of the two "busy" scenarios were
+// recorded again when a change stopped being refused while the session works.
 export type CommandScenario = {
   id: string;
   meta: Record<string, unknown>;

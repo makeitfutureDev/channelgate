@@ -279,7 +279,7 @@ export async function answerHarnessSwitchChoice({ action, data, conversationId, 
 // writes its audit row. `actor` is the person whose message is re-run (the intake handling that
 // re-run admitted them) and `channelId` its conversation; the intake's own engine checks ran
 // before this is called. Throws the layer's refusal, in its own words.
-const KEPT: DoorPreserve = { whenBusy: "next-turn", effortKeep: "engine", engineCheck: "door" };
+const KEPT: DoorPreserve = { effortKeep: "engine", engineCheck: "door" };
 export async function pinHarnessChoice({ slug, threadKey, engine, meta, actor, channelId }: { slug: string; threadKey: string; engine: string; meta: Record<string, unknown>; actor: string; channelId: string }) {
   await changeSessionPin({ channelId, slug, threadKey, meta, actor }, resolvedChanges({ selection: { engine, licensePool: impliedLicensePool(engine, meta) } }), { door: "menu", source: "harness-switch-card", preserve: KEPT });
 }

@@ -46,21 +46,22 @@ export type CommandReply =
   /** `ticks` null: no loop was running. */
   | { kind: "loops-stopped"; ticks: number | null }
   | { kind: "compact-unsupported"; engine: string }
-  | { kind: "runtime-busy" }
   | { kind: "model"; selection: string; model: string; harnesses: readonly { id: string; label: string }[]; models: readonly string[]; licenseStep: boolean }
   /** The surface answers /model with its own picker; nothing was read from the text. */
   | { kind: "model-picker" }
   | { kind: "model-usage" }
-  | { kind: "model-saved"; selection: string; model: string }
+  // `working` (only ever true): the session had work when the change was stored. It is saved all
+  // the same: the request that is running finishes on what it started with.
+  | { kind: "model-saved"; selection: string; model: string; working?: true }
   | { kind: "harness-unlicensed"; harness: string }
   /** `licenses` null: the harness has one license here, so there is no choice. */
   | { kind: "license"; selection: string; harness: string; licenses: readonly LicenseOption[] | null }
   | { kind: "license-single"; harness: string }
   | { kind: "license-unknown"; problem: string; harness: string; licenses: readonly LicenseOption[] }
-  | { kind: "license-saved"; selection: string; inherited: boolean }
+  | { kind: "license-saved"; selection: string; inherited: boolean; working?: true }
   | { kind: "effort"; effort: string; available: readonly string[] }
   | { kind: "effort-unknown"; available: readonly string[] }
-  | { kind: "effort-saved"; effort: string }
+  | { kind: "effort-saved"; effort: string; working?: true }
   // The same three commands with the word `channel`: the conversation's default, shown and saved.
   // `keeps`: what the session it was asked in still runs on of its own (empty outside a session).
   | { kind: "model-default"; selection: string; model: string; harnesses: readonly { id: string; label: string }[]; models: readonly string[]; licenseStep: boolean }

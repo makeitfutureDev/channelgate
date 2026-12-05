@@ -25,14 +25,14 @@ export type SlackRuntimeDoor = "wizard" | "settings" | "shortcut" | "resume";
 const KEPT: Record<SlackRuntimeDoor, DoorPreserve> = {
   // The wizard keeps a session's effort while the harness knows it, and takes a model that is
   // one the license lists or a name of a known shape.
-  wizard: { whenBusy: "next-turn", effortKeep: "engine", modelCheck: "offered-and-shape", effortCheck: "listed", engineCheck: "door" },
+  wizard: { effortKeep: "engine", modelCheck: "offered-and-shape", effortCheck: "listed", engineCheck: "door" },
   // The Settings page keeps an effort while it fits the model that will run, and lists models
   // without refreshing them.
-  settings: { whenBusy: "next-turn", effortKeep: "model", modelCheck: "belongs", effortCheck: "listed", engineCheck: "door", staleModelList: true },
+  settings: { effortKeep: "model", modelCheck: "belongs", effortCheck: "listed", engineCheck: "door", staleModelList: true },
   // A shortcut names its own model and effort: nothing is kept.
-  shortcut: { whenBusy: "next-turn", effortKeep: "replace", modelCheck: "belongs", engineCheck: "door", staleModelList: true },
+  shortcut: { effortKeep: "replace", modelCheck: "belongs", engineCheck: "door", staleModelList: true },
   // `/resume` pins the license whose directory holds the adopted session, found by the lookup.
-  resume: { whenBusy: "next-turn", effortKeep: "engine", modelCheck: "belongs", engineCheck: "door", staleModelList: true },
+  resume: { effortKeep: "engine", modelCheck: "belongs", engineCheck: "door", staleModelList: true },
 };
 const DOORS: Record<SlackRuntimeDoor, { door: SettingDoor; source: string; surface: DoorContext["surface"] }> = {
   // A wizard card posted in a thread is a message everybody there sees.

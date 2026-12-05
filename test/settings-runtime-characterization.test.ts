@@ -32,7 +32,9 @@ type Rows = Record<string, string>;
 type Options = { intake?: "platform-ingest" | "slack-pipeline"; nativeRuntimePicker?: boolean; picked?: { license: string; also: string[] }; waiting?: () => { count: number; authors: string[] } };
 
 const ACTOR = "teams:runtime-nobody";
-const BUSY = "Wait for this session’s work to finish, or stop it, before changing its runtime.";
+// Said after a change that was saved while the session had work (owner decision 2: a change is
+// accepted while the session works, on every door).
+const WORKING = " This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting.";
 // The settings layer's own sentence for a write that found other rows than it was planned on (a
 // typed command has no General card to reopen).
 const STALE = "The settings of this session changed while you were choosing. Look at them again before applying your changes.";
@@ -239,21 +241,32 @@ test("/effort: a level of the session's model, and an unknown one", async () => 
   assert.deepEqual(await run(slug, "/effort bogus", meta), one({ kind: "effort-unknown", available: efforts }, `Choose an effort from: ${efforts.join(", ")}, default.`, { effort: "high" }));
 });
 
-test("a busy session refuses every change, and answers busy before it looks at the value", async () => {
+test("a session that is working takes every valid change, says when it applies, and refuses a wrong value for what it is", async () => {
   const { work } = severalLicenses();
   const slug = nextSlug(), meta = { engine: "codex" };
-  setThreadRuntimeOverrides(slug, "root", { engine: work.id, model: "gpt-6-sol", effort: "high" });
   const stored = { engine: work.id, model: "gpt-6-sol", effort: "high" };
-  const busy = one({ kind: "runtime-busy" }, BUSY, stored);
+  const pin = () => setThreadRuntimeOverrides(slug, "root", stored);
+  // Valid values are saved; the answer says the running request finishes on what it started with.
+  const saved: [string, Reply, string, Rows][] = [
+    ["/model claude", { kind: "model-saved", selection: "Claude Code", model: "", working: true }, "Session harness: Claude Code; model: inherited default.", { engine: "claude" }],
+    [`/model ${work.id}`, { kind: "model-saved", selection: "Codex · Work", model: "", working: true }, "Session harness: Codex · Work; model: inherited default.", { engine: work.id, effort: "high" }],
+    ["/license any", { kind: "license-saved", selection: "Codex · any license", inherited: false, working: true }, "Session license: Codex · any license.", { engine: "codex", license_pool: "any", model: "gpt-6-sol", effort: "high" }],
+    ["/license default", { kind: "license-saved", selection: "Codex · Default sign-in", inherited: true, working: true }, "Session license: inherited default (Codex · Default sign-in).", { model: "gpt-6-sol", effort: "high" }],
+    ["/effort low", { kind: "effort-saved", effort: "low", working: true }, "Session effort: low.", { ...stored, effort: "low" }],
+    ["/effort default", { kind: "effort-saved", effort: "", working: true }, "Session effort: inherited default.", { engine: work.id, model: "gpt-6-sol" }],
+  ];
+  pin();
   const release = await occupy(slug);
   try {
-    // Valid values.
-    for (const text of ["/model claude", "/model default", `/model ${work.id}`, "/license any", "/license default", "/effort low", "/effort default"]) {
-      assert.deepEqual(await run(slug, text, meta), busy, text);
+    for (const [text, reply, said, after] of saved) {
+      pin();
+      assert.deepEqual(await run(slug, text, meta), one(reply, `${said}${WORKING}`, after), text);
     }
-    // Invalid values: the answer is still "busy", never the value's own refusal.
-    for (const text of ["/model codex sonnet", "/model not-a-model", "/model a b c", "/license nope", "/license ,", "/effort bogus"]) {
-      assert.deepEqual(await run(slug, text, meta), busy, text);
+    // Invalid values: the value's own refusal, and nothing is stored.
+    pin();
+    for (const [text, kind] of [["/model codex sonnet", "model-usage"], ["/model not-a-model", "model-usage"], ["/model a b c", "model-usage"], ["/license nope", "license-unknown"], ["/license ,", "license-unknown"], ["/effort bogus", "effort-unknown"]]) {
+      const answered = await run(slug, text, meta);
+      assert.deepEqual([answered.replies.map((reply) => reply.kind), answered.rows], [[kind], stored], text);
     }
     // Reading stays open while the session works.
     assert.equal((await run(slug, "/model", meta)).replies[0].kind, "model");
@@ -262,22 +275,23 @@ test("a busy session refuses every change, and answers busy before it looks at t
   } finally { await release(); }
   // A request accepted for the session that has not entered its lane yet is work too.
   const waiting = () => ({ count: 1, authors: ["29:author"] });
-  for (const text of ["/model claude", "/license any", "/effort low", "/model not-a-model", "/license nope", "/effort bogus"]) {
-    assert.deepEqual(await run(slug, text, meta, { waiting }), busy, text);
-  }
-  // Idle again: the same texts are answered on their merits.
+  pin();
+  assert.deepEqual(await run(slug, "/effort low", meta, { waiting }), one({ kind: "effort-saved", effort: "low", working: true }, `Session effort: low.${WORKING}`, { ...stored, effort: "low" }));
+  // Idle again: no sentence about work.
+  pin();
+  assert.deepEqual(await run(slug, "/effort low", meta), one({ kind: "effort-saved", effort: "low" }, "Session effort: low.", { ...stored, effort: "low" }));
   assert.deepEqual(await run(slug, "/effort bogus", meta), one({ kind: "effort-unknown", available: [...effortsForModel(work.id, "gpt-6-sol") as string[]] },
-    `Choose an effort from: ${(effortsForModel(work.id, "gpt-6-sol") as string[]).join(", ")}, default.`, stored));
+    `Choose an effort from: ${(effortsForModel(work.id, "gpt-6-sol") as string[]).join(", ")}, default.`, { ...stored, effort: "low" }));
 });
 
 test("a session whose rows changed between the command's read and its save is refused as stale, in the layer's words", async () => {
   const { work, spare } = severalLicenses();
   const meta = { engine: "codex" };
-  // The session's waiting work is asked twice per saved change: at the start, and directly before
-  // the save. Another writer lands in between.
+  // The session's waiting work is asked once per saved change, after the change was planned and
+  // before the save (to word the answer). Another writer lands there.
   const raced = (write: () => void) => {
     let calls = 0;
-    return () => { if (++calls === 2) write(); return { count: 0, authors: [] }; };
+    return () => { if (++calls === 1) write(); return { count: 0, authors: [] }; };
   };
   const stale = one({ kind: "said", text: STALE }, STALE, { engine: "claude", model: "sonnet" });
   for (const text of ["/model codex gpt-6-sol", `/model ${spare.id}`, "/model default", "/license any", `/license ${work.id}`, "/license default"]) {

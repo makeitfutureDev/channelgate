@@ -198,7 +198,8 @@ export function threadSettingsBrowser(config: any, browser: any): { open(thread:
     if (answer.status === 200 && answer.data.ok) {
       const changed = Array.isArray(answer.data.changed) ? answer.data.changed : [];
       const notes = Array.isArray(answer.data.notes) ? answer.data.notes : [];
-      const text = changed.length ? [`Saved. ${changed.map((outcome: { said: string }) => outcome.said).join("; ")}.`, ...notes, "It applies from the next message in this thread."].join(" ") : "Nothing changed.";
+      // When the thread was working the server says so itself, in `notes`.
+      const text = changed.length ? [`Saved. ${changed.map((outcome: { said: string }) => outcome.said).join("; ")}.`, ...notes, ...(answer.data.working ? [] : ["It applies from the next message in this thread."])].join(" ") : "Nothing changed.";
       if (await load(state)) say(text);
       return;
     }

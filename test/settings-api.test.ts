@@ -106,7 +106,6 @@ test("POST settings changes through the service and answers a refusal with its c
       assert.deepEqual(await refused({ scope: "channel", changes: [{ key: RUNTIME_EFFORT, value: "high" }] }), [403, false, "door"]);
       assert.deepEqual(await refused({ scope: "channel", changes: [{ key: MEMORY, value: true }] }), [403, false, "card"]);
       assert.deepEqual(await refused({ scope: "channel", changes: [{ key: MEMORY, value: true }] }, { cardApproved: true }, PEOPLE.member), [403, false, "authority"]);
-      assert.deepEqual(await refused({ scope: "thread", changes: [{ key: RUNTIME_EFFORT, value: "medium" }] }, { preserve: { whenBusy: "refuse" }, lane: { ...fx.idleLane(), waiting: async () => ({ count: 1, authors: [] }) } }), [409, false, "busy"]);
       assert.deepEqual(await refused({ scope: "thread", changes: [{ key: RUNTIME_EFFORT, value: "medium" }], expected: { engine: "", model: "", effort: "xhigh" } }), [409, false, "stale"]);
       assert.equal((await metaOf(at.slug)).memory, false);
       assert.equal(fx.threadRows(at.slug, "root").effort, effort);

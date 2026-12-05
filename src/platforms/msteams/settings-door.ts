@@ -84,7 +84,7 @@ function admittedDoor(ctx: SettingsDoorContext): { door: DoorContext; refused():
       thrown = null;
       try { assertCurrentAuthorized(await ctx.authorize()); } catch (error) { thrown = { error }; throw error; }
     },
-    preserve: { whenBusy: "next-turn", effortKeep: "model", modelCheck: "belongs", effortCheck: "door", engineCheck: "door", selection: "door", staleModelList: true },
+    preserve: { effortKeep: "model", modelCheck: "belongs", effortCheck: "door", engineCheck: "door", selection: "door", staleModelList: true },
   };
   return { door, refused: () => thrown };
 }

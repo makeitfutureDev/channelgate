@@ -50,6 +50,8 @@ export type SettingsToolService = Pick<settings.SettingsService, "describeSettin
 
 const NO_ACCESS = "The person this turn runs for no longer has access to this conversation.";
 const NO_ORIGIN = "Settings can be reached only from a turn the gateway started: this run carries no origin.";
+// Said when the layer did not see the thread working (it then says so itself, in `notes`): the
+// turn that called this tool is running either way.
 const NEXT_MESSAGE = "It applies from the next message in this thread: the turn that is running now finishes on what it started with.";
 const PINNED = "The harness is now this thread's own choice: a turn here is no longer answered by the other harness when this one fails. `default` as the value removes it.";
 
@@ -129,6 +131,6 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
     if (!result.ok) return refused(refusalText(result.refusal));
     if (!result.changed.length) return ctx.text("Nothing changed: this thread already uses that.");
     const pinned = result.changed.some((outcome) => outcome.key === RUNTIME_HARNESS && Boolean(outcome.to));
-    return ctx.text([`Changed for this thread — ${result.changed.map((outcome) => outcome.said).join("; ")}.`, ...result.notes, NEXT_MESSAGE, ...(pinned ? [PINNED] : [])].join(" "));
+    return ctx.text([`Changed for this thread — ${result.changed.map((outcome) => outcome.said).join("; ")}.`, ...result.notes, ...(result.working ? [] : [NEXT_MESSAGE]), ...(pinned ? [PINNED] : [])].join(" "));
   });
 }

@@ -226,8 +226,9 @@ export function createVoiceSettings(options: VoiceSettingsOptions) {
     const result = await held.plan.commit();
     if (!result.ok) return { changed: false, say: `${result.refusal.text} Nothing was changed.` };
     if (!result.changed.length) return { changed: false, say: "Nothing changed: this thread already uses that." };
+    // When the thread was working the layer says so itself, in `notes`.
     return { changed: true, say: [`Changed for this thread: ${result.changed.map((outcome) => outcome.said).join("; ")}.`, ...result.notes,
-      "It applies from the next message in this thread; a request that is running finishes on what it started with."].join(" ") };
+      ...(result.working ? [] : ["It applies from the next message in this thread; a request that is running finishes on what it started with."])].join(" ") };
   }
 
   async function change(call: VoiceSettingsCall, args: { setting?: unknown; value?: unknown } | null | undefined): Promise<Answer> {

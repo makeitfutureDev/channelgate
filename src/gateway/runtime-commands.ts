@@ -5,8 +5,9 @@
 // each reads what the session (or the conversation) runs on the way a turn reads it
 // (session-selection.ts). With one it is a DOOR of the settings layer (src/gateway/settings/):
 // this file reads the typed text, hands the change to `changeSettings` and turns the result into
-// an answer. Whether the session is busy, which license a harness word means, what is kept of a
-// model and an effort, who may make the change and the write itself are the layer's. The answers
+// an answer. Which license a harness word means, what is kept of a model and an effort, who may
+// make the change and the write itself are the layer's; a change is accepted while the session
+// works, and the answer then says when it applies. The answers
 // are data: each chat surface words them (src/platforms/command-replies.ts,
 // src/slack/command-replies.ts).
 import { getChannelMeta } from "../config/store.js";
@@ -45,14 +46,13 @@ export function readRuntimeScope(arg: string): { scope: RuntimeScope; value: str
 // field is deleted by the owner decision DoorPreserve names for it.
 const KEPT: Record<RuntimeCommand, DoorPreserve> = {
   // A typed /model keeps the session's effort only when its license did not change.
-  model: { whenBusy: "refuse", modelCheck: "belongs", staleModelList: true, effortKeep: "model-if-same-licence" },
-  license: { whenBusy: "refuse", modelCheck: "belongs", staleModelList: true, effortKeep: "model" },
-  effort: { whenBusy: "refuse", modelCheck: "belongs", staleModelList: true, effortKeep: "model" },
+  model: { modelCheck: "belongs", staleModelList: true, effortKeep: "model-if-same-licence" },
+  license: { modelCheck: "belongs", staleModelList: true, effortKeep: "model" },
+  effort: { modelCheck: "belongs", staleModelList: true, effortKeep: "model" },
 };
-// The conversation's default by typed command: the same checks as the typed session commands, an
-// effort kept while it fits the model that will run, and no refusal while a session works — the
-// running request finishes on what it started with, later ones use the new default.
-const KEPT_DEFAULT: DoorPreserve = { whenBusy: "next-turn", modelCheck: "belongs", staleModelList: true, effortKeep: "model" };
+// The conversation's default by typed command: the same checks as the typed session commands and
+// an effort kept while it fits the model that will run.
+const KEPT_DEFAULT: DoorPreserve = { modelCheck: "belongs", staleModelList: true, effortKeep: "model" };
 
 /**
  * The intake that dispatched the command already admitted this message's author to the
@@ -94,7 +94,6 @@ function licenseNamedWithScopeWord(text: string, meta: CommandContext["meta"]): 
 function refused(refusal: SettingRefusal, scope: RuntimeScope): CommandReply {
   const detail = refusal.detail;
   switch (detail?.kind) {
-    case "busy": return { kind: "runtime-busy" };
     // The usage line names the form that was typed: with the scope word for the conversation's default.
     case "model-usage": return { kind: scope === "channel" ? "model-default-usage" : "model-usage" };
     case "harness-unlicensed": return { kind: "harness-unlicensed", harness: detail.harness };
@@ -138,12 +137,12 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
   // The typed text, as the changes it asks for. `saved` answers a session's change (`after` is
   // the session), `savedDefault` the conversation's (`after` is its default now).
   const changes: SettingChange[] = [];
-  let saved: (after: Selection) => CommandReply;
+  let saved: (after: Selection, working: { working?: true }) => CommandReply;
   let savedDefault: (after: Selection, keeps: SessionKeeps[]) => CommandReply;
   if (command === "effort") {
     const level = arg === "default" ? "" : arg.toLowerCase();
     changes.push({ key: RUNTIME_EFFORT, value: arg });
-    saved = () => ({ kind: "effort-saved", effort: level });
+    saved = (_after, working) => ({ kind: "effort-saved", effort: level, ...working });
     savedDefault = (_after, keeps) => ({ kind: "effort-default-saved", effort: level, keeps });
   } else if (command === "license") {
     // `default` drops the pin: the session follows the conversation again, the conversation the
@@ -152,8 +151,8 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
     changes.push({ key: RUNTIME_LICENSE, value: arg });
     // An unpinned session is described with the conversation's own selection; where the
     // conversation names no license, with the selection the session held when it was asked.
-    saved = (after) => (clearing ? { kind: "license-saved", selection: shown.described(after.engine, shown.inheritedPool), inherited: true }
-      : { kind: "license-saved", selection: after.described(), inherited: false });
+    saved = (after, working) => (clearing ? { kind: "license-saved", selection: shown.described(after.engine, shown.inheritedPool), inherited: true, ...working }
+      : { kind: "license-saved", selection: after.described(), inherited: false, ...working });
     savedDefault = (after, keeps) => ({ kind: "license-default-saved", selection: after.described(), inherited: clearing, keeps });
   } else {
     const parts = arg.split(/\s+/);
@@ -166,7 +165,7 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
     } else if (isEngineId(parts[0])) changes.push({ key: RUNTIME_HARNESS, value: parts.shift() });
     const model = parts.join(" ") === "default" ? "" : parts.join(" ");
     changes.push({ key: RUNTIME_MODEL, value: parts.join(" ") });
-    saved = (after) => ({ kind: "model-saved", selection: after.described(), model });
+    saved = (after, working) => ({ kind: "model-saved", selection: after.described(), model, ...working });
     savedDefault = (after, keeps) => ({ kind: "model-default-saved", selection: after.described(), model, keeps });
   }
 
@@ -195,5 +194,5 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
   // as they are stored with the ones it planned the change on (/model and /license replace the
   // selection; /effort writes its one row whatever the others hold).
   const result = await changeSettings({ scope: "thread", target: { channelId: context.channelId, slug, sessionKey, meta }, changes }, door);
-  await emit(result.ok ? saved(await sessionSelection(slug, sessionKey, meta)) : refused(result.refusal, scope));
+  await emit(result.ok ? saved(await sessionSelection(slug, sessionKey, meta), result.working ? { working: true } : {}) : refused(result.refusal, scope));
 }

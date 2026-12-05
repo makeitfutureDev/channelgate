@@ -78,9 +78,9 @@ export function adminDoor(): DoorContext {
     // rules are this door's own writer below (runtimePatch), not the layer's runtime writer, so
     // only `effortCheck` switches anything on a write (and what it switches is this door's variant
     // of "per-model": see the effort rule in runtimePatch), and `staleModelList` is read by the
-    // layer for the model choices. `whenBusy` and `modelCheck` describe the save and control
-    // nothing: a rule change made in the layer's writer or on these fields does not reach it.
-    preserve: { whenBusy: "next-turn", effortCheck: "per-model", modelCheck: "shape-any-licence", staleModelList: true },
+    // layer for the model choices. `modelCheck` describes the save and controls nothing: a rule
+    // change made in the layer's writer or on these fields does not reach it.
+    preserve: { effortCheck: "per-model", modelCheck: "shape-any-licence", staleModelList: true },
   };
 }
 

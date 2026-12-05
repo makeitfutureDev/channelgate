@@ -30,7 +30,7 @@ export function parseEngineDirective(text: string) {
 // The directive as a door of the settings layer (src/gateway/settings/). What it did before the
 // layer where another door did something else: the pin applies from the session's next turn, an
 // effort stays while the harness knows it, and the engine check is the surface's own (`validate`).
-const KEPT: DoorPreserve = { whenBusy: "next-turn", effortKeep: "engine", engineCheck: "door" };
+const KEPT: DoorPreserve = { effortKeep: "engine", engineCheck: "door" };
 
 type Options = {
   text: string;

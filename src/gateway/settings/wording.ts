@@ -48,6 +48,12 @@ export function changedNotice(outcomes: readonly SettingOutcome[], scope: Settin
   return `Settings changed for ${WHERE[scope]}: ${outcomes.map((outcome) => `${outcome.label} is now ${valueText(outcome.to)}`).join("; ")}.`;
 }
 
+/**
+ * Said with a change that was stored while its session had work: nothing is refused for that, on
+ * any door.
+ */
+export const WHILE_WORKING = "This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting.";
+
 /** A change made on values that are no longer the stored ones, where the store has no wording of its own. */
 export function staleText(scope: SettingScope): string {
   return `The settings of ${WHERE[scope]} changed while you were choosing. Look at them again before applying your changes.`;
