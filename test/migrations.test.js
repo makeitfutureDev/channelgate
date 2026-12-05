@@ -193,3 +193,42 @@ test("Later clock upgrade queues existing postponed roots without scanning open 
     assert.ok(rows.every((r) => r.later_marker === 0));
   } finally { db.close(); }
 });
+
+test("v70 re-binds the Activity rows of Teams and Google Chat accounts to their own chat system and leaves Slack's alone", () => {
+  const db = memoryDb();
+  try {
+    for (const migration of migrations.filter((item) => item.version <= 69)) {
+      migration.up(db);
+      db.exec(`PRAGMA user_version = ${migration.version}`);
+    }
+    const user = (id, data) => db.prepare("INSERT INTO users(user_id, data) VALUES(?, ?)").run(id, JSON.stringify(data));
+    user("U_SLACK", { approved: true });
+    user("29:teams", { approved: true });
+    user("aad-object-id", { approved: true, platform: "msteams" });
+    user("ana@example.com", { approved: true, platform: "googlechat", googleChatUserName: "users/1234" });
+    const owners = ["U_SLACK", "29:teams", "aad-object-id", "ana@example.com", "users/777", "U_GONE"];
+    const account = (id, owner, team, origin = "https://gw.example.com") => db.prepare("INSERT INTO activity_accounts(id, owner_id, team_id, origin) VALUES(?,?,?,?)").run(id, owner, team, origin);
+    const passkey = (id, accountId) => db.prepare("INSERT INTO activity_passkeys(id, account_id, public_key, counter, name, created_ms) VALUES(?,?,?,?,?,?)").run(id, accountId, new Uint8Array([1]), 3, "Laptop", 1);
+    owners.forEach((owner, i) => {
+      account(`a${i}`, owner, "T_WORK"); passkey(`k${i}`, `a${i}`);
+      db.prepare("INSERT INTO activity_sessions(id, owner_id, team_id, origin, cookie_hash, csrf, expires_at, created_at) VALUES(?,?,?,?,?,?,?,?)").run(`s${i}`, owner, "T_WORK", "https://gw.example.com", "h", "c", 9, 1);
+      db.prepare("INSERT INTO voice_calls(id, owner_id, team_id, started_ms, ended_ms, duration_ms, cost_usd, model, summary, reason, threads) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(`v${i}`, owner, "T_WORK", 1, 2, 1, 0, "m", "s", "hangup", "[]");
+    });
+    // The same Teams account under an earlier workspace id too: one passkey account survives.
+    account("a-old", "29:teams", "T_BEFORE"); passkey("k-old", "a-old");
+
+    runMigrations(db);
+
+    assert.equal(version(db), latest);
+    const expected = { U_SLACK: "T_WORK", "29:teams": "@msteams", "aad-object-id": "@msteams", "ana@example.com": "@googlechat", "users/777": "@googlechat", U_GONE: "T_WORK" };
+    for (const table of ["activity_sessions", "voice_calls", "activity_accounts"]) {
+      const rows = db.prepare(`SELECT owner_id, team_id FROM ${table} ORDER BY rowid`).all();
+      assert.deepEqual(Object.fromEntries(rows.map((row) => [row.owner_id, row.team_id])), expected, table);
+      assert.equal(rows.length, owners.length, table);
+    }
+    // Every re-bound passkey still belongs to its account, counter and all; the one that could not be re-bound is gone.
+    assert.deepEqual(db.prepare("SELECT id, account_id, counter FROM activity_passkeys ORDER BY id").all().map((row) => ({ ...row })),
+      owners.map((_, i) => ({ id: `k${i}`, account_id: `a${i}`, counter: 3 })));
+    assert.equal(db.prepare("SELECT count(*) AS n FROM activity_accounts WHERE id = 'a-old'").get().n, 0);
+  } finally { db.close(); }
+});

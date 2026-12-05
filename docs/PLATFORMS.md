@@ -332,8 +332,10 @@ short-circuit that.
   runtime tab and the typed `/model` and `/license` commands select harness, engine license, model
   and effort as described for `/model` under Microsoft Teams below. In spaces
   mention the bot before a typed command; configured registered slash-command events also work.
-  `/home` (the conversations you can talk in, your open conversations, an Activity sign-in link)
-  and `/pending` (the follow-up digest on demand) answer in a private message only the asker sees,
+  `/home` (the conversations you can talk in, your open conversations, an Activity sign-in link),
+  `/dashboard` (your own Activity sign-in link), `/call` (a private link to a voice call about
+  this conversation) and `/pending` (the follow-up digest on demand) answer in a private message
+  only the asker sees,
   in the same thread; register them as Chat slash commands too if you want them in the menu.
   Over the HTTP endpoint, `/settings` and `/secrets` post a private **Open settings** / **Open
   variables** launcher and the reply menu's **Variables** / **Settings** open the dialog directly;
@@ -681,7 +683,7 @@ Native settings dialogs are available; broadcast mentions remain unavailable.
   connections, skills, memory, reminders, schedules and background work. In channels and group
   chats, mention the bot with the command; quote the original message or bot reply in a group
   chat to address that session. Help is returned by the gateway before invoking an engine.
-- `/home` and `/pending` answer in the asker's personal chat with the app (Teams has no private
+- `/home`, `/dashboard`, `/call` and `/pending` answer in the asker's personal chat with the app (Teams has no private
   message inside a channel): the conversations they can talk in, their open conversations and an
   Activity sign-in link; or the threads waiting on their decision. The room only gets a pointer;
   a person who has not opened a personal chat with the app (or installed it for themselves) is

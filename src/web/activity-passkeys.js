@@ -17,7 +17,7 @@ function topLevel(response) {
 
 // Admin credentials can authenticate their linked user's Activity without minting admin sessions.
 // Activity-only credentials never acquire administrator authority.
-export function installActivityPasskeys(router, { context, authorize, issueSession, sendPage, getTeamId, version, now }) {
+export function installActivityPasskeys(router, { context, authorize, issueSession, sendPage, getTeamId, bindingOf = async () => getTeamId(), version, now }) {
   const pending = new Map();
   const limiter = createLoginLimiter({ freeAttempts: 10, baseDelayMs: 1000, maxDelayMs: 60_000, ttlMs: 60_000, globalMaxFailures: 500, globalWindowMs: 60_000 });
   const starts = new Map();
@@ -62,7 +62,7 @@ export function installActivityPasskeys(router, { context, authorize, issueSessi
       if (req.path.endsWith('/verify') && error.status !== 429) limiter.recordFailure(clientKey(req), now());
       // Never return verifier errors, credential material, or attacker-controlled assertions.
       res.status(error.status || 400).json({ error: error.status === 429 ? 'Too many requests. Try again shortly.' :
-        'Passkey request expired, was cancelled, or could not be verified. Try again, or open a new Dashboard link from Slack.' });
+        'Passkey request expired, was cancelled, or could not be verified. Try again, or open a new Dashboard link from your chat with the agent.' });
     }
   };
   async function managed(req) {
@@ -134,8 +134,12 @@ export function installActivityPasskeys(router, { context, authorize, issueSessi
     const key = activityKey || adminKey;
     const handle = activityKey ? key.account_id : account.userHandle;
     if ((activityKey && key.origin !== rp.origin) || response.response?.userHandle !== handle) reject(401);
+    // An administrator's passkey signs in the account it is linked to, on that account's own chat
+    // system. The default system keeps the workspace snapshot taken when the ceremony began, so a
+    // workspace switch still invalidates a ceremony already open in a browser.
+    const adminBinding = activityKey ? '' : await bindingOf(account.userId);
     const identity = activityKey ? { ownerId: key.owner_id, teamId: key.team_id, origin: key.origin, expiresAt: saved.expiresAt, credentialId: key.id } :
-      { ownerId: account.userId, teamId: saved.teamId, origin: rp.origin, expiresAt: saved.expiresAt,
+      { ownerId: account.userId, teamId: adminBinding === getTeamId() ? saved.teamId : adminBinding, origin: rp.origin, expiresAt: saved.expiresAt,
         adminAuth: { accountId: account.id, authVersion: account.authVersion, credentialId: key.id } };
     await authorize(identity);
     topLevel(response);

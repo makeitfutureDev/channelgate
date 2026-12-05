@@ -1,5 +1,98 @@
 # ChannelGate — Test Plan
 
+## The Activity dashboard opens from every chat system (0.7.1, 2026-12-05)
+
+Automated:
+- [x] `test/dashboard-everywhere.test.ts` (real Teams and Google Chat conversation surfaces,
+  scripted rosters, the router over HTTP): the binding of a session names one chat system; a call
+  target is accepted only in its chat system's own shape and only for an indexed thread; a
+  sign-in link is minted only for an approved account of the chat system it was asked from while
+  that system is connected (another system's id, an unknown or unapproved account, plain HTTP:
+  nothing); a Teams and a Google Chat person redeem their link into a session that lists their
+  own conversations, the link expires after ten minutes, and a grant bound to a chat system its
+  account is not on is refused (403) in six combinations; a session ends when its chat system
+  disconnects or its account loses approval. With Slack disconnected a linked Teams person still
+  lists Teams conversations (marked partly unavailable), a Slack session gets 403, and no Slack
+  row can be hidden or opened. A person with no linked accounts sees only their own chat system
+  on the feed, Skills, Automations and API tokens; an unlinked same-name, same-e-mail Slack
+  account is never consulted and gains nothing from either side. Subscription defaults and the
+  ROI default rate are refused for a non-admin Teams and Google Chat account even when the linked
+  Slack account is an administrator, and follow a promotion or demotion on the next request; a
+  write without the header token is refused. `/dashboard` and `/call` on all three chat systems
+  are answered only through the private path in five delivery states and never put a link in the
+  shared conversation. The launch rule refuses an unapproved or unknown account, voice calls off,
+  an unknown conversation, a conversation only a linked account may open and a member no longer
+  on the roster, each without minting. The Teams and Google Chat reply cards add Dashboard and
+  Call only when asked, sealed per kind, with no link in the card; a Teams click answers in a
+  private window and a Google Chat click in a card with one viewer, another person's button is
+  refused before anything is minted, and nothing is posted to the conversation. The call manager
+  binds a Teams thread for a member and refuses a non-member and another chat system's
+  conversation; over HTTP a `?call=` link opens bound to the Teams thread, `call/start` works
+  for a member's session, is 403 for a non-member and 400 for a malformed or unindexed target.
+  The Automations board and run list carry the run's stored Teams thread link, and none (never
+  a Slack-shaped one) where no link is stored. A Teams and a Google Chat session open their own
+  conversation on Skills, Automations (list, runs, pause) and API tokens and save its skill
+  selection; a malformed id, another chat system's conversation and, once off the roster, every
+  one of those reads and writes are 403. With the session cookie and Origin but no `X-CG-CSRF`
+  header (or a wrong one, or the token in the body) a write is 403. The Teams reply card keeps
+  every action set at six or fewer with Dashboard, Call and five referenced files, and still
+  shows three file buttons.
+- [x] `test/migrations.test.js` (v70): workspace-bound sessions, passkey accounts and call
+  receipts of Teams and Google Chat accounts (by stored record or id shape) become
+  "@<chat system>", passkeys keep their account and counter, Slack rows and unknown ids are
+  untouched, and a second passkey account of one owner that cannot be re-bound is removed.
+- [x] `test/activity-owner-link.test.js`: no router, a disconnected chat system, plain HTTP, an
+  unknown account and another chat system's account mint nothing.
+- [x] `test/command-registry.test.ts`: `/dashboard` and `/call` are control and personal commands
+  on every chat system.
+- [x] `test/activity.test.js`, `test/activity-passkeys.test.js`, `test/dashboard-viewers.test.ts`,
+  `test/voice-calls.test.js`, `test/teams-reply-menu.test.js`, `test/googlechat-controls.test.js`
+  and the other Activity suites: Slack behaviour unchanged.
+
+Live acceptance — engine-independent (signing in, listing and opening a call start no engine
+turn). **Not yet executed.** Fixture: the scratch testing gateway with its Public URL set, voice
+calls configured, and Slack, Microsoft Teams and Google Chat (HTTP endpoint connection)
+connected; tester A approved on each chat system with NO linked accounts; tester B approved on
+Teams only; one private test conversation per chat system that A is a member of and B is not.
+
+- [ ] **Slack (regression).** A opens Home → Activity and sends `@agent /dashboard` in a thread of the
+  test channel.
+  Pass: both give a link only A sees; it opens the dashboard listing A's Slack threads only.
+- [ ] **Microsoft Teams, command.** A types `/dashboard` in the Teams test channel. Pass: the
+  channel shows only a pointer, A's personal chat with the app holds the link, the dashboard
+  opens and lists A's Teams threads and no Slack or Google Chat thread; reopening the link after
+  ten minutes is refused.
+- [ ] **Microsoft Teams, buttons.** A asks the agent anything in the test channel, then presses
+  **📊 Dashboard** and **📞 Call** under the reply. Pass: each opens a window only A sees with
+  the link; **📞 Call** opens the dashboard with the call bound to that thread and the hang-up
+  transcript lands in it. B pressing the same buttons is told they belong to the person who
+  asked and gets no link.
+- [ ] **Google Chat, command and buttons.** The same two cases in the Google Chat test space.
+  Pass: the answer is a message or card marked visible only to A; nothing with a link is visible
+  to another member.
+- [ ] **Not a member.** B (Teams) types `/call` in a Teams conversation B was removed from, and
+  opens `…?call=<A's Teams conversation>` in B's own session. Pass: no link, and the call is
+  refused.
+- [ ] **Slack disconnected.** Disconnect Slack on the scratch gateway. Pass: A's Teams session
+  keeps listing Teams threads and can start a call there; A's Slack session is refused; after
+  reconnecting, Slack works again without a restart.
+- [ ] **Linked accounts.** An administrator links A's Teams account to A's Slack account. Pass:
+  both sessions list both chat systems' threads, each opening on its own chat system; removing
+  the link removes the other system's threads on the next refresh.
+- [ ] **Administrator actions.** A (not an administrator on Teams, administrator on Slack,
+  linked) opens Settings in the Teams session. Pass: no organization default can be changed.
+- [ ] **Own conversation on the other pages.** In the Teams session, then the Google Chat one, A
+  opens the test conversation on Skills, Automations and Settings → API tokens, saves the skill
+  selection unchanged and opens an automation's runs. Pass: each page opens and saves; B's
+  session cannot open that conversation.
+- [ ] **Signed in before the update.** On a gateway still running the previous build, A opens
+  Activity from `/home` on Teams and saves a passkey; then update and restart. Pass: A's open
+  dashboard tab keeps working, A can sign in with the passkey, and the Calls page still lists
+  A's earlier calls.
+- [ ] **Teams reply with three files.** A asks for an answer that names three workspace files
+  with voice calls on. Pass: the reply shows Dashboard and Call in one row and Files, Variables,
+  Settings and all three file buttons in the other.
+
 ## Activity Skills, Automations and API tokens list Teams and Google Chat conversations (0.7.1, 2026-12-05)
 
 Automated:
@@ -901,8 +994,8 @@ node --test test/chat-home-pending.test.js test/activity-owner-link.test.js test
   replaces it in place). Nothing waiting is answered in the personal chat; an unreachable personal
   chat is refused in the room without content; an unapproved guest is told the list is for
   approved users. Google Chat in a space → one private message in place with the list and without
-  the ✅ instruction. `createOwnerActivityUrl` mints a fresh HTTPS grant only while an Activity router
-  serves a connected workspace.
+  the ✅ instruction. `createAccountActivityUrl` mints a fresh HTTPS grant only for an approved
+  account of exactly the chat system that asked, while that chat system is connected.
 
 Live acceptance (engine-independent: no engine runs for either command — mark each case so; run it
 on a conversation set to Claude and once on Codex only to confirm nothing reaches the engine):

@@ -16,6 +16,15 @@ import { daemonTimeZone, isUtcZone, zonedStamp } from "../util/timezone.js";
 import { activityChannelName } from "../slack/home-threads.js";
 import { apiSourcesForChannel, apiSourceVisible, isApiSource, API_MAX_INFLIGHT } from "./api-run-history.js";
 import { conversationViewers } from "./dashboard-viewers.ts";
+import { getPlatformThread, platformThreadUrl } from "./platform-threads.js";
+import { parseConversationId } from "../platforms/ids.js";
+import { hasConversationSurface } from "../platforms/conversation-surface.ts";
+
+// The chat system's own stored link to a run's thread, where the gateway keeps one (the threads
+// it indexes itself, platform-threads.js). "" otherwise: the page then shows no link for that
+// run, and never builds one in another chat system's shape.
+const storedThreadLink = (channelId, thread) => (thread ? platformThreadUrl(getPlatformThread(channelId, String(thread))) : "");
+const withThreadLink = (channelId, run) => { const url = storedThreadLink(channelId, run?.thread); return url ? { ...run, url } : run; };
 
 // The synthetic conversation of channel-less API runs (api-runs.js API_CHANNEL_ID). Admin-only.
 const API_CHANNEL_ID = "cg-api";
@@ -138,9 +147,13 @@ export async function checkedConversation(access, userId, channelId, { viewers }
   }
   if (typeof channelId !== "string" || !channelId || channelId.length > 200) throw denied();
   const who = viewers || await conversationViewers(access, userId);
-  // The signed-in account's own chat system keeps its strict id shape; another chat system's id
-  // is only ever a lookup key for a stored conversation.
-  const stored = !who.own({ channelId }) || /^[A-Z0-9]{1,32}$/.test(channelId) ? await getChannelEntry(channelId) : null;
+  // The signed-in account's own chat system keeps a strict id shape: the default system's one
+  // fixed form for an id without a prefix, and for any other system an id that system's prefix
+  // and conversation surface recognize. Another chat system's id is only ever a lookup key for a
+  // stored conversation. Either way `who.in` below is what decides access.
+  const parsed = parseConversationId(channelId);
+  const shaped = parsed.id === channelId ? /^[A-Z0-9]{1,32}$/.test(channelId) : Boolean(parsed.id) && hasConversationSurface(parsed.platform);
+  const stored = !who.own({ channelId }) || shaped ? await getChannelEntry(channelId) : null;
   const entry = stored ? { ...stored, channelId } : null;
   const viewer = entry ? await who.in(entry) : null;
   if (!viewer) throw denied();
@@ -199,7 +212,8 @@ export function automationRuns(access, entry, scheduleId, userId = "") {
     if (s && !visible(s, access)) throw Object.assign(new Error("Automation denied"), { status: 403 });
   }
   return listScheduleRuns({ scheduleId, channelId: entry.channelId, limit: 30 })
-    .map((r) => visibleScheduleRun(r)).map((r) => ({ ...Object.fromEntries(RUN_FIELDS.map((k) => [k, r[k] ?? null])), thread: runThread(r) || null, problem: runProblem(r) }));
+    .map((r) => visibleScheduleRun(r)).map((r) => ({ ...Object.fromEntries(RUN_FIELDS.map((k) => [k, r[k] ?? null])), thread: runThread(r) || null, problem: runProblem(r) }))
+    .map((r) => withThreadLink(entry.channelId, r));
 }
 
 // The automation a viewer may CHANGE: visible to them, and theirs to change. An automation runs as
@@ -410,7 +424,8 @@ export async function automationBoard(access, userId, { days = 7, now = new Date
     if (who && !isApi) name += who.suffix(entry);
     const conv = { channelId: entry.channelId, name, personal: dm };
     const ctx = { access: viewer.access, userId: viewer.userId, users, now, sinceMs, historyStart, entry: isApi ? { ...entry, channelId: API_CHANNEL_ID } : entry, botName, liveApiRuns, roiSinceMs, monthSinceMs, defaultRate, apiRoi };
-    const items = [...sources.map((src) => boardItem(apiFacts(src, ctx), conv, ctx)), ...shown.map((s) => boardItem(scheduleFacts(s, ctx), conv, ctx))];
+    const items = [...sources.map((src) => boardItem(apiFacts(src, ctx), conv, ctx)), ...shown.map((s) => boardItem(scheduleFacts(s, ctx), conv, ctx))]
+      .map((item) => (item.lastRun ? { ...item, lastRun: withThreadLink(entry.channelId, item.lastRun) } : item));
     automations.push(...items);
     conversations.push({ ...conv, count: items.length, attention: items.filter((a) => a.attention).length });
   }
@@ -427,6 +442,7 @@ export async function automationBoard(access, userId, { days = 7, now = new Date
     viewer: { isAdmin: access.user?.isAdmin === true, adminConsole, userId: userId || "" },
     windowDays, generatedAt: now.toISOString(), botName,
     // The Slack workspace, so a row can open its conversation or its last run in the Slack app.
+    // A run on another chat system carries that system's own stored thread link (`lastRun.url`), or none.
     teamId: /^[A-Z0-9]{2,32}$/.test(String(teamId || "")) ? String(teamId) : "",
     kpis: { ...totals, costUsd: Math.round(totals.costUsd * 100) / 100, successRate: totals.judged ? totals.succeeded / totals.judged : null },
     totals: { days: BOARD_TOTAL_DAYS, runs: month.runs, costUsd: Math.round(month.costUsd * 100) / 100,

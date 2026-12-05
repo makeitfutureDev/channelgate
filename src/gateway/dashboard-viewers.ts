@@ -80,7 +80,12 @@ export function forgetListMemberships() { remembered.clear(); }
 
 async function surfaceAccess(identity: PersonIdentity): Promise<PersonAccess | null> {
   if (!hasConversationSurface(identity.platform) || !platformSupports(identity.platform, "memberRoster")) return null;
-  return conversationSurface(identity.platform).access(null, identity.userId);
+  const surface = conversationSurface(identity.platform);
+  // Through that chat system's own live connection, where it has one right now; without one the
+  // access check itself fails closed.
+  let client: unknown = null;
+  try { client = surface.connection()?.client ?? null; } catch { client = null; }
+  return surface.access(client, identity.userId);
 }
 
 export async function conversationViewers(access: PersonAccess, userId: string, deps: ViewerDeps = {}): Promise<ConversationViewers> {

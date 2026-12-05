@@ -19,7 +19,8 @@ import { googleChatHelpText, createGoogleChatHelpCard } from './help.js';
 import { buildGoogleChatSettings, handleGoogleChatSettings, createGoogleChatSettingsContext } from './settings.js';
 import { parseSettingsCommand, GOOGLE_CHAT_SETTINGS_USAGE } from './settings-commands.js';
 import { handleGeneral, generalRuntimeScopes } from '../msteams/settings-general.js';
-import { verifyMenuAction, menuActionData } from './reply-menu.js';
+import { verifyMenuAction, menuActionData, LAUNCH_KINDS } from './reply-menu.js';
+import { activityLaunch } from '../../gateway/dashboard-launch.ts';
 import { createGoogleChatDialogs } from './dialogs.ts';
 import { createGoogleChatModelDialog } from './model-dialog.ts';
 import { handlePlatformApproval } from '../../gateway/approvals.ts';
@@ -74,7 +75,7 @@ export function googleChatControlMessage(error) {
 
 // `conversation` is the live session lanes the ingest owns (boot.js shares one set): the queue
 // card's Steer interrupts the run that ingest started.
-export function createGoogleChatControls({ connector, conversation = createConversationControls(), authorize = googleChatWorkspaceContext, publicUrl = getPublicUrl, now = Date.now, log = console } = {}) {
+export function createGoogleChatControls({ connector, conversation = createConversationControls(), authorize = googleChatWorkspaceContext, publicUrl = getPublicUrl, now = Date.now, launch: launchFor = activityLaunch, log = console } = {}) {
   const states = new Map();
   const queue = createGoogleChatQueueControls({ connector, conversation, log });
   const harnessSwitch = createGoogleChatHarnessSwitchControls({ connector, log });
@@ -317,6 +318,20 @@ export function createGoogleChatControls({ connector, conversation = createConve
         const entry = await getChannelEntry(event.conversationId);
         const meta = entry && await getChannelMeta(entry.slug);
         if (!entry || !meta) throw controlError('Conversation no longer exists.');
+        // Dashboard and Call: a sign-in link minted for the person Google Chat says clicked,
+        // posted as a card only they can see. The shared rule decides (gateway/dashboard-launch.ts);
+        // a private post that fails is reported by the private error card below, never retried in public.
+        if (LAUNCH_KINDS.includes(sealed.kind)) {
+          const launch = await launchFor({ kind: sealed.kind, platform: connector.platform, userId: event.userId,
+            conversationId: event.conversationId, threadKey: sealed.sessionKey || '', connector });
+          const calling = sealed.kind === 'call', title = calling ? 'Call the agent' : 'Activity dashboard';
+          const viewer = event.userResourceName || event.raw?.senderName || event.userId;
+          if (!viewer) throw controlError('This button is unavailable here. Send /dashboard or /call in your direct message with me.');
+          await connector.postCard({ conversationId: event.rawConversationId, threadKey: event.threadKey, privateTo: viewer, text: title,
+            card: launch.ok ? chatCard(title, [chatText(calling ? 'Your private call link. It expires in 10 minutes; the call is logged into this conversation.' : 'A sign-in link for you only. It expires in 10 minutes.'),
+              chatButtons([chatLink(calling ? '📞 Call the agent' : 'Open my Activity', launch.url)])]) : chatCard(title, [chatText(launch.text)]) });
+          return;
+        }
         return await open({ message: { ...event, isDM: Boolean(meta.isDM), raw: { senderName: event.raw?.senderName || event.userResourceName || '' } },
           entry, meta, sessionKey: sealed.sessionKey, tab: sealed.kind === 'secrets' ? 'secrets' : 'general', relative: sealed.relative }, sealed.kind === 'file' ? 'file' : sealed.kind === 'files' ? 'files' : 'settings');
       }

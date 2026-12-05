@@ -368,8 +368,17 @@ export function automationBoardBrowser(config, browser) {
       title: (urls.thread ? "Open this run's thread in the Slack app" : "Open the conversation in the Slack app") + " · Ctrl/⌘-click opens it in the browser",
       onclick: (e) => { e.stopPropagation(); if (e.ctrlKey || e.metaKey) { e.preventDefault(); openSlack(urls, true); } } }, icon("ext"), label);
   }
+  // A run on another chat system: the link the server supplied from that system's own stored
+  // thread link, or none. Never a link built here in one chat system's shape.
+  const storedUrl = (url) => (typeof url === "string" && /^https:\/\/[^\s"'<>]+$/.test(url) ? url : "");
+  function storedLink(url, label) {
+    const href = storedUrl(url);
+    if (!href) return null;
+    return h("a", { class: "ab-link ab-slack", href, target: "_blank", rel: "noopener noreferrer", title: "Open this run's thread",
+      onclick: (e) => e.stopPropagation() }, icon("ext"), label);
+  }
   // The last run's own thread when it has one, else its conversation.
-  const lastRunLink = (a) => a.lastRun ? slackLink(a.channelId, a.lastRun.thread, a.lastRun.thread ? "Open last run" : "Open in Slack") : null;
+  const lastRunLink = (a) => a.lastRun ? slackLink(a.channelId, a.lastRun.thread, a.lastRun.thread ? "Open last run" : "Open in Slack") || storedLink(a.lastRun.url, "Open last run") : null;
   function toggle(a) {
     const busy = state.busy.has(keyOf(a) + ":update");
     if (a.kind === "API") return null;
@@ -388,6 +397,7 @@ export function automationBoardBrowser(config, browser) {
     const last = a.lastRun && slackUrls(a.channelId, a.lastRun.thread);
     if (last?.thread) items.push(["ext", "Open last run in Slack", () => openSlack(last)]);
     if (conv) items.push(["ext", "Open conversation in Slack", () => openSlack(conv)]);
+    if (!last && storedUrl(a.lastRun?.url)) items.push(["ext", "Open last run", () => browser.open(storedUrl(a.lastRun.url), "_blank", "noopener")]);
     if (a.canDelete) items.push(["trash", "Delete", () => remove(a), true]);
     const details = h("details", { class: "ab-menu", onclick: (e) => e.stopPropagation() });
     details.append(h("summary", { class: "ab-icon-btn", "aria-label": "More actions for " + a.title, title: "More actions" }, icon("dots")));
@@ -832,7 +842,7 @@ export function automationBoardBrowser(config, browser) {
         if (r.duplicates) body.append(h("p", { class: "ab-muted", text: plural(r.duplicates, "repeated call") + " with the same idempotency key answered with this run instead of starting another." }));
         if (r.request) body.append(h("p", { class: "ab-run-summary" }, h("b", { text: "Request: " }), r.request));
         if (r.summary) body.append(h("p", { class: "ab-run-summary", text: r.summary }));
-        const runLink = r.thread ? slackLink(a.channelId, r.thread, "Open this run in Slack") : null;
+        const runLink = (r.thread ? slackLink(a.channelId, r.thread, "Open this run in Slack") : null) || storedLink(r.url, "Open this run");
         if (runLink) body.append(h("p", { class: "ab-run-open" }, runLink));
         body.append(h("dl", { class: "ab-run-facts" },
           fact("Run id", h("code", { text: r.id })),

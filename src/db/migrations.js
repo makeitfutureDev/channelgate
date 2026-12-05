@@ -16,6 +16,7 @@ import { ensureMemoryFtsTable } from "./fts.js";
 
 import { threadTurnMigration } from "./thread-turn-migration.ts";
 import { turnAnswerMigration } from "./turn-answer-migration.ts";
+import { activityBindingMigration } from "./activity-binding-migration.ts";
 
 export const migrations = [
   {
@@ -1636,6 +1637,14 @@ export const migrations = [
         CREATE TRIGGER channel_meta_version_delete AFTER DELETE ON channel_meta
           BEGIN UPDATE channel_meta_version SET version = version + 1 WHERE id = 1; END;
       `);
+    },
+  },
+  {
+    version: 70,
+    up(db) {
+      // An Activity session, passkey account and call receipt of a Microsoft Teams or Google
+      // Chat account name that account's own chat system instead of the Slack workspace.
+      activityBindingMigration(db);
     },
   },
 ];

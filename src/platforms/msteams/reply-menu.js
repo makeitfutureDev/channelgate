@@ -1,5 +1,8 @@
-// The Teams reply menu — 📂 Files · 🔑 Variables · ⚙️ Settings plus one 📄 button per workspace
-// file the answer referenced — under the run-stats line, matching Slack's reply footer.
+// The Teams reply menu — 📂 Files · 🔑 Variables · ⚙️ Settings, 📊 Dashboard and (while the
+// gateway offers voice calls) 📞 Call, plus one 📄 button per workspace file the answer
+// referenced — under the run-stats line, matching Slack's reply footer. Dashboard and Call carry
+// no link: the click opens a window only the clicker sees, with a sign-in link minted for them
+// (src/gateway/dashboard-launch.ts).
 //
 // Unlike the /files and /settings launchers, these buttons hold no server-side state: they must
 // keep working on old replies and across restarts. Each button carries its conversation, session,
@@ -12,10 +15,12 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { getDb, metaGet } from '../../db/index.js';
 
-export const MENU_KINDS = Object.freeze(['files', 'secrets', 'settings', 'file']);
+export const MENU_KINDS = Object.freeze(['files', 'secrets', 'settings', 'file', 'dashboard', 'call']);
+/** The kinds whose click answers with the clicker's own private Activity sign-in link. */
+export const LAUNCH_KINDS = Object.freeze(['dashboard', 'call']);
 export const MAX_MENU_FILE_BUTTONS = 3;
 const KEY = 'teams_reply_menu_key';
-const LABELS = { files: '📂 Files', secrets: '🔑 Variables', settings: '⚙️ Settings' };
+const LABELS = { files: '📂 Files', secrets: '🔑 Variables', settings: '⚙️ Settings', dashboard: '📊 Dashboard', call: '📞 Call' };
 let cachedKey = null;
 
 function menuKey() {
@@ -49,7 +54,8 @@ const button = (title, data) => ({ type: 'Action.Submit', title: String(title).s
 
 // The answer stays in activity text so its Markdown and mention entities keep their normal
 // rendering; only the footer needs native small type, which Markdown cannot produce.
-// The card body is the stats line (when present) followed by the fixed menu and the file buttons.
+// The card body is the stats line (when present) and the Dashboard/Call row (when offered),
+// followed by the fixed menu and the file buttons.
 export function replyMenuCard({ footer = '', menu = null } = {}) {
   const body = [{ type: 'Container', minHeight: '8px', items: [] }];
   if (footer) body.push({ type: 'TextBlock', text: String(footer), size: 'Small', isSubtle: true, wrap: true, spacing: 'None' });
@@ -57,6 +63,11 @@ export function replyMenuCard({ footer = '', menu = null } = {}) {
   if (menu?.conversationId) {
     const base = { conversationId: menu.conversationId, sessionKey: menu.sessionKey, authorId: menu.authorId };
     for (const kind of ['files', 'secrets', 'settings']) actions.push(button(LABELS[kind], menuActionData({ kind, ...base })));
+    // Offered only where the turn asked for them (`menu.dashboard`, `menu.call`), in their own
+    // row of the body: Teams renders no more than six actions in one set, and the card's own set
+    // is already full with the three fixed buttons and three files.
+    const launch = LAUNCH_KINDS.filter(kind => menu[kind] === true).map(kind => button(LABELS[kind], menuActionData({ kind, ...base })));
+    if (launch.length) body.push({ type: 'ActionSet', spacing: 'Small', actions: launch });
     for (const file of (menu.files || []).slice(0, MAX_MENU_FILE_BUTTONS)) {
       actions.push(button(`📄 ${file.name}`, menuActionData({ kind: 'file', ...base, relative: file.relative })));
     }

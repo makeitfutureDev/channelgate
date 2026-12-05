@@ -23,6 +23,26 @@
 - Internal: the stopped-request context, the automatic resume, the empty-result rule and the
   delivery rule live once in the shared turn lifecycle; the lifecycle traces record posts and
   audit events as one ordered list.
+- Activity dashboard: it now opens from Microsoft Teams and Google Chat, not only from Slack, and
+  it no longer needs Slack to be connected. Type `/dashboard` (or `/home`; in a Slack channel
+  mention the agent first, as for `/home`) to get your own
+  sign-in link, or press **📊 Dashboard** under an agent reply; `/call` and **📞 Call** give a
+  private link that opens a voice call on that conversation's thread, on any of the three chat
+  systems. The link is only ever sent privately (Slack: a message only you see; Google Chat: a
+  private message or card; Teams: your personal chat, or a window only you see), is for the
+  account that asked, expires after ten minutes, and is refused for anyone not approved.
+  You are signed in as that one account: you see its chat system's conversations, plus those of
+  the accounts an administrator linked to you on the Users page. Accounts are never matched by
+  name or e-mail. Administrator-only actions follow the signed-in account's own current role.
+  While one chat system is disconnected its conversations are hidden and a session signed in
+  from it is refused; the others keep working. Rows on the Automations board link to the run's
+  thread on its own chat system.
+  A Teams or Google Chat person who already signed in through `/home` keeps their session,
+  passkeys and call history: one database migration (70) moves those rows to the account's own
+  chat system.
+  On Teams and Google Chat the Dashboard and Call buttons under a reply work only for the person
+  who asked (others type the command). On Google Chat the buttons need the HTTP endpoint
+  connection; over Pub/Sub use the typed commands.
 - Activity dashboard: the Skills, Automations and Settings → API tokens pages now list Microsoft
   Teams and Google Chat conversations too, named with their chat system. A conversation there is
   shown only to a person whose linked account on that chat system is approved, admitted by the

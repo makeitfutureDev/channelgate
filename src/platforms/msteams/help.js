@@ -38,6 +38,8 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/sendfile <path>` — Open a workspace file for download from this conversation.',
         '`/home` — Your conversations, open work and Activity link, sent to our personal chat.',
         '`/pending` — Threads waiting on your decision, sent to our personal chat.',
+        '`/dashboard` — Your own sign-in link to the Activity dashboard, sent to our personal chat.',
+        '`/call` — A private link that opens a voice call with the agent about this conversation (when voice calls are enabled), sent to our personal chat.',
       ] },
       { title: 'Your current session', rows: [
         '`/status` — See the harness, model, effort and active/queued requests.',
