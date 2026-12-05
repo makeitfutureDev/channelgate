@@ -187,7 +187,13 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   conversation and thread checks and acts as the account the person holds on the conversation's
   chat system; `src/web/activity-settings-panel.ts` is the browser side) and the Gemini voice's
   `read_settings` / `change_setting` (`src/gateway/voice/settings-tools.ts`, the voice door:
-  the thread the call is in, as the account the conversation service admitted) go through the layer;
+  the thread the call is in, as the account the conversation service admitted) and the admin
+  dashboard's conversation editor (`src/web/admin-runtime-door.ts`, the admin door at
+  conversation scope: the runtime keys of `PUT /api/channels/:id/meta` and `PUT /api/dms/:id`
+  become one prepared change folded into the route's own audited write, with this door's own
+  writer for the save rules it still keeps; the layer's two reads are mounted for the admin
+  session under `/api/channels/:id/settings`, and `ui/admin/admin-ui-conversation-runtime.ts`
+  is the browser side) go through the layer;
   every other door still writes through its own code until its slice re-points it. The layer never calls `isAuthorized` and imports no chat
   system, nothing from `src/web/` and nothing from `src/mcp/`. A new setting is a definition and
   its writer's plan; a new door is a `DoorContext`, never a second copy of a rule.

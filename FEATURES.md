@@ -1,5 +1,54 @@
 # ChannelGate — Features
 
+## The admin dashboard changes what a conversation runs on through the settings layer (0.7.1, 2026-12-05)
+
+The conversation editor of the admin dashboard (a channel's and a direct message's **Runtime**
+controls: harness, license, the licenses to move to, model and effort) is a door of the settings
+layer (`src/gateway/settings/`), like the typed commands, the Activity page, the voice agent and
+the agent's tool. It works the same for a conversation on Slack, Microsoft Teams and Google
+Chat, with Claude Code and with Codex: the page talks to the gateway, never to a chat system,
+and starts no harness.
+
+- **Save is one request, as before.** The editor still sends its whole form with
+  `PUT /api/channels/:channelId/meta` (a direct message: `PUT /api/dms/:channelId`). The four
+  runtime keys of that body (`engine`, `licensePool`, `model`, `effort`) are handed to the layer
+  as one prepared change at conversation scope and folded into the route's own audited write:
+  one `channel_meta_changed` row per save with actor and source `admin-ui`, written after the
+  folder work, and `503` with `saved: true` when that work fails. The door is
+  `src/web/admin-runtime-door.ts`; who acts is the signed-in admin session (the console, not a
+  chat account).
+- **Reads through the layer.** `GET /api/channels/:channelId/settings` (what the door shows for
+  the conversation) and `GET /api/channels/:channelId/settings/options` (one setting's choices
+  for a draft of the form) answer only a signed-in admin session, for any conversation's id.
+  The editor's model and effort controls ask them for the license the picker shows and ask again
+  when the license or the model changes (`ui/admin/admin-ui-conversation-runtime.ts`, served as
+  `public/admin-ui-conversation-runtime.js`). They are reads: the layer's change route is not
+  mounted for this door, because the editor saves everything with the one request above.
+- **An effort is checked against the chosen model (owner decision 11).** A save that pairs an
+  effort with a model that does not take it is refused: `effort "none" is not supported by the
+  selected Codex model` (400, nothing stored). With no model chosen the effort must be one of
+  the harness's list. Before, any word of one fixed list was stored and ignored when the
+  conversation ran. The editor's effort control already offers only the levels of the chosen
+  model, so this is seen by a script or a stale page. A pairing that was stored before this rule
+  stays on a save that changes neither the model nor the effort.
+- **A new default on the Settings form moves what follows it (owner decision 11).** Saving
+  another *Default license* on the gateway Settings form now does what **Make default** does
+  (`makeDefaultLicense`): every unpinned thread of a conversation without a license of its own
+  moves on its next message, and `engine_default_changed` is logged with the default it replaced,
+  the new one, the number of threads moving and the author `admin-ui`. The form still stores the
+  default, its further licenses and the rest of its fields in one save. Before, such a save
+  moved only new threads, and wrote no such event. The form asks no extra confirmation.
+- **Recorded limits.** The harness and license controls and every stored value are still drawn
+  from the page's own data: the picker offers what the approved-harness lock *on the card*
+  admits, saved or not, and the layer reads the stored record only. With no model chosen the
+  effort control shows the harness's whole list from the page's data (the layer answers for the
+  model that would run). A template and the gateway Settings form have no conversation to ask
+  about and keep the page's lists. The rules of this door that differ from the other doors
+  (a stored license that was since switched off can be saved again; a stored model its license
+  cannot serve stays on an unrelated save; the licenses to move to are stored as sent) are kept
+  until the runtime-rules slice applies owner decision 15.
+  → TEST-PLAN: The admin dashboard changes what a conversation runs on through the settings layer.
+
 ## Typed `/model`, `/license` and `/effort` on every chat system, for a session and for the conversation's default (0.7.1, 2026-12-05)
 
 One grammar on Slack, Microsoft Teams and Google Chat, with Claude Code and with Codex (the
@@ -1450,7 +1499,10 @@ dropped when it changes) and moves every conversation that follows the default:
 - channels whose own license is set and threads pinned to a license keep theirs.
 Re-applying the current default moves threads that are still on another license. The change is
 audited as `engine_default_changed` (from, to, threads moving, author). It is refused with the
-reason, and nothing changes, for a license that cannot be the default.
+reason, and nothing changes, for a license that cannot be the default. Saving another default on
+the gateway Settings form moves the same conversations and writes the same event (the form's own
+save stores the default; see "The admin dashboard changes what a conversation runs on through the
+settings layer").
 
 **Hard-coded** (`licenseDefaultFacts`): each card and row says *Hard-coded in N channels · M
 pinned threads* (or *Not hard-coded to any channel or thread*). A channel counts when its own

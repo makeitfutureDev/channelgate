@@ -1,5 +1,88 @@
 # ChannelGate — Test Plan
 
+## The admin dashboard changes what a conversation runs on through the settings layer (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/admin-runtime-characterization.test.ts test/admin-runtime-reads.test.ts test/settings-default-license.test.ts test/channel-runtime-reset.test.js test/engine-licenses-web.test.js test/channel-engines-web.test.js test/default-license.test.js test/engine-enable-api.test.js
+CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-tests.mjs test/admin-conversation-runtime-browser.test.ts test/channel-engine-picker-browser.test.js test/workspace-conflict-browser.test.js
+npm run check:types   # includes node scripts/build-admin.ts --check
+```
+
+- [x] `admin-runtime-characterization` (written and passing BEFORE the move, unedited by it):
+  one PUT per case against a fresh conversation, on the channel route and on the direct-message
+  route, recording the HTTP status and body, the four stored fields and the audit rows. All four
+  keys, trimming, a conversation with no record yet; a stored model the new license cannot serve
+  dropped, a new one refused, a stale stored one kept on an unrelated save; a model only another
+  license lists refused on a license that does not serve it and accepted on its own; every form
+  of the licenses to move to; a license that never signed in, one nobody has, one switched off
+  (refused when newly named, saved again when already stored); the approved-harness lock judged
+  on the record the save writes, with the two routes' different order of refusals; a folder
+  that cannot be written (channel: 503 with `saved: true` and no audit row; direct message:
+  500). The effort cases were recorded again for owner decision 11 and nothing else moved: an
+  effort the chosen model does not take and one the harness does not list are refused, a new
+  model beside a stored effort it does not take is refused, a stored pairing stays when sent
+  back unchanged.
+- [x] `admin-runtime-reads`: the two read routes answer 401 without a session, with a cookie
+  that is no session and with the run API's key, and 200 for the signed-in admin; the four
+  runtime settings at conversation scope and none at thread scope; 404 for an unknown
+  conversation; a direct message's id answers; the layer's change route is not mounted (404,
+  nothing stored, no audit row); a setting's choices follow the license of the draft. The
+  generated browser module against the real routes: the model and effort choices reload for
+  another license, an answer that arrives after the picker moved on is dropped, answers are
+  asked once per license, and where the layer does not answer nothing is painted. The generated
+  file is the one the source builds.
+- [x] `settings-default-license`: a new default saved on the Settings form logs one
+  `engine_default_changed` (from, to, threads moving, author `admin-ui`) and marks the unpinned
+  thread of a following conversation, not a pinned thread or a conversation with its own
+  license; a license switched on and made the default in one save; an unchanged default and a
+  refused or stale save move nothing and log nothing.
+- [x] Unedited and passing: `channel-runtime-reset`, `engine-licenses-web`,
+  `channel-engines-web`, `default-license`, `engine-enable-api`.
+- [x] Chromium (2026-12-05, headless, `CG_BROWSER_MODULE=<playwright-core index.mjs>`):
+  `admin-conversation-runtime-browser` opens a conversation in the real page against the real
+  admin API. The model and effort controls show what the page's own lists hold, read through
+  the layer for the stored license; choosing another harness reloads the models, choosing a
+  model with efforts of its own reloads the efforts; Save sends `engine`, `licensePool`, `model`
+  and `effort` as before and they are stored; every read of the layer answered 200 and no page
+  error. `channel-engine-picker-browser` and `workspace-conflict-browser` pass unedited.
+
+Live acceptance (not yet executed; engine-independent in what the page does, run once with a
+conversation on Claude Code and once with one on Codex because the model and effort lists and
+the refusals differ per harness). Fixture: the test gateway's admin dashboard, signed in as an
+administrator; one private test channel and one direct message, each with at least one earlier
+thread; a second signed-in license of one harness for case 6.
+
+1. Open the test channel in the dashboard, **Runtime**. Pass: harness, license, model and effort
+   show the stored values, and the model and effort lists are the ones shown before this change.
+2. Choose the other harness. Pass: the model list becomes that harness's, a model of the first
+   harness is no longer selected, the effort list is that harness's.
+3. Choose a model that has efforts of its own (Codex: one that does not take `none`). Pass: the
+   effort list shrinks to that model's levels. Choose an effort and **Save**. Pass: saved; the
+   conversation's next new thread runs on that harness, model and effort (`/status`), and Audit
+   shows one `channel_meta_changed` row by `admin-ui` naming the keys that moved.
+4. Save again without changing anything. Pass: saved, no new audit row.
+5. With a script or the browser console, send `PUT /api/channels/<id>/meta` with that model and
+   an effort it does not take. Pass: 400 `effort "<level>" is not supported by the selected
+   <harness> model`, nothing stored, no audit row.
+6. Narrow **Approved harnesses** on the card to one harness and, in the same save, choose a
+   license of it as the default. Pass: saved in one request. Choose a license the lock leaves
+   out with a script. Pass: 403 with the lock's own sentence.
+7. Repeat 1 to 4 in the direct message's editor.
+8. Gateway **Settings**, *Default license*: with a thread that has a session on the current
+   default in a conversation without a license of its own, choose another default and **Save**.
+   Pass: saved; Audit shows `engine_default_changed` with the old and the new default and one
+   thread moving; the thread's next message runs on the new default; a pinned thread and a
+   conversation with its own license stay where they were. Save the form again unchanged: no
+   further event.
+9. Regression: **Reset runtime** for all conversations, a conversation template's editor and
+   the Settings form's per-harness default model and effort behave as before.
+
+QA registry (owed, not yet done): cases 1 to 9 exist only here. Before this slice is called
+complete, whoever lands the wave adds them to the QA registry (the Testing ChannelGate app)
+for Claude Code and for Codex with the fixtures above.
+
 ## A voice call shows and changes what its thread runs on (0.7.1, 2026-12-05)
 
 Automated:

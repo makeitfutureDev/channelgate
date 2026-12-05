@@ -2,6 +2,24 @@
 
 ## 0.7.1 — in development
 
+- Changed (admin dashboard): the conversation editor refuses an effort the chosen model does not
+  take (`effort "none" is not supported by the selected Codex model`); such a pairing used to be
+  stored and ignored when the conversation ran. The editor already offers only the chosen
+  model's levels, so this is seen by a script or a stale page. A pairing stored earlier stays
+  until the model or the effort is changed.
+- Changed (admin dashboard): saving another *Default license* on the gateway Settings form now
+  moves what follows the default, as **Make default** does: the unpinned threads of every
+  conversation without a license of its own move on their next message, and
+  `engine_default_changed` is logged. Before, such a save moved only new threads.
+- Internal: the admin dashboard's conversation editor is a door of the settings layer. Its two
+  saves hand `engine`, `licensePool`, `model` and `effort` to the layer and fold the prepared
+  change into the write they already make (`src/web/admin-runtime-door.ts`); the admin router
+  serves the layer's reads for one conversation (`GET /api/channels/:channelId/settings` and
+  `.../settings/options`, admin session only), and the editor's model and effort controls ask
+  them (`ui/admin/admin-ui-conversation-runtime.ts`). Stored records, answers and audit rows of
+  a save are unchanged apart from the effort rule above. `makeDefaultLicense` takes the default a
+  caller's own save replaced. `src/web/routes/helpers.js` and `settings.js` import the model-shape
+  check from `src/engines/`, so the layer-import baseline shrinks by two.
 - Fixed: tightening a conversation's access no longer removes the members somebody chose, and
   never locks out the person doing it. Setting a conversation to *Admins only* or *Locked*
   used to keep only the organization admins and the people ticked in that same save. That is
