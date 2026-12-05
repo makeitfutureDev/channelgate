@@ -2,7 +2,7 @@
 // reads (src/engines/events.ts). The texts each chat surface makes of a status are pinned,
 // byte for byte, in turn-status-surfaces.test.js.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { isTurnEvent, isTurnEventOf, TURN_EVENT_KINDS, type TurnEvent } from "../src/engines/events.ts";
 import { INITIAL_TURN_STATUS, statusFor, type TurnStatusInput } from "../src/gateway/turn-status.ts";
@@ -105,6 +105,7 @@ test("the subagent tally keys a child without any id by its name", () => {
 const EMITTERS = [
   "src/engines/stream.js", "src/engines/claude.js", "src/engines/persistent-session.js", "src/engines/codex.js",
   "src/engines/qwen.js", "src/engines/watchdog.js", "src/engines/loop-wakeup.js", "src/gateway/run.js",
+  ...readdirSync(new URL("../src/gateway/run-attempts/", import.meta.url)).map((name) => `src/gateway/run-attempts/${name}`),
 ];
 const NOT_EVENTS: Record<string, string> = {
   turn: "a runtime lease or a liveness mark",
@@ -114,6 +115,8 @@ const NOT_EVENTS: Record<string, string> = {
   runtime_resource: "Codex's live failure classification",
   authentication: "Codex's live failure classification",
   usage_limit: "an ask-before-switching failure kind",
+  own: "an attempt plan: the turn's own license",
+  takeover: "an attempt plan: a license or harness taking the turn over",
 };
 
 test("every event kind the runners and the orchestrator emit is in the typed union", () => {

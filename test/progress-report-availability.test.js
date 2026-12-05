@@ -28,7 +28,12 @@ test("runMessage defaults progress report off and threads the opt-in through bot
   // The scoped handler is one of the turn's facts, and both attempts (the turn's own and a
   // takeover's) build their context from those facts (gateway/attempt-context.ts).
   assert.match(run, /const attemptTurnFacts = \(\) => \(\{[\s\S]*?onEvent: scopedOnEvent/);
-  assert.equal((run.match(/validateRunContext\(buildAttemptContext\(attemptTurnFacts\(\), \{/g) || []).length, 2);
+  // ONE attempt function hands those facts to the harness (run-attempts/attempt.ts): the turn's own
+  // attempt and a takeover's are the same call, and the orchestrator has no second one.
+  const attempt = await source("src/gateway/run-attempts/attempt.ts");
+  assert.equal((attempt.match(/validateRunContext\(buildAttemptContext\(io\.attemptTurnFacts\(\), \{/g) || []).length, 1);
+  assert.match(run, /io: \{[\s\S]*?attemptTurnFacts,/);
+  assert.doesNotMatch(run, /buildAttemptContext\(|\.run\(validateRunContext/);
 });
 
 test("run event boundary suppresses hidden progress reports without dropping ordinary progress", () => {
