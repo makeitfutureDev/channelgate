@@ -5415,6 +5415,21 @@ rules are unchanged; this slice moves the voice rules from prompt text into gate
   Inaccessible destinations return 403 and foreign calls 404 without changing the current binding;
   missing CSRF is refused. Hang up and verify the summary lands in the final thread. Track the
   live speech and dual-engine results separately from fixture tests; unexecuted cases remain pending.
+- Gemini 4 Live as the default voice model (2026-12-05). Automated:
+  `test/voice-gemini-live.test.js` — `gemini-4-live` is the default and first in both the settings
+  and the session model lists, `gemini-3.8-live` stays selectable, its rates equal 3.8 Live's, and
+  the setup message carries no `thinkingConfig`/`thinkingLevel`/`thinkingBudget`, `proactivity` or
+  `enableAffectiveDialog` (Gemini 4 Live keeps BLOCKING calls and response scheduling only without
+  a thinking level, and rejects the other two). Live acceptance — engine-independent for the voice
+  lane, but the dispatched task runs once on Claude and once on Codex: Settings → Voice calls shows
+  `gemini-4-live` selected on an install with no stored model (and on one that stored 3.8 Live
+  after selecting it), voice Kore. Start a call from the Activity dashboard bound to a Worker test
+  thread; pass when the call connects (no setup error), the voice answers in Kore, the transcript
+  rows appear, "what's open for me?" lists conversations (a BLOCKING tool), "create a file
+  hello.txt saying hi" dispatches a caller-authored task whose result is spoken when it lands
+  (NON_BLOCKING + `WHEN_IDLE` scheduling), a call kept open past Google's session limit resumes
+  without dropping, and the hang-up usage row records `gemini-4-live` with a non-zero cost. Fail
+  on a setup rejection, an unknown-voice error, a silent tool result or a lost call on `goAway`.
 - Automated: `test/voice-gemini-live.test.js` drives the Gemini Live client with a fake
   WebSocket (setup message shape and `NON_BLOCKING` declarations, binary/typed-array/Blob frame
   decoding, audio only after `setupComplete`, audio/transcript/interruption/tool events,
