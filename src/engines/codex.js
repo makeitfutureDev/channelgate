@@ -691,14 +691,17 @@ export function codexSpawnDropsCapabilities({ target = null, cwd = "", dangerous
 }
 
 // Build `codex exec` argv. `outFile` receives the final agent message (authoritative content).
-export function buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSessionId = "", cwd, dangerouslySkip, writable = false, networkMode = "off", clean = false, autoApprove = false, composioUserEndpoint = null, composioEndpoint = null, composioUserToken = "", composioToken = "", makeToolboxUrl = "", makeToolboxKey = "", customMcps = {}, secretBundlePath = "", codexMcpPolicy = null, gatewayCapability = "", gatewayFsRoot = "", gatewayWorkspaceRoot = "", progressReport = false, model = "", effort = "", personalSkills = null, pluginSkills = null, attachments = [], target = null, outFile, headerHelpers = [], provider = null }) {
+export function buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSessionId = "", ephemeral = false, cwd, dangerouslySkip, writable = false, networkMode = "off", clean = false, autoApprove = false, composioUserEndpoint = null, composioEndpoint = null, composioUserToken = "", composioToken = "", makeToolboxUrl = "", makeToolboxKey = "", customMcps = {}, secretBundlePath = "", codexMcpPolicy = null, gatewayCapability = "", gatewayFsRoot = "", gatewayWorkspaceRoot = "", progressReport = false, model = "", effort = "", personalSkills = null, pluginSkills = null, attachments = [], target = null, outFile, headerHelpers = [], provider = null }) {
   const runtimeTarget = runtimeTargetOr(target, cwd);
   const isolated = isIsolatedTarget(runtimeTarget);
   const helper = (name) => runtimeTarget.runtime.helperCommand(runtimeTarget, name);
   if (!["off", "on"].includes(networkMode)) throw new Error(`Unknown Codex network mode: ${networkMode}`);
   const resuming = !isNewSession || Boolean(forkSourceSessionId);
   const base = forkSourceSessionId ? ["exec", "fork", forkSourceSessionId] : isNewSession ? ["exec"] : ["exec", "resume", sessionId];
-  const args = [...base, "--json", "--skip-git-repo-check", "-o", outFile];
+  // An EPHEMERAL run writes no rollout (the gateway's own restricted utility turn, utility-turn.ts):
+  // it is fresh by definition, so a resume or fork asked to be one is refused, not half-honoured.
+  if (ephemeral && resuming) throw new Error("An ephemeral Codex run is always a fresh session");
+  const args = [...base, ...(ephemeral ? ["--ephemeral"] : []), "--json", "--skip-git-repo-check", "-o", outFile];
   // No anonymous usage metrics to OpenAI from any turn (src/engines/codex-telemetry.js).
   args.push("-c", CODEX_NO_TELEMETRY);
   if (isDedicatedCodex(runtimeTarget?.meta) || isChannelCodex(runtimeTarget?.meta) || provider) args.push("-c", 'cli_auth_credentials_store="file"');
@@ -722,6 +725,12 @@ export function buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSess
   if (!resuming) args.push("-C", cwd);
   if (model) args.push("-m", model);
   if (effort) args.push("-c", `model_reasoning_effort=${tomlString(effort)}`);
+  // An ephemeral run is the gateway's restricted utility turn: it reads, and acts only through the
+  // gateway server. Codex's hosted web search and its subagents are switched off for it — the twins
+  // of WebSearch and Agent/Task, which the Claude Code utility turn denies — and since an ephemeral
+  // run writes no rollout, a subagent's spend could not be counted anyway. The pinned CLI validates
+  // `web_search` and honours both `features` flags (checked against codex 0.170).
+  if (ephemeral) args.push("-c", 'web_search="disabled"', "-c", "features.multi_agent=false", "-c", "features.multi_agent_v2=false");
 
   // Confinement mirrors the channel's mode: admin → full bypass · everything else runs inside
   // the container with Codex's own sandbox reduced to read-only for read mode. --ignore-user-config
@@ -1039,6 +1048,8 @@ export async function runCodex({
   sessionId,
   isNewSession,
   forkSourceSessionId = "",
+  // No rollout written: the gateway's own restricted utility turn (engines/utility-turn.ts).
+  ephemeral = false,
   dangerouslySkip = false,
   writable = false,
   networkMode = "off",
@@ -1169,7 +1180,7 @@ export async function runCodex({
   // pure argv builder. They carry no credential of their own — each one reads its entry out of the
   // 0600 bundle above — but they are still per-run files, created and removed with it.
   const headerHelpers = [];
-  const args = buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSessionId, cwd, dangerouslySkip, writable, networkMode, clean, autoApprove, composioUserEndpoint, composioEndpoint, composioUserToken, composioToken, makeToolboxUrl, makeToolboxKey, customMcps, secretBundlePath, codexMcpPolicy, gatewayCapability, gatewayFsRoot, gatewayWorkspaceRoot, progressReport, model, effort, codexStateDir, personalSkills, pluginSkills, attachments, target: runtime, outFile, headerHelpers, provider });
+  const args = buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSessionId, ephemeral, cwd, dangerouslySkip, writable, networkMode, clean, autoApprove, composioUserEndpoint, composioEndpoint, composioUserToken, composioToken, makeToolboxUrl, makeToolboxKey, customMcps, secretBundlePath, codexMcpPolicy, gatewayCapability, gatewayFsRoot, gatewayWorkspaceRoot, progressReport, model, effort, codexStateDir, personalSkills, pluginSkills, attachments, target: runtime, outFile, headerHelpers, provider });
   for (const spec of headerHelpers) {
     writeSharedFile(secretRoot, spec.path, headerHelperSource({ ...spec, bundlePath: secretBundlePath }), { mode: 0o700 });
   }

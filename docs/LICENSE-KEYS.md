@@ -299,8 +299,9 @@ The channel default must be approved. Channel selection, the further licenses of
 explicit thread pins, saved sessions, per-run overrides, queued work and automatic failover are
 checked against the saved policy. A channel locked to one harness never fails over to the other.
 A disallowed selected license produces a notice; it is never silently substituted to bypass a pin.
-Background/scheduled/API turns use the same launch boundary. The Claude memory reviewer is
-skipped when Claude is not approved.
+Background/scheduled/API turns use the same launch boundary. The memory reviewer follows it too:
+Claude Code when Claude is approved, otherwise Codex when Codex is approved (only on a license the
+channel approves), otherwise no review.
 
 Only an effective Enterprise license permits changing the policy. A saved restriction remains
 enforced after downgrade or expiry; restoring Enterprise is required to change or clear it.

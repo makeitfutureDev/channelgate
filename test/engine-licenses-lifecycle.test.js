@@ -269,8 +269,11 @@ test("the memory reviewer runs on a Claude sign-in the conversation may use, nev
   assert.equal(candidates[0], "claude", "the gateway's own login first");
   assert.ok(!candidates.includes(server_.id), "a custom server is never billed for a review nobody asked for");
   assert.ok(candidates.every((id) => registry.harnessOf(id) === "claude"));
-  // A channel locked to the other harness gets no review; one locked to a license never borrows the default.
-  assert.deepEqual(reviewLicenseCandidates({ approvedEngines: ["harness:codex"] }), []);
+  // A channel locked to the other harness is reviewed by that harness (Codex's restricted utility
+  // turn), never by Claude Code; one locked to a license never borrows the default.
+  const codexOnly = reviewLicenseCandidates({ approvedEngines: ["harness:codex"] });
+  assert.equal(codexOnly[0], "codex");
+  assert.ok(codexOnly.every((id) => registry.harnessOf(id) === "codex"));
   assert.ok(!reviewLicenseCandidates({ approvedEngines: [seat.id] }).includes("claude"));
   // The switched-off default leaves only licenses that are switched on.
   saveSettings({ engineEnabled: { claude: true, codex: true, [seat.id]: false } });

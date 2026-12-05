@@ -6,9 +6,12 @@ import { assertChannelBudget } from "./channel-budget.js";
 // "should anything be saved?". This is the daemon-side version of that loop:
 //
 //   turn delivered → memoryReviewDecision (per-channel counter + correction/decision signals)
-//     → runMemoryReview: a small `claude -p` in the SAME gated folder (channel lockdown settings,
-//       every mutating tool denied, a gateway MCP that exposes ONLY update_channel_memory), fed
-//       the thread transcript + the current index → saves land through the normal tool path
+//     → runMemoryReview: a RESTRICTED UTILITY TURN of the engine contract (engines/utility-turn.ts)
+//       in the SAME gated folder — a small `claude -p` (channel lockdown settings, every mutating
+//       tool denied) where the conversation approves Claude Code, else a small read-only
+//       `codex exec` where it approves Codex — with a gateway MCP that exposes ONLY
+//       update_channel_memory, fed the thread transcript + the current index → saves land
+//       through the normal tool path
 //     → usage banked as task_kind "memory_review", a `memory_review` audit event, and a
 //       "🧠 Memory updated — …" line in the thread when something was saved (so a wrong save is
 //       visible and correctable — silent learning is how a bad assumption sticks).
@@ -16,25 +19,30 @@ import { assertChannelBudget } from "./channel-budget.js";
 // Never blocks or fails the turn: everything is fire-and-forget behind maybeQueueMemoryReview, one
 // review at a time daemon-wide, one queued per channel. Skipped for schedules/background/API runs
 // (they never call in), trivial prompts, clean runs, and channels with memory off.
+//
+// The review is its OWN short run: a fresh session with its own prompt, never a resume or a fork
+// of the thread's engine session, so it cannot invalidate the thread's prompt cache whatever
+// model it uses. It runs on ONE fixed model per harness that the gateway chooses
+// (getUtilityTurnModel) — never the thread's or the conversation's model — so reviews stay
+// comparable and cheap. Nothing below names a harness: which one reviews, how it signs in and
+// how it is kept read-only are the adapters' declarations.
 import { randomUUID } from "node:crypto";
 import { removeSharedPath, writeSharedFile } from "./shared-files.ts";
 import path from "node:path";
 import { getChannelMeta } from "../config/store.js";
-import { isChannelEngineApproved } from "./channel-engines.js";
 import { selectableLicenses } from "./license-pool.js";
-import { adapterFor } from "../engines/registry.js";
+import { adapterFor, engineSupports, usesMcpConfigFile, utilityTurnOf } from "../engines/registry.js";
+import { HARNESS_IDS } from "../engines/license-state.js";
+import { CLAUDE_UTILITY_DISALLOWED_TOOLS } from "../engines/utility-turn.ts";
 import { redactSecretValues } from "../util/redact.js";
-import { runClaude } from "../engines/claude.js";
-import { buildMcpConfig } from "./mcp.js";
+import { buildMcpRuntimePayload } from "./mcp.js";
 import { effectiveWorkDir } from "./folders.js";
 import { createRunGrantArtifacts } from "./run-grant-artifacts.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
-import { resolveContainerClaudeToken } from "./claude-token-relay.js";
-import { containerClaudeCredential } from "./egress/grants.js";
 import { markLive } from "./egress/liveness.js";
 import { newRunId } from "../runtimes/contract.js";
 import { channelSettingsFile, workspaceRoot } from "../config/paths.js";
-import { getMemoryReviewEvery, getMemoryReviewModel, getMemoryReviewNotify } from "../config/settings.js";
+import { getMemoryReviewEvery, getMemoryReviewNotify, getUtilityTurnModel } from "../config/settings.js";
 import { memoryEnabled, readMemorySnapshot, isMemorySaveTool, MEM_DIR, MEMORY_SECTIONS } from "./channel-memory.js";
 import { recordUsage } from "./usage.js";
 import { logEvent } from "../util/logger.js";
@@ -45,12 +53,9 @@ import { permissionBypassNote } from "./runtime-access.js";
 
 export const REVIEW_ORIGIN = "memory_review";
 export const REVIEW_TOOLSET = "memory-review";
-// Everything that could act on the world. The reviewer reads (Read/Grep/Glob stay allowed so it
-// can open a topic file before deciding) and saves through the one MCP tool; nothing else.
-export const REVIEW_DISALLOWED_TOOLS = Object.freeze([
-  "Bash", "Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Agent", "Task",
-  "TodoWrite", "KillShell", "BashOutput", "Skill", "ScheduleWakeup", "CronCreate",
-]);
+// What the Claude Code reviewer is denied: everything that could act on the world (the list is
+// the harness's own, engines/utility-turn.ts). It reads and saves through the one MCP tool.
+export const REVIEW_DISALLOWED_TOOLS = CLAUDE_UTILITY_DISALLOWED_TOOLS;
 const REVIEW_TIMEOUT_MS = 4 * 60 * 1000;
 const TRANSCRIPT_MAX_CHARS = 16_000;
 const SUMMARY_MAX_CHARS = 240;
@@ -143,49 +148,52 @@ export function summarizeReview(content) {
   return line.length > SUMMARY_MAX_CHARS ? `${line.slice(0, SUMMARY_MAX_CHARS - 1)}…` : line;
 }
 
-// The Claude sign-ins a review may run on in this conversation, in order: the gateway's own login
-// first, then every Claude SIGN-IN license it may use. A deployment that runs Claude Code only
-// through an added subscription license used to get no review at all, because the reviewer asked
-// for the built-in login alone. A custom-server or cloud license is deliberately never a
-// candidate: the review model is an Anthropic model id the gateway chooses, which such a server
-// need not serve, and a review nobody asked for must not be billed to a metered key.
+// The sign-ins of ONE harness a review may run on in this conversation, in order: the harness's
+// own default login first, then every SIGN-IN license of it the conversation may use. Only a
+// license that declares a restricted utility turn of its own is a candidate (registry.js
+// utilityTurnOf). A deployment that runs a harness only through an added subscription license
+// used to get no review at all, because the reviewer asked for the built-in login alone. A
+// custom-server or cloud license is deliberately never a candidate: the review model is a model
+// id the gateway chooses, which such a server need not serve, and a review nobody asked for must
+// not be billed to a metered key. The default login is a candidate only when it is usable here
+// like any other license (selectableLicenses: switched on in Settings, approved, available in
+// this conversation): a harness the operator switched off never reviews, so a Codex-only
+// deployment reaches the Codex reviewer instead of a Claude Code nobody may run.
+function harnessReviewCandidates(harness, meta) {
+  const usable = selectableLicenses(harness, meta).filter((id) => utilityTurnOf(id));
+  return usable.includes(harness) ? [harness, ...usable.filter((id) => id !== harness)] : usable;
+}
+
+// WHICH harness reviews this conversation, and on which of its licenses, in order. The rule:
+// Claude Code when the conversation approves a Claude sign-in (unchanged); otherwise Codex when
+// it approves a Codex sign-in; otherwise nobody. The order is the harness list's own
+// (license-state.js HARNESSES). The harness is decided by what the conversation APPROVES, not by
+// which login happens to be signed in: a conversation that approves Claude Code is reviewed by
+// Claude Code or not at all, so a review never moves to a harness whose bill nobody expected.
+// A license the conversation does not approve is never a candidate.
 export function reviewLicenseCandidates(meta = {}) {
-  const out = isChannelEngineApproved(meta, "claude") ? ["claude"] : [];
-  for (const id of selectableLicenses("claude", meta)) {
-    if (id !== "claude" && typeof adapterFor(id)?.claudeRunAccess === "function") out.push(id);
+  for (const harness of HARNESS_IDS) {
+    const candidates = harnessReviewCandidates(harness, meta);
+    if (candidates.length) return candidates;
   }
-  return out;
+  return [];
 }
 
 // The first candidate that can actually sign in on `target`, or the reason none can.
-// → { engine, target, claudeOauthToken, providerEnv, secrets } | { skipped }
+// → { engine, turn, access } | { skipped }
 async function resolveReviewLogin({ candidates, target, channelId, slug }) {
   let reason = "";
   for (const engine of candidates) {
-    if (engine !== "claude") {
-      try {
-        const access = await adapterFor(engine).claudeRunAccess(target);
-        return { engine, target: access.target, claudeOauthToken: "", providerEnv: access.providerEnv, secrets: access.secrets || [] };
-      } catch (error) {
-        reason ||= String(error?.message || error);
-        continue;
-      }
-    }
-    // The gateway's own login authenticates exactly like any other Claude run in the channel's
-    // container: a relay of the login the gateway resolved (src/gateway/claude-login.js).
-    if (typeof target.runtime.credentialError === "function") {
-      const blocked = await target.runtime.credentialError(target, "claude");
-      if (blocked) { reason ||= String(blocked?.message || blocked); continue; }
-    }
-    const relay = await resolveContainerClaudeToken();
-    // In a container there is no other way in, so skip with the reason rather than let every
-    // review end in "Not logged in" (seen live on a Codex container channel, 2026-09-02).
-    if (!relay.token && relay.source !== "api-key") { reason ||= String(relay.error || "no Claude login"); continue; }
-    // Through the egress proxy, the channel's relay PLACEHOLDER rather than the access token itself.
-    return { engine, target, claudeOauthToken: containerClaudeCredential({ target, relay, channelId })?.token || "", providerEnv: null, secrets: [] };
+    const turn = utilityTurnOf(engine);
+    if (!turn) continue; // the license was removed since the candidates were listed
+    const access = await turn.access({ target, channelId });
+    if (access.unavailable) { reason ||= String(access.unavailable); continue; }
+    return { engine, turn, access };
   }
-  console.warn(`[memory] review skipped in ${slug}: ${reason || "no Claude sign-in is available here"}`);
-  return { skipped: "no-container-claude-credential" };
+  // Every candidate is a license of ONE harness: the skip is named after its command line.
+  const adapter = adapterFor(candidates[0]);
+  console.warn(`[memory] review skipped in ${slug}: ${reason || `no ${adapter?.label || "engine"} sign-in is available here`}`);
+  return { skipped: `no-container-${adapter?.cli || "engine"}-credential` };
 }
 
 export async function runMemoryReview({
@@ -198,7 +206,9 @@ export async function runMemoryReview({
   // the container. Injectable so a test can drive a fake backend; `run` likewise, so a test can
   // observe the paths handed to the engine without a real CLI.
   resolveTarget = resolveRuntime,
-  run = runClaude,
+  // TEST SEAM: replaces the process runner of whichever harness reviews, and receives exactly
+  // what that runner would have (engines/utility-turn.ts `runner`).
+  run = null,
 } = {}) {
   meta = (await getChannelMeta(slug)) ?? meta;
   try { await assertChannelBudget(channelId, slug); }
@@ -215,28 +225,35 @@ export async function runMemoryReview({
   const dangerouslySkip = false; // The reduced-tool reviewer never receives the admin bypass.
   const prompt = permissionBypassNote(dangerouslySkip)
     + buildMemoryReviewPrompt({ snapshot, transcript, channelName: meta.name || slug, platformLabel: platformOr(meta.platform).label });
-  const model = getMemoryReviewModel();
 
   const login = await resolveReviewLogin({ candidates, target: resolveTarget(slug, meta), channelId, slug });
   if (login.skipped) return { skipped: login.skipped, saved: 0 };
   // A license's target carries its OWN transcript directory; the gateway's login keeps the shared one.
-  const { engine, target, claudeOauthToken } = login;
+  const { engine, turn, access } = login;
+  const { target } = access;
+  // The harness's ONE fixed review model: the operator's setting or the adapter's small default,
+  // never the thread's or the conversation's model.
+  const model = getUtilityTurnModel(engine);
 
-  // The reviewer's MCP config: the gateway control server ONLY, narrowed to the save tool. No
-  // Composio identities — it has no business acting as anyone. A 0600 file under
-  // the channel's bind-mounted artifact dir, because the gateway root is not mounted into a
-  // container and the engine there could not open it.
-  const mcpConfigJson = await buildMcpConfig({
+  // The reviewer's MCP payload: the gateway control server ONLY, narrowed to the save tool by the
+  // signed capability's toolset claim. No Composio identities — it has no business acting as
+  // anyone. A harness that reads a config file gets it as a 0600 file under the channel's
+  // bind-mounted artifact dir, because the gateway root is not mounted into a container and the
+  // engine there could not open it; a harness told through its command line gets the capability.
+  const gatewayFsRoot = allowedFsRoot();
+  const gatewayWorkspaceRoot = workspaceRoot();
+  const mcp = await buildMcpRuntimePayload({
     channelId, slug, authorId, threadKey, origin: REVIEW_ORIGIN, engine, principalTrusted: true,
-    gatewayFsRoot: allowedFsRoot(), gatewayWorkspaceRoot: workspaceRoot(), toolset: REVIEW_TOOLSET, target,
+    gatewayFsRoot, gatewayWorkspaceRoot, toolset: REVIEW_TOOLSET, target,
   });
-  const mcpConfigFile = path.join(target.artifactDir, `cg-mcp-review-${randomUUID()}.json`);
+  const mcpConfigFile = usesMcpConfigFile(engine) ? path.join(target.artifactDir, `cg-mcp-review-${randomUUID()}.json`) : "";
   // The container can write its artifact dir: an exclusive no-follow create (shared-files.ts).
-  writeSharedFile(target.artifactDir, mcpConfigFile, mcpConfigJson, { mode: 0o600 });
-  // The container's own HOME plus a settings copy under the artifact dir, because neither the
-  // daemon's engine state nor the metadata folder is reachable from inside.
-  const artifacts = await createRunGrantArtifacts({ slug, meta, needsClaudeSettings: true, target });
-  const { claudeHome, claudeConfigDir } = artifacts;
+  if (mcpConfigFile) writeSharedFile(target.artifactDir, mcpConfigFile, mcp.configJson, { mode: 0o600 });
+  // The container's own HOME plus, for a harness that reads a settings file, a settings copy under
+  // the artifact dir, because neither the daemon's engine state nor the metadata folder is
+  // reachable from inside.
+  const artifacts = await createRunGrantArtifacts({ slug, meta, needsClaudeSettings: engineSupports(engine, "settingsFile"), target });
+  const { claudeHome, claudeConfigDir, codexStateDir } = artifacts;
 
   // A review is a real engine run in the channel's environment: it must keep that environment up
   // for its whole life (the idle reaper counts leases, not processes) and must not start before
@@ -261,32 +278,33 @@ export async function runMemoryReview({
       if (error.code === "channel_spending_limit") return { skipped: "channel-spending-limit", saved: 0 };
       throw error;
     }
-    const result = await run({
+    // The harness's own restricted utility turn: a fresh session (never the thread's), read-only,
+    // the one narrowed gateway server, the fixed model — each stated in that harness's primitives.
+    const result = await turn.run({
       cwd,
       prompt,
-      dangerouslySkip,
-      sessionId: randomUUID(),
-      isNewSession: true,
-      mcpConfig: mcpConfigFile,
-      strictMcp: true,
-      settingsFile: artifacts?.settingsFile || channelSettingsFile(slug, meta.platform), // the channel's own lockdown — never the admin variant
       model,
       timeoutMs: REVIEW_TIMEOUT_MS,
+      runId: reviewRunId,
+      access,
+      origin: REVIEW_ORIGIN,
+      authorId,
+      allowNetwork: Boolean(meta.allowNetwork),
+      mcpConfigFile,
+      gatewayCapability: mcp.gatewayCapability,
+      gatewayFsRoot,
+      gatewayWorkspaceRoot,
+      settingsFile: artifacts?.settingsFile || channelSettingsFile(slug, meta.platform), // the channel's own lockdown — never the admin variant
       home: claudeHome,
       configDir: claudeConfigDir,
-      target,
-      claudeOauthToken,
-      // A license signs in through its own environment, applied last (see applyProviderEnv).
-      ...(login.providerEnv ? { providerEnv: login.providerEnv, engineId: engine, harnessLabel: adapterFor(engine)?.label || "" } : {}),
-      artifactDir: target.artifactDir,
-      runId: reviewRunId,
-      disallowedTools: REVIEW_DISALLOWED_TOOLS,
+      codexStateDir,
       onEvent: (ev) => {
         if (ev?.kind === "tool_use" && isMemorySaveTool(ev.name)) saves += 1;
       },
+      runner: run,
     });
     await recordUsage({ channelId, slug, authorId, engine, model, taskKind: "memory_review", result });
-    const summary = redactSecretValues(summarizeReview(result.content), login.secrets);
+    const summary = redactSecretValues(summarizeReview(result.content), access.secrets);
     await logEvent("memory_review", { channel: channelId, author: authorId, slug, reason, saved: saves, durationMs: result.durationMs, costUSD: result.costUSD, summary });
     if (saves > 0 && client && getMemoryReviewNotify()) {
       await postNotice(client, { conversationId: channelId, threadKey: noticeThreadKey, text: `🧠 Memory updated${summary ? ` — ${summary}` : ""}` }).catch((err) => {
@@ -297,7 +315,7 @@ export async function runMemoryReview({
   } finally {
     try { lease.release(); } catch { /* the review is over either way */ }
     try { releaseLive(); } catch { /* bookkeeping only */ }
-    try { removeSharedPath(target.artifactDir, mcpConfigFile); } catch { /* the stale-file sweep is the backstop */ }
+    if (mcpConfigFile) try { removeSharedPath(target.artifactDir, mcpConfigFile); } catch { /* the stale-file sweep is the backstop */ }
     await artifacts?.cleanup().catch(() => {});
   }
 }

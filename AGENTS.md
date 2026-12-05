@@ -253,9 +253,12 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   written atomically in batches behind `update_channel_memory`; a fresh session gets a **catalog**
   prepended (fact and topic counts, topic file names — never the contents) and retrieves on demand
   via `search_channel_memory` (FTS5-backed when available) and `read_channel_memory`; the
-  post-reply background reviewer is a reduced-tool `claude -p` in the same gated folder
-  (`CG_TOOLSET=memory-review`, origin `memory_review`, every mutating tool denied, only the save
-  tool exposed) that saves what the model did not and announces it in the thread.
+  post-reply background reviewer is the engine contract's restricted utility turn in the same
+  gated folder (`CG_TOOLSET=memory-review`, origin `memory_review`, only the save tool exposed,
+  a fresh session on ONE fixed review model per harness, never the thread's session): a
+  reduced-tool `claude -p` with every mutating tool denied where the conversation approves Claude
+  Code, otherwise a read-only `codex exec --ephemeral` where it approves Codex; it saves what the
+  model did not and announces it in the thread.
 - `src/gateway/claude-login.js` + `claude-token-relay.js` + `login-watch.js` — the one home for
   "WHICH Claude login does the gateway use, and what does a run receive?". Precedence: a configured
   `claude setup-token` → the OPERATOR's `$CLAUDE_CONFIG_DIR`/`~/.claude` login → a login signed in
@@ -415,7 +418,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   optional `credentialState()` fingerprint the orchestrator only ever COMPARES; `contract.js`
   enforces the required facts (cli, session identity, MCP transport, settings/meta keys,
   instruction file + skills dir, models/efforts, context window, resume command) and methods
-  (`compileConfinement`, `run`, `interrupt`, `discoverMcps`, `health`). Add an engine by adding a
+  (`compileConfinement`, `run`, `interrupt`, `discoverMcps`, `health`), and validates the
+  optional `utilityTurn` (`utility-turn.ts`: the restricted utility turn the memory reviewer runs,
+  declared by Claude Code, Codex and their sign-in licenses; `registry.js` `utilityTurnOf`
+  honours only a license's OWN declaration, never one inherited by spreading a base adapter). Add an engine by adding a
   runner + a manifest, never by adding another `engine === "codex"` branch. Runners: `claude.js`
   + `session-pool.js`/`persistent-session.js` (warm pool), `codex.js`, `qwen.js`. `retired.js` lists the ids of
   harnesses this build no longer ships (today `opencode`), so a stored channel default, thread pin,

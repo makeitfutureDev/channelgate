@@ -85,6 +85,22 @@ export function validateEngineAdapter(adapter) {
       throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed ownCredential fact`);
     }
   }
+  // OPTIONAL: `utilityTurn` says this LICENSE can run a RESTRICTED UTILITY TURN — a short, fresh,
+  // read-only run the gateway starts for itself, with the gateway control server narrowed to one
+  // toolset and nothing else (today: the memory reviewer, engines/utility-turn.ts). It names the
+  // adapter that declares it (`engine`), the gateway setting holding the turn's ONE fixed model
+  // (`modelKey`) and the small model that setting defaults to (`model`), and carries the two
+  // operations: `access` (sign this license in on a target) and `run`. A declaration naming
+  // another adapter is NOT this adapter's — a license built by spreading a base adapter inherits
+  // the base's object, and the registry reader (utilityTurnOf) ignores it — so a license runs a
+  // utility turn only when it declared one itself. A malformed declaration must not load.
+  if (adapter.utilityTurn !== undefined) {
+    const turn = adapter.utilityTurn;
+    const text = (value) => typeof value === "string" && Boolean(value);
+    if (!turn || !text(turn.engine) || !text(turn.modelKey) || !text(turn.model) || typeof turn.access !== "function" || typeof turn.run !== "function") {
+      throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed utilityTurn fact`);
+    }
+  }
   const probe = adapter.compileConfinement({ allowNetwork: false, dangerouslySkip: false, writable: false });
   if (!probe || probe.supported !== true || probe.network?.mode !== "off") {
     throw new TypeError(`EngineAdapter ${adapter.id} confinement compiler must fail closed to network-off`);
@@ -140,7 +156,8 @@ export function createAdapterRegistry(adapters) {
     // nor for where a license keeps its credential (`ownCredential`).
     // Any other method an adapter carries is behaviour too, and is dropped rather than thrown on:
     // one license with a method this list did not know took the whole settings page down.
-    manifests: () => all().map(({ run, interrupt, discoverMcps, discoverModels, resolveOptionalMcpConfig, modelCatalogSource, health, credentialState, selectionReadiness, updateSmoke, compileConfinement, modelBelongs, resumeCommand, sessionState, licenseStatus, ownCredential, claudeRunAccess, terminalAccess, terminalRouting, ...manifest }) => structuredClone(withoutMethods(manifest))),
+    // `utilityTurn` is an object that holds functions, so it is named here like `sessionState`.
+    manifests: () => all().map(({ run, interrupt, discoverMcps, discoverModels, resolveOptionalMcpConfig, modelCatalogSource, health, credentialState, selectionReadiness, updateSmoke, compileConfinement, modelBelongs, resumeCommand, sessionState, licenseStatus, ownCredential, claudeRunAccess, terminalAccess, terminalRouting, utilityTurn, ...manifest }) => structuredClone(withoutMethods(manifest))),
   });
 }
 

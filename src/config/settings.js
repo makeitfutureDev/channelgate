@@ -8,7 +8,7 @@ import { settingsFile } from "./paths.js";
 import { writeSecretFile } from "./harden.js";
 import { getDb } from "../db/index.js";
 import { stripDeadSettings } from "./dead-fields.js";
-import { ENGINE_IDS, adapterOr, harnessOf, isGatewayWideLicense, isRemovedLicense, modelsForEngine, syncLicenseAdapters } from "../engines/registry.js";
+import { ENGINE_IDS, adapterOr, harnessOf, isGatewayWideLicense, isRemovedLicense, modelsForEngine, syncLicenseAdapters, utilityTurnOf } from "../engines/registry.js";
 import { builtinLicenseName, licenseChannelOf, licenseRecords, setBuiltinLicenseState } from "../engines/license-state.js";
 // Value-only import (the default endpoint constant). qwen.js reads settings LAZILY, so this
 // direction carries no cycle.
@@ -819,19 +819,32 @@ export function getAgentMemory() {
 // reviewer run reads the thread and saves what the model itself did not. `memoryReviewEvery` is
 // the per-channel turn interval between reviews (0 = off; a turn that looks like a correction or
 // decision reviews regardless); `memoryReviewModel` is the Claude model/alias the reviewer runs
-// on (a cheap one — it only extracts facts); `memoryReviewNotify` posts "🧠 Memory updated" in
-// the thread when the review saved something, so a wrong save is visible and correctable.
+// on (a cheap one — it only extracts facts) and `memoryReviewCodexModel` the Codex model it runs
+// on in a conversation that approves Codex and not Claude Code; `memoryReviewNotify` posts
+// "🧠 Memory updated" in the thread when the review saved something, so a wrong save is visible
+// and correctable.
 export const DEFAULT_MEMORY_REVIEW_EVERY = 5;
-export const DEFAULT_MEMORY_REVIEW_MODEL = "haiku";
 export function getMemoryReviewEvery() {
   const v = getSettings().memoryReviewEvery;
   if (v === undefined || v === null || v === "") return DEFAULT_MEMORY_REVIEW_EVERY;
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : DEFAULT_MEMORY_REVIEW_EVERY;
 }
+// Claude Code's review model. Its default is the one the Claude Code adapter declares for its
+// utility turn (getUtilityTurnModel below): one source, so Settings shows the model that runs.
 export function getMemoryReviewModel() {
-  const v = getSettings().memoryReviewModel;
-  return typeof v === "string" && v.trim() ? v.trim() : DEFAULT_MEMORY_REVIEW_MODEL;
+  return getUtilityTurnModel("claude");
+}
+// The ONE fixed model a license's restricted utility turn (the memory reviewer) runs on: the
+// operator's value under the setting the harness names, else the small model the harness's own
+// manifest declares (engines/adapters.js `utilityTurn`). Never a thread's or a channel's model.
+// "" for a license that declares no such turn. For Claude Code this is getMemoryReviewModel().
+// Both review models are shown in Settings through this one reader.
+export function getUtilityTurnModel(engine) {
+  const turn = utilityTurnOf(engine);
+  if (!turn) return "";
+  const v = getSettings()[turn.modelKey];
+  return typeof v === "string" && v.trim() ? v.trim() : turn.model;
 }
 export function getMemoryReviewNotify() {
   const v = getSettings().memoryReviewNotify;
@@ -1505,6 +1518,7 @@ export function settingsForApi() {
     agentMemory: getAgentMemory(),
     memoryReviewEvery: getMemoryReviewEvery(),
     memoryReviewModel: getMemoryReviewModel(),
+    memoryReviewCodexModel: getUtilityTurnModel("codex"),
     memoryReviewNotify: getMemoryReviewNotify(),
     publicFileLinksEnabled: getPublicFileLinksEnabled(),
     emailAccountsEnabled: getEmailAccountsEnabled(),
