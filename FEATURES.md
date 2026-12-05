@@ -97,6 +97,55 @@ only admins, approved users and people already listed; the dashboard shows a lis
 is not approved as "listed, not admitted until an admin approves them as a user (untick to
 remove)", editable, and locks every other unapproved member.
 
+**Unattended work stops with its author.** Work that runs later, with nobody typing, runs as
+the person stored on it, and that person must still be allowed to talk in the conversation when
+it starts: the same rule a typed message meets, asked again from the conversation's live record
+by one helper every such path calls (`src/gateway/stored-author.ts`; the typed door,
+`checkMessageAdmission`, reads rank and rule through the same function). A person who was
+un-approved on the Users page, taken off a restricted conversation's named members, excluded, or
+never a user under this rule (a former guest, a person an "everyone" conversation admitted) no
+longer has work running as them with the conversation's container and secrets and their own
+connections. A refusal is audited as `automated_turn_refused` with `origin` naming the path and
+`reason: "unauthorized"`, the event the shared intake already writes for a provider-started turn.
+The same on Slack, Microsoft Teams and Google Chat and for both harnesses: the check runs before
+any harness is chosen.
+
+- **Schedules, reminders and loop ticks** (`runSchedule()` in `src/gateway/scheduler.js`): before
+  a fire starts, its creator is asked the rule. On a refusal nothing is announced or run, the row
+  is **paused** (`enabled: false`, status `paused: its creator is no longer allowed to use the
+  agent here`, so it does not come due again), the fire's run record is `skipped` with
+  `errorKind: "creator_access"`, `schedule_paused` is written with
+  `reason: "creator_not_allowed"`, and ONE notice is posted where the schedule delivers (the
+  loop's thread, a fixed delivery thread, otherwise the conversation): it was paused because the
+  person who created it is no longer allowed to use the agent there; a current user can create
+  it again, or an admin can approve its creator again and resume it. Nothing resumes it on its
+  own, not even re-approving the creator. A result an earlier fire already produced and had not
+  delivered yet is still delivered. A reminder posts no engine turn and is paused all the same:
+  automation of a person who is not a user does not keep speaking for them.
+- **Background agents and background shell jobs** (`_start()` in `src/gateway/background.js`,
+  which is also where a shell job's approval card lands when it is clicked later): not started,
+  with the refusal in the tool's answer or on the approval card ("Background work was not
+  started: the person it would run as is no longer allowed to use the agent in this
+  conversation."). **A finished job's continuation** (the engine turn that interprets its output
+  in the thread) is not run either: the thread gets one notice that the job ended and was not
+  continued, and the job's row is retired.
+- **A turn replayed after a restart** (Slack's replay of its durable rows,
+  `src/slack/run-recovery.ts`): the stored author is asked before anything is announced; a
+  refused replay posts one notice ("The message that a gateway restart interrupted was not
+  resumed: its author is no longer allowed to use the agent in this conversation.") and its row
+  is retired. Microsoft Teams and Google Chat replay an interrupted message through the shared
+  intake, which asks the typed door.
+- **Already asked, unchanged:** a channel API token's run (refused with 403 when the token's
+  owner is no longer authorized, at every run start), a request asked through a call or a direct
+  message and its recovery (`canResumeDelegated`), an agent conversation's every hop
+  (`authorize()` in `src/gateway/agent-mail.js`), the continuation after a server approval
+  (`src/gateway/secret-host-continuation.js`), a submitted question form (`assertQuestionAccess`)
+  and a provider-started turn (`platforms/ingest.js`).
+- **Not people, unchanged:** work owned by the HTTP run API's principal, by another
+  conversation's agent, or by no author runs as before; none of them has an approval to lose.
+- The pending-response digest and the quiet-thread nudge start no engine turn; they are not
+  runs as a stored author.
+
 **Removed with the guest.** The Activity dashboard for named guests (the guest rule module, the
 guest route list, the guest views of Activity, Automations and `/home`) is removed: Activity is
 for approved users and admins, as before that change. A run admitted only by an open channel no

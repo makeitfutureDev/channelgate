@@ -1,7 +1,6 @@
 // Native adapters register the conversation and verify the event before entering this flow.
 // Resolve the session only after channel admission: quoted replies can persist a session mapping.
-import { isAdmin, isApproved } from "../config/store.js";
-import { isAuthorized } from "./modes.js";
+import { authorStanding } from "./stored-author.ts";
 import { getThreadSudo } from "./thread-engine.js";
 import { auditTurnStart, createTurnUsageBank, deliverTurn, refuseEmptyResult, settleRunError, type TurnAnswer, type TurnFacts, type TurnStart, type TurnSurface } from "./turn-lifecycle.ts";
 import { runWithAutoResume } from "./turn-resume.ts";
@@ -27,12 +26,11 @@ interface Admission {
 
 export async function checkMessageAdmission(scope: MessageScope): Promise<Admission> {
   const { actorId, isDM, meta, slug } = scope;
-  const authorIsAdmin = await isAdmin(actorId);
-  const authorApproved = await isApproved(actorId);
+  // The rank lookup and the rule are shared with unattended work, which asks them again for its
+  // stored author before it starts (stored-author.ts).
+  const { authorIsAdmin, authorApproved, authorized } = await authorStanding(meta, actorId, isDM);
   const identity = { authorIsAdmin, authorApproved };
-  if (!isAuthorized(meta, actorId, isDM, { isAdminUser: authorIsAdmin, isApprovedUser: authorApproved })) {
-    return { ...identity, denial: "unauthorized", threadKey: "" };
-  }
+  if (!authorized) return { ...identity, denial: "unauthorized", threadKey: "" };
   const threadKey = typeof scope.threadKey === "function" ? scope.threadKey() : scope.threadKey;
   const denial = await getThreadSudo(slug, threadKey) && !authorIsAdmin ? "sudo-admin-only" : null;
   return { ...identity, denial, threadKey };

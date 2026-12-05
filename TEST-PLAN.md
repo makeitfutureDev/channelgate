@@ -61,6 +61,32 @@ Automated:
   The file is also the `access-requests` area of `npm run test:security-coverage`
   (`src/gateway/user-approval-requests.ts`, `access-requests.ts`, `channel-access-approvals.js`,
   `src/config/user-approval.ts`).
+- [x] `test/stored-author-automation.test.ts` (unattended work stops with its author):
+  - the helper answers exactly as the typed door does for the same person and conversation (an
+    approved user, an admin, admins-only with and without the person named, a locked
+    conversation, an excluded user, an un-approved person, a person with no record, a direct
+    message); the run API's principal, another conversation's agent and a row with no author are
+    not asked; a conversation with no live record is left to the run;
+  - schedules owned by those three principals run as before, also in a locked conversation;
+  - an approved creator's schedule runs; after they are un-approved the next fire does not run,
+    the row is disabled with the paused status, one `automated_turn_refused` (origin `schedule`)
+    and one `schedule_paused` (reason `creator_not_allowed`) are written, the run record is
+    `skipped` / `creator_access`, exactly one notice is posted, later minutes and days do nothing
+    more, re-approval alone does not resume it and a manual resume does;
+  - a creator taken off an admins-only conversation's named members: the task and a reminder are
+    both paused, one notice each, the reminder text is not posted;
+  - a former guest's schedule (no user record, a stored `everyone` conversation) is paused at
+    its next fire;
+  - a loop tick of an un-approved creator does not run and the notice is in the loop's thread;
+  - background agent and shell starts and the durable approval's executor are refused for an
+    un-approved author without persisting a job; a finished job's continuation is not run for
+    one (one notice in the thread, the row retired) and is run for a current user;
+  - Slack's replay after a restart: not run for an author who lost approval (one notice, no
+    "picking it back up" announcement, the row retired, `automated_turn_refused` with origin
+    `recovery`), run for a current user.
+  `test/slack-recovery-characterization.test.ts` records the same replay end to end (trace
+  `author-lost-access`, re-recorded: the audit event and the one notice, no run, no usage row).
+  `test/api-tokens.test.js` already covers a channel token whose owner is no longer a user.
 - [x] Named members on each settings door: `test/access-settings.test.js` (Slack save refuses a
   current member who is not approved), `test/channel-members-admin.test.js` and
   `test/channel-members-platforms.test.js` (the dashboard's save answers 400 for one on Slack,
@@ -141,6 +167,38 @@ conversations who has no ChannelGate user record (N).
 - [ ] ONE-USER-10 (admin dashboard): on the Users page approve a person, save their form again
   unchanged, then un-approve them. Pass: the Audit feed has exactly one `user_approved` and one
   `user_unapproved` for them, each naming the admin UI.
+- [ ] ONE-USER-11 (each chat system; Claude, then Codex as the conversation's engine. Not yet
+  executed): approved member S creates a recurring schedule in `one-user` ("every 5 minutes say
+  the time") and lets it fire once. Pass: it runs. A un-approves S on the Users page. Pass at
+  the next due minute: no run, no "Running" announcement; one notice in `one-user` that the
+  scheduled task was paused because the person who created it is no longer allowed to use the
+  agent in this conversation, that a current user can create it again or an admin can approve
+  its creator again and resume it; the schedule shows paused (disabled) on the Automations page
+  with status "paused: its creator is no longer allowed to use the agent here"; the Audit feed
+  has `automated_turn_refused` (origin `schedule`) and `schedule_paused`
+  (`creator_not_allowed`); nothing more is posted on later minutes. A approves S again. Pass:
+  still paused. S (or A) resumes it. Pass: it runs at its next due minute.
+- [ ] ONE-USER-12 (each chat system; Claude, then Codex. Not yet executed): approved member S
+  starts a loop in a thread of `one-user` (`/loop 5m check the time`), A un-approves S before
+  the next tick. Pass: no tick runs; one notice in that thread that the loop was paused for the
+  same reason.
+- [ ] ONE-USER-13 (one chat system; Claude, then Codex. Not yet executed): in a Worker + Auto
+  conversation approved member S asks the agent to run `sleep 120; echo done` in the background;
+  A un-approves S while it runs. Pass when it ends: the thread gets the "completed" line and one
+  notice that its result was not continued because the person who launched it is no longer
+  allowed to use the agent in this conversation; no engine turn starts (no `run_config` for S
+  after the un-approval); the Audit feed has `automated_turn_refused` (origin `continuation`).
+- [ ] ONE-USER-14 (Slack; engine-independent, the check runs before a harness is chosen. Not
+  yet executed): approved member S sends a long-running request, the gateway is restarted while
+  it runs and A un-approves S before it is back (with the database: set `approved` to 0, or use
+  a second admin session on a scratch gateway). Pass after the restart: one notice in the
+  thread, "The message that a gateway restart interrupted was not resumed: its author is no
+  longer allowed to use the agent in this conversation."; no "picking it back up" line and no
+  run.
+- [ ] ONE-USER-15 (upgrade, one chat system; engine-independent. Not yet executed): on a scratch
+  gateway running the previous build, a channel guest creates a recurring schedule; upgrade.
+  Pass: its next fire is paused with the notice, and the query in `docs/OPERATIONS.md` (Paused
+  schedules of people who are no longer users) lists it.
 
 ## Slack's restart recovery runs through the shared turn lifecycle (0.7.1, 2026-12-05)
 
@@ -150,7 +208,8 @@ Automated:
   rows, durable row and saved-answer state of a replay, run with the real recovery and the real
   run on the stub CLIs, for a clean answer, a failed run, an empty result, a stopped turn, a
   harness process death, a final answer that could not be posted (and its outbox delivery), a
-  failure notice that could not be posted, an author who lost approval, and a sudo thread with a
+  failure notice that could not be posted, an author who lost approval (not replayed since "One
+  kind of user": one notice, no run), and a sudo thread with a
   member and with an admin author (that row runs the stub CLI on the real host backend and
   asserts every resolved target of the replay is the host). The traces were recorded on the
   recovery's own lifecycle first; the move changed these rows: `run_done` after a delivered

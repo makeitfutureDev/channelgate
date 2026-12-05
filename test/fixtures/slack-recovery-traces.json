@@ -672,69 +672,22 @@
   "author-lost-access": {
     "timeline": [
       {
-        "audit": "run_recover_queued",
+        "audit": "automated_turn_refused",
+        "author": "U_REC_GONE",
+        "reason": "unauthorized",
+        "origin": "recovery",
         "threadKey": "100.1"
       },
       {
         "op": "post",
         "thread": "100.1",
-        "text": "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…"
-      },
-      {
-        "audit": "run_recover",
-        "attempts": "1",
-        "threadKey": "100.1"
-      },
-      {
-        "op": "reaction.add",
-        "name": "arrow_forward",
-        "timestamp": "100.1"
-      },
-      {
-        "run": "recovery",
-        "author": "U_REC_GONE",
-        "text": "Run the lifecycle smoke",
-        "attachments": 0
-      },
-      {
-        "audit": "run_config",
-        "author": "U_REC_GONE",
-        "engine": "claude",
-        "origin": "recovery",
-        "threadKey": "100.1"
-      },
-      {
-        "op": "stream.stop",
-        "thread": "100.1",
-        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
-      },
-      {
-        "op": "stream.stop",
-        "thread": "100.1",
-        "text": ""
-      },
-      {
-        "audit": "run_done",
-        "author": "U_REC_GONE"
-      },
-      {
-        "op": "reaction.remove",
-        "name": "arrow_forward",
-        "timestamp": "100.1"
+        "text": "The message that a gateway restart interrupted was not resumed: its author is no longer allowed to use the agent in this conversation."
       }
     ],
-    "usage": [
-      {
-        "engine": "claude",
-        "task_kind": "interactive",
-        "author_id": "U_REC_GONE"
-      }
-    ],
+    "usage": [],
     "rows": 0,
     "completedMessage": true,
-    "answers": [
-      "delivered:1"
-    ],
+    "answers": [],
     "stopped": [],
     "context": false,
     "followups": 0,

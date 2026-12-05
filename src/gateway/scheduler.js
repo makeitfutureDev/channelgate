@@ -26,6 +26,7 @@ import { nameConversationMentions } from "../platforms/automation-mentions.ts";
 import { ackByCheckmark, newAckId, reminderAckButtons, reminderAckCard, reminderAckChatCard } from "./reminder-acks.ts";
 import { notifyMention, noticeWithMention, plainSlackControls, slackNotifyMarkup } from "../platforms/notify-mentions.ts";
 import { rememberOwnPost } from "../platforms/own-posts.ts";
+import { storedAuthorRefused } from "./stored-author.ts";
 
 const MAX_CONCURRENT_SCHED = 5; // most schedules allowed to run at once (runaway fan-out backstop)
 // How many times a one-time schedule may actually EXECUTE before we stop retrying it. Only a real
@@ -67,6 +68,33 @@ async function pauseForArchivedChannel(sched) {
   else if (!alreadyPaused) updateSchedule(sched.id, { lastStatus: ARCHIVED_STATUS });
   if (alreadyPaused) return;
   await logEvent("schedule_paused", { id: sched.id, channel: sched.channelId, slug: sched.slug, reason: "channel_archived" });
+}
+
+// A schedule (a loop tick and a reminder included) fires as its creator. When that person may no
+// longer talk in the conversation (un-approved, taken off a restricted conversation's named
+// members, excluded: stored-author.ts asks the typed door's own rule), the fire does not start and
+// the row is PAUSED: disabled, so it does not come due again every minute, with a status an
+// operator can search for. Nothing resumes it on its own, not even re-approving the creator: a
+// current user re-creates it, or it is resumed by hand once its creator is allowed again.
+export const CREATOR_PAUSED_STATUS = "paused: its creator is no longer allowed to use the agent here";
+
+async function pauseForCreatorAccess(client, sched, run, threadTs) {
+  const title = (sched.description || sched.prompt || "scheduled task").trim().slice(0, 200);
+  const loop = isLoopRow(sched);
+  sched.enabled = false;
+  updateSchedule(sched.id, { enabled: false, lastStatus: CREATOR_PAUSED_STATUS, executionState: "paused", executionThread: null, activeRunId: null });
+  updateScheduleRun(run.id, { status: "skipped", outcomeSource: "gateway", errorKind: "creator_access", deliveryStatus: "suppressed", completedAt: new Date().toISOString(),
+    summary: "Paused: its creator is no longer allowed to use the agent in this conversation." });
+  appendScheduleRunEvent(run.id, { kind: "creator_not_allowed" });
+  await logEvent("schedule_paused", { id: sched.id, channel: sched.channelId, slug: sched.slug, author: sched.createdBy, reason: "creator_not_allowed" });
+  // One plain notice where the schedule delivers: its own thread when it has one, else the conversation.
+  const what = loop ? "This loop" : sched.kind === "reminder" ? `The reminder *${title}*` : `The scheduled task *${title}*`;
+  try {
+    await postNotice(client, { conversationId: sched.channelId, threadKey: threadTs || "",
+      text: `⏸️ ${what} was paused and did not run: the person who created it is no longer allowed to use the agent in this conversation. A current user can create it again, or an admin can approve its creator again and resume it.` });
+  } catch {
+    /* the pause and its audit rows stand; the notice is best-effort */
+  }
 }
 
 // One-time ("run at") schedules delete themselves once they've run; recurring ones never do.
@@ -310,6 +338,13 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
       appendScheduleRunEvent(run.id, { kind: "interrupted" });
       if (sched.failureNotify !== false && sched.delivery !== "dm-on-match") await postNotice(client, { conversationId: sched.channelId, threadKey: threadTs || "",
         text: "⏰ A scheduled task was interrupted before its result was saved. It was paused without running again because external actions may already have happened. Inspect the task before explicitly retrying." });
+      return;
+    }
+    // A NEW execution is about to start as the schedule's creator (a saved result above was
+    // produced while they were still allowed, so it is delivered). Ask again whether that person
+    // may talk here before anything is counted, announced, posted or run.
+    if (await storedAuthorRefused({ channelId: sched.channelId, authorId: sched.createdBy, origin: "schedule", id: sched.id })) {
+      await pauseForCreatorAccess(client, sched, run, isLoopRow(sched) && sched.resumeThread ? sched.threadTs : sched.delivery === "thread" ? sched.deliveryThread : "");
       return;
     }
     // Only now, with a client in hand, does this count as an execution of a one-time schedule.

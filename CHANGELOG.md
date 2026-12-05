@@ -34,6 +34,17 @@
   *Locked* channel that does not name the person. On Google Chat connected over Pub/Sub (no
   card clicks) the request is announced once without buttons and decided on the dashboard's
   Approvals page.
+- **Automation of a person who is no longer a user stops.** A schedule, reminder or loop fires
+  as the person who created it; when that person may no longer use the agent in the conversation
+  (un-approved, taken off a restricted channel's named members, excluded, or a former channel
+  guest), the next fire does not run: the schedule is **paused** and the conversation gets one
+  notice saying so. A current user can create it again, or an admin can approve its creator again
+  and resume it; nothing resumes on its own. The same check stops a background agent or job
+  from starting for such a person (also when its approval card is clicked later), the turn that
+  would continue a finished background job, and the replay of a message a gateway restart
+  interrupted; each says so once in the thread. **After upgrading, expect schedules created by
+  former guests to pause at their next fire**; `docs/OPERATIONS.md` has the query that lists
+  paused ones. Work owned by the run API or by another channel's agent is unaffected.
 - Approving or un-approving a person on the dashboard's Users page is now in the Audit feed
   (`user_approved` / `user_unapproved`, with who decided), the same event the card writes.
 - The channel's own card ("Allow <name> to use the agent in this channel?") is now for approved

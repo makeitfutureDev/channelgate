@@ -62,6 +62,29 @@ users it admits whatever the setting.
   conversation's access settings (the dashboard marks them "listed, not admitted until an admin
   approves them as a user"). Nobody who is not an approved user can be added to a
   conversation's named members any more, on any settings surface.
+- **Automation stops with its author.** A schedule, reminder or loop fires as the person who
+  created it, a background job and its continuation run as the person who launched it, and a
+  message interrupted by a restart is replayed as its author. Each asks, when it starts, whether
+  that person may still use the agent in the conversation (the rule a typed message meets). If
+  not, it does not start: the Audit feed gets `automated_turn_refused` (`origin`: `schedule`,
+  `background_agent`, `background_job`, `continuation` or `recovery`), and the thread or
+  conversation gets one notice. A schedule is also **paused**: disabled, with the status
+  `paused: its creator is no longer allowed to use the agent here` and a `schedule_paused` event
+  (`reason: creator_not_allowed`). It stays paused when its creator is approved again; resume it
+  on the Automations page (or `update_schedule`), or have a current user create it again.
+  Schedules owned by the run API (`api`), by another conversation's agent (`agent:<slug>`) or by
+  no author are not affected. To find the paused ones, and the ones that will pause at their
+  next fire because their creator is not a user:
+
+  ```sh
+  # Paused schedules of people who are no longer users
+  sqlite3 ~/.channelgate/gateway.db "SELECT json_extract(data,'$.id') AS id, channel_id, json_extract(data,'$.createdBy') AS creator, json_extract(data,'$.description') AS title FROM schedules WHERE json_extract(data,'$.lastStatus') LIKE 'paused: its creator%';"
+  # Enabled schedules whose creator is not an approved user or admin (they pause at their next fire)
+  sqlite3 ~/.channelgate/gateway.db "SELECT json_extract(s.data,'$.id') AS id, s.channel_id, json_extract(s.data,'$.createdBy') AS creator FROM schedules s LEFT JOIN users u ON u.user_id = json_extract(s.data,'$.createdBy') WHERE s.enabled = 1 AND json_extract(s.data,'$.createdBy') NOT IN ('', 'api') AND json_extract(s.data,'$.createdBy') NOT LIKE 'agent:%' AND (u.user_id IS NULL OR (COALESCE(json_extract(u.data,'$.approved'),0)=0 AND COALESCE(json_extract(u.data,'$.isAdmin'),0)=0));"
+  ```
+
+  The second query covers approval only; a creator who is approved but no longer admitted by a
+  restricted conversation (taken off its named members, or excluded) pauses the same way.
 - **Upgrading from a release with channel guests or "Everyone in this channel".** Both are gone.
   A conversation stored with access `everyone` behaves as **Approved members** from the first
   start and its record is rewritten on its next save. A person named on a conversation's list who

@@ -26,6 +26,9 @@ const [{ BackgroundJobs, backgroundCompletionNotice }, { getDb, fromJson }, { up
   import("../src/config/store.js"),
 ]);
 const { setThreadSudo } = await import("../src/gateway/thread-engine.js");
+// Background work runs as its stored author, who must still be a user of the conversation when it
+// starts (gateway/stored-author.ts): the fixtures' ordinary author is an approved member.
+await setUser("U1", { name: "Background Author", approved: true, isAdmin: false });
 
 test("completion notices explain outcomes instead of exposing process codes", () => {
   const success = backgroundCompletionNotice({
