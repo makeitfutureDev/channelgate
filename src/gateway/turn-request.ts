@@ -9,10 +9,11 @@
 // run.js, and a TypeScript caller that misspells one no longer compiles.
 //
 // Types only: nothing here runs.
+import type { TurnEvent } from "../engines/events.ts";
 import type { Origin, OriginPrincipalKind } from "./origins.ts";
 
-/** One progress event of a running turn (engines/stream.js): a tool call, a status, a note. */
-export type TurnEvent = { kind: string; [field: string]: unknown };
+/** One progress event of a running turn: the typed union every harness emits (engines/events.ts). */
+export type { TurnEvent };
 
 /** The harness, model and place a turn resolved to, told to the caller before the harness starts. */
 export type ResolvedRuntime = {
