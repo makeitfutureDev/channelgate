@@ -26,6 +26,7 @@ const { renderLicenseStatus } = await import("../src/mcp/tools/license.js");
 const { getLicenseStatus } = await import("../src/ee/license.js");
 const service = await import("../src/gateway/egress/service.js");
 const liveness = await import("../src/gateway/egress/liveness.js");
+const { PERPLEXITY_RELAY_SECRET_NAME } = await import("../src/gateway/perplexity-research-contract.js");
 const { runPreAttemptStages, admitProductLicense, refuse } = await import("../src/gateway/run-stages/index.ts");
 
 function free(extra = {}) {
@@ -117,6 +118,26 @@ test("a stage after the license that refuses or throws gives the run back; one b
   const passed = await runPreAttemptStages([admitProductLicense], start);
   assert.ok(passed.context);
   assert.equal(runsOf("C_STAGE"), 1);
+});
+
+test("a refunded turn that crossed 80% gives the warning back, so the next turn past 80% carries it", () => {
+  free({ messagesPerConversationPerMonth: 10 });
+  for (let i = 0; i < 7; i++) assert.equal(licenseAdmission({ conversationId: "C_WARN_REFUND", threadKey: "t" }).warning, "");
+  const crossing = licenseAdmission({ conversationId: "C_WARN_REFUND", threadKey: "t" });
+  assert.equal(crossing.runs, 8);
+  assert.match(crossing.warning, /8 of its 10/);
+  settleLicenseAdmission(crossing.admissionId, { engineStarted: false });
+  assert.equal(runsOf("C_WARN_REFUND"), 7);
+  const next = licenseAdmission({ conversationId: "C_WARN_REFUND", threadKey: "t" });
+  assert.equal(next.runs, 8);
+  assert.match(next.warning, /8 of its 10/, "the warning the refunded turn never showed comes with the next one");
+  settleLicenseAdmission(next.admissionId, { engineStarted: true });
+  assert.equal(licenseAdmission({ conversationId: "C_WARN_REFUND", threadKey: "t" }).warning, "", "still once per month");
+
+  // A refund of a turn that did not set the warning leaves it set.
+  const plain = licenseAdmission({ conversationId: "C_WARN_REFUND", threadKey: "t" });
+  settleLicenseAdmission(plain.admissionId, { engineStarted: false });
+  assert.equal(licenseAdmission({ conversationId: "C_WARN_REFUND", threadKey: "t" }).warning, "");
 });
 
 // ── The ledger's fail-open path ───────────────────────────────────────────────────────────────
@@ -211,6 +232,19 @@ test("an SSH session is admitted and counted like a turn, and refused with the c
   assert.equal(runsOf("C_SSH"), 500);
 });
 
+test("an SSH session never uses up the 80% warning the conversation's chat turns are owed", () => {
+  free({ messagesPerConversationPerMonth: 10 });
+  for (let i = 0; i < 7; i++) licenseAdmission({ conversationId: "C_SSH_WARN", threadKey: "t" });
+  const session = admitSshSession({ channelId: "C_SSH_WARN", userId: "U_DEV" });
+  assert.equal(session.allowed, true);
+  assert.equal(session.runs, 8);
+  session.settle(true);
+  assert.equal(conversationUsage({ limit: 500 }).find((r) => r.conversationId === "C_SSH_WARN").warned, false);
+  const next = licenseAdmission({ conversationId: "C_SSH_WARN", threadKey: "t" });
+  assert.equal(next.runs, 9);
+  assert.match(next.warning, /9 of its 10/, "the next chat turn past 80% carries the warning");
+});
+
 // ── The engine relay over the cap ─────────────────────────────────────────────────────────────
 
 test("at the monthly cap an engine relay is refused unless an admitted turn or the memory review is live", () => {
@@ -233,6 +267,7 @@ test("the egress swap gate: relays pause at the cap beside a shell job or SSH se
   const ctx = { channelId: "C_GATE", slug: "c-gate" };
   const relay = { scope: "relay", channelId: "C_GATE", secretName: "CLAUDE_CODE_OAUTH_TOKEN" };
   const channelSecret = { scope: "channel", channelId: "C_GATE", secretName: "GITHUB_TOKEN" };
+  const research = { scope: "relay", channelId: "C_GATE", secretName: PERPLEXITY_RELAY_SECRET_NAME };
   licenseAdmission({ conversationId: "C_GATE", threadKey: "t" });
   try {
     const job = liveness.markLive({ channelId: "C_GATE", ownerId: "U1", kind: "job", id: "j1" });
@@ -241,6 +276,9 @@ test("the egress swap gate: relays pause at the cap beside a shell job or SSH se
     resetCapMemo();
     assert.deepEqual(service.canUseGrant(relay, ctx), { ok: false, reason: "monthly-cap-reached" });
     assert.deepEqual(service.canUseGrant(channelSecret, ctx), { ok: true }, "only engine logins are metered");
+    assert.deepEqual(service.canUseGrant(research, ctx), { ok: true }, "the research session token is not an engine login");
+    assert.deepEqual(service.canUseGrant({ scope: "relay", channelId: "C_GATE", secretName: "CG_FUTURE_ENGINE_RELAY" }, ctx),
+      { ok: false, reason: "monthly-cap-reached" }, "any other relay name counts as an engine login");
     const turn = liveness.markLive({ channelId: "C_GATE", ownerId: "U1", kind: "turn", id: "t" });
     assert.deepEqual(service.canUseGrant(relay, ctx), { ok: true }, "the turn that reached the cap still runs");
     turn();

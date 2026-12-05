@@ -47,6 +47,7 @@ import { createEgressProxy } from "./proxy.js";
 import { engineApiKeyRelayEnv, resolveEgressGrant, revokeMissing } from "./grants.js";
 import { approvalTurnIn, foreignWorkIn, isChannelLive, isOwnerLive, isThreadLive, liveSnapshot, otherSshOpen, otherThreadActive } from "./liveness.js";
 import { engineRelayRefusal } from "../../ee/limits.js";
+import { PERPLEXITY_RELAY_SECRET_NAME } from "../perplexity-research-contract.js";
 import { activeEditorLeases } from "../../runtimes/container/editor-lease.js";
 import { containerName } from "../../runtimes/container/names.js";
 import { engineHostsFor, hostOfUrl } from "./engine-hosts.js";
@@ -187,15 +188,24 @@ export function canUseGrant(grant, ctx) {
     return { ok: true };
   }
   if (!isChannelLive(channelId) && !editorAttached(ctx)) return { ok: false, reason: "channel-idle" };
-  // An engine login (every relay grant is one) in a conversation that has used its monthly AI
-  // allowance swaps only while a turn the product license admitted, or the exempt memory review,
-  // is live there: a nested `claude`/`codex` in an SSH session, a background shell job or an
-  // editor window would otherwise run engines past the cap (src/ee/limits.js engineRelayRefusal).
-  if (grant.scope === "relay") {
+  // An engine login (a relay grant other than the research session token, see engineRelayGrant) in
+  // a conversation that has used its monthly AI allowance swaps only while a turn the product
+  // license admitted, or the exempt memory review, is live there: a nested `claude`/`codex` in an
+  // SSH session, a background shell job or an editor window would otherwise run engines past the
+  // cap (src/ee/limits.js engineRelayRefusal).
+  if (engineRelayGrant(grant)) {
     const refusal = engineRelayRefusal(channelId, { meteredWorkLive: meteredWorkLive(channelId) });
     if (refusal) return { ok: false, reason: refusal };
   }
   return { ok: true };
+}
+
+// Relay grants carry the engines' logins and provider API keys, plus the Perplexity research
+// session token, which is not an engine and stays outside the AI-run cap. Every other relay name,
+// a new one included, counts as an engine login: the stricter side.
+const NON_ENGINE_RELAY_NAMES = new Set([PERPLEXITY_RELAY_SECRET_NAME]);
+function engineRelayGrant(grant) {
+  return grant?.scope === "relay" && !NON_ENGINE_RELAY_NAMES.has(String(grant.secretName || ""));
 }
 
 // Is a gateway turn (admitted by the product license) or a memory review live in the channel?

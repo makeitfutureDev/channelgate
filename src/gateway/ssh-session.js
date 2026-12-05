@@ -145,7 +145,9 @@ export function sshSessionThreadKey(userId) {
 // (egress/service.js). → { allowed, notice, settle(started) }: `settle(true)` once the session's
 // shell started, `settle(false)` when it failed to attach, which gives the run back.
 export function admitSshSession({ channelId, userId }, { admit = licenseAdmission, settle = settleLicenseAdmission } = {}) {
-  const admission = admit({ conversationId: String(channelId || ""), threadKey: sshSessionThreadKey(userId), origin: SSH_SESSION_ORIGIN });
+  // No 80% warning here: the attach line has nowhere to show it, and setting it would use up the
+  // one heads-up the conversation's chat turns are owed (the next turn past 80% carries it).
+  const admission = admit({ conversationId: String(channelId || ""), threadKey: sshSessionThreadKey(userId), origin: SSH_SESSION_ORIGIN, warn: false });
   let settled = false;
   return {
     allowed: admission.allowed !== false,

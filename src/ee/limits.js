@@ -30,7 +30,6 @@ import { getDb, metaGet, metaSet } from "../db/index.js";
 import { capabilitiesFor } from "../platforms/registry.js";
 import { degradeMarkdown } from "../platforms/format/degrade.js";
 import { platformOfConversation } from "../platforms/ids.js";
-import { logEvent } from "../util/logger.js";
 import * as licensePlane from "./license.js";
 import { getEffectiveLimits, getLicenseKey, gatewayVersion, hasLicenseKey, installationId, isLicensed, offlineLicense, sha256Hex, utcMonth } from "./license.js";
 import { PLATFORM_TIMEOUT_MS, USAGE_REPORT_INTERVAL_MS, platformBaseUrl, signupUrl } from "./tiers.js";
@@ -189,7 +188,7 @@ export function resetLicenseUsage({ month = "" } = {}) {
 // good once the engine process (or the SSH session) has started, and is given back when the turn
 // ended before that. Pending admissions live in this process only: a daemon that dies with one
 // pending keeps it counted, the conservative side.
-const pendingAdmissions = new Map(); // admissionId → { month, conversationId, threadKey, newThread, deferred }
+const pendingAdmissions = new Map(); // admissionId → { month, conversationId, threadKey, newThread, warnedHere, deferred }
 const MAX_PENDING_ADMISSIONS = 10_000;
 
 function rememberAdmission(record) {
@@ -201,7 +200,9 @@ function rememberAdmission(record) {
   return admissionId;
 }
 
-export function licenseAdmission({ conversationId, threadKey = "", origin = "", now = licenseNow(), toolset = process.env.CG_TOOLSET } = {}) {
+// `warn: false` admits without the one-time 80% warning, for a caller that has nowhere to show it
+// (an SSH attach): the warning stays unset, so the next chat turn past 80% carries it.
+export function licenseAdmission({ conversationId, threadKey = "", origin = "", now = licenseNow(), toolset = process.env.CG_TOOLSET, warn = true } = {}) {
   const id = String(conversationId || "");
   const thread = String(threadKey ?? "");
   const month = utcMonth(now);
@@ -288,12 +289,12 @@ export function licenseAdmission({ conversationId, threadKey = "", origin = "", 
     db.prepare("UPDATE license_usage SET runs = ?, last_ts = ? WHERE month = ? AND conversation_id = ?").run(runs, ts, month, id);
 
     let warning = "";
-    if (cap !== null && !r.warned && runs >= Math.ceil(cap * WARN_AT)) {
+    if (warn !== false && cap !== null && !r.warned && runs >= Math.ceil(cap * WARN_AT)) {
       db.prepare("UPDATE license_usage SET warned = 1 WHERE month = ? AND conversation_id = ?").run(month, id);
       warning = degradeNotice(warningNotice({ used: runs, cap, month }), id);
     }
     commit();
-    const admissionId = rememberAdmission({ month, conversationId: id, threadKey: thread, newThread: !existingThread, deferred: null });
+    const admissionId = rememberAdmission({ month, conversationId: id, threadKey: thread, newThread: !existingThread, warnedHere: Boolean(warning), deferred: null });
     return { ...base, runs, warning, admissionId };
   } catch (e) {
     if (began) {
@@ -313,7 +314,9 @@ export function licenseAdmission({ conversationId, threadKey = "", origin = "", 
 // process (or SSH session) started: the run is given back in the same ledger — one decrement,
 // never below zero — and the thread slot this admission opened is released, unless another
 // admission of the same thread is still pending or has started. Idempotent per admission id: a
-// second settle, or one for an id this process never issued, does nothing.
+// second settle, or one for an id this process never issued, does nothing. The 80% warning rides
+// on the answer of the turn that crossed the line, so a refunded turn never showed it: when this
+// admission set it, the refund clears it again and the next turn past 80% carries it.
 export function settleLicenseAdmission(admissionId, { engineStarted = false } = {}) {
   const record = pendingAdmissions.get(String(admissionId || ""));
   if (!record) return { settled: false, refunded: false };
@@ -340,6 +343,9 @@ export function settleLicenseAdmission(admissionId, { engineStarted = false } = 
     db.exec("BEGIN IMMEDIATE");
     began = true;
     db.prepare("UPDATE license_usage SET runs = MAX(runs - 1, 0) WHERE month = ? AND conversation_id = ?").run(record.month, record.conversationId);
+    if (record.warnedHere) {
+      db.prepare("UPDATE license_usage SET warned = 0 WHERE month = ? AND conversation_id = ?").run(record.month, record.conversationId);
+    }
     if (releaseSlot) {
       db.prepare("DELETE FROM license_thread_usage WHERE month = ? AND channel_id = ? AND thread_key = ?").run(record.month, record.conversationId, record.threadKey);
     }
