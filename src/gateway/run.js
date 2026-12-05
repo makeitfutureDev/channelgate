@@ -482,7 +482,7 @@ function keepAliveMs() {
 // of an interactive turn — never the unbounded background backlog. Each of those is granted (and
 // leaves the queue) as a slot frees, so an interactive turn's position strictly decreases and it
 // always eventually runs.
-const INTERACTIVE_RUN_ORIGINS = new Set(["slack_foreground", "googlechat_foreground", "msteams_foreground", "api_foreground", "voice_call", "dm_request"]);
+export const INTERACTIVE_RUN_ORIGINS = new Set(["slack_foreground", "googlechat_foreground", "msteams_foreground", "api_foreground", "voice_call", "dm_request"]);
 let runSemaphore = null;
 let backgroundRunSemaphore = null;
 
@@ -658,7 +658,7 @@ export { RUN_ORIGINS };
 // neither surface has one wired yet (src/platforms/ingest.js). An admin-mode channel on those
 // surfaces therefore runs at the folder's allowlist like everyone else, which fails closed. This
 // set gains a platform when that platform gains an approval UI — never before.
-const ESCALATABLE_ORIGINS = new Set(["slack_foreground", "api_foreground"]);
+export const ESCALATABLE_ORIGINS = new Set(["slack_foreground", "api_foreground"]);
 
 // Escalation (--dangerously-skip-permissions + the bypass-allowing settings variant) requires a
 // foreground origin (or separately validated explicit sudo schedule), adminMode and an admin
