@@ -17,7 +17,7 @@ const limits = await import("../src/ee/limits.js");
 const { licenseAdmission, settleLicenseAdmission, resetLicenseUsage, conversationUsage, usageTotals, flushDeferredLicenseCounts,
   deferredLicenseCounts, engineRelayRefusal, monthlyCapReached, reportDueUsage, usageReportStatus, startUsageReporting,
   stopUsageReporting, licenseNow, USAGE_REPORT_STALE_MS } = limits;
-const { utcMonth } = await import("../src/ee/license.js");
+const { utcMonth, resetLicenseClock } = await import("../src/ee/license.js");
 const { getDb, metaGet, metaSet } = await import("../src/db/index.js");
 const { dbFile } = await import("../src/config/paths.js");
 const { saveSettings } = await import("../src/config/settings.js");
@@ -416,13 +416,22 @@ test("reporting starts with a report shortly after boot", async () => {
 
 test("a clock set back does not open a fresh monthly allowance", () => {
   free();
+  // The licence plane has already seen a time in the next month (its persisted high-water mark,
+  // as after the system clock was there or a signed platform answer said so); the system clock
+  // now reads earlier. The ledger keeps counting in the later month.
   const nextMonth = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 2);
-  licenseAdmission({ conversationId: "C_CLOCK", threadKey: "t", now: nextMonth });
-  // The clock reads "now", which is before the newest ledger time: the ledger stays in that month.
-  assert.ok(licenseNow() >= nextMonth);
-  const admitted = licenseAdmission({ conversationId: "C_CLOCK", threadKey: "t" });
-  assert.equal(admitted.month, utcMonth(nextMonth));
-  assert.equal(admitted.runs, 2);
-  assert.equal(usageTotals().month, utcMonth(nextMonth));
-  resetLicenseUsage();
+  const saved = metaGet("license_clock_high_water");
+  metaSet("license_clock_high_water", String(nextMonth));
+  try {
+    assert.ok(licenseNow() >= nextMonth);
+    licenseAdmission({ conversationId: "C_CLOCK", threadKey: "t" });
+    const admitted = licenseAdmission({ conversationId: "C_CLOCK", threadKey: "t" });
+    assert.equal(admitted.month, utcMonth(nextMonth));
+    assert.equal(admitted.runs, 2);
+    assert.equal(usageTotals().month, utcMonth(nextMonth));
+  } finally {
+    metaSet("license_clock_high_water", saved || "");
+    resetLicenseClock();
+    resetLicenseUsage();
+  }
 });

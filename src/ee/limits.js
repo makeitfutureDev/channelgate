@@ -38,16 +38,9 @@ import { PLATFORM_TIMEOUT_MS, USAGE_REPORT_INTERVAL_MS, platformBaseUrl, signupU
 // The month a run is counted in, and the usage report's months, are judged on the license
 // plane's effective time: never earlier than a time it has already seen, so setting the system
 // clock back cannot open a fresh monthly allowance. license.js owns that clock (`licenseNow`,
-// a persisted high-water mark); until it exports one, the ledger's own newest timestamp is the
-// mark — every row is written at the effective time, so it only moves forward.
+// a persisted high-water mark raised by the clock and by verified platform answers).
 export function licenseNow() {
-  if (typeof licensePlane.licenseNow === "function") return licensePlane.licenseNow();
-  const now = Date.now();
-  let mark = 0;
-  try {
-    mark = Date.parse(getDb().prepare("SELECT MAX(last_ts) AS ts FROM license_usage").get()?.ts || "") || 0;
-  } catch { /* an unreadable ledger has no mark; the clock stands */ }
-  return Math.max(now, mark);
+  return licensePlane.licenseNow();
 }
 
 // The deployment's own memory-review runs are excluded from every count, by both of the ways a
