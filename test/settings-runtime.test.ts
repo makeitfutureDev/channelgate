@@ -503,6 +503,30 @@ test("the checks a door kept from before the layer are named, not branched on", 
   assert.equal(refusalOf(await changeThread(session(), [{ key: RUNTIME_HARNESS, value: "no-such-harness" }])).code, "invalid");
 });
 
+test("a model alone leaves a conversation's default following the level above, on every door; a session still stores the license it runs on", async () => {
+  // The gateway runs on one license and may move to another. A conversation that names no
+  // license follows that. Naming only a model must store only the model: storing the license
+  // that runs now would stop the conversation following and drop the licenses to move to.
+  const licenses = severalLicenses();
+  saveSettings({ engine: licenses.work.id, enginePool: "any" });
+  const at = await fx.channel();
+  const result = await changeSettings({ scope: "channel", target: at, changes: [{ key: RUNTIME_MODEL, value: "gpt-6-sol" }] }, menu());
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.ok && result.changed.map(({ key, from, to }) => [key, from, to]), [[RUNTIME_MODEL, "", "gpt-6-sol"]]);
+  const after = (await getChannelMeta(at.slug)) as Loose;
+  assert.deepEqual([after.engine || "", after.licensePool || "", after.model], ["", "", "gpt-6-sol"]);
+  // A conversation with a license of its own keeps it, and the licenses it moves to.
+  const own = await fx.channel();
+  await patchChannelMeta(own.slug, { engine: licenses.spare.id, licensePool: [licenses.work.id] });
+  const named = { ...own, meta: (await getChannelMeta(own.slug)) as Loose };
+  assert.equal((await changeSettings({ scope: "channel", target: named, changes: [{ key: RUNTIME_MODEL, value: "gpt-6-sol" }] }, menu())).ok, true);
+  const kept = (await getChannelMeta(own.slug)) as Loose;
+  assert.deepEqual([kept.engine, kept.licensePool, kept.model], [licenses.spare.id, [licenses.work.id], "gpt-6-sol"]);
+  // A session's rows are a pin: a model alone stores the license the session runs on beside it.
+  const thread = { ...at, sessionKey: "root", meta: after };
+  assert.equal((await changeThread(thread, [{ key: RUNTIME_MODEL, value: "gpt-6-sol" }])).ok, true);
+  assert.equal(threadRows(thread.slug, "root").engine, licenses.work.id);
+});
 test("a conversation's default through a menu and the admin page; the doors that do not change it yet", async () => {
   reset();
   const at = await fx.channel();
