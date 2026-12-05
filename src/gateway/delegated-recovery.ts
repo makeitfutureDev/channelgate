@@ -1,8 +1,8 @@
 // Requests a restart interrupted: the ones a person sent into a conversation (from a voice call
 // or their direct message) on a chat system other than the default one.
 //
-// The default chat system replays these with the rest of its own turns (./active-runs.js), which
-// needs its client. Everywhere else an ordinary typed turn is resumed by the durable inbox
+// The default chat system replays these with the rest of its own turns
+// (../slack/run-recovery.ts), which needs its client. Everywhere else an ordinary typed turn is resumed by the durable inbox
 // (../platforms/durable-inbox.js), but a delegated request has no inbound message to replay: its
 // only record is the row its reservation wrote. This module owns those rows.
 //

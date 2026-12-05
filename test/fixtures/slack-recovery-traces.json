@@ -847,23 +847,16 @@
       {
         "op": "stream.stop",
         "thread": "100.1",
+        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=no; model=)"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
         "text": ""
       },
       {
-        "audit": "run_recover_error",
-        "error": "a runtime target must carry an artifactDir — a containerized engine has nowhere else to read this run's files from"
-      },
-      {
-        "audit": "run_error",
-        "author": "U_REC_ROOT",
-        "error": "a runtime target must carry an artifactDir — a containerized engine has nowhere else to read this run's files from",
-        "engine": ""
-      },
-      {
-        "op": "post",
-        "thread": "100.1",
-        "text": "⚠️ I tried to resume your last message after a restart, but it failed: a runtime target must carry an artifactDir — a containerized engine has nowhere else to read this run's files from. Send it again and I'll retry.",
-        "blocks": 2
+        "audit": "run_done",
+        "author": "U_REC_ROOT"
       },
       {
         "op": "reaction.remove",
@@ -871,10 +864,18 @@
         "timestamp": "100.1"
       }
     ],
-    "usage": [],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "U_REC_ROOT"
+      }
+    ],
     "rows": 0,
     "completedMessage": true,
-    "answers": [],
+    "answers": [
+      "delivered:1"
+    ],
     "stopped": [],
     "context": false,
     "followups": 0,

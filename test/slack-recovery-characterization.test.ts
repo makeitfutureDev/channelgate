@@ -20,8 +20,8 @@ const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const scratch = String(ensureTestEnv());
 process.env.CG_TRANSIENT_RETRY_DELAY_MS = "40";
 delete process.env.CG_TRANSIENT_RETRY_ATTEMPTS;
-const { useFakeRuntime } = await import("./runtime-fake.js");
-await useFakeRuntime();
+const { useFakeRuntime, fakeTarget } = await import("./runtime-fake.js");
+const fakeBackend = await useFakeRuntime();
 process.env.PATH = `${path.join(projectRoot, "test", "fixtures")}${path.delimiter}${process.env.PATH || ""}`;
 process.env.SESSION_KEEPALIVE = "0";
 process.env.PROGRESS_VIEW = "shimmer";
@@ -42,6 +42,9 @@ const slackPipeline = await import("../src/slack/message-pipeline.js");
 const processMessageEvent = slackPipeline.processMessageEvent as (event: Row, client: Row, options: Row) => Promise<unknown>;
 const { runQueue, stopRunsInChannel } = slackPipeline as unknown as { runQueue: Row; stopRunsInChannel: (...args: unknown[]) => Promise<unknown> };
 const runMessage = run.runMessage as (args: Row) => Promise<Row>;
+const setRuntimeResolver = run.setRuntimeResolver as (resolver: ((slug: string, meta: Row, options: Row) => Row) | null) => void;
+const { resolveRuntime } = await import("../src/runtimes/resolve.js") as unknown as { resolveRuntime: (slug: string, meta: Row, options: Row) => Row };
+const { hostBackend } = await import("../src/runtimes/host.js") as unknown as { hostBackend: Row };
 
 // ── the recorded traces ───────────────────────────────────────────────────────
 const tracesFile = path.join(projectRoot, "test", "fixtures", "slack-recovery-traces.json");
@@ -267,11 +270,21 @@ test("recovery: a sudo-host thread whose author is not an organization admin", a
   check("sudo-thread-member", s.result());
 });
 
-// The fake runtime has no host backend, so this trace ends where the host spawn would start: it
-// records that the replay of an admin's sudo thread is sent to the host and how that failure ends.
-test("recovery: a sudo-host thread whose author is an organization admin", async () => {
+// The one row whose run leaves the container: the fake runtime stands in for containers only, so
+// a target the daemon resolved to the host is given the real host backend (as
+// test/sudo-thread.test.js does) and the stub CLI really runs as the daemon's account. The trace
+// records that the replay of an admin's sudo thread reaches a host run and delivers its answer.
+test("recovery: a sudo-host thread whose author is an organization admin", async (t) => {
   const s = await scene("ROOT", "Run the lifecycle smoke", { isAdmin: true });
   await (setThreadSudo as (slug: string, thread: string, on: boolean) => Promise<unknown>)(s.slug, s.thread, true);
+  const backends: string[] = [];
+  setRuntimeResolver((slug: string, meta: Row, options: Row) => {
+    const target = resolveRuntime(slug, meta, options);
+    backends.push(target.backend);
+    return target.backend === "host" ? { ...target, runtime: hostBackend } : fakeTarget(fakeBackend, slug, meta, options);
+  });
+  t.after(() => useFakeRuntime(fakeBackend));
   await s.recover();
+  assert.ok(backends.length > 0 && backends.every(backend => backend === "host"), `the replay runs on the host (${backends.join(", ")})`);
   check("sudo-thread-admin", s.result());
 });

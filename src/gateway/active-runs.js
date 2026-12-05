@@ -256,8 +256,8 @@ export function clearActiveRunHandles(handles = []) {
 // DB is momentarily unreadable). The caller resolves channel/author names + drops the prompt text.
 // `recoveryPending` rows are excluded too: takeStaleRuns stamps them at boot and they survive
 // across boots whenever Slack is unreachable, so an unfiltered read reported turns from a daemon
-// that died days ago as "running right now", forever. recoverRuns un-stamps a row the moment it
-// actually replays it.
+// that died days ago as "running right now", forever. The replay (recoverRuns in
+// ../slack/run-recovery.ts) un-stamps a row the moment it actually replays it.
 export function listActiveRuns() {
   try {
     return getDb()
@@ -299,12 +299,13 @@ export function activeRunForApi(run, { channels = {}, users = {} } = {}) {
 }
 
 // Snapshot every interrupted run at boot while retaining `awaitingChoice` rows. Call this ONCE at
-// boot, BEFORE Slack (re)connects — the snapshot is what recoverRuns replays, so fresh messages
-// arriving after connect (their ids carry the new message ts) are never mistaken for stale turns.
+// boot, BEFORE Slack (re)connects — the snapshot is what recoverRuns (../slack/run-recovery.ts)
+// replays, so fresh messages arriving after connect (their ids carry the new message ts) are
+// never mistaken for stale turns.
 // Rows are NOT deleted here: deletion happens only at a terminal delivery boundary (the replay
 // delivered/failed visibly, was explicitly stopped, or exhausted its attempt cap). If Slack is
 // unreachable at recovery, the rows simply survive for the next boot instead of being lost.
-// recoverRuns persists the bumped per-row attempt counter before each replay — that's the durable
+// The replay persists the bumped per-row attempt counter before each replay — that's the durable
 // per-row claim that keeps a crash mid-replay from re-running the same turn forever.
 // Only rows that can never replay (corrupt JSON, no channel/thread) are dropped here: that IS
 // their terminal state. Pending cards remain clickable.

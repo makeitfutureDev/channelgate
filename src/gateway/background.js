@@ -65,7 +65,7 @@ const MAX_SHELL_APPROVAL_CMD = 2_000; // a shell command must fit the approval c
 const MAX_GLOBAL = 20; // total concurrent background jobs (runaway backstop)
 const MAX_PER_THREAD = 3; // concurrent jobs per Slack thread
 // How many boot-recovery delivery attempts a finished-but-undelivered job gets before we give up
-// loudly (mirrors active-runs' MAX_RECOVER_ATTEMPTS). Slack being unreachable never burns an
+// loudly (mirrors MAX_RECOVER_ATTEMPTS in ../slack/run-recovery.ts). Slack being unreachable never burns an
 // attempt — only a crash/failure mid-delivery does.
 const MAX_DELIVERY_ATTEMPTS = 2;
 
