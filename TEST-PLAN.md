@@ -1,5 +1,20 @@
 # ChannelGate — Test Plan
 
+## Background recovery ordering (0.7.1, 2026-12-05)
+
+- [x] `test/background-recovery-order.test.js`: a blocked continuation for an earlier interrupted
+  agent does not delay a later live container job's watcher or durable completion outcome. The
+  later job completes with its actual recorded exit code, delivers once, and is never rerun or
+  signalled after completion. Already-finished container jobs preserve exit 0 and nonzero exits;
+  a missing marker remains unknown. The regression failed against the preceding implementation.
+- [ ] Live, both Claude and Codex: before an authorized daemon restart, prepare an earlier job
+  whose recovery continuation takes longer than a later finite container shell. After restart,
+  verify the later shell is supervised and its completion is recorded while that continuation
+  is still running; confirm its original process, successful native completion, unchanged
+  container, no rerun, and cleanup. Also finish a container shell while the daemon is down and
+  verify its known outcome is preserved after boot. Ordinary restart-survival evidence alone
+  does not establish this ordering case.
+
 ## Protocol hardening from the 2026-12-05 security review (0.7.1, 2026-12-05)
 
 Automated:

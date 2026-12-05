@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Background jobs: after a restart, a slow recovery reply for one job no longer delays monitoring
+  the other running jobs. Container jobs that finished while the daemon was down retain their
+  recorded success or failure instead of being reported as an unknown result.
+
 - Audit: saving a changed new-channel, user DM or admin DM default under Conversations →
   Templates now records the template, changed field names and signed-in administrator. Restores
   are recorded too; unchanged or refused saves do not create a change event. Template values and
