@@ -139,6 +139,21 @@ export function accessOutcomes(before: Meta, after: Meta): OutcomeDiff[] {
   return Object.entries(READS).map(([key, of]) => ({ key, from: of(before), to: of(after) }));
 }
 
+const STRICTNESS: Record<string, number> = { approved: 0, admins: 1, none: 2 };
+
+/**
+ * What a write that tightened the use policy did to the named members (the shared write narrows
+ * them, config/named-members.ts): how many who were named are not any more, and whether the
+ * person who tightened it was named so they keep access. `asked`: the list the change submitted,
+ * or null when it left the list alone.
+ */
+export function namedMembersChange(before: Meta, after: Meta, asked: string[] | null, actor: string): { evicted: number; actorNamed: boolean } {
+  if (STRICTNESS[channelAccessOf(after)] <= STRICTNESS[channelAccessOf(before)]) return { evicted: 0, actorNamed: false };
+  const was = people("allowedUsers")(before), now = people("allowedUsers")(after);
+  const requested = asked || was;
+  return { evicted: was.filter((id) => !now.includes(id)).length, actorNamed: Boolean(actor) && now.includes(actor) && !requested.includes(actor) };
+}
+
 const NOT_MEMBERS = "Named users and managers must be current human members of this conversation.";
 
 /** The requested ids that are current human members, by the door's own roster or the chat system's. */
@@ -172,11 +187,7 @@ export const accessWriter: SettingWriter = {
       channel: {
         patch: () => ({ ...patch }),
         outcomes: (before, after) => {
-          const asked = requested || people("allowedUsers")(before);
-          const now = people("allowedUsers")(after);
-          const evicted = asked.filter((id) => !now.includes(id)).length;
-          const actorNamed = Boolean(actor) && now.includes(actor) && !asked.includes(actor);
-          said = namedMembersNote({ evicted, actorNamed, settings: after }).trim();
+          said = namedMembersNote({ ...namedMembersChange(before, after, requested, actor), settings: after }).trim();
           return accessOutcomes(before, after);
         },
       },

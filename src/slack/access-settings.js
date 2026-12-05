@@ -1,6 +1,14 @@
 // Channel access editor. Personal admin status and gateway-wide settings are never writable here.
-import { canManage, isAuthorized, modeSettingsPatch, channelMode } from "../gateway/modes.js";
+// The rules are the settings layer's (src/gateway/settings/posture.ts and access.ts): who may
+// change each setting, the one mode function, the member form and the manager check. This file
+// keeps what is Slack's own: the controls' ids and payloads, and Slack's user-id shape.
+import { isAuthorized, channelMode, modeSettingsPatch } from "../gateway/modes.js";
 import { channelAccessOf, manageAccessOf } from "../config/channel-settings.ts";
+import { SETTINGS } from "../gateway/settings/registry.ts";
+import { POSTURE_AUTO, POSTURE_LEAN, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP } from "../gateway/settings/posture.ts";
+import { ACCESS_EXCLUDED, ACCESS_MANAGERS, ACCESS_MANAGE_POLICY, ACCESS_NAMED_USERS, ACCESS_WHO, assertAccessManager, memberAccessLists } from "../gateway/settings/access.ts";
+
+export { assertAccessManager };
 
 // Retained only for a Settings view opened before the access controls moved onto the page itself:
 // the button repaints instead of pushing an editor, and a form left open answers with where its
@@ -82,31 +90,10 @@ export function accessSettingsSnapshot(meta = {}) {
 }
 
 // One member row on Settings → Access: tick or untick Use / Manage for ONE person, returning the
-// access form the save path validates. "Use" is the effective answer to "can this person talk to
-// the agent here": ticking removes an exclusion and, when the channel's policy would not already
-// admit them, names them on the channel's members list; unticking removes them from it and, when
-// the policy would still admit them (an approved member of an "approved" channel), records an
-// exclusion. Admins are never excluded. Only an admin or approved user can be ticked: no list
-// admits anyone else, and making a person a user is an organization admin's decision. "Manage" is
-// the named-managers list. `who` is the member's { isAdminUser, isApprovedUser } from the user store.
-export function memberAccessForm(meta = {}, userId, { use, manage } = {}, who = {}) {
-  const form = accessSettingsSnapshot(meta);
-  const without = (list) => list.filter((id) => id !== userId);
-  if (typeof use === "boolean") {
-    form.allowedUsers = without(form.allowedUsers);
-    form.excludedUsers = without(form.excludedUsers);
-    const policyAdmits = isAuthorized({ ...meta, allowedUsers: [], excludedUsers: [] }, userId, false, who);
-    if (use && !who.isAdminUser && !who.isApprovedUser) {
-      throw new Error("This person is not a ChannelGate user yet, so no channel setting can let them in. An organization admin approves users (admin dashboard → Users, or the approval card posted when they write to the agent).");
-    }
-    if (use && !policyAdmits) form.allowedUsers.push(userId);
-    if (!use && policyAdmits && !who.isAdminUser) form.excludedUsers.push(userId);
-  }
-  if (typeof manage === "boolean") {
-    form.managers = without(form.managers);
-    if (manage) form.managers.push(userId);
-  }
-  return form;
+// access form the save path validates (the lists are the settings layer's memberAccessLists).
+// `who` is the member's { isAdminUser, isApprovedUser } from the user store.
+export function memberAccessForm(meta = {}, userId, ticks = {}, who = {}) {
+  return { ...accessSettingsSnapshot(meta), ...memberAccessLists(meta, userId, ticks, who) };
 }
 
 // Can this member use the agent here, by the same rule a run is authorized with?
@@ -117,14 +104,20 @@ export function memberCanUse(meta = {}, userId, who = {}) {
 // Who stays named when the use policy is narrowed is the audited write's rule, the same on every
 // chat system and the dashboard: config/named-members.ts narrowedNamedMembers.
 
-export function assertAccessManager(meta, actor) {
-  if (meta.isDM || !isAuthorized(meta, actor.authorId, false, actor) || !canManage(meta, actor)) {
-    throw new Error("Only admins and current channel managers can change access settings.");
-  }
+// The form's fields as the settings they are, in the order a save submits them.
+const FORM_SETTINGS = [["mode", POSTURE_MODE], ["autoMode", POSTURE_AUTO], ["cleanMode", POSTURE_LEAN], ["allowNetwork", POSTURE_NETWORK], ["skillRuntimeSwap", POSTURE_SKILL_SWAP],
+  ["access", ACCESS_WHO], ["manageAccess", ACCESS_MANAGE_POLICY], ["managers", ACCESS_MANAGERS], ["allowedUsers", ACCESS_NAMED_USERS], ["excludedUsers", ACCESS_EXCLUDED]];
+
+/** The whole form as settings-layer changes (src/gateway/settings/service.ts changeSettings). */
+export function accessFormChanges(form) {
+  return FORM_SETTINGS.map(([field, key]) => ({ key, value: Array.isArray(form[field]) ? [...new Set(form[field])] : form[field] }));
 }
 
-// Validate both UI values and the latest policy inside the metadata transaction. A stale editor
-// cannot restore its own revoked management grant or overwrite unrelated channel settings.
+const ADMIN_ONLY = { [POSTURE_MODE]: "Only administrators can enable Admin mode." };
+
+// What a save of this form would store, checked the way the layer checks it, for a preview and
+// for the early answer of the Settings page. The values are validated in Slack's own shape; who
+// may change each setting is its definition's rule; the patch is the layer's one mode function.
 export function accessSettingsPatch(meta, form, actor) {
   assertAccessManager(meta, actor);
   for (const [key, choices] of Object.entries(selects)) {
@@ -136,17 +129,19 @@ export function accessSettingsPatch(meta, form, actor) {
       throw new Error("Choose up to 100 valid users per list.");
     }
   }
-  // Admin mode is the posture every approval card relies on (permission prompts off for admin
-  // authors), so only an organization admin may switch a channel INTO it — the same rule `/mode
-  // admin` and the `set_channel_admin_mode` tool enforce. A manager may still leave it, and may
-  // change Auto/Lean in a channel that is already in Admin mode: keeping the current mode is not
-  // enabling it.
-  const canEnableAdmin = actor.isAdminUser === true || channelMode(meta) === "admin";
-  const patch = {
-    ...modeSettingsPatch(meta, { mode: form.mode, autoMode: form.autoMode, cleanMode: form.cleanMode }, { canEnableAdmin }),
-    allowNetwork: form.allowNetwork, skillRuntimeSwap: form.skillRuntimeSwap, access: form.access, manageAccess: form.manageAccess,
+  // The one mode function every door uses; who may enter Admin mode is judged below, by its definition.
+  const posture = modeSettingsPatch(meta, { mode: form.mode, autoMode: form.autoMode, cleanMode: form.cleanMode }, { canEnableAdmin: true });
+  const snapshot = accessSettingsSnapshot(meta);
+  const after = { ...meta, ...posture, allowNetwork: form.allowNetwork, skillRuntimeSwap: form.skillRuntimeSwap };
+  for (const [key, field, from, to] of [[POSTURE_MODE, "mode", snapshot.mode, channelMode(after)], ...[[POSTURE_AUTO, "autoMode"], [POSTURE_LEAN, "cleanMode"], [POSTURE_NETWORK, "allowNetwork"], [POSTURE_SKILL_SWAP, "skillRuntimeSwap"]]
+    .map(([setting, flag]) => [setting, flag, snapshot[flag], Boolean(after[flag])])]) {
+    if (from === to) continue;
+    if (SETTINGS.get(key).authority("channel", { from, to }) === "admin" && actor.isAdminUser !== true) throw new Error(ADMIN_ONLY[key] || "Only organization admins can change that.");
+  }
+  return {
+    ...posture,
+    allowNetwork: Boolean(after.allowNetwork), skillRuntimeSwap: Boolean(after.skillRuntimeSwap), access: form.access, manageAccess: form.manageAccess,
     allowedUsers: [...new Set(form.allowedUsers)], managers: [...new Set(form.managers)],
     excludedUsers: [...new Set(form.excludedUsers)],
   };
-  return patch;
 }

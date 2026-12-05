@@ -138,6 +138,8 @@ const ui = {
   execute: (title: string, verb: string, data = {}) => ({ type: "Action.Execute", title, verb, data }),
   buttons: (actions: unknown[]) => ({ type: "ActionSet", actions }),
 };
+// The settings layer judges who may change a setting on the conversation's stored record.
+const recorded = async <T extends { meta: Meta }>(ctx: T): Promise<T> => { await saveChannelMeta(((ctx as Meta).entry as { slug: string }).slug, ctx.meta); return ctx; };
 function teamsContext(meta: Meta, options: Meta = {}) {
   const ctx: Meta & { meta: Meta; patch?: unknown; authorize?: unknown } = {
     entry: { slug: `posture-char-teams-${++channels}` }, meta: { access: "approved", ...meta }, ownerId: "29:manager", channelId: "msteams:19:char@thread.tacv2",
@@ -148,16 +150,19 @@ function teamsContext(meta: Meta, options: Meta = {}) {
   return ctx;
 }
 
-test("Teams (and Google Chat, which uses the same field): a channel manager may switch a channel into Admin mode; a DM owner may not", async () => {
-  const channel = teamsContext({ manageAccess: "members" });
-  await handleGeneral("settings.access", { field: "mode", access_mode: "admin" }, channel, ui);
-  assert.equal(channel.meta.adminMode, true);
-  const dm = teamsContext({ isDM: true, template: "custom" });
+// Teams and Google Chat let a channel manager switch a channel into Admin mode before the settings
+// layer took the card over; now only an organization admin does, on every door (owner decision 3).
+test("Teams (and Google Chat, which uses the same field): only an organization admin switches a channel into Admin mode", async () => {
+  await setUser("29:manager", { approved: true, isAdmin: false });
+  const channel = await recorded(teamsContext({ manageAccess: "members" }));
+  await assert.rejects(handleGeneral("settings.access", { field: "mode", access_mode: "admin" }, channel, ui), /Only administrators can enable Admin mode/);
+  assert.equal(channel.meta.adminMode, undefined);
+  const dm = await recorded(teamsContext({ isDM: true, template: "custom", dmUserId: "29:manager" }));
   await assert.rejects(handleGeneral("settings.access", { field: "mode", access_mode: "admin" }, dm, ui), /Only administrators/);
   // A DM's network switch belongs to its template here.
   await assert.rejects(handleGeneral("settings.access", { field: "allowNetwork", access_allowNetwork: "on" }, dm, ui), /DM template/);
   // A template-following DM is detached: it keeps the template's values as its own.
-  const templated = teamsContext({ isDM: true, template: "user" });
+  const templated = await recorded(teamsContext({ isDM: true, template: "user", dmUserId: "29:manager" }));
   await handleGeneral("settings.access", { field: "autoMode", access_autoMode: "on" }, templated, ui);
   assert.equal(templated.meta.template, "custom");
   assert.equal(templated.meta.autoMode, true);

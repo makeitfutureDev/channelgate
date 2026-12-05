@@ -15,6 +15,9 @@ const { teamsSettingsUi, createTeamsSettingsContext } = await import('../src/pla
 const { upsertChannelEntry, saveChannelMeta, getChannelMeta, setUser } = await import('../src/config/store.js');
 const { adaptiveCardAttachment } = await import('../src/platforms/msteams/cards.js');
 
+// The settings layer reads each person's standing from the user store, as every door does.
+await setUser('29:owner', { approved: true, isAdmin: false });
+
 const ui = {
   text: text => ({ type: 'TextBlock', text }), heading: text => ({ type: 'TextBlock', text, weight: 'Bolder' }),
   choice: (id, label, value, choices) => ({ type: 'Input.ChoiceSet', id, label, value, choices: choices.map(item => ({ title: item.label || item.value, value: item.value })) }),
@@ -296,7 +299,8 @@ test('manager authority is rechecked against latest metadata and fresh roles at 
   await assert.rejects(handleGeneral('settings.access', { field: 'autoMode', access_autoMode: 'on' }, ctx, ui), /current channel managers/);
   const demoted = context({ manageAccess: 'admins' }, { userIsAdmin: true });
   demoted.authorize = async () => ({ ...demoted, userIsAdmin: false });
-  await assert.rejects(handleGeneral('settings.access', { field: 'mode', access_mode: 'admin' }, demoted, ui), /current channel managers/);
+  // Entering Admin mode is an organization admin's alone (the settings layer reads the store's roles).
+  await assert.rejects(handleGeneral('settings.access', { field: 'mode', access_mode: 'admin' }, demoted, ui), /current channel managers|Only administrators can enable Admin mode/);
 });
 
 // Through the real write (createTeamsSettingsContext → config/channel-settings-service.ts): the
@@ -327,13 +331,16 @@ test('named members and managers take fresh native roster ids: an approved membe
   assert.deepEqual((await stored()).allowedUsers, [member]);
 });
 
+// The settings layer judges who may change a setting on the conversation's stored record.
+const recorded = async ctx => { await saveChannelMeta(ctx.entry.slug, ctx.meta); return ctx; };
+
 test('mode flags preserve independent values and cannot forge privileged DM controls', async () => {
-  const ctx = context({ manageAccess: 'members', cleanMode: true, allowBash: false });
+  const ctx = await recorded(context({ manageAccess: 'members', cleanMode: true, allowBash: false }));
   await handleGeneral('settings.access', { field: 'autoMode', access_autoMode: 'on', access_cleanMode: 'off' }, ctx, ui);
   assert.equal(ctx.meta.allowBash, true); assert.equal(ctx.meta.cleanMode, true);
   await handleGeneral('settings.access', { field: 'mode', access_mode: 'read' }, ctx, ui);
   assert.equal(ctx.meta.autoMode, false); assert.equal(ctx.meta.cleanMode, true);
-  const dm = context({ isDM: true, template: 'custom' });
+  const dm = await recorded(context({ isDM: true, template: 'custom', dmUserId: '29:owner' }));
   await assert.rejects(handleGeneral('settings.access', { field: 'mode', access_mode: 'admin' }, dm, ui), /Only administrators/);
   await assert.rejects(handleGeneral('settings.access', { field: 'allowNetwork', access_allowNetwork: 'on' }, dm, ui), /DM template/);
   // Skill model swap is an independent switch: channels and DMs, never part of the mode preset.

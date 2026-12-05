@@ -32,7 +32,7 @@ import { plainFailureText } from "../util/process-outcome.js";
 import { ensureChannelFolder, effectiveWorkDir } from "../gateway/folders.js";
 import { adoptConversationName } from "../gateway/conversation-name.ts";
 import { runMessage, isEmptyResult, effectiveMeta } from "../gateway/run.js";
-import { modeLabel, modeNetworkGuidance, MODES, modeSettingsPatch, canManage, isAuthorized, authorizationDenialReason, accessRequestReply } from "../gateway/modes.js";
+import { modeLabel, modeNetworkGuidance, MODES, isAuthorized, authorizationDenialReason, accessRequestReply } from "../gateway/modes.js";
 import { requestAccessOnRefusal } from "../gateway/access-requests.ts";
 
 import { postModelWizard } from "./model-wizard.js";
@@ -49,7 +49,8 @@ import { abortPooled, pooledBusy, interruptPooled } from "../engines/session-poo
 import { logEvent } from "../util/logger.js";
 import { removeRegularFileWithin } from "../gateway/safe-fs.js";
 // A typed `/mode` is a channel POLICY change like any admin-UI save — audited the same way.
-import { logChannelPolicyChange } from "../config/channel-audit.js";
+import { changeSettings } from "../gateway/settings/service.ts";
+import { POSTURE_MODE } from "../gateway/settings/posture.ts";
 import { channelAccessOf } from "../config/channel-settings.ts";
 import { forgetSessionContext } from "../gateway/session-context.ts";
 import { COMMANDS } from "../gateway/commands.ts";
@@ -1309,26 +1310,17 @@ const slackMessages = {
           await reply("Mode must be one of: `read`, `worker`, `admin`. Set Auto and Lean in Settings.");
           return;
         }
-        // `admin` (Full access, sandbox off) is org-admin-only; the safe modes honor "who can
-        // manage this channel" (default: admins; opt-in members/custom via the admin UI).
-        const mayChange = arg === "admin" ? authorIsAdmin : canManage(meta, { authorId: event.user, isAdminUser: authorIsAdmin, isApprovedUser: authorApproved });
-        if (!mayChange) {
-          await reply(arg === "admin" ? "Only admins can switch this channel to *admin* mode (full access)." : "You're not allowed to change this channel's mode — ask an admin or a channel manager.");
+        // Through the settings layer (src/gateway/settings/posture.ts): the one mode function,
+        // the audited write naming the author, the folder provisioned again, and the rule of who
+        // may change it — the same on every door.
+        const result = await changeSettings({ target: { channelId: event.channel, slug: entry.slug }, scope: "channel", changes: [{ key: POSTURE_MODE, value: arg }] },
+          { door: "command", source: "slack-command", surface: "shared", actor: { accountId: event.user, principal: "person", trusted: true }, admission: async () => {} });
+        if (!result.ok) {
+          await reply(result.refusal.code !== "authority" ? result.refusal.text
+            : result.refusal.needs === "admin" ? "Only admins can switch this channel to *admin* mode (full access)." : "You're not allowed to change this channel's mode — ask an admin or a channel manager.");
           return;
         }
-        // Atomic partial patch: only the mode flags + preset change, so a concurrent writer
-        // (admin UI save, MCP tool) can't be clobbered by a whole-record save from a stale read.
-        // The record it replaces is captured inside that transaction for the audit diff below.
-        let replaced = null;
-        const moded = await patchChannelMeta(entry.slug, (current) => {
-          replaced = current;
-          return modeSettingsPatch(current, { mode: arg }, { isAdminUser: authorIsAdmin });
-        });
-        Object.assign(meta, moded);
-        await ensureChannelFolder(entry.slug, meta); // re-provision the lockdown now
-        // `/mode admin` turns the sandbox off for this channel. Typing it in Slack must leave the
-        // same trail as flipping it in the admin UI, naming the author who typed it.
-        await logChannelPolicyChange({ channelId: event.channel, slug: entry.slug, actor: event.user, before: replaced, after: moded, source: "slack-command" });
+        Object.assign(meta, (await getChannelMeta(entry.slug)) || {});
         await reply(
           `✅ Mode set to *${arg}* (${modeLabel(meta)}) for this channel — applies to new turns.` +
             (arg === "admin" ? "\nAdmins get full tools; other members get Worker with the selected Auto and Lean options. The channel container remains the boundary." : "")

@@ -69,12 +69,17 @@ export function describeChannelApprovedHarnesses(meta, { isAdmin = false, setHin
  */
 export async function setChannelApprovedHarnesses({ slug, channelId = "", actor = "", source = "", isAdmin = false, approved, door = null }) {
   if (!isAdmin) return { ok: false, text: "Only organization admins can change this channel's approved harnesses." };
-  if (!slug || !(await getChannelMeta(slug))) return { ok: false, text: "Channel isn't set up yet — send a normal message first." };
   // Loaded here: the settings layer declares this setting with this module's options.
-  const [{ changeSettings }, { POLICY_APPROVED_HARNESSES }] = await Promise.all([import("./settings/service.ts"), import("./settings/policy.ts")]);
+  const [{ changeSettings }, { POLICY_APPROVED_HARNESSES, parseApprovedHarnesses }] = await Promise.all([import("./settings/service.ts"), import("./settings/policy.ts")]);
+  const said = (text) => `Nothing was changed: ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+  if (!slug || !(await getChannelMeta(slug))) {
+    // An entry that names nothing is said first, as it always was.
+    try { parseApprovedHarnesses(approved, { channelId }); } catch (error) { return { ok: false, text: said(error.message) }; }
+    return { ok: false, text: "Channel isn't set up yet — send a normal message first." };
+  }
   const through = door || { door: "command", source, surface: "shared", actor: { accountId: actor, principal: "person", trusted: true }, admission: async () => {} };
   const result = await changeSettings({ target: { channelId, slug }, scope: "channel", changes: [{ key: POLICY_APPROVED_HARNESSES, value: approved }] }, through);
-  if (!result.ok) return { ok: false, text: `Nothing was changed: ${result.refusal.text.charAt(0).toLowerCase()}${result.refusal.text.slice(1)}` };
+  if (!result.ok) return { ok: false, text: said(result.refusal.text) };
   const next = await getChannelMeta(slug);
   return { ok: true, text: `✅ Approved for this channel: ${describeApprovedPolicy(next?.approvedEngines)}. Applies to future engine launches, including fallback.` };
 }
