@@ -128,15 +128,32 @@ node scripts/run-tests.mjs test/activity-thread-settings.test.ts test/settings-a
   the form again; taking a thread off its harness sends no license and asks nothing; a stale
   save fills the form again and says so; a refusal is shown in the server's words; lost access
   says how to get back. The page carries the dialog, the styles after the layout's and the row
-  action, and no type annotation reaches the browser.
+  action, and no type annotation reaches the browser. A thread with a license list: on another
+  harness the License row is gone and the model and effort defaults read "Default for Claude
+  Code"; back on its own harness its own license is selected again (no select shows nothing),
+  the lists are read under it and the license is no change in the save. The Actions column's
+  floor is 220px, a stored 188px is raised to it with the other widths kept, and a width that
+  was never valid is still discarded.
 - [x] `settings-api` (the routes read no store, and only the Activity page's thread panel
   mounts them). Unedited and passing: `activity-page`, `activity`, `dashboard-viewers`,
   `dashboard-everywhere`.
-- [ ] Layout in a browser (not executed: this host has no Chromium for the `*-browser` tests).
-  At 1440, 1100, 768 and 390 pixels wide, light and dark, with voice calls on and off: the
-  seven row actions stay on one line on desktop and line up across rows; on narrow screens the
-  row shows Open, Done and More, and Settings appears in the unfolded strip with its label; the
-  panel opens centred, its selects are reachable by keyboard and Escape closes it.
+- [x] Layout in Chromium (2026-12-05, headless, `CG_BROWSER_MODULE=<playwright index.mjs>
+  CG_BROWSER_EXECUTABLE=<chromium> node scripts/run-tests.mjs test/activity-columns-browser.test.js
+  test/activity-reuse-browser.test.js test/activity-cards-layout-browser.test.js`, light theme,
+  voice calls on): `activity-columns-browser` now counts seven actions on one desktop line at
+  the default 224px and at the 220px keyboard minimum (it failed before: it still counted six
+  and the floor was 188px, where the seventh button did not fit); `activity-reuse-browser`
+  counts Open, Settings, Done, Later, Pin and Hide plus the disclosure. Looked at by hand at
+  1440, 1280, 1100, 1000, 800 and 390 pixels: seven actions inside the column on desktop; at
+  1100 and below the row shows Open, Done and More; on a phone the unfolded strip shows
+  **Settings** with its label and the page does not scroll sideways; the panel opens centred
+  (460px on desktop, 358px on a 390px phone) with no overflow, a harness change reloads the
+  lists, and the page logs no error. One test of `activity-reuse-browser` times out on this
+  branch and equally on `release/0.7.3` without it ("mobile Activity preserves Done counts
+  through durable worker events without reload"): it does not touch the row actions.
+- [ ] Not seen in a browser: the dark theme, a call-less page (voice calls off), keyboard
+  reach of the panel's selects, and a thread with a license list (covered by the scripted page
+  only).
 
 Live acceptance (not yet executed). Run every case once with the thread on Claude Code and once
 with it on Codex. Fixtures: the three test conversations (Slack test channel, Microsoft Teams

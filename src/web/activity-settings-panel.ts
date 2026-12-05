@@ -97,8 +97,10 @@ export function threadSettingsBrowser(config: any, browser: any): { open(thread:
       label.setAttribute("for", select.id);
       const add = (value: string, text: string) => { const option = node("option", "", text); option.value = value; select.append(option); };
       const inherited = view.inheritedFrom && labelOf(state, key, view.effective) ? `Default: ${labelOf(state, key, view.effective)} (from ${FOLLOWS[view.inheritedFrom] || "the conversation"})` : "";
+      // An inherited value is the stored harness's: under another harness chosen in the form it is not what would run.
+      const elsewhere = key !== HARNESS && state.chosen[HARNESS] !== state.initial[HARNESS] && Boolean(state.chosen[HARNESS]);
       // A thread on its own license has no "no license": it names another one, or leaves its harness.
-      if (key !== LICENSE) add("", inherited || "Default (follow the conversation)");
+      if (key !== LICENSE) add("", elsewhere ? `Default for ${labelOf(state, HARNESS, state.chosen[HARNESS])}` : inherited || "Default (follow the conversation)");
       else if (!state.initial[key] || state.chosen[HARNESS] !== state.initial[HARNESS]) add("", state.chosen[HARNESS] === state.initial[HARNESS] && inherited ? inherited : "The harness's usual license");
       for (const option of choices) add(option.value, option.label || option.value);
       // What is stored but no longer offered (a model that was removed, a license with a list to move to) stays selectable.
@@ -120,6 +122,10 @@ export function threadSettingsBrowser(config: any, browser: any): { open(thread:
   async function choose(state: Open, key: string, value: string) {
     if (open !== state || state.busy) return;
     state.chosen[key] = value;
+    // Back on the thread's own harness, its own license is the choice again: on that harness the
+    // form offers no "no license", so the select would otherwise show nothing.
+    const ownLicense = (name: string): boolean => name === LICENSE && Boolean(state.initial[LICENSE]) && state.chosen[HARNESS] === state.initial[HARNESS] && state.chosen[LICENSE] === state.initial[LICENSE];
+    if (key === HARNESS && value === state.initial[HARNESS] && state.initial[LICENSE]) state.chosen[LICENSE] = state.initial[LICENSE];
     say("");
     const depend = (AFTER[key] || []).filter((name) => state.views[name]);
     if (unpinning(state)) {
@@ -138,7 +144,7 @@ export function threadSettingsBrowser(config: any, browser: any): { open(thread:
       depend.forEach((name, index) => {
         state.options[name] = Array.isArray(loaded[index].data.options) ? loaded[index].data.options : [];
         // A choice the new list does not offer goes back to the default.
-        if (state.chosen[name] && !state.options[name].some((option) => option.value === state.chosen[name])) state.chosen[name] = "";
+        if (state.chosen[name] && !ownLicense(name) && !state.options[name].some((option) => option.value === state.chosen[name])) state.chosen[name] = "";
       });
     } catch {
       if (open === state && turn === generation) say("The choices could not be loaded. Try again.", true);

@@ -67,7 +67,12 @@
   conversation)"); a setting that cannot be changed is shown disabled with the reason in words.
   Choosing another harness loads the license, model and effort lists for it and puts back to the
   default whatever no longer fits; taking the thread off its own harness clears its model and
-  effort with it. **Save** sends only what was moved. It works for threads on Slack, Microsoft
+  effort with it. While another harness is chosen in the form, the default of a model or effort
+  reads "Default for <harness>" (the value the thread follows today belongs to its stored
+  harness), and choosing the thread's own harness again selects its own license again. The
+  Actions column is 224px wide by default with a 220px minimum for the seven desktop buttons; a
+  width a viewer saved under the earlier 188px minimum is raised to 220px and their other
+  column widths are kept. **Save** sends only what was moved. It works for threads on Slack, Microsoft
   Teams and Google Chat and with Claude Code and with Codex (a save starts no harness).
 - **Who acts is the account the person holds on that conversation's chat system.** The page
   supplies three facts and decides nothing else (`src/web/activity-thread-settings.ts`): the
@@ -4338,8 +4343,9 @@ viewer's account, never shown to anyone else and never posted to Slack or the ag
 matches comment text. Columns can be rearranged by dragging a header, or with **▤ Columns** in the
 footer (move left/right, Reset order and widths). They can be resized by dragging a header's edge;
 double-click the edge (or press Home on it) to reset a column, and ←/→ resize it from the
-keyboard. Actions is also resizable, defaults to 192px and has a 188px minimum so all six
-desktop buttons (including Call) fit on one line. The order and widths are saved per viewer, shared
+keyboard. Actions is also resizable, defaults to 224px and has a 220px minimum so all seven
+desktop buttons (including Call and the thread's Settings) fit on one line; a width saved under
+the earlier 188px minimum is raised to 220px. The order and widths are saved per viewer, shared
 by the Pinned and main tables, and follow the viewer across sessions, with one layout for computers
 and one for touch screens (see Activity on phones and tablets). Phones keep the stacked layout,
 with the comment on its own line.

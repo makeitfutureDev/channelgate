@@ -22,6 +22,7 @@ const { registerTransport, resetTransports } = await load("../src/platforms/live
 const { forgetListMemberships } = await import("../src/gateway/dashboard-viewers.ts");
 const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests } = await load("../src/web/activity.js");
 const { activityPage } = await load("../src/web/activity-page.js");
+const { ACTIVITY_COLUMN_MIN_WIDTHS, activityColumns, validActivityColumnWidths } = await load("../src/web/activity-order.js");
 const { recordPlatformThreadRequest } = await load("../src/gateway/platform-threads.js");
 const { indexSlackThread } = await load("../src/gateway/slack-threads.js");
 const { createSettingsRegistry, defineSetting } = await import("../src/gateway/settings/registry.ts");
@@ -401,6 +402,48 @@ test("choosing another harness loads the license, model and effort choices again
   assert.deepEqual(p.requests.slice(1).map((request) => request.path), [`${BASE}/shown`, BASE]);
 });
 
+test("back on the thread's own harness its own license is selected again, and an inherited value is named only under the harness it belongs to", async () => {
+  const licenses = [{ value: "any", label: "Any license" }, { value: "codex-lic-00000001", label: "Work" }, { value: "codex-lic-00000002", label: "Spare" }];
+  const own = ["codex-lic-00000001", "codex-lic-00000002"];
+  const sent: Loose[] = [];
+  const p = panel(({ method, path, query, body }) => {
+    if (path.endsWith("/shown")) return { data: { expected: { engine: own[0], licensePool: own.join(","), model: "gpt-6-sol", effort: "" } } };
+    if (path.endsWith("/options")) {
+      const codex = JSON.parse(query.draft)[RUNTIME_HARNESS] === "codex";
+      return { data: { options: query.key === RUNTIME_LICENSE ? (codex ? licenses : []) : query.key === RUNTIME_MODEL ? (codex ? CODEX_MODELS : CLAUDE_MODELS) : LEVELS } };
+    }
+    if (method === "POST") { sent.push(body!); return { data: { ok: true, changed: [{ said: "Model: default" }], notes: [] } }; }
+    return { data: { settings: [view(RUNTIME_HARNESS, "Harness", "codex", "codex", HARNESSES), view(RUNTIME_LICENSE, "License", own, own, licenses),
+      view(RUNTIME_MODEL, "Model", "gpt-6-sol", "gpt-6-sol", CODEX_MODELS), view(RUNTIME_EFFORT, "Effort", "", "high", LEVELS)] } };
+  });
+  /** Every select shows one of its own options: none is left showing nothing. */
+  const allShown = () => p.rows().every((item) => item.options.some(([value]) => value === item.select.value));
+  await p.ui.open({ channelId: TEAMS_CHANNEL, threadTs: THREAD });
+  // A license with others to move to is not one option of the list: it stays selectable as the current one.
+  assert.deepEqual([p.row("License").select.value, p.row("License").options.at(-1)], [own.join(","), [own.join(","), "Work, Spare (current)"]]);
+  assert.equal(p.row("Effort").options[0][1], "Default: high (from the conversation)");
+  assert.equal(allShown(), true);
+
+  await p.pick("Harness", "claude");
+  assert.deepEqual(p.rows().map((item) => item.label), ["Harness", "Model", "Effort"], "one Claude Code license: no license to choose");
+  // The conversation's effort was the Codex thread's: under Claude Code the default is not named as it.
+  assert.deepEqual([p.row("Model").options[0], p.row("Effort").options[0]], [["", "Default for Claude Code"], ["", "Default for Claude Code"]]);
+  assert.equal(allShown(), true);
+
+  p.requests.length = 0;
+  await p.pick("Harness", "codex");
+  // The model and effort lists were read under the thread's own license.
+  assert.deepEqual(p.requests.map((request) => JSON.parse(request.query.draft)[RUNTIME_LICENSE]), [own, own, own]);
+  const license = p.row("License");
+  assert.equal(license.select.value, own.join(","));
+  assert.equal(allShown(), true, JSON.stringify(p.rows().map((item) => [item.label, item.select.value, item.options])));
+  assert.equal(p.row("Effort").options[0][1], "Default: high (from the conversation)");
+  // What leaving the harness dropped stays dropped (the model); the license is no change at all.
+  p.save.listeners.click();
+  await settle();
+  assert.deepEqual(sent[0].changes, [{ key: RUNTIME_MODEL, value: "" }]);
+});
+
 test("a thread taken off its own harness sends no license and locks what depends on the harness", async () => {
   const sent: Loose[] = [];
   const p = panel(({ method, path, body }) => {
@@ -456,6 +499,13 @@ test("the Activity page carries the panel: its dialog, its styles after the layo
   assert.match(page.html, /button\[data-settings-thread\]/);
   // Type annotations never reach the browser.
   assert.doesNotMatch(/<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(page.html)![1], /: Open\b|Record<string/);
+  // One more button per row: the column's floor grew with it, and a width saved under the old
+  // floor is raised instead of costing the viewer every saved width.
+  assert.equal(ACTIVITY_COLUMN_MIN_WIDTHS.actions, 7 * 28 + 6 * 4);
+  assert.deepEqual(activityColumns({ widths: { conversation: 300, actions: 188 } }).widths, { conversation: 300, actions: 220 });
+  assert.deepEqual(activityColumns({ widths: { conversation: 300, actions: 260 } }).widths, { conversation: 300, actions: 260 });
+  assert.deepEqual(activityColumns({ widths: { conversation: 300, actions: 100 } }).widths, {}, "a width that was never valid is still a damaged record");
+  assert.equal(validActivityColumnWidths({ actions: 219 }), false);
   // The other dashboard pages have no thread rows and no dialog.
   for (const other of ["settings", "skills", "automations", "calls"]) assert.ok(!activityPage({ sessionId: "s", csrf: "c", view: other }).html.includes('id="thread-settings-dialog"'), other);
 });

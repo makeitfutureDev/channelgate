@@ -21,7 +21,9 @@
   where it comes from. A change applies from the next message in the thread (a request that is
   running finishes on what it started with), one line is posted in the thread so the people
   there see it, and the audit event `thread_setting_changed` names the account the person
-  holds on that chat system. A form that went stale because the thread was changed somewhere
+  holds on that chat system. The Actions column grew to fit the seventh button (224px by
+  default, 220px minimum; a narrower saved width is raised and the other saved widths are kept).
+  A form that went stale because the thread was changed somewhere
   else is refused and filled again instead of overwriting. The conversation's default is not
   changed from this page yet.
 - The agent can show and change what its own thread runs on. Two new gateway tools,
