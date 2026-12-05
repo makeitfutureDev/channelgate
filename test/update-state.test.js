@@ -141,6 +141,8 @@ test("public state is a strict non-secret projection", () => {
     requiredDiskBytes: 4_294_967_296,
     availableDiskBytes: 17_179_869_184,
     optionalDownloadBytes: 1_621_356_544,
+    browserChecks: "unavailable",
+    browserChecksReason: "No Playwright module was found.",
     token: "never",
     backupPath: "/private/path",
     stderr: "secret output",
@@ -167,6 +169,8 @@ test("public state is a strict non-secret projection", () => {
     requiredDiskBytes: 4_294_967_296,
     availableDiskBytes: 17_179_869_184,
     optionalDownloadBytes: 1_621_356_544,
+    browserChecks: "unavailable",
+    browserChecksReason: "No Playwright module was found.",
   });
   assert.equal("backupPath" in projected, false);
   assert.equal("token" in projected, false);

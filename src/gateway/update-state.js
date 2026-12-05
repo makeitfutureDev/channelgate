@@ -39,6 +39,10 @@ const PUBLIC_FIELDS = [
   "requiredDiskBytes",
   "availableDiskBytes",
   "optionalDownloadBytes",
+  // Whether the candidate's real-browser suite ran ("passed" | "failed" | "unavailable") and, when
+  // it could not, why: one line the runner passed through safeMessage, like candidateError.
+  "browserChecks",
+  "browserChecksReason",
 ];
 
 const stateFile = (root) => path.join(root, "update-state.json");

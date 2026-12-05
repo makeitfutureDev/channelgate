@@ -3188,7 +3188,8 @@ Playwright downloads (`PLAYWRIGHT_BROWSERS_PATH`), and the found Chromium and Pl
 headless build are each started once before it. `<runtime root>/update-state.json` records
 `browserChecks` as `passed` or `failed`; a host without Playwright or Chromium, or whose browser
 does not start, records `unavailable` with the reason (`browserChecksReason`), the result says only
-the unit-level suite ran, and it is never reported as a pass. `docs/OPERATIONS.md` describes how to give a host the pinned Playwright and its
+the unit-level suite ran, and it is never reported as a pass. Both fields are part of the public
+update state, so `/api/health` and every update status that reads it show them. `docs/OPERATIONS.md` describes how to give a host the pinned Playwright and its
 Chromium. This is the same on Slack, Microsoft Teams and Google Chat and does not depend on the
 engine. → TEST-PLAN: Updates run the real-browser suite when the host can.
 
