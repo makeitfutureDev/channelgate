@@ -164,11 +164,6 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
       changes.push({ key: RUNTIME_HARNESS, value: parts.shift() });
       if (context.picked) changes.push({ key: RUNTIME_LICENSE, value: [context.picked.license, ...context.picked.also] });
     } else if (isEngineId(parts[0])) changes.push({ key: RUNTIME_HARNESS, value: parts.shift() });
-    // A conversation that names no license of its own follows the level above it (a template's
-    // selection, else the gateway's license and the licenses it moves to). A model alone must
-    // leave it there, so the request says so: without it the license that runs now would be
-    // stored as the conversation's own, and the default would stop following.
-    else if (!inSession && !isEngineId(meta.engine)) changes.push({ key: RUNTIME_HARNESS, value: "" });
     const model = parts.join(" ") === "default" ? "" : parts.join(" ");
     changes.push({ key: RUNTIME_MODEL, value: parts.join(" ") });
     saved = (after) => ({ kind: "model-saved", selection: after.described(), model });

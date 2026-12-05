@@ -376,6 +376,12 @@ type Level = {
   inheritedModels: unknown[];
   /** The license that runs once this level names none. */
   follows(): Promise<string>;
+  /**
+   * What a model alone leaves stored as the selection. A session stores the license it runs on
+   * beside the model (its rows are a pin). A conversation's default keeps what it stores itself:
+   * one that names no license follows the level above, and a model must leave it following.
+   */
+  modelAloneKeeps: "running" | "own";
 };
 
 /** The selection, model and effort to store for what the door submitted. Throws the refusal. */
@@ -418,7 +424,9 @@ async function planLevel(input: WriterInput, level: Level): Promise<(Selection &
     next = resolveSelection({ kind: "picked", harness: on, ...named }, { meta });
   } else {
     // A model alone: the level stays on its selection and only the model changes.
-    next = { engine: level.engine, licensePool: describePool(level.engine, level.pool) };
+    next = level.modelAloneKeeps === "own"
+      ? { engine: level.own.engine, licensePool: level.own.engine ? describePool(level.own.engine, level.own.pool) : "" }
+      : { engine: level.engine, licensePool: describePool(level.engine, level.pool) };
   }
 
   const runs = next.engine || await level.follows();
@@ -464,6 +472,7 @@ async function planThread(input: WriterInput): Promise<WriterPlan> {
     engine: session.engine, pool: session.pool, model: session.model,
     own: { engine: session.rawEngine, pool: session.rawPool, model: str(session.rawModel), effort: str(session.rawEffort) },
     inheritedModels: [meta.model],
+    modelAloneKeeps: "running",
     // Without a pin the session keeps the engine its live session was born under, else the
     // conversation's (resolveThreadEngine's order below the pin).
     async follows() {
@@ -498,6 +507,7 @@ async function planChannel(input: WriterInput): Promise<WriterPlan> {
     engine: conversation.effective.engine, pool: conversation.effective.pool, model: conversation.effective.model,
     own: { engine: conversation.own.engine, pool: conversation.own.licensePool, model: conversation.own.model, effort: conversation.own.effort },
     inheritedModels: [],
+    modelAloneKeeps: "own",
     // What clearing the conversation's default hands it to: a template's license, else the gateway's.
     follows: async () => (conversationEngine as (meta: Meta) => string)({ ...meta, engine: "", licensePool: "" }),
   });
