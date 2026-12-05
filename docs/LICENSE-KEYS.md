@@ -46,7 +46,9 @@ are fixed for its agreed term.
   refuses to swap the engine sign-ins (the Claude and Codex logins and provider API-key relays)
   for that channel's container unless a turn the license admitted, or the memory review, is
   running there; the refused engine prints the reason. No engine work of any other kind runs in
-  the channel until the next UTC month.
+  the channel until the next UTC month. This applies to channels behind the egress proxy: under
+  the legacy `containerEgressMode = "bridge"` the container holds the login itself and the pause
+  does not apply.
 - Thread tracking begins with post-upgrade activity. The upgrade does not fabricate past thread
   history: an old thread counts when it is next used, and existing channel AI-run counts remain.
 - At a monthly limit the assistant answers with a short notice instead of starting a run. The
@@ -220,7 +222,9 @@ exactly what `no_key` (or a never-verified key) grants; it exists only so the re
 - Memory-review runs are excluded, by origin (`memory_review`) and by toolset
   (`CG_TOOLSET=memory-review`).
 - The 80% AI-run warning is posted once per channel per month, prefixed to the answer the user is
-  already receiving — it costs no extra message and cannot be missed.
+  already receiving — it costs no extra message and cannot be missed. An SSH session never takes
+  it, and a turn refunded because its engine never started gives it back: the next chat turn past
+  80% carries it.
 
 ## Seeing the state
 

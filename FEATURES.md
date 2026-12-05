@@ -1647,7 +1647,14 @@ and never reported the last hours of a month. Owner-approved licensing fixes, al
   conversation has used all of its AI messages for this month on this ChannelGate install, so
   the AI engine sign-ins (claude, codex) are not available in its container until the next UTC
   month…". Individual nested engine calls are **not** counted: the proxy cannot tell where one
-  starts. Under the cap nothing changes; other secrets are not affected.
+  starts. Under the cap nothing changes; other secrets are not affected, and neither is the
+  Perplexity research session token (a relay grant, but not an engine login). The pause applies
+  to channels behind the egress proxy: under the legacy gateway-wide `containerEgressMode =
+  "bridge"` the container holds the login itself, so a nested `claude`/`codex` there is neither
+  refused nor counted.
+- **The 80% warning is not lost.** An SSH admission never sets the one-time 80% warning (the
+  attach has nowhere to show it), and a refunded turn that set it clears it again, so the next
+  chat turn past 80% carries it.
 - **A turn that never started its engine is not counted.** A turn that ends after admission but
   before its engine process starts (a later stage refuses or throws: runtime target, folder,
   credential, environment; the runtime cannot come up; the channel budget refuses; a stop) gives

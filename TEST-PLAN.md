@@ -2112,7 +2112,11 @@ Automated:
   report is retried and not marked final, the report's fields are unchanged; the report status
   warns after three days without a report (or a never-successful one) and not without a key;
   `get_license_status` names the last report and the warning; reporting sends a report shortly
-  after boot; a clock set back does not move the ledger to an earlier month.
+  after boot; a clock set back does not move the ledger to an earlier month; a refunded turn that
+  set the 80% warning clears it so the next turn past 80% carries it, while a refund of a turn
+  that did not set it leaves it set; an SSH admission past 80% never sets the warning and the
+  next chat turn carries it; at the cap the Perplexity research relay keeps swapping and any
+  other relay name is refused.
 - [x] `test/license-run-gate.test.js`: a turn whose container runtime cannot start leaves no run
   and no thread slot; the next turn whose engine runs counts one.
 - [x] `test/ssh-broker.test.js`: an attached session counts one run and stays counted after the
@@ -2121,7 +2125,8 @@ Automated:
 - [x] `test/egress-proxy.test.js`: an engine login refused with `monthly-cap-reached` answers 403
   with the cap sentence and sends nothing upstream.
 - [x] `test/license-admin-api.test.js`: `GET /api/license` carries `usageReport` (no report line
-  for an offline-payload install).
+  for an offline-payload install); its usage totals and per-channel rows are read from the same
+  ledger month (the license clock), so their runs agree.
 
 Live acceptance — not yet executed. The private QA registry cases for these behaviours are owed
 (not added by this change). Special fixture: the scratch testing gateway with a staging license

@@ -7,7 +7,9 @@
   cap notice once the channel has used its monthly allowance. While a channel is at its cap, a
   `claude` or `codex` started inside its container (in an SSH session, a shell or a background
   shell job) is refused by the egress proxy with a message saying the monthly allowance is used;
-  only the turn that reached the cap and the memory review keep their engine login. A turn that
+  only the turn that reached the cap and the memory review keep their engine login (behind the
+  egress proxy only: under the legacy bridge egress mode the container holds the login itself and
+  the pause does not apply). A turn that
   fails before its engine starts (the container runtime, the sign-in or the environment could
   not be made ready) is no longer counted and no longer takes a thread slot. A database too busy
   to record a run no longer fails the turn: it runs, a `license_ledger_failopen` event is
