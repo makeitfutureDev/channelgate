@@ -43,25 +43,42 @@ both intake paths call).
   approval engine refuses every other click (a channel manager who is not an admin, and the
   person the card is about, included), and the executor checks the decider against the live user
   store again. The admin dashboard's Approvals page can decide it too.
-- **Approving makes the person an approved user**: the same record change as the Users page's
-  Approve (`manualApprovalPatch()` in `src/config/store.js`, used by both), a new user record
-  under the name the chat system gave when there was none, and a `user_approved` audit event
-  naming who decided (`user_approval_requested` when the card is posted). They can then use the
-  agent in that conversation, in any conversation open to approved members that they are in, and
-  in their own direct message. It gives no admin rights and names them nowhere. The refused
+- **Approving makes the person an approved user**: the same write and the same audit event as
+  the Users page's Approve (`setManualUserApproval()` in `src/config/user-approval.ts`, called
+  by both: the record change of `manualApprovalPatch()`, and a `user_approved` event naming who
+  decided and through which door, `admin_ui` or `approval_card`; the Users page's un-approve
+  writes `user_unapproved`; the event is written only when the approval actually changed), a
+  new user record under the name the chat system gave when there was none, and
+  `user_approval_requested` when the card is posted. They can then use the agent in that
+  conversation, in any conversation open to approved members that they are in, and in their own
+  direct message. A restricted conversation whose named members already include them (a former
+  guest of an admins-only or locked channel) admits them too: the card says so and counts how
+  many do when it is posted. It gives no admin rights and names them nowhere. The refused
   message is not replayed: the card's result asks them to send it again.
 - **Declining changes nothing** and starts a 24-hour cooling-off period for that person across
   the gateway; the refusal says so.
-- **One card per person across the gateway** while it is pending: a second message, in that
-  conversation or another, points at the card that is waiting.
+- **One card per person across the gateway** while it is pending: a second message in that
+  conversation says the request is still waiting; one in another conversation says it waits
+  where the person first wrote and that an admin can also decide it on the dashboard's
+  Approvals page. A pending card whose conversation was archived (which is also what removing
+  the agent from it records), disabled or deleted can no longer be decided there: it is retired
+  (`user_approval_request_retired`, no cooling-off) and the person's next message posts a fresh
+  card where they write.
+- **An organization admin decides the card wherever it was posted**, on every chat system: also
+  in a locked conversation that names the person and not the admin. Every other card there is
+  still decided only by someone who may talk in that conversation.
 - The card is posted only where approval is what the person lacks: never in a direct message
   (the refusal there is unchanged), never in an archived conversation, and not in an admins-only
   or locked conversation that does not name them, or one that excludes them.
 - The executor trusts only its saved record: a payload naming another person, another
   conversation or another kind of action applies nothing.
 - Delivery is the neutral approval path on every chat system. On a chat connection without card
-  clicks (Google Chat over Pub/Sub) the approval engine cannot post a card someone other than
-  the requester decides, so none is posted there; an admin approves on the Users page.
+  clicks (Google Chat over Pub/Sub) there are no buttons, and no private decision link either (a
+  link is minted for the requester, who cannot decide this card). The request is saved all the
+  same and the conversation gets ONE notice with the card's full text and "This chat connection
+  shows no approval buttons: an organization admin decides this on the admin dashboard's
+  Approvals page."; further messages say it is still waiting. The channel's own card below
+  behaves the same there.
 - A person the gateway has no record of yet counts against the licence's user limit when the
   approval creates their record, as any new user does: an approval that would exceed it is
   refused with that message.
@@ -70,6 +87,15 @@ both intake paths call).
 channel?" is still posted for an approved user whom an admins-only or locked conversation leaves
 out; its managers or an admin decide it and approving adds the person to the named members. It is
 never posted for, and never admits, a person who is not approved.
+
+**Named members are admins and approved users, on every door.** The audited settings write every
+door ends in (`src/config/channel-settings-service.ts`: Slack Settings, the Teams and Google
+Chat settings cards, the admin dashboard, the agent's channel tools) refuses to ADD a person who
+is neither to a conversation's named members, in words; an entry stored by an earlier release
+stays until someone removes it and can always be removed. The Teams and Google Chat cards offer
+only admins, approved users and people already listed; the dashboard shows a listed person who
+is not approved as "listed, not admitted until an admin approves them as a user (untick to
+remove)", editable, and locks every other unapproved member.
 
 **Removed with the guest.** The Activity dashboard for named guests (the guest rule module, the
 guest route list, the guest views of Activity, Automations and `/home`) is removed: Activity is

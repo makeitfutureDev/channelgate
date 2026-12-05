@@ -278,6 +278,15 @@ function rememberResolved(id: string | undefined, info: { decision?: string; sco
   }
 }
 
+// The two access cards are decided by someone other than the person they are about: no decision
+// link is ever minted for them (approvalLinkChoices: the requester cannot resolve them). Where a
+// chat connection shows no approval buttons (Google Chat over Pub/Sub) the request is therefore
+// saved and announced with this note, and the admin dashboard's Approvals page decides it, rather
+// than refused for want of links it could never have had.
+const DECIDED_ELSEWHERE_KINDS: unknown[] = [USER_APPROVAL_ACTION, CHANNEL_ACCESS_ACTION];
+const NO_BUTTONS_NOTE = "This chat connection shows no approval buttons: an organization admin decides this on the admin dashboard's Approvals page.";
+const decidedElsewhereNote = (action: { kind?: unknown } | null | undefined) => DECIDED_ELSEWHERE_KINDS.includes(action?.kind) ? NO_BUTTONS_NOTE : "";
+
 // Post one approval card and return the message ts the decision is anchored to. `threadTs` null
 // posts TOP-LEVEL, which is what turns a synthetic session key into a real, replyable thread.
 // Fails loudly when Slack answers without a usable ts: an un-updatable card is a request nobody
@@ -446,7 +455,7 @@ export async function requestApproval(
           const ts = await postApprovalCard(client, {
             channelId: existing.channelId,
             threadTs: cardThread(existing.action?.threadKey || threadKey),
-            approval: { id: existing.id, title: existing.toolName, target: existing.target, authorId: existing.authorId, approvalType: existing.approvalType, scopes: approvalScopesFor({ approvalType: existing.approvalType, durable: true }), approveText: existing.approveText || "", denyText: existing.denyText || "" },
+            approval: { id: existing.id, title: existing.toolName, target: existing.target, authorId: existing.authorId, approvalType: existing.approvalType, scopes: approvalScopesFor({ approvalType: existing.approvalType, durable: true }), approveText: existing.approveText || "", denyText: existing.denyText || "", decidedElsewhere: decidedElsewhereNote(existing.action) },
             text: `Approval requested: ${existing.toolName}`,
             blocks: requestBlocks(existing.id, existing.toolName, existing.target, existing.authorId, {
               approvalType: existing.approvalType,
@@ -499,7 +508,7 @@ export async function requestApproval(
       const ts = await postApprovalCard(client, {
         channelId,
         threadTs: cardThread(threadKey),
-        approval: { id, title: toolName, target, authorId, approvalType, scopes: approvalScopesFor({ approvalType, durable }), approveText, denyText },
+        approval: { id, title: toolName, target, authorId, approvalType, scopes: approvalScopesFor({ approvalType, durable }), approveText, denyText, decidedElsewhere: decidedElsewhereNote(durableAction) },
         text: `Approval requested: ${toolName}`,
         blocks: requestBlocks(id, toolName, target, authorId, { approvalType, approveText, denyText, durable: true, requiredTier }),
         context: { approvalId: id, toolName, slug },
@@ -839,7 +848,12 @@ export async function handlePlatformApproval({ id, conversationId, messageId, ac
   const meta = await getChannelMeta(entry.slug).catch(() => null);
   const admin = await isAdmin(actorId);
   const approved = await isApproved(actorId);
-  if (!meta || !isAuthorized(meta, actorId, Boolean(meta.isDM), { isAdminUser: admin, isApprovedUser: approved })) return { ok: false, code: 403, error: "You are not authorized for this conversation" };
+  // Approving a person as a ChannelGate user is an organization admin's decision about the
+  // gateway, not about this conversation: an admin decides its card wherever it was posted, a
+  // locked conversation that does not name them included, as on the Block Kit surface. Everything
+  // else is decided only by someone who may talk in the conversation.
+  const adminDecidesUser = admin && entry.action?.kind === USER_APPROVAL_ACTION;
+  if (!meta || (!adminDecidesUser && !isAuthorized(meta, actorId, Boolean(meta.isDM), { isAdminUser: admin, isApprovedUser: approved }))) return { ok: false, code: 403, error: "You are not authorized for this conversation" };
   const authority = await canResolveApproval(entry, actorId);
   if (!authority.allowed || (decision === "approve" && !comment && (!authority.meetsTier || (scope === "forever" && !authority.canApproveForever)))) return { ok: false, code: 403, error: "You cannot approve this action at the requested scope" };
   return applyApprovalDecision({ id, entry, durable, decision, scope, comment, actorId, actorLabel: actorId });

@@ -9,7 +9,13 @@
     (**Guest access — named users**) is no longer admitted there. Nobody is approved or removed
     by the upgrade. The list is now **Named members**: admins and approved users the channel
     admits whatever its access setting, which is how you let chosen people into an *Admins only*
-    or *Locked* channel. People who are not approved users cannot be selected.
+    or *Locked* channel. People who are not approved users cannot be added to it, on any
+    settings surface (Slack, the Teams and Google Chat settings cards, the admin dashboard: the
+    save is refused in words). A person already on a list who is not approved stays listed,
+    admitted nowhere, and can be unticked; **if an admin later approves them as a user, every
+    restricted channel that still names them admits them**, so review those lists (the
+    dashboard marks such a person "listed, not admitted until an admin approves them as a
+    user").
   - **"Everyone in this channel"**, added earlier in this development line. A channel (or the
     default for new channels) stored that way behaves as **Approved members** from the first
     start. Every access control now offers *Approved members*, *Admins only* and *Locked —
@@ -20,9 +26,16 @@
   channel open to approved members that they are in, and in their own direct message. Only an
   organization admin can approve or decline it; a channel manager cannot. One card per person
   across the gateway; a declined request is not asked again for a day. The person sends their
-  message again after approval. No card is posted for a direct message, or in an *Admins only*
-  or *Locked* channel that does not name the person. On Google Chat connected over Pub/Sub
-  (no card clicks) approve on the Users page instead.
+  message again after approval. The card also says how many restricted channels already name
+  the person, since approval opens those too. An admin can decide it in whichever channel it
+  was posted, and on the dashboard's Approvals page; a message the person sends elsewhere says
+  where the request waits, and a card left in an archived channel is replaced by a new one on
+  their next message. No card is posted for a direct message, or in an *Admins only* or
+  *Locked* channel that does not name the person. On Google Chat connected over Pub/Sub (no
+  card clicks) the request is announced once without buttons and decided on the dashboard's
+  Approvals page.
+- Approving or un-approving a person on the dashboard's Users page is now in the Audit feed
+  (`user_approved` / `user_unapproved`, with who decided), the same event the card writes.
 - The channel's own card ("Allow <name> to use the agent in this channel?") is now for approved
   users only: it adds an approved user to an *Admins only* or *Locked* channel's named members.
 - To see who is affected by the upgrade, `docs/OPERATIONS.md` → *Who may use the agent* has two
@@ -34,8 +47,11 @@
   `isIndividuallyAuthorized` and `admittedByOpenAccess` are removed; a stored `everyone` is read
   through `channelAccessOf()` and rewritten on the record's next save;
   `src/gateway/user-approval-requests.ts` is the card and `src/gateway/access-requests.ts` picks
-  between it and the channel's card; the Users page and the card share `manualApprovalPatch()`;
-  new audit events `user_approval_requested` and `user_approved`.
+  between it and the channel's card; the Users page and the card share
+  `setManualUserApproval()` (`src/config/user-approval.ts`); the audited settings write refuses
+  adding a person who is not approved to `allowedUsers`; new audit events
+  `user_approval_requested`, `user_approval_request_retired`, `user_approved` and
+  `user_unapproved`; a new security coverage area `access-requests`.
 - Slack, after a gateway restart: a turn that is picked up again now behaves like any other turn.
   If its harness process dies it is resumed once automatically instead of ending on "I tried to
   resume … but it failed"; stopping it carries your request into your next message in the

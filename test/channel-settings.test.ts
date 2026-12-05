@@ -135,6 +135,9 @@ test("a change is stored and audited with only the keys that moved, the actor an
 
 test("the patch may be a function of the record being replaced, and that record is the audit's 'from'", async () => {
   const { channelId, slug } = await conversation({ allowedUsers: ["U1"] });
+  // The one rule this write adds: a person ADDED to the named members is an approved user (the
+  // rule itself is covered in one-kind-of-user.test.ts). U1 was stored before and is left alone.
+  await store.setUser("U2", { approved: true });
   const saved = await changeChannelSettings({ channelId, slug, actor: "UACTOR", source: "mcp", patch: (current) => ({ allowedUsers: [...(current.allowedUsers || []), "U2"] }) });
   assert.deepStrictEqual(saved?.allowedUsers, ["U1", "U2"]);
   assert.deepStrictEqual(auditRows(channelId)[0].changes, { allowedUsers: { from: ["U1"], to: ["U1", "U2"] } });

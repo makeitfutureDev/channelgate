@@ -42,14 +42,26 @@ users it admits whatever the setting.
 
 - **Approving a person.** Either on the admin dashboard's Users page, or from the card the
   gateway posts when a person who is not approved writes to the agent in a channel ("Approve
-  <name> as a ChannelGate user?"). Only an organization admin can decide the card. Both write
-  the same record change; the card also records a `user_approved` event (the request is
-  `user_approval_requested`). One card per person across the gateway; a decline starts a 24-hour
-  cooling-off period for that person. A pending card is also on the dashboard's Approvals page.
+  <name> as a ChannelGate user?"). Only an organization admin can decide the card, in whichever
+  conversation it was posted. Both write the same record change and the same audit event:
+  `user_approved` naming who decided (`decidedBy`) and the door (`source`: `admin_ui` or
+  `approval_card`); un-approving on the Users page writes `user_unapproved`; the request is
+  `user_approval_requested`. One card per person across the gateway; a decline starts a 24-hour
+  cooling-off period for that person. A pending card is also on the dashboard's Approvals page,
+  and a message the person sends in another conversation says so. A card left in a conversation
+  that was archived or that the agent was removed from is retired
+  (`user_approval_request_retired`) and the person's next message posts a new one.
   The card is posted only where approval is what the person lacks: not in a direct message, and
   not in an admins-only or locked conversation that does not name them. On a chat connection
-  that delivers no card clicks (Google Chat over Pub/Sub) no card can be posted for someone else
-  to decide; approve on the Users page.
+  that delivers no card clicks (Google Chat over Pub/Sub) the request is saved and announced
+  once in the conversation without buttons: decide it on the dashboard's Approvals page (or
+  approve the person on the Users page).
+- **Restricted conversations that already name the person.** Approval also lets the person into
+  every admins-only or locked conversation whose named members include them; the card says how
+  many do. To review them first, use the second query below, or untick the person on the
+  conversation's access settings (the dashboard marks them "listed, not admitted until an admin
+  approves them as a user"). Nobody who is not an approved user can be added to a
+  conversation's named members any more, on any settings surface.
 - **Upgrading from a release with channel guests or "Everyone in this channel".** Both are gone.
   A conversation stored with access `everyone` behaves as **Approved members** from the first
   start and its record is rewritten on its next save. A person named on a conversation's list who

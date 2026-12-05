@@ -3,23 +3,29 @@
 // users (modes.js isAuthorized), so someone who is neither is refused everywhere; when they write
 // to the agent in a channel (a mention, a text trigger, a reaction) the refusal also posts ONE
 // durable card in that conversation. Approving it makes the person an approved user through the
-// same record change the admin dashboard's Users page writes (config/store.js
-// manualApprovalPatch): they can then use the agent in that conversation, in every conversation
-// open to approved members that they are in, and in their own direct message. Denying changes
-// nothing.
+// same write and audit event as the admin dashboard's Users page (config/user-approval.ts): they
+// can then use the agent in that conversation, in every conversation open to approved members
+// that they are in, in a restricted conversation whose named members already include them, and
+// in their own direct message. Denying changes nothing.
 //
 // Only an ORGANIZATION ADMIN decides it: the card's tier is "admin", the approval engine lets
 // nobody else click either button (approvals.ts canResolveApproval), and the executor re-checks
-// the decider against the live user store. A channel manager who is not an admin cannot.
+// the decider against the live user store. A channel manager who is not an admin cannot. An admin
+// decides it wherever it was posted, and on the admin dashboard's Approvals page, which is also
+// where it is decided on a chat connection that shows no approval buttons.
 //
 // The card is per PERSON across the whole gateway: a message in another conversation while one is
-// pending re-uses it, and a request an admin declined is not re-posted for a cooling-off period.
+// pending re-uses it and says where it waits, and a request an admin declined is not re-posted
+// for a cooling-off period. A pending card whose conversation is gone or archived can no longer be
+// decided where it was posted, so it is retired and the person's next message posts a fresh one.
 // It is posted only where approval would let the person in: a conversation whose own policy would
 // still refuse them (admins only or locked without them on its list, excluded) gets the plain
 // refusal. Direct messages never get a card.
-import { getChannelEntry, getChannelMeta, getUser, isAdmin, manualApprovalPatch, setUser } from "../config/store.js";
+import { getChannelEntry, getChannelMeta, getUser, isAdmin, listChannels } from "../config/store.js";
+import { setManualUserApproval } from "../config/user-approval.ts";
+import { channelAccessOf } from "../config/channel-settings.ts";
 import { isAuthorized } from "./modes.js";
-import { approvalActionKey, findPendingApproval, findRecentDeniedApproval } from "./approval-requests.js";
+import { approvalActionKey, findPendingApproval, findRecentDeniedApproval, transitionApprovalRequest } from "./approval-requests.js";
 import { ACCESS_REQUEST_COOLDOWN_MS } from "./channel-access-approvals.js";
 import { logEvent } from "../util/logger.js";
 
@@ -40,7 +46,8 @@ export interface UserApprovalAction {
 interface ApprovalRequestResult { pending?: boolean; reason?: string }
 type ApprovalRequester = (request: Record<string, unknown>) => Promise<ApprovalRequestResult | null | undefined>;
 
-export interface UserApprovalOutcome { posted?: boolean; pending?: boolean; denied?: boolean; skipped?: string }
+// `elsewhere`: the pending card waits in another conversation than the one just written in.
+export interface UserApprovalOutcome { posted?: boolean; pending?: boolean; elsewhere?: boolean; denied?: boolean; skipped?: string }
 
 interface AccessMeta { isDM?: boolean; archived?: boolean; disabled?: boolean; [key: string]: unknown }
 
@@ -71,8 +78,31 @@ export function userApprovalAction({ channelId, slug, requesterId, requesterName
 const whoOf = (action: UserApprovalAction) => action.requesterName && action.requesterName !== action.authorId
   ? `${action.requesterName} (${action.authorId})` : action.authorId;
 
-export function describeUserApprovalRequest(action: UserApprovalAction): string {
-  return `Approve ${whoOf(action)} as a ChannelGate user?${action.note ? `\n${action.note}` : ""}\n\nApproving makes them an approved user, the same as approving them on the admin dashboard's Users page: they can use the agent in this conversation, in any conversation open to approved members that they are a member of, and in their own direct message. It gives no admin rights. Only an organization admin can decide this.`;
+// `alsoNamedIn`: how many OTHER restricted conversations already name the person as a member when
+// the card is posted. Those admit them the moment they are approved, so the admin is told.
+export function describeUserApprovalRequest(action: UserApprovalAction, { alsoNamedIn = 0 }: { alsoNamedIn?: number } = {}): string {
+  const named = alsoNamedIn > 1 ? `${alsoNamedIn} do now` : alsoNamedIn === 1 ? "1 does now" : "none does now";
+  return `Approve ${whoOf(action)} as a ChannelGate user?${action.note ? `\n${action.note}` : ""}\n\nApproving makes them an approved user, the same as approving them on the admin dashboard's Users page: they can use the agent in this conversation, in any conversation open to approved members that they are a member of, and in their own direct message. A restricted conversation whose named members already include them admits them too (${named}). It gives no admin rights. Only an organization admin can decide this.`;
+}
+
+interface ListedChannel { channelId?: string; isDM?: boolean; meta?: AccessMeta | null }
+
+// The restricted (admins-only or locked) conversations, other than the card's own, whose named
+// members include this person and would admit them as an approved user.
+async function restrictedConversationsNaming(userId: string, exceptChannelId: string): Promise<number> {
+  const channels: ListedChannel[] = await listChannels();
+  return channels.filter(({ channelId, isDM, meta }) => channelId !== exceptChannelId && !isDM && meta && !meta.isDM && !meta.archived && !meta.disabled
+    && Array.isArray(meta.allowedUsers) && meta.allowedUsers.includes(userId) && channelAccessOf(meta) !== "approved"
+    && isAuthorized(meta, userId, false, { isAdminUser: false, isApprovedUser: true })).length;
+}
+
+// Can the saved card still be decided where it was posted? Not when its conversation is gone,
+// re-created under another record, archived (which is also what the chat system removing the
+// agent from it records) or disabled.
+async function cardConversationActive(record: { channelId?: string; slug?: string }): Promise<boolean> {
+  const entry = await getChannelEntry(record.channelId);
+  const meta: AccessMeta | null = entry ? await getChannelMeta(record.slug) : null;
+  return Boolean(entry && entry.slug === record.slug && meta && !meta.archived && !meta.disabled);
 }
 
 // Ask an admin to approve the person on a refusal. `request` overrides the registered poster
@@ -96,13 +126,22 @@ export async function requestUserApproval({ request = registeredRequester, chann
     // One card per person: a pending one, wherever it was posted, answers this message too. It is
     // handed back to the engine only when its card never reached the conversation (a crash between
     // saving and posting), addressed to the conversation and thread it was saved for.
-    const existing = findPendingApproval(actionKey);
-    if (existing?.msgTs) return { pending: true };
+    let existing = findPendingApproval(actionKey);
+    if (existing && !(await cardConversationActive(existing))) {
+      // Nobody can decide that card where it is any more; it must not answer for the person
+      // forever (a durable request never expires). Not a decline: no cooling-off period starts.
+      if (transitionApprovalRequest(existing.id, "pending", "failed", { error: "Retired: the conversation this card was posted in is no longer active." })) {
+        await logEvent("user_approval_request_retired", { channel: existing.channelId || "", slug: existing.slug || "", author: action.authorId }).catch(() => {});
+      }
+      existing = findPendingApproval(actionKey);
+    }
+    if (existing?.msgTs) return { pending: true, ...(existing.channelId !== action.channelId ? { elsewhere: true } : {}) };
     if (existing?.action?.kind === USER_APPROVAL_ACTION) action = existing.action as UserApprovalAction;
+    const alsoNamedIn = await restrictedConversationsNaming(action.authorId, action.channelId).catch(() => 0);
     const result = await request({
       channelId: action.channelId, slug: action.slug, authorId: action.authorId, threadKey: action.threadKey,
       toolName: "ChannelGate user approval",
-      toolInput: { details: describeUserApprovalRequest(action) },
+      toolInput: { details: describeUserApprovalRequest(action, { alsoNamedIn }) },
       approvalType: "agent",
       approveText: "Approve as a user",
       denyText: "Decline",
@@ -111,7 +150,8 @@ export async function requestUserApproval({ request = registeredRequester, chann
     });
     if (!result?.pending) return { skipped: result?.reason || "not-posted" };
     await logEvent("user_approval_requested", { channel: action.channelId, slug: action.slug, author: action.authorId }).catch(() => {});
-    return existing || /already|still pending/i.test(String(result.reason || "")) ? { pending: true } : { posted: true };
+    if (!existing && !/already|still pending/i.test(String(result.reason || ""))) return { posted: true };
+    return { pending: true, ...(action.channelId !== String(channelId) ? { elsewhere: true } : {}) };
   } catch (error) {
     return { skipped: String((error as Error)?.message || error) };
   }
@@ -152,13 +192,13 @@ export async function executeUserApproval(record: SavedApproval | null | undefin
     if (existing?.approved || existing?.isAdmin) {
       return { ok: true, completed: true, label: "user approval", message: `${who} is already an approved ChannelGate user.` };
     }
-    // The same write as the Users page's Approve (web/routes/users.js). A person the gateway has
-    // no record of yet gets one, under the name the chat system gave for them.
-    await setUser(action.authorId, {
-      ...manualApprovalPatch(true),
-      ...(!existing?.name && action.requesterName && action.requesterName !== action.authorId ? { name: action.requesterName } : {}),
+    // The same write and the same audit event as the Users page's Approve (web/routes/users.js,
+    // through config/user-approval.ts). A person the gateway has no record of yet gets one, under
+    // the name the chat system gave for them.
+    await setManualUserApproval(action.authorId, {
+      approved: true, decidedBy: decider, source: "approval_card", channel: action.channelId, slug: action.slug,
+      patch: !existing?.name && action.requesterName && action.requesterName !== action.authorId ? { name: action.requesterName } : {},
     });
-    await logEvent("user_approved", { author: action.authorId, decidedBy: decider, channel: action.channelId, slug: action.slug, source: "approval_card" }).catch(() => {});
     return { ok: true, completed: true, label: "user approval", message: `${who} is now an approved ChannelGate user. Ask them to send their message again.` };
   } catch (error) {
     return { ok: false, error: (error as Error).message };

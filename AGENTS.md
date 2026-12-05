@@ -757,10 +757,12 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   `channelAccessOf()` and is rewritten on the record's next save). A channel's **named members**
   (`meta.allowedUsers`, channels only, constrained to current members) are admins and approved
   users the channel admits whatever its policy — the way into an `admins` or locked channel; the
-  list never admits anyone who is not approved. An un-approved person's message in a channel
+  list never admits anyone who is not approved, and the audited settings write
+  (`src/config/channel-settings-service.ts`) refuses to add one. An un-approved person's message in a channel
   posts ONE durable card per person gateway-wide, "Approve <name> as a ChannelGate user?"
   (`src/gateway/user-approval-requests.ts`): only an organization admin decides it, approving
-  writes the same record change as the Users page (`manualApprovalPatch`), and a decline starts a
+  is the same write and audit event as the Users page (`setManualUserApproval` in
+  `src/config/user-approval.ts`), and a decline starts a
   24-hour cooling-off period. An approved user a narrowed channel leaves out gets the channel's
   own card for its managers instead (`channel-access-approvals.js`;
   `src/gateway/access-requests.ts` picks). Who may change a channel's

@@ -8,6 +8,7 @@ import { assertEngineSelectable } from "../../engines/selection.js";
 // stored is unchanged: the first license as `engine`, the rest as `licensePool` beside it.
 import { getEngine, getEnginePool, getDefaultModel } from '../../config/settings.js';
 import { channelAccessOf, manageAccessOf } from '../../config/channel-settings.ts';
+import { notApprovedUserIds } from '../../config/store.js';
 import { engineLabel, harnessOf, isEngineId, modelBelongsToEngine, effortBelongsToModel, modelsForEngine, effortsForModel } from '../../engines/registry.js';
 import { harnessLabel, isHarnessId, storeLicensePool } from '../../engines/license-state.js';
 import { isChannelEngineApproved } from '../../gateway/channel-engines.js';
@@ -360,7 +361,13 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
           if (selected.some(id => !members.some(member => member.id === id))) namedRows.push(ui.text(`${labels[field]} includes former members. Applying this field replaces it with the current members selected below.`));
           const current = [...new Set(selected.filter(id => members.some(member => member.id === id)))].sort().join(',');
           if (batch) ctx.state.accessBaseline[field] = current;
-          namedRows.push({ type: 'Input.ChoiceSet', id: `access_${field}`, label: labels[field], isMultiSelect: true, style: 'compact', value: (batch && ctx.state.generalDraft?.inputs?.[`access_${field}`]) ?? current, choices: members.map(member => ({ title: String(member.name || member.email || member.id).slice(0, 80), value: member.id })) });
+          // Named members are admins and approved users: nobody else is offered, and the shared
+          // write refuses one (config/channel-settings-service.ts). A person already on the list
+          // who is not approved stays offered, so the list can be cleared of them.
+          const unapproved = field === 'allowedUsers' ? notApprovedUserIds(members.map(member => member.id)) : [];
+          const offered = members.filter(member => !unapproved.includes(member.id) || selected.includes(member.id));
+          if (offered.length < members.length) namedRows.push(ui.text(`${members.length - offered.length} member(s) who are not approved ChannelGate users are not offered as named members. An organization admin approves users first.`));
+          namedRows.push({ type: 'Input.ChoiceSet', id: `access_${field}`, label: labels[field], isMultiSelect: true, style: 'compact', value: (batch && ctx.state.generalDraft?.inputs?.[`access_${field}`]) ?? current, choices: offered.map(member => ({ title: String(member.name || member.email || member.id).slice(0, 80), value: member.id })) });
           if (!batch) namedRows.push(ui.buttons([ui.execute(`Apply ${labels[field]}`, 'settings.access', { field })]));
         }
         if (Buffer.byteLength(JSON.stringify([...body, ...namedRows])) <= MAX_GENERAL_BODY_BYTES) body.push(...namedRows);

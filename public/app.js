@@ -11,6 +11,7 @@ import {
   matchesConversationSource,
   changedSettingKeys,
   channelGuestAcceptedIds,
+  channelGuestItems,
   channelGuestSavePatch,
   diffSettingsPayload,
   loadChannelGuestRoster,
@@ -2215,11 +2216,13 @@ function renderChannelDetail(ch) {
   usersBox.classList.add("empty");
   const platformName = ch.platformLabel || "";
   usersBox.textContent = channelGuestLoadingText(platformName);
-  card.querySelector(".ch-users-help").textContent = `Only current human members of this ${platformName ? `${platformName} ` : ""}conversation are shown. A ticked admin or approved user can use the bot here whatever the setting above; someone who is not an approved user cannot be named.`;
+  card.querySelector(".ch-users-help").textContent = `Only current human members of this ${platformName ? `${platformName} ` : ""}conversation are shown. A ticked admin or approved user can use the bot here whatever the setting above; someone who is not an approved user cannot be named. A person named before that rule stays listed, admitted nowhere, until you untick them: leave them ticked only if this conversation should admit them once an admin approves them as a user.`;
   const usersNotes = card.querySelector(".ch-users-notes");
-  loadChannelGuestRoster(api, ch.channelId)
-    .then(({ items, notes }) => {
+  let rosterMembers = [];
+  loadChannelGuestRoster(api, ch.channelId, meta.allowedUsers || [])
+    .then(({ items, members, notes }) => {
       if (!usersBox.isConnected) return;
+      rosterMembers = members;
       checkboxList(usersBox, items, meta.allowedUsers || [], "value", "label");
       // A partial roster (Google Group memberships, a page cap) says so instead of silently omitting people.
       usersNotes.textContent = notes.join(" ");
@@ -2730,12 +2733,9 @@ function renderChannelDetail(ch) {
         usersBox.dataset.ready === "1",
         ch.meta.allowedUsers,
       );
-      if (acceptedGuests) {
-        const accepted = new Set(acceptedGuests);
-        for (const input of usersBox.querySelectorAll('input[type="checkbox"]')) {
-          input.checked = accepted.has(input.value);
-        }
-      }
+      // Repaint from what the server accepted: a person who is not an approved user and was just
+      // removed from the list is locked again (channelGuestItems).
+      if (acceptedGuests) checkboxList(usersBox, channelGuestItems(rosterMembers, acceptedGuests), acceptedGuests, "value", "label");
       usersBox.dataset.changed = "";
       makeToolboxUrlInput.value = ch.meta.makeToolboxUrl || "";
       attachReveal(makeToolboxKeyInput, { has: ch.meta.hasMakeToolboxKey, last4: ch.meta.makeToolboxKeyLast4, fetch: revealSecret("channel", "makeToolboxKey", ch.slug) });

@@ -10,8 +10,10 @@
 //
 // What does NOT live here, on purpose: authority. Each door decides who may make the change, where
 // it always did, before it calls this — and a door that re-checks inside the write transaction
-// passes that check as `admit`. This function trusts its caller and adds no rule of its own.
-import { patchChannelMeta } from "./store.js";
+// passes that check as `admit`. This function trusts its caller and adds one rule of its own, the
+// same on every door: a conversation's named members are admins and approved users, so nobody
+// else can be ADDED to that list (assertNewNamedMembersApproved).
+import { notApprovedUserIds, patchChannelMeta } from "./store.js";
 import { logChannelPolicyChange } from "./channel-audit.js";
 import type { ChannelSettings } from "./channel-settings.ts";
 
@@ -50,6 +52,22 @@ export interface CommittedChannelSettingsChange {
   audit: () => Promise<unknown>;
 }
 
+// A conversation's named members (`allowedUsers`) admit admins and approved users only
+// (gateway/modes.js isAuthorized). A person who is neither would sit on the list unadmitted and
+// then be let into a restricted conversation the moment an admin approved them somewhere else, a
+// consequence nobody chose. So no door may add one; entries already stored stay removable. The
+// error carries `statusCode` for the admin REST handler.
+function assertNewNamedMembersApproved(current: ChannelSettings, partial: Partial<ChannelSettings>): void {
+  if (!Array.isArray(partial.allowedUsers)) return;
+  const listed = new Set(Array.isArray(current.allowedUsers) ? current.allowedUsers : []);
+  const added = [...new Set(partial.allowedUsers.map(String))].filter((id) => !listed.has(id));
+  const refused = added.length ? notApprovedUserIds(added) : [];
+  if (!refused.length) return;
+  const who = `${refused.slice(0, 5).join(", ")}${refused.length > 5 ? ` and ${refused.length - 5} more` : ""}`;
+  throw Object.assign(new Error(`${who} ${refused.length === 1 ? "is not an approved ChannelGate user" : "are not approved ChannelGate users"}, so a conversation's named members cannot include them. An organization admin approves users first (admin dashboard → Users, or the approval card posted when they write to the agent).`),
+    { statusCode: 400, code: "named_member_not_approved" });
+}
+
 /**
  * The write, with its audit row still owed. Only for a door whose own follow-up has always run
  * between the commit and the audit row (the admin REST handlers re-provision the folder and sync
@@ -66,6 +84,7 @@ export async function commitChannelSettingsChange(change: ChannelSettingsChange)
     if (!current) return null; // no record to change — nothing written, nothing audited
     const partial = typeof patch === "function" ? patch(current) : patch;
     if (partial == null) return null;
+    assertNewNamedMembersApproved(current, partial);
     replaced.record = current;
     return partial;
   });

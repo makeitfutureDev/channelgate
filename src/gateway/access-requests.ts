@@ -18,7 +18,7 @@ export interface AccessRequestInput {
   threadKey?: string;
 }
 
-export interface AccessRequestOutcome { kind?: "user" | "channel"; posted?: boolean; pending?: boolean; denied?: boolean; skipped?: string }
+export interface AccessRequestOutcome { kind?: "user" | "channel"; posted?: boolean; pending?: boolean; elsewhere?: boolean; denied?: boolean; skipped?: string }
 
 // Never throws: a card that could not be asked for leaves the plain refusal.
 export async function requestAccessOnRefusal(input: AccessRequestInput = {}): Promise<AccessRequestOutcome> {

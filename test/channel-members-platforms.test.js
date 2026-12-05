@@ -155,10 +155,14 @@ test("Google Chat: the whole space is listed across pages, with groups shown but
 
 test("Google Chat: a guest save keeps only current, matchable members, under the id a message is authorized as", async () => {
   gchatMode = "ok"; gchatConnected = true;
-  const result = await request(metaPath(GCHAT), {
-    method: "PUT",
-    body: { allowedUsers: ["ana@example.com", "groups/eng-team", "users/1001", "emailed@example.com", "stranger@example.com", "users/9999"] },
-  });
+  const body = { allowedUsers: ["ana@example.com", "groups/eng-team", "users/1001", "emailed@example.com", "stranger@example.com", "users/9999"] };
+  // A current, matchable member who is not an approved user cannot be named: nothing is saved.
+  const refused = await request(metaPath(GCHAT), { method: "PUT", body });
+  assert.equal(refused.response.status, 400);
+  assert.match(refused.json.error, /^emailed@example\.com is not an approved ChannelGate user, so a conversation's named members cannot include them/);
+  assert.deepEqual((await getChannelMeta(gchatEntry.slug))?.allowedUsers || [], []);
+  await setUser("emailed@example.com", { name: "Emailed Person", platform: "googlechat", approved: true });
+  const result = await request(metaPath(GCHAT), { method: "PUT", body });
   assert.equal(result.response.status, 200, JSON.stringify(result.json));
   const saved = await getChannelMeta(gchatEntry.slug);
   assert.deepEqual([...saved.allowedUsers].sort(), ["ana@example.com", "emailed@example.com"]);
@@ -213,7 +217,13 @@ test("Teams: the conversation roster lists people with external marks, bots excl
     { id: "29:guest", name: "Guest Person", isExternal: true, approved: false, admin: false },
   ]);
 
-  const saved = await request(metaPath(TEAMS), { method: "PUT", body: { allowedUsers: ["29:guest", "28:bot-app", "29:gone"] } });
+  // A Teams guest of the conversation is not a ChannelGate user until an admin approves them.
+  const body = { allowedUsers: ["29:guest", "28:bot-app", "29:gone"] };
+  const refused = await request(metaPath(TEAMS), { method: "PUT", body });
+  assert.equal(refused.response.status, 400);
+  assert.match(refused.json.error, /^29:guest is not an approved ChannelGate user/);
+  await setUser("29:guest", { name: "Guest Person", platform: "msteams", approved: true });
+  const saved = await request(metaPath(TEAMS), { method: "PUT", body });
   assert.equal(saved.response.status, 200);
   assert.deepEqual((await getChannelMeta(teamsEntry.slug)).allowedUsers, ["29:guest"]);
 });

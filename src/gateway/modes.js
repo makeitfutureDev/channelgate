@@ -203,12 +203,16 @@ export function authorizationDenialReason(meta, isDM) {
 // The reply when a card was (or already is) posted for a refused author (access-requests.ts): the
 // card is how they get in. `kind` "user" = the admin-only card that makes a person a ChannelGate
 // user; otherwise the channel's own card for an approved user its policy does not admit. `denied`
-// = a recent request was declined, so no new card was posted.
-export function accessRequestReply(name, { kind = "", posted = false, pending = false, denied = false } = {}) {
+// = a recent request was declined, so no new card was posted. `elsewhere` = the one pending card
+// for this person waits in another conversation, so the reply says where it can be decided.
+export function accessRequestReply(name, { kind = "", posted = false, pending = false, denied = false, elsewhere = false } = {}) {
   const who = name ? `${name}, ` : "";
   if (kind === "user") {
     if (denied) return `Sorry ${who}an admin recently declined a request to approve you as a ChannelGate user. Ask an admin directly if this was a mistake.`;
-    if (posted || pending) return `Sorry ${who}you're not a ChannelGate user yet. I've asked the organization's admins to approve you${pending ? " (the request is still waiting)" : ""}. Send your message again once they approve it.`;
+    const waiting = !pending ? "" : elsewhere
+      ? " (the request is still waiting in the conversation where you first wrote to me; an organization admin can also decide it on the admin dashboard's Approvals page)"
+      : " (the request is still waiting)";
+    if (posted || pending) return `Sorry ${who}you're not a ChannelGate user yet. I've asked the organization's admins to approve you${waiting}. Send your message again once they approve it.`;
     return "";
   }
   if (denied) return `Sorry ${who}a channel manager recently declined your access request here. Ask them directly if this was a mistake.`;

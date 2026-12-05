@@ -152,8 +152,18 @@ test('Chat rejects stale runtime snapshots and validates a whole scope before wr
 test('Chat named access uses authorized roster identities and rechecks roles after roster requests', async () => {
   const f = await fixture();
   await f.build();
-  const card = await f.apply('settings.page', { page: 'access' });
+  let card = await f.apply('settings.page', { page: 'access' });
   assert.ok(input(card, 'access_allowedUsers').items.some(member => member.value === f.owner));
+  // A member who is not an approved ChannelGate user is not offered as a named member (they can
+  // still be a named manager's choice), and a submission naming one is refused by the shared write.
+  assert.equal(input(card, 'access_allowedUsers').items.some(member => member.value === 'member@example.com'), false);
+  assert.equal(input(card, 'access_managers').items.some(member => member.value === 'member@example.com'), true);
+  assert.match(JSON.stringify(card), /1 member\(s\) who are not approved ChannelGate users are not offered as named members/);
+  await assert.rejects(f.apply('settings.access', { field: 'allowedUsers', access_allowedUsers: f.owner + ',member@example.com' }), /member@example\.com is not an approved ChannelGate user/);
+  assert.deepEqual((await getChannelMeta(f.entry.slug)).allowedUsers || [], []);
+  await setUser('member@example.com', { name: 'Member', approved: true });
+  card = await f.apply('settings.page', { page: 'access' });
+  assert.equal(input(card, 'access_allowedUsers').items.some(member => member.value === 'member@example.com'), true);
   await f.apply('settings.access', { field: 'allowedUsers', access_allowedUsers: f.owner + ',member@example.com' });
   assert.deepEqual((await getChannelMeta(f.entry.slug)).allowedUsers, [f.owner, 'member@example.com']);
   await assert.rejects(f.apply('settings.access', { field: 'allowedUsers', access_allowedUsers: 'users/bot' }), /current conversation members/);

@@ -32,7 +32,42 @@ Automated:
     pending reply in the same and another conversation, a direct message refused without a card,
     manager / requester / forged callbacks refused with 403, an admin's approval, a stale card
     answered 409, and the person's next message admitted there, in another conversation and in
-    their direct message.
+    their direct message;
+  - the card counts the other restricted conversations that name the person (not an excluded,
+    archived or open one); a pending card whose conversation was archived is retired without a
+    cooling-off period, the next message posts a fresh card where the person writes, the retired
+    card decides nothing, and approval then admits the person to the restricted conversations
+    that named them;
+  - Google Chat without card clicks: one notice with the card's full text and where it is
+    decided (no promise of private links), the request saved and listed for the dashboard, no
+    second notice on later messages, the dashboard's decision approving the person and
+    replacing the notice; the channel's own card behaves the same there;
+  - Microsoft Teams and Google Chat: an organization admin decides the user card in a locked
+    conversation that names a former guest and not the admin, a named member who is no admin
+    cannot, and the admin still cannot decide that conversation's own card there;
+  - the channel's own card (ported from the retired open-channel tests to the new model):
+    posted for an approved user with tier `manage`, once per person per channel; none for a
+    direct message, an excluded person, an archived channel or a person who is not a user; the
+    executor refuses a member who cannot manage, a manager who is not admitted to the channel,
+    the requester, an unknown id and a non-person decider, accepts a manager, an admin and the
+    dashboard, is idempotent, applies nothing for a forged record, an excluded or un-approved
+    person, an archived channel or a direct message; on Slack a manager's decline starts that
+    channel's own 24-hour cooling-off and another channel is asked on its own;
+  - the audited settings write refuses adding a person who is not an approved user to the named
+    members (status 400, nothing saved), leaves a stored entry alone on unrelated saves, lets it
+    be removed and not added back, and accepts the person once approved;
+  - the Users page route and the card write the same record through `setManualUserApproval`:
+    one `user_approved` per actual change (not per save), `user_unapproved` on un-approve.
+  The file is also the `access-requests` area of `npm run test:security-coverage`
+  (`src/gateway/user-approval-requests.ts`, `access-requests.ts`, `channel-access-approvals.js`,
+  `src/config/user-approval.ts`).
+- [x] Named members on each settings door: `test/access-settings.test.js` (Slack save refuses a
+  current member who is not approved), `test/channel-members-admin.test.js` and
+  `test/channel-members-platforms.test.js` (the dashboard's save answers 400 for one on Slack,
+  Google Chat and Teams, and saves once the person is approved), `test/googlechat-settings.test.js`
+  (the settings card does not offer one as a named member and a forged submission is refused),
+  `test/channel-members-ui.test.js` (a listed person who is not approved can be unticked and is
+  locked again after the save).
 - [x] `test/authorization.test.js`, `test/modes.test.js`, `test/access-settings.test.js`,
   `test/access-policy-eviction-web.test.js`, `test/channel-members-ui.test.js`,
   `test/channel-members-platforms.test.js`, `test/channel-connections.test.ts`,
@@ -61,7 +96,8 @@ conversations who has no ChannelGate user record (N).
   answered; N is answered in `one-user-2`.
 - [ ] ONE-USER-02 (each chat system): a second unapproved member N2 mentions the agent in
   `one-user`, then in `one-user-2`. Pass: one card only, in `one-user`; the second reply says
-  the request is still waiting. A presses **Decline**. Pass: no user record for N2; N2's next
+  the request is still waiting in the conversation where N2 first wrote and that an admin can
+  also decide it on the admin dashboard's Approvals page. A presses **Decline**. Pass: no user record for N2; N2's next
   mention says an admin recently declined, with no new card.
 - [ ] ONE-USER-03 (each chat system): N2 sends the agent a direct message. Pass: the "not
   approved" refusal, no card anywhere.
@@ -69,16 +105,42 @@ conversations who has no ChannelGate user record (N).
   mentions the agent. Pass: a plain refusal, no card. Open the access setting on that chat
   system (Slack Settings → Access, the Teams settings card, Google Chat `/settings access`) and
   on the admin dashboard. Pass: three choices only, none of them "Everyone".
-- [ ] ONE-USER-05 (Slack and the admin dashboard): try to name N3 a member of `one-user`. Pass:
-  Slack refuses the tick in words; the dashboard shows N3 as not selectable.
+- [ ] ONE-USER-05 (each chat system and the admin dashboard): try to name N3 a member of
+  `one-user`. Pass: Slack refuses the tick in words; the Teams and Google Chat settings cards do
+  not offer N3 as a named member and say how many members are not offered; the dashboard shows
+  N3 as not selectable; a direct `PUT /api/channels/<id>/meta` naming N3 answers 400 "N3 is not
+  an approved ChannelGate user…" and saves nothing.
 - [ ] ONE-USER-06 (upgrade, one chat system): on a scratch gateway running the previous build,
   set a conversation to "Everyone in this channel" and name an unapproved member a guest of
   another; upgrade. Pass: the first conversation shows *Approved members* and refuses an
   unapproved member with the card; the former guest is refused with the card in the second;
   both queries in `docs/OPERATIONS.md` list them before, and the first lists nothing after the
   conversation is next saved.
-- [ ] ONE-USER-07 (Google Chat over Pub/Sub, no card clicks): N mentions the app. Pass: the
-  refusal; no card is posted; A approves N on the Users page and N's next message is answered.
+- [ ] ONE-USER-07 (Google Chat over Pub/Sub, no card clicks): N mentions the app twice. Pass:
+  after the first message the space shows exactly one notice, "Approval requested: ChannelGate
+  user approval", then "Approve N as a ChannelGate user?" with what approval grants, ending "This
+  chat connection shows no approval buttons: an organization admin decides this on the admin
+  dashboard's Approvals page.", and no mention of a private chat or links; then the refusal
+  saying the admins were asked. The second message gets only the refusal with "(the request is
+  still waiting)". The request is listed on the dashboard's Approvals page; A approves it there.
+  Pass: the notice is replaced by the outcome, the Users page shows N approved, the Audit feed
+  has `user_approved` decided by the admin UI, and N's next message is answered.
+- [ ] ONE-USER-08 (upgrade data, each chat system): on a scratch gateway, with the database,
+  name an unapproved member G on a *Locked* conversation `one-user-locked` that names no admin
+  (the state an earlier release left a guest in). G mentions the agent there. Pass: the card is
+  posted and says "A restricted conversation whose named members already include them admits
+  them too (none does now)". On the admin dashboard, open `one-user-locked`. Pass: G is shown
+  ticked, editable, marked "listed, not admitted until an admin approves them as a user (untick
+  to remove)". A, who is not named there, presses **Approve as a user** on the card (Slack,
+  Teams, Google Chat with card clicks). Pass: accepted; G's next message there is answered.
+- [ ] ONE-USER-09 (one chat system): unapproved member N4 mentions the agent in `one-user`
+  (card posted), then remove the agent from `one-user` (or archive it), then N4 mentions the
+  agent in `one-user-2`. Pass: a new card is posted in `one-user-2`, not "still waiting"; the
+  Audit feed has `user_approval_request_retired`; the old card's buttons answer that it was
+  already handled.
+- [ ] ONE-USER-10 (admin dashboard): on the Users page approve a person, save their form again
+  unchanged, then un-approve them. Pass: the Audit feed has exactly one `user_approved` and one
+  `user_unapproved` for them, each naming the admin UI.
 
 ## Slack's restart recovery runs through the shared turn lifecycle (0.7.1, 2026-12-05)
 

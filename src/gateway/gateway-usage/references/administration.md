@@ -125,13 +125,17 @@ is open to everyone.
 - A conversation's *Who can use it* setting only narrows that: **Approved members** (the
   default), **Admins only**, or **Locked** (only its named members). Its **named members** are
   admins and approved users the conversation admits whatever that setting says — the way into an
-  admins-only or locked conversation. Naming a person who is not an approved user admits nobody.
+  admins-only or locked conversation. A person who is not an approved user cannot be added to
+  them; one listed by an earlier release is admitted nowhere until an admin approves them.
 - When a person who is not approved writes to you in a channel, the gateway refuses them in words
   and posts ONE card there: "Approve <name> as a ChannelGate user?". **Only an organization admin
   can decide it.** Approving makes them an approved user everywhere (that conversation, any other
   one open to approved members that they are in, their own direct message), exactly like
-  approving them on the admin dashboard's Users page. Declining changes nothing and no new card is
-  posted for that person for a day. There is one card per person across the whole gateway.
+  approving them on the admin dashboard's Users page. It also lets them into any admins-only or
+  locked conversation whose named members already include them, which the card says. Declining
+  changes nothing and no new card is posted for that person for a day. There is one card per
+  person across the whole gateway; an admin can decide it where it was posted or on the admin
+  dashboard's Approvals page (the only place, where the chat connection shows no buttons).
 - An approved user whom an admins-only or locked conversation leaves out gets that conversation's
   own card instead ("Allow <name> to use the agent in this channel?"), which its managers or an
   admin decide; approving adds the person to its named members.

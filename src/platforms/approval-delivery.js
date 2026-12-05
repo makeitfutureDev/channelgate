@@ -20,7 +20,7 @@ export function approvalDeliveryFor(conversationId) {
     requiresLinks: false,
     supportsPrivateLinks: adapter.id !== "msteams" && !(nativeCards && connector.postCard),
     capabilities,
-    async post({ threadKey, id, title, target, scopes, authorId, approvalType, approveText = "", denyText = "" }) {
+    async post({ threadKey, id, title, target, scopes, authorId, approvalType, approveText = "", denyText = "", decidedElsewhere = "" }) {
       const text = `Approval requested: ${title}`;
       // Cards v2 buttons carry the request's own labels ("Create 3 forks" / "Cancel"); the Teams
       // card keeps its established Approve / Deny wording.
@@ -36,6 +36,10 @@ export function approvalDeliveryFor(conversationId) {
         await connector.post({ conversationId, threadKey, text: reason });
         throw new Error(reason);
       }
+      // A request its requester can never decide (an admin approving a person, a manager admitting
+      // one) has no private-link form. It stays saved, and the conversation is told in full what
+      // is asked and where it is decided, instead of being promised links nobody receives.
+      if (decidedElsewhere) return connector.post({ conversationId, threadKey, text: [text, target, decidedElsewhere].filter(Boolean).join("\n\n") });
       delivery.requiresLinks = true;
       // Sensitive decision links are delivered privately, never embedded in this room notice.
       return connector.post({ conversationId, threadKey, text: `${text}. Check your private chat for decision links.` });

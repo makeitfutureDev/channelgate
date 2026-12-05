@@ -188,9 +188,11 @@ async function fixture() {
   const entry = await store.upsertChannelEntry("CACCESS", { name: "access-test", type: "channel", isDM: false });
   await store.setUser("UMANAGER", { approved: true, isAdmin: false });
   await store.setUser("UADMIN", { approved: true, isAdmin: true });
+  // A named member is an approved user; UNEWCOMER is a current member who is not one.
+  await store.setUser("UGUEST", { approved: true, isAdmin: false });
   await store.saveChannelMeta(entry.slug, { ...store.defaultChannelMeta({ channelId: entry.channelId, name: entry.name }), ...base, engine: "codex", model: "unchanged", composioToken: "keep-token" });
   const client = {
-    conversations: { members: async () => ({ members: ["UMANAGER", "UGUEST", "UADMIN", "UBOT"] }) },
+    conversations: { members: async () => ({ members: ["UMANAGER", "UGUEST", "UADMIN", "UNEWCOMER", "UBOT"] }) },
     users: { info: async ({ user }) => ({ user: { id: user, is_bot: user === "UBOT", name: user } }) },
   };
   return { client, state: { ...state, slug: entry.slug }, entry };
@@ -249,6 +251,8 @@ test("one inline control changes one field and leaves the rest of the policy alo
 
   // The same guarantees the submitted form had: a rejected value writes nothing at all.
   await assert.rejects(() => save("allowedUsers", { selected_users: ["UOUTSIDE"] }), /current human members/);
+  // A current member who is not an approved user cannot be named, whatever the picker sent.
+  await assert.rejects(() => save("allowedUsers", { selected_users: ["UGUEST", "UNEWCOMER"] }), /UNEWCOMER is not an approved ChannelGate user/);
   assert.deepEqual((await store.getChannelMeta(entry.slug)).allowedUsers, ["UGUEST"]);
   await store.patchChannelMeta(entry.slug, { manageAccess: "admins" });
   stored = await store.getChannelMeta(entry.slug);

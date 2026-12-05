@@ -4,7 +4,8 @@ import { assertNewMcpSelections } from "../../gateway/mcp-selection.js";
 // preferences, and write-only tokens). Split from admin.js; mounted by createAdminRouter so every
 // URL is unchanged.
 import { Router } from "express";
-import { getUsers, getUser, setUser, manualApprovalPatch } from "../../config/store.js";
+import { getUsers, getUser, setUser } from "../../config/store.js";
+import { setManualUserApproval } from "../../config/user-approval.ts";
 import { getDefaultNudges, userNudgesEnabled } from "../../config/settings.js";
 import { userReplyMentionsEnabled } from "../../config/user-preferences.js";
 import { logEvent } from "../../util/logger.js";
@@ -311,9 +312,6 @@ export function createUsersRouter({ slack, composioInventory = loadComposioInven
       const patch = {};
       if (typeof body.name === "string") patch.name = body.name;
       if (typeof body.isAdmin === "boolean") patch.isAdmin = body.isAdmin;
-      if (typeof body.approved === "boolean") {
-        Object.assign(patch, manualApprovalPatch(body.approved));
-      }
       if (typeof body.nudges === "boolean") patch.nudges = body.nudges;
       if (typeof body.replyMentions === "boolean") patch.replyMentions = body.replyMentions;
       // Only overwrite tokens when a non-empty value is sent (write-only fields).
@@ -346,7 +344,11 @@ export function createUsersRouter({ slack, composioInventory = loadComposioInven
           return res.status(401).json({ error: "Administrator access changed. Sign in again before saving this user." });
         }
       }
-      const saved = await setUser(userId, patch);
+      // An approval decided here is the same write, with the same audit event, as the admin's
+      // approval card (config/user-approval.ts).
+      const saved = typeof body.approved === "boolean"
+        ? await setManualUserApproval(userId, { approved: body.approved, decidedBy: USER_SECRET_ACTOR, source: "admin_ui", patch })
+        : await setUser(userId, patch);
       // Clearing a personal Composio token also revokes its in-flight container relays.
       if (patch.composioToken === "") revokeRemoteMcpsForAuthor(userId);
       res.json({

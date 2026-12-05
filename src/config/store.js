@@ -144,6 +144,17 @@ export async function isApproved(userId) {
   return Boolean(u?.approved || u?.isAdmin);
 }
 
+// The ids among `ids` that are neither an admin nor an approved user (a person the gateway has no
+// record of included). Synchronous on purpose: the audited channel-settings write asks from inside
+// its write transaction (./channel-settings-service.ts), where nothing may yield.
+export function notApprovedUserIds(ids = []) {
+  const read = getDb().prepare("SELECT data FROM users WHERE user_id = ?");
+  return ids.filter((id) => {
+    const user = fromJson(read.get(String(id))?.data, null);
+    return !(user?.approved || user?.isAdmin);
+  });
+}
+
 export async function getComposioToken(userId) {
   return (await getUser(userId))?.composioToken || "";
 }
