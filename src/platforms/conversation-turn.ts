@@ -23,7 +23,7 @@ import type { createConversationControls } from "./conversation-controls.js";
 import { armSessionLoop, recordSessionContext } from "./session-controls.ts";
 import { recordPlatformFollowupAnswer } from "../gateway/platform-followups.ts";
 import { noteBotReply } from "../gateway/nudges.js";
-import { logRunDone, logRunError, logRunStart, queueTurnMemoryReview } from "../gateway/turn-hooks.ts";
+import { diagnoseTurnRunError, logRunDone, logRunError, logRunStart, queueTurnMemoryReview } from "../gateway/turn-hooks.ts";
 import { isMemorySaveTool } from "../gateway/channel-memory.js";
 import { isCodeChannelMeta } from "../gateway/code-channels.js";
 import { getThreadClean } from "../gateway/thread-engine.js";
@@ -72,6 +72,8 @@ type TurnOptions = {
   reply: (text: string) => Promise<unknown>;
   // Tests replace the background memory review's queue (gateway/memory-review.js).
   queueMemoryReview?: ((args: Record<string, unknown>) => unknown) | null;
+  // Tests replace the self-diagnosis of a failed run (gateway/diagnosis.js).
+  diagnoseRunError?: ((args: Record<string, unknown>) => unknown) | null;
   // The surface's "ask before switching harness" card (harness-switch-choice.ts), set only when
   // the admin setting says to ask and this surface can take the click. With it the run is told to
   // hand a switch of harness back instead of making it; without it failover stays automatic.
@@ -98,7 +100,7 @@ export function turnTaskKind(automation: { origin: string } | null | undefined, 
 // Teams and Google Chat share queue controls, attachment preparation and editable final replies.
 export function conversationTurn({
   connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
-  onWorking, interruptedWorking = null, rememberReply, replyMenu, reply, queueMemoryReview, askHarnessSwitch = null, harnessReplay = null,
+  onWorking, interruptedWorking = null, rememberReply, replyMenu, reply, queueMemoryReview, diagnoseRunError, askHarnessSwitch = null, harnessReplay = null,
 }: TurnOptions): Turn {
   const bankUsage = createUsageBank();
   const origin = automation ? automation.origin : requireForegroundOrigin(adapter.id);
@@ -317,6 +319,12 @@ export function conversationTurn({
       // A stop or a steer is not a failure: only an error the person is shown is audited as one.
       if (!signal.aborted) await logRunError(identity, err);
       await deliver(connector, message, placeholder, wasSteered(signal) ? STEERED_TEXT : signal.aborted ? "Stopped." : `⚠️ ${detail(err)}`, rememberReply, "", replyMenu());
+      // Self-diagnosis, as on Slack: a failure the person was shown may open a root-cause thread
+      // in the admin-configured dev channel. Fire-and-forget; the module rate-limits itself and
+      // refuses recursion. Nobody typed an automated turn, so its failure never authors a run.
+      if (!signal.aborted && !automation) {
+        diagnoseTurnRunError({ ...identity, client: connector, err, threadKey: sessionKey }, diagnoseRunError);
+      }
       return wasSteered(signal) ? { skipped: "steered" } : { error: err };
     },
 
