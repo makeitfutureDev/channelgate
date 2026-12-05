@@ -14,7 +14,7 @@ import { ensureTestEnv, clearTestLicense, testLicenseEnv, testLicensePublicKeyPe
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 ensureTestEnv();
-const { useFakeRuntime: __useFakeRuntime } = await import("./runtime-fake.js");
+const { useFakeRuntime: __useFakeRuntime, createFakeRuntimeBackend } = await import("./runtime-fake.js");
 await __useFakeRuntime();
 process.env.PATH = `${path.join(projectRoot, "test", "fixtures")}${path.delimiter}${process.env.PATH || ""}`;
 process.env.SESSION_KEEPALIVE = "0";
@@ -106,4 +106,31 @@ test("a licensed deployment admits every conversation and prefixes no notice", a
     assert.equal(result.licenseRefused, undefined);
     assert.doesNotMatch(result.content, /license key/i);
   }
+});
+
+test("a turn whose runtime cannot start is not counted and leaves no thread slot; a turn that ran is", async () => {
+  resetLicenseUsage();
+  resetLicenseAnnouncements();
+  testLicenseEnv({ tier: "free", limits: { conversations: null, messagesPerConversationPerMonth: 500 } });
+  saveSettings({ licenseKey: "", engine: "claude", codexFallback: false, composioMode: "personal" });
+  await setUser("U_LIC_R", { name: "LicR", approved: true, isAdmin: false });
+  await dm("D_LIC_REFUND", "lic-refund");
+  const usage = () => conversationUsage().find((r) => r.conversationId === "D_LIC_REFUND") || { runs: 0, activeConversations: 0 };
+
+  await __useFakeRuntime(createFakeRuntimeBackend({ ensureUpError: "no container CLI on PATH" }));
+  try {
+    await assert.rejects(
+      runMessage({ channelId: "D_LIC_REFUND", authorId: "U_LIC_R", text: "hello", threadKey: "1900.400", origin: "slack_foreground", preferCold: true }),
+      /no container CLI on PATH/,
+    );
+  } finally {
+    await __useFakeRuntime();
+  }
+  assert.equal(usage().runs, 0, "the engine never started, so the run was given back");
+  assert.equal(usage().activeConversations, 0, "and the new thread slot with it");
+
+  const ran = await runMessage({ channelId: "D_LIC_REFUND", authorId: "U_LIC_R", text: "hello", threadKey: "1900.400", origin: "slack_foreground", preferCold: true });
+  assert.match(ran.content, /Stub engine reply/i);
+  assert.equal(usage().runs, 1, "a turn whose engine started counts");
+  assert.equal(usage().activeConversations, 1);
 });

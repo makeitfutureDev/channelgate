@@ -12,6 +12,7 @@
 // run.js or another stage file calls `licenseAdmission`, when this stage leaves the ordered list,
 // or when it moves relative to the origin gate, the channel budget and the run slot.
 import { licenseAdmission } from "../../ee/limits.js";
+import { settleLicenseAdmission } from "../../ee/limits.js";
 import { logEvent } from "../../util/logger.js";
 import { refuse } from "./pipeline.ts";
 import type { Refusal } from "./pipeline.ts";
@@ -22,6 +23,8 @@ declare const admitted: unique symbol;
 export type ProductLicenseAdmission = { readonly [admitted]: true };
 
 const issued = new WeakSet<object>();
+// The ledger's id for each admission this module issued, until the turn settles it.
+const admissionIds = new WeakMap<object, string>();
 
 /** Throws unless the context carries an admission this module issued. */
 export function requireProductLicenseAdmission(context: { productLicense?: unknown }): void {
@@ -82,5 +85,24 @@ export async function admitProductLicense(ctx: AfterBudget): Promise<ProductLice
   const licenseWarning = admission.warning ? `${admission.warning}\n\n` : "";
   const productLicense = Object.freeze({}) as ProductLicenseAdmission;
   issued.add(productLicense);
+  if (admission.admissionId) admissionIds.set(productLicense, String(admission.admissionId));
   return { productLicense, licenseWarning };
+}
+
+/**
+ * Settle the turn's admission once it is known whether its engine process started: a started run
+ * counts for good; a turn that ended before that (a later stage refused or threw, the runtime,
+ * folder, credential or environment could not be made ready) gets its run and a thread slot it
+ * opened back (src/ee/limits.js `settleLicenseAdmission`). Idempotent: only the first call for an
+ * admission does anything, and a context the admission stage never reached is left alone.
+ */
+export function settleProductLicenseAdmission(context: { productLicense?: unknown } | null | undefined, { engineStarted }: { engineStarted: boolean }): void {
+  const admission = context?.productLicense;
+  if (!admission || typeof admission !== "object") return;
+  const id = admissionIds.get(admission);
+  if (!id) return;
+  admissionIds.delete(admission);
+  try {
+    (settleLicenseAdmission as (id: string, options: { engineStarted: boolean }) => unknown)(id, { engineStarted });
+  } catch { /* the ledger keeps the run counted: the conservative side */ }
 }

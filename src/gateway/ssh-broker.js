@@ -28,7 +28,7 @@ import { resolveRuntime } from "../runtimes/resolve.js";
 import { operatorHomeGranted } from "../runtimes/container/lifecycle.js";
 import { cliEnv, defaultExec } from "../runtimes/container/cli.js";
 import { containerRuntimeStatus } from "../runtimes/container/index.js";
-import { prepareSshSession, releaseSshSession } from "./ssh-session.js";
+import { admitSshSession, prepareSshSession, releaseSshSession, SSH_SESSION_ORIGIN } from "./ssh-session.js";
 import { onConfigChange } from "../config/change-events.js";
 import {
   closeOrphanSshSessions, closeSshSession, containerSshDir, exportHostAuthorizedKeys, findSshKeyByFingerprint, findSshKeyById,
@@ -172,6 +172,19 @@ async function runSession(socket, header, leftover, state) {
     socket.end();
     return;
   }
+  // The product license admits the session like a turn: one AI run of this conversation, refused
+  // with the turn's own notice once the conversation has used its monthly allowance. Settled as
+  // started once the shell runs; a session that never attaches gives the run back (finish).
+  const admission = deps.admitSession({ channelId: entry.channelId, userId: user.id });
+  if (!admission.allowed) {
+    writeLine(socket, { ok: false, error: admission.notice || "this channel has used its AI allowance for this month" });
+    socket.end();
+    void logEvent("license_run_refused", {
+      channel: entry.channelId, slug: entry.slug, author: user.id, origin: SSH_SESSION_ORIGIN,
+      reason: admission.reason, month: admission.month, runs: admission.runs,
+    });
+    return;
+  }
   // Each runtime owns separate files and a separate login. An open session in the other
   // scope must neither retain this container's credentials nor lose its own on our hang-up.
   const containerKey = target.container.name;
@@ -211,6 +224,7 @@ async function runSession(socket, header, leftover, state) {
       catch (error) { log.warn?.(`[ssh] session files for ${entry.slug}/${user.id} not released: ${error?.message || error}`); }
     }
     lease.release();
+    admission.settle(false);
     closeSshSession(id, { reason });
     try { socket.destroy(); } catch { /* already gone */ }
     if (child && child.exitCode == null && child.signalCode == null) {
@@ -279,6 +293,7 @@ async function runSession(socket, header, leftover, state) {
     if (!(await refresh())) return;
     session.refresh = refresh;
     child = deps.spawnExec(target, cliBin);
+    admission.settle(true);
     touchSshKey(key.id);
     openSshSession({ id, userId: user.id, slug: entry.slug, channelId: entry.channelId, fingerprint: key.fingerprint, client, container: target.container.name });
     child.stderr?.on("data", (chunk) => {
@@ -416,6 +431,7 @@ export async function startSshBroker({ dir = sshAccessDir(), log = console, retr
         resolveTarget: resolveRuntime,
         cliBin: defaultCliBin,
         containerEnv: defaultContainerEnv,
+        admitSession: (session) => admitSshSession(session),
         prepareSession: (session) => prepareSshSession(session),
         releaseSession: (session) => releaseSshSession(session),
         spawnExec: defaultSpawnExec,

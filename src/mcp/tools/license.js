@@ -8,12 +8,12 @@
 // it in a second place.
 import { z } from "zod";
 import { clearLicenseKey, getLicenseStatus, setLicenseKey, verifyLicense } from "../../ee/license.js";
-import { conversationUsage, usageTotals } from "../../ee/limits.js";
+import { conversationUsage, usageReportStatus, usageTotals } from "../../ee/limits.js";
 import { audience } from "../tool-audience.ts";
 
 const fmtLimit = (v) => (v === null ? "unlimited" : String(v));
 
-export function renderLicenseStatus(status, totals) {
+export function renderLicenseStatus(status, totals, report = null) {
   const lines = [
     `*ChannelGate license*`,
     `• state: \`${status.state}\`${status.banner ? ` — ${status.banner.text}` : ""}`,
@@ -28,6 +28,10 @@ export function renderLicenseStatus(status, totals) {
   if (status.offlinePayloadRejected && status.state !== "payload_rejected") lines.push(`• offline payload: rejected — ${status.offlinePayloadRejected}`);
   if (status.tier !== "free" && status.limits.conversations !== null) lines.push(`• active channels per month: ${fmtLimit(status.limits.conversations)}`);
   if (totals) lines.push(`• this month (${totals.month}): ${totals.runs} AI message(s), ${totals.activeConversations ?? 0} active conversation thread(s) across ${totals.admitted} channel(s)`);
+  if (report?.applies) {
+    lines.push(`• last usage report: ${report.lastSentAt ? `${report.lastSentAt} (${report.lastSentMonth})` : "none yet"}${report.lastOutcome === "failed" && report.lastError ? ` · last attempt failed: ${report.lastError}` : ""}`);
+    if (report.warning) lines.push(`• ⚠️ ${report.warning}`);
+  }
   return lines.join("\n");
 }
 
@@ -53,7 +57,7 @@ export function register(server, ctx) {
       const busiest = top.length
         ? `\n• busiest channels this month: ${top.map((c) => `${c.runs} run(s) / ${c.activeConversations} thread(s)`).join(", ")}`
         : "";
-      return text(`${renderLicenseStatus(status, totals)}${busiest}\n\nManage the key in the admin UI under Settings → License, or with set_license_key (admins only).`);
+      return text(`${renderLicenseStatus(status, totals, usageReportStatus())}${busiest}\n\nManage the key in the admin UI under Settings → License, or with set_license_key (admins only).`);
     }
   );
 

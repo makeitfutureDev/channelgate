@@ -3,7 +3,7 @@
 // A stage either adds facts to the context or ends the turn with a refusal: a normal-shaped result
 // whose `content` is the notice, which every origin delivers on the path a real answer takes. A
 // stage that throws ends the turn with that error, exactly as the same check did inline.
-import { requireProductLicenseAdmission } from "./product-license.ts";
+import { requireProductLicenseAdmission, settleProductLicenseAdmission } from "./product-license.ts";
 import type { RunContext, TurnStart } from "./types.ts";
 
 const REFUSAL: unique symbol = Symbol("run-stage-refusal");
@@ -29,13 +29,23 @@ export type PreAttemptOutcome = { refused: RefusalResult } | { context: RunConte
 
 export async function runPreAttemptStages(stages: readonly AnyStage[], start: TurnStart): Promise<PreAttemptOutcome> {
   let context: Record<string, unknown> = { ...start };
-  for (const stage of stages) {
-    const added = await stage(context);
-    if (isRefusal(added)) return { refused: added.result };
-    context = { ...context, ...added };
+  // A stage after the product license that refuses or throws ends a turn whose engine never
+  // started: its run is given back (product-license.ts). Before the admission this does nothing.
+  try {
+    for (const stage of stages) {
+      const added = await stage(context);
+      if (isRefusal(added)) {
+        settleProductLicenseAdmission(context, { engineStarted: false });
+        return { refused: added.result };
+      }
+      context = { ...context, ...added };
+    }
+    // The typed stage files cannot be reordered past the admission; this list is plain JavaScript in
+    // run.js, so the same rule is enforced here once more: no context leaves without it.
+    requireProductLicenseAdmission(context);
+  } catch (error) {
+    settleProductLicenseAdmission(context, { engineStarted: false });
+    throw error;
   }
-  // The typed stage files cannot be reordered past the admission; this list is plain JavaScript in
-  // run.js, so the same rule is enforced here once more: no context leaves without it.
-  requireProductLicenseAdmission(context);
   return { context: context as unknown as RunContext };
 }

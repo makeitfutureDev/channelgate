@@ -10,8 +10,8 @@ ensureTestEnv();
 const { createSettingsRouter } = await import("../src/web/routes/settings.js");
 const { settingsForApi, saveSettings, getLicenseKey } = await import("../src/config/settings.js");
 const { readSecret, revealableFields } = await import("../src/web/secrets.js");
-const { resetLicenseUsage, licenseAdmission } = await import("../src/ee/limits.js");
-const { resetLicenseAnnouncements } = await import("../src/ee/license.js");
+const { resetLicenseUsage, licenseAdmission, licenseNow } = await import("../src/ee/limits.js");
+const { resetLicenseAnnouncements, utcMonth } = await import("../src/ee/license.js");
 
 const app = express();
 app.use(express.json());
@@ -89,6 +89,24 @@ test("GET /api/license carries the state, the limits and this month's usage — 
   assert.equal(status.usage.conversations[0].conversationId, "C_ADMIN_ONE");
   assert.equal(status.usage.conversations[0].runs, 2);
   assert.ok(!JSON.stringify(status).includes(SECRET_KEY), "the key never rides the license endpoint either");
+  // When the usage counts last reached the platform: an offline (signed payload) install sends
+  // none, so the card shows no report row and no warning.
+  assert.equal(status.usageReport.applies, false);
+  assert.equal(status.usageReport.warning, "");
+  resetLicenseUsage();
+});
+
+test("GET /api/license reads its totals and its rows from the same ledger month", async () => {
+  resetLicenseUsage();
+  testLicenseEnv({ tier: "free", limits: { conversations: null, messagesPerConversationPerMonth: 500 } });
+  // Runs counted in a later month than the clock reads (a clock set back after they were counted).
+  const ahead = new Date();
+  const nextMonth = Date.UTC(ahead.getUTCFullYear(), ahead.getUTCMonth() + 1, 2);
+  licenseAdmission({ conversationId: "C_ADMIN_AHEAD", origin: "slack_foreground", now: nextMonth });
+  const status = await getJson("/license");
+  assert.equal(status.usage.month, utcMonth(licenseNow()));
+  assert.equal(status.usage.runs, status.usage.conversations.reduce((sum, r) => sum + r.runs, 0),
+    "the total counts the runs of the rows shown beside it");
   resetLicenseUsage();
 });
 

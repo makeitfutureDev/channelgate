@@ -79,6 +79,9 @@ const PAUSE_HINTS = Object.freeze({
   "another-person-ssh-session": `A personal secret pauses while another person has an SSH session open in this conversation's container; it works again when they disconnect. ${PAUSE_TAIL}`,
   "unattended-run-active": `A personal secret pauses while a run nobody owns — started through the API, by another agent's message or by automation — is active in this conversation's container; it works again when that run ends. ${PAUSE_TAIL}`,
   "memory-review-active": `A personal secret pauses for the moment: the short memory review that follows another person's reply is running in this conversation's container. Retry in a minute. ${PAUSE_TAIL}`,
+  // An engine login refused because the conversation has used its monthly AI allowance on this
+  // install (service.js canUseGrant → src/ee/limits.js engineRelayRefusal).
+  "monthly-cap-reached": "This conversation has used all of its AI messages for this month on this ChannelGate install, so the AI engine sign-ins (claude, codex) are not available in its container until the next UTC month. A message to the gateway in this conversation shows the limit and how to raise it. Nothing was sent.",
 });
 const statusFor = (category) => REFUSAL_STATUS[category] || 403;
 

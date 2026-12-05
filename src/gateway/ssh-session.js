@@ -64,6 +64,7 @@ import { resolveRunIntegrations } from "./run-integrations.js";
 import { SSH_TOOLSET } from "../mcp/gateway-server.js";
 import { containerSshDir, EGRESS_CONNECT_HELPER, sessionEgressEnv } from "./ssh-access.js";
 import { clearRemoteMcps, hasRemoteMcps, releaseRemoteMcps } from "../mcp/remote-mcp-registry.js";
+import { licenseAdmission, settleLicenseAdmission } from "../ee/limits.js";
 
 // Native Codex TUI fields, ordered so model/effort and context survive narrow terminals.
 export const SSH_CODEX_STATUS_LINE = ["model-with-reasoning", "context-used", "current-dir", "git-branch", "five-hour-limit", "weekly-limit"];
@@ -134,6 +135,32 @@ export function sshUserDir(target, userId) {
 }
 export function sshSessionThreadKey(userId) {
   return `ssh:${String(userId || "")}`;
+}
+
+// The product license admits an SSH session like a turn (src/ee/limits.js): it counts as one AI
+// run of the conversation, in the developer's own SSH thread slot, and is refused with the same
+// notice a turn gets when the conversation has used its monthly allowance — the engines a
+// developer starts inside the session are not counted one by one (the egress proxy cannot tell
+// where one starts), and while the conversation is at its cap their logins are not swapped at all
+// (egress/service.js). → { allowed, notice, settle(started) }: `settle(true)` once the session's
+// shell started, `settle(false)` when it failed to attach, which gives the run back.
+export function admitSshSession({ channelId, userId }, { admit = licenseAdmission, settle = settleLicenseAdmission } = {}) {
+  // No 80% warning here: the attach line has nowhere to show it, and setting it would use up the
+  // one heads-up the conversation's chat turns are owed (the next turn past 80% carries it).
+  const admission = admit({ conversationId: String(channelId || ""), threadKey: sshSessionThreadKey(userId), origin: SSH_SESSION_ORIGIN, warn: false });
+  let settled = false;
+  return {
+    allowed: admission.allowed !== false,
+    reason: String(admission.reason || ""),
+    notice: String(admission.notice || ""),
+    month: String(admission.month || ""),
+    runs: Number(admission.runs) || 0,
+    settle(started) {
+      if (settled || !admission.admissionId) return;
+      settled = true;
+      try { settle(admission.admissionId, { engineStarted: started === true }); } catch { /* stays counted */ }
+    },
+  };
 }
 
 /**
