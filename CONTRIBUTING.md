@@ -59,7 +59,7 @@ already shipped.
 ```bash
 npm test                   # full node:test suite (test/*.test.js)
 npm run test:coverage      # the same suite with the enforced coverage floors — what CI runs
-npm run check:static       # syntax, undeclared identifiers, whitespace, no new import of a chat system from outside it, the four shrinking counts
+npm run check:static       # syntax, undeclared identifiers, whitespace, no new import of a chat system from outside it, the five shrinking counts
 npm run secret-scan        # dependency-free credential scan over tracked files
 npm run check:dco -- origin/beta..HEAD  # every development commit carries a sign-off trailer
 ```

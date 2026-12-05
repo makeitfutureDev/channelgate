@@ -12,7 +12,7 @@ const branchFlag = help.includes("--test-coverage-branches") ? "--test-coverage-
 const areas = [
   {
     name: "incoming-iphone-calls", floor: [90, 80, 70],
-    include: ["src/gateway/voice/apns.ts", "src/gateway/voice/incoming.ts", "src/mcp/tools/incoming-calls.ts"],
+    include: ["src/gateway/voice/apns.ts", "src/gateway/voice/incoming.ts", "src/gateway/voice/incoming-store.ts", "src/mcp/tools/incoming-calls.ts"],
     tests: ["test/incoming-calls.test.ts", "test/incoming-calls-routes.test.ts", "test/incoming-calls-tools.test.ts"],
   },
   {
@@ -26,7 +26,7 @@ const areas = [
     // Function coverage counts the abort/cleanup arrow callbacks that only fire on a live Slack
     // stream; lines and branches are the meaningful floors here.
     name: "agent-mail", floor: [95, 70, 55],
-    include: ["src/gateway/agent-mail.js", "src/mcp/tools/agent-mail.js", "src/config/api-principal.js"],
+    include: ["src/gateway/agent-mail.js", "src/gateway/agent-mail-store.ts", "src/mcp/tools/agent-mail.js", "src/config/api-principal.js"],
     tests: ["test/agent-mail.test.js", "test/agent-mail-tools.test.js", "test/googlechat-agent-mail.test.js"],
   },
   {

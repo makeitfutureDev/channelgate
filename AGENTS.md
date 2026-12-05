@@ -368,8 +368,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   message's recorded session, `src/config/store.js` and `thread-engine.js` the raw rows the
   Slack sudo shortcut renders from, `src/util/logger.js` the authored events of one name,
   `src/db/index.js` the `_meta` key/value helpers); the others are `src/gateway/*-store.ts`,
-  storage only, typed rows, no chat system imported: `inbound-event-store.ts` (every statement
-  on `inbound_events`: the durable intake's own queue, pump and restart recovery, the
+  storage only, typed rows, no chat system imported: `inbound-event-store.ts` (the durable intake's
+  statements on `inbound_events`: its own queue, pump and restart recovery, the
   transports' statements beside it, Slack's completed-message receipts,
   the Teams welcome claim and "Run again" rows), `teams-graph-subscription-store.ts`,
   `teams-file-launcher-store.ts`, `slack-running-reaction-store.ts`, `activity-session-store.ts`

@@ -1781,7 +1781,7 @@ the conversation on Claude and once on Codex):
 6. Repeat 1 and send a second message to the same session before restarting. Pass: after the
    restart the first is re-run and answered, then the second runs.
 
-## Static guard rails: four counts that only shrink (0.7.1, 2026-12-05)
+## Static guard rails: five counts that only shrink (0.7.1, 2026-12-05)
 
 Engine-independent: source rules, no engine or chat system is involved.
 
@@ -1791,7 +1791,11 @@ Pass: both pass, and the static check prints one summary line per check. Covered
   `"googlechat"` is counted outside the chat folders and the descriptor files; one with
   `"claude"`, `"codex"` or `"qwen"` is counted outside `src/engines/`. A comment, a string that
   only contains the name, a list, an object key, an argument and an erased type are not.
-- A `.prepare(` call is counted in the three chat folders, `src/web/` and `src/mcp/`, and nowhere else.
+- A `.prepare(` call is counted in the three chat folders, `src/web/` and `src/mcp/`.
+- A file under `src/` that prepares SQL must be on the recorded `sqlCoreFiles` list unless it is a
+  store module (`*-store.ts`, `*-store.js`), sits under `src/db/`, or is one of the storage modules
+  the script names with a reason. A new such file fails; a recorded file with no SQL left fails
+  until pruned.
 - Every `.js`, `.mjs` and `.cjs` file under `src/` must be on the recorded list.
 - A recorded count passes; a higher count or an unrecorded file fails with the file and lines; a
   lower count, or a recorded file that is gone, fails until pruned. Pruning never raises or adds.
@@ -1805,8 +1809,9 @@ Manual, in a scratch worktree:
 - [x] Create `src/gateway/guard-rail-probe.js` with `export const n = 1;` and run
   `npm run check:static`. Pass: it exits 1 and prints `src/gateway/guard-rail-probe.js: a new
   JavaScript file under src/.` (2026-12-05: observed.)
-- [x] Run `node scripts/static-guard-rails.mjs --prune` on an unchanged tree. Pass: four
-  "pruned 0" lines and the file is unchanged. (2026-12-05: observed.)
+- [x] Run `node scripts/static-guard-rails.mjs --prune` on an unchanged tree. Pass: five
+  "pruned 0" lines and the file is unchanged. (2026-12-05: observed with five lines after the
+  `sqlCoreFiles` record was added.)
 
 ## Protocol hardening from the 2026-12-05 security review (0.7.1, 2026-12-05)
 
