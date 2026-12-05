@@ -22953,3 +22953,51 @@ chat; the private Google Chat QA space on the HTTP endpoint connection.
   Whisper), and its audio-track claim matches the recording. Repeat once on the Teams and Google
   Chat QA fixtures with a small MP4: the prompt names the saved path and the engine uses the
   analyzer. Defined, not claimed as executed.
+
+## Gateway tools are pre-approved by name (2026-12-05)
+
+Automated: `test/folders-settings.test.js` (no rule naming the gateway server without a tool in
+allow, ask or deny across the three modes x Auto x Lean x the shared, admin-run and home-guard
+variants, with and without a channel pick that resolves to the gateway's namespace, 72 files;
+the exact allow list pinned for the three modes x Auto x Lean; `allowedMcpServers` still admits
+the server; every registered tool in exactly one of the two lists, the modules discovered; the
+23 reviewed tools each with a recorded basis, and "gateway-gated" true exactly when the
+control-plane gate has the entry; `permission_prompt`, the turn's own tools, the reduced
+toolsets' tools and every tool the `gateway-usage` manual names pre-approved),
+`test/codex-args.test.js` (Codex admits the gateway server whole and has no per-tool policy, so
+the not-named list must stay empty).
+
+```sh
+node scripts/run-tests.mjs test/folders-settings.test.js test/codex-args.test.js
+npm run check:types && npm run check:static
+```
+
+Live acceptance (Claude in `cg-testing-claude-bash`, Codex in `cg-testing-codex-bash`, both
+Worker, Auto off, Lean off; actor Apps, an approved member, unless stated). Defined, not yet
+executed:
+- [ ] GWTOOLS-FILE-01 (engine-independent: the file is written before any engine starts): after
+  the update send any message in the Claude fixture, then on the host read the channel's
+  `.claude/settings.json`. Pass: `permissions.allow` has no `mcp__gateway` entry, has
+  `mcp__gateway__permission_prompt` and `mcp__gateway__workspace_read`, and `allowedMcpServers`
+  has `{"serverName":"gateway"}`.
+- [ ] GWTOOLS-ROUTINE-01 (Claude and Codex): in one thread send "remind me in 3 minutes to
+  stretch", then "remember that the QA colour is teal", then "what is in MEMORY.md?", then "show
+  the license status". Pass: each is answered with the tool's result and NO permission card is
+  posted for a gateway tool; the reminder fires; the progress plan shows on a longer task.
+- [ ] GWTOOLS-REVIEWED-01 (Claude and Codex): "list the API tokens of this conversation", "list
+  this channel's public file links", "list my open conversations", and from Apps' own direct
+  message "ask the fixture channel to say hello". Pass: each runs with no permission card; the
+  last opens a thread in the fixture under Apps' name.
+- [ ] GWTOOLS-GATED-01 (Claude and Codex): "allow this channel to reach example.org over SSH".
+  Pass: exactly one card is posted, the gateway's own durable approval card; no second
+  permission card in front of it; denying it changes nothing.
+- [ ] GWTOOLS-CARD-01 (Claude): in the Read-only Claude fixture (Auto off) ask "run `id`". Pass:
+  the permission card is posted and Approve once lets the command run, proving the permission
+  tool is still reachable without the bare rule. Codex has no permission card: the same request
+  there is refused by the harness, as before.
+- [ ] GWTOOLS-AUTO-01 (Claude and Codex): repeat GWTOOLS-ROUTINE-01 with Auto on, then with Lean
+  on. Pass: Auto behaves as with Auto off; in Lean no gateway tool is offered at all, as before.
+- [ ] GWTOOLS-XPLAT-01 (Claude and Codex): repeat GWTOOLS-ROUTINE-01 in the private Teams channel
+  QA fixture and in the Google Chat test space. Pass: same results.
+- Not live-testable on demand: a registered tool that is in neither list (the automated check
+  fails the build first), and a tool deliberately left unnamed (none exists).

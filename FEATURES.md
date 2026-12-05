@@ -433,6 +433,57 @@ tool of this kind, on Slack, Microsoft Teams and Google Chat and with Claude and
   Activity dashboard are a person's own click and are unchanged.
 → TEST-PLAN: Self-service tokens need a person's own foreground turn (2026-12-05).
 
+## Gateway tools are pre-approved by name, never as a whole server (2026-12-05)
+
+Claude Code runs a tool without a permission card when the channel's generated
+`.claude/settings.json` names it in `permissions.allow`. Until now that list named the gateway's
+tools one by one and ALSO carried the bare server rule `mcp__gateway`, which Claude Code reads as
+"every tool of that server". The names decided nothing, and 23 registered tools that nobody had
+ever named were admitted with the rest.
+
+- **The bare rule is gone.** `namespacesFor()` (`src/gateway/mcp-catalog.js`) no longer returns
+  the gateway's namespace, in any mode, option or settings variant (the shared file, the
+  admin-run file, the home-guard file), and drops a channel pick that resolves to it. The
+  gateway's tools are admitted only through `gatewayToolRefs()`, one `mcp__gateway__<tool>` rule
+  each. `allowedMcpServers` still admits the server itself. Lean was already bare and is
+  unchanged.
+- **A tool nobody named now asks.** A gateway tool that is registered but not in
+  `GATEWAY_TOOL_NAMES` reaches Claude Code's permission prompt (`permission_prompt`), so a person
+  answers a card before it runs. Auto mode and an admin author in an Admin channel are answered
+  as for any other tool. A new tool is no longer admitted by default.
+- **Each of the 23 was read and decided, and the reason is recorded**
+  (`GATEWAY_TOOLS_REVIEWED_ALLOWED`). All 23 are named, so no existing tool behaves differently:
+  - read-only: `workspace_list`, `workspace_read`, `workspace_search`, `list_public_file_links`,
+    `list_api_tokens`, `get_license_status`;
+  - acts only for the turn's verified author, refused for any other principal:
+    `list_my_conversations`, `read_my_conversation`, `send_to_my_conversation`,
+    `mark_my_conversation_done`, `continue_agent_conversation`, `stage_file_for_composio`,
+    `create_api_token`, `revoke_api_token`;
+  - already behind the gateway's own gate (authorization and, where declared, an approval card
+    Auto never answers): `send_agent_message`, `create_public_file_link`, `set_license_key`,
+    `clear_license_key`, `allow_channel_ssh_host`, `allow_channel_private_host`,
+    `revoke_channel_private_host`, `call_user`;
+  - can only take away what the channel granted: `revoke_public_file_link`.
+- **What must never ask is pinned.** `permission_prompt` itself, `report_progress`,
+  `request_approval`, `ask_questions`, the memory tools, the background tools, every tool the
+  reduced toolsets register and every gateway tool the `gateway-usage` manual names are checked
+  to be pre-approved: a card for the tool that posts cards would deadlock the turn.
+- **No migration.** The settings files are rebuilt on every message (`ensureChannelFolder`) and
+  for every run that needs its own variant, so an existing channel loses the bare rule on its
+  next message after the update.
+
+Platform scope: the settings file is built in the shared core, for Slack, Microsoft Teams and
+Google Chat alike. Harness scope: the allow list is Claude Code's (licenses that run on it
+included). Codex has no permission card: its runner admits the gateway server whole
+(`default_tools_approval_mode="approve"`) and rejects anything else that would need a person
+outside Auto. The two harnesses admit the same gateway tools today because every registered tool
+is named; `GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED` is empty and a test holds it empty until the
+Codex runner states the same decision per tool. A tool that must wait for a person on both
+harnesses belongs in the gateway's own gate. Other servers (both Composio identities, the Make
+toolbox, picked catalog servers, plugin and custom servers, managed research) are still admitted
+whole and are not changed here.
+→ TEST-PLAN: Gateway tools are pre-approved by name (2026-12-05).
+
 ## A conversation's shared connections are its managers' to change (0.7.1, 2026-12-05)
 
 A conversation's shared Composio account (`composio-agent`) and its Make toolbox act for every

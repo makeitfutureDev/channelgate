@@ -31,6 +31,14 @@
     history, as a turn's own lost session always did. It used to start with the request alone.
   Internal: one prompt chain for every attempt, and the plan of a takeover names what is
   inherently its own (the hand-over note, never `/compact`, never a native fork).
+- Tool permissions (Claude Code): the gateway's own tools are now pre-approved one by one in a
+  channel's generated settings, never as a whole server. The bare `mcp__gateway` rule, which
+  admitted every gateway tool whether or not it was listed, is no longer written. Every tool that
+  exists today is listed, each of the 23 that had never been listed with a recorded reason
+  (read-only, acts only for the person asking, already behind the gateway's own approval, or can
+  only take access away), so nothing you use changes. A gateway tool added later asks for
+  approval until it is reviewed. Existing conversations pick this up on their next message.
+  Codex admits the gateway's tools as before; both harnesses run the same set.
 - Stopping a request: on Microsoft Teams and Google Chat the request you stopped is now carried
   into your next message in that session, once, as it already was on Slack. "Make that shorter"
   after a stop works without repeating the request. `/clear` forgets it. A message re-run after

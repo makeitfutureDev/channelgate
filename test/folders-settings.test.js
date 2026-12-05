@@ -9,12 +9,14 @@ ensureTestEnv();
 
 const [
   { buildSettings, ensureChannelFolder },
-  { composioRef, composioUserRef, makeToolboxRef, GATEWAY_TOOL_NAMES, GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED, GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED_REASONS, gatewayToolRefs, composioUrl, injectedRemoteAllowMatches },
+  { composioRef, composioUserRef, makeToolboxRef, namespacesFor, GATEWAY_TOOL_NAMES, GATEWAY_TOOL_ALLOW_BASES, GATEWAY_TOOLS_REVIEWED_ALLOWED, GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED, GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED_REASONS, gatewayToolRefs, composioUrl, injectedRemoteAllowMatches },
   { channelSettingsFile, channelAdminSettingsFile, gatewayRoot },
+  { buildControlPlane },
 ] = await Promise.all([
   import("../src/gateway/folders.js"),
   import("../src/gateway/mcp-catalog.js"),
   import("../src/config/paths.js"),
+  import("../src/mcp/gateway-server.js"),
 ]);
 
 // Claude Code accepts only "disable"/absent for disableBypassPermissionsMode. ANY other value
@@ -169,17 +171,74 @@ test("the home-guard variant denies the shell and every file-writing tool outrig
   await assert.rejects(buildSettings({ adminMode: true }, { homeGuard: true, allowBypass: true }), /mutually exclusive/);
 });
 
-test("Claude settings explicitly pre-approve embedded gateway MCP tools", async () => {
+// The gateway's tools are admitted ONE BY ONE. The bare server rule `mcp__gateway` — which Claude
+// Code reads as "every tool of that server" — is never written, so the per-tool list is the real
+// boundary and a tool nobody named reaches the permission card. The server itself must still be
+// reachable: that is `allowedMcpServers`, a different list.
+test("Claude settings pre-approve the gateway's tools by name and never the bare server rule", async () => {
   const settings = await buildSettings({ _slug: "claude-gateway-tools", cleanMode: false, allowedMcps: [] });
   const allow = settings.permissions.allow;
 
-  assert.ok(allow.includes("mcp__gateway"));
+  assert.equal(allow.includes("mcp__gateway"), false, "the bare server rule");
+  assert.ok(settings.allowedMcpServers.some((match) => match.serverName === "gateway"), "the server stays reachable");
   assert.ok(allow.includes("mcp__gateway__create_schedule"));
   assert.ok(allow.includes("mcp__gateway__run_in_background"));
   assert.ok(allow.includes("mcp__gateway__report_progress"));
   assert.ok(allow.includes("mcp__gateway__permission_prompt"));
   assert.ok(GATEWAY_TOOL_NAMES.includes("report_progress"));
   assert.deepEqual(gatewayToolRefs().filter((tool) => !allow.includes(tool)), []);
+});
+
+// Every mode, option and settings variant (the shared file, the admin-run file, the home-guard
+// file), with and without a channel pick that resolves to the gateway's own namespace: no rule in
+// allow, ask or deny may name the gateway server without naming a tool.
+const BARE_GATEWAY_RULE = /^mcp__gateway(?:__\*?)?(?:\(.*\))?$/;
+const MODE_FLAGS = { read: { adminMode: false, allowBash: false }, worker: { adminMode: false, allowBash: true }, admin: { adminMode: true, allowBash: true } };
+
+test("no generated settings file carries a bare gateway server rule, in any mode or variant", async () => {
+  for (const rule of ["mcp__gateway", "mcp__gateway__*", "mcp__gateway__", "mcp__gateway(*)"]) assert.match(rule, BARE_GATEWAY_RULE);
+  assert.doesNotMatch("mcp__gateway__permission_prompt", BARE_GATEWAY_RULE);
+  const picks = [[], [{ name: "gateway", namespace: "mcp__gateway", match: { serverName: "gateway" } }, { name: "docs", namespace: "mcp__docs", match: { serverName: "docs" } }]];
+  let checked = 0;
+  for (const [mode, flags] of Object.entries(MODE_FLAGS)) {
+    for (const autoMode of [false, true]) for (const cleanMode of [false, true]) for (const allowedMcps of picks) {
+      for (const variant of [{}, { allowBypass: true }, { homeGuard: true }]) {
+        const label = `${mode} auto=${autoMode} lean=${cleanMode} ${JSON.stringify(variant)}`;
+        const settings = await buildSettings({ _slug: "claude-no-bare-gateway", ...flags, autoMode, cleanMode, allowedMcps }, variant);
+        const rules = [...settings.permissions.allow, ...(settings.permissions.ask || []), ...settings.permissions.deny];
+        assert.deepEqual(rules.filter((rule) => BARE_GATEWAY_RULE.test(rule)), [], label);
+        if (!cleanMode && allowedMcps.length) assert.ok(settings.permissions.allow.includes("mcp__docs"), `${label}: another picked server keeps its rule`);
+        checked++;
+      }
+    }
+  }
+  assert.equal(checked, 72);
+  assert.equal(namespacesFor([{ namespace: "mcp__gateway" }]).includes("mcp__gateway"), false);
+});
+
+// The exact allow list of the shared settings file, pinned for the three modes x Auto x Lean. A
+// rule that appears or disappears in any cell fails here and is reviewed as a policy change.
+test("the allow list is exactly the mode's tools, the whole-server rules and the named gateway tools", async () => {
+  const wholeServers = ["mcp__composio-user", "mcp__composio-agent", "mcp__make-toolbox"];
+  const memory = ["Write(MEMORY.md)", "Edit(MEMORY.md)"];
+  const shell = ["Bash", "Write", "Edit", "MultiEdit"];
+  const read = ["Read", "Glob", "Grep"];
+  const named = GATEWAY_TOOL_NAMES.map((name) => `mcp__gateway__${name}`);
+  assert.equal(named.length, 147);
+  for (const [mode, flags] of Object.entries(MODE_FLAGS)) {
+    for (const autoMode of [false, true]) for (const cleanMode of [false, true]) {
+      const label = `${mode} auto=${autoMode} lean=${cleanMode}`;
+      const settings = await buildSettings({ _slug: "claude-exact-allow", ...flags, autoMode, cleanMode, allowedMcps: [] });
+      // Read mode without Auto is the one cell with no shell: it gets the narrow memory writes
+      // instead (channel memory is off in Lean).
+      const shellGranted = mode !== "read" || autoMode;
+      const expected = [...read, ...(shellGranted ? shell : cleanMode ? [] : memory), ...(cleanMode ? [] : [...wholeServers, ...named])];
+      assert.deepEqual(settings.permissions.allow, expected, label);
+      assert.deepEqual(settings.permissions.ask, shellGranted ? undefined : ["Bash"], `${label}: ask`);
+      assert.deepEqual(settings.permissions.deny, ["mcp__claude-in-chrome", "mcp__computer-use"], `${label}: deny`);
+      assert.equal(settings.allowedMcpServers.some((match) => match.serverName === "gateway"), !cleanMode, `${label}: the gateway server is reachable`);
+    }
+  }
 });
 
 test("clean mode does not pre-approve gateway MCP tools", async () => {
@@ -246,8 +305,9 @@ test("no settings variant carries a sandbox block or a host path", async () => {
 });
 
 // Every gateway tool is declared twice: its registerTool call, and its name in ONE of the two
-// lists in mcp-catalog.js — GATEWAY_TOOL_NAMES (named in a channel's Claude allow-list) or
-// GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED (registered, not named there). The modules are
+// lists in mcp-catalog.js — GATEWAY_TOOL_NAMES (named in a channel's Claude allow-list, so it runs
+// without a permission card) or GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED (registered, not named
+// there, so Claude Code asks first). The modules are
 // discovered, never listed here: a tool in a new module is checked the day the module exists.
 function registeredGatewayTools() {
   const toolsDir = new URL("../src/mcp/tools/", import.meta.url);
@@ -286,16 +346,16 @@ test("every registered gateway tool is in exactly one of the two declared lists"
   assert.deepEqual([...unnamed].filter((name) => !registered.has(name)).sort(), [], "GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED names a tool nothing registers");
 
   for (const name of GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED) {
-    assert.ok(["unreviewed", "gateway-gated"].includes(GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED_REASONS[name]), `${name}: reason category`);
+    const changes = GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED_REASONS[name];
+    assert.ok(typeof changes === "string" && changes.length > 20, `${name}: say what the tool can change`);
   }
 });
 
 // Which tools are named in the allow-list is a security decision: this pins both sides, so moving
-// a name is a visible, reviewed edit here and never a side effect of another change. It also pins
-// the fact the list's comment states — the bare `mcp__gateway` server rule is in the same
-// allow-list, so today the per-tool entries decide nothing on their own.
-test("the gateway tools not named in the allow-list stay exactly today's set", async () => {
-  assert.deepEqual([...GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED].sort(), [
+// a name is a visible, reviewed edit here and never a side effect of another change. With the bare
+// server rule gone the list IS the boundary: a named tool runs, any other reaches the card.
+test("the gateway tools reviewed on 2026-12-05 are named with a recorded basis, and none is left unnamed", async () => {
+  assert.deepEqual(Object.keys(GATEWAY_TOOLS_REVIEWED_ALLOWED).sort(), [
     "allow_channel_private_host", "allow_channel_ssh_host", "call_user", "clear_license_key",
     "continue_agent_conversation", "create_api_token", "create_public_file_link", "get_license_status",
     "list_api_tokens", "list_my_conversations", "list_public_file_links", "mark_my_conversation_done",
@@ -303,13 +363,60 @@ test("the gateway tools not named in the allow-list stay exactly today's set", a
     "send_agent_message", "send_to_my_conversation", "set_license_key", "stage_file_for_composio",
     "workspace_list", "workspace_read", "workspace_search",
   ]);
-  assert.equal(GATEWAY_TOOL_NAMES.length, 124);
-  const settings = await buildSettings({ _slug: "claude-unnamed-tools", allowedMcps: [] });
-  for (const name of GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED) {
-    assert.equal(settings.permissions.allow.includes(`mcp__gateway__${name}`), false, `${name} named in the allow-list`);
+  assert.deepEqual(GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED, []);
+  assert.equal(GATEWAY_TOOL_NAMES.length, 147);
+  const settings = await buildSettings({ _slug: "claude-reviewed-tools", allowedMcps: [] });
+  const plane = buildControlPlane({ loadMeta: async () => ({}) });
+  const basisOf = Object.fromEntries(Object.entries(GATEWAY_TOOLS_REVIEWED_ALLOWED).map(([name, entry]) => [name, entry.basis]));
+  for (const [name, entry] of Object.entries(GATEWAY_TOOLS_REVIEWED_ALLOWED)) {
+    assert.ok(GATEWAY_TOOL_ALLOW_BASES.includes(entry.basis), `${name}: basis`);
+    assert.ok(typeof entry.why === "string" && entry.why.length > 20, `${name}: reason`);
+    assert.ok(settings.permissions.allow.includes(`mcp__gateway__${name}`), `${name} named in the allow-list`);
+    // "gateway-gated" is a claim about the control-plane gate: it must have the entry, and a tool
+    // recorded on another basis must not silently depend on one.
+    assert.equal(plane.has(name), entry.basis === "gateway-gated", `${name}: control-plane gate entry`);
   }
-  for (const ref of gatewayToolRefs()) assert.ok(settings.permissions.allow.includes(ref), ref);
-  assert.ok(settings.permissions.allow.includes("mcp__gateway"), "the bare server rule");
+  assert.deepEqual(Object.entries(basisOf).filter(([, basis]) => basis === "narrowing").map(([name]) => name), ["revoke_public_file_link"]);
+});
+
+// A tool the permission flow itself depends on must never wait for a permission card: the card for
+// `permission_prompt` would be asked through `permission_prompt`. The same holds for what a turn
+// uses to work at all, and for every gateway tool the operating manual tells the model to call.
+test("the permission tool, the turn's own tools and every tool the manual names are pre-approved", async () => {
+  const { byName: registered } = registeredGatewayTools();
+  const unnamed = new Set(GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED);
+  const mustNeverPrompt = [
+    "permission_prompt", "report_progress", "request_approval", "ask_questions",
+    "search_channel_memory", "read_channel_memory", "update_channel_memory",
+    "run_in_background", "run_agent_in_background", "continue_agent_conversation",
+  ];
+  for (const name of mustNeverPrompt) {
+    assert.ok(registered.has(name), `${name} is registered`);
+    assert.ok(GATEWAY_TOOL_NAMES.includes(name) && !unnamed.has(name), `${name} must be pre-approved`);
+  }
+  // The reduced toolsets (a delivered agent message, the memory reviewer) run on the same settings
+  // file: everything they register must be named too, or an unattended run stalls on a card.
+  // (Their memory tools are in the list above.)
+  const toolsDir = new URL("../src/mcp/tools/", import.meta.url);
+  for (const module of ["workspace-read.js", "slack-native.js", "teams-native.js", "conversation-history.js"]) {
+    for (const [, name] of readFileSync(new URL(module, toolsDir), "utf8").matchAll(/\.registerTool\(\s*"([^"]+)"/g)) {
+      assert.ok(!unnamed.has(name), `${name} (${module}) is registered in a reduced toolset and must be pre-approved`);
+    }
+  }
+  // The gateway-usage manual, every platform overlay included.
+  const manual = new URL("../src/gateway/gateway-usage/", import.meta.url);
+  const pages = readdirSync(manual, { recursive: true }).filter((file) => String(file).endsWith(".md"));
+  assert.ok(pages.length > 20, "the manual was found");
+  const mentioned = new Set();
+  for (const page of pages) {
+    const body = readFileSync(new URL(String(page), manual), "utf8");
+    for (const [word] of body.matchAll(/[a-z][a-z0-9_]+/g)) if (registered.has(word)) mentioned.add(word);
+  }
+  assert.ok(mentioned.has("report_progress") && mentioned.has("update_channel_memory") && mentioned.size > 40, "the scan found the manual's tools");
+  assert.deepEqual([...mentioned].filter((name) => unnamed.has(name)).sort(), [],
+    "the manual tells the model to call a tool that would wait for a permission card");
+  const settings = await buildSettings({ _slug: "claude-manual-tools", allowedMcps: [] });
+  for (const name of mentioned) assert.ok(settings.permissions.allow.includes(`mcp__gateway__${name}`), `${name} named in the allow-list`);
 });
 
 test("progress report registration uses the shared contract and remains ack-only", () => {

@@ -298,10 +298,20 @@ test("clean Codex runs override selected optional MCP policy", () => {
   assert.ok(!args.some((arg) => arg.startsWith("mcp_servers.local-docs.")));
 });
 
-test("Codex gateway MCP tools are always approved by Codex, and the entry names no host path", () => {
+test("Codex gateway MCP tools are always approved by Codex, and the entry names no host path", async () => {
   const args = argsFor({ clean: false });
 
   assert.ok(args.includes(`mcp_servers.gateway.default_tools_approval_mode="approve"`));
+  // Harness parity. Codex admits the gateway server WHOLE and, outside Auto, rejects anything
+  // that would need a person (`approval_policy="never"`): it has no permission card. Claude Code
+  // admits the gateway's tools by name and asks for any other. The two agree only while every
+  // registered tool is named, so a tool may be left unnamed only once this runner states the same
+  // decision for it (per tool, through `-c mcp_servers.gateway.*`).
+  assert.ok(argsFor({ clean: false, autoApprove: false }).includes(`approval_policy="never"`));
+  assert.ok(!args.some((arg) => /^mcp_servers\.gateway\.(tools\.|enabled_tools|disabled_tools)/.test(arg)), "no per-tool gateway policy yet");
+  const { GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED } = await import("../src/gateway/mcp-catalog.js");
+  assert.deepEqual(GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED, [],
+    "a gateway tool left out of Claude Code's allow-list would prompt there and run unasked on Codex: teach buildCodexArgs first");
   assert.ok(args.includes(`mcp_servers.gateway.env.CG_ENGINE="codex"`));
   // The gateway control plane is reached over the daemon socket from inside the container; the
   // daemon's filesystem and workspace roots are host facts that must never cross into it.
