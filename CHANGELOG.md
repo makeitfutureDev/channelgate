@@ -163,18 +163,20 @@
   refused that used to go through: a person whose access was removed is now also checked
   directly before a session's rows are written, and a single field or a reset that finds other
   values than it read is refused ("… changed. Reopen General before applying your changes.")
-  instead of overwriting them. One known difference, on a gateway whose default is an added
-  license with *Any license* beside it: a conversation that runs on the other harness and is
-  given that harness's name with no license step (a typed `/settings channel harness …`, or a
-  card posted before the license step existed) now starts on the harness's own sign-in first,
-  no longer on the gateway's default license. A session, and a conversation that follows the
-  gateway, take over the default license as before.
+  instead of overwriting them. The license a harness named with no license step starts on, a
+  selection the card did not change (a since-removed license in a session's list and the
+  session's recorded license move included) and the error a failed roster check throws (which
+  decides what Google Chat shows) are exactly as before.
 - Internal: the Teams and Google Chat settings engine writes harness, license, model and effort
-  through the settings layer (`src/platforms/msteams/settings-door.ts`). Two additions to the
+  through the settings layer (`src/platforms/msteams/settings-door.ts`). Three additions to the
   layer for it: a conversation default that is cleared together with a model and an effort is
-  judged on the license it is handed to, no longer on the one it is leaving; and a door may
-  declare that it judged the effort itself (`DoorPreserve.effortCheck: "door"`), which this
-  engine does because its form also counts the model a direct message takes from its template.
+  judged on the license it is handed to, no longer on the one it is leaving; a door may declare
+  that it judged the effort itself (`DoorPreserve.effortCheck: "door"`), which this engine does
+  because its form also counts the model a direct message takes from its template, and such an
+  effort is stored as handed over; and a door may declare that it resolved the selection itself
+  (`DoorPreserve.selection: "door"`), whose license list (the license to run on, then `any` or
+  the ones to move to) is stored as handed over instead of being read as a pick, because no
+  pick names "this license first, then any other".
 - A typed `/model`, `/license` or `/effort` that changes what a session runs on now writes one
   `thread_setting_changed` audit event (Microsoft Teams and Google Chat, and the Teams Model
   card's Apply; Claude Code and Codex alike): the session, who typed it, the door (`command`),

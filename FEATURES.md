@@ -36,19 +36,28 @@
   change was read on, like the combined Apply always was.
 - **More roster checks per Apply.** Two more for a session's change, one more for a
   conversation's default. Nothing a person sees; a chat system's member lookup runs that often.
-- **Known difference (recorded, not approved as a change).** The gateway's default is an added
-  license with *Any license* beside it; a conversation runs on the other harness; someone gives
-  it that harness's name with no license step (a typed `/settings channel harness …` or a card
-  posted before the license step existed). The conversation used to take over the gateway's
-  selection, default license first. It now stores the harness's own sign-in with *Any license*:
-  the same licenses, another one first. The layer has no value for "this license first, then
-  any" (it reads such a selection as "any"). A session, and a conversation that follows the
-  gateway, take over the default license as before
-  (`test/platform-runtime-doors.test.ts`).
+- **The selection is the engine's own, stored as it resolved it.** The engine still turns a
+  submitted harness and license step into the license to start on and the licenses beside it,
+  and hands that result to the layer, which stores it as handed over (`selection: door`) and
+  never resolves it a second time. So a harness named with no license step still takes over the
+  selection of the level above exactly: the gateway's or a direct message template's added
+  license first with *Any license* beside it, and *Any license* stays "any" where the harness
+  has one license today. A selection the card did not change is written back as stored: a
+  license that was removed since stays in a session's list, and the license move recorded under
+  the session's pin stays with it. An effort a card action carries in capitals is stored as
+  sent.
+- **Errors arrive as they were thrown.** When the roster check fails inside the layer's
+  admission, the engine's caller receives that very error. Google Chat decides by the error what
+  a person may read: the roster check's own refusal ("Google Chat space membership could not be
+  confirmed.") is shown, a failed request to the chat system is answered with the general
+  "Reopen the controls or retry…" text and its message never reaches the conversation. An error
+  that is no refusal and was thrown inside the layer is marked (`code: settings_write_failed`),
+  so Google Chat keeps it to itself; Teams shows the message, as it always did.
 - **Kept differences, named.** The door's `DoorPreserve` lists what this engine does where
   other doors do something else: `whenBusy: next-turn`, `effortKeep: model`, `modelCheck:
-  belongs`, `staleModelList`, and two checks the engine makes itself before the layer so each
-  refusal keeps its place and words (`engineCheck: door`, `effortCheck: door`). The owner
+  belongs`, `staleModelList`, and three things the engine does itself before the layer so each
+  refusal keeps its place and words and what is stored stays what it stored (`engineCheck:
+  door`, `effortCheck: door`, `selection: door`). The owner
   decisions on who may change a default, on a working session and on one model and effort rule
   for every door are not applied here.
   → TEST-PLAN: The Teams and Google Chat settings card through the settings layer.
