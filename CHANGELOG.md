@@ -19,11 +19,12 @@
   person's own SSH access for a user named in an admins-only conversation. Three security
   properties that were held by matching source text are now held by behaviour: a turn's liveness
   window (`test/turn-liveness-window.test.ts`), a file swapped for a symlink between resolving
-  and opening (`test/file-explorer-swap-race.test.ts`) and the homes an engine process is
-  spawned with (`test/run-engine-homes.test.ts`). The rest covers Microsoft Teams and Google
-  Chat where only Slack was tested: the session audit row of a typed `/effort` and of the Teams
-  Model card, stored-author refusals of schedules and loops, a conversation archived by a
-  removal, reply buttons when the member list cannot be read, and the empty-result sentence.
+  and opening (`test/file-explorer-swap-race.test.ts`) and the homes an engine's runner is
+  handed and its process is started with, in a container and in a direct-host `/sudo` thread
+  (`test/run-engine-homes.test.ts`). The rest covers Microsoft Teams and Google Chat where only
+  Slack was tested: the session audit row of a typed `/effort` and of the Teams Model card,
+  stored-author refusals of schedules and loops, a conversation archived by a removal, reply
+  buttons when the member list cannot be read, and the empty-result sentence.
 - Internal (tests): `npm run test:security-coverage` holds nine more areas to a coverage floor,
   each set just under what was measured on 2026-12-05 (lines/branches/functions): control-plane
   98/86/96, egress 89/80/88, approvals 89/63/74, run-api 63/69/62, unattended-authority

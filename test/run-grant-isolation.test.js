@@ -32,18 +32,11 @@ test("engines without a native isolated skill mechanism fail closed", () => {
   assert.doesNotThrow(() => assertUserSkillOverlaySupported({ supports: { userSkillOverlay: false } }, []));
 });
 
-test("every engine run uses the run's own engine homes instead of host-global config or state", async () => {
-  const run = await readFile(new URL("../src/gateway/run.js", import.meta.url), "utf8");
-  const source = await readFile(new URL("../src/gateway/attempt-context.ts", import.meta.url), "utf8");
-  // The homes the runners receive are the ones the grant artifacts named (the image's, inside the
-  // channel's HOME volume) — never the daemon's synthetic engine home or the operator's own.
-  // Every attempt's context is built from the turn's grant artifacts (gateway/attempt-context.ts).
-  assert.match(run, /const attemptTurnFacts = \(\) => \(\{[\s\S]*?\bgrantArtifacts, grantFingerprint/);
-  assert.match(source, /const grants = turn\.grantArtifacts;/);
-  assert.match(source, /claudeHome:\s*grants\.claudeHome/);
-  assert.match(source, /claudeConfigDir:\s*grants\.claudeConfigDir/);
-  assert.match(source, /codexStateDir:\s*grants\.codexStateDir/);
-});
+// That every engine run uses the run's own engine homes instead of host-global config or state
+// (the runner is handed the homes the turn's grant artifacts named, in a container and in a
+// direct-host thread, and the process is started with them) is proved by behaviour in
+// test/run-engine-homes.test.ts. It was held here by matching the text of run.js and
+// attempt-context.ts.
 
 test("clean run artifacts expose no optional MCP or user skill tier", async (t) => {
   const slug = `clean-grants-${Date.now()}`;
