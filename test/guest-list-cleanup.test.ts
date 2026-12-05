@@ -65,3 +65,38 @@ test("removes only people who are neither admin nor approved user, once, auditin
   assert.deepEqual(second, { ran: false, changed: [], skipped: [] });
   assert.deepEqual(JSON.parse(rawRow(clean)).allowedUsers, ["U0GLSTRANGER"]);
 });
+
+test("Microsoft Teams and Google Chat conversations: platform ids are judged the same way, and the audit row carries the removed ids", async () => {
+  // A later boot of an older database: the pass has not run there yet.
+  getDb().prepare("DELETE FROM _meta WHERE key = ?").run(GUEST_LIST_CLEANUP_FLAG);
+  await setUser("29:teams-approved", { approved: true });
+  await setUser("29:teams-admin", { isAdmin: true });
+  await setUser("users/111", { approved: true });
+  await setUser("admin@example.com", { isAdmin: true });
+  await setUser("users/333", { approved: false });
+  const teams = await upsertChannelEntry("msteams:19:guest-cleanup@thread.v2", { name: "Teams cleanup", type: "channel", isDM: false, platform: "msteams" });
+  writeRaw(teams.slug, JSON.stringify({ ...defaultChannelMeta({ channelId: "msteams:19:guest-cleanup@thread.v2", name: "Teams cleanup", type: "channel", isDM: false, platform: "msteams" }),
+    access: "approved", manageAccess: "custom", allowedUsers: ["29:teams-stranger", "29:teams-approved", "29:teams-admin"], managers: ["29:teams-admin", "29:teams-gone"] }));
+  const chat = await upsertChannelEntry("gchat:spaces/GUESTCLEAN", { name: "Chat cleanup", type: "channel", isDM: false, platform: "googlechat" });
+  writeRaw(chat.slug, JSON.stringify({ ...defaultChannelMeta({ channelId: "gchat:spaces/GUESTCLEAN", name: "Chat cleanup", type: "channel", isDM: false, platform: "googlechat" }),
+    access: "none", allowedUsers: ["users/111", "users/222", "stranger@example.com", "admin@example.com", "users/333"] }));
+
+  const pass = await cleanGuestLists({ log: quiet });
+  assert.equal(pass.ran, true);
+  // (The first test left a stranger on a Slack record after its own pass: this pass takes it too.)
+  assert.ok(pass.changed.includes(teams.slug) && pass.changed.includes(chat.slug), JSON.stringify(pass.changed));
+  const teamsAfter = (await getChannelMeta(teams.slug)) as Meta;
+  assert.deepEqual([teamsAfter.allowedUsers, teamsAfter.managers], [["29:teams-approved", "29:teams-admin"], ["29:teams-admin"]]);
+  const chatAfter = (await getChannelMeta(chat.slug)) as Meta;
+  assert.deepEqual(chatAfter.allowedUsers, ["users/111", "admin@example.com"]);
+  assert.equal(chatAfter.access, "none", "the access mode is never changed");
+  // Undo by hand: the row names what each list held before and after.
+  const [row] = events(chat.slug);
+  assert.deepEqual(row.keys, ["allowedUsers"]);
+  assert.match(JSON.stringify(row.changes), /users\/222/);
+  assert.match(JSON.stringify(row.changes), /stranger@example\.com/);
+  assert.match(JSON.stringify(events(teams.slug)[0].changes), /29:teams-gone/);
+  // And once only.
+  assert.deepEqual(await cleanGuestLists({ log: quiet }), { ran: false, changed: [], skipped: [] });
+  assert.equal(events(chat.slug).length, 1);
+});

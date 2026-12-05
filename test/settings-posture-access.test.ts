@@ -275,3 +275,38 @@ test("a request made through another conversation is refused in words that name 
   // The voice door itself keeps its own words.
   assert.match(refusalOf(await change(at, [{ key: "posture.auto", value: true }], doorOf("voice", person(PEOPLE.admin)))).text, /^The voice agent changes only/);
 });
+
+// ── What the brief's test list still asked for ───────────────────────────────────────────────
+test("a manager whose grant is revoked between the form and the save changes nothing: the write judges them again", async () => {
+  const { prepareSettingsChange } = await import("../src/gateway/settings/service.ts");
+  const at = await fx.channel({ access: "approved", manageAccess: "members" });
+  const members = async (ids: string[]) => ids;
+  const prepared = await prepareSettingsChange({ target: at, scope: "channel", changes: [{ key: "access.who", value: "admins" }] }, doorOf("menu", person(PEOPLE.manager), { members }));
+  assert.ok(!("refusal" in prepared), JSON.stringify(prepared));
+  // The grant goes away after the person saw an editable form, before the write.
+  await patch(at.slug, { manageAccess: "admins" });
+  const refused = refusalOf(await (prepared as { commit(): Promise<SettingsChangeResult> }).commit());
+  assert.deepEqual([refused.code, refused.needs], ["authority", "manager"]);
+  assert.equal((await metaOf(at.slug)).access ?? "approved", "approved");
+});
+
+test("tightening who may use a conversation says how many named members it took off", async () => {
+  const at = await fx.channel({ access: "approved", manageAccess: "members", allowedUsers: [PEOPLE.member, PEOPLE.owner, PEOPLE.admin] });
+  const members = async (ids: string[]) => ids;
+  const done = okOf(await change(at, [{ key: "access.who", value: "admins" }], doorOf("menu", person(PEOPLE.manager), { members })));
+  const stored = (await metaOf(at.slug)).allowedUsers as string[];
+  assert.ok(!stored.includes(PEOPLE.member) && !stored.includes(PEOPLE.owner), JSON.stringify(stored));
+  assert.ok(done.notes.some((note) => /^Admins only: 2 previously admitted members were removed from the named members\./.test(note)), JSON.stringify(done.notes));
+});
+
+test("the voice agent changes none of a conversation's posture, and says so in words", async () => {
+  const at = await fx.channel({ adminMode: false, allowBash: true, autoMode: false, allowNetwork: false });
+  const voice = doorOf("voice", person(PEOPLE.admin));
+  for (const [key, value] of [["posture.mode", "read"], ["posture.mode", "admin"], ["posture.auto", true], ["posture.auto", false], ["posture.lean", true], ["posture.network", true], ["posture.skillSwap", true], ["policy.approvedHarnesses", "all"]] as const) {
+    const no = refusalOf(await change(at, [{ key, value }], voice));
+    assert.equal(no.code, "door", `${key} → ${String(value)}`);
+    assert.match(no.text, /^The voice agent changes only what a thread runs on\b/, key);
+  }
+  const stored = await metaOf(at.slug);
+  assert.deepEqual([stored.allowBash, Boolean(stored.autoMode), Boolean(stored.allowNetwork)], [true, false, false]);
+});
