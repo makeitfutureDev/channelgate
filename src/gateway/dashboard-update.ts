@@ -4,6 +4,7 @@ import { buildActivityLayout } from "../web/activity-layout.ts";
 import { adminVersion } from "../web/admin-assets.ts";
 import { pinDashboardAnchor, readDashboardSources, type AdminSource, type CallsSource } from "../web/dashboard-release.ts";
 import { buildCallsView } from "../web/calls-view-assets.ts";
+import { buildUiRelease, uiRevision, type UiRelease } from "../web/ui-assets.ts";
 import { dashboardChanges } from "./dashboard-diff.ts";
 
 export { isDashboardOnlyUpdate } from "./dashboard-diff.ts";
@@ -33,11 +34,12 @@ export function moveDashboardCheckout(repo: string, from: string, to: string, br
   });
 }
 
-// One anchor commit's dashboards, and the revisions health reports while it is served.
+// One anchor commit's dashboards, and the revisions health reports while it is served. `ui` is
+// null (and its revision null) when the commit has no versioned release.
 interface Snapshot {
   anchor: string;
-  source: { calls: CallsSource; admin: AdminSource; activityLayout: string };
-  revisions: { callsView: string; adminView: string; activityLayout: string };
+  source: { calls: CallsSource; admin: AdminSource; activityLayout: string; ui: UiRelease | null };
+  revisions: { callsView: string; adminView: string; activityLayout: string; uiView: string | null };
 }
 
 // Read from verified Git objects exactly as a daemon booted from `boot` serves `anchor`.
@@ -46,14 +48,16 @@ function loadRelease(repo: string, boot: string, anchor: string): Snapshot {
   if (!source.admin["index.html"]?.includes("<!--ASSET_IMPORTMAP-->") || !source.admin["index.html"]?.includes("{{ASSET_V}}")) {
     throw new Error("Admin shell is missing its versioned asset entry points");
   }
-  return { anchor, source, revisions: {
+  const ui = source.ui.size ? buildUiRelease(source.ui) : null;
+  return { anchor, source: { calls: source.calls, admin: source.admin, activityLayout: source.activityLayout, ui }, revisions: {
     callsView: buildCallsView(source.calls).revision,
     adminView: adminVersion(source.admin),
     activityLayout: buildActivityLayout(source.activityLayout).revision,
+    uiView: ui?.revision ?? null,
   } };
 }
 
-interface Surface { session: string; revision: string }
+interface Surface { session: string; revision?: string | null; refused?: boolean; error?: string; epoch?: number }
 interface Health {
   ok?: boolean;
   instanceId?: string;
@@ -64,9 +68,10 @@ interface Health {
   callsView?: Surface | null;
   adminView?: Surface | null;
   activityLayout?: Surface | null;
+  uiView?: Surface | null;
 }
 
-const surfaces = ["callsView", "adminView", "activityLayout"] as const;
+const surfaces = ["callsView", "adminView", "activityLayout", "uiView"] as const;
 
 // The dashboard path ships a target only from the anchor the daemon serves now, and only a target
 // the daemon will accept as a pin. Anything else returns null, so the full update runs; `skipped`
@@ -78,12 +83,13 @@ export function prepareDashboardUpdate(repo: string, _oldRevision: string, targe
   const served = health.dashboard;
   if (!served?.session || !served.anchor) return skip("The gateway does not report which commit its dashboards come from.");
   if (served.refused) return skip(`The gateway refused its pinned dashboard: ${served.error || "unknown reason"}`);
+  if (health.uiView?.refused) return skip(`The gateway refused its dashboard release: ${health.uiView.error || "unknown reason"}`);
   const session = served.session, boot = health.revision ?? "";
   if (!boot || !surfaces.every(name => health[name]?.session === session)) return skip("The dashboard surfaces do not report one serving session.");
   if (served.anchor === targetRevision) return skip("The gateway already serves the target commit's dashboards.");
   const changes = dashboardChanges(repo, served.anchor, targetRevision);
   if (!changes) return skip("The update changes more than the served dashboards.");
-  if (!changes.calls && !changes.admin && !changes.layout) return skip("The update changes no served dashboard.");
+  if (!changes.calls && !changes.admin && !changes.layout && !changes.ui) return skip("The update changes no served dashboard.");
   // The daemon accepts a pin only as a dashboard-only change of the commit it booted from.
   if (targetRevision !== boot && !dashboardChanges(repo, boot, targetRevision)) return skip("The update changes more than dashboards since the gateway started.");
   let previous: Snapshot, candidate: Snapshot;
@@ -94,10 +100,12 @@ export function prepareDashboardUpdate(repo: string, _oldRevision: string, targe
     return skip(`A dashboard release failed verification: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (!servesSnapshot(health, previous, session)) return skip("The served dashboards do not match their anchor commit.");
+  // A security epoch only rises: an older epoch would serve revisions a release revoked.
+  if ((candidate.source.ui?.epoch ?? 0) < (health.uiView?.epoch ?? 0)) return skip("The update would lower the dashboard release's security epoch.");
   // Admin modules whose bytes change; publication fetches each of them back from the daemon.
   const modules = [...new Set([...Object.keys(previous.source.admin), ...Object.keys(candidate.source.admin)])]
     .filter(name => /\.(?:js|css)$/.test(name) && previous.source.admin[name] !== candidate.source.admin[name]).sort();
-  return { previous, candidate, session, modules };
+  return { previous, candidate, session, modules, changes };
 }
 
 function servesSnapshot(health: Health, snapshot: Snapshot, session: string) {
@@ -113,6 +121,8 @@ interface UiOps {
   health: () => Promise<Health>;
   // An admin module's bytes as the daemon serves them at a stamped version.
   fetchAdmin: (name: string, version: string) => Promise<string>;
+  // A versioned release file's bytes as the daemon serves them at /ui/<revision>/<path>.
+  fetchUi: (revision: string, path: string) => Promise<Uint8Array>;
   restore: () => Promise<unknown>;
   phase: (value: string) => unknown;
   publishAt: (revision: string, publish: () => Promise<void>) => Promise<void>;
@@ -135,6 +145,15 @@ export async function applyDashboardUpdate(root: string, ctx: UiContext, ops: Ui
       if (!Object.hasOwn(snapshot.source.admin, name)) continue;
       if (await ops.fetchAdmin(name, snapshot.revisions.adminView) !== snapshot.source.admin[name]) {
         throw new Error(`Dashboard verification failed: the served ${name} does not match the selected UI release.`);
+      }
+    }
+    // Every file of a changed release, fetched back: their revision must be the release's.
+    const ui = snapshot.source.ui;
+    if (ui && previous.revisions.uiView !== candidate.revisions.uiView) {
+      const fetched = new Map<string, Uint8Array>();
+      for (const name of ui.files.keys()) fetched.set(name, await ops.fetchUi(ui.revision, name));
+      if (uiRevision(fetched) !== ui.revision) {
+        throw new Error("Dashboard verification failed: the served dashboard release does not match the selected UI release.");
       }
     }
   };

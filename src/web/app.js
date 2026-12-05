@@ -48,6 +48,7 @@ import { publicUpdateState, readUpdateStatus } from "../gateway/update-state.js"
 import { activityLayout } from "./activity-layout.ts";
 import { adminAssets, adminShellResponse, assetVersion } from "./admin-assets.ts";
 import { createStaticFiles } from "./static-files.ts";
+import { createUiAssets, serveUiRelease, uiAssets, uiViewHealth } from "./ui-assets.ts";
 import { automationBoardModuleSource } from "./automation-board.js";
 import { handleDriveSyncIpc } from "../gateway/drivesync.js";
 import { searchAgentDirectory } from "../gateway/agent-directory.js";
@@ -96,6 +97,9 @@ export function createWebApp({
   sendAgentMail = null,
   // The direct message's conversation tools (gateway/dm-conversations.ts), injected the same way.
   dmConversations = null,
+  // Tests only: an in-memory dashboard release source (ui-assets.ts UiAnchorSource) instead of
+  // the served anchor commit. Never read from the environment.
+  uiSource = /** @type {import("./ui-assets.ts").UiAnchorSource | null} */ (null),
 } = {}) {
   const app = express();
   // Express matches mount paths case-INsensitively by default, while every guard below tests the
@@ -428,9 +432,11 @@ export function createWebApp({
 
   app.use("/approve", createApprovalLinkRouter({ slack }));
 
-  // /ui/ is reserved for the versioned dashboard releases. Nothing under it is ever read from the
-  // checkout: until a release store answers here, every /ui request ends in this 404.
-  app.use("/ui", (_req, res) => res.status(404).end());
+  // The versioned dashboard releases (src/web/ui-assets.ts): a retained revision's committed files,
+  // no session needed, never a redirect, and a 404 that ends every other /ui request. Nothing
+  // under it is ever read from the checkout.
+  const ui = uiSource ? createUiAssets({ anchorSource: uiSource }) : uiAssets();
+  app.use("/ui", serveUiRelease(ui));
 
   // DNS-rebinding guard: refuse API requests whose Host/Origin isn't an address we recognise, so
   // an attacker page that rebinds its hostname to 127.0.0.1 can't drive the admin API from a
@@ -525,6 +531,7 @@ export function createWebApp({
       activityLayout: dashboardHealth(activityLayout, callsReleaseSession),
       adminView: dashboardHealth(() => ({ revision: assetVersion() }), callsReleaseSession),
       callsView: dashboardHealth(() => callsViewAssets.current(), callsReleaseSession),
+      uiView: uiViewHealth(ui, callsReleaseSession),
       update: publicUpdateState(readUpdateStatus()),
       claude: engines.claude,
       engines,

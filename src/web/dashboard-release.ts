@@ -1,7 +1,8 @@
 // Which commit the dashboards are served from. Every served dashboard byte (the admin shell, its
-// modules and styles, the Activity layout and the Calls view) is read from verified Git objects of
-// an ANCHOR commit (./git-objects.ts), never from the working tree: in a channel whose work folder
-// is this checkout, the channel's containers can write that tree.
+// modules and styles, the Activity layout, the Calls view and the versioned release under
+// public/ui) is read from verified Git objects of an ANCHOR commit (./git-objects.ts), never from
+// the working tree: in a channel whose work folder is this checkout, the channel's containers can
+// write that tree.
 //
 // The anchor is the commit this process booted from (runningRevision), or a commit the
 // dashboard-only updater pinned for this process. A pin is accepted only when it is a
@@ -16,6 +17,7 @@ import { gatewayRoot } from "../config/runtime-root.ts";
 import { activityLayoutFile, callsFiles, dashboardChanges } from "../gateway/dashboard-diff.ts";
 import { runningRevision } from "../gateway/updater.js";
 import { readAnchoredTree } from "./git-objects.ts";
+import { UI_RELEASE_DIR, UI_SERVED_PATH, uiRevision } from "./ui-release-paths.ts";
 
 export { callsFiles };
 export interface CallsSource { html: string; css: string; ts: string }
@@ -55,6 +57,8 @@ export interface DashboardView {
   calls(): CallsSource;
   admin(): AdminSource;
   activityLayout(): string;
+  // The files of public/ui keyed by their path below it; empty when the commit has no release.
+  ui(): ReadonlyMap<string, Buffer>;
 }
 
 function once<T>(read: () => T): () => T {
@@ -65,6 +69,9 @@ function once<T>(read: () => T): () => T {
 const callsDir = path.posix.dirname(callsFiles.html);
 const callsNames = new RegExp(`^(?:${Object.values(callsFiles).map(file => path.posix.basename(file).replaceAll(".", "\\.")).join("|")})$`);
 const layoutName = path.posix.basename(activityLayoutFile);
+// Read through public/, so a commit without a release folder simply has none.
+const uiBelow = path.posix.basename(UI_RELEASE_DIR) + "/";
+const uiNames = new RegExp(`^${uiBelow}(?:${UI_SERVED_PATH.source.slice(1, -1)})$`);
 
 const views = new Map<string, DashboardView>();
 function anchorView(from: DashboardSource, anchor: string): DashboardView {
@@ -98,6 +105,8 @@ function anchorView(from: DashboardSource, anchor: string): DashboardView {
       if (!bytes) throw new Error(`${activityLayoutFile} is missing at this commit`);
       return bytes.toString("utf8");
     }),
+    ui: once(() => new Map([...readAnchoredTree(from.repo, anchor, path.posix.dirname(UI_RELEASE_DIR), { recursive: true, nameRe: uiNames })]
+      .map(([name, bytes]) => [name.slice(uiBelow.length), bytes]))),
   };
   views.set(key, view);
   // The boot view, the served one and the retained anchors fit; older ones are read again if asked.
@@ -109,7 +118,7 @@ function anchorView(from: DashboardSource, anchor: string): DashboardView {
 // computes the revisions it expects to see in health from these.
 export function readDashboardSources(repo: string, boot: string, anchor: string) {
   const view = anchorView({ repo, boot }, anchor);
-  return { calls: view.calls(), admin: view.admin(), activityLayout: view.activityLayout() };
+  return { calls: view.calls(), admin: view.admin(), activityLayout: view.activityLayout(), ui: view.ui() };
 }
 
 export interface DashboardState { session: string; anchor: string; refused?: true; error?: string }
@@ -180,8 +189,9 @@ function writeAtomic(file: string, value: unknown) {
 
 // One served admin version and how to rebuild it: the anchor and the boot commit whose sign-in
 // files it was served with. Both decide the version, so it is rebuilt from the pair, never from
-// the anchor alone, and the list keeps distinct versions.
-export interface ServedAnchor { anchor: string; boot: string; version: string }
+// the anchor alone, and the list keeps distinct versions. `ui` is the anchor's release revision
+// ("" for none), so a release that changes only public/ui is kept as well.
+export interface ServedAnchor { anchor: string; boot: string; version: string; ui: string }
 
 // The last versions this gateway served, most recent first, kept across restarts.
 export function servedAnchors(root = gatewayRoot()): ServedAnchor[] {
@@ -190,7 +200,8 @@ export function servedAnchors(root = gatewayRoot()): ServedAnchor[] {
     if (!Array.isArray(data?.served)) return [];
     return data.served.filter((entry: Partial<ServedAnchor> | null) => typeof entry?.anchor === "string" && COMMIT.test(entry.anchor) &&
       typeof entry.boot === "string" && COMMIT.test(entry.boot) && typeof entry.version === "string")
-      .map(({ anchor, boot, version }: ServedAnchor) => ({ anchor, boot, version })).slice(0, KEEP_ANCHORS);
+      .map(({ anchor, boot, version, ui }: Partial<ServedAnchor>) => ({ anchor, boot, version, ui: typeof ui === "string" ? ui : "" }))
+      .slice(0, KEEP_ANCHORS) as ServedAnchor[];
   } catch {
     return [];
   }
@@ -207,9 +218,12 @@ function recordServed(root: string, from: DashboardSource, anchor: string) {
   const key = [file, from.repo, from.boot, anchor].join("\0");
   if (!recording || !anchor || !from.boot || recorded === key) return;
   try {
-    const version = adminVersion(anchorView(from, anchor).admin());
-    const others = servedAnchors(root).filter(entry => entry.version !== version);
-    writeAtomic(file, { served: [{ anchor, boot: from.boot, version }, ...others].slice(0, KEEP_ANCHORS) });
+    const view = anchorView(from, anchor);
+    const version = adminVersion(view.admin());
+    let ui = "";
+    try { ui = view.ui().size ? uiRevision(view.ui()) : ""; } catch { /* a refused release keeps no version of its own */ }
+    const others = servedAnchors(root).filter(entry => entry.version !== version || entry.ui !== ui);
+    writeAtomic(file, { served: [{ anchor, boot: from.boot, version, ui }, ...others].slice(0, KEEP_ANCHORS) });
     recorded = key;
   } catch {
     // Retention only: a missing list costs an old tab its reload, never the current view.
@@ -221,6 +235,14 @@ function recordServed(root: string, from: DashboardSource, anchor: string) {
 export function recentAdminSources(root = gatewayRoot()): AdminSource[] {
   return servedAnchors(root).flatMap(({ anchor, boot }) => {
     try { return [anchorView({ repo: source.repo, boot }, anchor).admin()]; } catch { return []; }
+  });
+}
+
+// The public/ui files of the commits served before, most recent first, for tabs still importing
+// their release.
+export function recentUiSources(root = gatewayRoot()): { anchor: string; files: ReadonlyMap<string, Buffer> }[] {
+  return servedAnchors(root).flatMap(({ anchor, boot }) => {
+    try { return [{ anchor, files: anchorView({ repo: source.repo, boot }, anchor).ui() }]; } catch { return []; }
   });
 }
 

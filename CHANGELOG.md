@@ -43,6 +43,14 @@
   clip mentions someone (another app included), for a video, after another agent spoke, or for someone who may not talk there (on
   Teams and Google Chat such a clip is not answered at all). The Activity setting says where it
   works. Slack is unchanged.
+- Added: the versioned dashboard release store. A commit's `public/ui` folder is validated as one
+  release (manifest, file hashes, imports that stay inside the release, reserved names, known
+  feature gates, UTF-8, 4 MiB) and served at `/ui/<revision>/` with immutable headers, no
+  redirect and a 404 for anything else. Authenticated health gains `uiView` (`revision`, `api`,
+  `epoch`, or `refused`/`error`). The dashboard-only updater ships release files, their typed
+  sources, page declarations and their browser tests, refuses a lower security epoch, and
+  verifies every published file by fetching it back; `scripts/check-ui-only.mjs <base>` tells
+  whether a commit qualifies. No pages ship yet.
 - Changed: a conversation keeps one list of selected catalog connections ("Cloud MCP") for every
   harness, instead of one for Claude Code and another for Codex. A record that still has both
   lists reads as their union and is stored as one list on its next write, whichever writer it

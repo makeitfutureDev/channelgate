@@ -4,12 +4,15 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
 import { applyDashboardUpdate, isDashboardOnlyUpdate, moveDashboardCheckout, prepareDashboardUpdate, withDashboardCheckout } from "../src/gateway/dashboard-update.ts";
 import { activityLayoutFile, buildActivityLayout } from "../src/web/activity-layout.ts";
 import { adminVersion, createAdminAssets } from "../src/web/admin-assets.ts";
 import { buildCallsView } from "../src/web/calls-view-assets.ts";
 import { callsFiles, dashboardState, KEEP_ANCHORS, pinDashboardAnchor, readDashboardView, recentAdminSources, recordServedAnchors, servedAnchors,
   useDashboardSource } from "../src/web/dashboard-release.ts";
+import { anchoredUiSource, createUiAssets, uiViewHealth } from "../src/web/ui-assets.ts";
+import { uiReleaseFiles } from "./ui-release-fixture.ts";
 
 const SESSION = "boot";
 const shell = '<!--ASSET_IMPORTMAP--><link href="/styles.css?v={{ASSET_V}}">';
@@ -30,22 +33,28 @@ function fixture(t: TestContext) {
   write("public/index.html", shell); write("public/styles.css", ".alpha{}"); write("public/app.js", "// app A");
   write("public/login.html", "<form>{{ASSET_V}}</form>"); write("public/login.js", "// sign in"); write("public/passkeys.js", "// passkeys");
   write("src/server.js", "// server");
+  for (const record of ["CHANGELOG.md", "FEATURES.md", "TEST-PLAN.md"]) write(record, `# ${record}\n`);
   const oldRevision = commit();
   write(callsFiles.html, "<div>B</div>");
   const targetRevision = commit();
   git("reset", "-q", "--hard", oldRevision);
-  const restore = useDashboardSource({ repo, boot: oldRevision });
+  let boot = oldRevision;
+  const restore = useDashboardSource({ repo, boot });
   t.after(restore);
+  // A new daemon process booted from `commit` (its session stays SESSION for these fixtures).
+  const reboot = (commit: string) => { boot = commit; useDashboardSource({ repo, boot }); };
+  const ui = createUiAssets({ anchorSource: anchoredUiSource(root, SESSION) });
   // What the daemon's /api/health reports, computed by the real store from the served anchor.
   const health = (session = SESSION) => readDashboardView(view => ({
-    ok: true, instanceId: "daemon", revision: oldRevision, dashboard: dashboardState(root, session),
+    ok: true, instanceId: "daemon", revision: boot, dashboard: dashboardState(root, session),
     callsView: { session, revision: buildCallsView(view.calls()).revision },
     adminView: { session, revision: adminVersion(view.admin()) },
     activityLayout: { session, revision: buildActivityLayout(view.activityLayout()).revision },
+    uiView: uiViewHealth(ui, session),
   }), root, session);
   const admin = createAdminAssets(() => readDashboardView(view => view.admin(), root, SESSION), () => recentAdminSources(root));
   const served = () => readDashboardView(view => view.calls(), root, SESSION);
-  return { repo, root, git, write, read, commit, initial, oldRevision, targetRevision, health, admin, served };
+  return { repo, root, git, write, read, commit, initial, oldRevision, targetRevision, health, admin, served, ui, reboot };
 }
 
 type Fixture = ReturnType<typeof fixture>;
@@ -57,6 +66,7 @@ const ops = (f: Fixture, extra: Partial<Parameters<typeof applyDashboardUpdate>[
   test: async () => {},
   health: async () => f.health(),
   fetchAdmin: async (name, version) => f.admin.asset(name, version) ?? "",
+  fetchUi: async (revision, name) => f.ui.file(revision, name)?.bytes ?? Buffer.alloc(0),
   ...extra,
 });
 
@@ -299,7 +309,7 @@ test("the last four served anchors persist, and a restarted store still answers 
     anchors.push(anchor);
   }
   assert.deepEqual(servedAnchors(f.root), anchors.slice(-KEEP_ANCHORS).reverse()
-    .map(anchor => ({ anchor, boot: f.oldRevision, version: versions[anchors.indexOf(anchor)] })));
+    .map(anchor => ({ anchor, boot: f.oldRevision, version: versions[anchors.indexOf(anchor)], ui: "" })));
   assert.equal(statSync(path.join(f.root, "dashboard-anchors.json")).mode & 0o777, 0o600);
   // A new process booted from the checkout's HEAD: its own session, a fresh store, nothing in memory.
   useDashboardSource({ repo: f.repo, boot: anchors.at(-1)! });
@@ -334,6 +344,176 @@ test("a restart that also changes a sign-in file still answers the versions serv
   assert.equal(restarted.asset("login.js", before), "// sign in");
   assert.equal(restarted.asset("app.js", pinnedVersion), "// app pinned");
   assert.equal(restarted.asset("login.js", restarted.current().version), "// sign in v2");
-  assert.deepEqual(servedAnchors(f.root), [{ anchor: nextBoot, boot: nextBoot, version: restarted.current().version },
-    { anchor: pinned, boot: f.oldRevision, version: pinnedVersion }, { anchor: f.oldRevision, boot: f.oldRevision, version: before }]);
+  assert.deepEqual(servedAnchors(f.root), [{ anchor: nextBoot, boot: nextBoot, version: restarted.current().version, ui: "" },
+    { anchor: pinned, boot: f.oldRevision, version: pinnedVersion, ui: "" }, { anchor: f.oldRevision, boot: f.oldRevision, version: before, ui: "" }]);
+});
+
+// A page of the versioned release, committed as the build will commit it: the typed source, its
+// browser module, the page declaration, a stylesheet, the generated manifest and a browser test.
+const pageModules = { "activity/pages/x.js": "export const mount = (root) => root.append(document.createElement(\"div\"));\n", "activity/x.css": ".x{}\n" };
+function writeUiPage(f: Fixture, { epoch = 0, css = ".x{}\n" } = {}) {
+  const release = uiReleaseFiles({ files: { ...pageModules, "activity/x.css": css }, epoch });
+  for (const [name, bytes] of Object.entries(release)) f.write(`public/ui/${name}`, String(bytes));
+  f.write("ui/activity/pages/x.ts", "export const mount = (root: HTMLElement) => root.append(document.createElement(\"div\"));\n");
+  f.write("ui/activity/pages/x.page.json", JSON.stringify({ view: "x", label: "X", order: 1, paths: ["x"], requires: [] }) + "\n");
+}
+
+test("a release of pages, styles, manifest, a browser test and the records ships on the dashboard path", async t => {
+  const f = fixture(t);
+  writeUiPage(f);
+  f.write("test/x-ui-browser.test.ts", "// browser test\n");
+  f.write("FEATURES.md", "# FEATURES.md\nA page.\n");
+  const target = f.commit();
+  f.git("reset", "-q", "--hard", f.oldRevision);
+  const baseline = f.health();
+  assert.deepEqual(baseline.uiView, { session: SESSION, revision: null, api: 1, epoch: 0 });
+  const uiRelease = prepareDashboardUpdate(f.repo, f.oldRevision, target, baseline);
+  assert.ok(uiRelease);
+  assert.deepEqual(uiRelease.changes, { calls: false, admin: false, layout: false, ui: true });
+  assert.equal(uiRelease.previous.revisions.uiView, null);
+  const fetched: string[] = [];
+  const result = await applyDashboardUpdate(f.root, { oldRevision: f.oldRevision, targetRevision: target, baselineHealth: baseline, uiRelease }, ops(f, {
+    checkout: async () => { f.git("merge", "-q", "--ff-only", target); },
+    fetchUi: async (revision, name) => { fetched.push(name); return f.ui.file(revision, name)!.bytes; },
+  }));
+  assert.equal(result.result, "updated");
+  assert.equal(f.health().uiView.revision, uiRelease.candidate.revisions.uiView);
+  // Publication verifies twice, each time every file of the release.
+  const files = ["activity/pages/x.js", "activity/x.css", "release.json"];
+  assert.deepEqual([...uiRelease.candidate.source.ui!.files.keys()].sort(), files);
+  assert.deepEqual(fetched.sort(), [...files, ...files].sort());
+});
+
+test("an unpaired module, a server edit, an unrelated test, records alone or a dangling page take the full path", t => {
+  const f = fixture(t);
+  writeUiPage(f);
+  const page = f.commit();
+  f.reboot(page);
+  assert.equal(f.health().uiView.epoch, 0);
+  const refused = (change: () => void, reason: RegExp) => {
+    change();
+    const target = f.commit();
+    const reasons: string[] = [];
+    assert.equal(prepareDashboardUpdate(f.repo, page, target, f.health(), f.root, why => reasons.push(why)), null);
+    assert.match(reasons.join("\n"), reason);
+    f.git("reset", "-q", "--hard", page);
+  };
+  refused(() => f.write("public/ui/activity/pages/y.js", "export {};\n"), /changes more than the served dashboards/);
+  refused(() => { f.write("ui/activity/pages/x.ts", "export {};\n"); f.write("src/server.js", "// server B"); }, /changes more than/);
+  refused(() => { f.write("public/ui/activity/x.css", ".x{color:red}\n"); f.write("test/other.test.ts", "// unit test\n"); }, /changes more than/);
+  // A browser test rides along with a page change, never alone.
+  refused(() => f.write("test/x-ui-browser.test.ts", "// browser test\n"), /changes more than/);
+  refused(() => f.write("FEATURES.md", "# records only\n"), /changes no served dashboard/);
+  // Deleting a page's module pair passes the diff gate; the manifest still names it, so the
+  // release fails validation.
+  refused(() => { f.git("rm", "-q", "public/ui/activity/pages/x.js", "ui/activity/pages/x.ts"); }, /failed verification: .*lists a missing file activity\/pages\/x\.js/);
+  // A delete of one half of a pair is not a dashboard change.
+  refused(() => { f.git("rm", "-q", "public/ui/activity/pages/x.js"); }, /changes more than/);
+});
+
+test("a refused release or a lower security epoch takes the full path without an error", t => {
+  const f = fixture(t);
+  writeUiPage(f, { epoch: 2 });
+  const secured = f.commit();
+  f.reboot(secured);
+  assert.equal(f.health().uiView.epoch, 2);
+  writeUiPage(f, { epoch: 1, css: ".x{color:red}\n" });
+  const lower = f.commit();
+  const reasons: string[] = [];
+  assert.equal(prepareDashboardUpdate(f.repo, secured, lower, f.health(), f.root, why => reasons.push(why)), null);
+  assert.match(reasons.pop()!, /lower the dashboard release's security epoch/);
+  writeUiPage(f, { epoch: 3, css: ".x{color:blue}\n" });
+  assert.ok(prepareDashboardUpdate(f.repo, secured, f.commit(), f.health()), "a raised epoch ships");
+
+  // The served commit's own release fails validation: health reports it and prepare declines.
+  f.git("reset", "-q", "--hard", secured);
+  f.write("public/ui/activity/x.css", ".tampered{}\n");
+  const broken = f.commit();
+  f.reboot(broken);
+  const health = f.health();
+  assert.equal(health.uiView.refused, true);
+  assert.match(String(health.uiView.error), /wrong hash for activity\/x\.css/);
+  writeUiPage(f, { epoch: 2, css: ".x{color:green}\n" });
+  const fixed = f.commit();
+  assert.doesNotThrow(() => assert.equal(prepareDashboardUpdate(f.repo, broken, fixed, health, f.root, why => reasons.push(why)), null));
+  assert.match(reasons.pop()!, /refused its dashboard release: release\.json has the wrong hash/);
+  // A daemon that does not report the release surface is not updated on this path.
+  assert.equal(prepareDashboardUpdate(f.repo, broken, fixed, { ...health, uiView: undefined }), null);
+});
+
+test("served release bytes that differ from the release roll it back", async t => {
+  const f = fixture(t);
+  writeUiPage(f);
+  const page = f.commit();
+  f.reboot(page);
+  writeUiPage(f, { css: ".x{color:red}\n" });
+  const target = f.commit();
+  f.git("reset", "-q", "--hard", page);
+  const baseline = f.health();
+  const uiRelease = prepareDashboardUpdate(f.repo, page, target, baseline)!;
+  const result = await applyDashboardUpdate(f.root, { oldRevision: page, targetRevision: target, baselineHealth: baseline, uiRelease }, ops(f, {
+    checkout: async () => { f.git("merge", "-q", "--ff-only", target); },
+    restore: async () => { f.git("reset", "-q", "--keep", page); },
+    // A stale cache or a forged daemon: one file of the new release comes back different.
+    fetchUi: async (revision, name) => {
+      const bytes = f.ui.file(revision, name)!.bytes;
+      return revision === uiRelease.candidate.revisions.uiView && name.endsWith(".css") ? Buffer.concat([bytes, Buffer.from(" ")]) : bytes;
+    },
+  }));
+  assert.equal(result.result, "rolled_back");
+  assert.match(result.patch.candidateError ?? "", /served dashboard release does not match/);
+  assert.equal(f.health().dashboard.anchor, page);
+  assert.equal(f.health().uiView.revision, uiRelease.previous.revisions.uiView);
+});
+
+test("a failed epoch-raising release rolls back to the previous release, which is still served", async t => {
+  const f = fixture(t);
+  writeUiPage(f);
+  const page = f.commit();
+  f.reboot(page);
+  writeUiPage(f, { epoch: 1, css: ".x{color:red}\n" });
+  const target = f.commit();
+  f.git("reset", "-q", "--hard", page);
+  const baseline = f.health();
+  const uiRelease = prepareDashboardUpdate(f.repo, page, target, baseline)!;
+  assert.ok(uiRelease, "a raised epoch ships on the dashboard path");
+  const previous = uiRelease.previous.revisions.uiView!;
+  const result = await applyDashboardUpdate(f.root, { oldRevision: page, targetRevision: target, baselineHealth: baseline, uiRelease }, ops(f, {
+    checkout: async () => { f.git("merge", "-q", "--ff-only", target); },
+    restore: async () => { f.git("reset", "-q", "--keep", page); },
+    fetchUi: async (revision, name) => {
+      const bytes = f.ui.file(revision, name)?.bytes ?? Buffer.alloc(0);
+      return revision === uiRelease.candidate.revisions.uiView && name === "release.json" ? Buffer.concat([bytes, Buffer.from(" ")]) : bytes;
+    },
+  }));
+  assert.equal(result.result, "rolled_back");
+  assert.equal(f.health().uiView.revision, previous);
+  assert.equal(f.health().uiView.epoch, 0);
+  // The served revision still answers its files after the higher epoch was seen.
+  for (const name of ["release.json", "activity/pages/x.js", "activity/x.css"]) assert.ok(f.ui.file(previous, name), name);
+});
+
+test("check-ui-only reports a dashboard-only commit and names the first path of any other", t => {
+  const f = fixture(t);
+  const script = fileURLToPath(new URL("../scripts/check-ui-only.mjs", import.meta.url));
+  const run = (base: string) => {
+    try {
+      return { code: 0, out: execFileSync(process.execPath, [script, base], { cwd: f.repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim() };
+    } catch (error) {
+      const failed = error as { status: number; stdout: string };
+      return { code: failed.status, out: String(failed.stdout).trim() };
+    }
+  };
+  writeUiPage(f);
+  f.write("test/x-ui-browser.test.ts", "// browser test\n");
+  f.write("public/styles.css", ".beta{}");
+  f.commit();
+  assert.deepEqual(run(f.oldRevision), { code: 0, out: "ui-only: yes (admin, ui)" });
+  f.write("src/server.js", "// server B");
+  f.commit();
+  assert.deepEqual(run("HEAD~1"), { code: 1, out: "ui-only: no (src/server.js)" });
+  f.write("FEATURES.md", "# records only\n");
+  f.commit();
+  assert.deepEqual(run("HEAD~1"), { code: 1, out: "ui-only: no (no served dashboard changes)" });
+  assert.equal(run("no-such-ref").code, 2);
 });

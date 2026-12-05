@@ -9,12 +9,13 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ensureTestEnv, tempDir } from "./helpers.js";
+import { uiReleaseFiles } from "./ui-release-fixture.ts";
 
 ensureTestEnv();
 const here = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(import.meta.url);
 
-test("a running Slack turn survives active dashboard publication, verification rollback and a successful retry", {
+test("a running Slack turn survives active dashboard and UI release publication, verification rollback and a successful retry", {
   skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000,
 }, async t => {
   // Modules resolve their assets against import.meta.url. Give this serving instance a real
@@ -40,7 +41,13 @@ test("a running Slack turn survives active dashboard publication, verification r
   replace("public/activity/call-history.html", "<h1>Calls</h1>", "<h1>Calls release B</h1>");
   appendFileSync(path.join(repo, "public/activity/call-history.ts"), '\ndocument.documentElement.dataset.hotUi = "B";');
   appendFileSync(path.join(repo, "public/styles.css"), "\n/* dashboard CSS release B */");
-  git("commit", "-qam", "Second dashboard"); const candidate = git("rev-parse", "HEAD");
+  // The first versioned release (public/ui) ships in the same dashboard-only update.
+  const writeFile = (file: string, value: string | Uint8Array) => { mkdirSync(path.dirname(path.join(repo, file)), { recursive: true }); writeFileSync(path.join(repo, file), value); };
+  for (const [name, bytes] of Object.entries(uiReleaseFiles())) writeFile(`public/ui/${name}`, bytes);
+  writeFile("ui/kit/dom.ts", "export const el = (tag: string) => document.createElement(tag);\n");
+  writeFile("ui/activity/pages/x.ts", 'import { el } from "../../kit/dom.ts";\nexport const mount = (root: HTMLElement) => root.append(el("div"));\n');
+  git("add", "public", "ui");
+  git("commit", "-qm", "Second dashboard"); const candidate = git("rev-parse", "HEAD");
   git("switch", "-q", "deployment");
 
   const load = (name: string) => import(pathToFileURL(path.join(repo, name)).href);
@@ -52,7 +59,7 @@ test("a running Slack turn survives active dashboard publication, verification r
   const { processMessageEvent } = await load("src/slack/message-pipeline.js");
   const { getDb } = await load("src/db/index.js");
   const { useFakeRuntime, createFakeRuntimeBackend } = await load("test/runtime-fake.js");
-  const { executeUpdateTransaction, fetchAdminAsset, healthAt } = await load("scripts/update-runner.mjs");
+  const { executeUpdateTransaction, fetchAdminAsset, fetchUiAsset, healthAt } = await load("scripts/update-runner.mjs");
   const { reserveUpdate, claimUpdate } = await load("src/gateway/update-state.js");
   const { prepareDashboardUpdate, moveDashboardCheckout, withDashboardCheckout } = await load("src/gateway/dashboard-update.ts");
   const root = process.env.CHANNELGATE_DIR!, secret = randomUUID(), password = randomUUID();
@@ -88,6 +95,7 @@ test("a running Slack turn survives active dashboard publication, verification r
   const health = () => healthAt({ port, secret });
   const baseline = await health();
   assert.equal(baseline.revision, previous);
+  assert.equal(baseline.uiView.revision, null, "the boot commit has no versioned release");
   const { chromium } = await import(process.env.CG_BROWSER_MODULE!);
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CG_BROWSER_EXECUTABLE });
   t.after(() => browser.close());
@@ -144,12 +152,15 @@ test("a running Slack turn survives active dashboard publication, verification r
       assert.deepEqual(reactions, ["add"]);
       assert.ok(!messages.some(text => text.includes(answer)));
     };
+    let candidateUi: string | null = null;
     const transaction = async (rejectPublication: boolean) => {
       let inspected = false;
       const baselineHealth = await health();
       assert.equal(baselineHealth.instanceId, baseline.instanceId);
       const uiRelease = prepareDashboardUpdate(repo, previous, candidate, baselineHealth, root);
-      assert.ok(uiRelease?.candidate.revisions.adminView && uiRelease.candidate.revisions.callsView);
+      assert.ok(uiRelease?.candidate.revisions.adminView && uiRelease.candidate.revisions.callsView && uiRelease.candidate.revisions.uiView);
+      assert.equal(uiRelease.changes.ui, true);
+      candidateUi = uiRelease.candidate.revisions.uiView;
       const { owner } = reserveUpdate({ root, source: "browser acceptance" });
       return executeUpdateTransaction({ root, repoRoot: repo, owner, ops: {
         claim: () => assert.ok(claimUpdate({ root, owner, pid: process.pid })),
@@ -158,6 +169,7 @@ test("a running Slack turn survives active dashboard publication, verification r
         restoreUi: () => moveDashboardCheckout(repo, candidate, previous, "deployment", true),
         publishUiAt: (_args: unknown, revision: string, publish: () => Promise<void>) => withDashboardCheckout(repo, revision, "deployment", publish),
         fetchAdmin: (_args: unknown, name: string, version: string) => fetchAdminAsset({ port, secret }, name, version),
+        fetchUi: (_args: unknown, revision: string, file: string) => fetchUiAsset({ port, secret }, revision, file),
         typecheck: async () => { execFileSync(process.execPath, [require.resolve("typescript/bin/tsc"), "--noEmit"], { cwd: repo }); },
         test: async () => { assertRunning(); await verifyViews("A"); },
         health: async () => {
@@ -167,6 +179,10 @@ test("a running Slack turn survives active dashboard publication, verification r
           if (!inspected && state.callsView.revision === uiRelease.candidate.revisions.callsView) {
             inspected = true;
             assert.equal(state.adminView.revision, uiRelease.candidate.revisions.adminView);
+            assert.equal(state.uiView.revision, uiRelease.candidate.revisions.uiView);
+            const module = await context.request.get(`${base}/ui/${state.uiView.revision}/activity/pages/x.js`);
+            assert.equal(module.status(), 200);
+            assert.equal(module.headers()["cache-control"], "public, max-age=31536000, immutable");
             await verifyViews("B");
             if (rejectPublication) throw new Error("Fixture interrupted publication verification");
           }
@@ -178,8 +194,10 @@ test("a running Slack turn survives active dashboard publication, verification r
     assert.equal(rolledBack.result, "rolled_back");
     assert.match(rolledBack.candidateError ?? "", /Fixture interrupted publication verification/);
     assert.equal(git("rev-parse", "HEAD"), previous); await verifyViews("A");
+    assert.equal((await health()).uiView.revision, null);
     assert.equal((await transaction(false)).result, "updated");
     assert.equal(git("rev-parse", "HEAD"), candidate); await verifyViews("B");
+    assert.equal((await health()).uiView.revision, candidateUi);
     assertRunning();
     assert.equal((await health()).instanceId, baseline.instanceId);
   } finally {

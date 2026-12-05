@@ -5,6 +5,7 @@
 // building and publishing half, which does need them, stays in ./dashboard-update.ts.
 import { execFileSync } from "node:child_process";
 import { adminModuleName } from "../web/admin-module-names.ts";
+import { UI_DATA_FILE, UI_DELETABLE_FILE, UI_TEST_FILE, UI_TEST_FIXTURE, uiModulePair } from "../web/ui-release-paths.ts";
 
 // The served dashboard files. The stores read these paths from an anchor commit
 // (src/web/dashboard-release.ts); they are named here so this module imports no store.
@@ -48,32 +49,60 @@ function isTypedAsset(repo: string, to: string, file: string) {
   return pair.length === 2 && pair.every(entry => entry.startsWith("100644 blob "));
 }
 
-export interface ViewsChanged { calls: boolean; admin: boolean; layout: boolean }
-export function dashboardChanges(repo: string, from: string, to: string): ViewsChanged | null {
-  if (![from, to].every(value => /^[0-9a-f]{40}$/.test(value)) || from === to) return null;
+// A versioned dashboard (public/ui) source and its browser module ship together: both regular
+// files at the target, or, for a delete, neither of them left there.
+function isUiModule(repo: string, to: string, file: string, deleted: boolean) {
+  const pair = uiModulePair(file);
+  if (!pair) return false;
+  const entries = git(repo, "ls-tree", "-r", "-z", to, "--", file, pair).split("\0").filter(Boolean);
+  return deleted ? entries.length === 0 : entries.length === 2 && entries.every(entry => entry.startsWith("100644 blob "));
+}
+
+export interface ViewsChanged { calls: boolean; admin: boolean; layout: boolean; ui: boolean }
+
+// Which dashboards a diff changes, or the first path that makes it more than a dashboard update.
+export function explainDashboardChanges(repo: string, from: string, to: string): { changes: ViewsChanged } | { refused: string } {
+  if (![from, to].every(value => /^[0-9a-f]{40}$/.test(value)) || from === to) return { refused: "the revisions are not two different commits" };
   try {
     git(repo, "merge-base", "--is-ancestor", from, to);
+  } catch {
+    return { refused: "the target does not descend from the base" };
+  }
+  try {
     const entries = git(repo, "diff", "--no-ext-diff", "--raw", "--no-renames", "-z", from, to).split("\0");
     entries.pop();
-    const changes = { calls: false, admin: false, layout: false };
+    const changes = { calls: false, admin: false, layout: false, ui: false };
+    let tests = "";
     for (let i = 0; i < entries.length; i += 2) {
       const mode = entries[i], file = entries[i + 1];
       const edit = /^:100644 100644 [0-9a-f]+ [0-9a-f]+ M$/.test(mode);
       const add = /^:000000 100644 [0-9a-f]+ [0-9a-f]+ A$/.test(mode);
+      const remove = /^:100644 000000 [0-9a-f]+ [0-9a-f]+ D$/.test(mode);
       if (edit && records.includes(file)) continue;
       if (edit && callsAssets.includes(file)) changes.calls = true;
       else if (edit && file === activityLayoutFile) changes.layout = true;
       else if (edit && adminAssets.includes(file)) changes.admin = true;
       else if ((edit || add) && isTypedAsset(repo, to, file)) changes.admin = true;
-      else return null;
+      else if ((edit || add) && (UI_DATA_FILE.test(file) || isUiModule(repo, to, file, false))) changes.ui = true;
+      // The release validator then proves that no page still names what was deleted.
+      else if (remove && (UI_DELETABLE_FILE.test(file) || isUiModule(repo, to, file, true))) changes.ui = true;
+      else if ((edit || add) && (UI_TEST_FILE.test(file) || UI_TEST_FIXTURE.test(file))) tests ||= file;
+      else return { refused: file };
     }
-    return changes;
+    // Tests ride along with the pages they test, never on their own.
+    if (tests && !changes.ui && !changes.admin) return { refused: tests };
+    return { changes };
   } catch {
-    return null;
+    return { refused: "git could not compare the revisions" };
   }
+}
+
+export function dashboardChanges(repo: string, from: string, to: string): ViewsChanged | null {
+  const result = explainDashboardChanges(repo, from, to);
+  return "changes" in result ? result.changes : null;
 }
 
 export function isDashboardOnlyUpdate(repo: string, from: string, to: string, allowRevertedAssets = false) {
   const changes = dashboardChanges(repo, from, to);
-  return Boolean(changes && (changes.calls || changes.admin || changes.layout || allowRevertedAssets));
+  return Boolean(changes && (changes.calls || changes.admin || changes.layout || changes.ui || allowRevertedAssets));
 }

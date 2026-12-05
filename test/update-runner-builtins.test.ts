@@ -63,6 +63,9 @@ test("the update runner's static import closure names no npm package", () => {
   // The read-only diff check is static, so a daemon still serving its boot revision after an
   // earlier dashboard-only update is not refused when the dashboard path cannot load.
   assert.ok(files.includes("src/gateway/dashboard-diff.ts"));
+  // The release paths it gates on come from a built-ins-only module; the release store does not.
+  assert.ok(files.includes("src/web/ui-release-paths.ts"));
+  assert.ok(!files.includes("src/web/ui-assets.ts"), "the release store is loaded by the daemon only");
 });
 
 test("the runner and the Whisper installer run main() when started through a symlinked path", () => {
@@ -118,6 +121,21 @@ console.log(JSON.stringify({ loaded: typeof runner.executeUpdateTransaction, das
     { cwd: tree, encoding: "utf8" });
     assert.equal(check.status, 0, check.stderr);
     assert.equal(check.stdout.trim(), "true");
+
+    // So does a versioned release change: a module with its typed source, and a stylesheet.
+    mkdirSync(path.join(repo, "public", "ui", "kit"), { recursive: true });
+    mkdirSync(path.join(repo, "ui", "kit"), { recursive: true });
+    writeFileSync(path.join(repo, "public", "ui", "kit", "dom.js"), "export {};\n");
+    writeFileSync(path.join(repo, "ui", "kit", "dom.ts"), "export {};\n");
+    writeFileSync(path.join(repo, "public", "ui", "kit", "kit.css"), ".kit{}\n");
+    gitIn("add", "-A");
+    gitIn("commit", "-q", "-m", "three");
+    const ui = gitIn("rev-parse", "HEAD");
+    const uiCheck = spawnSync(process.execPath, ["--input-type=module", "-e",
+      `const { dashboardChanges } = await import(${JSON.stringify(diff)}); console.log(JSON.stringify(dashboardChanges(${JSON.stringify(repo)}, ${JSON.stringify(to)}, ${JSON.stringify(ui)})));`],
+    { cwd: tree, encoding: "utf8" });
+    assert.equal(uiCheck.status, 0, uiCheck.stderr);
+    assert.deepEqual(JSON.parse(uiCheck.stdout.trim()), { calls: false, admin: false, layout: false, ui: true });
   } finally {
     rmSync(tree, { recursive: true, force: true });
   }

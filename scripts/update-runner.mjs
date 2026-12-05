@@ -245,6 +245,16 @@ export async function fetchAdminAsset(auth, name, version) {
   return response.text();
 }
 
+// One file of a versioned dashboard release as the daemon serves it at /ui/<revision>/<path>. The
+// route needs no session (it serves committed public files only), so no secret is sent; the
+// dashboard-only path recomputes the release revision from these bytes.
+export async function fetchUiAsset(auth, revision, file) {
+  if (!/^[0-9a-f]{64}$/.test(revision) || !/^[a-z0-9][a-z0-9/.-]*$/.test(file) || file.includes("..")) throw new Error(`not a release file: ${file}`);
+  const response = await fetch(`http://127.0.0.1:${auth.port}/ui/${revision}/${file}`, { redirect: "manual", signal: AbortSignal.timeout(10_000) });
+  if (!response.ok) throw new Error(`the gateway answered HTTP ${response.status} for ${file}`);
+  return Buffer.from(await response.arrayBuffer());
+}
+
 // Which probes to run, and in what order. systemd is the only service manager ChannelGate runs
 // under (Linux only), and BOTH scopes count: the documented install (scripts/install-systemd.sh)
 // is a hardened system unit, but a plain single-user box commonly runs
@@ -300,7 +310,9 @@ export async function loadDashboardUpdate({ load = () => import("../src/gateway/
   }
 }
 
-async function defaultPreflight({ root, repoRoot }) {
+// `deps` replaces the service probe, the health fetch and the free-space reading in tests; every
+// Git, configuration and dashboard check runs as in production.
+export async function defaultPreflight({ root, repoRoot }, { detect = detectService, health = healthAt, free = freeBytes } = {}) {
   logStep("→ Preflight: Git, runtime, configuration, service, disk, and daemon health…");
   await runCommand("git", ["--version"], { cwd: repoRoot, quiet: true });
   await runCommand("npm", ["--version"], { cwd: repoRoot, quiet: true });
@@ -334,9 +346,9 @@ async function defaultPreflight({ root, repoRoot }) {
       throw refusal("gateway settings.json is not valid JSON");
     }
   }
-  const service = await detectService();
+  const service = await detect();
   const auth = internalAuth(root);
-  const baselineHealth = await healthAt(auth).catch((error) => {
+  const baselineHealth = await health(auth).catch((error) => {
     throw refusal(`gateway health preflight failed: ${safeMessage(error)}`);
   });
   // The daemon keeps its boot revision after an asset-only update. Only this proven,
@@ -344,7 +356,7 @@ async function defaultPreflight({ root, repoRoot }) {
   // packages, so it still holds when the dashboard-only update itself cannot load.
   const dashboard = await loadDashboardUpdate();
   let dashboardSkipReason = dashboard ? "" : "The dashboard-only update could not load.";
-  const compatibleUi = Boolean(baselineHealth.callsView?.session && isDashboardOnlyUpdate(repoRoot, baselineHealth.revision, oldRevision, true));
+  const compatibleUi = Boolean((baselineHealth.uiView?.session ?? baselineHealth.callsView?.session) && isDashboardOnlyUpdate(repoRoot, baselineHealth.revision, oldRevision, true));
   const baselineProblem = baselineFailure(baselineHealth, { expectedRevision: compatibleUi ? baselineHealth.revision : oldRevision });
   if (baselineProblem) throw refusal(baselineProblem);
   const whisperDownloadRequired = settings.whisperEnabled !== false && !existsSync(whisperModelPath());
@@ -352,7 +364,7 @@ async function defaultPreflight({ root, repoRoot }) {
     whisperEnabled: settings.whisperEnabled !== false,
     modelExists: !whisperDownloadRequired,
   });
-  const availableBytes = freeBytes(repoRoot);
+  const availableBytes = free(repoRoot);
   if (availableBytes < needBytes) {
     throw refusal(`insufficient disk space: need ${(needBytes / GIB).toFixed(1)} GiB, have ${(availableBytes / GIB).toFixed(1)} GiB`);
   }
@@ -619,6 +631,7 @@ function defaultOps({ root, repoRoot }) {
     restoreUi: async ({ context }) => (await loadDashboardUpdate()).moveDashboardCheckout(repoRoot, context.targetRevision, context.oldRevision, context.branch, true),
     health: () => healthAt(internalAuth(root)),
     fetchAdmin: (_args, name, version) => fetchAdminAsset(internalAuth(root), name, version),
+    fetchUi: (_args, revision, file) => fetchUiAsset(internalAuth(root), revision, file),
     typecheck: () => runCommand("npm", ["run", "check:types"], { cwd: repoRoot }),
     snapshot: ({ context, owner }) => defaultSnapshot({ root, repoRoot, context, owner }),
     checkout: ({ context }) => runCommand("git", ["merge", "--ff-only", context.targetRevision], { cwd: repoRoot, quiet: true, timeoutMs: 60_000 }),
@@ -703,6 +716,7 @@ export async function executeUpdateTransaction({
         publishAt: (revision, publish) => ops.publishUiAt(args, revision, publish),
         health: () => ops.health(args),
         fetchAdmin: (name, version) => ops.fetchAdmin(args, name, version),
+        fetchUi: (revision, file) => ops.fetchUi(args, revision, file),
         phase: name => phase(root, owner, name),
       });
       return finishUpdate({ root, owner, ...outcome });
