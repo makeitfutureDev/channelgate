@@ -357,6 +357,89 @@ test("a thread somebody else changed between the read-back and the yes is refuse
   assert.equal(audits().filter((row) => row.data.door === "voice").length, 0);
 });
 
+test("an effort alone is held on everything the thread ran on: a model chosen meanwhile makes it stale too", async (t) => {
+  const f = await call(t);
+  f.caller("Use Codex here.");
+  const codex = await f.change(RUNTIME_HARNESS, "codex");
+  f.voice(codex.say);
+  f.caller("Yes.");
+  assert.equal((await f.change(RUNTIME_HARNESS, "codex")).changed, true);
+  f.turnEnds();
+  // `none` is an effort level of this harness, not another word for "the default".
+  f.caller("Set the effort to none.");
+  const first = await f.change(RUNTIME_EFFORT, "None.");
+  assert.deepEqual([first.awaitingYes, first.say], [true, "Change Effort from default to none."]);
+  f.voice(first.say);
+  // Meanwhile somebody picks a model that does not offer that level.
+  const elsewhere = await createSettingsService().changeSettings({ target: { channelId: CHANNEL, slug: f.entry.slug, sessionKey: THREAD }, scope: "thread", changes: [{ key: RUNTIME_MODEL, value: "gpt-6.2-sol" }] },
+    fx.doorOf("command", fx.person(OTHER), { surface: "shared" }));
+  assert.equal(elsewhere.ok, true);
+  const held = f.rows();
+  assert.equal(held.model, "gpt-6.2-sol");
+  const before = audits().filter((row) => row.data.door === "voice").length;
+  f.caller("Yes.");
+  const stale = await f.change(RUNTIME_EFFORT, "None.");
+  assert.deepEqual([stale.changed, stale.say], [false, "The settings of this session changed while you were choosing. Look at them again before applying your changes. Nothing was changed."]);
+  assert.deepEqual(f.rows(), held, "no effort was written beside the new model");
+  assert.equal(audits().filter((row) => row.data.door === "voice").length, before);
+  // Asked again, it is judged on what the thread holds now.
+  const again = await f.change(RUNTIME_EFFORT, "none");
+  assert.deepEqual([again.changed, again.awaitingYes], [false, undefined]);
+  assert.doesNotMatch(again.say, /^Change Effort/);
+});
+
+test("`none` is the effort level where the harness lists it, and is never read as the default", async (t) => {
+  const f = await call(t);
+  // Claude Code has no such level: the layer says what it has; the thread's own effort is not removed.
+  f.caller("Set the effort to high.");
+  await f.change(RUNTIME_EFFORT, "high");
+  f.voice(READ_BACK);
+  f.caller("Yes.");
+  assert.equal((await f.change(RUNTIME_EFFORT, "high")).changed, true);
+  f.turnEnds();
+  const refused = await f.change(RUNTIME_EFFORT, "none");
+  assert.deepEqual([refused.changed, refused.awaitingYes], [false, undefined]);
+  assert.doesNotMatch(refused.say, /to default/);
+  assert.match(refused.say, /low/);
+  assert.deepEqual(f.rows(), { effort: "high" });
+  // "The default" still gives the effort back to the conversation.
+  const back = await f.change(RUNTIME_EFFORT, "the default");
+  assert.deepEqual([back.awaitingYes, back.say], [true, "Change Effort from high to default."]);
+});
+
+test("the caller's yes counts in the language of the call and with the order repeated; a yes that names something else does not", async (t) => {
+  const f = await call(t);
+  const levels = ["low", "medium", "high", "xhigh"];
+  let at = "";
+  /** One read-back answered with `answer`. */
+  async function answered(answer: string): Promise<Loose> {
+    const next = levels.find((level) => level !== at)!;
+    f.caller(`Set the effort to ${next}.`);
+    const first = await f.change(RUNTIME_EFFORT, next);
+    assert.equal(first.awaitingYes, true, JSON.stringify(first));
+    f.voice(first.say);
+    f.turnEnds();
+    f.caller(answer);
+    f.turnEnds();
+    const second = await f.change(RUNTIME_EFFORT, next);
+    if (second.changed) at = next;
+    return second;
+  }
+  for (const yes of ["Ja.", "Oui, s'il vous plaît.", "Sí, claro.", "Okay.", "Yes, change it.", "Yes, do that please.", "Da, te rog.", "Ja, mach das."]) {
+    const done = await answered(yes);
+    assert.equal(done.changed, true, `${yes}: ${JSON.stringify(done)}`);
+    assert.deepEqual(f.rows(), { effort: at }, yes);
+  }
+  const stored = f.rows();
+  for (const other of ["Nein.", "Yes, but use medium.", "Ja, aber später.", "Non merci.", "Yes and also deploy it."]) {
+    const refused = await answered(other);
+    assert.deepEqual([refused.changed, refused.awaitingYes], [false, undefined], other);
+    // The voice is told what the gateway acts on, so it can ask for exactly that.
+    assert.match(refused.say, /The caller did not say yes, so nothing was changed\. The gateway acts only on a plain yes in the caller's own words \(for example: yes, okay, da, ja, oui, sí\)/, other);
+    assert.deepEqual(f.rows(), stored, other);
+  }
+});
+
 test("a harness is named the way people say it, and a model the harness does not have is refused in the layer's words", async (t) => {
   const f = await call(t);
   f.caller("Use Codex here.");

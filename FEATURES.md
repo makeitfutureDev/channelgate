@@ -17,9 +17,16 @@
   this holds: the call is still in the very conversation the plan was prepared in; the plan is
   less than two minutes old; the voice called no other tool in between; and the newest thing
   the gateway's own transcript holds from the CALLER'S microphone, heard after the voice spoke
-  again, is a yes ("yes", "go ahead", "correct", "da" …). A second call that comes before the
-  caller answered waits up to 1.5 seconds for the answer to be recognised and otherwise says
-  "I did not hear the caller say yes" and keeps waiting; anything but a yes drops the plan.
+  again, is a yes. A yes is a plain yes as the gateway's word list knows it
+  (`isSpokenYes` in `src/gateway/voice/request-check.ts`): in English, Romanian, German,
+  French, Spanish, Italian, Portuguese or Dutch ("yes", "okay", "go ahead", "da", "ja",
+  "oui", "sí" …), alone, with a please or thanks, or with the order repeated ("yes, change
+  it", "ja, mach das"). An answer that names anything else ("yes, but use medium") is not one,
+  and neither is a yes in a language the list does not know: the voice is then told which
+  words count and asks again. Held spoken requests keep their own narrower rule. A second call
+  that comes before the caller answered waits up to 1.5 seconds for the answer to be
+  recognised and otherwise says "I did not hear the caller say yes" and keeps waiting;
+  anything but a yes drops the plan.
   Not a yes: one said before the read-back (also the end of the request recognised late), a
   "yes" the voice says or reads out of a message, a thread message containing it. The plan is
   used once, and a tool call the voice service delivers twice is answered once.
@@ -27,9 +34,12 @@
   the caller holds on that conversation's chat system (the one the conversation service
   admitted when the call moved there) as a trusted person on a shared surface, and as its
   admission that same check asked again from nothing; the layer asks it directly before it
-  writes, so a caller who lost access after the read-back changes nothing. A thread whose
-  selection somebody else changed in between is refused as stale. The audit event is
-  `thread_setting_changed` with door `voice`, source `voice` and that account.
+  writes, so a caller who lost access after the read-back changes nothing. A plan is held on
+  everything the thread ran on when it was read back (harness, license, model and effort): when
+  somebody changed any of them in between, an effort planned alone included, it is refused as
+  stale. A value is taken as the listed choice it names before any other reading, so "none"
+  is the effort level where the harness has one and never another word for "the default". The
+  audit event is `thread_setting_changed` with door `voice`, source `voice` and that account.
 - **Accepted while the thread works, announced in the thread.** A change is not refused because
   a request is running there: it finishes on what it started with and the next message uses the
   new setting, which the voice says. One line is posted in the thread ("Settings changed for

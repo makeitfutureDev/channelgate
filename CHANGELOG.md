@@ -6,7 +6,10 @@
   Codex", "use Opus here", "set the effort to high". The voice reads back what would change
   and the gateway makes the change only after it heard **you** say yes after that read-back in
   its own transcript of your microphone; the voice deciding on its own, a "yes" it reads out
-  of a message, or one you said earlier changes nothing. It covers harness, license, model and
+  of a message, or one you said earlier changes nothing. A plain yes counts in English,
+  Romanian, German, French, Spanish, Italian, Portuguese and Dutch ("yes", "okay", "da", "ja",
+  "oui", "sí", also "yes, change it"); a yes with a condition does not, and a thread somebody
+  changed while the voice was asking is left alone. It covers harness, license, model and
   effort of the one thread the call is in, on Slack, Microsoft Teams and Google Chat; not the
   conversation's default, mode, Auto or network. A change applies from the next message, posts
   one line in the thread and writes `thread_setting_changed` with door `voice` and your

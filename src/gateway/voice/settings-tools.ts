@@ -24,15 +24,19 @@
 //     the caller, heard after the voice spoke again once the plan was prepared. Never a word from
 //     before the read-back (the end of the caller's request, arriving late, joins the line it
 //     belongs to), and never text the voice read from a thread: only what the voice service
-//     recognised from the caller's microphone is a caller line.
+//     recognised from the caller's microphone is a caller line. A yes is a plain yes in the
+//     languages ./request-check.ts knows (isSpokenYes); any other answer drops the plan.
 // The plan is used once, and it is the layer that commits it: with the door's admission asked
-// again, and refused as stale when the thread's selection is no longer the one it was planned on
-// (an effort alone is written beside whatever the other rows hold by then, as the layer decides).
+// again, and refused as stale when anything the thread holds is no longer what the plan was made
+// on. A plan waits here for up to two minutes, so it is prepared on ALL the rows the layer
+// reported as stored (its `expected`), an effort alone included: the layer by itself would write
+// that one beside whatever model the thread holds by then.
 import { doorRuleOf } from "../settings/authority.ts";
 import { SETTINGS, type SettingsRegistry } from "../settings/registry.ts";
 import * as settingsService from "../settings/service.ts";
 import type { DoorContext, PreparedChange, SettingOption, SettingTarget, SettingView } from "../settings/types.ts";
-import { isConfirmation } from "./request-check.ts";
+import { staleText } from "../settings/wording.ts";
+import { SPOKEN_YES_EXAMPLES, isSpokenYes } from "./request-check.ts";
 
 type Answer = Record<string, unknown>;
 /** What this door reads of a live call (./calls.js). */
@@ -74,7 +78,7 @@ const NOT_IN_CONVERSATION = "The call is not in a conversation yet. Switch to on
 const TOP_LEVEL = "The call is at the top level of this conversation, where no thread is open. By voice only one thread's settings can be read or changed: open a thread first, or send a first request. The conversation's default is not changed by voice.";
 const NO_ACCESS = "You no longer have access to this conversation.";
 const NOT_HEARD = "I did not hear the caller say yes. Nothing was changed. Ask them again, wait for their answer, then call change_setting again with the same setting and value.";
-const NOT_A_YES = "The caller did not say yes, so nothing was changed. If they still want a change, call change_setting again with what they asked for.";
+const NOT_A_YES = `The caller did not say yes, so nothing was changed. The gateway acts only on a plain yes in the caller's own words (for example: ${SPOKEN_YES_EXAMPLES}), with nothing else in the answer. If they still want the change, call change_setting again with what they asked for, and ask them to answer with just a yes.`;
 const EXPIRED = "That change was no longer waiting for an answer (the call moved, something else happened in between, or two minutes passed). Nothing was changed.";
 
 /** The settings a caller can change by voice: every thread setting whose voice door is not shut. */
@@ -105,15 +109,18 @@ export function voiceSettingsTools(registry: SettingsRegistry = SETTINGS): reado
 }
 
 const plain = (text: unknown): string => String(text ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-const DEFAULT_WORDS = new Set(["default", "thedefault", "conversationdefault", "theconversationdefault", "theconversationsdefault", "none"]);
+// `none` is not among them: it is an effort level of one harness, and where it is not offered the layer says so.
+const DEFAULT_WORDS = new Set(["default", "thedefault", "conversationdefault", "theconversationdefault", "theconversationsdefault"]);
 /** What the caller named, as one of the listed choices when it is one; otherwise as it was said (the layer judges it). */
 function chosenValue(said: string, options: readonly SettingOption[]): string {
   const wanted = plain(said);
-  if (!wanted || DEFAULT_WORDS.has(wanted)) return "default";
-  // A word the layer reads itself (every license of the harness).
-  if (wanted === "any") return "any";
+  if (!wanted) return "default";
+  // A listed choice is that choice, before any word is read as something else.
   const exact = options.filter((option) => plain(option.value) === wanted || plain(option.label) === wanted);
   if (exact.length) return exact[0].value;
+  if (DEFAULT_WORDS.has(wanted)) return "default";
+  // A word the layer reads itself (every license of the harness).
+  if (wanted === "any") return "any";
   const partial = options.filter((option) => plain(option.value).includes(wanted) || plain(option.label).includes(wanted));
   return partial.length === 1 ? partial[0].value : said.trim();
 }
@@ -178,7 +185,7 @@ export function createVoiceSettings(options: VoiceSettingsOptions) {
     if (spoke < 0) return "none";
     const newest = later.slice(spoke).filter((row) => row.who === "caller" && String(row.text || "").trim()).at(-1);
     if (!newest) return "none";
-    return isConfirmation(newest.text) ? "yes" : newest.open ? "unsettled" : "other";
+    return isSpokenYes(newest.text) ? "yes" : newest.open ? "unsettled" : "other";
   }
 
   async function prepare(call: VoiceSettingsCall, bound: VoiceBinding, key: string, said: string, asked: string): Promise<Answer> {
@@ -189,7 +196,11 @@ export function createVoiceSettings(options: VoiceSettingsOptions) {
       if (error instanceof settingsService.SettingsReadRefused) return { changed: false, say: error.refusal.text };
       throw error;
     }
-    const prepared = await settings.prepareSettingsChange({ target, scope: "thread", changes: [{ key, value: chosenValue(said, listed) }] }, door);
+    const request = { target, scope: "thread" as const, changes: [{ key, value: chosenValue(said, listed) }] };
+    let prepared = await settings.prepareSettingsChange(request, door);
+    // The plan that is held is one made on everything the thread holds now: whatever moves
+    // before the caller's yes makes the layer refuse it as stale.
+    if (!("refusal" in prepared) && prepared.outcomes.length) prepared = await settings.prepareSettingsChange({ ...request, expected: prepared.expected }, door);
     if ("refusal" in prepared) return { changed: false, say: prepared.refusal.text };
     if (!prepared.outcomes.length) return { changed: false, say: "Nothing would change: this thread already uses that." };
     if (call.ending || call.bound !== bound) return { changed: false, say: EXPIRED };
@@ -214,7 +225,8 @@ export function createVoiceSettings(options: VoiceSettingsOptions) {
     call.heldSetting = null;
     if (heard !== "yes") return { changed: false, say: heard === "lost" ? EXPIRED : NOT_A_YES };
     const result = await held.plan.commit();
-    if (!result.ok) return { changed: false, say: `${result.refusal.text} Nothing was changed.` };
+    // A stale plan is said in the layer's words for a door without a card: the store's own text names a chat menu.
+    if (!result.ok) return { changed: false, say: `${result.refusal.code === "stale" ? staleText("thread") : result.refusal.text} Nothing was changed.` };
     if (!result.changed.length) return { changed: false, say: "Nothing changed: this thread already uses that." };
     return { changed: true, say: [`Changed for this thread: ${result.changed.map((outcome) => outcome.said).join("; ")}.`, ...result.notes,
       "It applies from the next message in this thread; a request that is running finishes on what it started with."].join(" ") };

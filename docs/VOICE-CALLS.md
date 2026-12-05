@@ -71,8 +71,14 @@ conversation or channel, and keep talking.
    conversation's own choice. The voice first reads back what would change and waits. The change
    is made only after **you** said yes: the gateway checks its own transcript of your microphone
    for a yes spoken after the read-back, so neither the voice deciding on its own, nor a “yes”
-   it reads out of a message, nor one you said earlier changes anything. Say anything else and
-   nothing happens. A change applies from the next message in the thread (a request that is
+   it reads out of a message, nor one you said earlier changes anything. Answer with a plain
+   yes: “yes”, “okay”, “go ahead”, “da”, “ja”, “oui”, “sí” and the like are recognised (English,
+   Romanian, German, French, Spanish, Italian, Portuguese and Dutch), also with a please or with
+   the order repeated (“yes, change it”). Say anything else, a yes with a condition (“yes, but
+   use medium”) or a yes in another language, and nothing happens: the voice asks again and
+   tells you which words it needs. If somebody changed the thread's harness, model or effort
+   while the voice was asking, nothing is changed either and the voice says so. A change
+   applies from the next message in the thread (a request that is
    running finishes on what it started with), a harness chosen this way is that thread's own
    choice (it is no longer answered by the other harness on failure), and the thread gets one
    line, “Settings changed for this session: …”, because the people there did not hear the call.

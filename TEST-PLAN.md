@@ -5,7 +5,7 @@
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/voice-settings-tools.test.ts test/voice-calls.test.js test/thread-voice-handoff.test.ts test/dashboard-everywhere.test.ts
+node scripts/run-tests.mjs test/voice-settings-tools.test.ts test/voice-request-check.test.ts test/voice-calls.test.js test/thread-voice-handoff.test.ts test/dashboard-everywhere.test.ts
 ```
 
 - [x] `voice-settings-tools`, through the real call manager with a scripted voice session and
@@ -32,6 +32,14 @@ node scripts/run-tests.mjs test/voice-settings-tools.test.ts test/voice-calls.te
   shut and an unknown one (mode, network) refused in words; at a channel's top level both
   tools answer in words and the conversation's record is untouched; a Microsoft Teams thread is
   changed as the linked Teams account, which the audit row names, with the line posted there.
+- [x] `voice-settings-tools` and `voice-request-check`, the value and the yes: on a Codex thread
+  the value "None." is read back as "Change Effort from default to none." and on a Claude Code
+  thread "none" is refused with the levels that exist, never read as the default; an effort
+  held alone is refused as stale when a model was chosen through another door before the yes,
+  and no effort is written beside that model; "Ja.", "Oui, s'il vous plaît.", "Sí, claro.",
+  "Okay.", "Yes, change it.", "Da, te rog." each confirm; "Nein.", "Yes, but use medium." and
+  "Yes and also deploy it." change nothing and the answer names the words that count; the
+  narrow rule for held spoken requests (`isConfirmation`) is unchanged.
 - [x] Unedited and passing: `voice-calls`, `thread-voice-handoff`, `dashboard-everywhere`.
 
 Live acceptance (not yet executed). Gemini voice configured. Run every case once with the
@@ -56,6 +64,12 @@ harnesses enabled, at least two models each.
    affected.
 4. A says "set the effort to low", and when the voice asks, says "no, leave it". Pass: nothing
    changes, no line in the thread, no event.
+4a. On a call held in German (or French or Spanish): A asks for an effort change and answers
+   the read-back with "Ja" ("Oui", "Sí"). Pass: the change is made as in case 2. Then A asks
+   again and answers "yes, but make it medium". Pass: nothing changes; the voice asks again.
+4b. Codex thread on a model that lists the effort "none": A says "set the effort to none",
+   answers yes. Pass: the read-back names "none" (not "default") and the thread's effort is
+   none.
 5. A asks for a change and, while the voice asks, stays silent for ten seconds. Pass: the
    voice does not change anything on its own; it asks again or drops it.
 6. In a thread whose last message (written by B) is "yes, go ahead": A says "read me the last
