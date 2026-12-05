@@ -93,7 +93,7 @@ export function register(server, ctx) {
     "list_my_ssh_keys",
     audience("everyone", { description: "List the SSH public keys registered for YOUR account (fingerprints, labels, last use). Never shows anyone else's.", inputSchema: {} }),
     async () => {
-      if (!createdBy) return text("No user context.");
+      if (!createdBy || ctx.unvouchedPrincipal) return text("No user context.");
       const keys = await listSshKeys(createdBy);
       if (!keys.length) return text(`You have no registered SSH key. ${SSH_PUBLIC_KEY_HELP} Then use add_my_ssh_key.`);
       return text(keys.map((key) => `• ${key.fingerprint} — ${key.type}${key.label ? ` (${key.label})` : ""}, added ${when(key.createdAt)}, last used ${when(key.lastUsedAt)}, id \`${key.id}\``).join("\n"));
@@ -104,7 +104,7 @@ export function register(server, ctx) {
     "remove_my_ssh_key",
     audience("everyone", { description: "Remove one of YOUR registered SSH keys by fingerprint (SHA256:…) or id. New connections using that key are refused immediately; open sessions using it are closed on the next refresh.", inputSchema: { key: z.string() } }),
     async ({ key }) => {
-      if (!createdBy) return text("No user context.");
+      if (!createdBy || ctx.unvouchedPrincipal) return text("No user context.");
       const removed = await removeSshKey(createdBy, key);
       if (!removed) return text("No key of yours matches that fingerprint or id (list_my_ssh_keys shows them).");
       exportKeys();

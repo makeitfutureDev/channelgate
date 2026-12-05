@@ -114,7 +114,9 @@ export function register(server, ctx) {
       let handle;
       try {
         const meta = await loadMeta();
-        const { key, source } = await resolveComposioKey({ identity, authorId: createdBy, meta });
+        // A run the gateway did not vouch for has no personal scope: the person it names is not
+        // the one whose Composio account `composio-user` would be.
+        const { key, source } = await resolveComposioKey({ identity, authorId: ctx.unvouchedPrincipal ? "" : createdBy, meta });
         if (!key) {
           return text(
             `No Composio API key is available for \`composio-${identity}\` in this conversation (${source}). ` +
