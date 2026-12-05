@@ -171,7 +171,9 @@ test("a Settings click lists the conversation's members once more, right before 
     slackApp.applyThreadRuntimeSelection({ entry, meta, state, actorId: MEMBER, field: "effort", value: "high", admission: await click() }),
   ]);
   assert.equal(await pins.getThreadEngine(entry.slug, thread), "codex");
-  assert.equal(auditSince(from, "thread_runtime_updated").length, 2);
+  // One row per write, the settings layer's; the page writes none of its own any more.
+  assert.equal(auditSince(from, "thread_setting_changed").length, 2);
+  assert.deepEqual(auditSince(from, "thread_runtime_updated"), []);
 });
 
 test("someone whose access ended after the Settings page opened is refused at the write, and nothing is stored or audited", async () => {
@@ -201,7 +203,7 @@ test("someone whose access ended after the Settings page opened is refused at th
   assert.equal((await store.getChannelMeta(entry.slug)).effort, "medium");
   assert.deepEqual(auditSince(from), []);
   assert.deepEqual(auditSince(from, "channel_meta_changed"), []);
-  assert.deepEqual(auditSince(from, "thread_runtime_updated"), [], "the page's own row follows the write, so a refused write logs none");
+  assert.deepEqual(auditSince(from, "thread_runtime_updated"), [], "the page writes no row of its own");
 
   // The same person, admitted again, changes the thread through the same call.
   await store.setUser(MEMBER, { name: "Member", approved: true, isAdmin: false });

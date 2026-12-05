@@ -24,7 +24,6 @@ import { channelCodexLoginStatus } from '../../gateway/channel-codex-login.js';
 import { unconfiguredChannelVpnStatus, getChannelVpnStatus, setChannelVpnEnabled } from '../../gateway/channel-vpn-control.js';
 import { toConversationId } from './connector.js';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
-import { logEvent } from '../../util/logger.js';
 
 const accessChoices = {
   mode: [{ label: 'Read-only', value: 'read' }, { label: 'Worker', value: 'worker' }, { label: 'Admin (full access)', value: 'admin' }],
@@ -616,9 +615,8 @@ async function applyGeneralBatch(data, ctx) {
   clearGeneralDraft(ctx, scope);
   ctx.state.tab = 'general';
   ctx.state.notice = `${scope === 'channel' ? `Channel ${[runtime ? 'defaults' : '', Object.keys(access).length ? 'access' : ''].filter(Boolean).join(' and ')}` : 'Thread overrides'} saved. Applies to the next turn.${scope === 'channel' ? ctx.namedMembersNote || '' : ''}`;
-  await logEvent(scope === 'channel' ? 'channel_runtime_updated' : 'thread_runtime_updated', {
-    channel: ctx.channelId, slug: ctx.entry.slug, author: ctx.ownerId, fields: [...(runtime ? SELECTION_FIELDS : []), ...Object.keys(access)], via: ctx.source || 'teams_settings',
-  });
+  // The audit rows are the store's (`channel_meta_changed`) and the settings layer's
+  // (`thread_setting_changed`), as for every door: this engine writes none of its own.
   return true;
 }
 
@@ -656,9 +654,6 @@ export async function handleGeneral(action, data, ctx, _ui) {
     if (ctx.state.runtimeDrafts) delete ctx.state.runtimeDrafts[scope];
     ctx.state.tab = 'general';
     ctx.state.notice = `${scope === 'channel' ? 'Channel defaults' : 'Thread overrides'} updated. Applies to the next turn.`;
-    await logEvent(scope === 'channel' ? 'channel_runtime_updated' : 'thread_runtime_updated', {
-      channel: ctx.channelId, slug: ctx.entry.slug, author: ctx.ownerId, fields: [...SELECTION_FIELDS],
-    });
     return true;
   }
   if (action === 'settings.runtime') {
@@ -702,7 +697,6 @@ export async function handleGeneral(action, data, ctx, _ui) {
     }
     if (ctx.state.runtimeDrafts) delete ctx.state.runtimeDrafts[scope];
     ctx.state.notice = `${scope === 'channel' ? 'Channel default' : 'Current session'} ${field} updated. Applies to the next turn.`;
-    await logEvent(scope === 'channel' ? 'channel_runtime_updated' : 'thread_runtime_updated', { channel: ctx.channelId, slug: ctx.entry.slug, author: ctx.ownerId, field });
     return true;
   }
   if (action === 'settings.thread.reset') {

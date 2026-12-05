@@ -101,7 +101,7 @@ test("a person whose access was removed after the card opened is refused at ever
   const { refusal, f } = await applyLosingAccessAt(checksBeforeTheWrite + 1, threadApply);
   assert.equal(refusal, ACCESS_CHANGED);
   assert.deepEqual(rows(f.slug), { effort: "high", engine: "codex", model: "gpt-6-sol" });
-  assert.deepEqual(events(f.slug), ["thread_setting_changed", "thread_runtime_updated"]);
+  assert.deepEqual(events(f.slug), ["thread_setting_changed"]);
 });
 
 test("a person whose access was removed after the card opened is refused at every check up to a conversation's write", async () => {
@@ -218,7 +218,7 @@ test("the batch Apply is still one store write: the conversation's runtime and i
   const meta = await getChannelMeta(f.slug);
   assert.deepEqual([meta.engine, meta.licensePool, meta.model, meta.effort, meta.autoMode, meta.allowNetwork], ["codex", "", "gpt-6-sol", "high", true, true]);
   // One audited write, the engine's own event, and no session row: nothing of a session changed.
-  assert.deepEqual(events(f.slug), ["channel_meta_changed", "channel_runtime_updated"]);
+  assert.deepEqual(events(f.slug), ["channel_meta_changed"]);
   assert.equal(f.state.notice, "Channel defaults and access saved. Applies to the next turn.");
 });
 

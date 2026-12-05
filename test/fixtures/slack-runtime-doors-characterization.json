@@ -2468,17 +2468,6 @@
        }
       }
      }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_S1",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s1",
-     "data": {
-      "engine": "claude",
-      "model": "sonnet",
-      "effort": "high"
-     }
     }
    ]
   },
@@ -2510,17 +2499,6 @@
         "to": "haiku"
        }
       }
-     }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_S1",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s1",
-     "data": {
-      "engine": "claude",
-      "model": "haiku",
-      "effort": "high"
      }
     }
    ]
@@ -2559,17 +2537,6 @@
        }
       }
      }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_S1",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s1",
-     "data": {
-      "engine": "codex",
-      "model": "default",
-      "effort": "high"
-     }
     }
    ]
   },
@@ -2601,17 +2568,6 @@
         "to": "gpt-6.2-astra"
        }
       }
-     }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_S1",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s1",
-     "data": {
-      "engine": "codex",
-      "model": "gpt-6.2-astra",
-      "effort": "high"
      }
     }
    ]
@@ -2645,17 +2601,6 @@
        }
       }
      }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_S1",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s1",
-     "data": {
-      "engine": "codex",
-      "model": "gpt-6.2-astra",
-      "effort": "low"
-     }
     }
    ]
   },
@@ -2687,17 +2632,6 @@
         "to": ""
        }
       }
-     }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_S1",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s1",
-     "data": {
-      "engine": "codex",
-      "model": "default",
-      "effort": "low"
      }
     }
    ]
@@ -2731,17 +2665,6 @@
        }
       }
      }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_S1",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s1",
-     "data": {
-      "engine": "codex",
-      "model": "default",
-      "effort": "default"
-     }
     }
    ]
   },
@@ -2755,19 +2678,7 @@
     "effort": ""
    },
    "thread": [],
-   "events": [
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_S1",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s1",
-     "data": {
-      "engine": "codex",
-      "model": "default",
-      "effort": "default"
-     }
-    }
-   ]
+   "events": []
   },
   {
    "step": "harness inherited",
@@ -2797,17 +2708,6 @@
         "to": ""
        }
       }
-     }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_S1",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s1",
-     "data": {
-      "engine": "claude",
-      "model": "default",
-      "effort": "default"
      }
     }
    ]
@@ -2856,18 +2756,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_S2",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s2",
-     "data": {
-      "thread": "1903000000.000800",
-      "engine": "claude",
-      "model": "default",
-      "effort": "high"
-     }
     }
    ]
   },
@@ -2901,18 +2789,6 @@
         "to": "haiku"
        }
       ]
-     }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_S2",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s2",
-     "data": {
-      "thread": "1903000000.000800",
-      "engine": "claude",
-      "model": "haiku",
-      "effort": "high"
      }
     }
    ]
@@ -2960,18 +2836,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_S2",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s2",
-     "data": {
-      "thread": "1903000000.000800",
-      "engine": "codex",
-      "model": "default",
-      "effort": "high"
-     }
     }
    ]
   },
@@ -3006,18 +2870,6 @@
         "to": "gpt-6.2-astra"
        }
       ]
-     }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_S2",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s2",
-     "data": {
-      "thread": "1903000000.000800",
-      "engine": "codex",
-      "model": "gpt-6.2-astra",
-      "effort": "high"
      }
     }
    ]
@@ -3054,18 +2906,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_S2",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s2",
-     "data": {
-      "thread": "1903000000.000800",
-      "engine": "codex",
-      "model": "gpt-6.2-astra",
-      "effort": "low"
-     }
     }
    ]
   },
@@ -3100,18 +2940,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_S2",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s2",
-     "data": {
-      "thread": "1903000000.000800",
-      "engine": "codex",
-      "model": "default",
-      "effort": "low"
-     }
     }
    ]
   },
@@ -3128,20 +2956,7 @@
     "effort=low",
     "engine=codex"
    ],
-   "events": [
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_S2",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s2",
-     "data": {
-      "thread": "1903000000.000800",
-      "engine": "codex",
-      "model": "default",
-      "effort": "low"
-     }
-    }
-   ]
+   "events": []
   },
   {
    "step": "harness claude",
@@ -3183,18 +2998,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_S2",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s2",
-     "data": {
-      "thread": "1903000000.000800",
-      "engine": "claude",
-      "model": "default",
-      "effort": "low"
-     }
     }
    ]
   },
@@ -3234,18 +3037,6 @@
         "to": []
        }
       ]
-     }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_S2",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s2",
-     "data": {
-      "thread": "1903000000.000800",
-      "engine": "claude",
-      "model": "default",
-      "effort": "low"
      }
     }
    ]
@@ -3293,16 +3084,6 @@
         "to": ""
        }
       ]
-     }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_S2",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s2",
-     "data": {
-      "thread": "1903000000.000800",
-      "cleared": true
      }
     }
    ]
@@ -3362,17 +3143,6 @@
        }
       }
      }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_S3",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s3",
-     "data": {
-      "engine": "codex",
-      "model": "default",
-      "effort": "default"
-     }
     }
    ]
   },
@@ -3404,17 +3174,6 @@
         "to": "<work>"
        }
       }
-     }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_S3",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s3",
-     "data": {
-      "engine": "<work>",
-      "model": "default",
-      "effort": "default"
      }
     }
    ]
@@ -3453,17 +3212,6 @@
         ]
        }
       }
-     }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_S3",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s3",
-     "data": {
-      "engine": "<work>",
-      "model": "default",
-      "effort": "default"
      }
     }
    ]
@@ -3511,18 +3259,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_S3",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s3",
-     "data": {
-      "thread": "1903000000.000900",
-      "engine": "<work>",
-      "model": "default",
-      "effort": "default"
-     }
     }
    ]
   },
@@ -3567,18 +3303,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_S3",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s3",
-     "data": {
-      "thread": "1903000000.000900",
-      "engine": "<second>",
-      "model": "default",
-      "effort": "default"
-     }
     }
    ]
   },
@@ -3622,18 +3346,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_S3",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s3",
-     "data": {
-      "thread": "1903000000.000900",
-      "engine": "<second>",
-      "model": "default",
-      "effort": "default"
-     }
     }
    ]
   },
@@ -3675,18 +3387,6 @@
         ]
        }
       ]
-     }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_S3",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s3",
-     "data": {
-      "thread": "1903000000.000900",
-      "engine": "codex",
-      "model": "default",
-      "effort": "default"
      }
     }
    ]
@@ -3731,17 +3431,6 @@
        }
       }
      }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_S3",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s3",
-     "data": {
-      "engine": "codex",
-      "model": "default",
-      "effort": "default"
-     }
     }
    ]
   },
@@ -3776,17 +3465,6 @@
         "to": null
        }
       }
-     }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_S3",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-s3",
-     "data": {
-      "engine": "codex",
-      "model": "default",
-      "effort": "default"
      }
     }
    ]
@@ -5317,17 +4995,6 @@
        }
       }
      }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_X1E",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x1e",
-     "data": {
-      "engine": "claude",
-      "model": "default",
-      "effort": "low"
-     }
     }
    ]
   },
@@ -5768,16 +5435,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_X2D",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x2d",
-     "data": {
-      "thread": "1908000000.000200",
-      "cleared": true
-     }
     }
    ]
   },
@@ -6047,18 +5704,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_X3C",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x3c",
-     "data": {
-      "thread": "1908000000.000300",
-      "engine": "<work>",
-      "model": "default",
-      "effort": "default"
-     }
     }
    ]
   },
@@ -6094,18 +5739,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_X3C",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x3c",
-     "data": {
-      "thread": "1908000000.000300",
-      "engine": "<work>",
-      "model": "gpt-6.2-astra",
-      "effort": "default"
-     }
     }
    ]
   },
@@ -6123,19 +5756,7 @@
     "license_pool=any",
     "model=gpt-6.2-astra"
    ],
-   "events": [
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_X3C",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x3c",
-     "data": {
-      "engine": "<work>",
-      "model": "default",
-      "effort": "default"
-     }
-    }
-   ]
+   "events": []
   },
   {
    "step": "Settings: conversation license any",
@@ -6169,17 +5790,6 @@
         "to": "codex"
        }
       }
-     }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_X3C",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x3c",
-     "data": {
-      "engine": "codex",
-      "model": "default",
-      "effort": "default"
      }
     }
    ]
@@ -6501,18 +6111,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "D_RTD_X4",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x4",
-     "data": {
-      "thread": "1908.331",
-      "engine": "codex",
-      "model": "default",
-      "effort": "default"
-     }
     }
    ]
   }
@@ -6656,18 +6254,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_X5B",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x5b",
-     "data": {
-      "thread": "1908000000.000500",
-      "engine": "<work>",
-      "model": "gpt-6.2-astra",
-      "effort": "default"
-     }
     }
    ]
   },
@@ -6709,18 +6295,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_X5B",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x5b",
-     "data": {
-      "thread": "1908000000.000500",
-      "engine": "<work>",
-      "model": "gpt-6.2-astra",
-      "effort": "default"
-     }
     }
    ]
   },
@@ -6758,17 +6332,6 @@
        }
       }
      }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_X5B",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x5b",
-     "data": {
-      "engine": "<work>",
-      "model": "default",
-      "effort": "low"
-     }
     }
    ]
   },
@@ -6805,17 +6368,6 @@
         "to": null
        }
       }
-     }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_X5B",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x5b",
-     "data": {
-      "engine": "<work>",
-      "model": "default",
-      "effort": "low"
      }
     }
    ]
@@ -7345,18 +6897,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_X6C",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x6c",
-     "data": {
-      "thread": "1908000000.000600",
-      "engine": "claude",
-      "model": "default",
-      "effort": "low"
-     }
     }
    ]
   },
@@ -7392,18 +6932,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_X6C",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x6c",
-     "data": {
-      "thread": "1908000000.000600",
-      "engine": "claude",
-      "model": "haiku",
-      "effort": "low"
-     }
     }
    ]
   },
@@ -7421,20 +6949,7 @@
     "engine=<second>",
     "model=haiku"
    ],
-   "events": [
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_X6C",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x6c",
-     "data": {
-      "thread": "1908000000.000600",
-      "engine": "claude",
-      "model": "haiku",
-      "effort": "low"
-     }
-    }
-   ]
+   "events": []
   },
   {
    "step": "Settings: conversation harness inherited",
@@ -7473,17 +6988,6 @@
         "to": ""
        }
       }
-     }
-    },
-    {
-     "event": "channel_runtime_updated",
-     "channel": "C_RTD_X6C",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x6c",
-     "data": {
-      "engine": "claude",
-      "model": "default",
-      "effort": "low"
      }
     }
    ]
@@ -7531,16 +7035,6 @@
         "to": ""
        }
       ]
-     }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_X6D",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x6d",
-     "data": {
-      "thread": "1908000000.000600",
-      "cleared": true
      }
     }
    ]
@@ -7783,18 +7277,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_X7B",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x7b",
-     "data": {
-      "thread": "1908000000.000700",
-      "engine": "codex",
-      "model": "gpt-6.2-astra",
-      "effort": "default"
-     }
     }
    ]
   },
@@ -7829,18 +7311,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_X7B",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x7b",
-     "data": {
-      "thread": "1908000000.000700",
-      "engine": "codex",
-      "model": "gpt-6.2-astra",
-      "effort": "max"
-     }
     }
    ]
   },
@@ -7873,18 +7343,6 @@
         "to": ""
        }
       ]
-     }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_X7B",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x7b",
-     "data": {
-      "thread": "1908000000.000700",
-      "engine": "codex",
-      "model": "default",
-      "effort": "max"
      }
     }
    ]
@@ -7931,18 +7389,6 @@
        }
       ]
      }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_X7B",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x7b",
-     "data": {
-      "thread": "1908000000.000700",
-      "engine": "claude",
-      "model": "default",
-      "effort": "default"
-     }
     }
    ]
   },
@@ -7976,18 +7422,6 @@
         "to": "xhigh"
        }
       ]
-     }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_X7B",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x7b",
-     "data": {
-      "thread": "1908000000.000700",
-      "engine": "claude",
-      "model": "default",
-      "effort": "xhigh"
      }
     }
    ]
@@ -8028,18 +7462,6 @@
         "to": []
        }
       ]
-     }
-    },
-    {
-     "event": "thread_runtime_updated",
-     "channel": "C_RTD_X7B",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x7b",
-     "data": {
-      "thread": "1908000000.000700",
-      "engine": "claude",
-      "model": "default",
-      "effort": "xhigh"
      }
     }
    ]

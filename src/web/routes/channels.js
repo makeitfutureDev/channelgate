@@ -71,7 +71,7 @@ import { invalidModelOrEffort, sanitizeMcps, sanitizeCodexMcps } from "./helpers
 // What a conversation runs on (engine, licensePool, model, effort) is the settings layer's: the
 // two saves below hand those keys to the admin door and fold what it prepares into their own
 // write, and the editor's model and effort controls read their choices through the same door.
-import { adminConversationSettings, prepareAdminRuntimeSave } from "../admin-runtime-door.ts";
+import { adminActorOf, adminConversationSettings, prepareAdminRuntimeSave } from "../admin-runtime-door.ts";
 import { channelCodexHome } from "../../gateway/channel-codex-auth.js";
 // Per-channel environment secrets. WRITE-ONLY: listChannelEnv is the only shape that may leave the
 // process, and there is deliberately no reveal route (see config/channel-env.js and web/secrets.js).
@@ -269,7 +269,7 @@ export function createChannelsRouter({
       const badModel = invalidModelOrEffort(body);
       if (badModel) return res.status(400).json({ error: badModel });
       // The license it names is checked here; the rest of the four when they are written below.
-      const runtime = await prepareAdminRuntimeSave({ body, channelId: req.params.channelId, slug: entry.slug, meta: current, checksLock: false });
+      const runtime = await prepareAdminRuntimeSave({ body, channelId: req.params.channelId, slug: entry.slug, meta: current, checksLock: false, actor: adminActorOf(req) });
       if (runtime?.refusal) return res.status(400).json({ error: runtime.refusal.text });
       if (Array.isArray(body.allowedMcps)) {
         try { await assertNewMcpSelections("claude", sanitizeMcps(body.allowedMcps), current.allowedMcps); }
@@ -319,7 +319,8 @@ export function createChannelsRouter({
       let live = null;
       const prepared = next_;
       const committed = await commitChannelSettingsChange({
-        channelId: req.params.channelId, slug: entry.slug, actor: ADMIN_UI_ACTOR,
+        // The audit row names the signed-in admin account where the session has one.
+        channelId: req.params.channelId, slug: entry.slug, actor: adminActorOf(req), source: "admin-ui",
         admit: (stored) => { live = stored; return stored || current; },
         patch: () => ({ ...prepared, monthlySpendingLimitUSD: Object.hasOwn(body, "monthlySpendingLimitUSD") ? body.monthlySpendingLimitUSD : live?.monthlySpendingLimitUSD ?? null }),
       });
@@ -403,7 +404,7 @@ export function createChannelsRouter({
         if (foreign.length) return res.status(400).json({ error: foreignPersonalSkillError(foreign, { tier: "shared" }) });
       }
       // The license it names is checked here; the rest of the four inside the write below.
-      const runtime = await prepareAdminRuntimeSave({ body, channelId, slug: entry.slug, checksLock: true });
+      const runtime = await prepareAdminRuntimeSave({ body, channelId, slug: entry.slug, checksLock: true, actor: adminActorOf(req) });
       if (runtime?.refusal) return res.status(400).json({ error: runtime.refusal.text });
       if (Array.isArray(body.allowedMcps)) {
         const current = await getChannelMeta(entry.slug);
@@ -502,7 +503,8 @@ export function createChannelsRouter({
         // That is the audited write's own rule, the same on every door
         // (config/named-members.ts narrowedNamedMembers).
         const admit = (existing) => existing ?? defaultChannelMeta({ channelId, name: entry.name, type: entry.type, isDM: entry.isDM });
-        return commitChannelSettingsChange({ channelId, slug: entry.slug, actor: ADMIN_UI_ACTOR, admit, patch: (current) => {
+        // The audit row names the signed-in admin account where the session has one.
+        return commitChannelSettingsChange({ channelId, slug: entry.slug, actor: adminActorOf(req), source: "admin-ui", admit, patch: (current) => {
           const spendingPatch = Object.hasOwn(body, "monthlySpendingLimitUSD")
             ? { monthlySpendingLimitUSD: assertSpendingLimitUpdate(current, body.monthlySpendingLimitUSD) } : {};
           const out = {

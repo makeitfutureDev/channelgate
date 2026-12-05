@@ -1592,10 +1592,7 @@ export async function applyThreadRuntimeSelection({ entry, meta, state, actorId,
   await storeSlackRuntime(settingsRuntimeDoor(actorId, admission || admittedByCaller), { scope: "thread", channelId: state.channelId, slug: entry.slug, threadKey, meta }, {
     ...(moved ? { selection: { engine: patch.engine, licensePool } } : {}), model: patch.model, effort: patch.effort,
   });
-  await logEvent("thread_runtime_updated", {
-    channel: state.channelId, slug: entry.slug, thread: threadKey, engine: actualEngine,
-    model: patch.model || "default", effort: patch.effort || "default", author: actorId,
-  });
+  // The settings layer wrote the audit row (`thread_setting_changed`), as for every door.
   return runtimeNotice("thread", { ...patch, licensePool }, actualEngine, meta);
 }
 
@@ -1636,10 +1633,7 @@ export async function applyChannelRuntimeSelection({ entry, meta, state, actorId
   const saved = await getChannelMeta(entry.slug);
   if (!saved) throw new Error(EXPIRED_SETTINGS_VIEW);
   await ensureChannelFolder(entry.slug, effectiveMeta(saved));
-  await logEvent("channel_runtime_updated", {
-    channel: state.channelId, slug: entry.slug, engine: actualEngine,
-    model: patch.model || "default", effort: patch.effort || "default", author: actorId,
-  });
+  // The store wrote the audit row of the record (`channel_meta_changed`), as for every door.
   return { meta: saved, notice: runtimeNotice("channel", { ...patch, licensePool: picked ? picked.licensePool : effective.licensePool || "" }, actualEngine, saved) };
 }
 
@@ -1649,7 +1643,6 @@ export async function clearThreadRuntimeSelection({ entry, meta = {}, state, act
   await storeSlackRuntime(door, { scope: "thread", channelId: state.channelId, slug: entry.slug, threadKey: requireThread(state), meta }, {
     selection: { engine: "", licensePool: "" }, model: "", effort: "",
   });
-  await logEvent("thread_runtime_updated", { channel: state.channelId, slug: entry.slug, thread: state.threadTs, cleared: true, author: actorId });
 }
 
 export function connectionSettingsPatch(current = {}, form = {}) {

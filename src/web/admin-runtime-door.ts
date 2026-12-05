@@ -5,9 +5,11 @@
 // (GET /channels/:channelId/settings and …/settings/options, the settings service's own JSON
 // routes of ./settings-api.ts, mounted by the same router).
 //
-// Who is acting is the signed-in admin session — the console, never a chat account — so the door
-// names no account, its admission is the session check the admin router already made, and its
-// surface is private.
+// Who is acting is the signed-in admin session — the console, never a chat account. The door
+// names that session's admin account where it has one (`admin:<account>`, the name the secrets
+// audit already writes; adminActorOf below), and the route writes the same name on the audit row
+// of its save. Its admission is the session check the admin router already made, and its surface
+// is private.
 //
 // The save is ONE write of the whole form: the route validates and stores the editor's other
 // fields with these four in one audited commit. So the door prepares the four as a settings
@@ -36,6 +38,7 @@
 //     the runtime-rules slice's (test/admin-runtime-reads.test.ts records it).
 // Everything else a refusal says, and whether it answers 400 or 403, is unchanged.
 import type { NextFunction, Request, RequestHandler, Response } from "express";
+import { ADMIN_UI_ACTOR } from "../config/channel-audit.js";
 import type { ChannelSettings } from "../config/channel-settings.ts";
 import { ENGINES, getEngine } from "../config/settings.js";
 import { getChannelEntry, getChannelMeta } from "../config/store.js";
@@ -50,6 +53,7 @@ import { SETTINGS } from "../gateway/settings/registry.ts";
 import { RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } from "../gateway/settings/runtime.ts";
 import { createSettingsService, type OutcomeDiff, type SettingWriter, type WriterInput } from "../gateway/settings/service.ts";
 import type { DoorContext, DoorPreserve, SettingChange, SettingRefusal, SettingTarget } from "../gateway/settings/types.ts";
+import { adminSession } from "./auth.js";
 import { settingsRoutes } from "./settings-api.ts";
 
 type Meta = ChannelSettings;
@@ -65,13 +69,23 @@ const labelOf = engineLabel as (engine: string) => string;
 const poolBeside = normalizeLicensePool as (value: unknown, engine: unknown) => "" | "any" | string[];
 const storedPool = readLicensePool as (value: unknown) => "" | "any" | string[];
 
-/** The admin dashboard, for the signed-in admin session whose request this is. */
-export function adminDoor(): DoorContext {
+/**
+ * The audit name of the signed-in admin whose request this is: `admin:<account>`, or the
+ * console's own name when the session carries no account (a request no session cookie came with).
+ */
+export function adminActorOf(req: { headers?: unknown } | null | undefined): string {
+  const account = req ? str((adminSession as (req: unknown) => { accountId?: unknown } | null)(req)?.accountId) : "";
+  return account ? `admin:${account}` : ADMIN_UI_ACTOR;
+}
+
+/** The admin dashboard, for the signed-in admin session whose request this is (`actor`: adminActorOf). */
+export function adminDoor(actor = ""): DoorContext {
   return {
     door: "admin",
     source: "admin-ui",
     surface: "private",
-    actor: { accountId: "", principal: "admin-console", trusted: true },
+    // The console's own name is no account: the layer's audit and roles then read "nobody named".
+    actor: { accountId: actor === ADMIN_UI_ACTOR ? "" : actor, principal: "admin-console", trusted: true },
     // The admin router answers only a signed-in admin session: the request is the proof.
     admission: async () => {},
     // The facts of this door as the layer names them. What READS them here is narrower: the save's
@@ -229,7 +243,7 @@ export interface AdminRuntimeSave {
  * refusal (answered 400 with its text) when the license it names cannot be selected.
  * `meta`: the record the route already read for this save; absent, the stored one is read.
  */
-export async function prepareAdminRuntimeSave(input: { body: Body; channelId: string; slug: string; meta?: ChannelSettings | null; checksLock: boolean }): Promise<AdminRuntimeSave | { refusal: SettingRefusal } | null> {
+export async function prepareAdminRuntimeSave(input: { body: Body; channelId: string; slug: string; meta?: ChannelSettings | null; checksLock: boolean; actor?: string }): Promise<AdminRuntimeSave | { refusal: SettingRefusal } | null> {
   const { body, channelId, slug } = input;
   const changes = changesOf(body);
   if (!changes.length) return null;
@@ -240,7 +254,7 @@ export async function prepareAdminRuntimeSave(input: { body: Body; channelId: st
   }
   const service = input.checksLock ? conversationSaves : directMessageSaves;
   const target: SettingTarget = { channelId, slug, ...(input.meta !== undefined ? { meta: input.meta } : {}) };
-  return service.prepareSettingsChange({ target, scope: "channel", changes }, adminDoor());
+  return service.prepareSettingsChange({ target, scope: "channel", changes }, adminDoor(input.actor));
 }
 
 // ── The reads ─────────────────────────────────────────────────────────────────────────────────
@@ -266,7 +280,7 @@ export function adminConversationSettings(): RequestHandler {
       const channelId = str(req.params.channelId);
       const entry = await getChannelEntry(channelId) as { slug?: string } | null;
       if (!entry?.slug) return void res.status(404).json({ error: "unknown conversation" });
-      resolved.set(req, { target: { channelId, slug: entry.slug }, door: adminDoor() });
+      resolved.set(req, { target: { channelId, slug: entry.slug }, door: adminDoor(adminActorOf(req)) });
       routes(req, res, next);
     } catch (error) {
       next(error);
