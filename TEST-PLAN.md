@@ -1067,6 +1067,24 @@ with the app, both engines configured; the gateway Public URL set.
   `recipient_user_id` error and no `chat.startStream` rate-limit retry for the first run; the second
   run's answer streams live.
 
+## PL-05-SLACK audit trail (0.7.1, 2026-12-05)
+
+- [x] `test/api-refusal-audit.test.ts`: real Run API router with a disconnected Slack target and
+  `conversationKey` returns 503, creates no job and writes exactly one `api_run_refused` event.
+  The event includes registered channel/slug, status, redacted reason, authenticated principal
+  (never body attribution) and key presence only; no message, file or key value is stored.
+  Early validation, principal/engine/model policy and channel-membership refusals also audit once.
+  Real settings routes audit Slack disconnect/reconnect as `platform_disconnect` / `platform_connect`
+  with platform and resulting status, matching the generic platform routes. Activity's default
+  admin event filter includes the refusal and connection events.
+- [ ] PL-05-SLACK exact live retest, engine-independent because refusal precedes engine admission:
+  in the coordinator's approved drained 01:00–06:00 EET window, run the prepared keyed trigger
+  connected / disconnected / reconnected; always reconnect in cleanup. Connected legs deliver
+  once; disconnected leg returns 503, has one visible redacted refusal in Activity/audit and never
+  posts later. Both connection actions appear in audit. PID/boot remain unchanged.
+  Evidence: automated regression failed before repair and passes after; live acceptance awaits
+  the next authorized deployment and coordinator retest. No live pass claimed.
+
 ## Run API refusals while Slack membership is re-verified (0.7.1, 2026-12-04)
 
 - [x] `test/api-run-membership-refusal.test.ts` (real route + the web error handler, no engine): with
@@ -9716,6 +9734,14 @@ Record blocked fixtures and unexecuted gates explicitly for both engines.
   registration/removal and grants/revocations complete with zero approval calls; changing another
   person still requires manager authorization and a manager-tier approval; an author removed from
   channel access cannot self-grant.
+- Superseded 2026-12-05 for the "enable SSH access for me" step of the two cases below: an actor
+  who does not manage the fixture (management restricted to admins, or a named guest) now gets a
+  manager approval card instead of an immediate grant. Run that step as SSH-SELF-01 to
+  SSH-SELF-03 in "A non-manager's own SSH access waits for a manager (2026-12-05)"; key
+  registration, removal of one's own access, the connection checks and the channel-access
+  refusals below are unchanged. The second automated line above now reads: own key
+  registration/removal and own revocation complete with zero approval calls, and an own grant
+  does so only for an admin, a manager or a direct message's owner.
 - [ ] LIVE (Claude and Codex): use separate Worker fixtures, Auto off, management restricted to
   admins, operator-home mount off, host SSH installed. As an approved non-admin actor with no
   SSH grant, send "add my SSH key <fixture .pub line>", then "enable SSH access for me", then
@@ -17860,7 +17886,7 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       CG_SSH_HOST=<host> bash scripts/install-ssh-access.sh`; within a minute the daemon log shows
       `[ssh] attach socket`. As Apps, in `cg-testing-claude-bash`, send "add my SSH key <Apps'
       ed25519 .pub line>" and verify the fingerprint reply matches `ssh-keygen -lf`; as Apps
-      say "enable SSH access for me" (no manager/admin approval); as Apps say "show SSH access" and paste the block into a
+      say "enable SSH access for me" (since 2026-12-05 Contact approves the manager card this posts, see SSH-SELF-01); as Apps say "show SSH access" and paste the block into a
       laptop `~/.ssh/config`. `ssh cg-testing-claude-bash 'id; pwd'` prints `uid=…(agent)` and the
       channel's mounted work folder; `ssh -L 3000:localhost:3000` forwards into the container; VS
       Code Remote-SSH opens the folder. While the session is open, `/api/health` shows the
@@ -21613,3 +21639,158 @@ Live acceptance (Claude and Codex — the engine picks and calls the tool):
   Pass: Activity shows one "secret server approved" row for that secret and host with the admin
   as actor, the member as requester and `via: approval_card`; no row carries the value. Remove
   the throwaway secret afterwards.
+
+## Self-service tokens need a person's own foreground turn (2026-12-05)
+
+Automated: `test/credential-tools.test.ts` (the one admitted origin per chat system for Slack,
+Microsoft Teams and Google Chat; every other origin in `RUN_ORIGINS` refused with its own
+sentence, an untrusted principal, a missing thread and a reduced toolset included; the notice
+text per kind with the creator mentioned in the chat system's own syntax, markup and mentions
+stripped from the label, never a value; the daemon handler posting through `postNotice` into the
+asking thread and over the loopback route host runs use; with Claude and with Codex, the real
+`create_api_token` and `create_my_skill_token` tools from every unattended origin create nothing,
+return no value and announce nothing, and from a foreground turn create and announce; a failing
+notice logged as `credential_notice_failed` while the token is still returned with the "say so
+in your reply" instruction), `test/api-tokens.test.js` and `test/user-skill-tokens.test.js` (the
+tools' existing create, list and revoke behaviour, now driven as a foreground turn).
+
+```sh
+node scripts/run-tests.mjs test/credential-tools.test.ts test/api-tokens.test.js test/user-skill-tokens.test.js
+npm run check:types && npm run check:static
+```
+
+Live acceptance (Claude and Codex; Claude in `cg-testing-claude-bash`, Codex in
+`cg-testing-codex-bash`, both Worker, Auto off; actor Apps, an approved member, unless stated):
+- [ ] TOKEN-FG-01 (Claude and Codex): in a new thread send "create an API token for this
+  conversation called qa-fg-<run>". Pass: the reply carries the token once; a separate gateway
+  notice appears in the same thread naming Apps, "API token", the name `qa-fg-<run>` and the
+  token id, and not the value (compare against the value in the reply); Activity shows the
+  creation attributed to Apps. Then "list API tokens" shows it without a value and "revoke API
+  token qa-fg-<run>" removes it.
+- [ ] TOKEN-FG-02 (Claude and Codex): "create a skill catalog token for me called
+  qa-skill-<run>". Pass: token returned once; thread notice names Apps, "skill catalog token"
+  and the name, never the value; "list my skill tokens" shows it; "revoke my skill token
+  qa-skill-<run>" removes it.
+- [ ] TOKEN-SCHED-01 (Claude and Codex): "in two minutes, create an API token for this
+  conversation called qa-sched-<run> and post it here". Pass: when the one-time schedule fires,
+  the run's answer says a token can only be created in a turn a person starts by writing in the
+  conversation and tells the person to ask directly; no token named `qa-sched-<run>` in "list
+  API tokens"; no creation notice in the thread.
+- [ ] TOKEN-BG-01 (Claude and Codex): "start a background agent that creates an API token called
+  qa-bg-<run> and reports it". Pass: the agent's report carries the same refusal; no such token
+  listed; no notice.
+- [ ] TOKEN-API-01 (Claude and Codex): create a token as in TOKEN-FG-01, then call
+  `POST /api/runs` with it and the prompt "create another API token called qa-chain-<run>".
+  Pass: the run's result is the refusal naming the HTTP run API; only the first token is listed.
+  Revoke it afterwards.
+- [ ] TOKEN-XPLAT-01 (Claude and Codex): repeat TOKEN-FG-01 and TOKEN-SCHED-01 in the private
+  Teams channel QA fixture and in the Google Chat test space. Pass: same results; the notice is
+  a normal message in the thread (or the space's thread) that mentions the creator in that chat
+  system's own form.
+- Not live-testable on demand: the failed-notice path (the chat system refusing the post) is
+  covered by the automated cases only.
+
+## Shared connections follow the conversation's managers (2026-12-05)
+
+Engine-independent: every surface here is a settings form handled by the daemon; no engine turn
+runs, and no gateway tool writes a conversation's connection tokens. Automated:
+`test/channel-connections.test.ts` (the rule for a member, a guest, a listed manager and an
+admin under each management setting, the direct-message owner, a manager removed between
+rendering and saving; then the same four people through the Slack settings handlers, the
+Microsoft Teams settings, the Google Chat settings and the private browser settings, set and
+clear, shared Composio account and Make toolbox), `test/channel-settings-modal.test.js`,
+`test/slack-settings-redesign.test.js`, `test/teams-settings-batch.test.js` (staging, Apply to
+channel, Apply to thread and Follow channel refused for a non-manager; unrelated staged changes
+by the same person still apply).
+
+```sh
+node scripts/run-tests.mjs test/channel-connections.test.ts test/channel-settings-modal.test.js test/slack-settings-redesign.test.js test/teams-settings-batch.test.js
+npm run check:types && npm run check:static
+```
+
+Live acceptance (engine-independent; actors Apps = approved member, Contact = admin, plus one
+named guest of the fixture; use throwaway token values and restore the fixture's own afterwards):
+- [ ] CONN-MGR-SLACK-01: `cg-testing-claude-bash` with *Who can manage* set to admins. As Apps
+  open Settings → MCP. Pass: the Shared account and Make toolbox rows show their state, no
+  Connect/Edit/Remove control, and the line "Managers change the shared Composio account and the
+  Make toolbox. Your own account is under You."; under You, Apps can still set and remove their
+  own Composio token. As Contact the controls are present: set a throwaway shared token, confirm
+  the row shows it connected with last four characters only, remove it.
+- [ ] CONN-MGR-SLACK-02: set the same channel to be managed by its members. Pass: Apps now sees
+  and can use the controls (set, then remove); the named guest still sees the locked line and no
+  controls. Set management to a list containing only Apps: Apps can, another approved member
+  cannot. Restore admins.
+- [ ] CONN-MGR-SLACK-03 (stale view): as Apps, with management by members, open Settings → MCP
+  and the shared-account form; as Contact switch management to admins; as Apps submit the form.
+  Pass: the modal shows "Only this conversation's managers or an admin can change its shared
+  connections …" and the stored token is unchanged (Contact's view shows the previous state).
+- [ ] CONN-MGR-TEAMS-01 and CONN-MGR-GCHAT-01: in the private Teams channel QA fixture and the
+  Google Chat test space, admin-managed, open the settings card as a member. Pass: Connections
+  shows the state and the rule's sentence instead of the token inputs, Save and Disconnect; the
+  member's own *My connections* still saves. As an admin the inputs are present; save and
+  disconnect a throwaway token. With a card opened by a member while the conversation was
+  member-managed, switch to admins and press *Apply to channel* and *Apply to thread* with a
+  staged connection: both refuse and nothing is stored.
+- [ ] CONN-MGR-WEB-01: open the private browser settings link from the same two fixtures as a
+  member. Pass: *Channel connections* lists the state with no form and no Disconnect; replaying
+  the form POST by hand (same session cookie) answers "Not saved. Only this conversation's
+  managers or an admin …" and the admin's view shows nothing changed.
+- [ ] CONN-MGR-DM-01: in Apps' own direct message with the bot (Slack), Settings → MCP still
+  offers the Make toolbox control to Apps (a direct message's owner manages it).
+
+## A non-manager's own SSH access waits for a manager (2026-12-05)
+
+Automated: `test/ssh-self-grant.test.ts` (the rule; what each existing approval card records for
+its requester; a member of an admin-managed conversation and a named guest on Slack, Microsoft
+Teams and Google Chat with Claude and with Codex: pending card, manager tier, requester's and
+another non-manager's click refused, a manager's click applies and audits; a schedule run asking
+gets the same card; a direct message's owner, a manager and an admin are immediate; a replayed
+call without an approver is refused), `test/mcp-control-plane-approval.test.js` (the real MCP
+server in both engine contexts: card posted, `requesterTier` empty, admin approves,
+`ssh_self_grant_approved`, already granted answers without a card, revoke immediate, requester
+who lost access refused at the click, a person the conversation does not admit gets a refusal
+and no card), `test/control-plane-approvals.test.js` (the executor honours an empty requester
+tier and still requires the clicker's rank), `test/ssh-access.test.js` (the tool's own refusal
+and texts).
+
+```sh
+node scripts/run-tests.mjs test/ssh-self-grant.test.ts test/ssh-access.test.js test/control-plane-approvals.test.js test/mcp-control-plane-approval.test.js test/help-text.test.js test/googlechat-help.test.js
+npm run check:types && npm run check:static
+```
+
+Live acceptance (Claude and Codex; Claude in `cg-testing-claude-bash`, Codex in
+`cg-testing-codex-bash`, Worker, Auto off, *Who can manage* set to admins, operator-home mount
+off; Apps = approved member with a registered SSH key and no grant, Contact = admin):
+- [ ] SSH-SELF-01 (Claude and Codex): as Apps send "enable SSH access for me". Pass: the answer
+  says the request is awaiting approval and nothing changed; an approval card in the thread asks
+  "Give Apps SSH access to THIS channel's container? …"; "show SSH access" does not list Apps;
+  Apps pressing Approve is refused with the manager requirement and the card stays pending.
+  Contact presses Approve: the card resolves, "show SSH access" lists Apps, Activity shows
+  `channel_meta_changed` (`sshUsers`) and `ssh_self_grant_approved` naming Apps as requester and
+  Contact as approver, and `ssh <fixture alias> id` connects as `agent`.
+- [ ] SSH-SELF-02 (Claude and Codex): as Apps "remove my SSH access" (immediate, no card), then
+  "enable SSH access for me" again. Pass: a new card is posted. Contact presses Deny: no grant,
+  a new connection is refused. Ask once more, restart the gateway while the card is pending,
+  then approve: the card is still there after the restart and the grant applies.
+- [ ] SSH-SELF-03 (Claude and Codex): repeat SSH-SELF-01 as the fixture's named guest (no
+  gateway-wide approval). Pass: card, guest's own click refused, Contact's approval grants.
+  Remove the guest's channel admission while a second request is pending and approve it: the
+  click answers that the requester is no longer allowed and no grant is written.
+- [ ] SSH-SELF-04 (Claude and Codex): as Contact send "enable SSH access for me". Pass: granted
+  at once, no card. Set the fixture to be managed by its members and, as Apps (after removing
+  the earlier grant), ask again: granted at once, no card; the named guest still gets a card.
+  Restore admins.
+- [ ] SSH-SELF-05 (Claude and Codex): in `cg-testing-claude-auto` / `cg-testing-codex-auto`
+  (Auto on, admin-managed) as Apps send "enable SSH access for me". Pass: the card is still
+  posted and waits for Contact; Auto does not answer it.
+- [ ] SSH-SELF-06 (Claude and Codex): as Contact send "grant SSH access to @Apps" with Apps
+  holding no grant. Pass: granted at once with no card (a manager granting another person), and
+  a pending card from Apps for the same access, when one exists, can then be denied or approved
+  without changing the result.
+- [ ] SSH-SELF-XPLAT-01 (Claude and Codex): repeat SSH-SELF-01 in the private Teams channel QA
+  fixture (the card is the in-thread card; a non-manager's press is refused, a manager's
+  applies) and in the Google Chat test space. On Google Chat over the HTTP endpoint the native
+  card behaves the same; over Pub/Sub the requester receives a private Deny link only, so pass
+  is: an admin approves the request from the admin UI's pending approvals, or a manager sends
+  "grant SSH access to @person", and the grant then appears in "show SSH access".
+- These cases are defined, not claimed as executed.

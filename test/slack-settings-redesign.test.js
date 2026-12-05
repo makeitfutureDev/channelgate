@@ -92,25 +92,31 @@ test("organization variables are admin-only; personal ones belong to the viewer"
 });
 
 test("connections save and remove per scope, never echo a token, and refuse what is wrong under its field", async () => {
-  assert.equal((await saveSettingsForm("composio:c", { label: "Team", token: "" }, await ctx())).field, "token", "a first save needs the token");
-  assert.match((await saveSettingsForm("composio:c", { label: "Team", token: "ck_channel_secret_1234" }, await ctx())).notice, /Composio account/);
+  // The conversation's shared connections are a manager's call (test/channel-connections.test.ts
+  // covers who may); this channel is managed by admins, so an admin drives the flow.
+  const manager = async () => ctx({ clicker: "U_ADMIN", userIsAdmin: true });
+  assert.equal((await saveSettingsForm("composio:c", { label: "Team", token: "" }, await manager())).field, "token", "a first save needs the token");
+  assert.match((await saveSettingsForm("composio:c", { label: "Team", token: "ck_channel_secret_1234" }, await manager())).notice, /Composio account/);
   assert.equal((await meta()).composioToken, "ck_channel_secret_1234");
   assert.equal((await meta()).composioTokenLabel, "Team");
   // A label-only save keeps the token.
-  await saveSettingsForm("composio:c", { label: "Ops", token: "" }, await ctx());
+  await saveSettingsForm("composio:c", { label: "Ops", token: "" }, await manager());
   assert.equal((await meta()).composioToken, "ck_channel_secret_1234");
   assert.equal((await meta()).composioTokenLabel, "Ops");
-  assert.match(await removeSettingsForm("composio:c", await ctx()), /Removed the channel's Composio token/);
+  // A member who does not manage the channel can neither replace nor remove it.
+  await assert.rejects(saveSettingsForm("composio:c", { label: "Mine", token: "ck_member_secret_9999" }, await ctx()), /managers or an admin can change its shared connections/);
+  await assert.rejects(removeSettingsForm("composio:c", await ctx()), /managers or an admin can change its shared connections/);
+  assert.equal((await meta()).composioToken, "ck_channel_secret_1234");
+  assert.match(await removeSettingsForm("composio:c", await manager()), /Removed the channel's Composio token/);
   assert.equal((await meta()).composioToken, "");
 
-  const badMake = await saveSettingsForm("make:c", { url: "https://evil.example/mcp", token: "make-key-123456" }, await ctx());
+  const badMake = await saveSettingsForm("make:c", { url: "https://evil.example/mcp", token: "make-key-123456" }, await manager());
   assert.equal(badMake.field, "url");
-  await saveSettingsForm("make:c", { url: "https://eu1.make.com/mcp/server/abc-1", token: "make-key-123456" }, await ctx());
+  await saveSettingsForm("make:c", { url: "https://eu1.make.com/mcp/server/abc-1", token: "make-key-123456" }, await manager());
   assert.equal((await meta()).makeToolboxKey, "make-key-123456");
-  await removeSettingsForm("make:c", await ctx());
+  await assert.rejects(removeSettingsForm("make:c", await ctx()), /managers or an admin can change its shared connections/);
+  await removeSettingsForm("make:c", await manager());
   assert.equal((await meta()).makeToolboxUrl, "");
-
-
 });
 
 test("a conversation's custom MCP servers need a manager; the viewer's own do not", async () => {

@@ -475,7 +475,7 @@ Synchronize configured sources now.
 
 **Scope and result:** Creates a personal token for the skill catalog's MCP endpoint and returns its value once with client connection instructions. It acts as the requester: organization skills, skills of channels that admit them, and their personal skills. Read, proposal, and edit rights follow the same access rules; library export is unavailable.
 
-**Restrictions:** Requires an approved person acting from their own message, never an HTTP API run. At most five active tokens per person. Copy the value securely; it cannot be shown again.
+**Restrictions:** Requires an approved person, and works only in a turn they started by writing in the conversation: a schedule, a loop, a background agent, a follow-up the gateway started, an HTTP API run, a voice or relayed request and an SSH session are refused with the reason. Every creation is announced in the thread (who, the token's name and id, never its value). At most five active tokens per person. Copy the value securely; it cannot be shown again.
 
 ## list_my_skill_tokens
 

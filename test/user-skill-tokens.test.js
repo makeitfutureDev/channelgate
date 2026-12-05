@@ -63,7 +63,8 @@ async function searchNames(client) {
   return JSON.parse(textOf(await client.callTool({ name: "library_search_skills", arguments: {} }))).items.map((i) => i.name).sort();
 }
 function toolsFor(authorId, { channelId = "C_TOK_MINE", slug = mine.slug, trusted = true } = {}) {
-  const ctx = ctxFromClaims({ channelId, slug, authorId, threadKey: "1700000000.000001", principalTrusted: trusted, engine: "claude" });
+  // A person's own foreground turn: the only run that may create a token (credential-tools.ts).
+  const ctx = ctxFromClaims({ channelId, slug, authorId, threadKey: "1700000000.000001", principalTrusted: trusted, engine: "claude", origin: "slack_foreground" });
   const map = new Map();
   registerSkillTools({ registerTool: (name, _def, handler) => map.set(name, handler) }, ctx);
   return map;

@@ -2,6 +2,31 @@
 
 ## 0.7.1 — in development
 
+- Audit: refused Run API starts now appear in Activity with their status and a redacted reason,
+  including keyed triggers refused while chat is disconnected. Slack admin disconnect/reconnect
+  actions now record the same platform connection events as the other chat systems.
+
+- Tokens: asking the agent for an API token or a skill catalog token (`create_api_token`,
+  `create_my_skill_token`) now works only in a turn you started by writing in the conversation.
+  A schedule, a loop, a background agent, a follow-up the gateway started, a run started through
+  the HTTP run API, a voice or relayed request and an SSH session are refused, with the reason
+  and what to do instead. Every token the agent creates is announced in the thread: who created
+  it, its name and id, never its value. Listing and revoking are unchanged, and so are tokens
+  created from Slack Settings or the Activity dashboard.
+- Settings: a conversation's shared Composio account and its Make toolbox can be set, replaced
+  or removed only by the conversation's managers or an admin (in a direct message, by its
+  owner), in Slack Settings, the Microsoft Teams and Google Chat settings and the private
+  browser settings. Everyone else still sees whether each is connected, without the controls.
+  The same applies to a thread's own connection in Teams and Google Chat. Your own account under
+  You is unchanged. In a channel that only admins manage, members who set these before now ask
+  an admin or a manager.
+- SSH access: "enable SSH access for me" is immediate only for an admin, a channel manager and
+  the owner of a direct message. Anyone else's request, a named guest's included, posts an
+  approval card in the thread, and the access is enabled when a channel manager or an admin
+  approves it; the requester cannot approve their own, and Auto mode does not. This is asked
+  every time someone without access asks, so access that was removed does not come back
+  without a new approval. Removing your own access and registering keys stay immediate.
+
 - Licensing: a signed license can now name the installation and the license key it is for
   (`installationId`, `keyHash`). A gateway that receives one for another installation or key
   ignores it and says so on the License card; an offline payload for another installation is

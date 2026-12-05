@@ -1038,7 +1038,7 @@ export function createSettingsRouter({
       const manager = transports?.[id];
       if (!manager) return res.status(404).json({ error: `unknown platform "${id}"` });
       const snapshot = await manager.disconnect();
-      await logEvent("platform_disconnect", { platform: id });
+      await logEvent("platform_disconnect", { platform: id, status: snapshot.status });
       res.json({ ok: true, connection: snapshot });
     } catch (e) {
       next(e);
@@ -1050,6 +1050,7 @@ export function createSettingsRouter({
       if (!slack) return res.status(400).json({ error: "slack manager unavailable" });
       if (!hasSlackConfig()) return res.status(400).json({ error: "Slack tokens not set" });
       const snap = await slack.connect(resolveSlackConfig());
+      await logEvent("platform_connect", { platform: "slack", status: snap.status });
       res.json({ ok: true, slack: snap });
     } catch (e) {
       next(e);
@@ -1059,7 +1060,9 @@ export function createSettingsRouter({
   router.post("/slack/disconnect", async (_req, res, next) => {
     try {
       if (slack) await slack.disconnect();
-      res.json({ ok: true, slack: slack?.snapshot?.() ?? { status: "disconnected", connected: false } });
+      const snap = slack?.snapshot?.() ?? { status: "disconnected", connected: false };
+      await logEvent("platform_disconnect", { platform: "slack", status: snap.status });
+      res.json({ ok: true, slack: snap });
     } catch (e) {
       next(e);
     }

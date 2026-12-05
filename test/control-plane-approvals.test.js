@@ -126,6 +126,44 @@ test("the executor checks the clicker's tier: owner, member, manager", async () 
   }
 });
 
+test("a card stricter than who may ask: the requester is held to their own tier, the clicker to the card's", async () => {
+  // A person's own SSH access (mcp/gateway-server.js): anyone admitted may ask, one of the
+  // channel's managers clicks. The saved call records requesterTier "" for exactly that.
+  cp.__resetControlPlaneApprovals();
+  const calls = [];
+  cp.setControlPlaneInvoker(async (call) => { calls.push(call); return { ok: true, text: "✅ may now SSH" }; });
+  const before = await getChannelMeta(SLUG);
+  try {
+    await saveChannelMeta(SLUG, { ...before, manageAccess: "admins", access: "approved" });
+    const action = cp.buildControlPlaneAction({ ...ctx, createdBy: MEMBER }, { tool: "grant_channel_ssh", args: {}, tier: "manage", requesterTier: "" });
+    assert.equal(action.requesterTier, "");
+    assert.equal(action.tier, "manage");
+    const record = { id: "s1", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: MEMBER, action };
+    // The requester's own click and a fellow member's are not a manager's.
+    for (const clicker of [MEMBER, OTHER, STRANGER]) {
+      assert.match((await cp.executeControlPlaneApproval({ ...record, decidedBy: clicker })).error, /Only one of this channel's managers \(or an admin\) can approve this/);
+    }
+    assert.equal(calls.length, 0);
+    // A manager's click applies it AS the non-manager requester.
+    const applied = await cp.executeControlPlaneApproval({ ...record, decidedBy: ADMIN });
+    assert.equal(applied.ok, true, applied.error);
+    assert.deepEqual(calls.map((c) => [c.tool, c.authorId, c.approvedBy]), [["grant_channel_ssh", MEMBER, ADMIN]]);
+    // Without the recorded requester tier the same row would demand a manager of the requester.
+    const { requesterTier: _dropped, ...strict } = action;
+    assert.match((await cp.executeControlPlaneApproval({ ...record, action: strict, decidedBy: ADMIN })).error, /requester no longer manages this channel/);
+    // The requester must still be allowed here when the click lands.
+    await saveChannelMeta(SLUG, { ...(await getChannelMeta(SLUG)), access: "admins" });
+    assert.match((await cp.executeControlPlaneApproval({ ...record, decidedBy: ADMIN })).error, /requester is no longer authorized in this channel/);
+    assert.equal(calls.length, 1);
+    // Equal tiers are not recorded twice, and an unknown requester tier is refused when built.
+    assert.equal(Object.hasOwn(cp.buildControlPlaneAction(ctx, { tool: "set_channel_bash", args: {}, tier: "manage", requesterTier: "manage" }), "requesterTier"), false);
+    assert.throws(() => cp.buildControlPlaneAction(ctx, { tool: "x", tier: "manage", requesterTier: "root" }), /Unknown requester tier/);
+  } finally {
+    cp.__resetControlPlaneApprovals();
+    await saveChannelMeta(SLUG, before);
+  }
+});
+
 test("the action key tells exact calls apart and ignores argument order", () => {
   const base = cp.buildControlPlaneAction(ctx, { tool: "add_org_skills", args: { slugs: ["a", "b"] }, tier: "admin" });
   assert.equal(approvalActionKey(base), approvalActionKey({ ...base }));

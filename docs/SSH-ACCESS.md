@@ -48,8 +48,9 @@ Developers can open a real SSH session — terminal, VS Code Remote-SSH, sftp, p
 inside the channel container selected for their current role, matching their own ordinary chat
 turns, without any account on the gateway host and without any container ever listening on a
 port. One key per person,
-registered once from chat; users enable their own access per channel without manager or admin
-approval; the container stays up for as long as a session is open.
+registered once from chat; an admin, a channel manager and the owner of a direct message enable
+their own access per channel at once, and anyone else's request waits for a manager's approval
+card; the container stays up for as long as a session is open.
 
 ## How it works
 
@@ -121,14 +122,31 @@ yet, and `show_channel_ssh` names the installer.
    "add my SSH key `ssh-ed25519 AAAA… me@laptop`" (the `.pub` line, never the private key). The
    assistant answers with the SHA256 fingerprint. Keys are per person, up to five, and a key can
    belong to one account only.
-2. **Enable your own access**: say "enable SSH access for me" in that channel. Anyone already
-   allowed there, including a named guest, can use `grant_channel_ssh` with no `user` argument
-   (or their own id/mention), with no manager or admin approval. Personal key registration and
-   removal also need no approval. Grants are per channel, audited as `channel_meta_changed`
-   (`sshUsers`), and never admit someone the channel's access policy would refuse. Managers
-   can still grant or revoke access for other people; that is automatic for a manager (since
+2. **Ask for your own access**: say "enable SSH access for me" in that channel
+   (`grant_channel_ssh` with no `user` argument, or your own id/mention). Anyone already allowed
+   there may ask, a named guest included. What happens next depends on who you are there
+   (since 2026-12-05):
+   - an **admin**, one of the channel's **managers** (Settings → Access → who may manage: an
+     approved member where the channel is managed by its members, a listed person where it is
+     managed by a list) and the **owner of a direct message** get it at once;
+   - **anyone else** — a member of a channel only admins or a list manage, and every named
+     guest — is told the request is *awaiting approval*. The exact call is saved with no
+     deadline and survives a restart; an approval card is posted in the thread, and the gateway
+     applies the grant when one of the channel's managers (or an admin) approves it. The
+     requester's own click does not count, Auto mode never answers it, and the grant is refused
+     at the click if the requester has lost access to the channel meanwhile. A manager can also
+     skip the card and grant directly ("grant SSH access to @person"). On a chat connection that
+     cannot deliver clickable cards, that direct grant, or the admin UI's pending approvals list, is how
+     it is approved.
+   The rule is asked on every request by someone who holds no grant, not only the first: after
+   your access is removed, getting it back is a new request. Personal key registration and
+   removal need no approval (a key alone opens nothing). Grants are per channel, audited as
+   `channel_meta_changed` (`sshUsers`) plus `ssh_self_grant_approved` (requester and approver)
+   when a card was approved, and never admit someone the channel's access policy would refuse.
+   Managers grant or revoke access for other people; that is automatic for a manager (since
    2026-10-07) and refused for anyone else.
-   To remove your own access, say "remove my SSH access" (`revoke_channel_ssh`, no `user`).
+   To remove your own access, say "remove my SSH access" (`revoke_channel_ssh`, no `user`);
+   that is always immediate.
 3. **Connect**: "show SSH access" in the channel prints the block to paste into `~/.ssh/config`:
 
    ```
@@ -423,8 +441,8 @@ ended); `show_channel_ssh` lists the live ones.
   leaves this out on purpose — a guessed path would lock out exactly those agent-only setups.
 - *"this SSH key is not registered"* — register it from chat; the key must be the same one the
   ssh client offers (`ssh -v` shows which).
-- *"you have no SSH grant on …"* — say "enable SSH access for me" in that channel; no manager
-  or admin approval is needed.
+- *"you have no SSH grant on …"* — say "enable SSH access for me" in that channel. A manager or
+  admin gets it at once; anyone else's request waits for a manager's approval card (step 2).
 - *"the gateway attach socket is unavailable"* — the daemon is down, or the installer ran with a
   different `CG_SSH_DIR` than the daemon's `CHANNELGATE_SSH_DIR`.
 - *Attach fails with `ENOENT` although the daemon looks healthy* (`ss -xl` still lists

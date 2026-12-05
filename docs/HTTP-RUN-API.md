@@ -20,6 +20,14 @@ admins also see and revoke every token on the Admin UI → API page. A channel t
 - is shown **once**, stored only as a hash, and stops working the moment it is revoked (401);
 - can read the status of, list, and stop only the runs of its own conversation.
 
+Asking the agent works only in a turn you started by writing in that conversation (since
+2026-12-05). A token outlives the run that made it and keeps acting as its owner, so
+`create_api_token` is refused, with the reason, in a schedule, a loop, a background agent, a
+follow-up the gateway started on its own, a run started through this API, a voice or relayed
+request and an SSH session; `list_api_tokens` and `revoke_api_token` still work there. Every
+token the agent creates is announced in the thread it was asked in — who created it, its name
+and id, never its value — so the other people in the conversation see it and can have it revoked.
+
 ### Deprecated: the organization-wide key
 
 The admin **API** page shows the organization-wide key only when one is configured. Existing automations can continue using it. It is
