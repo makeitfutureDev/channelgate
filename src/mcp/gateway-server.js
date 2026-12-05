@@ -22,7 +22,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { getChannelMeta, getUser, isAdmin, isApproved } from "../config/store.js";
 import { listForChannel } from "../config/schedules.js";
-import { canManage, isApiPrincipal, isAgentPrincipal, isAuthorized } from "../gateway/modes.js";
+import { canManage, channelMode, isApiPrincipal, isAgentPrincipal, isAuthorized } from "../gateway/modes.js";
+import { effectiveMeta } from "../gateway/effective-meta.js";
 import { isInteractiveOrigin } from "../gateway/origins.ts";
 import { getEngine as getDefaultEngine } from "../config/settings.js";
 import { gatewayRoot } from "../config/paths.js";
@@ -460,8 +461,14 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
     // handler keeps the Enterprise entitlement check and refuses a list that excludes the license
     // the channel runs on.
     ["set_channel_approved_harnesses", { authz: "admin", precheck: postureRun, details: AUTOMATIC }],
-    ["set_channel_bash", { authz: "manage", precheck: postureRun, details: AUTOMATIC }],
-    ["set_channel_auto_mode", { authz: "manage", precheck: postureRun, details: AUTOMATIC }],
+    // Shell access IS the mode, and the mode, Auto and Lean of a shared conversation are an
+    // organization admin's (src/gateway/settings/posture.ts). Turning shell access off in an
+    // Admin-mode conversation LEAVES Admin mode, which the agent does only through the same
+    // admin card as set_channel_admin_mode: the card is posted here, and its click is applied as
+    // the run the settings layer accepts (origin "approval").
+    ["set_channel_bash", { authz: "admin", precheck: postureRun, details: async ({ enabled }) => (!enabled && channelMode(effectiveMeta((await loadMeta()) || {})) === "admin"
+      ? "Turn shell access OFF for this channel: this LEAVES Admin mode (no sandbox, no prompts for admin authors) and makes the channel Read-only." : null) }],
+    ["set_channel_auto_mode", { authz: "admin", precheck: postureRun, details: AUTOMATIC }],
     ["set_channel_skill_swap", { authz: "manage", precheck: postureRun, details: AUTOMATIC }],
     ["set_channel_agent_profile", { authz: "manage", details: AUTOMATIC }],
     // The folder is contained to the allowlisted root (web/security.js), so it cannot point at

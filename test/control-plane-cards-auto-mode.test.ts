@@ -55,6 +55,7 @@ const NEEDS_A_PREPARED_FIXTURE: Record<string, string> = {
   call_user: "needs a registered iPhone and a live call slot (incoming-call tests)",
   create_public_file_link: "the file must exist in the work folder; an inline card (public-file-links tests)",
   grant_channel_ssh: "only a member's request for their OWN access posts a card (ssh-self-grant.test.ts drives it)",
+  set_channel_bash: "only shell access off in an Admin-mode conversation posts a card: it leaves Admin mode (mcp-control-plane-approval.test.js drives it)",
 };
 
 let place: ListingPlace;

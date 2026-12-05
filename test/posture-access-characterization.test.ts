@@ -75,7 +75,7 @@ function expectedAfter(tool: string, enabled: boolean, flags: Flags): Flags | nu
   }
   if (tool === "set_channel_bash") {
     if (enabled) return mode === "admin" ? flags : { adminMode: false, allowBash: true, autoMode: flags.autoMode };
-    if (mode === "admin") return null; // leaving Admin mode through the agent needs the card
+    if (mode === "admin") return null; // leaving Admin mode through the agent needs the card (the gate posts it: test/mcp-control-plane-approval.test.js)
     return mode === "read" ? flags : READ;
   }
   if (enabled) return mode === "read" ? { adminMode: false, allowBash: true, autoMode: true } : { ...flags, autoMode: true };

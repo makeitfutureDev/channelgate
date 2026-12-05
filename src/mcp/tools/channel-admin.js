@@ -207,9 +207,9 @@ export function register(server, ctx) {
 
   server.registerTool(
     "set_channel_bash",
-    audience("manager", {
+    audience("admin", {
       description:
-        "ADMINS / CHANNEL MANAGERS. Turn shell access on or off for this channel. With it ON, the agent can use Bash " +
+        "ADMIN ONLY. Turn shell access on or off for this channel. With it ON, the agent can use Bash " +
         "and file-edit tools inside this channel's container. The tool preset does not add host mounts; " +
         "filesystem visibility follows the current resolved runtime, including any separately configured " +
         "Admin/Full-access operator-home grant. Network policy is a separate channel setting. " +
@@ -217,7 +217,7 @@ export function register(server, ctx) {
       inputSchema: { enabled: z.boolean() },
     }),
     async ({ enabled }) => {
-      if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its shell access.");
+      if (!(await requireAdmin())) return text("Only admins can change this channel's shell access.");
       // Shell access is the mode: on is Worker (Admin already has it), off is Read-only (which clears Auto).
       const result = await changePosture((meta) => (enabled && channelMode(meta) === "admin" ? [] : [{ key: POSTURE_MODE, value: enabled ? "worker" : "read" }]));
       return postureAnswer(result,
@@ -298,16 +298,16 @@ export function register(server, ctx) {
 
   server.registerTool(
     "set_channel_auto_mode",
-    audience("manager", {
+    audience("admin", {
       description:
-        "ADMINS / CHANNEL MANAGERS. Turn AUTO MODE on or off for this channel. With it ON, the agent works " +
+        "ADMIN ONLY. Turn AUTO MODE on or off for this channel. With it ON, the agent works " +
         "autonomously: engine tool permission prompts are auto-approved and workspace writes are enabled. " +
         "The channel's container remains the boundary; resolved mounts and network policy are separate. " +
         "Explicit control-plane sign-offs still require their authorized human decision. Effective next message.",
       inputSchema: { enabled: z.boolean() },
     }),
     async ({ enabled }) => {
-      if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its auto mode.");
+      if (!(await requireAdmin())) return text("Only admins can change this channel's auto mode.");
       const result = await changePosture(() => [{ key: POSTURE_AUTO, value: Boolean(enabled) }]);
       return postureAnswer(result,
         enabled

@@ -184,7 +184,7 @@ test("each caller is offered the tools of the audiences they belong to, on every
     const member = await of("member in a channel");
     const direct = await of("member in their own direct message");
     const restricted = (who: string) => admin.registered.filter((name) => admin.audiences.get(name) === who);
-    assert.ok(restricted("admin").length >= 25 && restricted("manager").length >= 8, `${place.platform}: the restricted tools are registered`);
+    assert.ok(restricted("admin").length >= 27 && restricted("manager").length >= 6, `${place.platform}: the restricted tools are registered`);
     assert.deepEqual(admin.listed, admin.registered, `${place.platform}: an admin is offered every tool`);
     assert.deepEqual(manager.listed, admin.registered.filter((name) => admin.audiences.get(name) !== "admin"), `${place.platform}: a manager loses the admin tools only`);
     for (const view of [member, direct]) {
@@ -244,8 +244,11 @@ test("a hidden tool answers in words; only a name nothing registers gets the pro
     assert.equal(bodyText(restart), "🚫 Only admins can run `restart_gateway`. Nothing was changed.");
     const license = await client.callTool({ name: "set_license_key", arguments: { key: "cg_live_example" } });
     assert.equal(bodyText(license), "🚫 Only admins can run `set_license_key`. Nothing was changed.");
+    // A shared conversation's mode and Auto are an organization admin's (src/gateway/settings/posture.ts).
     const auto = await client.callTool({ name: "set_channel_auto_mode", arguments: { enabled: true } });
-    assert.equal(bodyText(auto), "🚫 Only this channel's managers (or an admin) can run `set_channel_auto_mode`. Nothing was changed.");
+    assert.equal(bodyText(auto), "🚫 Only admins can run `set_channel_auto_mode`. Nothing was changed.");
+    const swap = await client.callTool({ name: "set_channel_skill_swap", arguments: { enabled: true } });
+    assert.equal(bodyText(swap), "🚫 Only this channel's managers (or an admin) can run `set_channel_skill_swap`. Nothing was changed.");
     const browse = await client.callTool({ name: "list_folders", arguments: {} });
     assert.equal(bodyText(browse), "Only admins can browse the host filesystem.");
     // What the MCP SDK itself says for a name with no registration: never the answer for a hidden tool.
