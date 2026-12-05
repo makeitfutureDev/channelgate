@@ -7688,9 +7688,13 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   command to the daemon (which outlives the one-shot `claude -p` subprocess); on completion the
   daemon re-injects a turn into the same thread (same session resumes with full context) and posts
   the continuation — no lost work, no "I'll continue automatically" dead-ends. → TEST-PLAN: Automation.
-- Background jobs survive a daemon restart: each job is persisted in SQLite's `bg_jobs` table; on boot
-  a still-running job is watched to completion, and one that exited while the daemon was down gets a
-  forced "interrupted by restart" continuation — a thread never silently stalls.
+- Background jobs survive a daemon restart: each job is persisted in SQLite's `bg_jobs` table. On
+  boot, every still-running job is watched before recovery waits for a completion reply or model
+  continuation from another job. A container job that already exited keeps its recorded success
+  or failure from its wrapper's durable exit marker. Without that evidence, recovery reports an
+  unknown result; it never assumes success or reruns the job. Recovery deliveries retain their
+  ordering for already-finished jobs; live-job completion proceeds independently.
+  → TEST-PLAN: Background recovery ordering.
 - **Container-only runtime settings.** Settings expose the CLI, image, idle/container limits,
   resource caps and optional Full-access home mount. There is no host runtime switch or Claude
   subscription-token field. Boundary validation rejects invalid CLI argument values before save.

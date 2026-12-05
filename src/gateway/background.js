@@ -1024,8 +1024,8 @@ export class BackgroundJobs {
   // Boot recovery: read the persisted job list and reconcile each against reality.
   //  - Pending delivery → it finished before the restart but its thread was never told; redeliver.
   //  - PID still alive AND still ours → the job outlived the restart; watch it, then continue.
-  //  - PID gone (or recycled onto a stranger) → it finished (or died) while the daemon was down;
-  //    force the continuation now with an "interrupted by restart" note so the thread never stalls.
+  //  - PID gone (or recycled onto a stranger) → preserve a verified container exit marker when
+  //    available; otherwise continue with an unknown outcome so the thread never stalls.
   async recover() {
     try {
       await this._recoverJobs();
@@ -1072,6 +1072,10 @@ export class BackgroundJobs {
         try { rec.lease = rec.target.runtime.acquireLease(rec.target, { kind: "job", id: rec.runtime.runId || rec.id }); } catch { /* the watch still runs */ }
       }
     }
+    // Establish supervision for every live job before a delivery can await a whole model turn.
+    // Keep recovery deliveries ordered, but never let an earlier continuation hide later work
+    // until it exits (or exceeds its cap) without a watcher.
+    const deliveries = [];
     for (const rec of recs) {
       // A row that recorded a non-host runtime needs its target rebuilt before anything can be
       // asked about it: its pid belonged to a client process that died with the old daemon, and
@@ -1098,7 +1102,7 @@ export class BackgroundJobs {
         }
         // The job already ran to completion; only its notice/continuation is outstanding.
         await logEvent("bg_recover_redeliver", { id: rec.id, slug: rec.slug, attempts: rec.deliveryAttempts || 0 });
-        await this._deliver(rec);
+        deliveries.push(() => this._deliver(rec));
       } else if (await this._jobAlive(rec)) {
         await logEvent("bg_recover_watch", { id: rec.id, slug: rec.slug, pid: rec.pid, runtime: rec.runtime?.backend || "host" });
         // Still running after a restart: live work again, for the egress proxy's swap gate.
@@ -1106,18 +1110,23 @@ export class BackgroundJobs {
         // It keeps the lease taken before this loop (the pre-pass above) until _finish.
         this._watchByProbe(rec, { recovered: true });
       } else {
-        // Already tracked above, so _finish's guard passes → force the continuation.
-        await logEvent("bg_recover_interrupted", { id: rec.id, slug: rec.slug });
+        // A container wrapper may already have completed while the daemon was down. Its
+        // durable exit marker is the same evidence the live poller uses; a missing marker or
+        // an unresolvable runtime stays unknown, never an inferred success from a dead pid.
+        const exitCode = rec.runtimeChild ? parseContainerJobExit(await this._tailFromLog(rec.logFile)) : null;
+        await logEvent(exitCode == null ? "bg_recover_interrupted" : "bg_recover_finished", { id: rec.id, slug: rec.slug });
         const durMs = Date.now() - (rec.startedAt || Date.now());
-        await this._finish(rec, {
-          outcome: {
+        deliveries.push(() => this._finish(rec, {
+          code: exitCode,
+          outcome: exitCode != null ? describeProcessOutcome({ code: exitCode }) : {
             ok: null,
             kind: "restart_unknown",
             summary: `was no longer running after the gateway restart, so its result could not be confirmed after ${fmtDur(durMs)}`,
           },
-        });
+        }));
       }
     }
+    for (const deliver of deliveries) await deliver();
   }
 
   // Rebuild the runtime target a recovered row was spawned into, so its process group can be
