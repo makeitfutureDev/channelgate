@@ -22233,7 +22233,14 @@ Review follow-ups (0.7.3): in a Teams **group chat** a schedule's card is bound 
 requester's reply quoting the card continue the run in that session, a plain message and another
 member's quote leave the form pending. A schedule's continuation whose access re-check refuses
 (Teams and Google Chat) posts Slack's "The submitted answers were not run…" sentence, never the
-raw error, calls no diagnosis hook and writes no `run_error`. On Google Chat an admin's Submit
+raw error, calls no diagnosis hook and writes no `run_error`; the sentence appears exactly once
+on each chat system and the conversation's Activity row ends `idle`. The shared lifecycle's side
+is `test/turn-lifecycle.test.ts` (a `TurnRefusal` stops progress, closes the record as `refused`
+and is said once; no hold, no harness-switch card, no audit event, no diagnosis; a stop or a
+steer comes first) and `test/conversation-turn-forced-exit.test.ts` (the Teams and Google Chat
+surface answers `QuestionAccessLost` with the sentence in place of the working line and ends
+`{ skipped: "question-access" }`, also with the harness-switch card on; during the daemon's
+final sweep it rethrows and says nothing). On Google Chat an admin's Submit
 for a requester known only by a synthetic id is refused privately with the requester-only
 sentence before any draft or audit row is written, and the admin's Cancel still settles the card.
 Restart (0.7.3): a reply closes the form that was up, its run asks a new form, and the reply's

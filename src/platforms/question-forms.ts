@@ -43,6 +43,7 @@ import { platformOfConversation } from "./ids.js";
 import { platformOr, platformSupports } from "./registry.js";
 import { rememberReplySession } from "./reply-sessions.js";
 import { readUiSubmission, UiSubmissionError, type UiForm, type UiNotice, type UiRawSubmission } from "./ui-intent.ts";
+import { TurnRefusal } from "../gateway/turn-refusal.ts";
 
 export const QUESTION_SUBMIT_ACTION = "questions.submit";
 export const QUESTION_CANCEL_ACTION = "questions.cancel";
@@ -93,9 +94,10 @@ export interface QuestionSurface {
 
 // A schedule's form is run only while its requester still has access: re-checked once the run
 // holds the fire's session (gateway/run.js). A refusal there is an authorization answer, not a
-// failed run — the turn says Slack's sentence and nothing is diagnosed (conversation-turn.ts).
-export class QuestionAccessLost extends Error {
-  constructor(cause?: unknown) { super(QUESTION_ACCESS_LOST_TEXT, { cause }); this.name = "QuestionAccessLost"; }
+// failed run — a turn refusal, which the shared turn lifecycle answers with Slack's sentence and
+// neither audits as an error nor diagnoses (gateway/turn-refusal.ts, gateway/turn-lifecycle.ts).
+export class QuestionAccessLost extends TurnRefusal {
+  constructor(cause?: unknown) { super("question-access", QUESTION_ACCESS_LOST_TEXT, { cause }); this.name = "QuestionAccessLost"; }
 }
 export async function verifyQuestionContinuation(record: QuestionRecord, connector: unknown): Promise<void> {
   try { await assertQuestionAccess(record, connector); }

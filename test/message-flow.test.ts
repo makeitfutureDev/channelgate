@@ -91,7 +91,7 @@ type Answer = { content: string };
 function surface(order: string[], send: () => Promise<unknown>, more: Record<string, unknown> = {}) {
   return {
     client: {}, progress: { stop: async () => {} }, record: { settle: (end: string) => { order.push(`record ${end}`); } },
-    interruption: () => null, interrupted: () => "interrupted", forcedExit: () => "exit",
+    interruption: () => null, interrupted: () => "interrupted", forcedExit: () => "exit", refused: () => "refused",
     reportFailure: (error: unknown) => { order.push(`reported ${(error as Error).message}`); },
     end: (end: string) => end,
     queueMemoryReview: () => null, diagnoseRunError: () => null,

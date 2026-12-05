@@ -293,6 +293,13 @@ export function conversationTurn({
         // The durable row decides what the next start does with this turn: it stays `running`
         // only if the turn rethrows.
         forcedExit(err) { throw err; },
+        // The refusal's sentence replaces the working line, as an ordinary reply: the thread is
+        // idle, not failed (a schedule's form whose requester lost access, question-forms.ts).
+        async refused(refusal) {
+          noteOutcome("idle");
+          await deliver(connector, message, lane.placeholder, refusal.message, rememberReply).catch(() => {});
+          return { skipped: refusal.kind };
+        },
         failed(err) {
           noteOutcome("error");
           noteFailure(err);

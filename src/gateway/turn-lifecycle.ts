@@ -1,7 +1,7 @@
 // The lifecycle of one foreground chat turn around its run, written ONCE for every chat system and
 // driven by `processTurn` (gateway/message-flow.ts): when the run audit events are written, what a
-// failed run becomes (a steer, a stop, the daemon's forced exit, a held message, the "ask before
-// switching harness" card, or an error the person is told about), usage banking, the durable
+// failed run becomes (a steer, a stop, the daemon's forced exit, a refusal in words, a held
+// message, the "ask before switching harness" card, or an error the person is told about), usage banking, the durable
 // delivery of the answer, and what a delivered answer starts (session context, the quiet-thread
 // nudge, the follow-up digest, the background memory review, loop arming).
 //
@@ -16,6 +16,7 @@ import { deliverTurnAnswer, type SavedAnswer } from "./turn-answer.ts";
 import { diagnoseTurnRunError, logRunAskSwitch, logRunDone, logRunError, logRunStart, queueTurnMemoryReview, type TurnIdentity, type TurnMemoryReview } from "./turn-hooks.ts";
 import { recordSessionContext } from "./session-context.ts";
 import { isForceStopping } from "./shutdown.js";
+import { TurnRefusal } from "./turn-refusal.ts";
 import { noteBotReply } from "./nudges.js";
 import { createUsageBank } from "./usage.js";
 import type { Handled } from "./message-flow.ts";
@@ -63,7 +64,7 @@ export function auditTurnStart<Before, Prepared>(facts: TurnFacts, start: TurnSt
 export type TurnEnd = "held" | "asked" | "failed";
 // Why the durable record of the accepted message is closed. A surface whose record closes on its
 // own when the turn returns (the durable inbox) acts on the ends that must not wait for that.
-export type RecordEnd = "interrupted" | TurnEnd | "undelivered" | "delivered";
+export type RecordEnd = "interrupted" | "refused" | TurnEnd | "undelivered" | "delivered";
 
 // One usage row per turn, whichever branch banks it first.
 export type TurnUsageBank<Answer> = (answer: Answer) => Promise<unknown>;
@@ -116,6 +117,9 @@ export interface TurnSurface<Prepared, Answer extends TurnAnswer, Result> {
   // The final sweep of a daemon exit ended the run. The durable record decides what the next
   // start does with it: Slack leaves its row and stays quiet, the durable inbox needs the throw.
   forcedExit: (error: unknown) => Awaitable<Result>;
+  // The run refused the turn with an answer in words (gateway/turn-refusal.ts): say the refusal's
+  // message once, as an ordinary reply. Not a failure — nothing is audited or diagnosed after it.
+  refused: (refusal: TurnRefusal) => Awaitable<Result>;
   // The message is held to run again later instead of failing (Slack's membership gate).
   hold?: (error: unknown) => Awaitable<boolean>;
   // A real failure: the surface's log line and Activity row.
@@ -140,7 +144,8 @@ export interface TurnSurface<Prepared, Answer extends TurnAnswer, Result> {
 }
 
 // The run (or its preparation) threw. Decide what that is, in one order for every surface:
-// a steer, a stop, the daemon's exit, a held message, a question for the person, a failure.
+// a steer, a stop, the daemon's exit, a refusal in words, a held message, a question for the
+// person, a failure.
 export async function settleRunError<Prepared, Answer extends TurnAnswer, Result>(
   error: unknown, facts: TurnFacts, surface: TurnSurface<Prepared, Answer, Result>,
 ): Promise<Result> {
@@ -153,6 +158,13 @@ export async function settleRunError<Prepared, Answer extends TurnAnswer, Result
   // A transient shutdown error is not an answer, and neither is a harness-switch card for a
   // failure the exit caused: this branch comes before the ask.
   if (isForceStopping()) return surface.forcedExit(error);
+  // The run declined the turn in words (a schedule's question form whose requester lost access
+  // while the answers waited): an authorization answer, not a failed run. Nothing ran and nothing
+  // will, so the record closes; no `run_error`, no root-cause thread, no harness-switch card.
+  if (error instanceof TurnRefusal) {
+    surface.record.settle("refused");
+    return surface.refused(error);
+  }
   if (await surface.hold?.(error)) {
     surface.record.settle("held");
     return surface.end("held", error);

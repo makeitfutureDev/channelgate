@@ -6320,7 +6320,15 @@ same capability, in each chat system's own words.
   creator lost access between the answer and the run (the re-check above), the thread gets
   Slack's sentence — "The submitted answers were not run because the requester no longer has
   access or access could not be verified." — and the refusal is not recorded as a run error and
-  opens no self-diagnosis (`QuestionAccessLost`, `src/platforms/conversation-turn.ts`).
+  opens no self-diagnosis. It is a **refusal in words** of the shared turn lifecycle
+  (`QuestionAccessLost` is a `TurnRefusal`, `src/gateway/turn-refusal.ts`): after a stop, a steer
+  and the daemon's exit, and before a held message, the harness-switch card and a reported
+  failure, `settleRunError` (`src/gateway/turn-lifecycle.ts`) stops progress, closes the durable
+  record and has the surface's `refused` port say the sentence once in place of the working
+  line; the thread's Activity row ends idle, and no `run_error`, harness-switch card, root-cause
+  thread or memory review follows. Every chat system supplies that port. Slack re-checks the
+  requester itself before the run and answers there with the same sentence
+  (`src/slack/message-pipeline.js`), so its behaviour is unchanged and nothing is said twice.
 - **A restart does not close a form nobody answered (0.7.3).** When the gateway restarted between
   a turn asking a form and that turn ending, the one re-run of the person's message used to treat
   itself as a typed reply and closed the new form as "Continued with your reply in the thread".

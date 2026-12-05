@@ -1009,6 +1009,17 @@ test("Teams and Google Chat: a schedule's form whose requester lost access befor
   assert.equal(getQuestion(second.id).status, "submitted");
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(diagnosed.length, 0, "an authorization refusal opens no diagnosis");
+  // Through the shared turn lifecycle (gateway/turn-lifecycle.ts): said exactly once on each chat
+  // system, and the conversation's Activity row ends idle, not failed.
+  for (const h of [teamsChat, chat] as any[]) {
+    const sentences: unknown[] = [...h.posted, ...h.edited].filter((item: any) => item.text === QUESTION_ACCESS_LOST_TEXT);
+    assert.equal(sentences.length, 1, "the refusal is delivered once");
+  }
+  // The row is the conversation's own session: the fire's session is taken inside the run.
+  for (const channelId of [teamsChat.channelId, chat.channelId]) {
+    const statuses = getDb().prepare("SELECT status FROM platform_threads WHERE channel_id = ?").all(channelId).map((row: any) => row.status);
+    assert.ok(statuses.length > 0 && statuses.every((status: string) => status === "idle"), `${channelId}: the thread outcome is idle (${statuses})`);
+  }
   assert.equal(readEvents({ limit: 400 }).filter((event: any) => event.event === "run_error").length, errorsBefore, "and is not audited as a run error");
 });
 
