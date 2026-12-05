@@ -22,7 +22,7 @@ import { commandHealth } from "./contract.js";
 import { runClaude } from "./claude.js";
 import { isIsolatedTarget, runtimeTargetOr } from "./runtime-target.js";
 import { discoverCodexModels } from "./model-discovery.js";
-import { dedicatedCodexCredentialState } from "./codex-eu.js";
+import { dedicatedCodexCredentialState, isolatedSignInOpensNoConnections } from "./codex-eu.js";
 import { preserveMigratedChannelCodexHistory } from "./codex-channel-history.js";
 import { extraClaudeCredentialState, resolveExtraClaudeProvider, resolveExtraClaudeToken } from "./bedrock.js";
 import { codexAuthProcessEnv, codexHarnessFor } from "../gateway/channel-codex-paths.js";
@@ -79,9 +79,10 @@ function codexLoginLicense(codex, record) {
     subscriptionUsage: { provider: "codex", login: id },
     id, label: record.label, license: licenseFacts(record), optIn: true, modelFamily: "codex",
     defaultModelKey: licenseDefaultModelKey(id), defaultEffortKey: licenseDefaultEffortKey(id),
-    // Deliberately a key no channel carries: the host Codex account's MCP configuration belongs to
-    // that account and must not cross into an isolated sign-in.
-    mcpMetaKey: "allowedCodexLicenseMcps",
+    // The conversation's one list of selected connections, which this license reports it opens
+    // none of: the host Codex account's MCP configuration belongs to that account and must not
+    // cross into an isolated sign-in.
+    mcpMetaKey: "allowedMcps",
     supports: { ...codex.supports },
     resumeCommand(sessionId, { target = null } = {}) {
       const home = isIsolatedTarget(target) ? licenseContainerDir(id, target?.container?.home) : licenseLoginHome(id);
@@ -89,7 +90,7 @@ function codexLoginLicense(codex, record) {
     },
     sessionState: sessionDirs(codex, id),
     discoverMcps: async () => [],
-    resolveOptionalMcpConfig: async () => ({ servers: {}, rejected: [] }),
+    resolveOptionalMcpConfig: isolatedSignInOpensNoConnections,
     async discoverModels() {
       const auth = await state();
       if (!auth.authenticated) throw new Error(auth.detail);
@@ -559,8 +560,9 @@ function codexProviderLicense(codex, record) {
     id, label: record.label, license: licenseFacts(record), optIn: true, modelFamily: `license:${id}`,
     defaultModelKey: licenseDefaultModelKey(id), defaultEffortKey: licenseDefaultEffortKey(id),
     models, modelCatalogSource: "fallback",
-    // A key no channel carries: the host Codex account's MCP configuration is that account's.
-    mcpMetaKey: "allowedCodexLicenseMcps",
+    // The conversation's one list, of which this license opens none: the host Codex account's MCP
+    // configuration is that account's.
+    mcpMetaKey: "allowedMcps",
     // The gateway estimates a Codex turn from OpenAI's rate table, which is this license's bill
     // only when the server IS OpenAI's: any other server records tokens and no dollar figure.
     costRateKey: vendor ? codex.costRateKey : "",
@@ -569,7 +571,7 @@ function codexProviderLicense(codex, record) {
     modelListClosed: Boolean(own.length) || !vendor,
     sessionState: sessionDirs(codex, id),
     discoverMcps: async () => [],
-    resolveOptionalMcpConfig: async () => ({ servers: {}, rejected: [] }),
+    resolveOptionalMcpConfig: isolatedSignInOpensNoConnections,
     ...providerAdapterFacts(record, status, "codex"),
     // An interactive `codex` on this license in a channel's container — an SSH session
     // (gateway/ssh-session.js). → { home, config, env } — the routing a turn gets,

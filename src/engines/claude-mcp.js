@@ -5,9 +5,20 @@
 // A selection that fails any of those checks is DROPPED from the payload with a category
 // reason, not thrown: refusing to relay the host credential is the security property, and the
 // turn itself never depended on an optional connector.
+//
+// The list handed in is the conversation's ONE list of selected catalog connections
+// (config/connection-list.ts). This harness serves an entry through its PINNED part — the server
+// name plus the transport it was selected with, which is also what the channel lockdown admits
+// (`allowedMcpServers`) and what the stale-transport check compares against. An entry that carries
+// no pinned part was chosen from another harness's catalog: it is reported in `unavailable`, with
+// the reason, and is neither injected nor treated as a broken selection. Nothing derives a pinned
+// part at run time: admitting whatever the host configuration holds under that name today, with
+// no transport on record to compare it with, would be weaker than the pin every selection made
+// for this harness carries.
 import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { connectionKey, connectionName, pinnedPart, runtimePart } from "../config/connection-list.ts";
 
 const RESERVED = new Set(["gateway", "composio", "composio-user", "composio-agent", "make-toolbox", "__proto__", "constructor", "prototype"]);
 const NAME = /^[a-zA-Z0-9_.-]{1,160}$/;
@@ -64,6 +75,14 @@ const REJECTION = {
   name: "uses a reserved or invalid server name",
 };
 
+// Why a connection of the one list is not served by this harness. Shown in the thread, in /status
+// and beside the entry in every settings door: category only, never a URL or a definition.
+export const CLAUDE_UNAVAILABLE = Object.freeze({
+  app: "is a Codex app, which only Codex can open",
+  unrecorded: "was selected from the Codex catalog; select it again in the connection settings to use it with Claude Code",
+  absent: "is not set up for Claude Code on this gateway",
+});
+
 function namespaceOf(name) {
   return "mcp__" + name.replace(/[^a-zA-Z0-9]+/g, "_");
 }
@@ -73,6 +92,10 @@ function namespaceOf(name) {
 // property, and dropping the server keeps it whole — failing the whole turn only adds downtime for
 // a conversation that may not even use the connector. The caller reports `rejected` in the thread
 // so a dropped server is loud without being terminal.
+//
+// `unavailable` is the per-harness availability report of the engine contract: the selected
+// connections this harness has no way to serve ({ key, name, reason }). They are not errors and
+// not drops — the selection is right, another harness serves it.
 export async function resolveClaudeMcpConfig(allowedMcps = [], {
   configFile = process.env.CLAUDE_CONFIG_DIR
     ? path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json")
@@ -81,9 +104,18 @@ export async function resolveClaudeMcpConfig(allowedMcps = [], {
 } = {}) {
   const servers = {};
   const rejected = [];
-  if (!Array.isArray(allowedMcps) || !allowedMcps.length) return { servers, rejected };
+  const unavailable = [];
+  if (!Array.isArray(allowedMcps) || !allowedMcps.length) return { servers, rejected, unavailable };
   const selected = [];
+  // Chosen from another harness's catalog only: named below once the host configuration is read.
+  const foreign = [];
   for (const entry of allowedMcps) {
+    const runtime = pinnedPart(entry) ? null : runtimePart(entry);
+    if (runtime) {
+      if (runtime.kind === "tool-group") unavailable.push({ key: connectionKey(entry), name: connectionName(entry), reason: CLAUDE_UNAVAILABLE.app });
+      else foreign.push(entry);
+      continue;
+    }
     const name = entry?.name;
     // A reserved or malformed name cannot come from the picker (sanitizeMcps +
     // persistedSelectionForEngine), so it means the stored record was hand-edited or tampered
@@ -95,7 +127,7 @@ export async function resolveClaudeMcpConfig(allowedMcps = [], {
     }
     selected.push(entry);
   }
-  if (!selected.length) return { servers, rejected };
+  if (!selected.length && !foreign.length) return { servers, rejected, unavailable };
   // These are the same scopes `claude mcp list` in the daemon cwd discovers. Local project
   // overrides beat project .mcp.json, which beats user scope. The channel workdir is never a
   // config source: its members cannot replace an operator-selected definition with their own.
@@ -107,11 +139,18 @@ export async function resolveClaudeMcpConfig(allowedMcps = [], {
   } catch {
     // A corrupt or unreadable operator config must not brick every channel that selected anything.
     for (const entry of selected) rejected.push({ name: entry.name, reason: REJECTION.unreadable });
-    return { servers, rejected };
+    for (const entry of foreign) unavailable.push({ key: connectionKey(entry), name: connectionName(entry), reason: CLAUDE_UNAVAILABLE.absent });
+    return { servers, rejected, unavailable };
   }
   const localServers = own(own(own(user, "projects"), path.resolve(discoveryCwd)), "mcpServers");
+  const scopeOf = (name) => [localServers, own(project, "mcpServers"), own(user, "mcpServers")].find((servers) => OBJECT(servers) && Object.hasOwn(servers, name));
+  // Says whether re-selecting would help: the host configuration has a server of that name, or not.
+  for (const entry of foreign) {
+    const name = runtimePart(entry).serverName;
+    unavailable.push({ key: connectionKey(entry), name: connectionName(entry), reason: scopeOf(name) ? CLAUDE_UNAVAILABLE.unrecorded : CLAUDE_UNAVAILABLE.absent });
+  }
   for (const entry of selected) {
-    const scope = [localServers, own(project, "mcpServers"), own(user, "mcpServers")].find((servers) => OBJECT(servers) && Object.hasOwn(servers, entry.name));
+    const scope = scopeOf(entry.name);
     const source = own(scope, entry.name);
     const definition = safeClaudeMcpDefinition(source);
     const expectedMatch = definition?.type === "stdio" ? entry.match?.serverName === entry.name : entry.match?.serverUrl === definition?.url;
@@ -126,5 +165,5 @@ export async function resolveClaudeMcpConfig(allowedMcps = [], {
     }
     servers[entry.name] = definition;
   }
-  return { servers, rejected };
+  return { servers, rejected, unavailable };
 }

@@ -1,5 +1,8 @@
 import { createUserAutoApprovalRouter } from "./user-auto-approval.js";
-import { assertNewMcpSelections } from "../../gateway/mcp-selection.js";
+import { assertNewConnectionSelections, oneConnectionList } from "../../gateway/connection-selection.ts";
+
+// A person's grants hold ONE list of selected connections (config/connection-list.ts).
+const assertNewPersonalSelections = (_list, selections, previous) => assertNewConnectionSelections(oneConnectionList(), selections, previous);
 // User admin routes: the masked user list and per-user save (approval/admin flags, personal
 // preferences, and write-only tokens). Split from admin.js; mounted by createAdminRouter so every
 // URL is unchanged.
@@ -89,7 +92,7 @@ export function filterUsersForSearch(users, query) {
   }));
 }
 
-export function createUsersRouter({ slack, composioInventory = loadComposioInventory, validateMcpSelections = assertNewMcpSelections } = {}) {
+export function createUsersRouter({ slack, composioInventory = loadComposioInventory, validateMcpSelections = assertNewPersonalSelections } = {}) {
   const router = Router();
   router.use(createUserAutoApprovalRouter({ slack }));
 

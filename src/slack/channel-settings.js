@@ -1039,14 +1039,16 @@ function connectionRows(snapshot, state, scope, opts) {
 function cloudRows(snapshot) {
   const cloud = snapshot.cloudMcp || {};
   const blocks = [header("Cloud MCP")];
+  // One list of selected connections (and a channel account's own, where it has one). An option
+  // that some harness cannot open carries that as its description.
   for (const engine of Object.keys(cloud)) {
     const data = cloud[engine] || {};
-    blocks.push(context(`*${engineLabel(engine)}*`));
+    blocks.push(context(`*${escapeMrkdwn(data.label || engineLabel(engine))}*`));
     if (!data.ready) {
       blocks.push(context("_Loading the catalog… switch pages to refresh._"));
       continue;
     }
-    const options = (data.options || []).slice(0, 100).map((entry) => option(entry.label, entry.key));
+    const options = (data.options || []).slice(0, 100).map((entry) => option(entry.label, entry.key, entry.note || ""));
     if (!options.length) {
       blocks.push(context("_No servers configured on the host._"));
       continue;
@@ -1503,7 +1505,8 @@ export function buildCatalogManagerView(items = [], state = {}, {
   kind = "skills",
   channelName = "",
   engine = "",
-  engines = ["claude", "codex"],
+  engines = [],
+  engineLabels = {},
   page = 0,
   notice = "",
 } = {}) {
@@ -1514,10 +1517,11 @@ export function buildCatalogManagerView(items = [], state = {}, {
     { type: "context", elements: [mrkdwn(`${isMcp ? "Optional Cloud MCP capabilities" : "Catalog skills"} for *#${escapeMrkdwn(channelName || "this channel")}*. Changes affect the next run.`)] },
     ...(notice ? [{ type: "section", text: mrkdwn(notice) }] : []),
   ];
-  if (isMcp) {
+  // One list of selected connections; a second button only where a channel account keeps its own.
+  if (isMcp && engines.length > 1) {
     blocks.push({
       type: "actions",
-      elements: engines.map((id) => button(`${CHANNEL_SETTINGS_CLOUD_ENGINE_PREFIX}${id}`, engineLabel(id), state, "cloud_engine", { e: id }, id === engine ? { style: "primary" } : {})),
+      elements: engines.map((id) => button(`${CHANNEL_SETTINGS_CLOUD_ENGINE_PREFIX}${id}`, engineLabels[id] || engineLabel(id), state, "cloud_engine", { e: id }, id === engine ? { style: "primary" } : {})),
     });
   }
   if (!shown.length) blocks.push({ type: "section", text: mrkdwn("_No available items._") });
@@ -1526,6 +1530,8 @@ export function buildCatalogManagerView(items = [], state = {}, {
     const description = item.description ? `\n${escapeMrkdwn(item.description).slice(0, 450)}` : "";
     const inadmissible = isMcp && item.selectable === false ? ` · ⚠️ unavailable: ${escapeMrkdwn(item.admissionReason || "no admissible transport")}` : "";
     const disconnected = item.connected === false ? " · ⚠️ currently offline" : "";
+    // Which harness cannot open it, as a note beside the entry (gateway/connection-availability.ts).
+    const harnessNote = isMcp && item.note ? `\n_${escapeMrkdwn(item.note).slice(0, 300)}_` : "";
     const actionId = isMcp
       ? `${CHANNEL_SETTINGS_CLOUD_TOGGLE_PREFIX}${offset}`
       : `${CHANNEL_SETTINGS_SKILL_TOGGLE_PREFIX}${offset}`;
@@ -1540,7 +1546,7 @@ export function buildCatalogManagerView(items = [], state = {}, {
         : button(actionId, "Activate", state, op, { k: item.key, e: engine, a: true }, { style: "primary" });
     blocks.push({
       type: "section",
-      text: mrkdwn(`*${escapeMrkdwn(item.name)}* · ${activeSource}${inadmissible}${disconnected}${description}`),
+      text: mrkdwn(`*${escapeMrkdwn(item.name)}* · ${activeSource}${inadmissible}${disconnected}${harnessNote}${description}`),
       ...(accessory ? { accessory } : {}),
     });
   }

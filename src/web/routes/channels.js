@@ -4,7 +4,7 @@ import { requireEnterpriseFeature } from "../../ee/feature-entitlements.js";
 import { assertApprovedEnginesUpdate, assertChannelEngineApproved, isChannelEngineApproved } from "../../gateway/channel-engines.js";
 import { conversationEngine } from "../../gateway/effective-meta.js";
 import { assertSpendingLimitUpdate } from "../../ee/channel-spending.js";
-import { assertNewMcpSelections } from "../../gateway/mcp-selection.js";
+import { assertNewConnectionSelections, oneConnectionList } from "../../gateway/connection-selection.ts";
 // Channel + DM admin routes: per-DM config, the channel list/members/meta, Make-toolbox and
 // Drive-sync probes, the org-wide access/runtime resets, channel memory, and channel
 // instructions (CLAUDE.md). Split from admin.js; mounted by createAdminRouter so every URL is
@@ -67,7 +67,7 @@ import { conversationGuestIds, conversationMemberRoster } from "../../platforms/
 import { liveConnector } from "../../platforms/live.js";
 import { platformOfConversation } from "../../platforms/ids.js";
 import { platformLabel } from "../../platforms/registry.js";
-import { invalidModelOrEffort, sanitizeMcps, sanitizeCodexMcps } from "./helpers.js";
+import { invalidModelOrEffort, sanitizeCodexMcps, connectionListFromBody } from "./helpers.js";
 // What a conversation runs on (engine, licensePool, model, effort) is the settings layer's: the
 // two saves below hand those keys to the admin door and fold what it prepares into their own
 // write, and the editor's model and effort controls read their choices through the same door.
@@ -271,8 +271,11 @@ export function createChannelsRouter({
       // The license it names is checked here; the rest of the four when they are written below.
       const runtime = await prepareAdminRuntimeSave({ body, channelId: req.params.channelId, slug: entry.slug, meta: current, checksLock: false, actor: adminActorOf(req) });
       if (runtime?.refusal) return res.status(400).json({ error: runtime.refusal.text });
-      if (Array.isArray(body.allowedMcps)) {
-        try { await assertNewMcpSelections("claude", sanitizeMcps(body.allowedMcps), current.allowedMcps); }
+      // ONE list of selected connections (config/connection-list.ts); a page loaded before the
+      // lists became one still sends `allowedCodexMcps` beside it, read as part of the one list.
+      const connections = connectionListFromBody(body);
+      if (connections) {
+        try { await assertNewConnectionSelections(oneConnectionList(), connections, current.allowedMcps); }
         catch (error) { return res.status(400).json({ error: error.message }); }
       }
       let next_ = { ...current };
@@ -290,8 +293,7 @@ export function createChannelsRouter({
         if (key && !getTemplate(key)) return res.status(400).json({ error: `unknown skill template "${key}"` });
         next_.skillTemplate = key ? getTemplate(key).slug : "";
       }
-      if (Array.isArray(body.allowedMcps)) next_.allowedMcps = sanitizeMcps(body.allowedMcps);
-      if (Array.isArray(body.allowedCodexMcps)) next_.allowedCodexMcps = sanitizeCodexMcps(body.allowedCodexMcps);
+      if (connections) next_.allowedMcps = connections;
       if (Array.isArray(body.allowedChannelCodexMcps)) next_.allowedChannelCodexMcps = sanitizeCodexMcps(body.allowedChannelCodexMcps);
       if (typeof body.adminMode === "boolean") next_.adminMode = body.adminMode;
       if (typeof body.allowBash === "boolean") next_.allowBash = body.allowBash;
@@ -406,9 +408,11 @@ export function createChannelsRouter({
       // The license it names is checked here; the rest of the four inside the write below.
       const runtime = await prepareAdminRuntimeSave({ body, channelId, slug: entry.slug, checksLock: true, actor: adminActorOf(req) });
       if (runtime?.refusal) return res.status(400).json({ error: runtime.refusal.text });
-      if (Array.isArray(body.allowedMcps)) {
+      // ONE list of selected connections; a stale page's `allowedCodexMcps` is read as part of it.
+      const connections = connectionListFromBody(body);
+      if (connections) {
         const current = await getChannelMeta(entry.slug);
-        try { await assertNewMcpSelections("claude", sanitizeMcps(body.allowedMcps), current?.allowedMcps); }
+        try { await assertNewConnectionSelections(oneConnectionList(), connections, current?.allowedMcps); }
         catch (error) { return res.status(400).json({ error: error.message }); }
       }
       // Custom working folder: Claude gets sandboxed to (and admin-mode runs execute in) this
@@ -515,8 +519,7 @@ export function createChannelsRouter({
             manageAccess: ["admins", "members", "custom"].includes(body.manageAccess) ? body.manageAccess : current.manageAccess ?? LEGACY_MANAGE_ACCESS,
             managers: Array.isArray(body.managers) ? body.managers.map(String) : current.managers ?? [],
             allowedUsers: allowedUsersPatch ?? current.allowedUsers,
-            allowedMcps: Array.isArray(body.allowedMcps) ? sanitizeMcps(body.allowedMcps) : current.allowedMcps,
-            allowedCodexMcps: Array.isArray(body.allowedCodexMcps) ? sanitizeCodexMcps(body.allowedCodexMcps) : current.allowedCodexMcps ?? [],
+            allowedMcps: connections || current.allowedMcps,
             allowedChannelCodexMcps: Array.isArray(body.allowedChannelCodexMcps) ? sanitizeCodexMcps(body.allowedChannelCodexMcps) : current.allowedChannelCodexMcps ?? [],
             skills: Array.isArray(body.skills) ? body.skills : current.skills,
             skillTemplate: typeof body.skillTemplate === "string" ? (body.skillTemplate.trim() ? getTemplate(body.skillTemplate.trim())?.slug ?? "__unknown__" : "") : (current.skillTemplate || ""),

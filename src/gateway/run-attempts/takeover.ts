@@ -101,14 +101,17 @@ async function takeOver(turn: AttemptLoopTurn, fallbackEngine: string, note: str
   // authenticate the fallback harness either must say so, not spawn a CLI that will die on its
   // first call.
   seams.assertRuntimeCredentials(target, fallbackEngine);
-  // Remint for the engine that will actually execute. The gateway MCP uses this signed engine
-  // claim to choose allowedCodexMcps vs allowedMcps for mutations; reusing the failed engine's
-  // token would cross that authority boundary even though a different runner executes.
+  // Remint for the engine that will actually execute: the gateway MCP authorizes engine-scoped
+  // mutations from this signed engine claim, so reusing the failed engine's token would cross that
+  // authority boundary even though a different runner executes. The conversation's selected
+  // connections are ONE list whichever harness runs; the fallback reports what it cannot open of
+  // it, and the thread is told when that differs from what it was told before.
   const fallbackMcpRuntime: Record<string, any> = await (buildEngineMcpRuntime as Untyped)({ ...mcpRuntimeInput, approvalPosture: approvalPostureFor(meta), pluginRuntime: grantArtifacts.pluginRuntime, engine: fallbackEngine, target, allowedMcps: meta[fallbackAdapter.mcpMetaKey] || [] });
   if (fallbackMcpRuntime.relayJti) io.relayJtis.push(fallbackMcpRuntime.relayJti);
   // The fallback resolves the OTHER engine's own selections, so it reports its own drops. The
   // turn's own note is not carried over: this answer came from the fallback.
   const fbMcpDropNote = await io.reportRejectedMcps(fallbackMcpRuntime.rejectedMcps, fallbackEngine);
+  io.noticeConnections?.(fallbackMcpRuntime.unavailableConnections, fallbackEngine);
   if (isolatedRuntime) noteChannelMcpHosts(target, mcpConfigUrls(fallbackMcpRuntime.mcpConfigJson));
   const fbKey = `${threadKey}::${fallbackEngine}-fallback`;
   const prior: string | null = await getSession(entry.slug, fbKey);

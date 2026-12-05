@@ -6,6 +6,8 @@ import { modeLabel } from "../gateway/modes.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { claudeLoginExpiryWarning, describeClaudeLogin, resolveClaudeLogin } from "../gateway/claude-login.js";
 import { runQueue } from "./message-lifecycle.js";
+import { conversationConnectionsLine } from "../gateway/connection-availability.ts";
+import { conversationSelection } from "../gateway/session-selection.ts";
 
 function fmtAgo(ms) {
   const seconds = Math.round(ms / 1000);
@@ -64,6 +66,18 @@ async function runtimeStatusLine(slug) {
   }
 }
 
+// The selected connections the channel's default harness cannot open — the same facts a thread
+// is told once (gateway/connection-notice.ts). Nothing when it opens them all; never throws.
+async function connectionsStatusLine(slug) {
+  try {
+    const meta = (await getChannelMeta(slug)) || {};
+    const line = await conversationConnectionsLine(meta, conversationSelection(meta).engine);
+    return line ? `*🔌 Connections*: ${line}` : "";
+  } catch {
+    return "";
+  }
+}
+
 // One line naming WHOSE Claude subscription answers a turn here, and when that login dies. It is a
 // daemon-wide fact rather than a channel one, but it is the fact people are missing at exactly the
 // moment they type /status: a login that expired is indistinguishable, from the chat side, from an
@@ -113,7 +127,9 @@ export async function buildStatusReport(slug, channelId) {
   const capabilityLine = await capabilityStatusLine(slug);
   const runtimeLine = await runtimeStatusLine(slug);
   const loginLine = claudeLoginStatusLine();
-  if (!jobs.length && !schedules.length && !liveRuns) return `Nothing is running or scheduled in this channel right now. ✨\n${capabilityLine}\n${runtimeLine}\n${loginLine}`;
-  parts.push(capabilityLine, runtimeLine, loginLine);
+  const connectionsLine = await connectionsStatusLine(slug);
+  const lines = [capabilityLine, runtimeLine, ...(connectionsLine ? [connectionsLine] : []), loginLine];
+  if (!jobs.length && !schedules.length && !liveRuns) return `Nothing is running or scheduled in this channel right now. ✨\n${lines.join("\n")}`;
+  parts.push(...lines);
   return parts.join("\n");
 }

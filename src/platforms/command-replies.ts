@@ -114,7 +114,7 @@ export function sessionCommandReplyText(reply: CommandReply): string | null {
       return `🧠 Context: ~${c.input.toLocaleString("en-US")} tokens (${share})${c.model ? ` · model ${c.model}` : ""}. Use /compact on Claude Code to shrink it, or /clear to start fresh.`;
     }
     case "status":
-      return `Harness: ${reply.selection}; model: ${reply.model || "engine default"}; effort: ${reply.effort || "engine default"}. ${reply.jobs ? `${reply.jobs} active/queued request(s).` : "Idle."}`;
+      return `Harness: ${reply.selection}; model: ${reply.model || "engine default"}; effort: ${reply.effort || "engine default"}. ${reply.jobs ? `${reply.jobs} active/queued request(s).` : "Idle."}${reply.connections ? `\n${reply.connections}` : ""}`;
     case "stopped":
       if (reply.work) return `Stop requested for this session’s active and queued work.${reply.loops ? ` ${loopStopNotice(reply.loops)}` : ""}${reply.questionsCancelled ? " Pending questions were cancelled too." : ""}`;
       // Only a question form was waiting: say what was stopped rather than "no active work".

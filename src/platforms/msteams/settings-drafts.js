@@ -17,12 +17,9 @@ import { listOrgEnv, listUserEnv } from '../../config/scoped-env.js';
 import { getOrgAccessGrants, getComposioMode } from '../../config/settings.js';
 import { getChannelMeta } from '../../config/store.js';
 import { enterpriseFeatureEnabled } from '../../ee/feature-entitlements.js';
-import { engineAvailableForChannel } from '../../gateway/channel-engines.js';
 import { effectiveMeta } from '../../gateway/run.js';
 import { resolveMakeToolboxUpdate } from '../../gateway/make-toolbox.js';
-import { selectionFieldForEngine, persistedSelectionForEngine } from '../../gateway/mcp-discovery.js';
-import { assertNewMcpSelections } from '../../gateway/mcp-selection.js';
-import { requireAdapter, engineLabel } from '../../engines/registry.js';
+import { assertNewConnectionSelections, connectionListById, connectionListChoice, connectionListChoices, oneConnectionList, selectionForKey } from '../../gateway/connection-selection.ts';
 import { getSkill } from '../../gateway/skills/catalog.js';
 import { grantSkillsToChannel, revokeSkillsFromChannel } from '../../gateway/skills/authoring.js';
 import { assignTemplateToChannel, channelSkillGrants, listTemplateSummaries, templateOfMeta } from '../../gateway/skills/templates.js';
@@ -37,7 +34,6 @@ const MAX_OPS = 64;
 // Staged values live in daemon memory for up to 15 minutes in up to 500 windows: bound each draft.
 const MAX_DRAFT_BYTES = 96_000;
 const SECTION_NAMES = { secrets: 'Variables', mcp: 'MCPs', skills: 'Skills' };
-const CLOUD_ENGINES = ['claude', 'codex', 'codex-channel'];
 const str = value => typeof value === 'string' ? value.trim() : '';
 const scopeWord = scope => scope === 'thread' ? 'this thread' : 'the channel';
 
@@ -87,7 +83,7 @@ function pendingRows(ctx, section, ui) {
     if (op.op === 'restore') return `Show ${op.name} again in this thread`;
     if (op.op === 'connections') return `Connection: ${[op.composioToken ? 'new Composio token (hidden)' : '', op.composioTokenLabel !== undefined ? `Composio label "${op.composioTokenLabel}"` : '', op.makeToolboxUrl ? `Make URL ${op.makeToolboxUrl}` : '', op.makeToolboxKey ? 'new Make token (hidden)' : ''].filter(Boolean).join(', ')}`;
     if (op.op === 'disconnect') return `Disconnect ${op.connection === 'make' ? 'Make MCP' : 'Composio'}`;
-    if (op.op === 'cloud') return `${op.activate ? 'Activate' : 'Deactivate'} ${op.name} (${engineLabel(op.engine)})`;
+    if (op.op === 'cloud') return `${op.activate ? 'Activate' : 'Deactivate'} ${op.name} (${connectionListById(op.engine).label})`;
     if (op.op === 'skill') return `${op.activate ? 'Activate' : 'Deactivate'} skill ${op.key}`;
     if (op.op === 'template') return `Skill template: ${op.slug || 'None'} (channel only)`;
     return op.op;
@@ -173,16 +169,19 @@ async function renderMcp(ctx, ui) {
   body.push(ui.heading('Cloud MCP'));
   const actions = [];
   if (!ctx.userIsAdmin) { body.push(ui.text('Only administrators can manage Cloud MCP.')); return { body, actions }; }
-  const engines = CLOUD_ENGINES.filter(id => engineAvailableForChannel(ctx.meta, id));
-  const engine = engines.includes(ctx.state.cloudEngine) ? ctx.state.cloudEngine : 'claude';
-  body.push(ui.text('A thread can only ADD Cloud MCP capabilities; channel and organization ones stay active in every thread.'),
-    ui.buttons(engines.map(value => ui.execute(`${engineLabel(value)} catalog`, 'settings.catalog.page', { page: 'mcp', engine: value, index: 0 }, 'none'))));
-  const threadKeys = new Set((thread[selectionFieldForEngine(engine)] || []).map(item => keyFor(engine, item)));
+  // One list of selected connections whichever harness runs (gateway/connection-selection.ts); a
+  // second list only where a channel account keeps its own. Each entry says which harness cannot open it.
+  const lists = connectionListChoices(ctx.meta);
+  const list = connectionListChoice(ctx.meta, ctx.state.cloudEngine) || oneConnectionList();
+  const engine = list.id;
+  body.push(ui.text('A thread can only ADD Cloud MCP capabilities; channel and organization ones stay active in every thread.'));
+  if (lists.length > 1) body.push(ui.buttons(lists.map(value => ui.execute(value.label, 'settings.catalog.page', { page: 'mcp', engine: value.id, index: 0 }, 'none'))));
+  const threadKeys = new Set((thread[list.field] || []).map(item => keyFor(engine, item)));
   const all = await cloudItems(ctx, engine), slice = pageSlice(all, ctx.state.cloudPage);
-  body.push(ui.text(`${engineLabel(engine)} — ${all.length} capabilities — page ${slice.page + 1}/${slice.totalPages}`));
+  body.push(ui.text(`${list.label} — ${all.length} capabilities — page ${slice.page + 1}/${slice.totalPages}`));
   for (const item of slice.items) {
     const state = item.inherited ? 'Organization (inherited)' : item.direct ? 'Active in channel' : threadKeys.has(item.key) ? 'Added in this thread' : 'Inactive';
-    body.push(ui.text(`${item.name} · ${state}${item.selectable ? '' : ` · unavailable: ${item.admissionReason}`}`));
+    body.push(ui.text(`${item.name} · ${state}${item.selectable || item.direct ? '' : ` · unavailable: ${item.admissionReason}`}${item.note ? `\n${String(item.note).slice(0, 300)}` : ''}`));
     const active = item.direct || threadKeys.has(item.key);
     if (!item.inherited && (active || item.selectable)) body.push(ui.buttons([ui.execute(active ? 'Stage: deactivate' : 'Stage: activate', 'settings.draft.cloud', { engine, key: item.key, activate: !active }, 'none')]));
   }
@@ -278,11 +277,12 @@ export async function stageDraft(action, data, ctx) {
     ctx.state.notice = `Disconnecting ${data.connection === 'make' ? 'Make MCP' : 'Composio'} is staged.`;
   } else if (action === 'settings.draft.cloud') {
     if (!ctx.userIsAdmin) throw new Error('Only administrators can manage Cloud MCP.');
-    if (!CLOUD_ENGINES.includes(data.engine) || !engineAvailableForChannel(ctx.meta, data.engine) || typeof data.activate !== 'boolean' || !str(data.key)) throw new Error('Invalid Cloud MCP selection.');
-    const item = (await cloudItems(ctx, data.engine)).find(entry => entry.key === str(data.key));
+    const list = connectionListChoice(ctx.meta, data.engine);
+    if (!list || typeof data.activate !== 'boolean' || !str(data.key)) throw new Error('Invalid Cloud MCP selection.');
+    const item = (await cloudItems(ctx, list.id)).find(entry => entry.key === str(data.key));
     if (!item || item.inherited) throw new Error('That MCP capability cannot be changed here.');
-    stage(ctx, 'mcp', { op: 'cloud', engine: data.engine, key: item.key, name: String(item.name).slice(0, 120), activate: data.activate },
-      { replace: entry => entry.op === 'cloud' && entry.engine === data.engine && entry.key === item.key });
+    stage(ctx, 'mcp', { op: 'cloud', engine: list.id, key: item.key, name: String(item.name).slice(0, 120), activate: data.activate },
+      { replace: entry => entry.op === 'cloud' && entry.engine === list.id && entry.key === item.key });
     ctx.state.notice = `${data.activate ? 'Activating' : 'Deactivating'} ${item.name} is staged.`;
   } else if (action === 'settings.draft.skill') {
     const key = str(data.key);
@@ -341,9 +341,8 @@ function threadSecrets(current, ops, { channelEnv, ownerId }) {
   return { ...(Object.keys(env).length ? { env } : {}), ...(removed.size ? { removed: [...removed].sort() } : {}) };
 }
 
-async function cloudSelection(engine, key, channelId) {
-  const available = await requireAdapter(engine).discoverMcps({ channelId: engine === 'codex-channel' ? channelId : '' });
-  const selection = persistedSelectionForEngine(engine, available.find(item => keyFor(engine, item) === key));
+async function cloudSelection(list, key, meta) {
+  const selection = await selectionForKey(meta, connectionListById(list), key).catch(() => null);
   if (!selection) throw new Error('A selected MCP capability is no longer available.');
   return selection;
 }
@@ -356,9 +355,11 @@ async function resolvedCloudOps(ops, fresh) {
   if (!fresh.userIsAdmin) throw new Error('Only administrators can manage Cloud MCP.');
   const out = [];
   for (const op of cloud) {
-    const field = selectionFieldForEngine(op.engine);
-    if ((getOrgAccessGrants()[field] || []).some(item => keyFor(op.engine, item) === op.key)) throw new Error('Organization MCP grants are inherited and cannot be changed here.');
-    out.push({ ...op, field, selection: op.activate ? await cloudSelection(op.engine, op.key, fresh.channelId) : null });
+    const list = connectionListChoice(fresh.meta, op.engine);
+    if (!list) throw new Error('That connection list is not offered in this conversation any more.');
+    const field = list.field;
+    if ((getOrgAccessGrants()[field] || []).some(item => keyFor(list.id, item) === op.key)) throw new Error('Organization MCP grants are inherited and cannot be changed here.');
+    out.push({ ...op, engine: list.id, field, selection: op.activate ? await cloudSelection(list.id, op.key, fresh.meta) : null });
   }
   return out;
 }
@@ -450,7 +451,7 @@ async function applyChannel(page, ctx, draft) {
     const fresh = await ctx.authorize();
     const cloud = await resolvedCloudOps(ops, fresh);
     for (const op of cloud.filter(item => item.selection)) {
-      await assertNewMcpSelections(op.engine, [op.selection], fresh.meta[op.field] || [], { channelId: op.engine === 'codex-channel' ? fresh.channelId : '' });
+      await assertNewConnectionSelections(connectionListById(op.engine), [op.selection], fresh.meta[op.field] || [], { channelId: connectionListById(op.engine).engine ? fresh.channelId : '' });
     }
     await ctx.patch((current, authorized) => {
       if (cloud.length && !authorized.userIsAdmin) throw new Error('Only administrators can manage Cloud MCP.');
@@ -489,7 +490,7 @@ async function applyThread(page, ctx, draft) {
   else if (page === 'mcp') {
     const cloud = await resolvedCloudOps(draft.ops, fresh);
     for (const op of cloud.filter(item => item.selection)) {
-      await assertNewMcpSelections(op.engine, [op.selection], [...(fresh.meta[op.field] || []), ...(current[op.field] || [])], { channelId: op.engine === 'codex-channel' ? fresh.channelId : '' });
+      await assertNewConnectionSelections(connectionListById(op.engine), [op.selection], [...(fresh.meta[op.field] || []), ...(current[op.field] || [])], { channelId: connectionListById(op.engine).engine ? fresh.channelId : '' });
     }
     const latest = await ctx.authorize();
     if (cloud.length && !latest.userIsAdmin) throw new Error('Only administrators can manage Cloud MCP.');

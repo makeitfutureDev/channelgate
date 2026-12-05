@@ -62,6 +62,7 @@ import { getSkill } from "./skills/catalog.js";
 import { isForceStopping } from "./shutdown.js";
 import { assertChannelEngineApproved, isChannelEngineApproved } from "./channel-engines.js";
 import { createSecretRedactor, redactSecretValues, redactSecretFields } from "../util/redact.js";
+import { noticeUnavailableConnections } from "./connection-notice.ts";
 
 // Kept as an export for existing settings and tool callers.
 export { effectiveMeta } from "./effective-meta.js";
@@ -946,17 +947,26 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     const list = rejected.map(({ name, reason }) => `\`${String(name || "")}\` — ${String(reason || "unavailable")}`).join("; ");
     return `⚠️ _Skipped ${rejected.length === 1 ? "MCP connection" : "MCP connections"}: ${list}. The rest of this turn ran normally; an admin can fix the selection in the channel's Cloud MCP settings._\n\n`;
   };
+  // The conversation keeps ONE list of selected catalog connections; the harness about to run
+  // reports which of them it cannot open (`unavailableConnections`, run-engine-mcp.js). The thread
+  // is told once, and again only when a failover or a harness switch changes that set
+  // (connection-notice.ts). Not awaited: a slow chat API never holds the turn.
+  const noticeConnections = (unavailable, forEngine) => {
+    void noticeUnavailableConnections({ slug: entry.slug, conversationId: channelId, threadKey, engine: forEngine, unavailable });
+  };
   // Minted with the run's RESOLVED Auto/Admin posture (`meta` after the per-run override, the
   // author tier and the admin unattended tier), signed into the capability: the daemon's approval
   // path narrows the stored channel by it, so a run API `mode: "read"` on an Auto channel gets a
   // card for Write instead of an automatic yes (src/gateway/approval-posture.ts).
   const mintGatewayMcpRuntime = async () => {
     let rejectedMcps = [];
+    let unavailableConnections = [];
     let relayJti = "";
     const own = state.ownMcp;
-    ({ mcpConfigJson: own.configJson, mcpConfigFingerprint: own.configFingerprint, gatewayCapability: own.gatewayCapability, relayJti = "", pluginServers: own.pluginServers = [], managedServers: own.managedServers = [], rejectedMcps = [] } = await buildEngineMcpRuntime({ ...mcpRuntimeInput, approvalPosture: approvalPostureFor(meta), pluginRuntime: grantArtifacts.pluginRuntime, engine, target, allowedMcps: meta[adapter.mcpMetaKey] || [] }));
+    ({ mcpConfigJson: own.configJson, mcpConfigFingerprint: own.configFingerprint, gatewayCapability: own.gatewayCapability, relayJti = "", pluginServers: own.pluginServers = [], managedServers: own.managedServers = [], rejectedMcps = [], unavailableConnections = [] } = await buildEngineMcpRuntime({ ...mcpRuntimeInput, approvalPosture: approvalPostureFor(meta), pluginRuntime: grantArtifacts.pluginRuntime, engine, target, allowedMcps: meta[adapter.mcpMetaKey] || [] }));
     if (relayJti) relayJtis.push(relayJti);
     mcpDropNote = await reportRejectedMcps(rejectedMcps, engine);
+    noticeConnections(unavailableConnections, engine);
     // A remote MCP the container dials itself (a selected catalog server with no credential) stays
     // reachable through the egress proxy even with the network switch off.
     if (isolatedRuntime) noteChannelMcpHosts(target, mcpConfigUrls(own.configJson));
@@ -1074,7 +1084,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     baseResult: baseResultFacts(ctx, state),
     io: {
       onDelta: scopedOnDelta, announceAnswerNote, providerFailureSummary, attemptTurnFacts, composioScriptPrefix,
-      sessionResolved, assertScheduledSudoAuthority, materializeMcpConfig, reportRejectedMcps, relayJtis,
+      sessionResolved, assertScheduledSudoAuthority, materializeMcpConfig, reportRejectedMcps, noticeConnections, relayJtis,
     },
   };
   // One attempt of the turn's own license (run-attempts/attempt.ts), and the same again after a

@@ -39,10 +39,8 @@
     "src/gateway/subscription-signin.ts": 2,
     "src/gateway/subscription-usage.js": 15,
     "src/gateway/usage.js": 6,
-    "src/platforms/msteams/settings-catalog.js": 1,
     "src/runtimes/container/credentials.js": 2,
     "src/runtimes/container/index.js": 1,
-    "src/slack/app.js": 1,
     "src/slack/model-wizard.js": 1
   },
   "sqlPrepare": {},

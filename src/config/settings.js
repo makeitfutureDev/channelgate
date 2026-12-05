@@ -8,6 +8,7 @@ import { settingsFile } from "./paths.js";
 import { writeSecretFile } from "./harden.js";
 import { getDb } from "../db/index.js";
 import { stripDeadSettings } from "./dead-fields.js";
+import { withOneConnectionList } from "./connection-list.ts";
 import { ENGINE_IDS, adapterOr, harnessOf, isGatewayWideLicense, isRemovedLicense, modelsForEngine, syncLicenseAdapters } from "../engines/registry.js";
 import { builtinLicenseName, licenseChannelOf, licenseRecords, setBuiltinLicenseState } from "../engines/license-state.js";
 // Value-only import (the default endpoint constant). qwen.js reads settings LAZILY, so this
@@ -167,7 +168,12 @@ export function saveSettings(patch, { expectVersion = "" } = {}) {
     for (const [k, v] of Object.entries(patch)) {
       if (v === undefined) continue;
       next[k] = k === "publicUrl" ? normalizePublicUrl(v)
-        : k === "composioSdkPolicy" ? normalizeComposioSdkPolicy(v) : v;
+        : k === "composioSdkPolicy" ? normalizeComposioSdkPolicy(v)
+        // One list of selected catalog connections per tier: a caller that still sends the
+        // retired per-harness twin has it folded into that list (./connection-list.ts).
+        : k === "accessGrants" || k === "channelTemplate" ? withOneConnectionList(v)
+        : k === "dmTemplates" && v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([name, template]) => [name, withOneConnectionList(template)]))
+        : v;
     }
     // A disable/re-enable or password rotation must never resurrect alternate-login proofs.
     if (next.adminPasswordSlackEnabled !== current.adminPasswordSlackEnabled || next.adminPassword !== current.adminPassword) {
@@ -1193,9 +1199,12 @@ export function getSkillsWebhookSecret() {
 
 // Organization-wide skill/connector grants. Unlike tokens these are not a fallback: they are the
 // first tier of a live org + channel + user union resolved on every run (access-grants.js).
+// `allowedMcps` is the organization's ONE list of selected catalog connections: a settings file
+// that still stores the retired per-harness twin reads as the union of both (./connection-list.ts)
+// and is written as one list by the next save of these grants.
 export function getOrgAccessGrants() {
   const value = getSettings().accessGrants;
-  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  return value && typeof value === "object" && !Array.isArray(value) ? withOneConnectionList(value) : {};
 }
 
 // Optional Slack ADMIN USER token (xoxp-…) for /delete. A bot token can only delete the bot's own
@@ -1297,11 +1306,13 @@ export function getContextWindow() {
 
 // Org-level conversation templates. The channel template is copied once when a non-DM is first
 // registered; DM templates remain live selections that DMs resolve on every run.
-const DM_TEMPLATE_DEFAULT = { skills: [], skillTemplate: "", allowedMcps: [], allowedCodexMcps: [], model: "", effort: "", adminMode: false, allowBash: false, allowNetwork: false, autoMode: false, cleanMode: false, engine: "" };
+// A template holds ONE list of selected catalog connections (`allowedMcps`); a stored template
+// that still carries the retired per-harness twin reads as the union of both.
+const DM_TEMPLATE_DEFAULT = { skills: [], skillTemplate: "", allowedMcps: [], model: "", effort: "", adminMode: false, allowBash: false, allowNetwork: false, autoMode: false, cleanMode: false, engine: "" };
 const CHANNEL_TEMPLATE_DEFAULT = { ...DM_TEMPLATE_DEFAULT, allowBash: true, allowNetwork: true, autoMode: true };
 export function getChannelTemplate() {
   const t = getSettings().channelTemplate;
-  return { ...CHANNEL_TEMPLATE_DEFAULT, ...(t && typeof t === "object" && !Array.isArray(t) ? t : {}) };
+  return withOneConnectionList({ ...CHANNEL_TEMPLATE_DEFAULT, ...(t && typeof t === "object" && !Array.isArray(t) ? t : {}) });
 }
 export function applyChannelTemplate(meta) {
   if (meta?.isDM) return meta;
@@ -1316,8 +1327,8 @@ export function applyChannelTemplate(meta) {
 export function getDmTemplates() {
   const t = getSettings().dmTemplates || {};
   return {
-    user: { ...DM_TEMPLATE_DEFAULT, ...(t.user || {}) },
-    admin: { ...DM_TEMPLATE_DEFAULT, ...(t.admin || {}) },
+    user: withOneConnectionList({ ...DM_TEMPLATE_DEFAULT, ...(t.user || {}) }),
+    admin: withOneConnectionList({ ...DM_TEMPLATE_DEFAULT, ...(t.admin || {}) }),
   };
 }
 export function getDmTemplate(name) {

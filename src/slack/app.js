@@ -1,8 +1,7 @@
-import { assertApprovedEnginesUpdate, assertChannelEngineApproved, engineAvailableForChannel, harnessPolicyEntry, isChannelEngineApproved, licenseFitsConversation } from "../gateway/channel-engines.js";
+import { assertApprovedEnginesUpdate, assertChannelEngineApproved, harnessPolicyEntry, isChannelEngineApproved, licenseFitsConversation } from "../gateway/channel-engines.js";
 import { getLicenseStatus } from "../ee/license.js";
 import { assertEngineSelectable } from "../engines/selection.js";
 import { randomUUID } from "node:crypto";
-import { assertNewMcpSelections } from "../gateway/mcp-selection.js";
 // Slack Socket Mode gateway. Receives message events across DM / group DM / public & private
 // channels, applies the gating rules (DM → no mention needed; everywhere else → require an
 // explicit @bot mention), authorizes the author against the channel's allowedUsers, then runs
@@ -50,11 +49,11 @@ import { applyChannelSkillSelection, channelSkillRows, skillSelectionDiff } from
 import { detachDmTemplateForSkills } from "../gateway/skills-view.js";
 import { personalSkillPicker } from "../gateway/user-settings.js";
 import { skillModelPreference } from "../gateway/skill-runtime.js";
-import { ENGINE_IDS, engineLabel, effortBelongsToModel, effortsForModel, harnessOf, isRemovedLicense, licenseLabel, modelBelongsToEngine, modelsForEngine, requireAdapter } from "../engines/registry.js";
+import { ENGINE_IDS, engineLabel, effortBelongsToModel, effortsForModel, harnessOf, isRemovedLicense, licenseLabel, modelBelongsToEngine, modelsForEngine } from "../engines/registry.js";
 import { modelRefreshWithin } from "../engines/model-refresh.ts";
 import { HARNESS_IDS, harnessLabel } from "../engines/license-state.js";
 import { harnessChoices, licenseChoices, namedSelection, nextLicenseSelection, samePool, selectionLabel } from "./license-controls.js";
-import { persistedSelectionForEngine, selectionFieldForEngine } from "../gateway/mcp-discovery.js";
+import { assertNewConnectionSelections, connectionListChoice, connectionListChoices, connectionListRows, listAfterToggle, oneConnectionList, selectedNames } from "../gateway/connection-selection.ts";
 import { channelCodexLoginStatus } from "../gateway/channel-codex-login.js";
 import { resolveMakeToolboxUpdate } from "../gateway/make-toolbox.js";
 import { assertCanManageChannelConnections, canManageChannelConnections } from "../gateway/channel-connections.ts";
@@ -881,20 +880,23 @@ export async function accessPeople(meta, channelId, focusId = "") {
   return { people, focus };
 }
 
-// The Cloud MCP pickers: each engine's live catalog as options, this channel's own selection as
-// the picked ones, and what the organization adds on top. The catalog probe is slow on a cold
-// cache, so a page render waits at most `waitMs` and otherwise says it is loading.
+// The Cloud MCP pickers: the conversation's ONE list of selected connections (and the own list of
+// a license signing in as the channel's account, where it has one), the live catalog as options,
+// this channel's own selection as the picked ones, and what the organization adds on top. Each
+// option carries its per-harness availability (gateway/connection-selection.ts). The catalog probe
+// is slow on a cold cache, so a page render waits at most `waitMs` and otherwise says it is loading.
 async function cloudPickerData(meta, waitMs) {
   const out = {};
   const inherited = getOrgAccessGrants();
-  for (const engine of cloudEngineChoices(meta)) {
-    const items = await withTimeout(cloudManagerItems(meta, engine).catch(() => null), waitMs, null);
-    if (!items) { out[engine] = { ready: false }; continue; }
-    out[engine] = {
+  for (const choice of connectionListChoices(meta)) {
+    const items = await withTimeout(cloudManagerItems(meta, choice.id).catch(() => null), waitMs, null);
+    if (!items) { out[choice.id] = { ready: false, label: choice.label }; continue; }
+    out[choice.id] = {
       ready: true,
-      options: items.filter((item) => item.selectable || item.direct).map((item) => ({ key: item.key, label: item.name })),
+      label: choice.label,
+      options: items.filter((item) => item.selectable || item.direct).map((item) => ({ key: item.key, label: item.name, note: item.note || "" })),
       selected: items.filter((item) => item.direct).map((item) => item.key),
-      inherited: (inherited[selectionFieldForEngine(engine)] || []).map((item) => item?.name || item?.id).filter(Boolean),
+      inherited: selectedNames(inherited[choice.field]),
     };
   }
   return out;
@@ -1327,7 +1329,8 @@ export async function applySettingsConfirm(key, ctx) {
 // Picked set → added and removed, case-insensitively, against the current one.
 const pickerDiff = skillSelectionDiff;
 
-const cloudEngineChoices = meta => ["claude", "codex", "codex-channel"].filter(id => engineAvailableForChannel(meta, id));
+// The lists the Cloud MCP pages offer: the one list, then a channel account's own (gateway/connection-selection.ts).
+const cloudEngineChoices = meta => connectionListChoices(meta).map((choice) => choice.id);
 
 function channelSettingsSnapshot(meta = {}) {
   const effective = effectiveMeta(meta);
@@ -1375,11 +1378,10 @@ function channelSettingsSnapshot(meta = {}) {
       makeToolboxUrl: String(meta.makeToolboxUrl || ""),
       makeToolboxKey: maskedCredential(meta.makeToolboxKey),
     },
-    cloudMcp: {
-      claude: { channel: effective.allowedMcps || [], organization: organization.allowedMcps || [] },
-      codex: { channel: effective.allowedCodexMcps || [], organization: organization.allowedCodexMcps || [] },
-      ...(channelLogin ? { "codex-channel": { channel: effective.allowedChannelCodexMcps || [], organization: [] } } : {}),
-    },
+    // One list of selected connections, and the own list of a channel account where it has one.
+    cloudMcp: Object.fromEntries(connectionListChoices(meta).map((choice) => [choice.id, {
+      label: choice.label, channel: effective[choice.field] || [], organization: organization[choice.field] || [],
+    }])),
     skills: {
       template: template?.name || effective.skillTemplate || "",
       // The slug the picker selects by, and the catalog it picks from — the page edits the
@@ -1679,43 +1681,16 @@ export function connectionSettingsPatch(current = {}, form = {}) {
   return { errors: {}, patch, changed };
 }
 
-export function cloudSelectionsAfterToggle(current = [], engine, key, { activate = false, selection = null } = {}) {
-  const list = Array.isArray(current) ? current : [];
-  const kept = list.filter((item) => cloudSelectionKey(engine, item) !== key);
-  return activate && selection ? [...kept, selection] : kept;
+// `list` is a list id of gateway/connection-selection.ts (the one list, or a channel account's own);
+// a retired per-harness id on a stale view reads as the one list.
+export function cloudSelectionsAfterToggle(current = [], list, key, { activate = false, selection = null } = {}) {
+  return listAfterToggle(current, connectionListChoice(null, list) || oneConnectionList(), key, { activate, selection });
 }
 
-function cloudSelectionKey(engine, entry = {}) {
-  return requireAdapter(engine).cli === "codex"
-    ? `${String(entry.kind || "")}:${String(entry.id || "")}`
-    : String(entry.name || "").trim().toLowerCase();
-}
-
-async function cloudManagerItems(meta, engine) {
-  const field = selectionFieldForEngine(engine);
-  const direct = Array.isArray(meta?.[field]) ? meta[field] : [];
-  const inherited = Array.isArray(getOrgAccessGrants()?.[field]) ? getOrgAccessGrants()[field] : [];
-  const directKeys = new Set(direct.map((entry) => cloudSelectionKey(engine, entry)));
-  const inheritedKeys = new Set(inherited.map((entry) => cloudSelectionKey(engine, entry)));
-  const available = await requireAdapter(engine).discoverMcps({ channelId: engine === "codex-channel" ? meta.channelId : "" });
-  const rows = new Map();
-  for (const entry of [...available, ...direct, ...inherited]) {
-    const key = cloudSelectionKey(engine, entry);
-    if (!key || rows.has(key)) continue;
-    rows.set(key, {
-      key,
-      name: String(entry.name || entry.id || key),
-      description: String(entry.description || entry.target || entry.kind || ""),
-      connected: entry.connected !== false,
-      selectable: entry.selectable !== false && available.includes(entry),
-      admissionReason: entry.admissionReason || (!available.includes(entry) ? "is no longer available in the host catalog" : ""),
-      direct: directKeys.has(key),
-      inherited: inheritedKeys.has(key),
-      active: directKeys.has(key) || inheritedKeys.has(key),
-      source: entry,
-    });
-  }
-  return [...rows.values()].sort((a, b) => Number(b.direct) - Number(a.direct) || Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
+// One row per connection of the list, with its per-harness availability as `note`.
+async function cloudManagerItems(meta, list) {
+  const choice = connectionListChoice(meta, list) || oneConnectionList();
+  return connectionListRows(meta, choice, { organization: getOrgAccessGrants(), channelId: meta?.channelId || "" });
 }
 
 // Rows are computed on the EFFECTIVE record: a template-managed DM loads its template's skills.
@@ -2546,23 +2521,26 @@ async function connectAndWire(app) {
       }
       if (actionId.startsWith(CHANNEL_SETTINGS_CLOUD_SELECT_PREFIX)) {
         // Admin-only: channelSettingsContext enforced it for every cg_channel_settings_cloud_ id.
-        const engine = cloudEngineChoices(meta).find(id => id === actionId.slice(CHANNEL_SETTINGS_CLOUD_SELECT_PREFIX.length)) || "claude";
-        const field = selectionFieldForEngine(engine);
-        const items = await cloudManagerItems(meta, engine);
+        const choice = connectionListChoice(meta, actionId.slice(CHANNEL_SETTINGS_CLOUD_SELECT_PREFIX.length)) || oneConnectionList();
+        const field = choice.field;
+        const items = await cloudManagerItems(meta, choice.id);
         const picked = (action?.selected_options || []).map((entry) => String(entry.value));
         const { added, removed } = pickerDiff(items.filter((item) => item.direct).map((item) => item.key), picked);
         let next = Array.isArray(meta[field]) ? meta[field] : [];
-        for (const key of removed) next = cloudSelectionsAfterToggle(next, engine, key, { activate: false });
+        for (const key of removed) next = listAfterToggle(next, choice, key, { activate: false });
+        const selections = [];
         for (const key of added) {
           const item = items.find((row) => row.key === key);
-          const selection = item?.selectable ? persistedSelectionForEngine(engine, item.source) : null;
+          const selection = item?.selectable ? item.selection : null;
           if (!selection) throw new Error(`${item?.name || key} can't be enabled: ${item?.admissionReason || "it is no longer in the host catalog"}.`);
-          next = cloudSelectionsAfterToggle(next, engine, key, { activate: true, selection });
+          selections.push(selection);
+          next = listAfterToggle(next, choice, key, { activate: true, selection });
         }
+        await assertNewConnectionSelections(choice, selections, [], { channelId: choice.engine ? meta.channelId : "" });
         meta = await patchAuditedChannelSettings(entry, clicker, { [field]: next });
         await ensureChannelFolder(entry.slug, effectiveMeta(meta));
-        await logEvent("channel_cloud_mcp_updated", { channel: state.channelId, slug: entry.slug, engine, added, removed, author: clicker });
-        await repaint({ meta }, { notice: `✅ Cloud MCP for ${engineLabel(engine)} saved.` });
+        await logEvent("channel_cloud_mcp_updated", { channel: state.channelId, slug: entry.slug, list: choice.id, added, removed, author: clicker });
+        await repaint({ meta }, { notice: `✅ ${choice.label} saved.` });
         return;
       }
       if (actionId === CHANNEL_SETTINGS_SKILLS_SELECT_ACTION_ID) {
@@ -2724,50 +2702,54 @@ async function connectAndWire(app) {
       }
 
       if (actionId === CHANNEL_SETTINGS_CLOUD_MANAGE_ACTION_ID) {
-        const engine = cloudEngineChoices(meta).includes(meta.engine) ? meta.engine : "claude";
+        const engine = oneConnectionList().id;
+        const engineLabels = Object.fromEntries(connectionListChoices(meta).map((choice) => [choice.id, choice.label]));
         const loading = await client.views.push({
           trigger_id: requireTrigger(),
-          view: buildCatalogManagerView([], state, { kind: "cloud", engines: cloudEngineChoices(meta), channelName: entry.name, engine, notice: "Loading the live MCP catalog…" }),
+          view: buildCatalogManagerView([], state, { kind: "cloud", engines: cloudEngineChoices(meta), engineLabels, channelName: entry.name, engine, notice: "Loading the live MCP catalog…" }),
         });
         const loadingViewId = loading?.view?.id;
         if (!loadingViewId) throw new Error("Slack couldn't open the Cloud MCP manager. Reopen Settings and try again.");
         const items = await cloudManagerItems(meta, engine);
         await client.views.update({
           view_id: loadingViewId,
-          view: buildCatalogManagerView(items, state, { kind: "cloud", engines: cloudEngineChoices(meta), channelName: entry.name, engine }),
+          view: buildCatalogManagerView(items, state, { kind: "cloud", engines: cloudEngineChoices(meta), engineLabels, channelName: entry.name, engine }),
         });
         return;
       }
 
       if (actionId.startsWith(CHANNEL_SETTINGS_CLOUD_ENGINE_PREFIX) || actionId.startsWith(CHANNEL_SETTINGS_CLOUD_PAGE_PREFIX)) {
-        const engine = cloudEngineChoices(meta).includes(command.e) ? command.e : "claude";
+        const engine = (connectionListChoice(meta, command.e) || oneConnectionList()).id;
+        const engineLabels = Object.fromEntries(connectionListChoices(meta).map((choice) => [choice.id, choice.label]));
         const page = actionId.startsWith(CHANNEL_SETTINGS_CLOUD_PAGE_PREFIX) ? Number(command.p) || 0 : 0;
         const items = await cloudManagerItems(meta, engine);
-        await updateCurrent(buildCatalogManagerView(items, state, { kind: "cloud", engines: cloudEngineChoices(meta), channelName: entry.name, engine, page }));
+        await updateCurrent(buildCatalogManagerView(items, state, { kind: "cloud", engines: cloudEngineChoices(meta), engineLabels, channelName: entry.name, engine, page }));
         return;
       }
 
       if (actionId.startsWith(CHANNEL_SETTINGS_CLOUD_TOGGLE_PREFIX)) {
-        const engine = cloudEngineChoices(meta).includes(command.e) ? command.e : "claude";
-        const field = selectionFieldForEngine(engine);
+        const choice = connectionListChoice(meta, command.e) || oneConnectionList();
+        const engine = choice.id;
+        const field = choice.field;
         const key = String(command.k || "");
         const activate = Boolean(command.a);
         let selection = null;
         if (activate) {
-          const available = await requireAdapter(engine).discoverMcps({ channelId: engine === "codex-channel" ? meta.channelId : "" });
-          selection = available.find((item) => cloudSelectionKey(engine, item) === key);
-          selection = persistedSelectionForEngine(engine, selection);
-          if (!selection) throw new Error("That MCP capability has no admissible transport. Refresh the catalog or repair its host definition.");
-          await assertNewMcpSelections(engine, [selection], [], { channelId: requireAdapter(engine).channelScoped ? meta.channelId : "" });
+          // What selecting stores is re-read from the live catalog now, never from the button.
+          const row = (await cloudManagerItems(meta, engine)).find((item) => item.key === key);
+          selection = row?.selectable ? row.selection : null;
+          if (!selection) throw new Error(`That MCP capability can't be selected${row?.admissionReason ? `: it ${row.admissionReason}` : ""}. Refresh the catalog or repair its host definition.`);
+          await assertNewConnectionSelections(choice, [selection], [], { channelId: choice.engine ? meta.channelId : "" });
         }
         meta = await patchAuditedChannelSettings(entry, clicker, (current) => {
-          return { [field]: cloudSelectionsAfterToggle(current[field], engine, key, { activate, selection }) };
+          return { [field]: listAfterToggle(current[field], choice, key, { activate, selection }) };
         });
         const items = await cloudManagerItems(meta, engine);
         const name = items.find((item) => item.key === key)?.name || key;
+        const engineLabels = Object.fromEntries(connectionListChoices(meta).map((item) => [item.id, item.label]));
         await updateCurrent(buildCatalogManagerView(items, state, {
-          kind: "cloud", engines: cloudEngineChoices(meta), channelName: entry.name, engine, page: state.page,
-          notice: `${activate ? "✅ Activated" : "🗑️ Deactivated"} *${name}* for ${engineLabel(engine)}.`,
+          kind: "cloud", engines: cloudEngineChoices(meta), engineLabels, channelName: entry.name, engine, page: state.page,
+          notice: `${activate ? "✅ Activated" : "🗑️ Deactivated"} *${name}* in ${choice.label}.`,
         }));
         return;
       }

@@ -218,9 +218,8 @@ const makeQwenAdapter = (entry) => validateEngineAdapter({
   // id — a provider added to the table would otherwise have its saved model silently dropped from
   // the pickers by a client-side check that had never heard of it.
   modelFamily: "qwen",
-  // Deliberately the SAME channel-meta key as Claude: same CLI, same file transport, same catalog
-  // entries. One "Cloud MCP" selection serves both, so switching a channel's harness never
-  // silently drops its connectors.
+  // The conversation's one list of selected catalog connections, like every harness; this one
+  // also shares Claude's CLI, file transport and catalog entries, so it serves the same ones.
   mcpMetaKey: "allowedMcps",
   instructionFile: "CLAUDE.md", skillsDir: ".claude/skills", mcpTransport: "file", contextWindow: 200_000,
   efforts: ["low", "medium", "high", "xhigh"],
@@ -303,12 +302,14 @@ const makeQwenAdapter = (entry) => validateEngineAdapter({
 
 const codex = validateEngineAdapter({
   pluginCapabilities: { sourceManifest: "codex", manifest: "", components: ["skills", "mcpServers"] },
-  // Same contract as Claude's resolver: { servers, rejected }. A selected server the runtime can
-  // only launch with host credentials is dropped with a reason, never fatal — see claude-mcp.js.
+  // Same contract as Claude's resolver: { servers, rejected, unavailable }. A selected server the
+  // runtime can only launch with host credentials is dropped with a reason, never fatal — see
+  // claude-mcp.js. `unavailable` names the connections of the one list this harness will not open
+  // (mcp-discovery.js codexMcpPolicyFor).
   async resolveOptionalMcpConfig(allowed, { channelId = "" } = {}) {
     const servers = {};
     const rejected = [];
-    if (!Array.isArray(allowed) || !allowed.length) return { servers, rejected };
+    if (!Array.isArray(allowed) || !allowed.length) return { servers, rejected, unavailable: [] };
     const policy = codexMcpPolicyFor(await listEngineMcps("codex", { channelId }), allowed);
     for (const server of policy.servers) {
       if (!server.enabled) continue;
@@ -320,10 +321,14 @@ const codex = validateEngineAdapter({
         ? { type: "http", url: server.definition.url }
         : { command: server.definition.command, args: server.definition.args || [] };
     }
-    return { servers, rejected };
+    return { servers, rejected, unavailable: policy.unavailable };
   },
   subscriptionUsage: { provider: "codex" },
-  id: "codex", label: "Codex", cli: "codex", defaultModelKey: "defaultCodexModel", defaultEffortKey: "defaultCodexEffort", mcpMetaKey: "allowedCodexMcps",
+  id: "codex", label: "Codex", cli: "codex", defaultModelKey: "defaultCodexModel", defaultEffortKey: "defaultCodexEffort",
+  // The conversation's ONE list of selected catalog connections, the same key every harness reads
+  // (config/connection-list.ts). What this harness cannot serve of it is reported by the resolver
+  // above, not kept in a second list.
+  mcpMetaKey: "allowedMcps",
   // Codex reports no dollar cost, so the ledger prices it from this configured rate (Settings →
   // Audit). Declared here so no other engine inherits OpenAI's rates by falling through.
   costRateKey: "codexRatePer1MTokens",

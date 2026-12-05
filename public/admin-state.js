@@ -74,6 +74,19 @@ export function channelGuestAcceptedIds(ready, allowedUsers) {
   return [...new Set((allowedUsers || []).map(String))];
 }
 
+// The key of one entry of the ONE list of selected connections, the same rule as the gateway's
+// connectionKey (src/config/connection-list.ts): an app family by its id, a server by its name,
+// whichever harness catalog it was chosen from. A catalog row carries its key already.
+export function connectionEntryKey(entry) {
+  if (!entry || typeof entry !== "object") return typeof entry === "string" && entry ? `string:${entry}` : "";
+  if (typeof entry.key === "string" && entry.key) return entry.key;
+  const text = (value) => (typeof value === "string" ? value : "");
+  if (entry.kind === "tool-group" && text(entry.id) && text(entry.serverName) && text(entry.toolPrefix)) return `app:${entry.id}`;
+  const runtimeServer = entry.kind === "server" && text(entry.id) && text(entry.serverName) ? entry.serverName : "";
+  const name = runtimeServer || text(entry.name) || text(entry.serverName) || text(entry.id);
+  return name ? `server:${name}` : "";
+}
+
 // MCP discovery is asynchronous. While an engine's catalog is loading the checklist DOM is
 // intentionally replaced by a loading message, so reading checked inputs at that moment would
 // produce [] and erase a saved selection on an unrelated Save. Keep the authoritative state until

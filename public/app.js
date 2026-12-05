@@ -6,7 +6,7 @@ import { conversationKindForChannel, conversationRouteForPath, pathForConversati
 import {
   accessGrantSkillOptions,
   accessGrantSkillSelection,
-  captureGrantMcpSelection,
+  connectionEntryKey,
   conversationChannelName,
   matchesConversationSource,
   changedSettingKeys,
@@ -48,7 +48,7 @@ let SKILLS = [];
 // Personal catalog skills with their author ({ slug, createdBy }): offered only to that person.
 let PERSONAL_SKILLS = [];
 let SKILL_TEMPLATES = []; // { slug, name, description, skills, categories, resolved, channels }
-let AVAILABLE_MCPS = { claude: null, codex: null }; // engine → catalog (null until loaded)
+let AVAILABLE_MCPS = { connections: null }; // list → catalog (null until loaded)
 const MCP_CATALOG_LOADS = {}; // engine → in-flight Promise (dedupe open channel/template editors)
 let USERS = {};
 let aiTestingPicker = null;
@@ -1752,109 +1752,95 @@ function mcpEntryId(entry) {
   return String(entry?.id || entry?.name || "");
 }
 
+// The lists an MCP box edits: the ONE list of selected connections every harness reads
+// (`connections`, src/config/connection-list.ts), and, in a conversation whose channel account
+// keeps its own, that account's list (`codex-channel`). A row of the one list is keyed by its
+// connection key, so an entry selected from either harness catalog is one row.
+const MCP_LISTS = ["connections", "codex-channel"];
+const mcpKeyFor = (list, entry) => (list === "connections" ? connectionEntryKey(entry) : mcpEntryId(entry));
+const mcpBoxLists = (box) => ["connections", ...(box.dataset.mcpChannelId ? ["codex-channel"] : [])];
+
 function mcpBoxState(box) {
   try {
     const parsed = JSON.parse(box.dataset.mcpSelections || "{}");
-    return {
-      claude: Array.isArray(parsed.claude) ? parsed.claude.map(String) : [],
-      codex: Array.isArray(parsed.codex) ? parsed.codex.map(String) : [],
-      "codex-channel": Array.isArray(parsed["codex-channel"]) ? parsed["codex-channel"].map(String) : [],
-    };
+    return Object.fromEntries(MCP_LISTS.map((list) => [list, Array.isArray(parsed[list]) ? parsed[list].map(String) : []]));
   } catch {
-    return { claude: [], codex: [], "codex-channel": [] };
+    return Object.fromEntries(MCP_LISTS.map((list) => [list, []]));
   }
 }
 
-function initializeMcpBox(box, { claude = [], codex = [], "codex-channel": channelCodex = [] } = {}) {
+function initializeMcpBox(box, { connections = [], "codex-channel": channelCodex = [] } = {}) {
   box.dataset.kind = "m";
   box.dataset.mcpSelections = JSON.stringify({
-    claude: claude.map(mcpEntryId).filter(Boolean),
-    codex: codex.map(mcpEntryId).filter(Boolean),
+    connections: connections.map((entry) => mcpKeyFor("connections", entry)).filter(Boolean),
     "codex-channel": channelCodex.map(mcpEntryId).filter(Boolean),
   });
   // Preserve already-saved objects when discovery is unavailable/offline so an unrelated Save
   // round-trips them instead of silently erasing access.
-  box._mcpOriginals = { claude: [...claude], codex: [...codex], "codex-channel": [...channelCodex] };
+  box._mcpOriginals = { connections: [...connections], "codex-channel": [...channelCodex] };
 }
 
 function captureMcpSelection(box) {
-  if (box.dataset.engine === "both") {
-    if (box.dataset.mcpLoading) return;
-    const state = mcpBoxState(box);
-    for (const engine of ["claude", "codex", ...(box.dataset.mcpChannelId ? ["codex-channel"] : [])]) {
-      state[engine] = [...box.querySelectorAll(`input[type="checkbox"][data-mcp-engine="${engine}"]:checked`)]
-        .map((input) => input.value);
-    }
-    box.dataset.mcpSelections = JSON.stringify(state);
-    return;
+  if (box.dataset.mcpLoading) return;
+  const state = mcpBoxState(box);
+  for (const list of mcpBoxLists(box)) {
+    state[list] = [...box.querySelectorAll(`input[type="checkbox"][data-mcp-engine="${list}"]:checked`)]
+      .map((input) => input.value);
   }
-  const engine = box.dataset.engine;
-  if (!engine || !["claude", "codex"].includes(engine)) return;
-  const state = captureGrantMcpSelection(
-    mcpBoxState(box),
-    engine,
-    checkedValues(box),
-    box.dataset.mcpLoading === engine,
-  );
   box.dataset.mcpSelections = JSON.stringify(state);
 }
 
-function catalogWithSavedEntries(box, engine) {
-  const catalog = AVAILABLE_MCPS[engine === "codex-channel" ? `codex-channel:${box.dataset.mcpChannelId}` : engine] || [];
+function catalogWithSavedEntries(box, list) {
+  const catalog = AVAILABLE_MCPS[list === "codex-channel" ? `codex-channel:${box.dataset.mcpChannelId}` : list] || [];
   const state = mcpBoxState(box);
-  const wanted = new Set(state[engine]);
+  const wanted = new Set(state[list]);
   const merged = [...catalog];
-  const known = new Set(merged.map(mcpEntryId));
-  for (const original of box._mcpOriginals?.[engine] || []) {
-    const id = mcpEntryId(original);
+  const known = new Set(merged.map((entry) => mcpKeyFor(list, entry)));
+  for (const original of box._mcpOriginals?.[list] || []) {
+    const id = mcpKeyFor(list, original);
     if (!id || !wanted.has(id) || known.has(id)) continue;
-    merged.push({ ...original, connected: false, selectable: false, admissionReason: "is no longer available in the host catalog" });
+    merged.push({ ...original, key: id, connected: false, selectable: false, admissionReason: "is no longer available in the host catalog" });
     known.add(id);
   }
   return merged;
 }
 
-function mcpCheckboxItem(entry, selected) {
-  const value = mcpEntryId(entry);
+function mcpCheckboxItem(list, entry, selected) {
+  const value = mcpKeyFor(list, entry);
+  // Which harness cannot open it, beside the entry (src/gateway/connection-availability.ts).
+  const note = entry.note ? ` <span class="mcp-note">${escapeHtml(entry.note)}</span>` : "";
   if (entry.selectable === false) return { value,
     locked: !selected.includes(value),
-    labelHtml: `${escapeHtml(entry.name)} <span class="off-badge">unavailable</span> <span>${escapeHtml(entry.admissionReason || "no admissible transport")}</span>` };
-  return entry.connected ? { value, label: entry.name }
-    : { value, labelHtml: `${escapeHtml(entry.name)} <span class="off-badge">offline</span>` };
-}
-
-function paintMcpBox(box, engine) {
-  const selected = mcpBoxState(box)[engine];
-  const entries = catalogWithSavedEntries(box, engine);
-  box.classList.remove("empty");
-  const items = entries.map(entry => mcpCheckboxItem(entry, selected));
-  checkboxList(box, items, selected, "value", "label");
+    labelHtml: `${escapeHtml(entry.name)} <span class="off-badge">unavailable</span> <span>${escapeHtml(entry.admissionReason || "no admissible transport")}</span>${note}` };
+  if (!entry.connected) return { value, labelHtml: `${escapeHtml(entry.name)} <span class="off-badge">offline</span>${note}` };
+  return note ? { value, labelHtml: `${escapeHtml(entry.name)}${note}` } : { value, label: entry.name };
 }
 
 function paintAllMcpBoxes(box) {
   box.replaceChildren();
   box.classList.remove("empty");
-  for (const engine of ["claude", "codex", ...(box.dataset.mcpChannelId ? ["codex-channel"] : [])]) {
+  for (const list of mcpBoxLists(box)) {
     const section = document.createElement("section");
     section.className = "mcp-engine-group";
-    section.innerHTML = `<h5>${engine === "claude" ? "Claude" : engine === "codex-channel" ? "Codex (channel account)" : "Codex"}</h5>`;
-    const list = document.createElement("div");
-    const selected = mcpBoxState(box)[engine];
-    const items = catalogWithSavedEntries(box, engine).map(entry => mcpCheckboxItem(entry, selected));
-    checkboxList(list, items, selected, "value", "label");
-    for (const input of list.querySelectorAll('input[type="checkbox"]')) input.dataset.mcpEngine = engine;
-    section.appendChild(list);
+    section.innerHTML = `<h5>${list === "codex-channel" ? "Codex (channel account)" : "Connections (every harness)"}</h5>`;
+    const checks = document.createElement("div");
+    const selected = mcpBoxState(box)[list];
+    const items = catalogWithSavedEntries(box, list).map(entry => mcpCheckboxItem(list, entry, selected));
+    checkboxList(checks, items, selected, "value", "label");
+    for (const input of checks.querySelectorAll('input[type="checkbox"]')) input.dataset.mcpEngine = list;
+    section.appendChild(checks);
     box.appendChild(section);
   }
 }
 
-async function loadMcpCatalog(engine, channelId = "") {
-  const key = engine === "codex-channel" && channelId ? `codex-channel:${channelId}` : engine;
+async function loadMcpCatalog(list, channelId = "") {
+  const key = list === "codex-channel" && channelId ? `codex-channel:${channelId}` : list;
   if (Array.isArray(AVAILABLE_MCPS[key])) return AVAILABLE_MCPS[key];
   if (!MCP_CATALOG_LOADS[key]) {
-    MCP_CATALOG_LOADS[key] = api(`/api/mcp/available?engine=${encodeURIComponent(engine)}${channelId && engine === "codex-channel" ? `&channelId=${encodeURIComponent(channelId)}` : ""}`)
+    MCP_CATALOG_LOADS[key] = api(`/api/mcp/available?engine=${encodeURIComponent(list)}${channelId && list === "codex-channel" ? `&channelId=${encodeURIComponent(channelId)}` : ""}`)
       .then((result) => {
-        AVAILABLE_MCPS[key] = Array.isArray(result.servers) ? result.servers : [];
+        // A row of the one list carries its key as `id`; keep it as `key` for mcpKeyFor.
+        AVAILABLE_MCPS[key] = Array.isArray(result.servers) ? result.servers.map((row) => (list === "connections" ? { ...row, key: row.id } : row)) : [];
         return AVAILABLE_MCPS[key];
       })
       .finally(() => {
@@ -1864,21 +1850,23 @@ async function loadMcpCatalog(engine, channelId = "") {
   return MCP_CATALOG_LOADS[key];
 }
 
-async function renderMcpBoxForEngine(box, engineValue, countEl, channelId = "") {
+// The box no longer depends on the picked harness (there is one list); `channelId` adds the
+// channel account's own list where the conversation signs in with one.
+async function renderMcpBoxForEngine(box, _engineValue, countEl, channelId = "") {
   captureMcpSelection(box);
   box.dataset.engine = "both";
   box.dataset.mcpChannelId = channelId;
-  const engines = ["claude", "codex", ...(channelId ? ["codex-channel"] : [])];
-  const keyFor = engine => engine === "codex-channel" ? `codex-channel:${channelId}` : engine;
-  const missing = engines.filter(engine => !Array.isArray(AVAILABLE_MCPS[keyFor(engine)]));
+  const lists = mcpBoxLists(box);
+  const keyFor = list => list === "codex-channel" ? `codex-channel:${channelId}` : list;
+  const missing = lists.filter(list => !Array.isArray(AVAILABLE_MCPS[keyFor(list)]));
   if (missing.length) {
     box.dataset.mcpLoading = "both";
     box.classList.add("empty");
     box.textContent = "loading MCP lists…";
     updateChecksCount(box, countEl);
-    await Promise.all(missing.map(async engine => {
-      try { await loadMcpCatalog(engine, engine === "codex-channel" ? channelId : ""); }
-      catch { AVAILABLE_MCPS[keyFor(engine)] = []; }
+    await Promise.all(missing.map(async list => {
+      try { await loadMcpCatalog(list, list === "codex-channel" ? channelId : ""); }
+      catch { AVAILABLE_MCPS[keyFor(list)] = []; }
     }));
     if (!box.isConnected || box.dataset.mcpChannelId !== channelId) return;
   }
@@ -1887,17 +1875,19 @@ async function renderMcpBoxForEngine(box, engineValue, countEl, channelId = "") 
   updateChecksCount(box, countEl);
 }
 
-function selectedMcpEntries(box, engine) {
+// The entries to store for `list`: a catalog row stores what selecting it stores (`selection`,
+// every harness descriptor that opens it); a saved entry the catalog no longer offers round-trips
+// verbatim, and every save is revalidated by the backend.
+function selectedMcpEntries(box, list) {
   captureMcpSelection(box);
-  const selected = mcpBoxState(box)[engine];
-  const available = catalogWithSavedEntries(box, engine);
+  const selected = mcpBoxState(box)[list];
+  const available = catalogWithSavedEntries(box, list);
   return selected.map((id) => {
-    const entry = available.find((candidate) => mcpEntryId(candidate) === id);
-    // Unavailable catalog rows redact transport references. Round-trip an existing grant
-    // verbatim rather than serializing that display-only stub and silently dropping it.
-    // New selections still use the catalog and every save is revalidated by the backend.
-    const original = box._mcpOriginals?.[engine]?.find((candidate) => mcpEntryId(candidate) === id);
-    return entry?.selectable === false && original ? original : entry;
+    const entry = available.find((candidate) => mcpKeyFor(list, candidate) === id);
+    const original = box._mcpOriginals?.[list]?.find((candidate) => mcpKeyFor(list, candidate) === id);
+    if (entry?.selectable === false && original) return original;
+    if (list === "connections") return entry?.selection || original || null;
+    return entry;
   }).filter(Boolean);
 }
 
@@ -1969,10 +1959,7 @@ function buildAccessGrantsEditor(cfg = {}, { tier = "organization", ownerId = ""
   if (engineSelect.selectedIndex < 0) engineSelect.selectedIndex = 0;
   const mcpsBox = el.querySelector(".grant-mcps");
   const mcpsCount = el.querySelector(".grant-mcps-count");
-  initializeMcpBox(mcpsBox, {
-    claude: cfg.allowedMcps || [],
-    codex: cfg.allowedCodexMcps || [],
-  });
+  initializeMcpBox(mcpsBox, { connections: cfg.allowedMcps || [] });
   const skillsBox = el.querySelector(".grant-skills");
   skillsBox.dataset.kind = "s";
   const skillOptions = accessGrantSkillOptions(SKILLS, cfg.skills || [], { personal: PERSONAL_SKILLS, ownerId: tier === "user" ? ownerId : "" });
@@ -1990,10 +1977,8 @@ function buildAccessGrantsEditor(cfg = {}, { tier = "organization", ownerId = ""
     el,
     getValues: () => ({
       skills: checkedValues(skillsBox),
-      allowedMcps: selectedMcpEntries(mcpsBox, "claude")
-        .map((s) => ({ name: s.name, match: s.match, namespace: s.namespace })),
-      allowedCodexMcps: selectedMcpEntries(mcpsBox, "codex")
-        .map((s) => ({ id: s.id, name: s.name, kind: s.kind, serverName: s.serverName, ...(s.toolPrefix ? { toolPrefix: s.toolPrefix } : {}) })),
+      // ONE list of selected connections, every harness descriptor an entry carries.
+      allowedMcps: selectedMcpEntries(mcpsBox, "connections"),
     }),
   };
 }
@@ -2267,8 +2252,7 @@ function renderChannelDetail(ch) {
   templateSelect.disabled = true;
   skillsBox.textContent = "Loading skill assignments…";
   initializeMcpBox(mcpsBox, {
-    claude: meta.allowedMcps || [],
-    codex: meta.allowedCodexMcps || [],
+    connections: meta.allowedMcps || [],
     "codex-channel": meta.allowedChannelCodexMcps || [],
   });
   wireChecksTools(mcpsBox, card.querySelector(".ch-mcps-filter"), mcpsCount);
@@ -2701,10 +2685,7 @@ function renderChannelDetail(ch) {
         body: JSON.stringify(Object.fromEntries(Object.entries({
           ...(harnessPolicyDirty ? { approvedEngines: approvals } : {}),
           ...channelGuestSavePatch(usersBox.dataset.ready === "1", explicitCheckedValues(usersBox), usersBox.dataset.changed === "1"),
-          allowedMcps: selectedMcpEntries(mcpsBox, "claude")
-            .map((s) => ({ name: s.name, match: s.match, namespace: s.namespace })),
-          allowedCodexMcps: selectedMcpEntries(mcpsBox, "codex")
-            .map((s) => ({ id: s.id, name: s.name, kind: s.kind, serverName: s.serverName, ...(s.toolPrefix ? { toolPrefix: s.toolPrefix } : {}) })),
+          allowedMcps: selectedMcpEntries(mcpsBox, "connections"),
           allowedChannelCodexMcps: selectedMcpEntries(mcpsBox, "codex-channel")
             .map((s) => ({ id: s.id, name: s.name, kind: s.kind, serverName: s.serverName, ...(s.toolPrefix ? { toolPrefix: s.toolPrefix } : {}) })),
           ...(skillsPicker ? {
@@ -2751,7 +2732,7 @@ function renderChannelDetail(ch) {
       showBudgetStatus(card.querySelector(".ch-budget-status"), ch.channelId);
       harnessPolicyDirty = false;
       if (composioTok) void loadComposioConnections(true);
-      initializeMcpBox(mcpsBox, { claude: ch.meta.allowedMcps || [], codex: ch.meta.allowedCodexMcps || [], "codex-channel": ch.meta.allowedChannelCodexMcps || [] });
+      initializeMcpBox(mcpsBox, { connections: ch.meta.allowedMcps || [], "codex-channel": ch.meta.allowedChannelCodexMcps || [] });
       if (!mcpsBox.dataset.mcpLoading) paintAllMcpBoxes(mcpsBox);
       updateChecksCount(mcpsBox, mcpsCount);
       void refreshVpn();
@@ -2969,10 +2950,7 @@ function buildConfigEditor(cfg = {}, { storesPool = false, channelId = "" } = {}
   const mcpsCount = el.querySelector(".cfg-mcps-count");
   const skillsBox = el.querySelector(".cfg-skills");
   skillsBox.dataset.kind = "s";
-  initializeMcpBox(mcpsBox, {
-    claude: cfg.allowedMcps || [],
-    codex: cfg.allowedCodexMcps || [],
-  });
+  initializeMcpBox(mcpsBox, { connections: cfg.allowedMcps || [] });
   const skillOptions = accessGrantSkillOptions(SKILLS, cfg.skills || [], { personal: PERSONAL_SKILLS });
   checkboxList(skillsBox, skillOptions, accessGrantSkillSelection(skillOptions, cfg.skills || []));
   wireChecksTools(mcpsBox, el.querySelector(".cfg-mcps-filter"), mcpsCount);
@@ -3055,9 +3033,7 @@ function buildConfigEditor(cfg = {}, { storesPool = false, channelId = "" } = {}
   const getValues = () => ({
     skills: checkedValues(skillsBox),
     skillTemplate: el.querySelector(".cfg-skill-template").value,
-    allowedMcps: selectedMcpEntries(mcpsBox, "claude").map((s) => ({ name: s.name, match: s.match, namespace: s.namespace })),
-    allowedCodexMcps: selectedMcpEntries(mcpsBox, "codex")
-      .map((s) => ({ id: s.id, name: s.name, kind: s.kind, serverName: s.serverName, ...(s.toolPrefix ? { toolPrefix: s.toolPrefix } : {}) })),
+    allowedMcps: selectedMcpEntries(mcpsBox, "connections"),
     engine: engineSelect.value,
     ...(storesPool ? { licensePool: engineSelect.pool } : {}),
     model: el.querySelector(".cfg-model").value,
@@ -4042,9 +4018,8 @@ function paintEngineLicenses() {
     gatewayCodexLogin: {
       url: "/api/gateway/codex-login",
       onComplete: () => {
-        delete AVAILABLE_MCPS.codex;
-        const box = document.querySelector("#channel-detail .ch-mcps");
-        if (box && box.dataset.mcpCodexKey === "codex") void renderMcpBoxForEngine(box, "codex", document.querySelector("#channel-detail .ch-mcps-count"));
+        // A new sign-in can change what Codex opens: the one list's catalog is read again.
+        delete AVAILABLE_MCPS.connections;
       },
     },
   });
@@ -5459,8 +5434,8 @@ async function init() {
   if (initialConversationRoute) await selectConv(initialConversationRoute.key, { history: "none", canonicalize: true });
   loadView(initialView, { refreshIdentity: false });
 
-  // Warm both catalogs off the critical path; every grant editor shows Claude and Codex together.
-  for (const engine of ["claude", "codex"]) loadMcpCatalog(engine).catch(() => {});
+  // Warm the one connection catalog off the critical path; every grant editor shows it.
+  loadMcpCatalog("connections").catch(() => {});
 }
 // A failed boot used to end in console.error, so the page just sat on "Loading…" forever and the
 // only clue was the devtools console. Paint it instead. The Host/Origin refusal gets its own copy
