@@ -67,10 +67,12 @@ for (const width of [1440, 390]) {
     await mine.locator("#pinned-threads tr").waitFor();
     await action(mine, "Mark done").click();
     await empty(mine);
+    await filter(mine, "active").locator("span", { hasText: /^0$/ }).waitFor({ timeout: 5000 }).catch(() => {});
     assert.equal(await filter(mine, "active").locator("span").textContent(), "0");
     await noOverflow(mine);
     await sharedDone(theirs, "#threads");
     assert.equal(await filter(theirs, "active").getAttribute("aria-pressed"), "true");
+    await filter(theirs, "active").locator("span", { hasText: /^1$/ }).waitFor({ timeout: 5000 }).catch(() => {});
     assert.equal(await filter(theirs, "active").locator("span").textContent(), "1");
     assert.equal(await action(theirs, "Reopen").isVisible(), false);
     assert.equal(await action(theirs, "Mark done").isVisible(), false);
@@ -86,6 +88,7 @@ for (const width of [1440, 390]) {
     await empty(theirs);
     await filter(theirs, "active").locator("span").filter({ hasText: /^0$/ }).waitFor({ state: "attached" });
     await action(mine, "Reopen").waitFor();
+    await filter(mine, "done").locator("span", { hasText: /^1$/ }).waitFor({ timeout: 5000 }).catch(() => {});
     assert.equal(await filter(mine, "done").locator("span").textContent(), "1", "participant Hide leaves the owner's Completed entry intact");
 
     // Reopen restores the owner's automatic dismissal, but keeps the participant's manual Hide.
@@ -104,6 +107,7 @@ for (const width of [1440, 390]) {
     recordSlackThreadParticipation(channelId, threadTs, owner, (Date.now() / 1000 + 1).toFixed(6));
     await openActivityRowActions(theirs, root.text);
     await action(theirs, "Show").waitFor();
+    await filter(theirs, "active").locator("span", { hasText: /^0$/ }).waitFor({ timeout: 5000 }).catch(() => {});
     assert.equal(await filter(theirs, "active").locator("span").textContent(), "0", "another person's message cannot undo manual Hide");
     // This function is the authorized human-message ingress, as in the participant browser fixture.
     recordSlackThreadParticipation(channelId, threadTs, participant, (Date.now() / 1000 + 2).toFixed(6));
