@@ -12,7 +12,8 @@
 //   /call     a private link that opens the Activity page with a voice call bound to the
 //             conversation it was typed in (src/gateway/dashboard-launch.ts holds the rule);
 //   /my       the person's own settings, read and changed (src/gateway/my-command.ts). The
-//             change is made only once a private answer can be given.
+//             change is made only where a private answer can be given; when that answer then
+//             cannot be delivered, the conversation hears that a change was made, never which.
 //
 // All are answered PRIVATELY (src/platforms/private-reply.ts): in the person's direct message
 // when asked there, otherwise wherever the surface declares a private answer may land; a surface
@@ -58,7 +59,7 @@ export type HomeDeps = {
   /** `/dashboard` and `/call`: the private link (or the refusal) for the verified author. */
   launch(request: LaunchRequest): Promise<Launch>;
   /** `/my`: the private answer, after the change it asks for. */
-  my?(request: { actor: string; text: string; source: string }): Promise<string>;
+  my?(request: { actor: string; text: string; source: string; onChanged?: () => void }): Promise<string>;
   now(): number;
 };
 
@@ -160,14 +161,16 @@ export type PersonalCommand = { platform: string; actor: string; actorName?: str
 
 const NOT_PRIVATE = (command: string) => `I answer \`${command}\` only privately. Send \`${command}\` in your personal chat with me.`;
 const NOT_DELIVERED = (command: string) => `I couldn’t reach you privately, so I did not answer \`${command}\` here. Open your personal chat with me (add the app for yourself if it is not there yet) and send \`${command}\` there.`;
+// `/my` makes the change before its answer can be sent: when the answer is lost, say that much (never what changed).
+const CHANGED_NOT_DELIVERED = "I made the change you asked for with `/my`, but I couldn’t reach you privately to confirm it, so I say no more here. Open your personal chat with me (add the app for yourself if it is not there yet) and send `/my` there to see your settings.";
 
 // Post the answer privately; the shared conversation only ever hears where it went or why it did not.
 async function answerPrivately(request: PersonalCommand, reply: Reply, command: string, body: (privately: PrivateReply) => Promise<string>,
-  after: (posted: PrivatePosted) => Promise<void> = async () => {}): Promise<boolean> {
+  after: (posted: PrivatePosted) => Promise<void> = async () => {}, undelivered: () => string = () => NOT_DELIVERED(command)): Promise<boolean> {
   const privately = request.privately;
   if (!privately || privately.where === "none") { await reply(NOT_PRIVATE(command)); return true; }
   const posted = await privately.send(await body(privately));
-  if (!posted) { await reply(NOT_DELIVERED(command)); return true; }
+  if (!posted) { await reply(undelivered()); return true; }
   try { await after(posted); } catch { /* the answer is delivered; bookkeeping is best-effort */ }
   if (privately.where === "direct-message") await reply(`📬 I sent your \`${command}\` answer to our personal chat.`);
   return true;
@@ -215,7 +218,11 @@ async function launchCommand(request: PersonalCommand, reply: Reply, deps: HomeD
 /** `/home`, `/pending`, `/dashboard`, `/call` and `/my`. False when the text is none of them, or the surface answers it natively. */
 export async function dispatchPersonalCommand(request: PersonalCommand, reply: Reply, deps: HomeDeps = defaultDeps()): Promise<boolean> {
   const text = String(request.text || "").trim();
-  if (MY_COMMAND.test(text)) return answerPrivately(request, reply, "/my", () => (deps.my || myCommandText)({ actor: request.actor, text, source: `${request.platform || "slack"}_command` }));
+  if (MY_COMMAND.test(text)) {
+    let changed = false;
+    return answerPrivately(request, reply, "/my", () => (deps.my || myCommandText)({ actor: request.actor, text, source: `${request.platform || "slack"}_command`, onChanged: () => { changed = true; } }),
+      undefined, () => (changed ? CHANGED_NOT_DELIVERED : NOT_DELIVERED("/my")));
+  }
   if (PENDING_COMMAND.test(text)) return pendingCommand(request, reply, deps);
   if (DASHBOARD_COMMAND.test(text)) return launchCommand(request, reply, deps, "dashboard");
   if (CALL_COMMAND.test(text)) return launchCommand(request, reply, deps, "call");

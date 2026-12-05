@@ -159,6 +159,15 @@ test("/my is answered only privately: with no private path nothing is changed an
   assert.match(sent[0], /Changed for you/);
   assert.equal(shared.at(-1), "📬 I sent your `/my` answer to our personal chat.");
   assert.equal((await store.getUser(MINE))?.replyMentions, true);
+  // A private path that then fails: the conversation hears that a change was made, never which.
+  const lost = { where: "direct-message", send: async () => null } as never;
+  await dispatchPersonalCommand({ platform: "msteams", actor: MINE, text: "/my mentions off", privately: lost }, async (text) => { shared.push(text); });
+  assert.equal((await store.getUser(MINE))?.replyMentions, false);
+  assert.match(shared.at(-1)!, /^I made the change you asked for with `\/my`, but I couldn’t reach you privately/);
+  assert.doesNotMatch(shared.at(-1)!, /Mention/);
+  // Nothing changed (a read, or the same value): the plain words.
+  await dispatchPersonalCommand({ platform: "msteams", actor: MINE, text: "/my mentions off", privately: lost }, async (text) => { shared.push(text); });
+  assert.match(shared.at(-1)!, /^I couldn’t reach you privately, so I did not answer `\/my` here/);
 });
 
 test("the agent's settings tools list and change the requester's own settings, a key only in their own direct message", async () => {

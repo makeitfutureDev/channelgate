@@ -50,7 +50,7 @@ const choices = (view: SettingView): string => (view.kind === "toggle" ? " (on/o
 const line = (view: SettingView): string => `• \`${SHORT_NAME[view.key] || view.key}\` — ${view.said}${view.editable ? choices(view) : ` — ${view.reason}`}`;
 
 /** The private answer to `/my …` for `actor`, after making the change it asks for. */
-export async function myCommandText({ actor, text, source = "command" }: { actor: string; text: string; source?: string }): Promise<string> {
+export async function myCommandText({ actor, text, source = "command", onChanged }: { actor: string; text: string; source?: string; onChanged?: () => void }): Promise<string> {
   const door = myCommandDoor(actor, source);
   const [, name = "", ...rest] = String(text || "").trim().split(/\s+/);
   const value = rest.join(" ");
@@ -73,5 +73,6 @@ export async function myCommandText({ actor, text, source = "command" }: { actor
   const result = await changeSettings({ target: {}, scope: "person", changes: [{ key, value }] }, door);
   if (!result.ok) return `🚫 ${result.refusal.text} Nothing was changed.`;
   if (!result.changed.length) return `Nothing changed: ${view ? view.said : "that is already your setting"}.`;
+  onChanged?.();
   return `✅ Changed for you — ${result.changed.map((outcome) => outcome.said).join("; ")}.${result.notes.length ? ` ${result.notes.join(" ")}` : ""}`;
 }
