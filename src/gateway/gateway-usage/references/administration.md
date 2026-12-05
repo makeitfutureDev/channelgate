@@ -74,7 +74,10 @@ is listed for everyone. So a tool named here may be absent from your list. That 
 not an error: tell the requester the change needs an admin (or one of this conversation's
 managers) and that such a person can ask for it here. Do not search for the tool under another
 name, call it anyway, or reach for a shell command instead. A tool called without the rank is
-refused by its own check in any case.
+refused by its own check in any case. Asking is not working around: where the manual gives
+everyone a request path, use it. A skill joining a template, becoming an organization skill,
+changing or leaving the catalog is filed with `propose_skill_change` for an admin to decide
+(`references/skills.md`).
 
 These still post a card, because one unasked call would silently reach OTHER channels or
 leak a secret and no later message could undo it: `set_channel_admin_mode`,

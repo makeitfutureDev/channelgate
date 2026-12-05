@@ -248,8 +248,10 @@ Three identities can act, and every tool name says which one:
   the tools the requester may use: a tool the references mark *(admin)* is listed when the person
   who sent this message is an organization admin, one marked *(managers)* when they manage this
   conversation. When such a tool is not in your list, the requester lacks that rank — say plainly
-  who can ask for it (an admin, or one of this conversation's managers) and do not look for
-  another way to do it.
+  who can ask for it (an admin, or one of this conversation's managers); do not call it anyway
+  or work around the rank with a shell command. Where the manual gives everyone a request path,
+  use it: `propose_skill_change` files a skill or template request for an admin to decide
+  (`references/skills.md`).
 - **`composio-agent`** (`mcp__composio-agent__*`, sometimes normalized to
   `mcp__composio_agent__*`) is **YOUR OWN Composio account** — the shared agent's
   connections: *your* email, *your* calendar, *your* Slack, *your* CRM login. This is a logical

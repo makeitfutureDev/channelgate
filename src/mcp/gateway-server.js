@@ -67,6 +67,7 @@ import { CREDENTIAL_NOTICE_IPC } from "../gateway/credential-tools.ts";
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ownsDirectMessage } from "../gateway/modes.js";
 import { NO_STANDING, audienceOf, audienceStamp, offeredTo } from "./tool-audience.ts";
+import { logEvent } from "../util/logger.js";
 
 export const text = (t) => ({ content: [{ type: "text", text: t }] });
 
@@ -582,10 +583,13 @@ export const DM_ASK_ROUTING = "Reaching another channel: in the person's OWN dir
 /**
  * What a missing tool means, where a deferring engine reads it. The list is the requester's own
  * (./tool-audience.ts): without this a member's "restart the gateway" ends in "no such tool",
- * with it in "that needs an admin". The first sentence ends inside the namespace-line window.
+ * with it in "that needs an admin". The first sentence ends inside the namespace-line window. What
+ * it rules out is working around a rank, never asking: a member's request path (the skill
+ * proposal) is listed for everyone and is named, so the rule cannot be read as forbidding it.
  */
 export const LISTED_FOR_REQUESTER = "Only tools this requester may use are listed. A tool for organization admins or for this conversation's managers "
-  + "is listed for them alone: when one is absent, say who can ask for it instead of looking for another way.";
+  + "is listed for them alone: when one is absent, say who can ask for it; do not call it anyway or work around the rank with a shell command. "
+  + "A request path that is listed still applies: propose_skill_change files a skill or template request for an admin to decide.";
 
 export function gatewayServerInstructions(ctx) {
   const full = ctx.toolset === "full";
@@ -614,18 +618,33 @@ export function gatewayServerInstructions(ctx) {
 // and the stored conversation — never from a claim: a capability names its author, not the
 // author's rank. The run API principal therefore ranks here exactly as it does at a call, and an
 // agent principal has no standing. A caller whose standing cannot be read is offered what everyone
-// is offered and nothing more.
-export async function toolAudienceFacts(ctx) {
-  try {
-    const [admin, manager, meta] = await Promise.all([ctx.requireAdmin(), ctx.requireManage(), ctx.loadMeta()]);
-    return {
-      admin: admin === true,
-      manager: manager === true,
-      dmOwner: ctx.principalTrusted === true && ownsDirectMessage(meta, ctx.createdBy),
-    };
-  } catch {
-    return NO_STANDING;
+// is offered and nothing more — after one more try, and on the record (`tool_listing_no_standing`):
+// a warm engine process keeps the list it read when it connected, so an admin whose one read
+// failed would otherwise be told, with nothing to show why, that an admin tool is not theirs
+// until that process is retired. `at` says which read fell back: the list or the warm stamp.
+async function readAudienceFacts(ctx) {
+  const [admin, manager, meta] = await Promise.all([ctx.requireAdmin(), ctx.requireManage(), ctx.loadMeta()]);
+  return {
+    admin: admin === true,
+    manager: manager === true,
+    dmOwner: ctx.principalTrusted === true && ownsDirectMessage(meta, ctx.createdBy),
+  };
+}
+
+export async function toolAudienceFacts(ctx, at = "list") {
+  let failure;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await readAudienceFacts(ctx);
+    } catch (error) {
+      failure = error;
+    }
   }
+  // Ids and the reason only; logEvent never throws.
+  await logEvent("tool_listing_no_standing", {
+    channel: ctx?.channelId, slug: ctx?.slug, author: ctx?.createdBy, at, error: String(failure?.message || failure).slice(0, 200),
+  });
+  return NO_STANDING;
 }
 
 /**
@@ -635,7 +654,7 @@ export async function toolAudienceFacts(ctx) {
  */
 export async function toolAudienceStampFor(claims) {
   try {
-    return audienceStamp(await toolAudienceFacts(ctxFromClaims(claims)));
+    return audienceStamp(await toolAudienceFacts(ctxFromClaims(claims), "stamp"));
   } catch {
     return audienceStamp(NO_STANDING);
   }

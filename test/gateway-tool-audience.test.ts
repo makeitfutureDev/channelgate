@@ -22,6 +22,7 @@ const { setUser } = await load("../src/config/store.js");
 const { buildEngineMcpRuntime } = await load("../src/gateway/run-engine-mcp.js");
 const { createSessionPool } = await load("../src/engines/session-pool.js");
 const { agentPrincipal, API_PRINCIPAL } = await load("../src/config/api-principal.js");
+const { readEvents } = await load("../src/util/logger.js");
 
 let places: ListingPlace[] = [];
 test.before(async () => { places = await seedToolListing(); });
@@ -279,10 +280,32 @@ test("the list is read when it is asked for: one connection follows a promotion 
   });
 });
 
-test("a caller whose standing cannot be read is offered what everyone is offered", async () => {
-  const failing = { requireAdmin: async () => { throw new Error("database is locked"); } };
-  const { listed, registered, audiences } = await toolListing({ ...places[0].channel, authorId: LISTING_ADMIN }, { overrides: failing });
+test("a caller whose standing cannot be read is offered what everyone is offered, and the fallback is on the record", async () => {
+  const claims: Record<string, unknown> = { ...places[0].channel, authorId: LISTING_ADMIN };
+  const fallbacks = () => (readEvents({ limit: 500 }) as any[]).filter((event) => event.event === "tool_listing_no_standing");
+  const before = fallbacks().length;
+  let reads = 0;
+  const failing = { requireAdmin: async () => { reads += 1; throw new Error("database is locked"); } };
+  const { listed, registered, audiences } = await toolListing(claims, { overrides: failing });
   assert.deepEqual(listed, registered.filter((name) => !RESTRICTED.includes(audiences.get(name)!)));
+  assert.equal(reads, 2, "the read is tried once more before the caller is listed as having no standing");
+  // Diagnosable: which conversation, whose list, which read, why. Ids and the reason, nothing else.
+  const [logged] = fallbacks();
+  assert.equal(fallbacks().length, before + 1);
+  assert.deepEqual({ channel: logged.channel, slug: logged.slug, author: logged.author, at: logged.at, error: logged.error },
+    { channel: claims.channelId, slug: claims.slug, author: LISTING_ADMIN, at: "list", error: "database is locked" });
+  assert.deepEqual(Object.keys(logged).sort(), ["at", "author", "channel", "error", "event", "slug", "ts"]);
+
+  // One failed read is not a member's list: the second try answers, and nothing is recorded.
+  let attempts = 0;
+  const flaky = { requireManage: async () => { attempts += 1; if (attempts === 1) throw new Error("database is locked"); return true; } };
+  const recovered = await toolListing(claims, { overrides: flaky });
+  assert.deepEqual(recovered.listed, recovered.registered, "an admin whose first read failed is still offered every tool");
+  assert.equal(fallbacks().length, before + 1);
+
+  // The warm stamp's own read says so when it is the one that fell back.
+  assert.deepEqual(await toolAudienceFacts({ channelId: "C_STAMP", createdBy: "U_STAMP" }, "stamp"), NO_STANDING);
+  assert.equal(fallbacks()[0].at, "stamp");
   assert.deepEqual(await toolAudienceFacts({}), NO_STANDING);
 });
 
@@ -363,6 +386,17 @@ test("the server instructions name no tool a member is not offered, and say what
       assert.ok(text.indexOf(first) + first.length <= NAMESPACE_LINE_WINDOW, `${toolset}: "${first}" ends inside the namespace-line window`);
     }
   }
+  // The rule stops working AROUND a rank; it must never read as "do not ask". The request path a
+  // member has for the hidden skill and template tools is named, and is in a member's list.
+  assert.doesNotMatch(LISTED_FOR_REQUESTER, /another way|do not ask|instead of/i);
+  assert.match(LISTED_FOR_REQUESTER, /do not call it anyway or work around the rank/);
+  assert.match(LISTED_FOR_REQUESTER, /\bpropose_skill_change\b/);
+  assert.equal(audiences.get("propose_skill_change"), "everyone");
+  for (const toolset of ["", SSH_TOOLSET]) {
+    const member = await toolListing({ ...places[0].channel, authorId: LISTING_MEMBER, toolset, ...(toolset ? { origin: "ssh_session" } : {}) });
+    assert.ok(member.listed.includes("propose_skill_change"), `${toolset || "full"}: a member is offered the request path the instructions name`);
+    for (const name of ["update_skill_template", "set_skill_scope", "add_org_skills"]) assert.ok(!member.listed.includes(name), `${toolset || "full"}: ${name}`);
+  }
   for (const toolset of [AGENT_MESSAGE_TOOLSET, "memory-review"]) {
     assert.ok(!(gatewayServerInstructions({ toolset }) as string).includes(LISTED_FOR_REQUESTER), `${toolset} registers no restricted tool`);
   }
@@ -403,4 +437,13 @@ test("the operating manual says who a restricted tool is for wherever it names o
   // The one rule that explains a missing tool, in the always-read overview.
   const overview = readFileSync(new URL("SKILL.md", root), "utf8");
   assert.match(overview, /lists only\s+the tools the requester may use/i);
+  // Stated where the rule is stated (the overview and the administration page): a missing tool is
+  // no reason to drop the request path the manual gives everyone (references/skills.md).
+  for (const page of ["SKILL.md", "references/administration.md"]) {
+    const body = readFileSync(new URL(page, root), "utf8");
+    const rule = body.slice(body.search(/lists only\s+the tools the requester may use/i));
+    const paragraph = rule.slice(0, rule.search(/\n(?:\n|- \*\*)/));
+    assert.match(paragraph, /request path[\s\S]*`propose_skill_change`/, `${page}: the rule names the request path`);
+    assert.doesNotMatch(paragraph, /another\s+way/i, `${page}: the rule forbids working around a rank, not asking`);
+  }
 });

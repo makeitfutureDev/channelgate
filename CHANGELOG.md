@@ -13,7 +13,10 @@
   calling the tool and relaying its refusal. Nothing about who MAY do what changed: every tool's
   own check and the approval gate are untouched, and a tool that is not listed still refuses in
   words when called by name. A person promoted or demoted gets the matching list on their next
-  message (an open SSH session: when its harness is started again).
+  message (an open SSH session: when its harness is started again). What members can ask for
+  is unchanged too: a skill or template request is still filed with `propose_skill_change`.
+  Operators with a live override of the manual's `SKILL.md`: merge the two reworded routing
+  rows and the new "lists only the tools the requester may use" paragraph, or reset the file.
   Internal: one audience declaration beside each of the 150 registrations
   (`src/mcp/tool-audience.ts`); a registration without one throws. No tool was renamed, merged
   or removed.

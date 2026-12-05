@@ -48,7 +48,10 @@ is the list its requester can use. No tool was renamed, merged or removed.
 - **Whose facts.** The caller's standing is read from the same live sources the handlers read
   (`ctx.requireAdmin`, `ctx.requireManage`, the conversation's stored record), each time the
   list is asked for; the capability carries no rank and none is trusted from it. A caller whose
-  standing cannot be read is offered what everyone is offered. A run the handlers treat as the
+  standing cannot be read is offered what everyone is offered: the read is tried once more
+  first, and the fallback is recorded as a `tool_listing_no_standing` event (conversation,
+  author, which read fell back — the list or the warm stamp — and the reason), so an admin who
+  is told an admin tool is not theirs can be traced to it. A run the handlers treat as the
   run API's admin principal is listed as one, exactly as it is served.
 - **A connection never outlives the standing its list was read for.**
   - cold Claude Code (`claude -p`) and Codex (`codex exec`): one process and one connection per
@@ -68,9 +71,16 @@ is the list its requester can use. No tool was renamed, merged or removed.
     started again. The handlers refuse a demoted person in the meantime.
 - **What the agent is told.** The server instructions of the full and SSH tool sets say that
   only the requester's tools are listed and that the answer to a missing admin or manager tool
-  is who can ask for it. The operating manual (`gateway-usage`) is one manual for every role: it
-  states the rule once in the overview and in `references/administration.md`, and every passage
-  that names an admin or manager tool says whose it is (a test reads every page).
+  is who can ask for it, without calling it anyway or working around the rank with a shell
+  command. The rule forbids a way AROUND the rank, never asking: the request path members have
+  for the hidden skill and template tools (`propose_skill_change`, listed for everyone) is
+  named in the same sentence, so "add this skill to the Sales template" from a member is still
+  filed as a proposal an admin decides. The operating manual (`gateway-usage`) is one manual
+  for every role: it states the rule once in the overview and in
+  `references/administration.md`, and every passage that names an admin or manager tool says
+  whose it is (a test reads every page). The manual change is in the shipped default files; a
+  gateway with a live override of `SKILL.md` keeps its own text until an admin merges the new
+  rows and paragraph in or resets the file (TEST-PLAN setup).
 - **The settings allow list is unchanged.** `GATEWAY_TOOL_NAMES` and the generated
   `.claude/settings.json` still name every tool: the file is per channel, not per person, and
   naming a tool a caller is not offered admits nothing.

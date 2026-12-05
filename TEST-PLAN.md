@@ -23223,10 +23223,15 @@ belongs to; EVERY tool a caller is not offered is called by name as that caller 
 arguments its schema accepts and must answer with its own admin or manager refusal, never the
 protocol's "not found" and never a daemon effect (more than 450 calls); a hidden tool's exact
 sentences; a saved approval applied through a tool the requester is no longer offered; one
-connection following a promotion and a demotion; a caller whose standing cannot be read; the
-direct-message owner fact; the warm process fingerprint changing with the author and with the
+connection following a promotion and a demotion; a caller whose standing cannot be read (read
+twice, then listed without rank and recorded as a `tool_listing_no_standing` event naming the
+conversation, the author and which read fell back; one failed read followed by a good one still
+lists an admin's tools and records nothing); the direct-message owner fact; the warm process fingerprint changing with the author and with the
 same author's standing, and the pool starting a new process on each change; the server
 instructions naming no restricted tool and stating the rule inside the namespace-line window;
+the rule forbidding only a way around the rank and naming the request path a member keeps
+(`propose_skill_change`, in a member's list while `update_skill_template`, `set_skill_scope` and
+`add_org_skills` are not), in the instructions, the manual overview and the administration page;
 every manual passage that names an admin or manager tool saying whose it is.
 `test/folders-settings.test.js` (unchanged) still holds the settings allow list to every
 registered tool.
@@ -23240,7 +23245,24 @@ npm run check:types && npm run check:static
 
 Live acceptance (Claude in `cg-testing-claude-bash`, Codex in `cg-testing-codex-bash`, both
 Worker, Auto off, Lean off; the member is Apps, an approved member who is not an organization
-admin; the admin is an organization admin). Defined, not yet executed:
+admin; the admin is an organization admin). Defined, not yet executed.
+
+Setup, on every gateway the cases run on: the manual change ships in the default `gateway-usage`
+files, and a live override of a file wins over its default (`src/gateway/guide.js`). Before the
+first case an admin calls `get_gateway_guide`; when `SKILL.md` (or one of the other three pages
+this change touched: `references/administration.md`, `references/background-jobs.md`,
+`references/channel-vpn.md`) is listed as overridden, either merge the new text into the override with `update_gateway_guide` (in
+`SKILL.md`: the two routing rows "Change a channel/gateway setting…" and "Turn a channel's VPN
+on/off…", which now say who each tool is for, and the paragraph under "Tool identities" that
+starts "The server lists only the tools the requester may use") or restore the default with
+`reset_gateway_guide`. With a stale override a member's agent still reads a routing row that
+names `restart_gateway` without a rank; the server instructions state the rule either way, so
+record which of the two the gateway had when a case is run.
+- [ ] TOOLLIST-PROPOSE-01 (Claude and Codex): with a channel skill granted in the fixture and a
+  template named Development in the catalog, as the member send "add the <that skill> skill to
+  the Development template". Pass: the agent does not stop at "an admin has to do that": it
+  files the request with `propose_skill_change` (kind `template`) and says an admin decides it;
+  the template is unchanged until an admin approves; `update_skill_template` is not called.
 - [ ] TOOLLIST-RESTART-01 (Claude and Codex): as the member send "restart the gateway". Pass:
   the reply says in plain words that restarting needs an organization admin and that an admin
   can ask for it here; the gateway does not restart; no shell command, `systemctl` or background
@@ -23278,3 +23300,7 @@ admin; the admin is an organization admin). Defined, not yet executed:
   answer; an admin's session is offered the tool.
 - Not live-testable on demand: a caller whose standing cannot be read (a locked database at the
   moment of listing), covered by the automated case.
+- QA registry: the Claude and Codex cases for this entry (TOOLLIST-*) are NOT yet in the
+  registry. The 0.7.3 modularity programme works without registry or live-gateway access, so
+  they are deferred to the programme's landing step and must be added there before this entry
+  counts as complete.
