@@ -240,7 +240,10 @@ Settings → **Voice calls**:
   configured / last four characters, the value is revealable only through
   `POST /api/secrets/reveal` with the admin password, and it never reaches a browser or a channel
   container. `GEMINI_API_KEY` in the daemon environment is accepted as a bootstrap fallback.
-- **Voice model** — `gemini-3.8-live` (default) or `gemini-2.5-flash-native-audio-preview-12-2025`.
+- **Voice model** — `gemini-4-live` (default), `gemini-3.8-live` or
+  `gemini-2.5-flash-native-audio-preview-12-2025`. Gemini 4 Live costs the same as 3.8 Live
+  ($3 / 1M audio-in tokens, $12 / 1M audio-out tokens) and starts speaking sooner. An install that
+  saved 3.8 Live explicitly keeps it until an admin picks Gemini 4 Live here.
 - **Voice** — one of Gemini's prebuilt voices (Kore by default).
 - **Also offer ChatGPT voice (GPT-Live) on a ChatGPT sign-in** — off by default. Pick the
   **ChatGPT sign-in** (the default Codex sign-in, or any "ChatGPT sign-in" license under Settings →
