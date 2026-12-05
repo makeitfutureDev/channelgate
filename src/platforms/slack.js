@@ -176,6 +176,8 @@ export const slackAdapter = validatePlatformAdapter({
     // conversations.members + users.list/users.info (src/slack/members.js): the dashboard's named-members
     // picker and its check (src/platforms/member-roster.ts).
     memberRoster: true,
+    // syncAllowedFromMembers and the member-joined handler (src/slack/message-pipeline.js, app.js).
+    namedMemberSeed: true,
     codeChannels: "native",
     threadForks: true,
     forkShortcuts: true, // `/fork :shortcut` (src/slack/message-pipeline.js)

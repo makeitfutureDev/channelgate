@@ -9,7 +9,8 @@
 import { randomUUID } from 'node:crypto';
 import { getChannelMeta, isAdmin, isApproved } from '../../config/store.js';
 import { isAuthorized } from '../../gateway/modes.js';
-import { changeChannelSettings } from '../../config/channel-settings-service.ts';
+import { commitChannelSettingsChange } from '../../config/channel-settings-service.ts';
+import { namedMembersNote } from '../../config/named-members.ts';
 import { listForChannel, countEnabledForChannel, updateSchedule, deleteSchedule } from '../../config/schedules.js';
 import { getScheduleMaxPerChannel } from '../../config/settings.js';
 import { logEvent } from '../../util/logger.js';
@@ -84,7 +85,11 @@ export function createTeamsSettingsContext(state, { connector, authorize, source
     const fresh = await context.authorize();
     // The audited write is the shared one (config/channel-settings-service.ts). `admit` runs inside
     // its write transaction: the person is authorized again against the record stored right then.
-    const after = await changeChannelSettings({ channelId: context.channelId, slug: state.entry.slug,
+    // What a tightening of the access did to the named members (people taken off the list, the
+    // person who saved named so they keep access) is the write's own result; the access handlers
+    // append it to their notice as `context.namedMembersNote`, the sentence every door uses.
+    context.namedMembersNote = '';
+    const committed = await commitChannelSettingsChange({ channelId: context.channelId, slug: state.entry.slug,
       actor: context.ownerId, source: context.source,
       admit: current => {
         if (!current || !isAuthorized(current, context.ownerId, Boolean(current.isDM), {
@@ -93,6 +98,9 @@ export function createTeamsSettingsContext(state, { connector, authorize, source
         return current;
       },
       patch: current => typeof updater === 'function' ? updater(current, fresh) : updater });
+    if (committed) await committed.audit();
+    const after = committed ? committed.settings : null;
+    context.namedMembersNote = namedMembersNote(committed);
     context.meta = after; state.meta = after;
     return after;
   };

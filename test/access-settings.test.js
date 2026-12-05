@@ -402,16 +402,17 @@ test("the Access people list comes from the channel record and the user store, w
 });
 
 // ── Narrowing the use policy evicts the seeded members (security audit batch 4) ─────────────────
-// The rule is the shared one (config/named-members.ts; test/named-members-upkeep.test.ts covers
-// every door): only admins and people ticked in the same save stay named.
+// The rule is the shared one (config/named-members.ts; test/named-members-upkeep.test.ts and
+// test/named-members-narrowing.test.ts cover every door): of a Slack list nobody marked, which is
+// the seed, only admins and people ticked in the same save stay named.
 test("switching a channel to Admins only or Locked drops everyone the open policy had listed, un-approved ids included; admins stay", async () => {
   const { narrowedNamedMembers } = await import("../src/config/named-members.ts");
   const { isAuthorized } = await import("../src/gateway/modes.js");
-  const isAdminId = (id) => id === "UADMIN";
+  const isAdminId = { isAdminId: (id) => id === "UADMIN", isUserId: (id) => id !== "UGUEST" };
   const seeded = { ...base, access: "approved", allowedUsers: ["UMEMBER", "UMEMBER2", "UGUEST", "UADMIN"] };
   for (const access of ["admins", "none"]) {
     const narrowed = narrowedNamedMembers(seeded, { access, allowedUsers: seeded.allowedUsers }, isAdminId);
-    assert.deepEqual(narrowed, { allowedUsers: ["UADMIN"], dropped: 3 }, access);
+    assert.deepEqual(narrowed, { allowedUsers: ["UADMIN"], dropped: 3, actorNamed: false }, access);
     const after = { ...seeded, access, allowedUsers: narrowed.allowedUsers };
     assert.equal(isAuthorized(after, "UMEMBER", false, { isApprovedUser: true }), false, `${access}: a seeded member is out`);
     assert.equal(isAuthorized(after, "UGUEST", false, { isApprovedUser: true }), false, `${access}: the id that was not approved is not let in by a later approval`);
@@ -421,7 +422,7 @@ test("switching a channel to Admins only or Locked drops everyone the open polic
   assert.equal(narrowedNamedMembers(seeded, { access: "approved", allowedUsers: seeded.allowedUsers }, isAdminId), null);
   assert.equal(narrowedNamedMembers({ ...seeded, access: "admins", allowedUsers: ["UGUEST"] }, { access: "none", allowedUsers: ["UGUEST"] }, isAdminId), null);
   assert.equal(narrowedNamedMembers({ ...seeded, access: "admins", allowedUsers: [] }, { access: "approved", allowedUsers: [] }, isAdminId), null, "widening resurrects nobody by itself");
-  assert.deepEqual(narrowedNamedMembers(seeded, { access: "admins", allowedUsers: ["UGUEST"] }, isAdminId), { allowedUsers: [], dropped: 4 }, "an id the list already held is not a tick of this save");
+  assert.deepEqual(narrowedNamedMembers(seeded, { access: "admins", allowedUsers: ["UGUEST"] }, isAdminId), { allowedUsers: [], dropped: 4, actorNamed: false }, "an id the list already held is not a tick of this save");
 });
 
 test("the Slack Access control evicts the listed members on save, audits the count, and the people rows show them unticked", async () => {
@@ -451,10 +452,12 @@ test("the Slack Access control evicts the listed members on save, audits the cou
   assert.deepEqual(widened.saved.allowedUsers, []);
   assert.equal(widened.dropped, 0);
   // Admins-only → Locked is not a narrowing from the open policy: its named members were chosen.
+  // The admin who locks is named, because under Locked even an admin must be.
   current = widened.saved;
   await store.patchChannelMeta(entry.slug, { access: "admins", allowedUsers: ["UMEMBER2"] });
   current = await store.getChannelMeta(entry.slug);
   const locked = await save("access", { selected_option: { value: "none" } });
-  assert.deepEqual(locked.saved.allowedUsers, ["UMEMBER2"]);
+  assert.deepEqual(locked.saved.allowedUsers, ["UMEMBER2", "UADMIN"]);
   assert.equal(locked.dropped, 0);
+  assert.equal(locked.actorNamed, true);
 });

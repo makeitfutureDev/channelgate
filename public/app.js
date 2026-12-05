@@ -2750,9 +2750,12 @@ function renderChannelDetail(ch) {
         renderChannelDetail(ch);
         return;
       }
-      savebarMsg.textContent = "Saved";
+      // Tightening the access can take people off the named members: the server says how many,
+      // in the sentence the chat doors show, and the bar stays long enough to read it.
+      const namedNote = result.namedMembers?.note || "";
+      savebarMsg.textContent = namedNote ? `Saved. ${namedNote}` : "Saved";
       savebarMsg.classList.add("clean");
-      setTimeout(() => { if (!detailDirty) savebar.hidden = true; }, 1500);
+      setTimeout(() => { if (!detailDirty) savebar.hidden = true; }, namedNote ? 12000 : 1500);
     } catch (err) {
       savebarMsg.textContent = "Couldn't save: " + err.message;
       savebarMsg.classList.remove("clean");

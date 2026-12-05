@@ -58,7 +58,7 @@ import { resolveMakeToolboxUpdate } from "../gateway/make-toolbox.js";
 import { assertCanManageChannelConnections, canManageChannelConnections } from "../gateway/channel-connections.ts";
 import { channelVpnConfigured, getChannelVpnStatus, setChannelVpnEnabled, unconfiguredChannelVpnStatus } from "../gateway/channel-vpn-control.js";
 import { commitChannelSettingsChange } from "../config/channel-settings-service.ts";
-import { seedNamedMembers } from "../config/named-members.ts";
+import { namedMembersNote, seedNamedMembers } from "../config/named-members.ts";
 import { channelAccessOf, manageAccessOf } from "../config/channel-settings.ts";
 import { settingsComposioCache } from "./composio-inventory-cache.js";
 import { COMPOSIO_INVENTORY_ACTION_ID } from "./composio-inventory-view.js";
@@ -1684,12 +1684,13 @@ export async function saveAccessSettings(client, state, userId, form) {
     const { entry } = await channelSettingsContext(client, args);
     const [userIsAdmin, userIsApproved] = await Promise.all([isAdmin(userId), isApproved(userId)]);
     const actor = { authorId: userId, isAdminUser: userIsAdmin, isApprovedUser: userIsApproved };
-    // Narrowing the use policy takes the members the open policy admitted off the list inside the
-    // same transaction, so "Admins only" is true the moment it is saved. That rule and its audit
-    // row are the shared write's (config/named-members.ts); this door reports the count.
+    // Narrowing the use policy takes the members the open policy seeded off the list inside the
+    // same transaction, so "Admins only" is true the moment it is saved, and keeps the person who
+    // narrows. That rule and its audit row are the shared write's (config/named-members.ts); this
+    // door reports what it did in the shared sentence.
     const committed = await commitAuditedChannelSettings({ ...entry, channelId: state.channelId }, userId,
       (current) => accessSettingsPatch(current, form, actor));
-    return { entry, saved: committed.settings, userIsAdmin, dropped: committed.evicted };
+    return { entry, saved: committed.settings, userIsAdmin, dropped: committed.evicted, actorNamed: committed.actorNamed, note: namedMembersNote(committed) };
   });
 }
 
@@ -2546,12 +2547,9 @@ async function connectAndWire(app) {
         const saved = await saveAccessSettings(client, state, clicker, form);
         // Mode and its options live on Agent; who may use and manage the channel on Access.
         const page = ["mode", "flags"].includes(accessField) ? "agent" : normalizeSettingsTab(state.tab) === "access" ? "access" : "agent";
-        const evicted = saved.dropped
-          ? ` ${saved.saved.access === "none" ? "Locked" : "Admins only"}: ${saved.dropped} previously admitted member${saved.dropped === 1 ? "" : "s"} ${saved.dropped === 1 ? "was" : "were"} removed from the named members.`
-          : "";
         await updateCurrent(await settingsRootView(saved.entry, saved.saved, { ...state, tab: page }, saved.userIsAdmin, {
           tab: page,
-          notice: `✅ Saved.${evicted}`,
+          notice: `✅ Saved.${saved.note}`,
         }), { guardHash: false });
         return;
       }

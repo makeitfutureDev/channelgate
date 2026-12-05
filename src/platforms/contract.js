@@ -140,6 +140,13 @@ export const CAPABILITY_SPEC = Object.freeze({
   // connector's `memberRoster` provider (src/platforms/member-roster.ts). Without it the list is not
   // editable from the dashboard — never answered from an organization-wide user list.
   memberRoster: { default: false },
+  // The gateway SEEDS a conversation's named members on this chat system: under the open
+  // "Approved members" policy it adds the approved people it sees there (the bot joining, a member
+  // joining), so the Access page can show them. Where this is false every entry on the list was
+  // ticked by a manager. Narrowing a conversation drops seeded entries only
+  // (src/config/named-members.ts), and a list stored before seeds were marked is read as a seed
+  // only where this is true.
+  namedMemberSeed: { default: false },
   // Dedicated one-task conversations opened from a channel thread (`open_code_channel`):
   //   "none"   — not available (the tools do not register)
   //   "native" — the platform's own code-channel API: a channel-wide session that answers without
