@@ -91,12 +91,12 @@ test("RunAttemptContext declares exactly what an attempt hands its harness", () 
   const context = interfaceKeys("RunAttemptContext").map((entry) => entry.key).sort();
   const runtime = interfaceKeys("RunAttemptRuntime");
   const own = runtime.map((entry) => entry.key).sort();
-  const takeover = runtime.filter((entry) => !entry.optional).map((entry) => entry.key).sort();
+  assert.deepEqual(runtime.filter((entry) => entry.optional), [], "no optional key: a takeover carries every fact the turn's own attempt does");
   for (const [name, { primary, fallback }] of Object.entries(recorded)) {
     assert.deepEqual(Object.keys(primary).sort(), context, name);
     assert.deepEqual(Object.keys(primary.runtime).sort(), own, name);
     if (!fallback) continue;
     assert.deepEqual(Object.keys(fallback).sort(), context, name);
-    assert.deepEqual(Object.keys(fallback.runtime).sort(), takeover, `${name}: the optional keys are the ones a takeover leaves out`);
+    assert.deepEqual(Object.keys(fallback.runtime).sort(), own, `${name}: a takeover leaves no key out`);
   }
 });

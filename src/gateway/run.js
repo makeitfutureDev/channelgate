@@ -38,7 +38,7 @@ import {
   withTransientRetry as retryTransient,
 } from "./run-attempts/index.ts";
 import { getRunConcurrency, isEngineEnabled, ENGINES } from "../config/settings.js";
-import { claudeTokenFingerprint, resolveContainerClaudeToken } from "./claude-token-relay.js";
+import { resolveContainerClaudeToken } from "./claude-token-relay.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { newRunId } from "../runtimes/contract.js";
 import { writeComposioExecGrant } from "./composio-exec-grant.js";
@@ -793,11 +793,8 @@ const attemptSeams = () => ({
   gatewayDefaultModelNote, isSessionNotFound, isEmptyResult, assertCompletedTurn, rememberAuthFailure,
   coolingDown: (id, slug) => (engineLimitedUntil.get(`${id}::${slug}`) || 0) > Date.now() || (engineAuthFailedUntil.get(id) || 0) > Date.now(),
   noteUsageLimit: (id, slug) => { engineLimitedUntil.set(`${id}::${slug}`, Date.now() + LIMIT_COOLDOWN_MS); },
-  // The two rules of a takeover that name a license id (the harness-literal count of this file
-  // only shrinks, scripts/static-guard-rails.mjs). Which Claude token a takeover presents is an
-  // open owner decision and kept as it is: the relay resolved for it when it is the license
-  // `claude`, the turn's own otherwise.
-  takeoverClaudeToken: (id, relay, own) => (id === "claude" ? { token: relay?.token || "", fingerprint: claudeTokenFingerprint(relay) } : own),
+  // The one rule of a takeover that names a license id (the harness-literal count of this file
+  // only shrinks, scripts/static-guard-rails.mjs).
   fellBackToCodex: (id) => id === "codex",
   warmupNoticeMs: RUNTIME_WARMUP_NOTICE_MS,
 });

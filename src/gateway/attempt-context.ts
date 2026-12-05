@@ -87,10 +87,10 @@ export interface AttemptFacts {
   effort: string;
   onSessionResolved: (sessionId: string) => void;
   /**
-   * The session this attempt forks from, "" for none. Left out, the attempt carries no fork fact
-   * at all: that is a takeover, which must never fork.
+   * The session this attempt forks natively, "" for none. Always "" for a takeover: the source
+   * session belongs to the license that failed, and no other license can open it.
    */
-  forkSourceSessionId?: string;
+  forkSourceSessionId: string;
 }
 
 export function buildAttemptContext(turn: AttemptTurnFacts, attempt: AttemptFacts): RunAttemptContext {
@@ -103,9 +103,7 @@ export function buildAttemptContext(turn: AttemptTurnFacts, attempt: AttemptFact
     strictMcp: turn.strictMcp, dangerouslySkip: turn.dangerouslySkip, settingsFile: turn.settingsFile,
     model: attempt.model, effort: attempt.effort, permissionPromptTool: turn.permissionPromptTool,
     timeoutMs: turn.timeoutMs, maxSilenceMs: turn.maxSilenceMs, signal: turn.signal, onDelta: turn.onDelta, onEvent: turn.onEvent,
-    onSessionResolved: attempt.onSessionResolved,
-    // Present only when the attempt names it, so a takeover's bag has no such key.
-    ...(attempt.forkSourceSessionId === undefined ? {} : { forkSourceSessionId: attempt.forkSourceSessionId }),
+    onSessionResolved: attempt.onSessionResolved, forkSourceSessionId: attempt.forkSourceSessionId,
     channelEnv: turn.channelEnv, channelEnvFingerprint: turn.channelEnvFingerprint, browserNamespace: turn.browserNamespace,
     writable: turn.writable, autoApprove: turn.autoApprove, clean: turn.clean,
     composioUserEndpoint: turn.composioUserEndpoint, composioEndpoint: turn.composioEndpoint,

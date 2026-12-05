@@ -13,7 +13,9 @@
 //
 // It drives the REAL orchestrator against the stub CLIs. The recording was made BEFORE the attempt
 // loop was split into src/gateway/run-attempts/, so a difference here is a behaviour change of
-// that split. Compared per scenario, in order:
+// that split. Its takeover rows were re-recorded once since, deliberately, when a takeover became
+// an attempt like the turn's own (test/run-takeover-parity.test.ts states those rules by name).
+// Compared per scenario, in order:
 //   - attempts: the facts that differ between a turn's own attempt and a takeover (license,
 //     session, model, effort, warm or cold, session key, fork source, credential, MCP payload),
 //     with per-run values as numbered placeholders so "the takeover reused the first attempt's

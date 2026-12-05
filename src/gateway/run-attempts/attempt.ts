@@ -44,8 +44,13 @@ interface AttemptPlanBase {
   effort: string;
   /** What follows the preambles: the turn's text, or the text a recovery replaces it with. */
   request: string;
-  /** The prompt leads with the channel's memory catalog. */
-  memoryCatalog: boolean;
+  /**
+   * The harness's own `/compact`: the request is the entire prompt, the session must still be the
+   * thread's, and a blank result that compacted is answered for.
+   */
+  compact: boolean;
+  /** The session this attempt forks natively, "" for none. */
+  forkSourceSessionId: string;
   claudeOauthToken: string;
   claudeTokenFingerprint: string;
   preferCold: boolean;
@@ -57,13 +62,20 @@ interface AttemptPlanBase {
 /** The turn's own license. */
 export interface OwnAttemptPlan extends AttemptPlanBase {
   kind: "own";
-  /**
-   * The harness's own `/compact`: the request is the entire prompt, the session must still be the
-   * thread's, and a blank result that compacted is answered for.
-   */
-  compact: boolean;
-  /** The session to fork from, "" for none. */
-  forkSourceSessionId: string;
+}
+
+/**
+ * What a session that starts on another license is told first: the conversation so far, whose it
+ * was and why it moved. Only a takeover has one; it is the one part of the prompt chain that
+ * exists because the turn changed hands.
+ */
+export interface HandOver {
+  /** The conversation the failed license held: the thread, after a fork source's history copy. */
+  context: string;
+  /** The label of the license that could not finish the turn. */
+  from: string;
+  /** What happened to it, in words. */
+  reason: string;
 }
 
 /** A license of the pool or the other harness, taking the turn over. */
@@ -71,6 +83,8 @@ export interface TakeoverAttemptPlan extends AttemptPlanBase {
   kind: "takeover";
   /** The walk's record of this candidate: marked once the candidate is about to spawn. */
   walk: { spawned: boolean };
+  /** Set for a fresh session when there is a conversation to hand over, else null. */
+  handOver: HandOver | null;
 }
 
 export type AttemptPlan = OwnAttemptPlan | TakeoverAttemptPlan;
@@ -85,8 +99,6 @@ export function ownAttempt(turn: AttemptLoopTurn, { sessionId, fresh, promptOver
     model, effort: ctx.effortForModel(model),
     request: promptOverride ?? ctx.turnText,
     compact: ctx.nativeCompact,
-    // A fork continues its source session, which already has the catalog.
-    memoryCatalog: fresh && !state.forkSourceSessionId,
     forkSourceSessionId: fresh ? state.forkSourceSessionId : "",
     claudeOauthToken: ctx.claudeOauthToken, claudeTokenFingerprint: ctx.claudeTokenFp,
     preferCold: ctx.preferCold || Boolean(state.forkSourceSessionId), keepAliveMs: seams.keepAliveMs(),
@@ -94,21 +106,29 @@ export function ownAttempt(turn: AttemptLoopTurn, { sessionId, fresh, promptOver
   };
 }
 
+const handOverPreamble = ({ context, from, reason }: HandOver): string => context
+  + `[The previous engine (${from}) could not finish this turn — ${reason}. `
+  + "You are continuing the SAME conversation shown above; use it as full context, then handle "
+  + "the latest request below.]\n\n";
+
+// The ONE prompt chain: the turn's own attempt, every retry of it and a takeover are assembled
+// here, from the plan alone.
 // The runtime facts belong to THIS attempt, including a model retry or a session heal. They are
 // kept per prompt even in Lean: they expose no memory, optional skills or connectors.
 async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan): Promise<string> {
   const { ctx, io } = turn;
   const { clean, meta, dangerouslySkip } = ctx;
-  // KNOWN DIFFERENCE (open owner decision, kept as it is): only the turn's own attempt has this
-  // branch. A takeover's prompt is always the full chain; `/compact` never reaches a takeover
-  // today because it pins the runtime and has no pool.
-  if (plan.kind === "own" && plan.compact) return ctx.turnText;
-  return (plan.memoryCatalog ? ctx.memoryPrefix : "") + ctx.composioIdentityPrefix + (clean ? "" : await io.composioScriptPrefix()) + ctx.channelCredentialsPrefix + ctx.linkedGuidePrefix
+  if (plan.compact) return plan.request;
+  // One rule for every attempt: a fresh session leads with the memory catalog, unless it forks
+  // natively and so continues a source session that has the catalog already.
+  const memoryCatalog = plan.session.fresh && !plan.forkSourceSessionId;
+  return (memoryCatalog ? ctx.memoryPrefix : "") + ctx.composioIdentityPrefix + (clean ? "" : await io.composioScriptPrefix()) + ctx.channelCredentialsPrefix + ctx.linkedGuidePrefix
     + threadLoopPreamble(ctx.channelId, ctx.threadKey)
     + runtimeIdentityPreamble({ engine: plan.engine, model: plan.model, effort: plan.effort, fresh: plan.session.fresh })
     + runtimeAccessPreamble(plan.target, { clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip })
     + (perplexityResearchPreamble as Untyped)(plan.target, { clean })
     + codeChannelPreamble(meta)
+    + (plan.kind === "takeover" && plan.handOver ? handOverPreamble(plan.handOver) : "")
     + plan.request;
 }
 
@@ -147,13 +167,11 @@ export async function runAttempt(turn: AttemptLoopTurn, plan: AttemptPlan): Prom
     gatewayCapability: plan.mcp.gatewayCapability, pluginMcpServers: plan.mcp.pluginServers, managedMcpServers: plan.mcp.managedServers,
     model: plan.model, effort: plan.effort,
     onSessionResolved: io.sessionResolved(plan.sessionKey, plan.engine),
-    // KNOWN DIFFERENCE (open owner decision, kept as it is): a takeover names no fork source, so
-    // its context has no such key at all, even when the turn it takes over was a fork.
-    ...(plan.kind === "own" ? { forkSourceSessionId: plan.forkSourceSessionId } : {}),
+    forkSourceSessionId: plan.forkSourceSessionId,
     // A death the container's process limit caused says so (process-limit.js): from outside, a
     // thread that could not be started is only "crashed after aborting itself".
   }))).catch(async (error: unknown) => { throw await annotateProcessLimit(error, plan.target); });
-  if (plan.kind === "own" && plan.compact && state.nativeCompacted && !attemptResult.engineError && attemptResult.completed !== false && !attemptResult.content?.trim()) {
+  if (plan.compact && state.nativeCompacted && !attemptResult.engineError && attemptResult.completed !== false && !attemptResult.content?.trim()) {
     // Only the native boundary proves compaction; a blank successful result alone does not.
     const content = "Conversation compacted.";
     io.onDelta?.(content);

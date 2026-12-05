@@ -195,12 +195,22 @@ export async function resolveClaudeCredential(ctx: AfterModel): Promise<Credenti
       throw error;
     }
   }
+  return { mintedThisTurn, claudeRelay, heldCredentialError, ...claudeCredentialFacts(claudeRelay) };
+}
+
+/**
+ * What an attempt hands its harness of the Claude credential `claudeCredentialFor` resolved for
+ * the license that runs it: the turn's own attempt above, and a license or harness that takes
+ * the turn over (run-attempts/takeover.ts). No relay (a license that resolves its own sign-in at
+ * its spawn, or a host run) is no token and no fingerprint.
+ */
+export function claudeCredentialFacts(claudeRelay: ClaudeRelay | undefined): Pick<CredentialFacts, "claudeOauthToken" | "claudeTokenFp"> {
   const claudeOauthToken = claudeRelay?.token || "";
   // What the warm pool keys on: the login's SOURCE and the expiry of the token this turn was
   // handed, never the token text. A refresh moves the expiry, which retires a warm process still
   // holding the old token — it cannot refresh one itself, an env token has no refresh half.
   const claudeTokenFp = claudeTokenFingerprint(claudeRelay);
-  return { mintedThisTurn, claudeRelay, heldCredentialError, claudeOauthToken, claudeTokenFp };
+  return { claudeOauthToken, claudeTokenFp };
 }
 
 export async function carryThreadHistory(ctx: AfterCredential): Promise<CarryFacts> {

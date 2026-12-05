@@ -171,10 +171,10 @@ export interface RunAttemptRuntime {
   /** Saves the session id a self-minting harness announces, under this attempt's own thread key. */
   onSessionResolved: (sessionId: string) => void;
   /**
-   * The session to fork from, "" for none. Carried by the turn's own attempt only: a takeover
-   * never forks and has no such key at all.
+   * The session to fork natively, "" for none. Always "" for a takeover: a session of the license
+   * that failed cannot be opened by another one.
    */
-  forkSourceSessionId?: string;
+  forkSourceSessionId: string;
   /** The environment secrets of this turn (values, or placeholders behind the egress proxy). */
   channelEnv: Record<string, string>;
   channelEnvFingerprint: string;
