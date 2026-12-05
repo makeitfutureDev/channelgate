@@ -66,8 +66,13 @@ Code and with Codex (no harness starts for a settings change).
     harness.") instead of being stored and ignored.
   - The **model list is refreshed before it is offered** on every door: the layer's choices
     (Activity, voice, the tool, the admin page), the typed `/model` answer, Slack's Settings
-    page and the Teams and Google Chat card. (The refresh is cached for a short time, so a
-    door asks the license's CLI at most once per period.)
+    page and the Teams and Google Chat card. A license's list is asked of its provider at most
+    once every six hours per gateway process (a restart asks again), so a model a provider
+    adds can take that long to appear. Slack's Settings page and the Teams and Google Chat
+    card never wait on a provider: Slack accepts a modal only within three seconds of the
+    click, so those two wait at most 300 ms for the lists they show
+    (`src/engines/model-refresh.ts`) and otherwise offer the list the gateway already holds;
+    the provider's answer is what the next open offers.
   - The **admin page's save** judges a new model and an effort against the license and the
     model that will run. With no model chosen (*gateway default (Settings)*) an effort the
     model that will run does not take is now refused (`effort "none" is not supported by the

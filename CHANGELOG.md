@@ -33,7 +33,10 @@
     harness is refused instead of being stored and ignored.
   - Model lists are refreshed before they are offered on every door (the typed `/model`
     answer, the chat settings pages, the Activity page, voice, the agent's tool and the admin
-    page).
+    page), at most once every six hours per license and gateway process. Slack's Settings
+    page and the Teams and Google Chat card wait at most 300 ms for a provider and otherwise
+    offer the list the gateway already holds, so a slow or unreachable provider can no longer
+    make Slack's Settings modal miss the three seconds Slack allows for opening it.
   - `/license any` on a thread or conversation that stores a license keeps that license as the
     first one to try; the typed command used to store the harness's first license.
   - A thread pinned to a license that was removed since can be changed by `/model` and

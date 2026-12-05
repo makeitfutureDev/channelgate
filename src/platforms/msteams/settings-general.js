@@ -9,7 +9,8 @@ import { assertEngineSelectable } from "../../engines/selection.js";
 import { getEngine, getEnginePool, getDefaultModel } from '../../config/settings.js';
 import { channelAccessOf, manageAccessOf } from '../../config/channel-settings.ts';
 import { notApprovedUserIds } from '../../config/store.js';
-import { engineLabel, harnessOf, isEngineId, modelBelongsToEngine, effortBelongsToModel, modelsForEngine, effortsForModel, refreshEngineModels } from '../../engines/registry.js';
+import { engineLabel, harnessOf, isEngineId, modelBelongsToEngine, effortBelongsToModel, modelsForEngine, effortsForModel } from '../../engines/registry.js';
+import { modelRefreshWithin } from '../../engines/model-refresh.ts';
 import { harnessLabel, isHarnessId, storeLicensePool } from '../../engines/license-state.js';
 import { isChannelEngineApproved } from '../../gateway/channel-engines.js';
 import { LICENSE_POOL_ANY, describeSelectionText, harnessSelection, licensePicker, readLicensePool, resolveLicensePick, selectableHarnesses, selectableLicenses } from '../../gateway/license-pool.js';
@@ -80,9 +81,12 @@ export async function generalRuntimeScopes(ctx) {
     inherited: { engine: `Inherited default (${describe(meta, parent.engine, parent.pool)})`, model: inheritedModel ? `Inherited default (${inheritedModel})` : 'Engine default', effort: inheritedEffort && efforts.includes(inheritedEffort) ? `Inherited default (${inheritedEffort})` : 'Engine default' },
     harnesses,
   };
-  // The model lists the card offers are the provider's current ones, as on every door (best
-  // effort: a discovery that fails leaves the list it had).
-  const refreshModels = id => Promise.resolve().then(() => refreshEngineModels(id)).catch(() => {});
+  // The model lists the card offers are the provider's current ones, as on every door — as far
+  // as that can be had in time: a card is the answer to one webhook call, so the refresh is
+  // waited for only within a small budget shared by both scopes (engines/model-refresh.ts). A
+  // provider that answers later, or not at all, leaves the list the registry held; its answer is
+  // what the next card offers.
+  const refreshModels = modelRefreshWithin();
   await refreshModels(engine);
   if (!ctx.sessionKey) return { channel, thread: null, locked };
   const [pin, pinModel, pinEffort, pinPool, activeEngine, mintedEngine] = await Promise.all([

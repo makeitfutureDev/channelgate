@@ -5,7 +5,7 @@
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/settings-layer.test.ts test/settings-runtime.test.ts test/settings-api.test.ts test/settings-runtime-characterization.test.ts test/settings-chat-commands.test.ts test/platform-runtime-doors.test.ts test/platform-runtime-doors-characterization.test.ts test/activity-thread-settings.test.ts test/activity-settings-page.test.js test/voice-settings-tools.test.ts test/voice-calls.test.js test/teams-settings-general.test.js test/teams-settings.test.js test/teams-settings-batch.test.js test/teams-model-command.test.js test/teams-text-model-lock.test.js test/settings-tool.test.ts test/slack-runtime-doors.test.ts test/slack-runtime-doors-characterization.test.ts test/command-text-identity.test.ts test/admin-runtime-characterization.test.ts test/admin-runtime-reads.test.ts test/shared-commands.test.ts test/model-wizard-buttons.test.js test/model-wizard-channel-scope-thread.test.js
+node scripts/run-tests.mjs test/settings-layer.test.ts test/settings-runtime.test.ts test/settings-api.test.ts test/settings-runtime-characterization.test.ts test/settings-chat-commands.test.ts test/platform-runtime-doors.test.ts test/platform-runtime-doors-characterization.test.ts test/activity-thread-settings.test.ts test/activity-settings-page.test.js test/voice-settings-tools.test.ts test/voice-calls.test.js test/teams-settings-general.test.js test/teams-settings.test.js test/teams-settings-batch.test.js test/teams-model-command.test.js test/teams-text-model-lock.test.js test/settings-tool.test.ts test/slack-runtime-doors.test.ts test/slack-runtime-doors-characterization.test.ts test/command-text-identity.test.ts test/admin-runtime-characterization.test.ts test/admin-runtime-reads.test.ts test/shared-commands.test.ts test/model-wizard-buttons.test.js test/model-wizard-channel-scope-thread.test.js test/model-refresh.test.ts
 npm run check:types
 npm run check:static
 ```
@@ -51,6 +51,10 @@ npm run check:static
   effort choices for a draft that clears the model; audit rows naming `admin:<account>` with
   source `admin-ui`; the editor still offering the harness's whole list (recorded).
 - [x] `settings-tool`: the tool door unchanged (thread only), saved while the thread works.
+- [x] `model-refresh`: with a Codex CLI whose model listing hangs, Slack's Settings runtime
+  scopes and the Teams and Google Chat card's are built well inside the budget and offer the
+  list the registry held; one budget covers both scopes of a view; a discovery that never
+  answers, throws or rejects never fails or delays the surface beyond the budget.
 - [ ] The full regression suite, `test:coverage`, `secret-scan`, `test:security-coverage` and
   `check:dco` were not run for this slice (focused tests only).
 
@@ -132,6 +136,13 @@ archived Airtable base is not written to); none has been written.
 16. **Removed license.** Pin a thread to *Work*, remove that license in the admin dashboard,
     then A: "@bot /model <a model>" and "@bot /license default" in that thread. Pass: both are
     saved (before: "Thread settings changed. Reopen General …").
+18. **Settings opens while a provider is slow (engine-independent: no turn runs; once per chat
+    system).** On the testing gateway add a license whose model listing cannot answer (an
+    OpenAI-compatible provider with an unreachable base URL), make it a test conversation's
+    default, restart the gateway, then open **Settings** from a reply (Slack) and send
+    `/settings` (Teams, Google Chat). Pass: the modal or card opens at once on the first try,
+    offering that license's stored model list; the gateway log has one
+    `[models] … discovery failed` line and no `expired_trigger_id`.
 17. **Audit.** After cases 1 to 7: Audit shows only `thread_setting_changed` and
     `channel_meta_changed` rows for these changes, and no `thread_runtime_updated` or
     `channel_runtime_updated` row dated after the update.
