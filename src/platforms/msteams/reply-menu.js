@@ -54,7 +54,8 @@ const button = (title, data) => ({ type: 'Action.Submit', title: String(title).s
 
 // The answer stays in activity text so its Markdown and mention entities keep their normal
 // rendering; only the footer needs native small type, which Markdown cannot produce.
-// The card body is the stats line (when present) followed by the fixed menu and the file buttons.
+// The card body is the stats line (when present) and the Dashboard/Call row (when offered),
+// followed by the fixed menu and the file buttons.
 export function replyMenuCard({ footer = '', menu = null } = {}) {
   const body = [{ type: 'Container', minHeight: '8px', items: [] }];
   if (footer) body.push({ type: 'TextBlock', text: String(footer), size: 'Small', isSubtle: true, wrap: true, spacing: 'None' });
@@ -62,8 +63,11 @@ export function replyMenuCard({ footer = '', menu = null } = {}) {
   if (menu?.conversationId) {
     const base = { conversationId: menu.conversationId, sessionKey: menu.sessionKey, authorId: menu.authorId };
     for (const kind of ['files', 'secrets', 'settings']) actions.push(button(LABELS[kind], menuActionData({ kind, ...base })));
-    // Offered only where the turn asked for them (`menu.dashboard`, `menu.call`).
-    for (const kind of LAUNCH_KINDS) if (menu[kind] === true) actions.push(button(LABELS[kind], menuActionData({ kind, ...base })));
+    // Offered only where the turn asked for them (`menu.dashboard`, `menu.call`), in their own
+    // row of the body: Teams renders no more than six actions in one set, and the card's own set
+    // is already full with the three fixed buttons and three files.
+    const launch = LAUNCH_KINDS.filter(kind => menu[kind] === true).map(kind => button(LABELS[kind], menuActionData({ kind, ...base })));
+    if (launch.length) body.push({ type: 'ActionSet', spacing: 'Small', actions: launch });
     for (const file of (menu.files || []).slice(0, MAX_MENU_FILE_BUTTONS)) {
       actions.push(button(`📄 ${file.name}`, menuActionData({ kind: 'file', ...base, relative: file.relative })));
     }
