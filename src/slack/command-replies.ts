@@ -3,8 +3,19 @@
 import { engineLabel } from "../engines/registry.js";
 import type { CommandReply } from "../gateway/commands.ts";
 import { loopStopNotice } from "../gateway/loops.js";
-import { loopLines } from "../platforms/command-replies.ts";
+import { conversationDefaultSavedText, licenseScopeWordText, loopLines, sessionCommandReplyText } from "../platforms/command-replies.ts";
 import { slackHelpText } from "./help.js";
+
+// Slack reads `<…>` and `&` in a message as markup. The wording shared with the other chat
+// systems names placeholders in angle brackets ("/license <name, id or number>") and a license by
+// the label an administrator typed, so both are sent as the characters they are.
+const literal = (text: string | null): string | null => (text === null ? null : text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
+/**
+ * The same three characters on the way in: Slack delivers what a person typed with `&`, `<` and
+ * `>` as entities. A command's argument is read as the characters that were typed, so a license
+ * an administrator labelled "R&D" is found by its name, as on every other chat system.
+ */
+export const typedText = (text: string): string => text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
 const whose = (mine: boolean): string => mine ? "yours" : "including another person’s";
 const requests = (count: number): string => `${count} request${count === 1 ? "" : "s"}`;
@@ -49,26 +60,48 @@ export function slackCommandReplyText(reply: CommandReply): string | null {
     }
     case "loops-stopped":
       return reply.ticks === null ? "No loop is running in this thread." : loopStopNotice(reply.ticks);
-    // A Slack thread clears without waiting for its work to end, so it has no interim notice.
-    case "clearing":
-    // Slack's /model is its wizard: the pipeline opens it, there is no text.
-    case "model-picker":
-    // Answers of commands the Slack pipeline does not serve.
-    case "clear-in-progress":
-    case "stopped":
-    case "status":
+    // The typed runtime commands (/model, /license, /effort). A session is a thread here.
     case "runtime-busy":
+      return "Wait for this thread’s work to finish, or stop it, before changing its runtime.";
+    case "model-saved":
+      return literal(`Thread harness: ${reply.selection}; model: ${reply.model || "inherited default"}.`);
+    case "license-saved":
+      return literal(reply.inherited ? `Thread license: inherited default (${reply.selection}).` : `Thread license: ${reply.selection}.`);
+    case "effort-saved":
+      return `Thread effort: ${reply.effort || "inherited default"}.`;
+    case "model-default-saved":
+    case "license-default-saved":
+    case "effort-default-saved":
+      return literal(conversationDefaultSavedText(reply, "thread"));
+    case "license-scope-word":
+      return literal(licenseScopeWordText(reply.license, "one thread"));
+    // A native slash command typed at the top of a conversation has no thread to change.
+    case "runtime-needs-session": {
+      const form = { model: "[harness] [model|default]", license: "[any|name[, name…]|default]", effort: "[level|default]" }[reply.command];
+      return `Use \`/${reply.command} channel ${form}\` to change this conversation’s default. To change one thread, send \`@agent /${reply.command} ${form}\` inside that thread.`;
+    }
+    // Nothing in these names a session: they read as on every chat system.
     case "model":
     case "model-usage":
-    case "model-saved":
     case "harness-unlicensed":
     case "license":
     case "license-single":
     case "license-unknown":
-    case "license-saved":
     case "effort":
     case "effort-unknown":
-    case "effort-saved":
+    case "model-default":
+    case "model-default-usage":
+    case "license-default":
+    case "effort-default":
+      return literal(sessionCommandReplyText(reply));
+    // A Slack thread clears without waiting for its work to end, so it has no interim notice.
+    case "clearing":
+    // A bare /model is Slack's wizard: the surface opens it, there is no text.
+    case "model-picker":
+    // Answers of commands Slack does not serve from the registry.
+    case "clear-in-progress":
+    case "stopped":
+    case "status":
       return null;
     default: {
       const unhandled: never = reply;

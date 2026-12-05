@@ -1,5 +1,146 @@
 # ChannelGate — Test Plan
 
+## Typed /model, /license and /effort with the scope word (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/settings-chat-commands.test.ts test/settings-runtime-characterization.test.ts test/settings-runtime.test.ts test/command-registry.test.ts test/command-text-identity.test.ts test/shared-commands.test.ts test/help-text.test.js test/slack-manifest.test.js
+```
+
+- [x] `settings-chat-commands`: the scope word (a table: `channel` first in any letter case is
+  the scope, also where a license is labelled `channel`; `channels`, `channel, Work` and the word
+  later in the text are values); on both intakes of the registry the session's pin without the
+  word and the conversation's default with it (shown, saved, `default`, a license chosen by
+  number, by id and after the scope word, the same refusals at either scope); a default stored
+  through the audited channel write (`channel_meta_changed`, source `chat-command`, the typing
+  account) with no session row, and a session's pins never reset; the answer naming what the
+  session keeps (harness, model, effort; the worded text for Slack and for the other chat
+  systems; never starting with "Session harness:"); a busy session refusing its own pin before
+  the value is looked at while the conversation's default is accepted; Microsoft Teams and
+  Google Chat through the shared ingest with the exact answers; Slack `@agent /license any`,
+  `/effort high` and `/model codex <model>` in a thread answered by the registry with no harness
+  started, a bare `/model` still the wizard, `/engine` still its pointer; the native slash
+  commands at the top of a conversation (a bare `/model` is the wizard with the conversation
+  scope only, a bare `/effort` or `/license` shows the default, a value without `channel`
+  answers the usage line and stores nothing, a value with it writes the default) and inside a
+  thread (`/effort high` pins the thread, the wizard offers both scopes, a busy thread refuses);
+  a native command from an account without standing, in a conversation only admins may talk in,
+  and in a sudo thread answering its own refusal and changing nothing; `/help` listing the three
+  forms on each chat system; a model alone (and `default`) on a conversation that follows a
+  gateway set to "any license", and on a direct message that follows a template, storing only
+  the model (audit keys `model`) and still following when the gateway's default moves; a license
+  labelled `Channel sales` typed whole after `/license` changing nothing on either intake, with
+  the worded answer for Slack and for the other chat systems; the conversation form of the
+  model usage line; Slack's entities (`R&amp;D`) read as typed after a mention and in a
+  registered slash command, and the answer escaped once.
+- [x] `settings-runtime-characterization`: one test changed on purpose. On Slack's intake a bare
+  `/model` is still the surface's own picker; `/model` with text, `/license` and `/effort` now
+  run the shared grammar there (before: the picker for any `/model`, and `/license` and
+  `/effort` were not commands). Every other expected value in that file is unedited.
+- [x] `command-registry`, `shared-commands`: `/license` and `/effort` are served on both
+  intakes, the list of names Slack reads equals what the registry serves on Slack, and every
+  such name is a command to Slack's own reader.
+- [x] `command-text-identity`: the shared `/help` line and the 24 recorded help answers carry
+  the scope word; six recorded Slack answers changed on purpose (`/model sonnet`,
+  `/MODEL claude default` and `/effort high` for a member and an admin now answer "Thread
+  harness: …" and "Thread effort: high." instead of the wizard and the "was removed" pointer);
+  Slack's guide is the previous text (checked by hash) once the two new command lines, the
+  typed form added to the `/model` line and the sentence naming the registered commands are
+  taken out.
+- [x] `slack-manifest`: the manifest lists `/license` and `/effort` and `app.js` registers a
+  handler for each.
+
+Live acceptance (not yet executed). No harness runs for these commands, but every answer names
+the conversation's harness, licenses, models and efforts and the next turn must run on what was
+chosen, so run each case once with the conversation on Claude Code and once on Codex. Fixtures:
+the Slack test channel, the Microsoft Teams test channel and the Google Chat test space, each
+with the bot, an approved member A, a second approved member C and an administrator B with the
+admin dashboard open on Audit; Codex with at least two usable licenses (for the license cases).
+On Slack type the commands after the mention ("@bot /effort high"); in a direct message no
+mention is needed.
+
+Every chat system, both harnesses:
+
+1. A, in a new thread or session: "@bot /effort". Pass: the session's effort and the levels of
+   its model. "@bot /effort channel". Pass: "Conversation default effort: …" with the levels
+   and "Change it with /effort channel [level|default]."
+2. A: "@bot /effort channel high". Pass: "Conversation default effort: high."; Audit shows one
+   `channel_meta_changed` event for the conversation with author A and source `chat-command`;
+   Settings → General (or the admin dashboard's channel page) shows effort high; A's next
+   request in a NEW thread runs with effort high (footer or `/status`).
+3. A, in one thread: "@bot /effort low", then "@bot /effort channel medium". Pass: the second
+   answer ends "This thread still runs on effort low (its own pin): send the command again
+   without `channel` to change this thread too." ("session" on Teams and Google Chat);
+   `/status` in that thread still shows low; a new thread runs on medium.
+4. A: "@bot /model channel <the other harness> <one of its models>". Pass: "Conversation default
+   harness: …; model: …"; a new thread runs on that harness and model; a thread that already
+   had a session keeps its harness and the answer given from inside it names it.
+5. A: "@bot /license channel". Pass: the conversation's license selection and the numbered
+   list. "@bot /license channel any", then "@bot /license channel 2, 1", then "@bot /license
+   channel default". Pass: "Conversation default license: …" each time (the last: "inherited
+   default (…)"), one audit event each, and Settings shows the same selection.
+6. A: "@bot /model channel default" and "@bot /effort channel default". Pass: both answer with
+   "inherited default" and Settings shows no model and no effort of the conversation's own.
+7. A sends a long request and, while it runs, "@bot /effort low" in the same thread. Pass: the
+   busy answer and no event. Then "@bot /effort channel low". Pass: saved; the running request
+   finishes unchanged.
+8. Refusals: "@bot /effort channel no-such-level", "@bot /model channel <harness> <a model of
+   the other harness>", "@bot /license channel Nobody". Pass: the same refusal texts as the
+   session forms, and no audit event.
+9. C (approved, not a manager of the conversation): "@bot /effort channel high". Pass: saved,
+   with C as the event's author. A person who may not talk in the conversation gets the chat
+   system's usual refusal and no event.
+
+9a. With the gateway's default set to a harness with "Any license" (Settings → Engines) and a
+   conversation that names no harness of its own: A: "@bot /model channel". Pass: "… · any
+   license". "@bot /model channel <a model of that harness>". Pass: the same selection with the
+   new model; Audit shows one `channel_meta_changed` event whose changed keys are `model` only;
+   Settings shows the conversation still following the gateway's harness. Then an administrator
+   changes the gateway's default harness. Pass: "@bot /model channel" names the new harness.
+9b. With a license an administrator labelled "Channel sales": A: "@bot /license Channel sales".
+   Pass: "“Channel sales” is the name of a license here, … Name that license by its id: …",
+   no event, nothing changed. "@bot /license <that id>". Pass: the session is pinned to it.
+9c. A: "@bot /model channel <harness> <a model of the other harness>". Pass: "Use /model channel
+   [harness] [model|default] with a model belonging to that harness."
+
+Slack only, both harnesses:
+
+9d. With a license an administrator labelled "R&D": A, in a thread: "@bot /license R&D". Pass:
+    "Thread license: … · R&D." (shown once, not as "R&amp;D").
+10. A, in a thread: "@bot /license any" and "@bot /effort high". Pass: "Thread license: …" and
+    "Thread effort: high.", one `thread_setting_changed` event each (door `command`, source
+    `chat-command`), and no harness run starts (no progress card, no usage row).
+11. A, in a thread: "@bot /model". Pass: the wizard with "This channel" and "Just this thread".
+    "@bot /model codex <model>". Pass: "Thread harness: …; model: …" and no wizard.
+    "@bot /engine codex". Pass: the "was removed" pointer.
+12. After updating the Slack app with the shipped manifest: at the top of the channel, `/model`.
+    Pass: the wizard, ephemeral. `/effort` and `/license`. Pass: the conversation's default,
+    ephemeral. `/effort high`. Pass: "Use `/effort channel [level|default]` to change this
+    conversation’s default. To change one thread, send `@agent /effort [level|default]` inside
+    that thread.", nothing stored. `/effort channel high`, `/model channel codex <model>`,
+    `/license channel any`. Pass: saved, ephemeral, one `channel_meta_changed` event each with
+    source `chat-command`.
+13. A person who is not approved types `/effort channel high` at the top of the channel. Pass:
+    "You're not approved to change runtime settings here.", ephemeral, nothing stored.
+14. Before the Slack app is updated (an install on the previous manifest): `/effort` at the top
+    of a channel is answered by Slack itself as an unknown command; "@bot /effort high" in a
+    thread works. This is the documented state until the operator updates the app.
+
+Microsoft Teams and Google Chat only, both harnesses:
+
+15. The Teams Model card (`/model`, choose, **Apply**) and the Google Chat model dialog still
+    change the session and answer as before; `/model <harness> <model>`, `/license` and
+    `/effort <level>` without the scope word answer exactly as before (TEST-PLAN: A session's
+    runtime change by typed command is audited, items 1 to 8).
+16. `/help`: the card or message lists `/model [channel] [harness] [model|default]`,
+    `/license [channel] [any|name[, name…]|default]` and `/effort [channel] [level|default]`.
+
+QA registry (owed, not yet done): cases 1 to 16 (with 9a to 9d) exist only here. Before this
+slice is called complete, whoever lands the wave adds them to the QA registry for Claude Code
+and for Codex with the Slack, Teams and Google Chat fixtures above (9d and 10 to 14 Slack only,
+15 and 16 Teams and Google Chat only), with the plain-language tester guide for each.
+
 ## A session's runtime change by typed command is audited; the settings layer, first slice (0.7.1, 2026-12-05)
 
 Automated:
@@ -104,7 +245,9 @@ space, approved member A, an administrator B with the admin dashboard open on Au
    before, no event, and `/status` still shows the previous effort.
 9. Slack, both harnesses (regression only): the `/model` wizard pins a thread and changes a
    channel default as before and still writes its `thread_runtime_updated` /
-   `channel_meta_changed` rows; no `thread_setting_changed` row is expected from Slack yet.
+   `channel_meta_changed` rows; no `thread_setting_changed` row is expected from the wizard.
+   (The typed Slack commands write it since TEST-PLAN: Typed /model, /license and /effort with
+   the scope word.)
 
 QA registry (owed, not yet done): cases 5 to 9 exist only here. Before this slice is called
 complete, whoever lands the wave adds them to the QA registry for Claude Code and for Codex
@@ -621,8 +764,9 @@ node scripts/run-tests.mjs test/command-text-identity.test.ts test/command-regis
   pass the text on (`/compact` on a harness that compacts natively).
 - Text identity: 305 command messages on the shared ingest (member, admin, Claude, Codex, a
   pinned model, a busy session, a session with a loop) and 33 on Slack get the answer recorded
-  from the implementations the registry replaced, byte for byte. Slack's guide is the previous
-  text (checked by hash) plus the two new command lines.
+  from the implementations the registry replaced, byte for byte (six of the Slack answers and
+  the shared help line changed on purpose with the typed runtime grammar, see the first section
+  of this file). Slack's guide is the previous text (checked by hash) plus the new command lines.
 - `/help`: the shared one-line list is generated and equals the previous line; Slack's command
   list drops a command Slack stops serving and lists one it gains; the Teams and Google Chat
   guides name every command the registry serves there.

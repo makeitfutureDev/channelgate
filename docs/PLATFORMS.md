@@ -729,7 +729,12 @@ Native settings dialogs are available; broadcast mentions remain unavailable.
   `/license` shows the session's license selection and the licenses it may choose between;
   `/license any`, `/license <name, id or number>[, <more to move to when it fails>…]` and
   `/license default` change it for the session. It answers that there is nothing to choose when
-  the harness has a single license there. An engine license is a provider credential, not the
+  the harness has a single license there. With `channel` as the first word the three commands
+  are about the conversation's default instead of the session: `/model channel <harness>
+  <model|default>`, `/license channel any` and `/effort channel high` change it (anyone who may
+  talk in the conversation may; a session's own pins are not reset, and the answer names a pin
+  that still applies), and `/model channel`, `/license channel` or `/effort channel` alone show
+  it. The same grammar is typed on Slack and Google Chat. An engine license is a provider credential, not the
   ChannelGate license key; see [engine capabilities](ENGINE-CAPABILITIES.md#harnesses-and-licenses).
   Typed `/harnesses` shows which harnesses and licenses the conversation may run on (its
   Approved harnesses list, Enterprise); an organization admin sets it with `/harnesses

@@ -1,5 +1,93 @@
 # ChannelGate — Features
 
+## Typed `/model`, `/license` and `/effort` on every chat system, for a session and for the conversation's default (0.7.1, 2026-12-05)
+
+One grammar on Slack, Microsoft Teams and Google Chat, with Claude Code and with Codex (the
+commands start no harness):
+
+| Command | Without a value | With a value |
+| --- | --- | --- |
+| `/model [channel] [harness] [model\|default]` | shows the harness, the model and the choices (on Slack a bare `/model` opens the wizard) | a harness word, a license id, a model, or both; `default` drops the model |
+| `/license [channel] [any\|name[, name…]\|default]` | shows the license selection and the licenses to choose between | `any`, or a list by name, id or number: the first runs, the rest are moved to when it fails; `default` drops the selection |
+| `/effort [channel] [level\|default]` | shows the effort and the levels of the model that runs | a level of that model; `default` drops it |
+
+- **The scope word.** Without `channel` the command is about **this session** (on Slack: this
+  thread): it shows or changes the session's own pin, exactly as the commands did before on
+  Microsoft Teams and Google Chat. With `channel` as the first word (any letter case) it is about
+  the **conversation's default**: `/effort channel high`, `/model channel codex gpt-5.5`,
+  `/license channel any`, and `/model channel` alone shows the default and the choices. `channel`
+  first is always the scope and `default` always means "follow the level above" (the session
+  follows the conversation, the conversation the gateway or its template), so a license an
+  administrator labelled `channel`, `default` or `any` is chosen by its number or its id. The
+  same holds for a license whose label begins with the word (`Channel sales`): `/license Channel
+  sales` would be the scope word followed by a part of that same name, so it changes nothing and
+  answers "“Channel sales” is the name of a license here, and the word `channel` first means the
+  conversation’s default, so nothing was changed.", followed by the two forms that name the
+  license by its id (for this session, and after `channel` for the conversation's default).
+- **A model alone keeps the conversation where it is.** `/model channel <model>` and `/model
+  channel default` on a conversation that names no license of its own (it follows the gateway's
+  default, or in a direct message its template) store only the model: the conversation keeps
+  following, with the licenses a turn there may move to (`any license` on a gateway set that
+  way), and moves when the gateway's default moves. The model is checked against the license
+  that runs. Naming a harness (`/model channel codex <model>`) or a license (`/license channel
+  …`) is what gives the conversation a selection of its own.
+- **A refusal names the form that was typed.** A model that does not belong to the harness is
+  answered "Use /model channel [harness] [model|default] with a model belonging to that
+  harness." at conversation scope and with the session form otherwise.
+- **Who may.** Anyone who may talk in the conversation, for the session and for the default: the
+  runtime settings' own rule in the settings layer (`participant`), proved by the chat system's
+  admission of the message. Mode, Auto and Allow network are not runtime settings and are
+  unchanged.
+- **How a default is stored.** Through the settings layer's one audited channel write: one
+  `channel_meta_changed` row naming the account and the source `chat-command`, with only the
+  changed keys. The write is refused as stale when the default it was planned on is no longer
+  the stored one. A conversation without a stored record answers "This conversation has no
+  settings to change yet."
+- **While a session works.** The session's own pin is still refused ("Wait for this session’s
+  work to finish, or stop it, before changing its runtime."), before the value is looked at. The
+  conversation's default is accepted: the running request finishes on what it started with and
+  later requests use the new default.
+- **A session's pins are not reset.** A default changed from inside a session leaves that
+  session's pins alone. When a pin (or the license the session's live conversation with the
+  harness started on) keeps the session from following the new default, the answer says so and
+  names it: "Conversation default effort: low. This session still runs on effort high (its own
+  pin): send the command again without `channel` to change this session too." (Slack's wizard
+  resets the thread's pins on a channel-scope change; the typed command does not yet.)
+- **Slack, typed in a thread.** `@agent /model codex gpt-5.5`, `@agent /license any` and
+  `@agent /effort high` (no mention needed in a direct message) are served by the same registry
+  commands and write the same `thread_setting_changed` row; a typed `/license` used to reach the
+  model as a prompt and a typed `/effort` answered "was removed". A bare `/model` still posts
+  the wizard. The retired `/engine` keeps its pointer. Slack's answers say "thread" where the
+  other chat systems say "session". Slack delivers `&`, `<` and `>` as entities; a command's
+  argument is read as the characters that were typed (also for the registered slash commands),
+  so a license labelled `R&D` is chosen by its name as on the other chat systems.
+- **Slack, the registered slash commands.** `/model`, and now `/license` and `/effort`
+  (`slack-app-manifest.json`), answer with an ephemeral response only the asker sees
+  (`src/slack/runtime-slash.ts`). The command is admitted like a message first (may this person
+  talk here; a sudo thread only by an organization admin) and again when the change is written.
+  A slash command typed at the top of a conversation has no thread: a bare `/model` opens the
+  wizard, a bare `/license` or `/effort` shows the conversation's default, a value after
+  `channel` changes that default, and a value without it changes nothing and answers "Use
+  `/effort channel [level|default]` to change this conversation’s default. To change one thread,
+  send `@agent /effort [level|default]` inside that thread." Where Slack's payload names a thread
+  the command is about that thread, as the typed form is.
+- **Existing Slack apps must be updated.** `/license` and `/effort` reach the gateway as slash
+  commands only once the Slack app registers them: re-import `slack-app-manifest.json` or add
+  the two commands under *Slash Commands* (`INSTALL.md`, section 4). Until then Slack answers
+  "`/effort` is not a valid command" at the top of a conversation; the typed form after a
+  mention works without any Slack app change.
+- **Microsoft Teams and Google Chat.** The same grammar through the shared ingest. The Teams
+  Model card and the Google Chat model dialog are unchanged; they still send the session forms.
+- **One list of names.** Slack tells a typed command from a prompt by its name. The names of the
+  registry's commands are listed once (`SLACK_PIPELINE_COMMAND_NAMES`,
+  `src/gateway/command-names.ts`), Slack's reader builds its set from that list, and the
+  registry refuses to load when the list and its declarations differ.
+- **Not in this slice.** A session's pin while it works is still refused (owner decision 2), and
+  a default changed from inside a session does not reset that session's pins (owner decision 7);
+  both are applied across every door by the runtime-rules slice of the settings layer. The
+  Activity page, the voice agent and the gateway tools do not change a conversation's default yet.
+  → TEST-PLAN: Typed /model, /license and /effort with the scope word.
+
 ## A session's runtime change by typed command is audited; the settings layer, first slice (0.7.1, 2026-12-05)
 
 - **New audit row: `thread_setting_changed`.** A typed `/model`, `/license` or `/effort` that
@@ -13,7 +101,8 @@
   grammar is served: Microsoft Teams and Google Chat, and the Teams Model card's **Apply**, which
   sends the same two commands.
 - **Recorded limit of this slice.** Slack answers `/model` with its wizard and has no typed
-  `/license` or `/effort`, so no Slack action writes the new row yet. Slack's wizard, the Teams
+  `/license` or `/effort`, so no Slack action writes the new row yet (since changed: Slack serves
+  the typed grammar, see the section above). Slack's wizard, the Teams
   General card and the Google Chat model dialog keep their own `thread_runtime_updated` row; the
   `claude` / `codex` directive (which writes no row) and the harness-switch card are unchanged.
   Each moves to the settings layer in its own slice, and then writes this row.
@@ -541,12 +630,13 @@ review or `/loop` arming, as before.
   `/loop [status|stop]`, `/clear`, `/harnesses`. `/tasks`, `/loop` and `/harnesses` never start a
   harness; `/compact` is a turn on a harness that compacts natively and a named refusal on the
   others.
-- **Still different by chat system, not changed here:** Slack answers `/model` with its wizard
-  and has no typed `/license`; it answers a typed `/effort` (and `/engine`) with a pointer to
-  the wizard, a recorded product decision. Slack's `/status` and `/stop` are its registered slash
+- **Still different by chat system, not changed here:** Slack answers a bare `/model` with its
+  wizard and a typed `/engine` with a pointer to it. (When this section was written Slack had
+  no typed `/license` and answered a typed `/effort` with the same pointer; both are served
+  since the typed runtime grammar above.) Slack's `/status` and `/stop` are its registered slash
   commands (a channel-wide report and sweep); in a thread, `stop` and 🛑 stop the thread.
 - **Outside the registry:** Slack's `/fork`, `/menu`, `/delete`, `/resume`, `/mode`, `/update`,
-  `/sudo`, `/next`, `/clean` and the retired `/files`, `/effort`, `/engine` pointers
+  `/sudo`, `/next`, `/clean` and the retired `/files` and `/engine` pointers
   (`src/slack/message-pipeline.js`); the personal commands `/home`, `/pending`, `/dashboard`,
   `/call` (`src/gateway/chat-home.ts`, every chat system); and each chat system's own
   `/settings`, `/files`, `/secrets`, `/sendfile`, `/jobs` and `/fork`.
@@ -1290,7 +1380,8 @@ codes, error codes, approval enforcement and conversation-limit diagnostics are 
   channel thread is an ephemeral (`chat.postEphemeral`, `ephemeralOnly`) shown only to the asker in
   that thread, and a refused ephemeral is never re-posted into the thread (the thread hears only
   "I couldn't reach you privately"). The installer manifest (`slack-app-manifest.json`) also
-  registers `/home` beside `/menu`, `/stop`, `/status-cg`, `/secrets` and `/model`, handled in
+  registers `/home` beside `/menu`, `/stop`, `/status-cg`, `/secrets` and `/model` (and since the
+  typed runtime grammar `/license` and `/effort`), handled in
   `app.js`: an ephemeral response, answered only where the conversation admits the person
   (`isAuthorized()`), otherwise it says where to ask. Slack declares `homeOverview: "command"`;
   App Home, Slack's own `/pending` and the follow-up digest are unchanged. No engine starts.
@@ -5957,7 +6048,8 @@ their normal streaming behavior.
 - **`/status-cg` alias.** Slack rejects `/status` in some app manifests because it is a built-in
   Slack command; the gateway registers the same status report under `/status-cg` as well, so a
   shipped manifest registers `/status-cg` and supplies explicit HTTPS placeholder URLs
-  for Socket Mode imports. `/model` replaces the retired `/engine` and `/effort` commands.
+  for Socket Mode imports. `/model` replaces the retired `/engine` command; `/effort` and
+  `/license` are registered again since the typed runtime grammar (top of this file).
 - **Surfaces and declarations.** `codeChannels` is declared `native` on Slack (Google Chat's
   `space` kind is below; Teams declares `none` and the tools do not register there). The `gateway-usage` guide gains a Slack-only
   `references/code-channels.md` and a routing row. Memory review runs for threaded code-channel
@@ -8769,7 +8861,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   Access & security chooses whether channel changes are admin-only (default) or available to every
   authorized channel user, while anyone approved may customize their DM; typed `@bot /model` is the command — no manifest slash command is
   registered (a thread-aware Bolt handler answers if one is ever added);
-  the old `/engine` and `/effort` are retired and answer with a pointer), `/compact` (Claude-only),
+  the old `/engine` is retired and answers with a pointer; `/effort`, retired with it, is a typed
+  command again since the typed runtime grammar at the top of this file), `/compact` (Claude-only),
   `/mode` (see below),
   `/delete` (org-admin only: wipe THIS thread — replies first, parent last — hard-scoped to the
   triggering channel+thread; the bot token deletes the bot's own messages, and when an optional

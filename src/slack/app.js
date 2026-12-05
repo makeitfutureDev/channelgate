@@ -21,7 +21,7 @@ import { ApiTokenError, conversationTokensFor, createApiToken, curlExample, revo
 // Re-exported: the authorization contract moved to gateway/modes.js (beside canManage).
 export { isAuthorized };
 import { handleApprovalClick, handleApprovalCommentSubmit, APPROVAL_ACTIONS, setApprovalClient } from "./approvals.js";
-import { MODEL_WIZARD_SCOPE_CHANNEL_ACTION, MODEL_WIZARD_SCOPE_THREAD_ACTION, MODEL_WIZARD_ENGINE_CLAUDE_ACTION, MODEL_WIZARD_ENGINE_CODEX_ACTION, MODEL_WIZARD_ENGINE_RESET_ACTION, MODEL_WIZARD_BACK_ACTION_PATTERN, MODEL_WIZARD_LICENSE_ACTION_PATTERN, MODEL_WIZARD_ALSO_ACTION, MODEL_WIZARD_LICENSE_DONE_ACTION, MODEL_PICKER_ACTION_PATTERN, EFFORT_PICKER_ACTION_PATTERN, ENGINE_PICKER_ACTION, modelWizardText, modelWizardScopeBlocks, handleModelWizard, modelOptionsForEngine } from "./model-wizard.js";
+import { MODEL_WIZARD_SCOPE_CHANNEL_ACTION, MODEL_WIZARD_SCOPE_THREAD_ACTION, MODEL_WIZARD_ENGINE_CLAUDE_ACTION, MODEL_WIZARD_ENGINE_CODEX_ACTION, MODEL_WIZARD_ENGINE_RESET_ACTION, MODEL_WIZARD_BACK_ACTION_PATTERN, MODEL_WIZARD_LICENSE_ACTION_PATTERN, MODEL_WIZARD_ALSO_ACTION, MODEL_WIZARD_LICENSE_DONE_ACTION, MODEL_PICKER_ACTION_PATTERN, EFFORT_PICKER_ACTION_PATTERN, ENGINE_PICKER_ACTION, handleModelWizard, modelOptionsForEngine } from "./model-wizard.js";
 // Re-exported for existing importers (tests) — moved to slack/model-wizard.js.
 export { modelOptionsForEngine };
 import { getSessionMap } from "../gateway/sessions.js";
@@ -137,6 +137,7 @@ import { setAssistantStatus, startProgress } from "./progress.js";
 export { buildResumeCommand, filesButton, secretsButton, settingsButton, menuButtons, menuBlocks, footerButtons, footerText, footerBlocks };
 export { setAssistantStatus, startProgress };
 import { isOwnSlackPost, rememberSlackBot } from "../gateway/slack-own-posts.ts";
+import { answerRuntimeSlashCommand } from "./runtime-slash.ts";
 import { processMessageEvent, runQueue, stopRunsInChannel, abortRunsInChannel, mentionsBot, stripMentions, isIgnorable, fetchThreadContext, deleteThreadMessages, ensureRegistered, ensureUserKnown, syncAllowedFromMembers, resolveConversation } from "./message-pipeline.js";
 import { registerQuestionActions } from "./questions.js";
 import { appContextForMessage, appContextObservedAt, appContextUserId, createAppContextStore } from "./app-context.js";
@@ -3348,41 +3349,30 @@ async function connectAndWire(app) {
     }
   });
 
-  // The registered /model slash command opens the same wizard, as an ephemeral. Slack passes
-  // thread_ts when the command is typed inside a thread, so the "just this thread" scope works
-  // there too; at top level the scope step only offers the channel.
-  app.command("/model", async ({ command, ack, respond, client }) => {
+  // The registered /model, /license and /effort slash commands: the typed runtime commands of the
+  // registry (gateway/commands.ts), answered as an ephemeral (runtime-slash.ts). A bare /model
+  // opens the same wizard as before; text after any of the three is the grammar every chat system
+  // shares. Where the payload names a thread (thread_ts, which Slack's clients rarely send: see
+  // /stop above) the command is about that thread; otherwise about the conversation's default.
+  const runtimeSlashCommand = (name) => async ({ command, ack, respond, client }) => {
     await ack();
     try {
-      const channelId = command.channel_id;
-      const event = {
-        channel: channelId,
-        user: command.user_id,
-        channel_type: syntheticChannelType(channelId),
-      };
-      const { meta } = await ensureRegistered(client, event);
-      await ensureUserKnown(client, command.user_id);
-      const userIsAdmin = await isAdmin(command.user_id);
-      const userIsApproved = await isApproved(command.user_id);
-      if (!isAuthorized(meta, command.user_id, Boolean(meta.isDM), { isAdminUser: userIsAdmin, isApprovedUser: userIsApproved })) {
-        await respond({ response_type: "ephemeral", text: "You're not approved to change runtime settings here." });
-        return;
-      }
-      const threadTs = command.thread_ts || "";
-      await respond({ response_type: "ephemeral", text: modelWizardText(meta), blocks: modelWizardScopeBlocks({ threadTs, meta }) });
+      await answerRuntimeSlashCommand(name, { command, client, respond, channelType: syntheticChannelType(command.channel_id) });
     } catch (e) {
-      console.error("[slack] /model error:", e.message);
-      await respond({ response_type: "ephemeral", text: "Couldn't open the model wizard — check the gateway logs." });
+      console.error(`[slack] /${name} error:`, e.message);
+      await respond({ response_type: "ephemeral", text: name === "model" ? "Couldn't open the model wizard — check the gateway logs." : `Couldn't run \`/${name}\` — check the gateway logs.` }).catch(() => {});
     }
-  });
+  };
+  app.command("/model", runtimeSlashCommand("model"));
+  app.command("/license", runtimeSlashCommand("license"));
+  app.command("/effort", runtimeSlashCommand("effort"));
 
-  // /engine and /effort are retired (folded into /model). The registrations stay so a Slack app
-  // config that still lists them gets a pointer instead of a dispatch_failed error.
+  // /engine is retired (folded into /model). The registration stays so a Slack app config that
+  // still lists it gets a pointer instead of a dispatch_failed error.
   const retiredCommand = (cmd) => async ({ ack, respond }) => {
     await ack();
     await respond({ response_type: "ephemeral", text: `\`${cmd}\` was removed — \`/model\` now does it all: scope (channel or just this thread) → harness (Claude/Codex) → model → effort.` });
   };
-  app.command("/effort", retiredCommand("/effort"));
   app.command("/engine", retiredCommand("/engine"));
 
   // Reactions: a stop emoji (🛑 / ✋ / ❌ …) cancels the in-flight run; a configured "mention"

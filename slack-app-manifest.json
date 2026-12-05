@@ -49,6 +49,21 @@
       {
         "command": "/model",
         "description": "Pick the harness, model and effort for this channel or just this thread",
+        "usage_hint": "[channel] [harness] [model|default]",
+        "should_escape": false,
+        "url": "https://example.com/slack/commands"
+      },
+      {
+        "command": "/license",
+        "description": "Show or choose which licenses of the harness this conversation runs on",
+        "usage_hint": "[channel] [any|name[, name...]|default]",
+        "should_escape": false,
+        "url": "https://example.com/slack/commands"
+      },
+      {
+        "command": "/effort",
+        "description": "Show or set the reasoning effort for this conversation",
+        "usage_hint": "[channel] [level|default]",
         "should_escape": false,
         "url": "https://example.com/slack/commands"
       },

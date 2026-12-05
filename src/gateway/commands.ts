@@ -14,11 +14,13 @@
 // /cancel), /clear, /model, /license, /effort and /harnesses. The handlers with more than a few
 // lines live beside this file (runtime-commands.ts, session-work-commands.ts). Still executed per
 // intake path: Slack's /fork, /menu, /delete, /resume, /mode, /update, /sudo, /next, /clean and
-// its retired /effort, /engine and /files pointers (src/slack/message-pipeline.js); the personal
+// its retired /engine and /files pointers (src/slack/message-pipeline.js); the personal
 // commands (gateway/chat-home.ts); and each chat system's own settings, files and jobs commands.
-import { CONTROL_COMMANDS, CONTROL_COMMAND_NAMES } from "./command-names.ts";
+// Slack's native slash commands /model, /license and /effort reach the same declarations
+// (src/slack/runtime-slash.ts): a native command may arrive outside any session.
+import { CONTROL_COMMANDS, CONTROL_COMMAND_NAMES, SLACK_PIPELINE_COMMAND_NAMES } from "./command-names.ts";
 import { dispatchChatFeature } from "./chat-feature.ts";
-import { runRuntimeCommand, type LicenseOption, type PickedLicense } from "./runtime-commands.ts";
+import { runRuntimeCommand, type LicenseOption, type PickedLicense, type RuntimeCommand } from "./runtime-commands.ts";
 import { forgetSessionContext, readSessionContext, type SessionContext } from "./session-context.ts";
 import { sessionSelection } from "./session-selection.ts";
 import { runCompactCommand, runLoopCommand, runTasksCommand, type LoopRow } from "./session-work-commands.ts";
@@ -58,7 +60,26 @@ export type CommandReply =
   | { kind: "license-saved"; selection: string; inherited: boolean }
   | { kind: "effort"; effort: string; available: readonly string[] }
   | { kind: "effort-unknown"; available: readonly string[] }
-  | { kind: "effort-saved"; effort: string };
+  | { kind: "effort-saved"; effort: string }
+  // The same three commands with the word `channel`: the conversation's default, shown and saved.
+  // `keeps`: what the session it was asked in still runs on of its own (empty outside a session).
+  | { kind: "model-default"; selection: string; model: string; harnesses: readonly { id: string; label: string }[]; models: readonly string[]; licenseStep: boolean }
+  | { kind: "model-default-usage" }
+  | { kind: "model-default-saved"; selection: string; model: string; keeps: readonly SessionKeeps[] }
+  | { kind: "license-default"; selection: string; harness: string; licenses: readonly LicenseOption[] | null }
+  /** `inherited`: the conversation names no license of its own any more; `selection` is what it follows. */
+  | { kind: "license-default-saved"; selection: string; inherited: boolean; keeps: readonly SessionKeeps[] }
+  /** The text after `/license`, scope word included, is the whole name of this license: nothing was changed. */
+  | { kind: "license-scope-word"; license: LicenseOption }
+  | { kind: "effort-default"; effort: string; available: readonly string[] }
+  | { kind: "effort-default-saved"; effort: string; keeps: readonly SessionKeeps[] }
+  /** A value typed outside any session without the word `channel`: nothing was changed. */
+  | { kind: "runtime-needs-session"; command: RuntimeCommand };
+/**
+ * What a session still runs on where the conversation's new default does not reach it: its own
+ * pin (`pin`), or the license its live session started on (`session`).
+ */
+export type SessionKeeps = { setting: "harness" | "model" | "effort"; value: string; why: "pin" | "session" };
 /** One served command as /help lists it. `line` null: the declaration words none for this intake. */
 export type CommandHelp = { name: string; summary: string; line: string | null };
 export type CommandEmit = (reply: CommandReply) => Promise<unknown>;
@@ -105,13 +126,23 @@ export type CommandContext = {
   intake: CommandIntake;
   channelId: string;
   slug: string;
-  /** The thread or session key the conversation's turns run under. */
+  /**
+   * The thread or session key the conversation's turns run under. Empty only where a command
+   * arrives outside any session (a native slash command typed at the top of a conversation):
+   * there is no lane then, and a command that needs a session says so.
+   */
   sessionKey: string;
   actor: string;
   isAdmin: boolean;
   meta: Record<string, unknown>;
   lane?: SessionLane | null;
-  /** The surface answers /model with its own picker (Slack's wizard) instead of the typed grammar. */
+  /**
+   * The surface's own proof that `actor` may talk in the conversation right now, for a surface
+   * that reaches the registry without a message its intake admitted (a native slash command).
+   * It throws its own refusal. Absent: the intake admitted the message before any command ran.
+   */
+  admission?: () => Promise<void>;
+  /** The surface answers a bare /model with its own picker (Slack's wizard); typed text after the name is always the grammar. */
   nativeRuntimePicker?: boolean;
   /** The license step a native picker already ran for the harness its /model names; typed text has none. */
   picked?: PickedLicense | null;
@@ -356,49 +387,58 @@ const clear = defineCommand({
   run: (context, _args, emit) => stopSession(context, emit, true),
 });
 
-// Slack answers /model with its wizard (scope → harness → license → model → effort), which is
-// Slack rendering: there the command only says so (`nativeRuntimePicker`). Elsewhere the typed
-// grammar below it is the command; a chat system's own card or dialog for a bare `/model` is
-// that system's rendering and calls back in with the text it stands for.
+// The three runtime commands share one grammar on every chat system (runtime-commands.ts):
+// without the word `channel` they are about this session's pin, with it about the conversation's
+// default, and without a value they show what applies and the choices. Any participant may change
+// either (the settings layer's rule for the runtime settings, src/gateway/settings/runtime.ts).
+//
+// Slack answers a BARE /model with its wizard (scope → harness → license → model → effort), which
+// is Slack rendering: there the command only says so (`nativeRuntimePicker`). Text after the
+// name is the grammar on every chat system; a chat system's own card or dialog for a bare
+// `/model` is that system's rendering and calls back in with the text it stands for.
 const model = defineCommand({
   name: "model",
-  summary: "Show or choose the harness and model this session runs on.",
+  summary: "Show or choose the harness and model this session, or with `channel` the conversation, runs on.",
   control: true,
   may: "participant",
   intakes: BOTH,
   help: {
-    "slack-pipeline": "• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings)",
-    "platform-ingest": "/model [harness] [model|default]",
+    "slack-pipeline": "• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings); `/model [channel] [harness] [model|default]` sets it by typing: this thread's pin, or with `channel` the conversation's default",
+    "platform-ingest": "/model [channel] [harness] [model|default]",
   },
   parse: rest,
   run: async (ctx, arg, emit) => {
-    if (ctx.nativeRuntimePicker) { await emit({ kind: "model-picker" }); return; }
-    await runRuntimeCommand("model", ctx, laneOf(ctx), arg, emit);
+    if (ctx.nativeRuntimePicker && !arg) { await emit({ kind: "model-picker" }); return; }
+    await runRuntimeCommand("model", ctx, ctx.lane ?? null, arg, emit);
   },
 });
 
-// Slack has no typed /license or /effort: its /model wizard holds both steps, and Slack answers
-// a typed `/effort` with a pointer to it (src/slack/message-pipeline.js).
 const license = defineCommand({
   name: "license",
-  summary: "Show or choose which licenses of its harness this session runs on.",
+  summary: "Show or choose which licenses of its harness this session, or with `channel` the conversation, runs on.",
   control: true,
   may: "participant",
-  intakes: INGEST,
-  help: { "platform-ingest": "/license [any|name[, name…]|default]" },
+  intakes: BOTH,
+  help: {
+    "slack-pipeline": "• `/license [channel] [any|name[, name…]|default]` — where a harness has several licenses: show them, or choose the one this thread (with `channel`: the conversation) runs on and the ones to move to when it fails",
+    "platform-ingest": "/license [channel] [any|name[, name…]|default]",
+  },
   parse: rest,
-  run: (ctx, arg, emit) => runRuntimeCommand("license", ctx, laneOf(ctx), arg, emit),
+  run: (ctx, arg, emit) => runRuntimeCommand("license", ctx, ctx.lane ?? null, arg, emit),
 });
 
 const effort = defineCommand({
   name: "effort",
-  summary: "Show or choose this session's reasoning effort.",
+  summary: "Show or choose the reasoning effort of this session, or with `channel` of the conversation.",
   control: true,
   may: "participant",
-  intakes: INGEST,
-  help: { "platform-ingest": "/effort [level|default]" },
+  intakes: BOTH,
+  help: {
+    "slack-pipeline": "• `/effort [channel] [level|default]` — show or change the reasoning effort of this thread, or with `channel` of the conversation",
+    "platform-ingest": "/effort [channel] [level|default]",
+  },
   parse: rest,
-  run: (ctx, arg, emit) => runRuntimeCommand("effort", ctx, laneOf(ctx), arg, emit),
+  run: (ctx, arg, emit) => runRuntimeCommand("effort", ctx, ctx.lane ?? null, arg, emit),
 });
 
 // The approved-harness feature words its own answers (gateway/approved-harnesses.js): showing the
@@ -424,3 +464,15 @@ const harnesses = defineCommand({
 
 // Declaration order is the order /help lists them in.
 export const COMMANDS = createCommandRegistry([help, status, tasks, context, compact, loop, stop, clear, model, license, effort, harnesses]);
+
+// Slack recognizes a typed command by its name from SLACK_PIPELINE_COMMAND_NAMES
+// (command-names.ts), without loading this file. The two must say the same, or a command served
+// on Slack would reach the model as a prompt (as a typed `/license` once did).
+{
+  const declared = COMMANDS.commands.filter((command) => command.intakes.includes("slack-pipeline")).flatMap((command) => [command.name, ...(command.aliases || [])]);
+  const missing = declared.filter((name) => !SLACK_PIPELINE_COMMAND_NAMES.includes(name));
+  const extra = SLACK_PIPELINE_COMMAND_NAMES.filter((name) => !declared.includes(name));
+  if (missing.length || extra.length) {
+    throw new Error(`SLACK_PIPELINE_COMMAND_NAMES (src/gateway/command-names.ts) and the commands served on Slack's pipeline differ: ${[...missing.map((name) => `/${name} is missing`), ...extra.map((name) => `/${name} is not served there`)].join(", ")}.`);
+  }
+}

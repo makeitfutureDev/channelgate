@@ -1,11 +1,17 @@
 // Pure inbound-message normalization and command recognition. Keeping these rules independent of
 // Bolt and run lifecycle makes the gateway's first security boundary directly testable.
+import { SLACK_PIPELINE_COMMAND_NAMES } from "../gateway/command-names.ts";
 import { isOwnSlackPost } from "../gateway/slack-own-posts.ts";
 
 export const SLACK_MENTION_RE = /<@([A-Z0-9]+)(?:\|[^>]+)?>/g;
 const STOP_WORDS = new Set(["stop", "cancel", "abort", "halt", "stop it", "please stop", "stop please", "nevermind", "never mind"]);
 const PENDING_WORDS = new Set(["pending", "my followups", "my follow-ups", "followups", "follow-ups"]);
-const SLASH_COMMANDS = new Set(["help", "menu", "clear", "fork", "context", "model", "harnesses", "effort", "engine", "compact", "update", "mode", "sudo", "pending", "followups", "resume", "delete", "files", "tasks", "loop"]);
+// The typed commands Slack's pipeline executes itself (src/slack/message-pipeline.js); `engine` and
+// `files` are retired names kept so their text answers with a pointer instead of reaching the
+// model as a prompt. The commands of the registry (gateway/commands.ts) are never typed out here:
+// they come from the one list the registry is checked against when it loads.
+const SLACK_OWN_COMMANDS = ["menu", "fork", "engine", "update", "mode", "sudo", "pending", "followups", "resume", "delete", "files"];
+const SLASH_COMMANDS = new Set([...SLACK_PIPELINE_COMMAND_NAMES, ...SLACK_OWN_COMMANDS]);
 
 function normalizedControlText(text, punctuation = /[!.…]+$/) {
   return (text || "").trim().toLowerCase().replace(punctuation, "").replace(/\s+/g, " ");
