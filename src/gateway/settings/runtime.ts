@@ -12,6 +12,10 @@
 //
 // The four are planned TOGETHER: a model belongs to a license and an effort to a model, so a
 // change to one decides what happens to the others.
+//
+// One exception is named, not hidden: a door that already resolved and checked what it stores by
+// its own rules hands those values over as resolved (`resolvedByDoor`), and they are stored as
+// they are — see "What a door resolved itself" below.
 import type { ChannelSettings } from "../../config/channel-settings.ts";
 import { getDefaultModel, getEnabledEngines, getEngine } from "../../config/settings.js";
 import { harnessLabel, isHarnessId, readLicensePool, storeLicensePool } from "../../engines/license-state.js";
@@ -23,7 +27,7 @@ import { conversationEngine, effectiveMeta } from "../effective-meta.js";
 import { LICENSE_POOL_ANY, describeLicenseSelection, harnessSelection, impliedLicensePool, licensePicker, primaryLicenseOf, resolveLicensePick, selectableHarnesses, selectableLicenses } from "../license-pool.js";
 import { sessionSelection } from "../session-selection.ts";
 import { getSessionEngine } from "../sessions.js";
-import { threadRuntimeRows } from "../thread-engine.js";
+import { threadRuntimeRows, threadRuntimeRowsAfter } from "../thread-engine.js";
 import { invalid } from "./refusal.ts";
 import type { OutcomeDiff, SettingWriter, ThreadRuntimeRows, ThreadRuntimeWrite, WriterInput, WriterPlan } from "./service.ts";
 import type { AuthorityRule, DoorEntry, DoorPreserve, LicenseOption, ReadContext, SettingDefinition, SettingOption, SettingValue } from "./types.ts";
@@ -142,6 +146,47 @@ export function keepWhatStillFits(input: { previousEngine: string; engine: strin
 
 /** The first candidate that is a model of this license: what a run without a named model resolves to. */
 const resolvedModel = (candidates: unknown[], engine: string): string => str(candidates.find((value) => value && modelBelongs(value, engine)));
+
+// ── What a door resolved itself ───────────────────────────────────────────────────────────────
+/**
+ * A value a door already resolved and checked by its own rules, handed over to be stored as it
+ * is. The doors that existed before the layer each decide for themselves which license a pick
+ * means and which model and effort they offer, in states the layer reads differently (a default
+ * or a pin naming a license that was since switched off or removed, Any license beside a license
+ * that is not the harness's first, a session whose live session another harness started). Until
+ * the rules slice makes those rules one, such a door hands over its result and the layer does
+ * what is the same for every door: admission, authority, the one write and its audit row.
+ *
+ * Only code can make one: a value that arrived as JSON (a web form, a tool call, a voice
+ * argument) or as typed text is never an instance, so no caller outside the process can ask for
+ * a value to be stored unchecked.
+ */
+export class DoorResolved {
+  readonly value: unknown;
+  constructor(value: unknown) {
+    this.value = value;
+  }
+}
+/**
+ * A change value that is stored as it is. Where the license goes it is the whole selection —
+ * `{ engine, licensePool }`, the license to run on ("" follows the level above) and what a turn
+ * may move to ("" | "any" | license ids, kept even where one of them cannot run right now: run
+ * time filters them, as it always did) — where the model or the effort goes, its name. A change
+ * made of such values writes exactly what it names: no selection named, none written; a model
+ * or an effort that is not named beside a named selection stays while it still fits, by the
+ * door's own `effortKeep`. The layer checks none of the values (the door did), except that a
+ * named license can run when the door did not check that either (DoorPreserve.engineCheck).
+ */
+export const resolvedByDoor = (value: string | { engine: string; licensePool?: unknown }): DoorResolved => new DoorResolved(value);
+const resolvedText = (raw: DoorResolved): string => {
+  if (typeof raw.value !== "string") throw new TypeError("A model or an effort a door resolved is its name.");
+  return raw.value.trim();
+};
+const resolvedSelection = (raw: DoorResolved): Selection => {
+  const value = raw.value as { engine?: unknown; licensePool?: unknown } | null;
+  if (!value || typeof value !== "object" || typeof value.engine !== "string") throw new TypeError("A selection a door resolved names its license: { engine, licensePool }.");
+  return { engine: value.engine, licensePool: value.engine ? readPool(value.licensePool) : "" };
+};
 
 // ── The four definitions ──────────────────────────────────────────────────────────────────────
 export const RUNTIME_HARNESS = "runtime.harness";
@@ -263,6 +308,11 @@ const license: SettingDefinition<string | string[]> = {
   // printed): it is read against the harness's licenses when the change is planned. No text, or
   // the word `default`: no pin.
   parse(raw) {
+    // A selection a door resolved reads as the value it stores (see resolvedByDoor).
+    if (raw instanceof DoorResolved) {
+      const selection = resolvedSelection(raw);
+      return licenseValue(selection.engine, selection.licensePool);
+    }
     if (Array.isArray(raw)) {
       if (raw.some((item) => typeof item !== "string")) throw invalid("A license selection is a list of license ids.");
       return [...raw];
@@ -290,7 +340,7 @@ const model: SettingDefinition<string> = {
     return modelsFor(engine).map((item): SettingOption => ({ value: item.value, label: item.label || item.value, ...(item.description ? { note: item.description } : {}) }));
   },
   // Never refreshes anything: whether the name is a model of the license is judged when the change is planned.
-  parse: (raw) => orDefault(typed(raw)),
+  parse: (raw) => (raw instanceof DoorResolved ? resolvedText(raw) : orDefault(typed(raw))),
 };
 
 const effort: SettingDefinition<string> = {
@@ -311,7 +361,7 @@ const effort: SettingDefinition<string> = {
     return effortsFor(engine, chosen && modelBelongs(chosen, engine) ? chosen : resolvedModel([current, defaultModel(engine)], engine)).map((value) => ({ value, label: value }));
   },
   // An effort is matched in lower case; `Default` is therefore an effort nobody offers.
-  parse: (raw) => orDefault(typed(raw)).toLowerCase(),
+  parse: (raw) => (raw instanceof DoorResolved ? resolvedText(raw) : orDefault(typed(raw)).toLowerCase()),
 };
 
 export const RUNTIME_SETTINGS: readonly SettingDefinition[] = Object.freeze([harness, license, model, effort].map((definition) => Object.freeze(definition) as unknown as SettingDefinition));
@@ -334,6 +384,39 @@ function given(input: WriterInput): Given {
   if (values.has(RUNTIME_LICENSE)) out.license = values.get(RUNTIME_LICENSE) as string | string[];
   if (values.has(RUNTIME_MODEL)) out.model = values.get(RUNTIME_MODEL) as string;
   if (values.has(RUNTIME_EFFORT)) out.effort = values.get(RUNTIME_EFFORT) as string;
+  return out;
+}
+
+/** What the door resolved itself, when the change is made of such values; null for a change the layer reads. */
+function resolvedByDoorIn(input: WriterInput): { selection?: Selection; model?: string; effort?: string } | null {
+  const submitted = [...input.unchanged, ...input.changes];
+  const resolved = submitted.filter((change) => change.raw instanceof DoorResolved);
+  if (!resolved.length) return null;
+  if (resolved.length !== submitted.length) throw new TypeError("A runtime change is either resolved by its door or read by the layer, never both in one request.");
+  const out: { selection?: Selection; model?: string; effort?: string } = {};
+  for (const change of resolved) {
+    const raw = change.raw as DoorResolved;
+    if (change.definition.key === RUNTIME_LICENSE) out.selection = resolvedSelection(raw);
+    else if (change.definition.key === RUNTIME_MODEL) out.model = resolvedText(raw);
+    else if (change.definition.key === RUNTIME_EFFORT) out.effort = resolvedText(raw);
+    else throw new TypeError("A door hands a resolved selection over where the license goes: the harness is part of it.");
+  }
+  return out;
+}
+
+/**
+ * The values to write over what a level holds (`held`) for a change its door resolved: exactly
+ * what it names. A selection that is named takes the model and effort beside it along only
+ * while they still fit what will run (`runs`), unless the door named them too.
+ */
+function resolvedWrite(asked: { selection?: Selection; model?: string; effort?: string }, held: { model: string; effort: string }, keep: { previousEngine: string; runs: string; modelChain: unknown[]; rule: DoorPreserve["effortKeep"] }): { engine?: string; licensePool?: Pool; model?: string; effort?: string } {
+  const out: { engine?: string; licensePool?: Pool; model?: string; effort?: string } = {};
+  if (asked.selection) {
+    const kept = keepWhatStillFits({ previousEngine: keep.previousEngine, engine: keep.runs, held, modelChain: keep.modelChain, rule: keep.rule || "model" });
+    Object.assign(out, { engine: asked.selection.engine, licensePool: asked.selection.licensePool, model: kept.model, effort: kept.effort });
+  }
+  if (asked.model !== undefined) out.model = asked.model;
+  if (asked.effort !== undefined) out.effort = asked.effort;
   return out;
 }
 
@@ -464,7 +547,70 @@ const storedFields = (values: { engine: unknown; licensePool: unknown; model: un
   { field: "effort", setting: RUNTIME_EFFORT, value: values.effort },
 ];
 
+/** Without a pin a session keeps the engine its live session was born under, else the conversation's (resolveThreadEngine's order below the pin). */
+async function sessionFollows(slug: string, sessionKey: string, meta: Meta): Promise<string> {
+  const minted = await (getSessionEngine as (slug: string, key: string) => Promise<string>)(slug, sessionKey).catch(() => "");
+  return engineId(minted) ? minted : engineId(meta.engine) ? str(meta.engine) : gatewayEngine();
+}
+const asSelection = (stored: ThreadRuntimeRows) => ({ engine: stored.engine, licensePool: readPool(stored.licensePool), model: stored.model, effort: stored.effort });
+const threadOutcomes = (before: ThreadRuntimeRows, after: ThreadRuntimeRows) => selectionDiff(asSelection(before), asSelection(after));
+const ownOf = (record: ChannelSettings) => ({ engine: str(record.engine), licensePool: readPool(record.licensePool), model: str(record.model), effort: str(record.effort) });
+const channelOutcomes = (before: ChannelSettings, after: ChannelSettings) => selectionDiff(ownOf(before), ownOf(after));
+
+/** A named license can run, where the door did not check that itself. */
+async function admitResolved(input: WriterInput, selection: Selection | undefined): Promise<void> {
+  const meta = input.ctx.meta || {};
+  if (selection?.engine && input.door.preserve?.engineCheck !== "door") await selectable(selection.engine, { channelId: str(meta.channelId) || str(input.target.channelId), meta });
+}
+
+/**
+ * A session's rows for a change its door resolved. The write is decided inside its transaction,
+ * on the rows it replaces, and names only the kinds the door named: it is each row written
+ * beside whatever the others hold by then, which is what these doors' own writes always were, so
+ * nothing is compared with what the change was planned on.
+ */
+async function planThreadResolved(input: WriterInput, asked: NonNullable<ReturnType<typeof resolvedByDoorIn>>): Promise<WriterPlan> {
+  const meta = input.ctx.meta || {};
+  const slug = str(input.target.slug), sessionKey = str(input.target.sessionKey);
+  await admitResolved(input, asked.selection);
+  const session = await sessionSelection(slug, sessionKey, meta);
+  const runs = asked.selection ? asked.selection.engine || await sessionFollows(slug, sessionKey, meta) : session.engine;
+  const write = (rows: ThreadRuntimeRows): ThreadRuntimeWrite => resolvedWrite(asked, rows, {
+    previousEngine: session.engine, runs, modelChain: [meta.model, defaultModel(runs)], rule: input.door.preserve?.effortKeep,
+  });
+  const rows = (threadRuntimeRows as (slug: string, key: string) => ThreadRuntimeRows)(slug, sessionKey);
+  return {
+    stored: storedFields({ ...rows, licensePool: readPool(rows.licensePool) }),
+    comparesStored: false,
+    preview: threadOutcomes(rows, (threadRuntimeRowsAfter as (before: ThreadRuntimeRows, write: ThreadRuntimeWrite) => ThreadRuntimeRows)(rows, write(rows))),
+    thread: { write, outcomes: threadOutcomes },
+  };
+}
+
+/** A conversation's default for a change its door resolved: see planThreadResolved. */
+async function planChannelResolved(input: WriterInput, asked: NonNullable<ReturnType<typeof resolvedByDoorIn>>): Promise<WriterPlan> {
+  const meta = input.ctx.meta || {};
+  await admitResolved(input, asked.selection);
+  const running = (conversationEngine as (meta: Meta) => string)(meta);
+  const runs = asked.selection ? asked.selection.engine || conversationFollows(meta) : running;
+  const patch = (current: ChannelSettings): Partial<ChannelSettings> => resolvedWrite(asked, { model: str(current.model), effort: str(current.effort) }, {
+    previousEngine: running, runs, modelChain: [defaultModel(runs)], rule: input.door.preserve?.effortKeep,
+  });
+  return {
+    stored: storedFields(ownOf(meta)),
+    storedIn: (current) => ownOf(current as ChannelSettings),
+    comparesStored: false,
+    preview: channelOutcomes(meta, { ...meta, ...patch(meta) }),
+    channel: { patch, outcomes: channelOutcomes },
+  };
+}
+
+/** What clearing a conversation's default hands it to: a template's license, else the gateway's. */
+const conversationFollows = (meta: Meta): string => (conversationEngine as (meta: Meta) => string)({ ...meta, engine: "", licensePool: "" });
+
 async function planThread(input: WriterInput): Promise<WriterPlan> {
+  const resolved = resolvedByDoorIn(input);
+  if (resolved) return planThreadResolved(input, resolved);
   const meta = input.ctx.meta || {};
   const slug = str(input.target.slug), sessionKey = str(input.target.sessionKey);
   const session = await sessionSelection(slug, sessionKey, meta);
@@ -473,12 +619,7 @@ async function planThread(input: WriterInput): Promise<WriterPlan> {
     own: { engine: session.rawEngine, pool: session.rawPool, model: str(session.rawModel), effort: str(session.rawEffort) },
     inheritedModels: [meta.model],
     modelAloneKeeps: "running",
-    // Without a pin the session keeps the engine its live session was born under, else the
-    // conversation's (resolveThreadEngine's order below the pin).
-    async follows() {
-      const minted = await (getSessionEngine as (slug: string, key: string) => Promise<string>)(slug, sessionKey).catch(() => "");
-      return engineId(minted) ? minted : engineId(meta.engine) ? str(meta.engine) : gatewayEngine();
-    },
+    follows: () => sessionFollows(slug, sessionKey, meta),
   });
   // The rows are decided here, on what the session held when the change was planned, and written
   // as decided. A selection therefore holds only on those rows: the store refuses the write when
@@ -487,8 +628,7 @@ async function planThread(input: WriterInput): Promise<WriterPlan> {
   // hold by then, as `/effort` always was.
   const write: ThreadRuntimeWrite = planned;
   const rows = (threadRuntimeRows as (slug: string, key: string) => ThreadRuntimeRows)(slug, sessionKey);
-  const asSelection = (stored: ThreadRuntimeRows) => ({ engine: stored.engine, licensePool: readPool(stored.licensePool), model: stored.model, effort: stored.effort });
-  const outcomes = (before: ThreadRuntimeRows, after: ThreadRuntimeRows) => selectionDiff(asSelection(before), asSelection(after));
+  const outcomes = threadOutcomes;
   const after: ThreadRuntimeRows = "engine" in planned
     ? { engine: planned.engine, licensePool: planned.engine ? storePool(readPool(planned.licensePool)) : "", model: planned.model.trim(), effort: planned.effort.trim() }
     : { ...rows, effort: planned.effort.trim() };
@@ -500,10 +640,9 @@ async function planThread(input: WriterInput): Promise<WriterPlan> {
   };
 }
 
-/** What clearing a conversation's default hands it to: a template's license, else the gateway's. */
-const conversationFollows = (meta: Meta): string => (conversationEngine as (meta: Meta) => string)({ ...meta, engine: "", licensePool: "" });
-
 async function planChannel(input: WriterInput): Promise<WriterPlan> {
+  const resolved = resolvedByDoorIn(input);
+  if (resolved) return planChannelResolved(input, resolved);
   const meta = input.ctx.meta || {};
   const conversation = conversationOf(input.ctx);
   const planned = await planLevel(input, {
@@ -519,8 +658,8 @@ async function planChannel(input: WriterInput): Promise<WriterPlan> {
   // (never the one a cleared default is leaving, which may be the very reason it is cleared).
   const { patch } = runtimeSettingsPatch(next, { gatewayEngine: next.engine || conversationFollows(meta) });
   const stored = { ...patch, licensePool: patch.engine ? next.licensePool : "" as Pool };
-  const own = (record: ChannelSettings) => ({ engine: str(record.engine), licensePool: readPool(record.licensePool), model: str(record.model), effort: str(record.effort) });
-  const outcomes = (before: ChannelSettings, after: ChannelSettings) => selectionDiff(own(before), own(after));
+  const own = ownOf;
+  const outcomes = channelOutcomes;
   // Written as decided here: the service refuses the write as stale when the conversation's four
   // fields are no longer what the door showed or, without that, what this plan was made on.
   return {

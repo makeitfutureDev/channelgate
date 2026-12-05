@@ -578,6 +578,83 @@ test("clearing a conversation's default is checked against what it falls back to
   assert.deepEqual(await stored(), ["", "", "high"]);
 });
 
+test("what a door resolved itself is stored as it is, and only code can hand it over", async () => {
+  const { work, spare } = severalLicenses();
+  const { resolvedByDoor } = runtime;
+  const own: DoorPreserve = { engineCheck: "door" };
+  const pin = (slug: string) => threadRows(slug, "root");
+
+  // Any license beside a license that is not the harness's first: the layer's own reading of
+  // "any" is the harness's first license, the door's resolved selection keeps the one it named.
+  const read = session();
+  assert.equal((await changeThread(read, [{ key: RUNTIME_HARNESS, value: "codex" }, { key: RUNTIME_LICENSE, value: ["any"] }])).ok, true);
+  assert.deepEqual(pin(read.slug), { engine: "codex", license_pool: "any" });
+  const kept = session();
+  const stored = await changeThread(kept, [{ key: RUNTIME_LICENSE, value: resolvedByDoor({ engine: work.id, licensePool: "any" }) }], own);
+  assert.deepEqual(stored.ok && stored.changed.map(({ key, from, to }) => [key, from, to]), [[RUNTIME_HARNESS, "", "codex"], [RUNTIME_LICENSE, [], ["any"]]]);
+  assert.deepEqual(pin(kept.slug), { engine: work.id, license_pool: "any" });
+
+  // A pool naming a license that cannot run right now: run time filters it, as it always did.
+  saveSettings({ engineEnabled: { claude: true, codex: true, [work.id]: true, [spare.id]: false } });
+  const gone = session();
+  assert.equal(refusalOf(await changeThread(gone, [{ key: RUNTIME_HARNESS, value: "codex" }, { key: RUNTIME_LICENSE, value: [work.id, spare.id] }])).text, "Every license in one selection must be a Codex license this conversation can use.");
+  assert.equal((await changeThread(gone, [{ key: RUNTIME_LICENSE, value: resolvedByDoor({ engine: work.id, licensePool: [spare.id] }) }], own)).ok, true);
+  assert.deepEqual(pin(gone.slug), { engine: work.id, license_pool: JSON.stringify([spare.id]) });
+  // No license named: no pin, and the pool goes with it.
+  assert.equal((await changeThread(gone, [{ key: RUNTIME_LICENSE, value: resolvedByDoor({ engine: "", licensePool: "any" }) }], own)).ok, true);
+  assert.deepEqual(pin(gone.slug), {});
+
+  // Exactly what is named is written. A model or an effort alone leaves the pin as it is, and
+  // is not held against a pin that was switched off since (the layer's own reading refuses it).
+  const off = session({ engine: "claude" });
+  seed(off.slug, "root", { engine: spare.id, model: "gpt-6-sol", effort: "high", licensePool: "" });
+  assert.equal((await changeThread(off, [{ key: RUNTIME_MODEL, value: "gpt-6.2-sol" }])).ok, false);
+  assert.equal((await changeThread(off, [{ key: RUNTIME_MODEL, value: resolvedByDoor("gpt-6.2-sol") }], own)).ok, true);
+  assert.equal((await changeThread(off, [{ key: RUNTIME_EFFORT, value: resolvedByDoor("") }], own)).ok, true);
+  assert.deepEqual(pin(off.slug), { engine: spare.id, model: "gpt-6.2-sol" });
+  // A selection named with nothing beside it keeps the model and effort that still fit, by the
+  // door's own rule; named beside it, they are stored as named.
+  const moved = session();
+  seed(moved.slug, "root", { engine: "claude", model: "haiku", effort: "high", licensePool: "" });
+  assert.equal((await changeThread(moved, [{ key: RUNTIME_LICENSE, value: resolvedByDoor({ engine: "codex" }) }], { ...own, effortKeep: "engine" })).ok, true);
+  assert.deepEqual(pin(moved.slug), { engine: "codex", effort: "high" });
+  assert.equal((await changeThread(moved, [{ key: RUNTIME_LICENSE, value: resolvedByDoor({ engine: "claude" }) }, { key: RUNTIME_MODEL, value: resolvedByDoor("haiku") }, { key: RUNTIME_EFFORT, value: resolvedByDoor("") }], own)).ok, true);
+  assert.deepEqual(pin(moved.slug), { engine: "claude", model: "haiku" });
+
+  // A conversation's default the same way.
+  const at = await fx.channel();
+  assert.equal((await changeSettings({ scope: "channel", target: at, changes: [{ key: RUNTIME_LICENSE, value: resolvedByDoor({ engine: work.id, licensePool: "any" }) }, { key: RUNTIME_EFFORT, value: resolvedByDoor("low") }] }, menu(own))).ok, true);
+  const meta = (await getChannelMeta(at.slug)) as Loose;
+  assert.deepEqual([meta.engine, meta.licensePool, meta.model || "", meta.effort], [work.id, "any", "", "low"]);
+
+  // The door that did not check the license itself still gets the layer's check of it.
+  const unchecked = session();
+  assert.match(refusalOf(await changeThread(unchecked, [{ key: RUNTIME_LICENSE, value: resolvedByDoor({ engine: spare.id }) }])).text, /is disabled/);
+  assert.equal((await changeThread(unchecked, [{ key: RUNTIME_LICENSE, value: resolvedByDoor({ engine: spare.id }) }], own)).ok, true);
+  // Who may change it is still the layer's: the door's admission is asked, and a refusal stores nothing.
+  const refusing = menu(own, { admission: async () => { throw new Error("Not in this conversation."); } });
+  const outside = session();
+  assert.equal(refusalOf(await changeSettings({ scope: "thread", target: outside, changes: [{ key: RUNTIME_LICENSE, value: resolvedByDoor({ engine: "codex" }) }] }, refusing)).text, "Not in this conversation.");
+  assert.deepEqual(pin(outside.slug), {});
+
+  // Only code makes one. The same shape as JSON — a web form, a tool call — is read like any
+  // other value; a resolved value where the harness goes, or beside a value the layer is to
+  // read, is refused.
+  const forged = session();
+  for (const changes of [
+    [{ key: RUNTIME_LICENSE, value: { engine: work.id, licensePool: "any" } }],
+    [{ key: RUNTIME_LICENSE, value: JSON.parse(JSON.stringify(resolvedByDoor({ engine: work.id, licensePool: "any" }))) }],
+    [{ key: RUNTIME_MODEL, value: { value: "made-up-model" } }],
+    [{ key: RUNTIME_HARNESS, value: resolvedByDoor({ engine: work.id }) }],
+    [{ key: RUNTIME_LICENSE, value: resolvedByDoor({ engine: work.id }) }, { key: RUNTIME_MODEL, value: "gpt-6-sol" }],
+    [{ key: RUNTIME_LICENSE, value: resolvedByDoor("codex") }],
+    [{ key: RUNTIME_MODEL, value: resolvedByDoor({ engine: "codex" }) }],
+  ] as SettingChange[][]) {
+    assert.equal(refusalOf(await changeThread(forged, changes, own)).code, "invalid", JSON.stringify(changes));
+  }
+  assert.deepEqual(pin(forged.slug), {});
+});
+
 // ── The typed commands as a door ──────────────────────────────────────────────────────────────
 test("a typed /model, /license or /effort writes one `thread_setting_changed` row; a read or a refusal writes none", async () => {
   const { work, spare } = severalLicenses();
