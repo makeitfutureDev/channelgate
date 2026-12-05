@@ -466,6 +466,33 @@ test("served release bytes that differ from the release roll it back", async t =
   assert.equal(f.health().uiView.revision, uiRelease.previous.revisions.uiView);
 });
 
+test("a failed epoch-raising release rolls back to the previous release, which is still served", async t => {
+  const f = fixture(t);
+  writeUiPage(f);
+  const page = f.commit();
+  f.reboot(page);
+  writeUiPage(f, { epoch: 1, css: ".x{color:red}\n" });
+  const target = f.commit();
+  f.git("reset", "-q", "--hard", page);
+  const baseline = f.health();
+  const uiRelease = prepareDashboardUpdate(f.repo, page, target, baseline)!;
+  assert.ok(uiRelease, "a raised epoch ships on the dashboard path");
+  const previous = uiRelease.previous.revisions.uiView!;
+  const result = await applyDashboardUpdate(f.root, { oldRevision: page, targetRevision: target, baselineHealth: baseline, uiRelease }, ops(f, {
+    checkout: async () => { f.git("merge", "-q", "--ff-only", target); },
+    restore: async () => { f.git("reset", "-q", "--keep", page); },
+    fetchUi: async (revision, name) => {
+      const bytes = f.ui.file(revision, name)?.bytes ?? Buffer.alloc(0);
+      return revision === uiRelease.candidate.revisions.uiView && name === "release.json" ? Buffer.concat([bytes, Buffer.from(" ")]) : bytes;
+    },
+  }));
+  assert.equal(result.result, "rolled_back");
+  assert.equal(f.health().uiView.revision, previous);
+  assert.equal(f.health().uiView.epoch, 0);
+  // The served revision still answers its files after the higher epoch was seen.
+  for (const name of ["release.json", "activity/pages/x.js", "activity/x.css"]) assert.ok(f.ui.file(previous, name), name);
+});
+
 test("check-ui-only reports a dashboard-only commit and names the first path of any other", t => {
   const f = fixture(t);
   const script = fileURLToPath(new URL("../scripts/check-ui-only.mjs", import.meta.url));

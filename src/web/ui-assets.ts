@@ -63,9 +63,14 @@ const TYPES: Record<string, string> = {
 // `import` and `export` keywords are read with the tokens that follow them. It is conservative:
 // what it cannot read is refused, never passed.
 
-interface Token { kind: "id" | "string" | "template" | "number" | "regex" | "punct"; value: string }
+// `header` marks the `)` that closes an if/while/for/with head, after which a `/` starts a regular
+// expression; `start` is the token's offset.
+interface Token { kind: "id" | "string" | "template" | "number" | "regex" | "punct"; value: string; start: number; header?: boolean }
 
-const REGEX_AFTER = new Set(["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await"]);
+// Reserved words after which a `/` starts a regular expression (a module is strict code, so
+// `yield` and `await` are never identifiers there).
+const REGEX_AFTER = new Set(["return", "typeof", "instanceof", "in", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await", "default", "extends"]);
+const HEADERS = new Set(["if", "while", "for", "with"]);
 const isIdStart = (c: string) => /[A-Za-z_$\u0080-￿]/.test(c);
 const isIdPart = (c: string) => /[A-Za-z0-9_$\u0080-￿]/.test(c);
 
@@ -73,14 +78,34 @@ function tokenize(source: string): Token[] {
   const tokens: Token[] = [];
   // What each open `{` belongs to: a block or object, or a template's `${`.
   const braces: ("brace" | "template")[] = [];
+  // Whether each open `(` is a statement head.
+  const parens: boolean[] = [];
   let at = source.startsWith("#!") ? source.indexOf("\n") + 1 || source.length : 0;
   const fail = (what: string): never => { throw new Error(`unreadable module: ${what} at offset ${at}`); };
+  const push = (kind: Token["kind"], value: string, start: number, header?: boolean) => {
+    tokens.push(header === undefined ? { kind, value, start } : { kind, value, start, header });
+  };
+  // Whether a `/` here starts a regular expression. Where only a full parser could tell (after a
+  // `}`, which ends a block or an object; after `++`/`--`, which may be postfix or the prefix of the
+  // next statement; after the contextual word `of`), the module is refused rather than guessed.
+  const isDot = (token: Token | undefined) => token?.kind === "punct" && token.value === ".";
+  // The word at `index` follows a property dot (`a.if`, `a?.of`), not a spread's `...`.
+  const isProperty = (index: number) => isDot(tokens.at(index - 1)) && !isDot(tokens.at(index - 2));
   const regexAllowed = () => {
-    const last = tokens.at(-1);
+    const last = tokens.at(-1), before = tokens.at(-2);
     if (!last) return true;
-    if (last.kind === "id") return REGEX_AFTER.has(last.value);
-    if (last.kind === "punct") return ![")", "]", "}"].includes(last.value);
-    return false;
+    if (last.kind === "id") {
+      if (isProperty(-1)) return false;
+      if (last.value === "of") fail("a / after `of` is ambiguous");
+      return REGEX_AFTER.has(last.value);
+    }
+    if (last.kind !== "punct") return false;
+    if (last.value === ")") return last.header === true;
+    if (last.value === "}") fail("a / after } is ambiguous");
+    if ((last.value === "+" || last.value === "-") && before?.kind === "punct" && before.value === last.value && before.start === last.start - 1) {
+      fail(`a / after ${last.value}${last.value} is ambiguous`);
+    }
+    return last.value !== "]";
   };
   // The rest of a template, from just after "`" or a closing "}" of `${`. A `${` is pushed as a
   // punctuator, so an expression inside it reads like one after an operator.
@@ -88,8 +113,8 @@ function tokenize(source: string): Token[] {
     while (at < source.length) {
       const c = source[at];
       if (c === "\\") { at += 2; continue; }
-      if (c === "`") { at++; tokens.push({ kind: "template", value: "" }); return; }
-      if (c === "$" && source[at + 1] === "{") { at += 2; braces.push("template"); tokens.push({ kind: "punct", value: "${" }); return; }
+      if (c === "`") { at++; push("template", "", at - 1); return; }
+      if (c === "$" && source[at + 1] === "{") { at += 2; braces.push("template"); push("punct", "${", at - 2); return; }
       at++;
     }
     fail("unterminated template");
@@ -101,7 +126,7 @@ function tokenize(source: string): Token[] {
     if (c === "/" && source[at + 1] === "*") { const end = source.indexOf("*/", at + 2); if (end < 0) fail("unterminated comment"); at = end + 2; continue; }
     if (c === "'" || c === '"') {
       let value = "";
-      at++;
+      const start = at++;
       for (;;) {
         if (at >= source.length || source[at] === "\n") fail("unterminated string");
         const d = source[at];
@@ -110,7 +135,7 @@ function tokenize(source: string): Token[] {
         value += d;
         at++;
       }
-      tokens.push({ kind: "string", value });
+      push("string", value, start);
       continue;
     }
     if (c === "`") { at++; templateTail(); continue; }
@@ -118,18 +143,18 @@ function tokenize(source: string): Token[] {
     if (isIdStart(c) || c === "\\") {
       const start = at;
       while (at < source.length && (isIdPart(source[at]) || source[at] === "\\")) at++;
-      tokens.push({ kind: "id", value: source.slice(start, at) });
+      push("id", source.slice(start, at), start);
       continue;
     }
     if (/[0-9]/.test(c) || (c === "." && /[0-9]/.test(source[at + 1] ?? ""))) {
       const start = at;
       while (at < source.length && /[0-9A-Za-z_.]/.test(source[at])) at++;
-      tokens.push({ kind: "number", value: source.slice(start, at) });
+      push("number", source.slice(start, at), start);
       continue;
     }
     if (c === "/" && regexAllowed()) {
       let inClass = false;
-      at++;
+      const start = at++;
       for (;;) {
         if (at >= source.length || source[at] === "\n") fail("unterminated regular expression");
         const d = source[at];
@@ -140,12 +165,19 @@ function tokenize(source: string): Token[] {
         at++;
       }
       while (at < source.length && isIdPart(source[at])) at++;
-      tokens.push({ kind: "regex", value: "" });
+      push("regex", "", start);
       continue;
     }
     if (c === "{") braces.push("brace");
     else if (c === "}") braces.pop();
-    tokens.push({ kind: "punct", value: c });
+    if (c === "(") {
+      // if (…), while (…), for (…), for await (…), with (…), never a property such as `a.if(…)`.
+      const word = tokens.at(-1);
+      const head = word?.kind === "id" && !isProperty(-1)
+        && (HEADERS.has(word.value) || (word.value === "await" && tokens.at(-2)?.kind === "id" && tokens.at(-2)?.value === "for" && !isProperty(-2)));
+      parens.push(head);
+    }
+    push("punct", c, at, c === ")" ? parens.pop() === true : undefined);
     at++;
   }
   if (braces.includes("template")) fail("unterminated template");
@@ -386,7 +418,9 @@ export function createUiAssets({ anchorSource }: { anchorSource: UiAnchorSource 
     const release = build(anchorSource.current().files);
     if (release) {
       remember(release);
-      floor = Math.max(floor, release.epoch);
+      // The served release's own epoch, never a higher one seen before: a rollback from an
+      // epoch-raising candidate to the previous anchor must keep serving that anchor's files.
+      floor = release.epoch;
     }
     for (const [revision, kept] of releases) if (kept.epoch < floor) releases.delete(revision);
     const revision = release?.revision ?? null;
