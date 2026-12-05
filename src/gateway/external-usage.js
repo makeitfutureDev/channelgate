@@ -33,6 +33,10 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { getDb, metaGet, metaSet } from "../db/index.js";
+import {
+  anyExternalUsageBookmark, deleteAllExternalUsageBookmarks, externalUsageBookmarks, ledgerSessionIds, boundSessionIds,
+  componentSessionIds, externalUsageWriter, projectCopyCleaner, inExternalScopeSavepoint,
+} from "./external-usage-store.ts";
 import { cleanWorkspaceFolder, gatewayRoot, workspaceFolder } from "../config/paths.js";
 import { getClaudeModelRates, getCodexModelRates } from "../config/settings.js";
 import { listChannels } from "../config/store.js";
@@ -164,7 +168,7 @@ export function externalScanStaleReason(db = getDb()) {
     // which is exactly the build whose Claude figures were up to 3x high — so they are reprocessed
     // rather than trusted. A gateway already holding correct rows simply recomputes the same ones.
     try {
-      return db.prepare("SELECT 1 FROM external_usage_files LIMIT 1").get() ? "scanned by an earlier build" : "";
+      return anyExternalUsageBookmark(db) ? "scanned by an earlier build" : "";
     } catch {
       return "";
     }
@@ -177,7 +181,7 @@ export function externalScanStaleReason(db = getDb()) {
 // Forget every bookmark so the next passes re-read the lot. The fingerprint is stamped at the same
 // time: a restart (or a truncated pass) must continue draining the backlog, not start it over.
 function forgetBookmarks(db, reason) {
-  db.prepare("DELETE FROM external_usage_files").run();
+  deleteAllExternalUsageBookmarks(db);
   metaSet(EXTERNAL_LOGIC_KEY, externalScanFingerprint());
   return reason;
 }
@@ -238,16 +242,10 @@ export function gatewaySessionIds({ slug = "" } = {}) {
   const ids = new Set();
   const add = (rows) => { for (const row of rows) if (row.session_id) ids.add(String(row.session_id)); };
   try {
-    add(slug
-      ? db.prepare("SELECT DISTINCT session_id FROM usage WHERE session_id <> '' AND slug = ?").all(slug)
-      : db.prepare("SELECT DISTINCT session_id FROM usage WHERE session_id <> ''").all());
-    add(slug
-      ? db.prepare("SELECT DISTINCT session_id FROM sessions WHERE slug = ?").all(slug)
-      : db.prepare("SELECT DISTINCT session_id FROM sessions").all());
+    add(ledgerSessionIds(db, slug));
+    add(boundSessionIds(db, slug));
     for (const column of ["provider_session_id", "parent_provider_session_id"]) {
-      const rows = slug
-        ? db.prepare(`SELECT DISTINCT ${column} AS session_id FROM usage_components c JOIN usage u ON u.id = c.usage_id WHERE ${column} <> '' AND u.slug = ?`).all(slug)
-        : db.prepare(`SELECT DISTINCT ${column} AS session_id FROM usage_components WHERE ${column} <> ''`).all();
+      const rows = componentSessionIds(db, column, slug);
       add(rows);
     }
   } catch {
@@ -358,19 +356,7 @@ export function saveScopeSessions(db, { scope, scopeKey, engine, sessions, index
   // its earlier hours in with it. Bucket keys are UTC-hour strings, so the limit is a string
   // comparison. Unset (the default) this is empty and the whole history is kept.
   const sinceBucket = sinceMs ? new Date(sinceMs).toISOString().slice(0, 13) : "";
-  const deleteRows = db.prepare("DELETE FROM external_usage WHERE scope = ? AND scope_key = ? AND engine = ? AND session_id = ?");
-  const insertRow = db.prepare(
-    `INSERT INTO external_usage(scope, scope_key, engine, session_id, bucket, model, origin, cwd, channel_id, slug,
-       turns, requests, tokens_in, tokens_cached, tokens_cache_write, tokens_out, cost_usd, cost_estimated, updated_ms)
-     VALUES(@scope, @scope_key, @engine, @session_id, @bucket, @model, @origin, @cwd, @channel_id, @slug,
-       @turns, @requests, @tokens_in, @tokens_cached, @tokens_cache_write, @tokens_out, @cost_usd, @cost_estimated, @updated_ms)`
-  );
-  const bookmark = db.prepare(
-    `INSERT INTO external_usage_files(scope, scope_key, engine, session_id, size, mtime_ms, scanned_ms)
-     VALUES(?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(scope, scope_key, engine, session_id) DO UPDATE SET
-       size = excluded.size, mtime_ms = excluded.mtime_ms, scanned_ms = excluded.scanned_ms`
-  );
+  const writer = externalUsageWriter(db);
   const claudeRates = getClaudeModelRates();
   const codexRates = getCodexModelRates();
   let rows = 0;
@@ -382,11 +368,11 @@ export function saveScopeSessions(db, { scope, scopeKey, engine, sessions, index
     if (!sessionId) continue;
     // The bookmark is written even for a session attributed back to the gateway, so a transcript
     // that will never be reported is not reopened on every pass for the rest of its life.
-    bookmark.run(scope, scopeKey, engine, sessionId, num(session.size), num(session.mtimeMs), now);
+    writer.bookmarkSession(scope, scopeKey, engine, sessionId, num(session.size), num(session.mtimeMs), now);
     const { owner, reason } = sessionAttribution(session, { knownIds, index, scope });
     // DELETE first either way: a session reclassified as the gateway's by a later pass (its id
     // finally appears in the ledger) must lose the rows an earlier pass recorded for it.
-    deleteRows.run(scope, scopeKey, engine, sessionId);
+    writer.deleteSessionRows(scope, scopeKey, engine, sessionId);
     if (owner === "gateway") {
       attributed[reason] = (attributed[reason] || 0) + 1;
       continue;
@@ -409,7 +395,7 @@ export function saveScopeSessions(db, { scope, scopeKey, engine, sessions, index
       const priced = model
         ? (engine === "codex" ? priceCodexTokens(bucket.usage, model, codexRates) : priceClaudeTokens(bucket.usage, model, claudeRates))
         : 0;
-      insertRow.run({
+      writer.insertRow({
         scope,
         scope_key: scopeKey,
         engine,
@@ -437,7 +423,7 @@ export function saveScopeSessions(db, { scope, scopeKey, engine, sessions, index
 function knownFiles(db, scope, scopeKey, engine) {
   const out = {};
   try {
-    for (const row of db.prepare("SELECT session_id, size, mtime_ms FROM external_usage_files WHERE scope = ? AND scope_key = ? AND engine = ?").all(scope, scopeKey, engine)) {
+    for (const row of externalUsageBookmarks(db, scope, scopeKey, engine)) {
       out[row.session_id] = { size: row.size, mtimeMs: row.mtime_ms };
     }
   } catch {
@@ -527,10 +513,8 @@ async function scanOneScope({ scope, scopeKey, target = null, stateDirs, index, 
       // one (scripts/scan-external-usage.mjs previews a pass by running the REAL write path and
       // rolling the whole thing back). BEGIN inside BEGIN is an error, so the preview could not
       // have exercised the code it is previewing.
-      db.exec("SAVEPOINT cg_external_scope");
-      let saved;
-      try {
-        saved = saveScopeSessions(db, { scope, scopeKey: writeKey, engine, sessions, index, knownIds, sinceMs, now });
+      const saved = inExternalScopeSavepoint(db, () => {
+        const written = saveScopeSessions(db, { scope, scopeKey: writeKey, engine, sessions, index, knownIds, sinceMs, now });
         if (shared) {
           // Older builds charged a project's copy under :project-v2. Remove only ids actually
           // observed in this shared view and now represented by its canonical bookmark. Other
@@ -539,24 +523,15 @@ async function scanOneScope({ scope, scopeKey, target = null, stateDirs, index, 
             ...sessions.map((session) => String(session.sessionId || "")),
             ...(Array.isArray(scan?.unchanged) ? scan.unchanged.map(String) : []),
           ]);
-          const deleteDuplicate = db.prepare(`DELETE FROM external_usage WHERE scope = 'container' AND scope_key = ? AND engine = ? AND session_id = ?
-            AND EXISTS (SELECT 1 FROM external_usage_files WHERE scope = 'container' AND scope_key = ? AND engine = ? AND session_id = ?)`);
-          const deleteDuplicateBookmark = db.prepare(`DELETE FROM external_usage_files WHERE scope = 'container' AND scope_key = ? AND engine = ? AND session_id = ?
-            AND EXISTS (SELECT 1 FROM external_usage_files WHERE scope = 'container' AND scope_key = ? AND engine = ? AND session_id = ?)`);
+          const projectCopy = projectCopyCleaner(db);
           for (const id of duplicates) {
             if (!id) continue;
-            deleteDuplicate.run(`${canonicalKey}:project-v2`, engine, id, canonicalKey, engine, id);
-            deleteDuplicateBookmark.run(`${canonicalKey}:project-v2`, engine, id, canonicalKey, engine, id);
+            projectCopy.deleteRows(`${canonicalKey}:project-v2`, canonicalKey, engine, id);
+            projectCopy.deleteBookmark(`${canonicalKey}:project-v2`, canonicalKey, engine, id);
           }
         }
-        db.exec("RELEASE cg_external_scope");
-      } catch (error) {
-        try {
-          db.exec("ROLLBACK TO cg_external_scope");
-          db.exec("RELEASE cg_external_scope");
-        } catch { /* savepoint already gone */ }
-        throw error;
-      }
+        return written;
+      });
       result.engines[engine] = {
         scanned: sessions.length,
         unchanged: scan?.unchanged?.length || 0,
