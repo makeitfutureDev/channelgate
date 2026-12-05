@@ -16,7 +16,7 @@ import { logEvent } from "../../util/logger.js";
 // Every switch below rewrites the channel's security posture, so every successful one leaves an
 // audit row naming the chat author who flipped it (config/channel-audit.js).
 import { changeChannelSettings } from "../../config/channel-settings-service.ts";
-import { assertNewConnectionSelections, connectionListById, connectionListRows, listAfterToggle, selectedNames, selectionKeyFor } from "../../gateway/connection-selection.ts";
+import { assertNewConnectionSelections, connectionListById, connectionListRows, listAfterToggle, reselectedEntry, sameStoredSelection, selectedNames, selectionKeyFor } from "../../gateway/connection-selection.ts";
 import { connectionStatusLine } from "../../gateway/connection-availability.ts";
 import { connectionName } from "../../config/connection-list.ts";
 import { engineLabel } from "../../engines/registry.js";
@@ -116,22 +116,37 @@ export function register(server, ctx) {
       try { await assertNewConnectionSelections(choice, requested.map((row) => row.selection), [], { channelId: choice.engine ? channelId : "" }); }
       catch (error) { return text(error.message); }
       const added = [];
+      const refreshed = [];
       // Atomic merge: the current list is re-read inside the store's write transaction, so a
       // concurrent add/remove (daemon or another run) can't be clobbered by a stale whole-record save.
       const next = await patchAuditedMeta((meta) => {
         if (!meta) return null; // channel isn't set up yet — nothing written
         added.length = 0; // fresh pass over the current list
+        refreshed.length = 0;
         let current = [...(meta[choice.field] || [])];
         for (const row of requested) {
-          if (current.some((entry) => selectionKeyFor(choice, entry) === row.key)) continue;
-          current = listAfterToggle(current, choice, row.key, { activate: true, selection: row.selection });
-          added.push(row.name);
+          const index = current.findIndex((entry) => selectionKeyFor(choice, entry) === row.key);
+          if (index < 0) {
+            current = listAfterToggle(current, choice, row.key, { activate: true, selection: row.selection });
+            added.push(row.name);
+            continue;
+          }
+          // Selected again: an entry picked from one harness's catalog gains the descriptor of every
+          // harness that opens it now (checked above like a new selection), in place. This is what
+          // an availability note asking to select it again means.
+          // A channel account's own list keeps its entries as they are, as before.
+          if (choice.engine) continue;
+          const entry = reselectedEntry(current[index], row.selection);
+          if (sameStoredSelection(current[index], entry)) continue;
+          current = current.map((item, at) => (at === index ? entry : item));
+          refreshed.push(row.name);
         }
         return { [choice.field]: current };
       });
       if (!next) return text("Channel isn't set up yet — send a normal message first.");
-      const notes = requested.filter((row) => added.includes(row.name) && row.note).map((row) => `${row.name}: ${row.note}`);
-      return text(`✅ Allowed: ${added.join(", ") || "(nothing new)"}${unknown.length ? `\nUnknown or unavailable (ignored): ${unknown.join(", ")}` : ""}${notes.length ? `\n${notes.join("\n")}` : ""}\nActive on the next message in this channel.`);
+      const changed = [...added, ...refreshed];
+      const notes = requested.filter((row) => changed.includes(row.name) && row.note).map((row) => `${row.name}: ${row.note}`);
+      return text(`✅ Allowed: ${added.join(", ") || "(nothing new)"}${refreshed.length ? `\nSelected again for every harness that can open ${refreshed.length === 1 ? "it" : "them"}: ${refreshed.join(", ")}` : ""}${unknown.length ? `\nUnknown or unavailable (ignored): ${unknown.join(", ")}` : ""}${notes.length ? `\n${notes.join("\n")}` : ""}\nActive on the next message in this channel.`);
     }
   );
 

@@ -79,7 +79,7 @@ const REJECTION = {
 // and beside the entry in every settings door: category only, never a URL or a definition.
 export const CLAUDE_UNAVAILABLE = Object.freeze({
   app: "is a Codex app, which only Codex can open",
-  unrecorded: "was selected from the Codex catalog; select it again in the connection settings to use it with Claude Code",
+  unrecorded: "was selected from the Codex catalog; select it again (remove it, then add it) in the connection settings to use it with Claude Code",
   absent: "is not set up for Claude Code on this gateway",
 });
 

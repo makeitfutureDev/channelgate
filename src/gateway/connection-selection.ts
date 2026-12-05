@@ -172,6 +172,20 @@ const storedShape = (entry: unknown): string => {
   return JSON.stringify([value.name, value.namespace, match.serverName, match.serverUrl, value.id, value.kind, value.serverName, value.toolPrefix]);
 };
 
+/** Do two entries carry the same descriptors (the same connection, picked from the same catalogs)? */
+export function sameStoredSelection(a: unknown, b: unknown): boolean {
+  return storedShape(a) === storedShape(b);
+}
+
+/**
+ * The stored entry after the connection is selected again: what it stored, plus every descriptor
+ * selecting it stores now (a stored part is never taken away by a re-selection). The same entry
+ * when the re-selection adds nothing.
+ */
+export function reselectedEntry(stored: unknown, selection: unknown): ConnectionEntry {
+  return (unionConnectionLists([stored], [selection])[0] || selection) as ConnectionEntry;
+}
+
 export async function assertNewConnectionSelections(choice: ConnectionListChoice, selections: unknown, previous: unknown = [], { channelId = "", harnesses }: { channelId?: string; harnesses?: readonly string[] } = {}): Promise<void> {
   const before = new Set((Array.isArray(previous) ? previous : []).map(storedShape));
   const added = (Array.isArray(selections) ? selections : []).filter((entry) => !before.has(storedShape(entry)));
