@@ -20,7 +20,7 @@ import { buildGoogleChatSettings, handleGoogleChatSettings, createGoogleChatSett
 import { parseSettingsCommand, GOOGLE_CHAT_SETTINGS_USAGE } from './settings-commands.js';
 import { handleGeneral, generalRuntimeScopes } from '../msteams/settings-general.js';
 import { verifyMenuAction, menuActionData, LAUNCH_KINDS } from './reply-menu.js';
-import { activityLaunch } from '../../gateway/dashboard-launch.ts';
+import { replyButtonLaunch } from '../../gateway/dashboard-launch.ts';
 import { createGoogleChatDialogs } from './dialogs.ts';
 import { createGoogleChatModelDialog } from './model-dialog.ts';
 import { handlePlatformApproval } from '../../gateway/approvals.ts';
@@ -75,7 +75,7 @@ export function googleChatControlMessage(error) {
 
 // `conversation` is the live session lanes the ingest owns (boot.js shares one set): the queue
 // card's Steer interrupts the run that ingest started.
-export function createGoogleChatControls({ connector, conversation = createConversationControls(), authorize = googleChatWorkspaceContext, publicUrl = getPublicUrl, now = Date.now, launch: launchFor = activityLaunch, log = console } = {}) {
+export function createGoogleChatControls({ connector, conversation = createConversationControls(), authorize = googleChatWorkspaceContext, publicUrl = getPublicUrl, now = Date.now, launch: launchFor = replyButtonLaunch, log = console } = {}) {
   const states = new Map();
   const queue = createGoogleChatQueueControls({ connector, conversation, log });
   const harnessSwitch = createGoogleChatHarnessSwitchControls({ connector, log });
@@ -314,14 +314,18 @@ export function createGoogleChatControls({ connector, conversation = createConve
       if (reminderAck.isAction(action)) return await reminderAck.onAction(event, { data });
       if (action.startsWith('menu.')) {
         const sealed = verifyMenuAction(action, data);
-        if (!sealed || sealed.conversationId !== event.rawConversationId || sealed.authorId && sealed.authorId !== event.userId) throw controlError('These buttons belong to the original requester and conversation.');
+        // Files, Variables and Settings open for the requester; Dashboard and Call are for anyone
+        // with access, so the requester a button names decides nothing for those two.
+        const launching = LAUNCH_KINDS.includes(sealed?.kind);
+        if (!sealed || sealed.conversationId !== event.rawConversationId || !launching && sealed.authorId && sealed.authorId !== event.userId) throw controlError('These buttons belong to the original requester and conversation.');
         const entry = await getChannelEntry(event.conversationId);
         const meta = entry && await getChannelMeta(entry.slug);
         if (!entry || !meta) throw controlError('Conversation no longer exists.');
         // Dashboard and Call: a sign-in link minted for the person Google Chat says clicked,
-        // posted as a card only they can see. The shared rule decides (gateway/dashboard-launch.ts);
-        // a private post that fails is reported by the private error card below, never retried in public.
-        if (LAUNCH_KINDS.includes(sealed.kind)) {
+        // posted as a card only they can see. The shared rule decides whether that account may
+        // (gateway/dashboard-launch.ts, replyButtonLaunch); a private post that fails is reported
+        // by the private error card below, never retried in public.
+        if (launching) {
           const launch = await launchFor({ kind: sealed.kind, platform: connector.platform, userId: event.userId,
             conversationId: event.conversationId, threadKey: sealed.sessionKey || '', connector });
           const calling = sealed.kind === 'call', title = calling ? 'Call the agent' : 'Activity dashboard';

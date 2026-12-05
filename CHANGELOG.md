@@ -2,6 +2,21 @@
 
 ## 0.7.1 — in development
 
+- **📊 Dashboard** and **📞 Call** under an agent reply now work for anyone who has access to
+  that conversation, on Slack, Microsoft Teams and Google Chat alike, not only for the person
+  who asked (Teams and Google Chat used to refuse everyone else). Whoever presses the button
+  gets a private link for their own account; a person who may not talk in the conversation gets
+  a private refusal and no link. Files, Variables and Settings are unchanged.
+- The "returned an empty result" error now names the harness that really ran (for example
+  "Codex returned an empty result …", and after an automatic switch the harness that took
+  over), on every chat system and in Slack's resume notice after a restart.
+- Question forms: when an organization admin answers or cancels a form for someone else, the
+  closed card now says so on Slack too ("Answers submitted by <admin> (organization admin) on
+  behalf of <requester>"), as on Microsoft Teams and Google Chat, and the agent is told who
+  supplied the answers on all three.
+- Internal: one reply-button predicate (`replyButtonAccess`), one empty-result sentence
+  (`emptyResultText`) and one answered-by line (`questionOutcomeLine`) in the core; each chat
+  system's handler and card call them.
 - Stopping a request: on Microsoft Teams and Google Chat the request you stopped is now carried
   into your next message in that session, once, as it already was on Slack. "Make that shorter"
   after a stop works without repeating the request. `/clear` forgets it. A message re-run after

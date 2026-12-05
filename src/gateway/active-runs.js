@@ -16,7 +16,7 @@ import { engineLabel, isEngineId } from "../engines/registry.js";
 import { runMessage, isEmptyResult } from "./run.js";
 import { deliverResult, postNoticeWithMenu } from "../platforms/deliver.ts";
 import { answerSavedBefore, deliverTurnAnswer, slackAnswer, slackDeliveryIdentity, hasSavedTurnAnswer } from "./turn-answer.ts";
-import { EMPTY_RESULT_TEXT } from "./turn-lifecycle.ts";
+import { emptyResultText } from "./turn-lifecycle.ts";
 import { footerText } from "./reply-stats.js";
 import { startRunningReaction } from "../slack/thread-running-reaction.ts";
 import { startProgress } from "../slack/progress.js";
@@ -706,7 +706,7 @@ export async function recoverRuns(stale, {
       if (isEmptyResult(result)) {
         await bank();
         // The same failure, and the same hint, as a turn that was not replayed (turn-lifecycle.ts).
-        throw new Error(EMPTY_RESULT_TEXT);
+        throw new Error(emptyResultText(result.engine));
       }
       const answer = slackAnswer({ ...rec, access: delegated ? delegated.answerAccess : rec.questionSubmissionId ? "question" : undefined, threadKey: rec.slackThreadTs ?? slackThreadFor(rec.threadKey) ?? "",
         sessionKey: rec.threadKey, identity: slackDeliveryIdentity(rec.workspaceId || slack.snapshot().teamId, slack.snapshot().botUserId), preview: status?.answerPreviewStarted, text: result.content || "", footer: footerText(result) });

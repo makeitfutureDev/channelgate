@@ -14,10 +14,17 @@
 //   - the link is short-lived and bound to that account. This module only builds the words: the
 //     caller delivers them where nobody else can read them, and never posts them anywhere else.
 //
+// A reply's buttons are for anyone who has access, not only for the person who asked: whoever
+// the chat system says CLICKED gets a link for their OWN account, if and only if that account may
+// talk in that conversation right now (`replyButtonAccess`, the one predicate every chat system's
+// click handler asks). What a card stores about its requester decides nothing.
+//
 // A refusal is a plain sentence and never carries a link.
 import { getUser } from "../config/store.js";
 import { voiceCallsAvailable } from "../config/settings.js";
+import { getChannelMeta } from "../config/store.js";
 import { conversationService, type ConversationService } from "./conversations.ts";
+import { checkMessageAdmission } from "./message-flow.ts";
 
 export type LaunchKind = "dashboard" | "call";
 export type LaunchRequest = {
@@ -37,12 +44,15 @@ export type LaunchDeps = {
   grantUrl(args: { platform: string; userId: string; next?: string }): Promise<string>;
   /** The `?call=` destination for a conversation and thread, or "" when it cannot be one. */
   callPath(channelId: string, threadKey?: string): Promise<string>;
+  /** Why a message this account typed in that thread would be turned away right now, or null. */
+  talkDenial(scope: { userId: string; slug: string; isDM: boolean; threadKey: string }): Promise<string | null>;
 };
 
 export const LAUNCH_NOT_APPROVED = "The Activity dashboard is for approved users. An administrator can approve you.";
 export const LAUNCH_NO_ACTIVITY = "The Activity dashboard is not available on this gateway right now. An administrator can check its Public URL and this chat system's connection.";
 export const LAUNCH_NO_CALLS = "Voice calls are not enabled on this gateway. Ask an administrator to turn them on under Settings → Voice calls.";
 export const LAUNCH_CALL_DENIED = "You are not authorized to call the agent from this conversation.";
+export const LAUNCH_DASHBOARD_DENIED = "You are not authorized to open Activity from this conversation.";
 export const LAUNCH_CALL_UNSURE = "Your access to this conversation could not be confirmed right now. Try again in a moment.";
 
 const defaultDeps = (): LaunchDeps => ({
@@ -52,6 +62,12 @@ const defaultDeps = (): LaunchDeps => ({
   // Loaded on use: the Activity router reaches every chat surface.
   grantUrl: async (args) => (await import("../web/activity.js")).createAccountActivityUrl(args),
   callPath: async (channelId, threadKey = "") => (await import("../web/activity-launch.ts")).activityCallPath(channelId, threadKey),
+  // The admission a typed message gets (message-flow.ts): the channel's access policy and the
+  // admin-only rule of a direct-host thread.
+  talkDenial: async ({ userId, slug, isDM, threadKey }) => {
+    const meta = await (getChannelMeta as (slug: string) => Promise<Record<string, unknown> | null>)(slug);
+    return meta ? (await checkMessageAdmission({ actorId: userId, isDM, meta, slug, threadKey })).denial : "unauthorized";
+  },
 });
 
 const safeLink = (url: string) => /^https:\/\/[^\s()<>]+$/i.test(url) ? url : "";
@@ -92,4 +108,37 @@ export async function activityLaunch(request: LaunchRequest, overrides: Partial<
   return { ok: true, kind, url, text: kind === "call"
     ? `📞 [Call the agent](${url}) — your private call link; it expires in 10 minutes. The call is logged into this conversation.`
     : `**Activity**: [Open your Activity page](${url}) — a sign-in link for you only; it expires in 10 minutes.` };
+}
+
+export type ReplyButtonClick = LaunchRequest & { conversationId: string };
+export type ReplyButtonAccess = { ok: true } | { ok: false; text: string };
+
+/**
+ * May the person who clicked a reply's Dashboard or Call button use it? The ONE rule, for every
+ * chat system. `click.userId` is the account the chat system's verified click names, never one
+ * the card carries. It passes when that account itself may talk in the conversation right now:
+ * the conversation service admits it (approval, the channel's access policy, live membership),
+ * and a message it typed in that thread would be admitted too. A linked account never stands in.
+ */
+export async function replyButtonAccess(click: ReplyButtonClick, overrides: Partial<LaunchDeps> = {}): Promise<ReplyButtonAccess> {
+  const deps = { ...defaultDeps(), ...overrides };
+  const userId = String(click.userId || ""), channelId = String(click.conversationId || "");
+  const denied: ReplyButtonAccess = { ok: false, text: click.kind === "call" ? LAUNCH_CALL_DENIED : LAUNCH_DASHBOARD_DENIED };
+  if (!userId || !channelId) return denied;
+  try {
+    const person = { client: click.connector ?? undefined, userId, name: click.userName || "" };
+    const { actor, entry, isDM } = await deps.admit(person, channelId, "", denied.text);
+    if (actor.userId !== userId) return denied;
+    if (await deps.talkDenial({ userId, slug: String(entry?.slug || ""), isDM: Boolean(isDM), threadKey: String(click.threadKey || "") })) return denied;
+  } catch (error) {
+    // Access that could not be checked is not a refusal of the person: say so.
+    return Number((error as { status?: unknown })?.status) === 503 ? { ok: false, text: LAUNCH_CALL_UNSURE } : denied;
+  }
+  return { ok: true };
+}
+
+/** A reply button's click, answered: the clicker's own private link, or a plain refusal. */
+export async function replyButtonLaunch(click: ReplyButtonClick, overrides: Partial<LaunchDeps> = {}): Promise<Launch> {
+  const access = await replyButtonAccess(click, overrides);
+  return access.ok ? activityLaunch(click, overrides) : { ok: false, kind: click.kind, text: access.text };
 }

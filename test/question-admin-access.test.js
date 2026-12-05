@@ -5,7 +5,7 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 
 const { setUser, upsertChannelEntry, defaultChannelMeta, saveChannelMeta } = await import("../src/config/store.js");
-const { getQuestion, saveQuestionAnswers } = await import("../src/gateway/questions.js");
+const { getQuestion, saveQuestionAnswers, formatQuestionAnswers } = await import("../src/gateway/questions.js");
 const { postQuestions, handleQuestionAction, handleQuestionView, startQuestionContinuation } = await import("../src/slack/questions.js");
 const { buildQuestionCard, buildQuestionModal, buildCustomAnswerModal } = await import("../src/slack/question-views.js");
 const { readEvents } = await import("../src/util/logger.js");
@@ -79,6 +79,52 @@ test("admin card answers resume the requester once and audit the actual responde
     assert.equal(event.requesterId, OWNER);
     assert.deepEqual(Object.keys(event).sort(), ["action", "author", "channel", "event", "questionId", "requesterId", "slug", "ts"]);
   }
+});
+
+test("the settled card and the requester's turn say who answered: nothing extra for the requester, the admin and the requester by name for an answer on their behalf", async () => {
+  const line = (record) => buildQuestionCard(record).blocks[1].elements[0].text;
+  // The requester answers their own form.
+  const own = await fixture();
+  await own.act("cg_question_choose:access:0", { user: OWNER });
+  await own.act("cg_question_submit", { user: OWNER });
+  await settle();
+  assert.equal(own.current().status, "submitted");
+  assert.equal(own.current().answeredBy, undefined);
+  assert.equal(line(own.current()), "Answers submitted");
+  assert.equal(own.log.continuations[0].event.text, formatQuestionAnswers(own.current()));
+  assert.ok(own.log.continuations[0].event.text.endsWith("Continue the task using these user-provided answers."));
+  assert.doesNotMatch(own.log.continuations[0].event.text, /on behalf of/);
+
+  // An organization admin answers it for them.
+  const f = await fixture();
+  await setUser(OWNER, { name: "Ana  Pop" });
+  await setUser(ADMIN, { name: "Cara" });
+  await f.act("cg_question_choose:access:1");
+  await f.act("cg_question_submit");
+  await settle();
+  const closed = f.current();
+  assert.deepEqual([closed.status, closed.authorId, closed.answeredBy, closed.answeredByName, closed.requesterName], ["submitted", OWNER, ADMIN, "Cara", "Ana Pop"]);
+  assert.equal(line(closed), "Answers submitted by Cara (organization admin) on behalf of Ana Pop");
+  const event = f.log.continuations[0].event;
+  assert.equal(event.user, OWNER, "the turn stays the requester's");
+  assert.equal(event.text, formatQuestionAnswers(closed), "the harness is told the core's one text");
+  assert.ok(event.text.endsWith("Continue the task using these user-provided answers.\n\nNote: these answers were submitted by Cara (organization admin) on behalf of Ana Pop."));
+
+  // Through the paged form as well, and a cancellation says who cancelled.
+  const paged = await fixture(Array.from({ length: 5 }, (_, i) => choice(`q${i}`, { allowCustom: false, required: i < 1 })));
+  await paged.act("cg_question_open");
+  const next = await paged.submitView(paged.log.opens.at(-1).view, { "q:q0": { choice: { selected_option: { value: "team" } } } });
+  await paged.submitView(next.view, {});
+  await settle();
+  assert.equal(line(paged.current()), "Answers submitted by Cara (organization admin) on behalf of Ana Pop");
+  assert.match(paged.log.continuations[0].event.text, /Note: these answers were submitted by Cara \(organization admin\) on behalf of Ana Pop\.$/);
+  const cancelled = await fixture();
+  await cancelled.act("cg_question_cancel");
+  assert.equal(line(cancelled.current()), "Questions cancelled by Cara (organization admin) on behalf of Ana Pop");
+  const mine = await fixture();
+  await mine.act("cg_question_cancel", { user: OWNER });
+  assert.equal(line(mine.current()), "Questions cancelled");
+  await setUser(OWNER, { name: "" }); await setUser(ADMIN, { name: "" });
 });
 
 test("admin multi-choice and custom forms edit the same durable draft", async () => {

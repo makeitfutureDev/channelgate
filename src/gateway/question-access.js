@@ -1,8 +1,9 @@
-import { getChannelEntry, getChannelMeta, isAdmin, isApproved } from "../config/store.js";
+import { getChannelEntry, getChannelMeta, getUser, isAdmin, isApproved } from "../config/store.js";
 import { isAuthorized } from "./modes.js";
 import { platformOr, platformSupports } from "../platforms/registry.js";
 import { listConversationMemberIds } from "../slack/members.js";
 import { logEvent } from "../util/logger.js";
+import { questionPersonName } from "./question-form.ts";
 
 // Rechecked on opening, saving, submitting, queue promotion and restart recovery. A verified
 // interaction proves who clicked, but an old card does not prove current conversation access.
@@ -47,6 +48,16 @@ export const QUESTION_RESPONDER_TEXT = "Only the person who requested these ques
 
 export async function mayAnswerQuestion(record, responderId) {
   return Boolean(record?.authorId && responderId) && (record.authorId === responderId || await isAdmin(responderId));
+}
+
+// Who settled a form for somebody else, as the record keeps it: saved with the outcome, so the
+// settled card and the requester's turn both say who answered for whom, on every chat system.
+// Empty when the requester acted themselves.
+export async function questionBehalfFacts(record, responderId) {
+  if (!responderId || responderId === record.authorId) return {};
+  const [requester, responder] = await Promise.all([record.authorId, responderId].map((id) => getUser(id).catch(() => null)));
+  return { answeredBy: responderId, answeredByName: questionPersonName(responder?.name, "an organization admin"),
+    requesterName: questionPersonName(requester?.name, "the requester") };
 }
 
 // An admin can operate another member's form, but cannot reuse a stale card or modal after leaving

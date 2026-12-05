@@ -135,7 +135,9 @@ session key as a Slack timestamp. Answers resume that specific scheduled session
 one-time task retires. Independent recurring fires remain fresh sessions. A typed answer can
 continue one pending scheduled form; if several cards share a daily thread, submit the intended
 card. A sudo task's form continues on the host only while its original creator remains an admin;
-other messages in the delivery thread retain their own ordinary runtime posture.
+other messages in the delivery thread retain their own ordinary runtime posture. An organization
+admin in the conversation may submit a form on the requester's behalf; the answers you receive
+then say who supplied them.
 <!--endplatform-->
 <!--platform:msteams-->
 The tool exists in a turn a person started in this conversation and in a scheduled task, where it

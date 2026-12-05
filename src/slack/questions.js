@@ -1,5 +1,5 @@
 import { resolveSlackConfig } from "../config/settings.js";
-import { assertQuestionAccess, assertQuestionResponderAccess, auditQuestionAdminAction, mayAnswerQuestion, QUESTION_RESPONDER_TEXT } from "../gateway/question-access.js";
+import { assertQuestionAccess, assertQuestionResponderAccess, auditQuestionAdminAction, mayAnswerQuestion, questionBehalfFacts, QUESTION_RESPONDER_TEXT } from "../gateway/question-access.js";
 import { createQuestion, getQuestion, bindQuestionMessage, updateQuestion, saveQuestionAnswers, validateAnswer, missingQuestionAnswers, acceptQuestionSubmission, formatQuestionAnswers } from "../gateway/questions.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
 import { buildQuestionCard, buildQuestionModal, buildCustomAnswerModal, parseQuestionMetadata, parseQuestionPageAnswers, questionPage, QUESTION_FORM_CALLBACK, QUESTION_CUSTOM_CALLBACK } from "./question-views.js";
@@ -94,20 +94,22 @@ const submitting = new Set();
 export function startQuestionContinuation(record, client, processMessage, { onError = () => {}, responderId = record.authorId } = {}) {
   if (submitting.has(record.id)) return false;
   submitting.add(record.id);
-  const event = {
-    type: "message", channel: record.channelId, user: record.authorId,
-    channel_type: record.isDM ? "im" : "channel", thread_ts: record.threadKey,
-    ts: `question-${record.id}`, text: formatQuestionAnswers(record),
-  };
   let accepted = false;
   const promise = Promise.resolve().then(async () => {
     // Keep the original execution identity and its personal credentials. Admin form access is
     // permission to supply answers, never permission to promote the requester's runtime lane.
     if (responderId !== record.authorId) await assertResponderAccess(record, responderId, client);
+    // Saved with the submission and told to the turn: who answered, and on whose behalf.
+    const behalf = await questionBehalfFacts(record, responderId);
+    const event = {
+      type: "message", channel: record.channelId, user: record.authorId,
+      channel_type: record.isDM ? "im" : "channel", thread_ts: record.threadKey,
+      ts: `question-${record.id}`, text: formatQuestionAnswers({ ...record, ...behalf }),
+    };
     return processMessage(event, client, {
       bypassMention: true, busyChoice: "queue", questionSubmissionId: record.id,
       onQuestionSubmissionAccepted: ({ runId, rec }) => {
-        accepted = acceptQuestionSubmission(record.id, record.revision, runId, rec);
+        accepted = acceptQuestionSubmission(record.id, record.revision, runId, rec, behalf);
         if (accepted) {
           void auditAdminAction(record, responderId, "submit");
           void refreshQuestionCard(getQuestion(record.id), client).catch(() => {});
@@ -163,7 +165,7 @@ export async function handleQuestionAction({ ack, body, action, client }, { proc
       if (record.questions.find((q) => q.id === qid)?.type !== "multi") throw new Error("Invalid multiple-choice question.");
       record = saveQuestionAnswers(record.id, record.revision, { [qid]: { values: (action.selected_options || []).map((o) => o.value), custom: record.answers[qid]?.custom || "" } });
     } else if (actionId === "cg_question_cancel") {
-      record = updateQuestion(record.id, record.revision, { status: "cancelled" });
+      record = updateQuestion(record.id, record.revision, { status: "cancelled", ...await questionBehalfFacts(record, body.user.id) });
     } else if (actionId === "cg_question_submit") {
       if (missingQuestionAnswers(record).length) throw new Error("Please answer every required question before submitting.");
       startQuestionContinuation(record, client, processMessage, { responderId: body.user.id });

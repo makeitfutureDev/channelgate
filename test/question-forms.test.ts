@@ -770,7 +770,9 @@ test("Teams: an organization admin in the conversation answers a member's form o
   await until(() => h.seen.length === 1, "the continuation turn");
   assert.equal(h.seen[0].authorId, AUTHOR, "the turn runs as the requester, never as the admin");
   assert.equal(h.seen[0].questionSubmissionId, record.id);
-  assert.equal(h.seen[0].text, `${formatQuestionAnswers(closed)}\n\nNote: these answers were submitted by Admin (organization admin) on behalf of Author.`);
+  // What the harness is told is the core's one text for a submission, which ends with who answered.
+  assert.equal(h.seen[0].text, formatQuestionAnswers(closed));
+  assert.ok(h.seen[0].text.endsWith("Continue the task using these user-provided answers.\n\nNote: these answers were submitted by Admin (organization admin) on behalf of Author."));
   assert.deepEqual(adminAudit(record.id).map((event: any) => [event.author, event.requesterId, event.action, event.platform]).sort(),
     [[ADMIN, AUTHOR, "save", "msteams"], [ADMIN, AUTHOR, "save", "msteams"], [ADMIN, AUTHOR, "submit", "msteams"]]);
 
@@ -1086,4 +1088,41 @@ test("Google Chat: an admin cannot submit for a requester the gateway cannot nam
   await h.click(card, QUESTION_CANCEL_ACTION, {}, cara, message);
   assert.equal(getQuestion(record.id).status, "cancelled");
   assert.match(JSON.stringify(h.updated.at(-1).card), /Questions cancelled by Cara \(organization admin\) on behalf of Guest/);
+});
+
+// ── who answered: one line and one note, written in the core ─────────────────────────────────
+test("the answered-by line and what the harness is told are the same on Slack, Teams and Google Chat, for the requester's own answer and an admin's on their behalf", async () => {
+  const { questionOutcomeLine, questionOnBehalfNote, questionFormNotice } = await import("../src/gateway/question-form.ts");
+  const { questionNoticeCard } = await import("../src/platforms/msteams/question-controls.ts");
+  const { questionNoticeChatCard } = await import("../src/platforms/googlechat/question-controls.ts");
+  const { buildQuestionCard } = await load("../src/slack/question-views.js");
+  const base = { id: "11111111-1111-4111-8111-111111111111", title: "Rollout", status: "submitted", revision: 3, channelId: "C1", threadKey: "1.1", authorId: "requester", slug: "s",
+    questions: [{ id: "scope", prompt: "Which scope?", type: "single", required: true, allowCustom: false, options: [{ label: "Team", value: "team" }] }], answers: { scope: { values: ["team"], custom: "" } } };
+  const behalf = { answeredBy: "admin", answeredByName: "Cara", requesterName: "Ana" };
+  const cases: Array<[Record<string, unknown>, string, string]> = [
+    [base, "Answers submitted", ""],
+    [{ ...base, answeredBy: "requester" }, "Answers submitted", ""],
+    [{ ...base, ...behalf }, "Answers submitted by Cara (organization admin) on behalf of Ana", "Note: these answers were submitted by Cara (organization admin) on behalf of Ana."],
+    // A name the directory does not hold still says what happened.
+    [{ ...base, answeredBy: "admin" }, "Answers submitted by an organization admin (organization admin) on behalf of the requester", "Note: these answers were submitted by an organization admin (organization admin) on behalf of the requester."],
+    [{ ...base, status: "cancelled" }, "Questions cancelled", ""],
+    [{ ...base, status: "cancelled", ...behalf }, "Questions cancelled by Cara (organization admin) on behalf of Ana", ""],
+    [{ ...base, status: "cancelled", answeredInThread: true }, "Continued with your reply in the thread", ""],
+  ];
+  for (const [record, line, note] of cases) {
+    assert.equal(questionOutcomeLine(record as any), line);
+    const notice = questionFormNotice(record as any);
+    // Each chat system's settled card shows the core's line, unchanged.
+    assert.equal(notice.text.split("\n")[0], line);
+    assert.equal(questionNoticeCard(notice).body[1].text.split("\n")[0], line, "Teams");
+    assert.ok(JSON.stringify(questionNoticeChatCard(notice)).includes(JSON.stringify(line).slice(1, -1)), "Google Chat");
+    assert.equal(buildQuestionCard(record).blocks[1].elements[0].text, line, "Slack");
+    // What the turn is told: the answers, and who supplied them only when it was not the requester.
+    if (record.status !== "submitted") continue;
+    assert.equal(questionOnBehalfNote(record as any), note);
+    const told = formatQuestionAnswers(record);
+    assert.match(told, /^Answers submitted to the agent's questions \(Rollout\):\n1\. Which scope\?\nAnswer: Team\n\nContinue the task using these user-provided answers\./);
+    assert.equal(told.endsWith(note ? `user-provided answers.\n\n${note}` : "user-provided answers."), true);
+    assert.equal(/on behalf of/.test(told), Boolean(note));
+  }
 });

@@ -28,13 +28,13 @@
 // (`sessionThreadKey`, gateway/run.js). The one limit against Slack, recorded in FEATURES.md:
 // Google Chat over Pub/Sub delivers no clicks, so it has no form at all.
 import { getUser } from "../config/store.js";
-import { assertQuestionAccess, assertQuestionResponderAccess, auditQuestionAdminAction, mayAnswerQuestion, QUESTION_RESPONDER_TEXT } from "../gateway/question-access.js";
+import { assertQuestionAccess, assertQuestionResponderAccess, auditQuestionAdminAction, mayAnswerQuestion, questionBehalfFacts, QUESTION_RESPONDER_TEXT } from "../gateway/question-access.js";
 import {
   acceptQuestionAnswers, bindQuestionMessage, createQuestion, formatQuestionAnswers, getQuestion, listPendingQuestions,
   listQuestionsRetiredByReply, missingQuestionAnswers, retireQuestionsForReply, saveQuestionAnswers, updateQuestion,
 } from "../gateway/questions.js";
 import {
-  QUESTION_FORM_CANCEL, QUESTION_FORM_SUBMIT, questionAnswersFromSubmission, questionFormIntent, questionFormNotice, questionOnBehalfSuffix, questionPersonName,
+  QUESTION_FORM_CANCEL, QUESTION_FORM_SUBMIT, questionAnswersFromSubmission, questionFormIntent, questionFormNotice,
   type QuestionRecord,
 } from "../gateway/question-form.ts";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
@@ -230,13 +230,13 @@ export async function answerQuestionForm({ action, data, read, conversationId, a
   try { await assertQuestionResponderAccess(found, actorId, surface.connector, { timeoutMs: ACCESS_TIMEOUT_MS }); }
   catch (error) { return { text: (error as Error).message, final: false, denied: true }; }
   const onBehalf = actorId !== found.authorId;
-  const [requester, actor] = await Promise.all([getUser(found.authorId).catch(() => null), onBehalf ? getUser(actorId).catch(() => null) : null]) as ({ name?: string } | null)[];
+  const requester = await getUser(found.authorId).catch(() => null) as { name?: string } | null;
   // Saved with the outcome, so the settled card and the turn both say who answered for whom.
   // An admin's Submit that this chat system could never run as the requester: said now, plainly.
   if (onBehalf && action === QUESTION_SUBMIT_ACTION && surface.canContinueAs?.(found, requester) === false) {
     return { text: QUESTION_REQUESTER_ONLY_TEXT, final: false, denied: true };
   }
-  const behalf = onBehalf ? { answeredBy: actorId, answeredByName: questionPersonName(actor?.name, "an organization admin"), requesterName: questionPersonName(requester?.name, "the requester") } : {};
+  const behalf = await (questionBehalfFacts as (record: QuestionRecord, responderId: string) => Promise<Partial<QuestionRecord>>)(found, actorId);
   const audit = (record: QuestionRecord, step: string) => Promise.resolve(auditQuestionAdminAction(record, actorId, step, { platform: surface.platform })).catch(() => {});
 
   const release = await acquireKeyedLock("question-card", found.id);
@@ -269,7 +269,7 @@ export async function answerQuestionForm({ action, data, read, conversationId, a
       if (typeof accept !== "function") throw new Error("this connection cannot queue the answers");
       // The turn is the requester's; when an admin supplied the answers it is told so.
       submitted = acceptQuestionAnswers(record.id, record.revision, (closed: QuestionRecord) => accept({ record: closed, onBehalf, requester,
-        text: `${formatQuestionAnswers(closed)}${onBehalf ? `\n\nNote: these answers were submitted${questionOnBehalfSuffix(closed)}.` : ""}` }), behalf) as QuestionRecord | null;
+        text: formatQuestionAnswers(closed) }), behalf) as QuestionRecord | null;
     } catch (error) {
       // Nothing was queued and the form is still open (a full or stopped intake).
       await logEvent("question_submit_refused", { channel: record.channelId, slug: record.slug, author: actorId, questionId: record.id, platform: surface.platform,

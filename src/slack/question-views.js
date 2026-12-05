@@ -1,4 +1,6 @@
 // Pure Block Kit views. The gateway owns validation, authorization and durable answers.
+import { questionOutcomeLine } from "../gateway/question-form.ts";
+
 export const QUESTION_ACTION_PREFIX = "cg_question_";
 export const QUESTION_FORM_CALLBACK = "cg_question_form";
 export const QUESTION_CUSTOM_CALLBACK = "cg_question_custom_form";
@@ -51,7 +53,8 @@ export function buildQuestionCard(record) {
   const pending = record.status === "pending";
   const blocks = [{ type: "header", text: plain(record.title) }];
   if (!pending) {
-    blocks.push(context(record.status === "submitted" ? "Answers submitted" : record.answeredInThread ? "Continued with your reply in the thread" : "Questions cancelled"));
+    // The answered-by line is the core's, the same on every chat system (gateway/question-form.ts).
+    blocks.push(context(questionOutcomeLine(record)));
     // One section per question stays below Slack's 50-block message limit at the schema maximum.
     for (const q of record.questions) blocks.push(section(`${q.prompt}\n${answerText(q, answerFor(record, q.id))}`));
   } else if (questionPresentation(record) === "modal") {
