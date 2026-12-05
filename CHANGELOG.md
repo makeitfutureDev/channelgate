@@ -2,6 +2,13 @@
 
 ## 0.7.1 — in development
 
+- Changed (security): the Composio membership approval card now also protects the Microsoft
+  Teams and Google Chat toolkits. Adding a member to a team, channel, chat or space, creating
+  one, or setting up a Google Chat space through either Composio identity waits for a one-use
+  **Approve once** in the conversation the run is in, exactly as Slack joins, invitations and
+  channel creation always have; nothing reaches Composio before the click, and a denial, timeout
+  or missing card surface refuses the call. The rule is one table of chat toolkits
+  (`src/mcp/composio-chat-toolkits.ts`); Slack's behaviour and wording are unchanged.
 - Changed (security): which turns may run with the permission bypass is decided once in the core
   from the run's origin and a new platform capability, `authorProof` (`src/gateway/author-proof.ts`):
   only a chat system whose events arrive over a connection the daemon dialled (Slack Socket Mode)

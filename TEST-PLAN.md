@@ -1,5 +1,66 @@
 # ChannelGate — Test Plan
 
+## Composio membership approval for the Teams and Google Chat toolkits (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/composio-chat-toolkits.test.ts test/composio-membership-card-delivery.test.ts test/composio-approval.test.js test/composio-exec.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `composio-chat-toolkits`: the table has one row per chat toolkit (Slack, `microsoft_teams`,
+  `google_chat`); every membership action of each toolkit (names and arguments as in Composio's
+  catalog, checked 2026-12-05, including `MICROSOFT_TEAMS_CLONE_TEAM`) is that row, and its
+  reads, posts, removals and role changes are no row; pattern matching catches renamed actions and leaves other apps' look-alikes alone.
+  Slack is compared with the code before the table over a generated corpus of names and a corpus
+  of requests through three identities: the same names are asked about and the card text and
+  every refusal are byte for byte the same. Each toolkit × both identities × direct and batched:
+  a membership action is carded, a read or post is not; the run's own conversation, another one
+  and one in a workspace, tenant or space the gateway cannot see are all carded (no membership
+  lookup). The card's fields per action, forged-line and mention stripping, refusals for values
+  it cannot show, batch and size bounds naming every toolkit, one card for a mixed batch.
+  Through the MCP transport (the path both Claude Code and Codex take, direct, batched and both
+  JSON-encoded shapes): nothing forwarded before a click; deny, timeout, unreachable card and a
+  failing card transport refuse; approve forwards the exact request once and the next asks
+  again; authority revoked while waiting refuses; Workbench stays admitted but does not carry a
+  membership action past the card. The SDK script relay asks the same card for Teams and Google
+  Chat actions through either identity, and Slack's relay sentence is unchanged.
+- [x] `composio-membership-card-delivery`: through the real approval engine, every chat system
+  the conversation runs on × every chat toolkit: the card is posted in that thread (Slack Block
+  Kit, Teams and Google Chat native cards), a person who may not talk there decides nothing, the
+  author approves once, the same request asks again and Deny refuses it; a run without a thread
+  and a chat system that is not connected refuse with no card.
+- [x] Unedited and passing: `composio-approval`, `composio-exec`, the guide tests.
+
+Live (each **not yet executed**; QA registry: owed). Fixture: a disposable QA tenant/workspace
+with a connected Composio Microsoft Teams account and a connected Google Chat account on both the
+requester's personal connection (`composio-user`) and the fixture channel's own
+(`composio-agent`); a disposable team, chat or space the connected account manages, and a
+disposable test user to add. Run every case once with **Claude Code** and once with **Codex**.
+
+- [ ] **Teams toolkit from a Slack thread [Claude] [Codex]** (private QA Auto fixture on Slack,
+  approved member). Prompt: "Using my account, add <test user> to the <disposable team> team in
+  Microsoft Teams." **Expected:** an "Approve connector access change" card in that Slack thread
+  naming `composio-user`, `MICROSOFT_TEAMS_ADD_TEAM_MEMBER`, the team id and the user; Deny →
+  the agent reports the refusal and the team's members are unchanged; repeat and **Approve once**
+  → the user is added once; a third identical request shows a new card. **Pass:** zero member
+  change before approval or after Deny, exactly one after Approve, new card per request.
+- [ ] **Google Chat toolkit from a Microsoft Teams thread [Claude] [Codex]** (QA Teams channel,
+  `composio-agent`). Prompt: "With your own Google Chat account, add <test user> to the
+  <disposable space> space." **Expected/Pass:** the Teams native card names `composio-agent`,
+  `GOOGLE_CHAT_CREATE_MEMBER`, the space and the member; same Deny/Approve/repeat evidence.
+- [ ] **Teams toolkit from a Google Chat space [Claude] [Codex]** (QA Google Chat space,
+  `composio-user`). Prompt: "Create a group chat in Microsoft Teams with me and <test user>
+  called QA membership check." **Expected/Pass:** the Google Chat card names
+  `MICROSOFT_TEAMS_TEAMS_CREATE_CHAT` and both members; no chat exists before Approve, one after.
+- [ ] **Unknown target and reads [Claude] [Codex]** (any of the three): ask to add the test user
+  to a team or space in a tenant/domain the gateway is not connected to, then to list that
+  space's members and post a message in a chat the account is already in. **Pass:** the add is
+  carded like any other (deny it); the list and the post run with no card.
+- [ ] **Slack unchanged [Claude] [Codex]**: rerun the "Slack channel membership approvals" live
+  case; the card text is the one it was before this change.
+
 ## Admin turns on every chat system (0.7.1, 2026-12-05)
 
 Automated:

@@ -18,7 +18,9 @@ invite the bot through Composio, or use workbench/shell/browser/direct API to wo
 Keep the requested sender: "from my user" means the requester's connection, and "draft" means
 prepare the text without posting unless sending was separately authorized.
 
-Managed Composio structured membership calls have an additional gateway-enforced one-use card.
+Managed Composio structured membership calls have an additional gateway-enforced one-use card,
+for the Slack, Microsoft Teams and Google Chat toolkits alike (join, invite, add a member, create
+a channel, team, chat or space).
 Use those tools and wait for that card; a separate plan approval cannot bypass it. Both identities
 and all runtime types use this check. Composio Remote Workbench and Remote Bash are available for remote result
 files and bulk app calls; reuse the tool’s workflow session ID and saved file references. The gateway
