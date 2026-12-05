@@ -231,6 +231,12 @@
   `src/gateway/runtime-settings.js` re-exports its four names from the layer.
   `test/settings-runtime-characterization.test.ts` records every answer and stored row of the
   three commands before the move.
+- Internal: four core modules no longer prepare SQL. The 61 statements of
+  `src/gateway/active-runs.js`, `followups.js`, `api-runs.js` and `src/platforms/durable-inbox.js`
+  moved, text, order and transactions unchanged, into `active-runs-store.ts`,
+  `followups-store.ts`, `api-runs-store.ts` and `inbound-event-store.ts`; `npm run check:static`
+  gained a fifth shrinking record, `sqlCoreFiles`: the files under `src/` that prepare SQL outside
+  a store module (52), which a new file may not join.
 - Internal (no behavior change): the chat systems and the web layer no longer prepare SQL. The
   74 statements in 17 files under `src/slack/`, `src/platforms/msteams/`,
   `src/platforms/googlechat/` and `src/web/` moved, text and order unchanged, behind store

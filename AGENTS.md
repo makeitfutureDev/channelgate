@@ -242,7 +242,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `src/engines/codex-auth.js` (is Codex signed in) and `src/gateway/codex-token-relay.js` (which
   login a container run relays, its cheap-turn refresh in the login's own `CODEX_HOME`, and the
   access-only `auth.json` a container receives).
-- `src/gateway/{background,scheduler,followups,nudges,loops,api-runs}.js` — daemon-side
+- `src/gateway/{background,scheduler,followups,nudges,loops,api-runs}.js` (the SQL of two of
+  them is beside them: `followups-store.ts` for the thread, done-marker and digest rows,
+  `api-runs-store.ts` for the `api_jobs` response store) — daemon-side
   automation: background shell jobs and background agents that outlive the turn and report back
   into the thread, cron/one-time schedules (with the daily-thread delivery mode), pending-response
   digests, no-response nudges, the durable `/loop` pacing (the harness's own `ScheduleWakeup`/
@@ -347,8 +349,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   cwd is this channel; host → container carry-over), `stopped-turns.js` + `stopped-turn-context.ts` (the
   request a person stopped, carried once into their next message on every chat system),
   `turn-resume.ts` (the one automatic resume after a harness process death, classified by
-  `src/engines/process-death.ts`), `active-runs.js`
-  (durable rows so interactive Slack turns recover after a restart; the replay itself is
+  `src/engines/process-death.ts`), `active-runs.js` + `active-runs-store.ts`
+  (durable rows so interactive Slack turns recover after a restart, their statements and
+  transactions in the store; the replay itself is
   `src/slack/run-recovery.ts`, through the shared turn lifecycle), `usage.js` + `usage-repair.js`,
   `model-info.js`, `runtime-identity.js` + `runtime-access.js` + `channel-credentials.js` (the
   per-attempt engine/model, mount and credential-name facts), `diagnosis.js` (a failed run opens
@@ -363,8 +366,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   message's recorded session, `src/config/store.js` and `thread-engine.js` the raw rows the
   Slack sudo shortcut renders from, `src/util/logger.js` the authored events of one name,
   `src/db/index.js` the `_meta` key/value helpers); the others are `src/gateway/*-store.ts`,
-  storage only, typed rows, no chat system imported: `inbound-event-store.ts` (the transports'
-  statements on `inbound_events` beside the durable intake, Slack's completed-message receipts,
+  storage only, typed rows, no chat system imported: `inbound-event-store.ts` (every statement
+  on `inbound_events`: the durable intake's own queue, pump and restart recovery, the
+  transports' statements beside it, Slack's completed-message receipts,
   the Teams welcome claim and "Run again" rows), `teams-graph-subscription-store.ts`,
   `teams-file-launcher-store.ts`, `slack-running-reaction-store.ts`, `activity-session-store.ts`
   and `admin-session-store.ts` (rows only; the token hashing, every validity check and the
@@ -464,7 +468,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   matcher, `gchat.js`, `teams.js`), `connector.js` + `notify.js` (`postNotice`/`postDirectMessage`,
   the ONE path unattended posts take), `inbound.js` (the one message shape every transport
   produces), `ingest.js` (gate → authorize → run → answer for the non-Slack surfaces),
-  `durable-inbox.js` (SQLite at-least-once intake, resumed after a restart), the platform-neutral
+  `durable-inbox.js` (SQLite at-least-once intake, resumed after a restart; its statements are
+  in `src/gateway/inbound-event-store.ts`), the platform-neutral
   attachment, voice, text-command, reply-session and approval-delivery helpers,
   the shared thread owner and Activity projection (`src/gateway/thread-turn-owner.ts` and
   `thread-turn-view.ts`), saved final replies (`src/gateway/turn-answer.ts`),
@@ -535,7 +540,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   (`build-image.mjs`), the checks (`run-tests.mjs`, `static-check.mjs` + `static-secret-writes.mjs`
   — no secret-resolver value written under an artifact dir; `static-layer-imports.mjs` +
   `layer-import-baseline.json` — no new import of a chat system from outside it;
-  `static-guard-rails.mjs` + `guard-rail-baseline.json` — the four counts that only shrink,
+  `static-guard-rails.mjs` + `guard-rail-baseline.json` — the five counts that only shrink,
   `secret-scan.mjs`,
   `security-coverage.mjs`, `check-dco.mjs`), the nightly CLI canaries, release
   (`release-artifacts.mjs`, `check-release-candidate.mjs`, `reviewed-artifact-fixtures.json`),
@@ -741,7 +746,7 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   what it needs behind `src/platforms/` rather than adding to it. Adding an entry by hand, or a
   file to the rule's `WIRING` list (the process entry and the two files that connect chat
   systems), needs a stated reason in the pull request.
-- **Four more counts only shrink.** `npm run check:static` also runs
+- **Five more counts only shrink.** `npm run check:static` also runs
   `scripts/static-guard-rails.mjs` against `scripts/guard-rail-baseline.json`, which records
   today's sites per file. More sites in a file than recorded, or a file that is not recorded,
   fails; so does a record higher than what the file holds now, until it is lowered with
@@ -763,6 +768,14 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   - **JavaScript files** (`javascriptFiles`, 552 at adoption): a `.js`, `.mjs` or `.cjs` file
     under `src/` that is not on the recorded list. New source is TypeScript; converting or
     deleting a recorded file means pruning its entry.
+  - **SQL in core files** (`sqlCoreFiles`, 52 files at adoption): a file anywhere under `src/`
+    that holds a `.prepare(` call and is not a store — not named `*-store.ts` / `*-store.js`,
+    not under `src/db/`, and not one of the long-standing storage modules the script lists with
+    a reason each (`STORAGE_MODULES`: `src/config/{store,schedules,acks,activity-passkeys}.js`,
+    `src/gateway/approval-link-tokens.js`, `src/util/logger.js`). The record is a list of
+    files, not of statements: a new file with SQL fails, and a recorded file leaves the list
+    (prune) when its last statement has moved into a `<module>-store.ts` next to it. Adding a
+    file to `STORAGE_MODULES` needs the same stated reason as raising a count.
 - **A channel's secrets are write-only and never leave the channel.** Per-channel environment
   secrets (`src/config/channel-env.js`) are what let one conversation act as its own Supabase or
   Vercel account instead of sharing the host's single login. Every surface returns name + provider
