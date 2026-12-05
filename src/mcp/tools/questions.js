@@ -1,6 +1,6 @@
 import { questionInput } from "../../gateway/questions.js";
 import { postQuestions } from "../../slack/questions.js";
-import { isSlackTs } from "../../slack/thread-keys.js";
+import { isSlackTs } from "../../platforms/thread-keys.ts";
 
 export function register(server, ctx, { post = postQuestions } = {}) {
   // Schedules keep their creator as the recipient. Their signed display address is separate

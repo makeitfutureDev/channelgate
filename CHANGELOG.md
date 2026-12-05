@@ -37,6 +37,13 @@
   `GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED` holding the 23 registered tools that were in neither —
   and the parity test discovers every module under `src/mcp/tools/` instead of a fixed list of 15.
   Which tools Claude Code runs without a prompt is unchanged.
+- Internal (a move, no behavior change): three modules the gateway core shares left the Slack
+  folder. `deliverResult` and `postNoticeWithMenu` are in `src/platforms/deliver.ts` (Slack's own
+  rendering stays in `src/slack/deliver.js`, reached through the Slack adapter), the session-key
+  rule `isSlackTs`/`slackThreadFor` is `src/platforms/thread-keys.ts`, and the composed-reply
+  tool names and section model are `src/platforms/reply-blocks.ts` (the Block Kit renderer stays
+  in `src/slack/reply-blocks.js`). The recorded imports of a chat system from outside it drop
+  from 103 to 83.
 - Microsoft Teams and Google Chat: answers there are now followed by the same background memory
   review Slack has. After a delivered answer the reviewer may save what the conversation taught
   and posts "🧠 Memory updated — …" in the thread the answer landed in (Settings → memory review

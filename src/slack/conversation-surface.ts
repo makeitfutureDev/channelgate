@@ -4,7 +4,7 @@
 // tools) never imports a Slack file itself.
 import { accessContext, activityThreadSnapshot } from "./home-threads.js";
 import { startProgress } from "./progress.js";
-import { deliverResult } from "./deliver.js";
+import { deliverResult } from "../platforms/deliver.ts";
 import { getDirectory } from "./directory.js";
 import { mdToMrkdwn } from "./format.js";
 import { forkPermalink } from "./fork-thread.js";

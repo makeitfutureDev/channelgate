@@ -20,7 +20,7 @@ import { clearDone, markDone } from "../gateway/followups.js";
 import { activityChannelName, discoverSlackThreadHistory, homeThreadsRefreshKey, markAllSlackThreadsDone, openOwnedSlackThreads } from "../slack/home-threads.js";
 import { conversationSurface } from "../platforms/conversation-surface.ts";
 import { createHomeThreadReader } from "../slack/home-thread-reader.js";
-import { isSlackTs } from "../slack/thread-keys.js";
+import { isSlackTs } from "../platforms/thread-keys.ts";
 import { isLoopbackHost, timingSafeEqualStr } from "./security.js";
 import { readSubscriptionUsage } from "../gateway/subscription-usage.js";
 import { activityPage } from "./activity-page.js";

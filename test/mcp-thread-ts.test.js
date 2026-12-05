@@ -15,7 +15,7 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 
-const { isSlackTs, slackThreadFor } = await import("../src/slack/thread-keys.js");
+const { isSlackTs, slackThreadFor } = await import("../src/platforms/thread-keys.ts");
 const approvals = await import("../src/slack/approvals.js");
 
 const src = (rel) => path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", rel);
