@@ -14,6 +14,8 @@ import { createPubSubPuller } from "./pubsub.js";
 import { createPersistentSeenThreads } from "./seen-threads.ts";
 import { parseChatEvent, normalizeMessage, normalizeCardEvent, eventShape, messageCommandText, resolveThreadKey, GOOGLE_CHAT_CONTROL_COMMAND, GOOGLE_CHAT_QUEUED_COMMAND } from "./events.js";
 import { createGoogleChatConnector } from "./connector.js";
+import { hasVoiceClip, isVoiceClipCandidate, inboundVoiceClipFacts } from "../voice-auto-start.ts";
+import { noteThreadSpeaker } from "../../gateway/thread-speaker-store.ts";
 import { sessionKeyForMessage } from "../reply-sessions.js";
 import { makeInbound } from "../inbound.js";
 import { attachQueuedEventControls } from "../queued-events.js";
@@ -519,26 +521,38 @@ export async function startGoogleChat({
     }
   }
 
-  // ── Text triggers (Workspace Events new messages, same subscriptions) ──────────────────────
+  // ── Text triggers and voice clips (Workspace Events new messages, same subscriptions) ───────
   // "@atlas" / "#atlas" typed as plain text is an address to the app in a space. A message with a
   // REAL mention of the app is left to its interaction event (the same message name is the durable
   // inbox id, so whichever arrives second is dropped). DMs need no trigger: Chat delivers them.
+  // A voice clip replied into a thread is handed to the intake too, unmentioned: the shared rule
+  // decides there whether its author's voice auto-start starts it (../voice-auto-start.ts).
   let warnedNoTriggers = false;
   async function onMessageCreatedEvent(envelope, attributes) {
     if (!reactionsEnabled) return;
     for (const item of parseMessageCreatedEvent(envelope, attributes)) {
+      // Another app posting in a thread: this app no longer spoke last there (voice auto-start).
+      const thread = String(item.message?.thread?.name || '');
+      if (item.senderType === 'BOT' && selfId && item.senderName && item.senderName !== selfId && isThreadName(thread) && thread.startsWith(`${item.space}/threads/`)) {
+        try { noteThreadSpeaker({ conversationId: qualifyConversationId('googlechat', item.space), threadKey: thread, self: false, at: Date.parse(item.createTime) || Date.now() }); }
+        catch (error) { log.warn?.(`[googlechat] thread speaker not recorded: ${error?.message || error}`); }
+      }
       // Every other app's message and the app's own answers arrive here too: never act on a bot.
       if (item.senderType === 'BOT' || !item.senderName || (selfId && item.senderName === selfId)) continue;
       learnSelfNameFrom(item.message);
       if (selfId && mentionsApp(item.message, selfId)) continue;
       const triggers = textTriggers();
-      if (!triggers.length) {
-        if (!warnedNoTriggers) { warnedNoTriggers = true; log.warn?.("[googlechat] text triggers inactive until the app's name is known (mention the app once, or set Text triggers in Settings → Google Chat)"); }
-        continue;
+      if (!triggers.length && !warnedNoTriggers) {
+        warnedNoTriggers = true;
+        log.warn?.("[googlechat] text triggers inactive until the app's name is known (mention the app once, or set Text triggers in Settings → Google Chat)");
       }
       const text = String(item.message?.text || '');
-      if (!matchTextTrigger(text, triggers)) continue;
-      if (!createdIsFresh(item)) { log.info?.(`[googlechat] stale text trigger in ${item.messageName} ignored`); continue; }
+      const triggered = triggers.length > 0 && Boolean(matchTextTrigger(text, triggers));
+      // The cheap shape first: a reply inside a thread carrying an audio attachment.
+      const voiceClip = !triggered && item.message?.threadReply === true
+        && hasVoiceClip((item.message?.attachment || []).map(att => ({ name: String(att?.contentName || att?.name || ''), contentType: String(att?.contentType || '') })));
+      if (!triggered && !voiceClip) continue;
+      if (!createdIsFresh(item)) { log.info?.(`[googlechat] stale ${triggered ? 'text trigger' : 'voice clip'} in ${item.messageName} ignored`); continue; }
       if (handledMessage(item.messageName)) continue;
       const space = await spaceFor(item.space).catch(error => { if ([403, 404].includes(error?.status)) return null; throw error; });
       if (!space || space.name !== item.space) continue;
@@ -547,6 +561,16 @@ export async function startGoogleChat({
       if (threadName && (!isThreadName(threadName) || !threadName.startsWith(`${item.space}/threads/`))) continue;
       const who = await senderIdentity(item.space, item.senderName, item.senderDisplayName);
       if (!who) continue;
+      if (voiceClip) {
+        // Unmentioned, so no `textTrigger`: the intake's mention gate asks the voice rule.
+        const message = { ...item.message, sender: { ...item.message.sender, email: who.userId, displayName: who.userName } };
+        const event = { type: 'message', message, space, ...(who.unrecognized ? { unrecognized: true } : {}) };
+        const normalized = normalizeMessage(event, { botUserId: selfId, seen: seenThreads, api });
+        if (!isVoiceClipCandidate(inboundVoiceClipFacts(normalized))) continue;
+        log.info?.(`[googlechat] voice clip reply in ${item.messageName}; handed to the intake`);
+        acceptMessage({ event, id: item.messageName, threadKey: normalized.threadKey });
+        continue;
+      }
       const stripped = stripTextTriggers(text, triggers);
       // argumentText is what the model reads; text keeps its annotation offsets (person mentions).
       const message = { ...item.message, argumentText: stripped,

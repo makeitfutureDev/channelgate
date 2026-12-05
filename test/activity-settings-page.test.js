@@ -101,6 +101,16 @@ test("General offers the pending-decision summaries switch with the configured t
   assert.equal(status.textContent, "Pending-decision summaries are off.");
 });
 
+test("the voice-clip card names no single chat system and shows where it works", async () => {
+  const reach = "Works on Slack in any thread; on Google Chat and Microsoft Teams in channel and space threads, once an administrator has turned on delivery of messages that do not mention the app.";
+  const { panel } = browser(async () => reply(snapshot({ general: { nudges: false, replyMentions: false, voiceAutoStart: false, followupDigests: false,
+    followupDigestSchedule: { available: true, hours: [], timeZone: "" }, voiceAutoStartReach: reach } })));
+  await flush();
+  assert.ok(find(panel, "p", "When you reply with a voice clip in a thread where the agent answered last, it starts without an @mention or reaction. Never on top-level messages or in direct messages, never when the clip mentions someone, and never when another agent spoke after it."));
+  assert.ok(find(panel, "p", reach));
+  assert.ok(!panel.all().some((n) => /Slack thread/.test(String(n.textContent || n.text || ""))), "no Slack-only promise");
+});
+
 test("a refused save keeps the form and the non-secret fields, empties the write-only value, and shows the reason beside it", async () => {
   const { panel, nav, requests } = browser(async (url, options) => options.method === "POST"
     ? reply({ error: "\"PATH\" is reserved.", field: "name" }, 400) : reply(snapshot()), { hash: "#variables" });

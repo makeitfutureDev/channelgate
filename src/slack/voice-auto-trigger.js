@@ -1,16 +1,34 @@
-// Voice auto-start: a person who opted in (`voiceAutoStart` on their own user record, off by
-// default) can send a voice clip as a reply in a thread THIS agent is already working in, and the
-// agent starts without an @mention or a 🤖 reaction. It never applies to a top-level channel
-// message (that would answer every clip anyone posts), never to a DM (DMs already need no
-// mention), and never in a thread where another agent spoke last — two agents in one thread must
-// not both pick up the same clip.
-import { isAudioFile } from "../gateway/transcribe.js";
-import { userVoiceAutoStartEnabled } from "../config/user-preferences.js";
+// Voice auto-start on Slack: a person who opted in (`voiceAutoStart` on their own user record, off
+// by default) can send a voice clip as a reply in a thread THIS agent is already working in, and
+// the agent starts without an @mention or a 🤖 reaction. The rule is the shared one
+// (src/platforms/voice-auto-start.ts): never a top-level channel message (that would answer every
+// clip anyone posts), never a DM (DMs already need no mention), and never a thread where another
+// agent spoke last — two agents in one thread must not both pick up the same clip. This file only
+// describes a Slack event in the rule's terms and answers "who spoke last" from Slack's own thread
+// replies, which also show other apps' posts. Who may talk is checked right after, by the
+// pipeline's own admission (message-pipeline.js), as for a mention.
+import { decideVoiceAutoStart, isVoiceClipCandidate } from "../platforms/voice-auto-start.ts";
 import { isOwnSlackPost } from "../gateway/slack-own-posts.ts";
 
 const SCAN_PAGE = 200; // Slack's recommended conversations.replies page size
 const SCAN_MAX_PAGES = 5; // bounded walk; a longer thread fails closed (mention to engage)
 const USER_MENTION_RE = /<@[UW][A-Z0-9]+(?:\|[^>]*)?>/;
+
+// A Slack message event in the shared rule's terms. Only a plain message or a file share is a new
+// message; any `<@U…>` token in its text is a mention of a person (a mention of this bot would
+// already have started it).
+function slackVoiceClipFacts(event) {
+  return {
+    platform: "slack",
+    userId: String(event.user || ""),
+    fromApp: Boolean(event.bot_id || event.app_id),
+    newMessage: [undefined, "file_share"].includes(event.subtype),
+    isDM: event.channel_type === "im",
+    threadReply: Boolean(event.thread_ts) && event.thread_ts !== event.ts,
+    mentionsPerson: USER_MENTION_RE.test(String(event.text || "")),
+    attachments: Array.isArray(event.files) ? event.files.map((file) => ({ name: file?.name || file?.path, contentType: file?.mimetype })) : [],
+  };
+}
 
 /**
  * Cheap, synchronous shape check: is this an un-mentioned voice-clip reply inside a channel or
@@ -18,13 +36,7 @@ const USER_MENTION_RE = /<@[UW][A-Z0-9]+(?:\|[^>]*)?>/;
  */
 export function isVoiceAutoStartCandidate(event = {}) {
   if (!event || typeof event !== "object") return false;
-  if (!event.user || event.bot_id || event.app_id) return false;
-  if (event.channel_type === "im") return false;
-  if (![undefined, "file_share"].includes(event.subtype)) return false;
-  if (!event.thread_ts || event.thread_ts === event.ts) return false;
-  // A clip that @mentions a person is addressed to that person, not to the agent.
-  if (USER_MENTION_RE.test(String(event.text || ""))) return false;
-  return Array.isArray(event.files) && event.files.some((file) => isAudioFile(file));
+  return isVoiceClipCandidate(slackVoiceClipFacts(event));
 }
 
 /**
@@ -59,7 +71,9 @@ export async function isLatestAgentInThread(client, { channelId, threadTs, botUs
 /** Should this un-mentioned message start a turn under the author's voice auto-start setting? */
 export async function shouldAutoStartVoice(event, client, { botUserId = "", loadUser } = {}) {
   if (!botUserId || !isVoiceAutoStartCandidate(event)) return false;
-  const user = typeof loadUser === "function" ? await loadUser(event.user).catch(() => null) : null;
-  if (!userVoiceAutoStartEnabled(user)) return false;
-  return isLatestAgentInThread(client, { channelId: event.channel, threadTs: event.thread_ts, botUserId, excludeTs: event.ts });
+  const decision = await decideVoiceAutoStart(slackVoiceClipFacts(event), {
+    loadUser,
+    agentAnsweredLast: () => isLatestAgentInThread(client, { channelId: event.channel, threadTs: event.thread_ts, botUserId, excludeTs: event.ts }),
+  });
+  return decision.start;
 }

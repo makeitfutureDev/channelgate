@@ -29,11 +29,15 @@ export function makeInbound({
   conversationName = "",
   kind = "channel",
   threadKey = "",
+  // The message is a reply INSIDE a thread (not the message that started it, not a flat chat).
+  threadReply = false,
   messageId = "",
   replyToId = "",
   userId = "",
   userName = "",
   userEmail = "",
+  // The author is an app or bot (another agent), not a person.
+  fromApp = false,
   text = "",
   // Optional engine-only source and provider mention metadata. `text` remains the control input.
   promptText = null,
@@ -62,12 +66,14 @@ export function makeInbound({
     // A platform-native thread handle (Chat thread name, Teams reply-chain id) or "" for a flat
     // conversation. The gateway's session key is derived from it, never parsed out of it.
     threadKey: String(threadKey || ""),
+    threadReply: threadReply === true,
     messageId: String(messageId || ""),
     // A quoted message ID, distinct from a native thread address.
     replyToId: String(replyToId || ""),
     userId: String(userId || ""),
     userName: String(userName || ""),
     userEmail: String(userEmail || ""),
+    fromApp: fromApp === true,
     text: String(text || ""),
     promptText: promptText == null ? null : String(promptText),
     mentions: Array.isArray(mentions) ? mentions : [],

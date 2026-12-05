@@ -91,6 +91,19 @@ export const CAPABILITY_SPEC = Object.freeze({
   // RSC `ChannelMessage.Read.Group` grant, Chat only delivers what the app is @-mentioned in
   // (outside DMs). Gating logic must not assume it can see everything.
   seesUnmentionedMessages: { default: false },
+  // How a person's voice message reaches the gateway: "audio-attachments" = as an audio file on
+  // the message (a voice clip), recognized by its content type or file extension through the one
+  // shared check (gateway/transcribe.js isAudioFile on the inbound attachment record); "none" =
+  // not at all.
+  voiceClips: { default: "none", values: ["none", "audio-attachments"] },
+  // Does a person's reply INSIDE a thread, with its attachments, reach the gateway when it does
+  // not mention the app? What voice auto-start needs (./voice-auto-start.ts):
+  //   "always"             — every thread reply is delivered (Slack)
+  //   "all-message-events" — only once an administrator turned on the surface's delivery of
+  //                          unmentioned messages (Teams: the RSC message permissions; Google
+  //                          Chat: the Workspace Events subscriptions of setup step 8)
+  //   "none"               — never
+  unmentionedThreadReplies: { default: "none", values: ["none", "always", "all-message-events"] },
   // A reply under one of the bot's own unattended posts (a schedule result, a reminder, a digest,
   // a nudge, a background report) — in that post's thread, or quoting it in a flat chat — is
   // admitted without a mention and continues the post's session (src/platforms/own-posts.ts). The

@@ -162,6 +162,10 @@ export const slackAdapter = validatePlatformAdapter({
     snippets: true,
     attachmentsIn: "full",
     seesUnmentionedMessages: true,
+    // Voice clips are audio files (`audio/webm` and friends); every thread reply reaches the
+    // channel's message stream, so voice auto-start needs no setup here.
+    voiceClips: "audio-attachments",
+    unmentionedThreadReplies: "always",
     ownPostReplies: false,
     personaPosts: true, // chat:write.customize; a refused override falls back to the plain line
     mentionSyntax: "slack",

@@ -23,6 +23,7 @@ import { MAX_KEYS_PER_USER, addSshKey, exportHostAuthorizedKeys, listSshKeys, re
 import { logEvent } from "../util/logger.js";
 import { DEFAULT_MUTE_PHRASES, DEFAULT_UNMUTE_PHRASES } from "./voice/mute-words.ts";
 import { unmuteListenerAvailable } from "./voice/unmute-listener.ts";
+import { voiceAutoStartReach } from "../platforms/voice-auto-start.ts";
 
 export class UserSettingsError extends Error {
   constructor(message, { status = 400, field = "" } = {}) {
@@ -99,7 +100,9 @@ export async function userSettingsSnapshot(userId) {
     general: { nudges: userNudgesEnabled(user),
       followupDigests: userFollowupDigestsEnabled(user),
       followupDigestSchedule: { available: getFollowupRemindersEnabled(), hours: getFollowupDigestHours(), timeZone: getFollowupTimeZone() },
-      replyMentions: userReplyMentionsEnabled(user), voiceAutoStart: userVoiceAutoStartEnabled(user) },
+      replyMentions: userReplyMentionsEnabled(user), voiceAutoStart: userVoiceAutoStartEnabled(user),
+      // Where starting on voice clips works, said from the chat systems' declared capabilities.
+      voiceAutoStartReach: voiceAutoStartReach() },
     // How the voice talks to this person on a call (gateway/voice/calls.js). Plain preferences,
     // nothing secret; the closed sets travel with the values so the page offers exactly them.
     voice: { ...userVoicePreferences(user), styles: [...VOICE_STYLES], patience_options: [...VOICE_PATIENCE], task_speeds: [...VOICE_TASK_SPEED_CHOICES], providers: voiceProvidersView(), minutes: voiceProviderState().chatgpt ? voiceMinutesView({ ownerId: userId }) : null, limits: { language: VOICE_LANGUAGE_MAX, instructions: VOICE_INSTRUCTIONS_MAX, phrases: VOICE_PHRASES_MAX }, defaultPhrases: { mute: [...DEFAULT_MUTE_PHRASES], unmute: [...DEFAULT_UNMUTE_PHRASES] }, unmuteListener: unmuteListenerAvailable() },

@@ -192,6 +192,8 @@ export function normalizeMessage({ message, space, appCommand = false }, { botUs
     conversationName: String(space?.displayName || spaceName),
     kind,
     threadKey: resolveThreadKey({ kind, threadName, seen }),
+    // Chat's own flag: the message answers inside a thread rather than starting one.
+    threadReply: kind !== "dm" && message?.threadReply === true,
     messageId: String(message?.name || ""),
     replyToId: isMessageName(quoted) && quoted.startsWith(`${spaceName}/messages/`) ? quoted : '',
     // The email is the identity an operator recognizes and the one that matches a gateway user
@@ -199,6 +201,7 @@ export function normalizeMessage({ message, space, appCommand = false }, { botUs
     userId: String(sender.email || sender.name || ""),
     userName: String(sender.displayName || sender.email || ""),
     userEmail: String(sender.email || ""),
+    fromApp: String(sender.type || "").toUpperCase() === "BOT",
     sentAt: message?.lastUpdateTime || message?.createTime,
     text,
     mentions: (message?.annotations || []).filter(a => a?.type === "USER_MENTION").flatMap(a => {

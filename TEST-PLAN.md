@@ -1,5 +1,68 @@
 # ChannelGate — Test Plan
 
+## Voice clips start the agent on every chat system (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/voice-auto-start.test.js test/voice-auto-start-slack-characterization.test.js test/voice-auto-trigger.test.js test/own-post-replies.test.js test/googlechat-text-triggers.test.js test/activity-settings-page.test.js test/user-settings.test.js test/personal-settings.test.ts test/personal-settings-characterization.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `voice-auto-start-slack-characterization` (run against the Slack-only rule before it moved,
+  then against the shared one): 28 event shapes answer the same, and the order holds (the setting
+  is read before any Slack call; a non-candidate costs no lookup; no bot id asks nothing).
+- [x] `voice-auto-start`: the declared capabilities (an undeclared adapter reads `none`, an unknown
+  value is refused); every refusal of the shared rule (no author, app author, edit, direct
+  message, top-level, person mention, no audio, video, setting off, may not talk, agent not last)
+  and that the setting is read before the thread and access ports; Teams and Google Chat
+  normalization of `threadReply` and `fromApp`; the speaker records (per thread, another app
+  after, the agent again, age, bound); Teams intake with both engines: off → `not-mentioned` and
+  nothing posted, on → the turn runs in the clip's thread, then top-level, unanswered thread, no
+  audio, person mention, edit and an un-approved person each refused without any post, another
+  app's post blocks the next clip until the agent answers again; a channel narrowed to admins
+  refuses a member's clip silently; Google Chat through Workspace Events → transport → durable
+  inbox → intake: off → handed in and not run, on → run with no pretended mention, top-level clip
+  and a reply without audio never handed in, another app's post blocks the next clip.
+- [x] `voice-auto-trigger` (unchanged): Slack intake with both fake engine CLIs.
+- [ ] Live — **not yet executed**. One owned private test conversation per chat system and engine
+  (Claude Code and Codex separately), local Whisper installed and on, an approved member account
+  with **Start on voice clips in agent threads** off. Teams: the app holds RSC
+  `ChannelMessage.Read.Group` (all-message setup, `docs/PLATFORMS.md`) and *Read group and
+  channel files from allowed drives* covers the team's drive. Google Chat: Workspace Events set up
+  (setup step 8, status `reactions N/M spaces`). Capture permalinks, the engine and the
+  `voice_auto_start` event row for each pass.
+  1. **Slack, Claude Code / Codex.** Mention the agent in the test channel: `Reply exactly
+     VOICE_AUTO_ROOT`. After it answers, reply in that thread with a voice clip saying "Reply
+     exactly VOICE_AUTO_OK", no mention. Pass: no transcript, no reply. Turn the setting on
+     (Activity → Settings), send the same clip. Pass: the transcript posts in the thread, then
+     one answer containing `VOICE_AUTO_OK` from the selected engine.
+  2. **Microsoft Teams channel, Claude Code / Codex.** Same steps in a channel thread (the clip
+     recorded or uploaded as an `.m4a` file in the reply box). Pass: off → nothing; on → the
+     transcript, then `VOICE_AUTO_OK` in the same reply chain. Then post the clip as a new channel
+     message (not a reply). Pass: no answer.
+  3. **Google Chat space, Claude Code / Codex.** Same steps in a space thread (a voice message or
+     an uploaded audio file as a reply in the thread). Pass: off → nothing; on → the transcript,
+     then `VOICE_AUTO_OK` in the thread. Post the clip as a new top-level message. Pass: no
+     answer.
+  4. **Every chat system:** with the setting on, add a caption mentioning a colleague to the
+     clip. Pass: no answer. In a thread where another agent app posted after this agent's
+     answer, send the clip. Pass: no answer (Teams: only where Teams delivered the other app's
+     post).
+  5. **Every chat system:** an account that is not an approved user turns the setting on (Slack
+     App Home) and sends a clip in the agent's thread. Pass on Teams and Google Chat: no answer
+     and no refusal posted. Slack: the usual access reply (unchanged behaviour).
+  6. **Without the delivery setup** (Teams without the RSC grant; Google Chat without the reaction
+     events topic), setting on, a clip in the agent's thread. Pass: no answer; a mention with the
+     clip still works.
+  7. **Activity → Settings:** the *Start on voice clips in agent threads* card names no single chat
+     system in its description and lists where it works (Slack in any thread; Microsoft Teams and
+     Google Chat once an administrator turned on delivery of messages that do not mention the
+     app). `/my voice-clips` answers privately on each chat system.
+- QA registry (owed, not yet done): cases 1 to 7 exist only here. Whoever lands the wave adds
+  them to the QA registry for Claude Code and for Codex, once per chat system.
+
 ## A person's own settings: one writer on every door (0.7.1, 2026-12-05)
 
 Automated:
