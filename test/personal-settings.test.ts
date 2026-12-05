@@ -1,0 +1,255 @@
+// A person's own settings on the settings layer (src/gateway/settings/personal.ts): only the
+// person changes them, a key never leaves the layer, a shared surface takes no key, `/my` answers
+// only privately, and the voice changes none of them. What each door stores and audits is
+// test/personal-settings-characterization.test.ts.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ensureTestEnv } from "./helpers.js";
+
+ensureTestEnv();
+type Loose = Record<string, any>;
+const store = await import("../src/config/store.js") as unknown as { setUser(id: string, patch: Loose): Promise<Loose>; getUser(id: string): Promise<Loose | null> };
+const { saveSettings } = await import("../src/config/settings.js") as unknown as { saveSettings(patch: Loose): void };
+const { getDb } = await import("../src/db/index.js") as unknown as { getDb(): { prepare(sql: string): { all(...args: unknown[]): Loose[] } } };
+const { describeSettings, changeSettings } = await import("../src/gateway/settings/service.ts");
+const { PERSONAL_SETTINGS, PERSONAL_TOGGLES, NOT_BY_VOICE, NOT_HANDED_ON } = await import("../src/gateway/settings/personal.ts");
+const { personalDoor } = await import("../src/gateway/personal-settings.ts");
+const { myCommandText, MY_SETTING_NAMES } = await import("../src/gateway/my-command.ts");
+const { dispatchPersonalCommand } = await import("../src/gateway/chat-home.ts");
+const { MY_COMMAND, PERSONAL_COMMAND, SHARED_PERSONAL_COMMAND } = await import("../src/gateway/personal-commands.ts");
+const { createVoiceSettings, voiceSettingKeys, VOICE_SETTINGS_RULE } = await import("../src/gateway/voice/settings-tools.ts");
+const { personalSettingsCardRows } = await import("../src/platforms/personal-settings-card.ts");
+const { register: registerSettingsTools } = await import("../src/mcp/tools/settings.ts");
+const { handleCatalogAction } = await import("../src/platforms/msteams/settings-catalog.js") as unknown as { handleCatalogAction(action: string, data: Loose, ctx: Loose, ui: unknown): Promise<unknown> };
+import type { DoorContext, SettingActor } from "../src/gateway/settings/types.ts";
+
+const MINE = "U0PSMINE", OTHER = "U0PSOTHER", PENDING = "U0PSPENDING";
+const TOKEN = "ak_personal_settings_secret_0042";
+const door = (kind: DoorContext["door"], actor: Partial<SettingActor> & { accountId: string }, surface: "private" | "shared" = "private"): DoorContext =>
+  personalDoor({ door: kind, source: `test-${kind}`, accountId: actor.accountId, surface, ...(actor.principal ? { principal: actor.principal } : {}),
+    ...(actor.trusted === false ? { trusted: false } : {}), ...(actor.origin ? { origin: actor.origin } : {}) });
+const change = (d: DoorContext, changes: Record<string, unknown>, userId = "") =>
+  changeSettings({ target: userId ? { userId } : {}, scope: "person", changes: Object.entries(changes).map(([key, value]) => ({ key, value })) }, d);
+const eventRows = () => getDb().prepare("SELECT event, author, data FROM events ORDER BY id").all();
+
+test.beforeEach(async () => {
+  saveSettings({ composioMode: "personal" });
+  await store.setUser(MINE, { name: "Mine", approved: true, replyMentions: false, nudges: false, composioToken: "", composioTokenLabel: "" });
+  await store.setUser(OTHER, { name: "Other", approved: true, replyMentions: false, composioToken: "other-token-kept", composioTokenLabel: "theirs" });
+  await store.setUser(PENDING, { name: "Pending", approved: false, replyMentions: false });
+});
+
+test("every personal setting is the person's own: scope person, authority self, never by voice", () => {
+  assert.ok(PERSONAL_SETTINGS.length >= 15);
+  for (const definition of PERSONAL_SETTINGS) {
+    assert.deepEqual([...definition.scopes], ["person"], definition.key);
+    assert.equal(definition.group, "personal", definition.key);
+    assert.deepEqual(definition.doors.voice, { excluded: NOT_HANDED_ON, anyIntermediary: true }, definition.key);
+  }
+  assert.deepEqual(voiceSettingKeys().filter((key) => key.startsWith("personal.")), []);
+  assert.match(VOICE_SETTINGS_RULE, /none of the caller's own settings[\s\S]*\/my/);
+});
+
+test("only the person changes their own settings: another account, the run API, an agent and an unvouched run are refused", async () => {
+  // A change naming another account is refused; with no account named it is the actor's own.
+  assert.equal((await change(door("menu", { accountId: MINE }), { "personal.replyMentions": true }, OTHER)).ok, false);
+  assert.equal((await store.getUser(OTHER))?.replyMentions, false);
+  assert.equal((await change(door("menu", { accountId: MINE }), { "personal.replyMentions": true })).ok, true);
+  assert.equal((await store.getUser(MINE))?.replyMentions, true);
+  // A read for another returns the reader's own.
+  const read = await describeSettings({ userId: OTHER }, door("menu", { accountId: MINE }), { scope: "person", keys: ["personal.replyMentions"] });
+  assert.equal(read[0].value, true);
+  for (const [name, actor] of [
+    ["run API", { accountId: "api", principal: "api" as const, origin: "api_foreground" as const }],
+    ["agent", { accountId: "agent:elsewhere", principal: "agent" as const, origin: "slack_foreground" as const }],
+    ["unvouched", { accountId: OTHER, trusted: false, origin: "slack_foreground" as const }],
+  ] as const) {
+    const result = await change(door("tool", actor), { "personal.replyMentions": true });
+    assert.equal(result.ok, false, name);
+  }
+  assert.equal((await store.getUser(OTHER))?.replyMentions, false);
+  // A run nobody started changes nothing (owner decision 16).
+  const scheduled = await change(door("tool", { accountId: MINE, origin: "schedule" as never }), { "personal.replyMentions": false });
+  assert.equal(scheduled.ok, false);
+  // The admin dashboard changes another person's reminders, and the audit names the console.
+  const admin: DoorContext = { door: "admin", source: "admin-ui", surface: "private", actor: { accountId: "", principal: "admin-console", trusted: true }, admission: async () => {} };
+  assert.equal((await change(admin, { "personal.nudges": true }, OTHER)).ok, true);
+  assert.equal((await store.getUser(OTHER))?.nudges, true);
+  // …but not what only the person's own page changes.
+  const refused = await change(admin, { "personal.voiceAutoStart": true }, OTHER);
+  assert.equal(refused.ok, false);
+});
+
+test("a key never leaves the layer: views, outcomes, read-back and audit rows say only set or not set", async () => {
+  const result = await change(door("menu", { accountId: MINE }), { "personal.composioToken": TOKEN, "personal.composioLabel": "Work" });
+  assert.equal(result.ok, true);
+  assert.equal((await store.getUser(MINE))?.composioToken, TOKEN);
+  for (const kind of ["tool", "command", "menu", "activity"] as const) {
+    const views = await describeSettings({}, door(kind, { accountId: MINE, origin: "slack_foreground" as never }, "private"), { scope: "person" });
+    assert.doesNotMatch(JSON.stringify(views), new RegExp(TOKEN), kind);
+  }
+  // The tool and the typed command show no last four characters either.
+  const tool = (await describeSettings({}, door("tool", { accountId: MINE, origin: "slack_foreground" as never }, "private"), { scope: "person", keys: ["personal.composioToken"] }))[0];
+  assert.deepEqual(tool.value, { configured: true });
+  assert.equal(tool.last4, undefined);
+  assert.doesNotMatch(JSON.stringify(result), new RegExp(TOKEN));
+  assert.doesNotMatch(JSON.stringify(eventRows()), new RegExp(TOKEN));
+});
+
+test("a shared surface lists no key and refuses one, but a removal works there", async () => {
+  const shared = door("menu", { accountId: MINE }, "shared");
+  assert.equal((await describeSettings({}, shared, { scope: "person" })).some((view) => view.key === "personal.composioToken"), false);
+  const refused = await change(shared, { "personal.composioToken": TOKEN });
+  assert.equal(refused.ok, false);
+  assert.equal((await store.getUser(MINE))?.composioToken, "");
+  await store.setUser(MINE, { composioToken: TOKEN, composioTokenLabel: "Work" });
+  assert.equal((await change(shared, { "personal.composioToken": "" })).ok, true);
+  assert.deepEqual([(await store.getUser(MINE))?.composioToken, (await store.getUser(MINE))?.composioTokenLabel], ["", ""]);
+});
+
+test("Composio's SDK mode refuses a personal key on every door", async () => {
+  saveSettings({ composioMode: "sdk" });
+  for (const kind of ["menu", "activity", "tool"] as const) {
+    const result = await change(door(kind, { accountId: MINE, origin: "slack_foreground" as never }), { "personal.composioToken": TOKEN });
+    assert.equal(result.ok, false, kind);
+    if (!result.ok) assert.match(result.refusal.text, /SDK mode/, kind);
+  }
+  assert.equal((await store.getUser(MINE))?.composioToken, "");
+});
+
+test("the voice changes no personal setting, by its own tool or through a task it hands on", async () => {
+  const voice = createVoiceSettings({ admit: async (_call: unknown, bound: unknown) => bound } as never);
+  const call = { bound: { actor: { userId: MINE }, channelId: "C0PSVOICE", slug: "ps-voice", threadTs: "1.000" }, transcript: [] };
+  assert.deepEqual(await voice.change(call as never, "id-1", { scope: "thread", setting: "personal.replyMentions", value: "on" }), { changed: false, say: NOT_BY_VOICE });
+  // A spoken task reaches the tool door with the call's origin: the stricter voice rule applies.
+  // So does a request handed on from the person's direct message, in words that do not claim a call.
+  for (const origin of ["voice_call", "dm_request"]) {
+    const delegated = await change(door("tool", { accountId: MINE, origin: origin as never }), { "personal.replyMentions": true });
+    assert.equal(delegated.ok, false, origin);
+    if (!delegated.ok) assert.equal(delegated.refusal.text, NOT_HANDED_ON, origin);
+  }
+  assert.equal((await store.getUser(MINE))?.replyMentions, false);
+});
+
+test("/my lists, shows and changes the person's own settings, refuses a key and an unapproved account", async () => {
+  assert.ok(MY_COMMAND.test("/my") && MY_COMMAND.test("/my reminders off") && PERSONAL_COMMAND.test("/my x") && SHARED_PERSONAL_COMMAND.test("/MY"));
+  assert.equal(MY_COMMAND.test("/mystery"), false);
+  for (const key of Object.values(MY_SETTING_NAMES)) assert.ok(PERSONAL_SETTINGS.some((definition) => definition.key === key), key);
+  const listed = await myCommandText({ actor: MINE, text: "/my" });
+  assert.match(listed, /`reminders` — Quiet-thread reminders: off/);
+  assert.match(listed, /`mentions` — Mention me in replies: off \(on\/off\)/);
+  assert.match(await myCommandText({ actor: MINE, text: "/my mentions on" }), /Changed for you — Mention me in replies/);
+  assert.equal((await store.getUser(MINE))?.replyMentions, true);
+  assert.match(await myCommandText({ actor: MINE, text: "/my voice-style nope" }), /Choose a style/);
+  const typedKey = await myCommandText({ actor: MINE, text: `/my composio ${TOKEN}` });
+  assert.match(typedKey, /never typed in a message[\s\S]*delete the message that contained the key/);
+  assert.equal(typedKey.includes(TOKEN), false);
+  assert.equal((await store.getUser(MINE))?.composioToken, "");
+  assert.match(await myCommandText({ actor: MINE, text: "/my wat on" }), /don't know a setting called `wat`/);
+  assert.match(await myCommandText({ actor: PENDING, text: "/my mentions on" }), /approved users/);
+  assert.equal((await store.getUser(PENDING))?.replyMentions, false);
+});
+
+test("/my is answered only privately: with no private path nothing is changed and the conversation hears only where to ask", async () => {
+  const shared: string[] = [];
+  const handled = await dispatchPersonalCommand({ platform: "msteams", actor: MINE, text: "/my mentions on", privately: { where: "none", send: async () => null } as never },
+    async (text) => { shared.push(text); });
+  assert.equal(handled, true);
+  assert.deepEqual(shared, ["I answer `/my` only privately. Send `/my` in your personal chat with me."]);
+  assert.equal((await store.getUser(MINE))?.replyMentions, false);
+  const sent: string[] = [];
+  await dispatchPersonalCommand({ platform: "msteams", actor: MINE, text: "/my mentions on",
+    privately: { where: "direct-message", send: async (text: string) => { sent.push(text); return { where: "direct-message", conversationId: "dm", messageId: "1", text }; } } as never },
+    async (text) => { shared.push(text); });
+  assert.match(sent[0], /Changed for you/);
+  assert.equal(shared.at(-1), "📬 I sent your `/my` answer to our personal chat.");
+  assert.equal((await store.getUser(MINE))?.replyMentions, true);
+  // A private path that then fails: the conversation hears that a change was made, never which.
+  const lost = { where: "direct-message", send: async () => null } as never;
+  await dispatchPersonalCommand({ platform: "msteams", actor: MINE, text: "/my mentions off", privately: lost }, async (text) => { shared.push(text); });
+  assert.equal((await store.getUser(MINE))?.replyMentions, false);
+  assert.match(shared.at(-1)!, /^I made the change you asked for with `\/my`, but I couldn’t reach you privately/);
+  assert.doesNotMatch(shared.at(-1)!, /Mention/);
+  // Nothing changed (a read, or the same value): the plain words.
+  await dispatchPersonalCommand({ platform: "msteams", actor: MINE, text: "/my mentions off", privately: lost }, async (text) => { shared.push(text); });
+  assert.match(shared.at(-1)!, /^I couldn’t reach you privately, so I did not answer `\/my` here/);
+});
+
+test("the agent's settings tools list and change the requester's own settings, a key only in their own direct message", async () => {
+  const tools = new Map<string, (args: Loose) => Promise<Loose>>();
+  const ctx = (meta: Loose | null) => ({ channelId: "C0PSTOOL", slug: "ps-tool", createdBy: MINE, threadKey: "1.000", origin: "slack_foreground", toolset: "full",
+    principalTrusted: true, requireChannelAccess: async () => true, loadMeta: async () => meta, text: (message: string) => ({ content: [{ type: "text" as const, text: message }] }) });
+  const fake = (into: Map<string, (args: Loose) => Promise<Loose>>) => ({ registerTool: (name: string, _d: unknown, handler: (args: Loose) => Promise<Loose>) => into.set(name, handler) });
+  registerSettingsTools(fake(tools) as never, ctx({ isDM: false, type: "channel" }) as never);
+  const changed = await tools.get("change_setting")!({ key: "personal.replyMentions", value: "on" });
+  assert.match(changed.content[0].text, /Changed for you — Mention me in replies/);
+  assert.equal((await store.getUser(MINE))?.replyMentions, true);
+  assert.match((await tools.get("change_setting")!({ key: "personal.composioToken", value: TOKEN })).content[0].text, /only where nobody else sees it/);
+  const listed = (await tools.get("list_settings")!({})).content[0].text as string;
+  assert.match(listed, /Your own settings[\s\S]*personal\.nudges/);
+  assert.doesNotMatch(listed, /personal\.composioToken/, "a channel lists no key");
+  assert.doesNotMatch(listed, /personal\.composioLabel/, "the label is not the agent's to set");
+  const inDm = new Map<string, (args: Loose) => Promise<Loose>>();
+  registerSettingsTools(fake(inDm) as never, ctx({ isDM: true, type: "im", dmUserId: MINE }) as never);
+  assert.match((await inDm.get("change_setting")!({ key: "personal.composioToken", value: TOKEN })).content[0].text, /Changed for you/);
+  assert.equal((await store.getUser(MINE))?.composioToken, TOKEN);
+});
+
+test("Microsoft Teams and Google Chat cards show the four preferences from the layer and change the clicker's own", async () => {
+  const ui = {
+    heading: (text: string) => ({ heading: text }), text: (text: string) => ({ text }),
+    execute: (title: string, action: string, data = {}) => ({ title, action, data }), buttons: (actions: unknown[]) => ({ buttons: actions }),
+  };
+  const rows = await personalSettingsCardRows({ ownerId: MINE, source: "teams_settings", isShared: false }, ui) as Loose[];
+  assert.equal(rows[0].heading, "My preferences");
+  assert.deepEqual(rows.at(-1)!.buttons.map((button: Loose) => button.data.setting), [...PERSONAL_TOGGLES]);
+  // A shared card shows them too: no preference is a secret.
+  assert.equal((await personalSettingsCardRows({ ownerId: MINE, source: "googlechat_settings", isShared: true, publicCredentials: true }, ui)).length, rows.length);
+  const context: Loose = { ownerId: MINE, isShared: true, publicCredentials: true, source: "googlechat_settings", state: {}, meta: {}, entry: { slug: "ps-card" } };
+  context.authorize = async () => context;
+  await handleCatalogAction("settings.personal.toggle", { setting: "personal.replyMentions", enabled: true }, context, ui);
+  assert.equal((await store.getUser(MINE))?.replyMentions, true);
+  assert.match(context.state.notice, /Mention me in replies is now on|Mention me in replies/);
+  // A key is still refused on that card.
+  await assert.rejects(handleCatalogAction("settings.personal.save", { personalComposioToken: TOKEN }, context, ui), /private browser settings/);
+  assert.equal((await store.getUser(MINE))?.composioToken, "");
+});
+
+test("the admin page saves a person's own settings with the rest of the record, or nothing at all", async () => {
+  const { createUsersRouter } = await import("../src/web/routes/users.js") as unknown as { createUsersRouter(options?: Loose): unknown };
+  const express = (await import("express")).default as unknown as (() => Loose) & { json(): unknown };
+  const http = await import("node:http");
+  const app = express();
+  app.use(express.json());
+  app.use("/api", createUsersRouter());
+  const server = http.createServer(app as unknown as Parameters<typeof http.createServer>[0]);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const put = async (user: string, body: Loose) => {
+    const response = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/users/${user}`,
+      { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return response.status;
+  };
+  try {
+    // A new account is created with its reminders, as before the layer.
+    const fresh = `U0PSNEW${Date.now()}`;
+    assert.equal(await put(fresh, { name: "New", nudges: true }), 200);
+    assert.deepEqual([(await store.getUser(fresh))?.name, (await store.getUser(fresh))?.nudges], ["New", true]);
+    // An existing account: a refused personal change leaves the rest of the save unwritten.
+    saveSettings({ composioMode: "sdk" });
+    assert.equal(await put(MINE, { name: "Renamed", composioToken: TOKEN }), 400);
+    assert.deepEqual([(await store.getUser(MINE))?.name, (await store.getUser(MINE))?.composioToken], ["Mine", ""]);
+    saveSettings({ composioMode: "personal" });
+    assert.equal(await put(MINE, { name: "Renamed", composioToken: TOKEN }), 200);
+    assert.deepEqual([(await store.getUser(MINE))?.name, (await store.getUser(MINE))?.composioToken], ["Renamed", TOKEN]);
+  } finally { await new Promise((resolve) => server.close(resolve)); }
+});
+
+test("the layer's only imports from above it stay leaves: the phrase parser imports nothing", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/gateway/voice/mute-words.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /^\s*(?:import|export)\s[^;]*\sfrom\s/m, "mute-words.ts is imported by the settings layer: it must stay a leaf");
+  assert.doesNotMatch(source, /\bimport\s*\(/);
+  const personal = await readFile(new URL("../src/gateway/settings/personal.ts", import.meta.url), "utf8");
+  const imported = [...personal.matchAll(/^import[^;]*?from\s+"([^"]+)"/gm)].map((match) => match[1]).filter((path) => path.includes("/voice/") || path.includes("/mcp/"));
+  assert.deepEqual(imported.sort(), ["../../mcp/remote-mcp-registry.js", "../voice/mute-words.ts"]);
+});

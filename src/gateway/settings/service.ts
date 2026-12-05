@@ -44,7 +44,8 @@
 // { configured } leaves this file: in a view, an outcome, `expected`, the read-back, a refusal
 // and an audit row. The last four characters appear in a view only, on a private menu, the
 // Activity page and the admin page. On a shared surface the secret is not listed and a change to
-// it is refused.
+// it is refused; only a definition that declares `removableOnShared` may be REMOVED there (a
+// removal enters nothing).
 import type { ChannelSettings } from "../../config/channel-settings.ts";
 import { changeChannelSettings } from "../../config/channel-settings-service.ts";
 import { getChannelEntry, getChannelMeta, setUser } from "../../config/store.js";
@@ -58,6 +59,7 @@ import { SETTINGS, type SettingsRegistry } from "./registry.ts";
 import { accessWriter } from "./access.ts";
 import { policyWriter } from "./policy.ts";
 import { postureWriter } from "./posture.ts";
+import { personalWriter } from "./personal.ts";
 import { runtimeWriter } from "./runtime.ts";
 import { sessionBusy } from "./session-busy.ts";
 import type {
@@ -181,6 +183,9 @@ const isSecret = (definition: SettingDefinition): boolean => definition.kind ===
 /** A definition's value as it may leave the layer. */
 const shown = (definition: SettingDefinition, value: unknown): SettingValue => (isSecret(definition) ? secretState(value) : value as PlainValue);
 const SHARED_SECRET = "A secret can be set only where nobody else sees it: open the settings in a private place.";
+/** A submitted secret that enters nothing, for a definition that lets a shared surface remove it. */
+const removesSecret = (definition: SettingDefinition, raw: unknown): boolean =>
+  definition.removableOnShared === true && (raw === null || (typeof raw === "string" && !raw.trim()));
 const WHERE: Record<SettingScope, string> = { thread: "one session", channel: "a conversation", person: "a person", gateway: "the gateway" };
 const lastFourShownOn = (door: DoorContext): boolean => (door.door === "menu" && door.surface === "private") || door.door === "activity" || door.door === "admin";
 
@@ -190,7 +195,7 @@ async function defaultPost(notice: { channelId: string; sessionKey: string; text
 }
 
 export function createSettingsService(registry: SettingsRegistry = SETTINGS, options: SettingsServiceOptions = {}) {
-  const writers: SettingWriters = { runtime: runtimeWriter, posture: postureWriter, access: accessWriter, policy: policyWriter, ...(options.writers || {}) };
+  const writers: SettingWriters = { runtime: runtimeWriter, posture: postureWriter, access: accessWriter, policy: policyWriter, person: personalWriter, ...(options.writers || {}) };
   const post = options.post || defaultPost;
 
   // ── The target ──────────────────────────────────────────────────────────────────────────────
@@ -342,7 +347,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     if (!definition) return { excluded: `There is no setting called ${JSON.stringify(String(key))}.` };
     const shut = toolDoorRefusal(door);
     if (shut) return { excluded: shut };
-    if (isSecret(definition) && door.surface === "shared") return { excluded: SHARED_SECRET };
+    if (isSecret(definition) && door.surface === "shared" && !(Object.hasOwn(change, "value") && removesSecret(definition, change.value))) return { excluded: SHARED_SECRET };
     const known = ruleWithoutValues(definition, scope, door);
     if (known) return known;
     const at = await resolve(target, scope, door, false);
@@ -393,7 +398,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       if (problem) return refuse({ code: "not-applicable", key: definition.key, text: problem });
       if (isSecret(definition)) {
         if (typeof raw === "string" && raw) unsayable.add(raw);
-        if (door.surface === "shared") return refuse({ code: "door", key: definition.key, text: SHARED_SECRET });
+        if (door.surface === "shared" && !removesSecret(definition, raw)) return refuse({ code: "door", key: definition.key, text: SHARED_SECRET });
       }
       const never = excludedOutright(definition, scope, door);
       if (never) return refuse({ code: "door", key: definition.key, text: never });
@@ -581,7 +586,8 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
         if (done?.notes?.length) effectNotes.push(...done.notes);
         if (done?.session) followed = done.session;
       }
-      if (door.announce && changed.length && channelId) {
+      // A person's own setting is never said in a conversation: it is theirs, and its value may be private text.
+      if (door.announce && changed.length && channelId && scope !== "person") {
         // A notice that cannot be posted does not undo a stored change.
         // In the thread the change was made from, where the door knows it: a conversation's
         // default changed from inside a thread is said there, like the typed command's answer.
@@ -682,7 +688,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       if (!before || !after) return fail({ code: "not-applicable", key: firstKey, text: "That account has no settings yet." });
       if (!wrote) return { ok: true, changed: [], notes };
       for (const { event, fields } of plan.person.events?.(before, after) || []) {
-        await (logEvent as (event: string, fields: Record<string, unknown>) => Promise<void>)(event, { ...fields, via: door.door });
+        await (logEvent as (event: string, fields: Record<string, unknown>) => Promise<void>)(event, { ...fields, via: door.door, source: door.source });
       }
       return { ok: true, changed: await finish(plan.person.outcomes(before, after)), notes };
     }

@@ -76,6 +76,8 @@ test("the modal never pre-fills the stored key, but does carry the label", () =>
 });
 
 test("submitting a valid key saves it for the submitter and re-renders Home", async () => {
+  // The settings layer changes only a person the gateway knows (an account with a record).
+  await setUser("U_HOME_1", { name: "Home One", approved: true });
   const published = [];
   const app = makeApp();
   registerComposioHomeActions(app, { publishHome: async (_client, userId) => published.push(userId) });

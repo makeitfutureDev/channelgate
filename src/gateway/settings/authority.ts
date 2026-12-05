@@ -160,7 +160,8 @@ export function doorRuleOf<V>(definition: SettingDefinition<V>, door: DoorContex
   if (!isDelegatedTool(door)) return rule;
   const delegated = stricterDoorRule(rule, entryRule(definition.doors.voice, at));
   // The voice entry's words speak of a voice call; a delegated turn may come from a direct
-  // message, so the refusal it borrows is worded for any intermediary.
-  return delegated !== rule && delegated !== "open" && "excluded" in delegated ? { excluded: DELEGATED_REFUSAL } : delegated;
+  // message, so the refusal it borrows is worded for any intermediary — unless the setting's own
+  // words already are (`anyIntermediary`).
+  return delegated !== rule && delegated !== "open" && "excluded" in delegated && !delegated.anyIntermediary ? { excluded: DELEGATED_REFUSAL } : delegated;
 }
 export const DELEGATED_REFUSAL = "A request made through another conversation or a call cannot change this setting. Change it in the conversation itself.";

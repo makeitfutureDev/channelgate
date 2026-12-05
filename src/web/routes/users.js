@@ -15,7 +15,8 @@ import { logEvent } from "../../util/logger.js";
 import { cleanAccessGrants } from "./helpers.js";
 import { foreignPersonalSkillError, newForeignPersonalSkillGrants } from "../../gateway/access-grants.js";
 import { getSkill } from "../../gateway/skills/catalog.js";
-import { revokeRemoteMcpsForAuthor } from "../../mcp/remote-mcp-registry.js";
+import { adminActorOf, adminDoor } from "../admin-runtime-door.ts";
+import { prepareSettingsChange } from "../../gateway/settings/service.ts";
 // A person's OWN environment secrets (config/scoped-env.js). Same write-only contract as a
 // channel's: listUserEnv's masked shape is the only thing that may leave the process.
 import { listUserEnv, patchSecretEntry, patchUserEnv } from "../../config/scoped-env.js";
@@ -315,15 +316,24 @@ export function createUsersRouter({ slack, composioInventory = loadComposioInven
       const patch = {};
       if (typeof body.name === "string") patch.name = body.name;
       if (typeof body.isAdmin === "boolean") patch.isAdmin = body.isAdmin;
-      if (typeof body.nudges === "boolean") patch.nudges = body.nudges;
-      if (typeof body.replyMentions === "boolean") patch.replyMentions = body.replyMentions;
-      // Only overwrite tokens when a non-empty value is sent (write-only fields).
-      if (typeof body.composioToken === "string" && body.composioToken.length > 0)
-        patch.composioToken = body.composioToken;
-      if (body.clearComposioToken === true) patch.composioToken = "";
-      // Owner labels (a note for the admin — whose account the token authenticates as). Not secret;
-      // a plain string that always round-trips, with an empty string clearing it.
-      if (typeof body.composioTokenLabel === "string") patch.composioTokenLabel = body.composioTokenLabel.trim();
+      // The person's own settings this page changes — reminders, reply mentions and the personal
+      // Composio account — are the settings layer's (src/gateway/settings/personal.ts): its one
+      // writer, its audit rows naming this console, and on a removal the label and the live relays
+      // go with the token. Only a non-empty token is sent (write-only field); the label is a plain
+      // note that always round-trips, an empty string clearing it.
+      const personal = {
+        "personal.nudges": typeof body.nudges === "boolean" ? body.nudges : undefined,
+        "personal.replyMentions": typeof body.replyMentions === "boolean" ? body.replyMentions : undefined,
+        "personal.composioToken": body.clearComposioToken === true ? "" : typeof body.composioToken === "string" && body.composioToken.length > 0 ? body.composioToken : undefined,
+        "personal.composioLabel": typeof body.composioTokenLabel === "string" ? body.composioTokenLabel : undefined,
+      };
+      const personalChanges = Object.entries(personal).filter(([, value]) => value !== undefined).map(([key, value]) => ({ key, value }));
+      const personalDoorOfReq = adminDoor(adminActorOf(req));
+      const preparePersonal = () => prepareSettingsChange({ target: { userId }, scope: "person", changes: personalChanges }, personalDoorOfReq);
+      if (personalChanges.length) {
+        const checked = await preparePersonal();
+        if ("refusal" in checked) return res.status(400).json({ error: checked.refusal.text, setting: checked.refusal.key });
+      }
       if (body.accessGrants && typeof body.accessGrants === "object" && !Array.isArray(body.accessGrants))
         Object.assign(patch, cleanAccessGrants(body.accessGrants));
 
@@ -347,13 +357,29 @@ export function createUsersRouter({ slack, composioInventory = loadComposioInven
           return res.status(401).json({ error: "Administrator access changed. Sign in again before saving this user." });
         }
       }
+      // The personal change is the one part of this save the layer may still refuse (a stale row,
+      // Composio switched to SDK mode since the check above), so on an existing account it is
+      // made FIRST: a refusal then leaves the whole save unwritten. A settings change never
+      // creates an account, so for a new one the record is written first, as before the layer.
+      const commitPersonal = async () => {
+        const prepared = await preparePersonal();
+        return "refusal" in prepared ? { ok: false, refusal: prepared.refusal } : prepared.commit();
+      };
+      const existed = personalChanges.length ? Boolean(await getUser(userId)) : true;
+      if (personalChanges.length && existed) {
+        const done = await commitPersonal();
+        if (!done.ok) return res.status(400).json({ error: done.refusal.text, setting: done.refusal.key });
+      }
       // An approval decided here is the same write, with the same audit event, as the admin's
       // approval card (config/user-approval.ts).
-      const saved = typeof body.approved === "boolean"
+      let saved = typeof body.approved === "boolean"
         ? await setManualUserApproval(userId, { approved: body.approved, decidedBy: USER_SECRET_ACTOR, source: "admin_ui", patch })
         : await setUser(userId, patch);
-      // Clearing a personal Composio token also revokes its in-flight container relays.
-      if (patch.composioToken === "") revokeRemoteMcpsForAuthor(userId);
+      if (personalChanges.length && !existed) {
+        const done = await commitPersonal();
+        if (!done.ok) return res.status(400).json({ error: done.refusal.text, setting: done.refusal.key });
+      }
+      if (personalChanges.length) saved = { ...saved, ...((await getUser(userId)) || {}) };
       res.json({
         ok: true,
         user: {

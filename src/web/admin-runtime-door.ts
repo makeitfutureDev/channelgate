@@ -275,7 +275,8 @@ const READS = /^\/settings(?:\/options)?\/?$/;
  */
 export function adminConversationSettings(): RequestHandler {
   const resolved = new WeakMap<Request, { target: SettingTarget; door: DoorContext }>();
-  const routes = settingsRoutes(async (req) => resolved.get(req)!);
+  // A conversation's settings only: a person's own are the user editor's (PUT /users/:userId).
+  const routes = settingsRoutes(async (req) => resolved.get(req)!, undefined, { scopes: ["thread", "channel"] });
   return async (req: Request, res: Response, next: NextFunction) => {
     if (req.method !== "GET" || !READS.test(req.path)) return next();
     try {

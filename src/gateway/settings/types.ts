@@ -101,7 +101,12 @@ export type DoorRule =
   | "open"
   | { stricter: AuthorityRule; why: string }
   | { card: "admin" | "manage"; needs: AuthorityRule; why: string }
-  | { excluded: string };
+  /**
+   * `anyIntermediary`: the words already fit a request handed on through any intermediary (a voice
+   * task or a direct-message request), so a delegated tool turn that borrows this voice refusal
+   * keeps them instead of the generic DELEGATED_REFUSAL (./authority.ts).
+   */
+  | { excluded: string; anyIntermediary?: boolean };
 export type DoorEntry = DoorRule | ((at: { scope: SettingScope; from: SettingValue; to: SettingValue }) => DoorRule);
 
 export interface SettingOption { value: string; label: string; note?: string }
@@ -270,6 +275,13 @@ export interface SettingDefinition<V = SettingValue> {
   parse(raw: unknown, ctx: ReadContext): V;
   dependsOn?: readonly string[];
   command?: SettingCommandDeclaration;
+  /**
+   * A secret only: removing it (an empty value) enters nothing, so it is accepted on a shared
+   * surface too. Without this flag a shared surface refuses every change to a secret, removal
+   * included. Declared by the personal Composio account (./personal.ts), whose removal worked
+   * from a shared card and from the agent's tool in a channel before the layer.
+   */
+  removableOnShared?: boolean;
 }
 
 /** The typed command a definition declares (./setting-commands.ts). */

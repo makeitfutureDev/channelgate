@@ -71,7 +71,8 @@ An account exposes Slack actions only if Slack is connected inside it — call t
 an account with no Slack connection it starts a pending authorization instead of answering. If the
 requested account or action is unavailable, explain that exact prerequisite; do not silently act
 as the other account. A requester can connect their personal account from the App Home tab → "Connect my
-Composio key" (or `set_my_composio_token` in a DM); YOUR account is set up by an admin
+Composio key" (or `set_my_composio_token` in their DM with you — in a shared channel it saves
+nothing); YOUR account is set up by an admin
 (`references/administration.md`). There is no separate Slack login beyond these paths.
 
 ## What always works without Composio (bot tools)

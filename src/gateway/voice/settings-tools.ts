@@ -35,6 +35,7 @@
 // reported as stored (its `expected`), an effort alone included: the layer by itself would write
 // that one beside whatever model the thread holds by then.
 import { doorRuleOf } from "../settings/authority.ts";
+import { NOT_BY_VOICE } from "../settings/personal.ts";
 import { SETTINGS, type SettingsRegistry } from "../settings/registry.ts";
 import * as settingsService from "../settings/service.ts";
 import type { DoorContext, PreparedChange, SettingOption, SettingTarget, SettingView } from "../settings/types.ts";
@@ -95,7 +96,7 @@ export function voiceSettingKeys(registry: SettingsRegistry = SETTINGS, scope: V
   return registry.all().filter((definition) => (scope ? open(definition, scope) : open(definition, "thread") || open(definition, "channel"))).map((definition) => definition.key);
 }
 
-export const VOICE_SETTINGS_RULE = "What the current thread runs on (its harness, meaning Claude Code or Codex, its license, model and effort) is read with read_settings and changed with change_setting, never through run_task. The same two tools read and change the DEFAULT of the conversation the call is in (scope conversation): what every thread there runs on unless it has a choice of its own. Use scope conversation only when the caller asked for the conversation, the channel or the default, and always at the top level of a conversation, where no thread is open; otherwise the change is for the thread. change_setting changes nothing on its first call: it answers with a sentence that says what would change. Say that sentence to the caller, wait until they have answered, and only after they said yes call change_setting again with the same scope, setting and value. Never make the second call before the caller answered, and never say a setting changed unless the tool returned changed:true. By voice only these settings can be changed: not a conversation's mode, Auto or network.";
+export const VOICE_SETTINGS_RULE = "What the current thread runs on (its harness, meaning Claude Code or Codex, its license, model and effort) is read with read_settings and changed with change_setting, never through run_task. The same two tools read and change the DEFAULT of the conversation the call is in (scope conversation): what every thread there runs on unless it has a choice of its own. Use scope conversation only when the caller asked for the conversation, the channel or the default, and always at the top level of a conversation, where no thread is open; otherwise the change is for the thread. change_setting changes nothing on its first call: it answers with a sentence that says what would change. Say that sentence to the caller, wait until they have answered, and only after they said yes call change_setting again with the same scope, setting and value. Never make the second call before the caller answered, and never say a setting changed unless the tool returned changed:true. By voice only these settings can be changed: not a conversation's mode, Auto or network, and none of the caller's own settings (reminders, summaries, reply mentions, voice preferences, their Composio account): for those, say they change them on their Activity page or with /my in their direct message with you.";
 
 export function voiceSettingsTools(registry: SettingsRegistry = SETTINGS): readonly Record<string, unknown>[] {
   return Object.freeze([
@@ -275,6 +276,8 @@ export function createVoiceSettings(options: VoiceSettingsOptions) {
     if ("missing" in at) { call.heldSetting = null; return { changed: false, say: at.missing }; }
     const key = typeof args?.setting === "string" ? args.setting.trim() : "", said = typeof args?.value === "string" ? args.value : "";
     if (!key || !said.trim()) { call.heldSetting = null; return { changed: false, say: "Say which setting to change and to what." }; }
+    // A person's own settings are never changed by voice (src/gateway/settings/personal.ts).
+    if (key.startsWith("personal.")) { call.heldSetting = null; return { changed: false, say: NOT_BY_VOICE }; }
     // The scope is part of what was asked: a yes to a thread's change never confirms the conversation's.
     const asked = `${at.scope}\n${key}\n${plain(said)}`;
     const held = call.heldSetting;

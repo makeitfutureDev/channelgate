@@ -7,6 +7,7 @@
 import { createTeamsSettingsContext, buildTeamsSettings, handleTeamsSettings } from '../msteams/settings.js';
 import { toSpaceName } from './connector.js';
 import { adaptiveSettingsToChat, SETTINGS_PAGE_INPUT } from './cards.js';
+import { personalSettingsCardRows } from '../personal-settings-card.ts';
 
 // The pages of Slack's Settings modal, in its order and under its names: [id, title, the shared
 // policy page that renders it, the slice of that page]. A direct message has one member, so it
@@ -22,8 +23,10 @@ export const googleChatSettingsPages = ({ isDM = false, dialog = false } = {}) =
   .filter(([id]) => !(isDM && id === 'access') && !(dialog && id === 'you'));
 // Slack's You page edits a person's own connections and variables in the modal. A Chat card is
 // posted into the space, so the same items live behind the private browser form instead.
-function youPage(ctx, ui) {
-  return { body: [ui.heading('You'), ui.text('Only your runs use these, in every conversation: your own Composio account, your custom connections, your email accounts and your personal variables.'),
+// The person's own on/off preferences are no credential: they are shown and changed here.
+async function youPage(ctx, ui) {
+  return { body: [ui.heading('You'), ...await personalSettingsCardRows(ctx, ui),
+    ui.text('Only your runs use these, in every conversation: your own Composio account, your custom connections, your email accounts and your personal variables.'),
     ui.text('They hold credentials, so they open in your private browser settings and are never shown in this conversation.'),
     ui.buttons([ui.execute('Open my private settings', 'settings.private', { page: 'you' }, 'none')])], actions: [] };
 }

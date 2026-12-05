@@ -9,7 +9,7 @@ import { ensureTestEnv } from "./helpers.js";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const scratch = ensureTestEnv();
-const { getUser, setUser } = await import("../src/config/store.js");
+const { getUser, setUser, upsertChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { mintGatewayCapability } = await import("../src/gateway/mcp-capability.js");
 
 // Allow-all approval stub: this file tests per-tool AUTHZ, not the A3 control-plane approval gate
@@ -61,6 +61,16 @@ async function withGateway(options, fn) {
     await client.close().catch(() => {});
     await transport.close().catch(() => {});
   }
+}
+
+// A person's own settings change through the settings layer's tool door: in a conversation the
+// person may use, and a key only in their own direct message (src/gateway/settings/personal.ts).
+async function ownDirectMessage(author = "U_MCP_CALLER") {
+  const channelId = `D_MCP_${author}`, slug = `mcp-authz-dm-${author.toLowerCase()}`;
+  await setUser(author, { approved: true });
+  await upsertChannelEntry(channelId, { name: slug, type: "im", isDM: true });
+  await saveChannelMeta(slug, { channelId, name: slug, type: "im", isDM: true, dmUserId: author });
+  return mintGatewayCapability({ secret: "authz-test-secret", channelId, slug, authorId: author, threadKey: "1.000", origin: "slack_foreground", engine: "claude" });
 }
 
 function resultText(result) {
@@ -206,7 +216,7 @@ test("set_my_composio_token writes only the signed principal's record", async ()
   await setUser("U_MCP_CALLER", { name: "Caller", composioToken: "caller-old" });
   await setUser("U_MCP_OTHER", { name: "Other", composioToken: "other-unchanged" });
 
-  await withGateway({ author: "U_MCP_CALLER" }, async (client) => {
+  await withGateway({ capability: await ownDirectMessage() }, async (client) => {
     const result = await client.callTool({
       name: "set_my_composio_token",
       arguments: { token: "caller-new-secret" },
@@ -217,12 +227,21 @@ test("set_my_composio_token writes only the signed principal's record", async ()
 
   assert.equal((await getUser("U_MCP_CALLER")).composioToken, "caller-new-secret");
   assert.equal((await getUser("U_MCP_OTHER")).composioToken, "other-unchanged");
+  // In a conversation others read, the key is refused and the person told to delete the message.
+  await setUser("U_MCP_CALLER", { approved: true, composioToken: "" });
+  await withGateway({ author: "U_MCP_CALLER" }, async (client) => {
+    const result = await client.callTool({ name: "set_my_composio_token", arguments: { token: "caller-shared-secret" } });
+    assert.match(resultText(result), /DELETE the Slack message/);
+    assert.doesNotMatch(resultText(result), /caller-shared-secret/);
+  });
+  assert.equal((await getUser("U_MCP_CALLER")).composioToken, "");
 });
 
 test("reply mentions self-service only changes the verified person's preference", async () => {
   await setUser("U_MCP_CALLER", { replyMentions: false });
   await setUser("U_MCP_OTHER", { replyMentions: false });
-  await withGateway({ author: "U_MCP_CALLER" }, async (client) => {
+  const own = await ownDirectMessage();
+  await withGateway({ capability: own }, async (client) => {
     const result = await client.callTool({ name: "set_my_reply_mentions", arguments: { enabled: true } });
     assert.match(resultText(result), /now on for you/);
     const invalid = await client.callTool({ name: "set_my_reply_mentions", arguments: { enabled: "false" } });
@@ -230,7 +249,7 @@ test("reply mentions self-service only changes the verified person's preference"
   });
   assert.equal((await getUser("U_MCP_CALLER")).replyMentions, true);
   assert.equal((await getUser("U_MCP_OTHER")).replyMentions, false);
-  await withGateway({ author: "U_MCP_CALLER" }, async (client) => {
+  await withGateway({ capability: own }, async (client) => {
     await client.callTool({ name: "set_my_reply_mentions", arguments: { enabled: false } });
   });
   assert.equal((await getUser("U_MCP_CALLER")).replyMentions, false);
@@ -239,7 +258,7 @@ test("reply mentions self-service only changes the verified person's preference"
 test("voice auto-start self-service only changes the verified person's preference", async () => {
   await setUser("U_MCP_CALLER", { voiceAutoStart: false });
   await setUser("U_MCP_OTHER", { voiceAutoStart: false });
-  await withGateway({ author: "U_MCP_CALLER" }, async (client) => {
+  await withGateway({ capability: await ownDirectMessage() }, async (client) => {
     const result = await client.callTool({ name: "set_my_voice_auto_start", arguments: { enabled: true } });
     assert.match(resultText(result), /now on for you/);
     const invalid = await client.callTool({ name: "set_my_voice_auto_start", arguments: { enabled: "false" } });

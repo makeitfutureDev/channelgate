@@ -296,9 +296,12 @@ test("the registry fails closed", () => {
 
   // Only a setting with a definition exists: a stored field's name is no key.
   for (const key of ["engine", "model", "adminMode", "constructor", "__proto__", ""]) assert.equal(SETTINGS.get(key), null, key);
-  assert.deepEqual(SETTINGS.all().map((definition) => definition.key), [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT,
+  assert.deepEqual(SETTINGS.inGroup("runtime").map((definition) => definition.key), [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT]);
+  assert.deepEqual(SETTINGS.all().filter((definition) => definition.group !== "runtime" && definition.group !== "personal").map((definition) => definition.key), [
     "posture.mode", "posture.auto", "posture.lean", "posture.network", "posture.skillSwap",
     "access.who", "access.managePolicy", "access.managers", "access.namedUsers", "access.excluded", "policy.approvedHarnesses"]);
+  // Beside them a person's own settings (src/gateway/settings/personal.ts).
+  assert.equal(SETTINGS.all().filter((definition) => definition.group === "personal").length, 15);
   assert.deepEqual(SETTINGS.inGroup("runtime").length, 4);
   // The runtime commands stay declared in the command registry (src/gateway/commands.ts).
   assert.deepEqual(SETTINGS.commands().map((command) => [command.name, command.setting]), [["mode", "posture.mode"], ["auto", "posture.auto"], ["lean", "posture.lean"], ["network", "posture.network"]]);
@@ -464,8 +467,16 @@ test("a secret on a shared surface: the change is refused and the input is not l
     assert.equal(JSON.stringify(refusal).includes(NEW_SECRET), false, door);
     assert.equal((await layer.describeSettings(at, shared)).some((view) => view.key === TOOLBOX_KEY), false, door);
     assert.ok("excluded" in (await layer.doorRuleFor(TOOLBOX_KEY, "channel", at, shared, { value: NEW_SECRET }) as { excluded: string }), door);
+    // Removing it is a change too: refused there unless the definition declares removableOnShared.
+    for (const value of ["", null]) {
+      assert.equal(refusalOf(await layer.changeSettings({ scope: "channel", target: at, changes: [{ key: TOOLBOX_KEY, value }] }, shared)).code, "door", `${door} ${value}`);
+      assert.ok("excluded" in (await layer.doorRuleFor(TOOLBOX_KEY, "channel", at, shared, { value }) as { excluded: string }), `${door} ${value}`);
+    }
   }
   assert.equal((await metaOf(at.slug)).makeToolboxKey, OLD_SECRET);
+  // The one secret that declares it: the personal Composio account.
+  assert.deepEqual(SETTINGS.all().filter((definition) => definition.removableOnShared).map((definition) => definition.key), ["personal.composioToken"]);
+  assert.throws(() => createSettingsRegistry([{ ...SETTINGS.get(RUNTIME_EFFORT)!, removableOnShared: true }]), /removableOnShared is for a secret only/);
 });
 
 test("a secret in a view: { configured } everywhere, the last four characters only on a private menu, Activity and the admin page", async () => {
@@ -544,7 +555,7 @@ test("person scope: a read is the actor's own account whoever the door names; on
   const own = await layer.changeSettings({ scope: "person", target: {}, changes: [{ key: REPLY_MENTIONS, value: true }] }, doorOf("voice", person(PEOPLE.member)));
   assert.equal(own.ok, true);
   assert.equal(((await getUser(PEOPLE.member)) as Loose).replyMentions, true);
-  assert.deepEqual(fx.events("user_setting_changed").at(-1), { event: "user_setting_changed", channel: "", author: PEOPLE.member, slug: "", data: { setting: REPLY_MENTIONS, via: "voice" } });
+  assert.deepEqual(fx.events("user_setting_changed").at(-1), { event: "user_setting_changed", channel: "", author: PEOPLE.member, slug: "", data: { setting: REPLY_MENTIONS, via: "voice", source: "test-voice" } });
   // Somebody else's is refused, never redirected.
   const other = refusalOf(await layer.changeSettings({ scope: "person", target: { userId: PEOPLE.manager }, changes: [{ key: REPLY_MENTIONS, value: false }] }, doorOf("menu", person(PEOPLE.admin))));
   assert.deepEqual([other.code, other.needs], ["authority", "self"]);
@@ -771,6 +782,14 @@ test("the notice line is posted only when the door asks for it, and only for a c
   const channel = await fx.channel({ memory: false });
   await announcing.changeSettings({ scope: "channel", target: channel, changes: [{ key: MEMORY, value: true }] }, doorOf("menu", person(PEOPLE.manager), { announce: true }));
   assert.deepEqual(posted.at(-1), { channelId: channel.channelId, sessionKey: "", text: "Settings changed for this conversation: Memory is now on." });
+
+  // A person's own setting is never said in a conversation, whatever the door asks.
+  const count = posted.length;
+  await setUser(PEOPLE.member, { replyMentions: false });
+  const own = await announcing.changeSettings({ scope: "person", target: { channelId: channel.channelId }, changes: [{ key: REPLY_MENTIONS, value: true }] },
+    doorOf("activity", person(PEOPLE.member), { announce: true }));
+  assert.equal(own.ok && own.changed.length, 1);
+  assert.equal(posted.length, count);
 });
 
 test("the runtime settings: the exact rule of every door at every scope", () => {

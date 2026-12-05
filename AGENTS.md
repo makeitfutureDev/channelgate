@@ -244,9 +244,22 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   There is no second mechanism and no door fact beside it. The two door-specific audit events
   (`thread_runtime_updated`, `channel_runtime_updated`) are retired: a session's change is one
   `thread_setting_changed` row and a conversation's one `channel_meta_changed` row, on every
-  door. The layer never calls `isAuthorized` and imports no chat
-  system, nothing from `src/web/` and nothing from `src/mcp/`. A new setting is a definition and
-  its writer's plan; a new door is a `DoorContext`, never a second copy of a rule.
+  door. A person's OWN settings are the layer's too (`personal.ts`, scope `person`, authority
+  `self`, the voice door shut): reminders, summaries, reply mentions, voice auto-start, the
+  voice preferences and the personal Composio key and label, with ONE writer that stores them,
+  writes their audit events (`via` the door kind, `source` the surface) and, when the key is
+  removed, removes the label and drops the person's live relays. Slack App Home and Settings →
+  You (`src/slack/home-settings-door.ts`), the Teams and Google Chat cards
+  (`src/platforms/personal-settings-card.ts`), the Activity page (`user-settings.js`), the admin
+  user editor, the `set_my_*` / `clear_my_composio_token` tools and `list_settings` /
+  `change_setting` (`personal.*`) and the typed `/my` (`src/gateway/my-command.ts`, answered
+  privately through `chat-home.ts`) reach them through `src/gateway/personal-settings.ts`. The
+  layer never calls `isAuthorized` and imports no chat system, nothing from `src/web/` and
+  nothing from `src/mcp/` except the personal writer's relay revocation
+  (`remote-mcp-registry.js`: a removed key stops in running turns at once). From the voice
+  folder it imports only `voice/mute-words.ts` (the phrase-list parser, a module that imports
+  nothing), never the voice door. A new setting is a
+  definition and its writer's plan; a new door is a `DoorContext`, never a second copy of a rule.
 - `src/gateway/skills/` + `access-grants.js` + `plugin-runtime.js` + `run-grant-artifacts.js` —
   the **skills platform** (`docs/SKILLS.md`): a SQLite catalog of immutable content-hashed
   revisions holding the exact bytes of every file; owners `bundled` / `folder` (the operator's

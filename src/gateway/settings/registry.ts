@@ -7,6 +7,7 @@
 import { ACCESS_SETTINGS } from "./access.ts";
 import { POLICY_SETTINGS } from "./policy.ts";
 import { POSTURE_SETTINGS } from "./posture.ts";
+import { PERSONAL_SETTINGS } from "./personal.ts";
 import { RUNTIME_SETTINGS } from "./runtime.ts";
 import type { SettingDefinition, SettingDoor, SettingValue } from "./types.ts";
 
@@ -20,6 +21,7 @@ function assertDefinition(definition: SettingDefinition): void {
   const unknown = Object.keys(doors).filter((door) => !(SETTING_DOORS as readonly string[]).includes(door));
   if (unknown.length) throw new Error(`Setting ${definition.key} names a door that does not exist: ${unknown.join(", ")}.`);
   if (!definition.scopes?.length) throw new Error(`Setting ${definition.key} declares no scope.`);
+  if (definition.removableOnShared && definition.kind !== "secret") throw new Error(`Setting ${definition.key} is no secret: removableOnShared is for a secret only.`);
 }
 
 /** Declare one setting with its own value type; the registry holds them all alike. */
@@ -56,4 +58,4 @@ export function createSettingsRegistry(definitions: readonly SettingDefinition[]
 export type SettingsRegistry = ReturnType<typeof createSettingsRegistry>;
 
 /** Every setting this build declares. Catalogued settings without a definition exist for no door. */
-export const SETTINGS = createSettingsRegistry([...RUNTIME_SETTINGS, ...POSTURE_SETTINGS, ...ACCESS_SETTINGS, ...POLICY_SETTINGS]);
+export const SETTINGS = createSettingsRegistry([...RUNTIME_SETTINGS, ...POSTURE_SETTINGS, ...ACCESS_SETTINGS, ...POLICY_SETTINGS, ...PERSONAL_SETTINGS]);

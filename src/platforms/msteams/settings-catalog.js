@@ -4,8 +4,9 @@ import { enterpriseFeatureEnabled } from "../../ee/feature-entitlements.js";
 import { listChannelEnv, patchChannelEnv } from '../../config/channel-env.js';
 import { listOrgEnv, listUserEnv, patchOrgEnv, patchUserEnv } from '../../config/scoped-env.js';
 import { getOrgAccessGrants, getComposioMode, getEmailAccountsEnabled } from '../../config/settings.js';
-import { getChannelMeta, getUser, setUser } from '../../config/store.js';
-import { revokeRemoteMcpsForAuthor } from '../../mcp/remote-mcp-registry.js';
+import { getChannelMeta, getUser } from '../../config/store.js';
+import { personalSettingsCardRows, personalCardDoor } from '../personal-settings-card.ts';
+import { changePersonalSettings } from '../../gateway/personal-settings.ts';
 import { effectiveMeta } from '../../gateway/run.js';
 import { resolveMakeToolboxUpdate } from '../../gateway/make-toolbox.js';
 import { assertNewConnectionSelections, connectionListById, connectionListChoice, connectionListChoices, connectionListRows, listAfterToggle, oneConnectionList, selectionForKey, selectionKeyFor } from '../../gateway/connection-selection.ts';
@@ -185,6 +186,8 @@ export async function mailAndPersonalRows(ctx, ui) {
   }
   if (!ctx.isShared) {
     const personal = await getUser(ctx.ownerId);
+    // The person's own preferences, as the settings layer shows them to this door.
+    body.push(...await personalSettingsCardRows(ctx, ui));
     body.push(ui.heading('My connections'),
       ui.text(`Personal Composio: ${personal?.composioToken ? 'Configured' : 'Not configured'}`),
       ui.text('These tokens apply only to your own requests. Leave a field blank to keep its stored value. In SDK mode, a saved Personal-mode Composio token is inactive.'),
@@ -260,7 +263,7 @@ export async function handleCatalogAction(action, data, ctx, _ui) {
     }
     return true;
   }
-  const known = ['settings.variable.save', 'settings.variable.remove', 'settings.connections.save', 'settings.connections.remove', 'settings.personal.save', 'settings.personal.remove', 'settings.email.save', 'settings.email.remove', 'settings.cloud.toggle', 'settings.skills.toggle', 'settings.template'];
+  const known = ['settings.variable.save', 'settings.variable.remove', 'settings.connections.save', 'settings.connections.remove', 'settings.personal.save', 'settings.personal.remove', 'settings.personal.toggle', 'settings.email.save', 'settings.email.remove', 'settings.cloud.toggle', 'settings.skills.toggle', 'settings.template'];
   if (!known.includes(action)) return false;
   const current = await fresh(ctx);
   if (ctx.publicCredentials && ['settings.variable.save', 'settings.connections.save', 'settings.personal.save', 'settings.email.save'].includes(action)) {
@@ -297,23 +300,28 @@ export async function handleCatalogAction(action, data, ctx, _ui) {
     return true;
   }
   if (action.startsWith('settings.personal.')) {
-    if (current.isShared || !current.ownerId) throw new Error('Personal connections require your authenticated settings window.');
-    const patch = {};
-    if (action === 'settings.personal.save') {
-      for (const [input, field] of [['personalComposioToken', 'composioToken']]) {
-        const value = str(data[input]);
-        if (value && value.length < 6) throw new Error('Connection tokens must contain at least six characters.');
-        if (value) patch[field] = value;
-      }
+    // A preference is no secret: its toggle works on a shared card too (Google Chat's You page).
+    if (!current.ownerId || (current.isShared && action !== 'settings.personal.toggle')) throw new Error('Personal connections require your authenticated settings window.');
+    // The settings layer's one writer (src/gateway/settings/personal.ts): a removal takes the
+    // label with the token and drops the live relays; `fresh` re-authorizes at the write.
+    const door = personalCardDoor(current, () => fresh(ctx));
+    let changes;
+    if (action === 'settings.personal.toggle') {
+      if (typeof data.setting !== 'string' || !data.setting.startsWith('personal.')) throw new Error('Choose on or off.');
+      changes = { [data.setting]: data.enabled };
+    } else if (action === 'settings.personal.save') {
+      const value = str(data.personalComposioToken);
+      if (value && value.length < 6) throw new Error('Connection tokens must contain at least six characters.');
+      changes = value ? { 'personal.composioToken': value } : {};
     } else {
-      const field = { composio: 'composioToken' }[data.connection];
-      if (!field) throw new Error('Unknown personal connection.');
-      patch[field] = '';
+      if (data.connection !== 'composio') throw new Error('Unknown personal connection.');
+      changes = { 'personal.composioToken': '' };
     }
-    await setUser(current.ownerId, patch);
-    if (action === 'settings.personal.remove') revokeRemoteMcpsForAuthor(current.ownerId);
-    await record(current, 'user_connections_updated', { connections: Object.keys(patch) });
-    ctx.state.tab = 'mcp'; ctx.state.notice = action === 'settings.personal.save' ? 'Your connections saved.' : 'Your connection removed.';
+    const result = Object.keys(changes).length ? await changePersonalSettings(door, changes) : { ok: true, changed: [] };
+    if (!result.ok) throw new Error(result.refusal.text);
+    ctx.state.tab = 'mcp';
+    ctx.state.notice = action === 'settings.personal.toggle' ? (result.changed.length ? `Saved: ${result.changed.map(outcome => outcome.said).join('; ')}.` : 'Nothing changed.')
+      : action === 'settings.personal.save' ? 'Your connections saved.' : 'Your connection removed.';
     return true;
   }
   if (action === 'settings.variable.save' || action === 'settings.variable.remove') {

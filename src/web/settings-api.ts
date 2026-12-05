@@ -25,7 +25,6 @@ export type SettingsApiService = Pick<settings.SettingsService, "describeSetting
 
 const SCOPES: readonly SettingScope[] = ["thread", "channel", "person", "gateway"];
 const GROUPS: readonly string[] = ["runtime", "posture", "access", "policy", "personal"];
-const scopeOf = (value: unknown): SettingScope | null => (SCOPES.includes(value as SettingScope) ? value as SettingScope : null);
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
 /** What a refusal answers with: the request was wrong (400), not allowed (403), or made on values that moved (409). */
@@ -46,8 +45,14 @@ function plainObject(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-export function settingsRoutes(resolve: SettingsResolver, service: SettingsApiService = settings): Router {
+export interface SettingsRoutesOptions {
+  /** The scopes this page serves; a request for another is refused, and a listing without a scope holds only these. Default: every scope. */
+  scopes?: readonly SettingScope[];
+}
+
+export function settingsRoutes(resolve: SettingsResolver, service: SettingsApiService = settings, { scopes = SCOPES }: SettingsRoutesOptions = {}): Router {
   const router = Router();
+  const scopeOf = (value: unknown): SettingScope | null => (scopes.includes(value as SettingScope) ? value as SettingScope : null);
 
   router.get("/settings", async (req: Request, res: Response) => {
     const scope = req.query.scope === undefined ? undefined : scopeOf(req.query.scope);
@@ -57,7 +62,8 @@ export function settingsRoutes(resolve: SettingsResolver, service: SettingsApiSe
     const keys = text(req.query.keys).split(",").map((key) => key.trim()).filter(Boolean);
     const { target, door } = await resolve(req);
     try {
-      res.json({ settings: await service.describeSettings(target, door, { ...(scope ? { scope } : {}), ...(group ? { group } : {}), ...(keys.length ? { keys } : {}) }) });
+      const views = await service.describeSettings(target, door, { ...(scope ? { scope } : {}), ...(group ? { group } : {}), ...(keys.length ? { keys } : {}) });
+      res.json({ settings: views.filter((view) => scopes.includes(view.scope)) });
     } catch (error) { readRefused(error, res); }
   });
 

@@ -39,7 +39,8 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/home` — Your conversations, open work and Activity link, sent to our personal chat.',
         '`/pending` — Threads waiting on your decision, sent to our personal chat.',
         '`/dashboard` — Your own sign-in link to the Activity dashboard, sent to our personal chat.',
-        '`/call` — A private link that opens a voice call with the agent about this conversation (when voice calls are enabled), sent to our personal chat.',
+        '`/call` — A private link to a voice call about this conversation (when calls are enabled), sent to our personal chat.',
+        '`/my` — Your own settings (reminders, summaries, mentions, voice); `/my reminders off` changes one. Answered in our personal chat.',
       ] },
       { title: 'Your current session', rows: [
         '`/status` — See the harness, model, effort and active/queued requests.',
@@ -47,7 +48,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/jobs` — List running background jobs.',
         '`/model` — Open the harness, model and effort picker. Choose a combination and Apply.',
         '`/model [channel] [harness] [model|default]` — Change the runtime directly, subject to policy: this session’s, or with `channel` first the conversation’s default.',
-        '`/license [channel] [any|name[, name…]|default]` — Where a harness has several licenses: show them, or choose the one this session (with `channel` first: the conversation) runs on and the ones to move to when it fails.',
+        '`/license [channel] [any|name[, name…]|default]` — Show this session’s licenses, or choose the one it runs on and the ones it moves to when that fails (`channel` first: the conversation’s).',
         '`/harnesses [all|entry, …]` — Show what this conversation may run on; an admin changes it.',
         '`/mode`, `/auto`, `/lean`, `/network` — Show or set mode and options.',
         '`/effort [channel] [level|default]` — Show or change reasoning effort: this session’s, or with `channel` first the conversation’s default.',
@@ -66,31 +67,31 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '**Personal chat:** uploads download directly. **Channels/groups:** files need allowed drives and Microsoft permissions.',
       ] },
       { title: 'Browse & download', rows: [
-        'Use `/files [folder]` here. Open files launches a Teams window for browsing, previewing text, downloading, editing and uploading, with no separate chat. Use **Parent folder**, **Root** and **Refresh** to move around. To upload, open the destination folder and select **Upload files**. Binary documents download to open in their application.',
+        'Use `/files [folder]` here: a Teams window to browse, preview, download, edit and upload. To upload, open the destination folder and select **Upload files**. Binary documents download to open in their application.',
         '`/sendfile <path>` opens a download window from the current channel/group. In an existing bot personal chat, it offers native Accept/Decline for nonempty files up to **10 MB**.',
         'Browser downloads, editing and uploads require the gateway Public URL. Editing and uploading also require write access.',
       ] },
       { title: 'Send a voice note', rows: [
         'Attach a downloadable voice note. Mention me in channels/groups; personal chats need no mention. Any typed text stays as instructions.',
-        'Voice notes need local Whisper enabled and installed. Raw audio is never sent to Claude or Codex. If transcription is unavailable, send text or ask an administrator to check Whisper.',
+        'Voice notes need local Whisper enabled and installed; raw audio is never sent to Claude or Codex. Without it, send text or ask an administrator.',
       ] },
     ] },
     { id: 'settings', title: 'Settings, connections & access', sections: [
       { title: 'Make it yours', rows: [
         '`/settings` opens a private popup for this conversation. **General** manages conversation defaults, session overrides, and Read-only, Worker or Admin mode.',
         '**Auto** approves tool requests. **Lean** omits optional skills and connectors. **Allow network** is a separate switch. Changes follow your current permissions.',
-        'Use `/model` to choose the harness: Claude Code or Codex. Where a harness has several licenses — ones an admin added, or a dedicated Codex login set in the admin UI → Channel Runtime — the same picker and `/license` choose which to run on; when a license cannot answer, the turn moves to the next one you selected. **Resume** shows the available terminal command.',
+        'Use `/model` to choose the harness: Claude Code or Codex. Where a harness has several licenses, the same picker and `/license` choose which to run on and which to move to when one cannot answer. **Resume** shows the available terminal command.',
       ] },
       { title: 'Variables & connections', rows: [
         '`/secrets` opens Variables. Conversation values override personal values, then organization values. Organization changes are admin-only; hidden secrets may need admin approval for a new server.',
-        'Open **MCPs** in `/settings` to manage conversation connections and **My connections** for your personal Composio token. Enter tokens only in the window. SDK mode manages its own identities; saved Personal-mode tokens remain inactive there.',
+        'Open **MCPs** in `/settings` for conversation connections and **My connections** for your personal Composio token; enter tokens only in that window.',
         'Admins can add an HTTPS MCP URL and Bearer token in the admin UI → conversation Connections → Custom MCP servers, or Users → Personal MCP servers. OAuth connections use Composio. Say whose account to use.',
         ...(getEmailAccountsEnabled() ? ['Connect a mailbox under `/settings` → **MCPs** → **Email accounts**: one form takes the IMAP and SMTP settings, for this conversation or for yourself. Both logins are tested before saving; passwords are never shown again.'] : []),
       ] },
       { title: 'Approvals & SSH', rows: [
-        'Use the approval card here to Approve, Deny or Request changes. Your current authority is checked. If the card cannot be delivered, retry the original request here; no decision links are sent to a separate chat.',
+        'Use the approval card here to Approve, Deny or Request changes. Your current authority is checked. If the card cannot be delivered, retry the request here.',
         'When the host supports SSH, register your `.pub` key, then ask `enable SSH access for me` and `show my SSH connection instructions`.',
-        'A manager or admin gets their own SSH access at once; a request from anyone else waits for an approval card that a manager approves, and everyone can remove their own. A manager must grant access for another person. Containers with the operator home mounted cannot be opened through SSH.',
+        'A manager or admin gets their own SSH access at once; anyone else waits for a manager’s approval card, and everyone can remove their own. Containers with the operator home mounted cannot be opened through SSH.',
       ] },
     ] },
     { id: 'skills', title: 'Skills & memory', sections: [
@@ -99,7 +100,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`add the <skill> skill for me` — Enable it for your own runs.',
         '`use the <skill name> skill` — Use a skill for this task.',
         'Managers can say `add the <skill> skill to this channel` or `apply the Development skills template`. You can also use `/settings` → Skills.',
-        'Ask me to create or update a skill. New skills belong to this conversation (personal in a personal chat) unless you request another scope. Organization changes follow admin governance. Unavailable grants warn; available skills still load.',
+        'Ask me to create or update a skill. New skills belong to this conversation (personal in a personal chat) unless you ask for another scope; organization changes follow admin governance.',
       ] },
       { title: 'Remember what matters', rows: [
         '`remember that …` — Save a durable fact for this conversation.',

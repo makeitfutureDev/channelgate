@@ -40,6 +40,7 @@ export const CONTROL_COMMANDS: readonly ControlCommandSpec[] = Object.freeze([
   { name: "pending", args: "none" },
   { name: "dashboard", args: "none" },
   { name: "call", args: "none" },
+  { name: "my", args: "any" },
 ]);
 
 export const CONTROL_COMMAND_NAMES: readonly string[] = Object.freeze(CONTROL_COMMANDS.map((command) => command.name));

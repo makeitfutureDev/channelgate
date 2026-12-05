@@ -58,8 +58,8 @@ test("the shared ingest answers every migrated command exactly as before the reg
 });
 
 // The line the shared ingest answered `/help` with, verbatim from conversation-controls.js, with
-// the scope word the three runtime commands gained since.
-const OLD_HELP_LINE = "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.";
+// the scope word the three runtime commands gained since, and `/my` (a person's own settings).
+const OLD_HELP_LINE = "Commands: /help, /home, /pending, /dashboard, /call, /my, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.";
 // The settings definitions' commands the registry serves since (src/gateway/settings/setting-commands.ts).
 const HELP_LINE = OLD_HELP_LINE.replace("admins change it).", "admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off].");
 
@@ -111,6 +111,8 @@ const NEW_SLACK_LINES = [
   "• `/auto [on|off]` — Auto: Approve the agent's tool requests automatically. Turning it on in Read-only selects Worker. An organization admin changes a channel's; a direct message's owner their own",
   "• `/lean channel [on|off]` — Lean: Run the bare model, without skills or connectors. An organization admin changes a channel's; a direct message's owner their own",
   "• `/network [on|off]` — Network: Let the agent reach public internet hosts. Off: only the engine and the conversation's selected connectors. Only an organization admin changes it",
+  // A person's own settings, answered privately (src/gateway/my-command.ts).
+  "• `/my` — your own settings, shown only to you: reminders, summaries, reply mentions, voice clips and your voice preferences; `/my reminders off` changes one. Type it after a mention, `@agent /my`, in the direct message too: it is not one of the app's Slack slash commands, so Slack refuses it bare",
 ];
 // What the same change reworded in the guide, as [now, before].
 const REWORDED_SLACK_TEXT = [

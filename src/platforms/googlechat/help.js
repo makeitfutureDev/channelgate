@@ -27,6 +27,7 @@ const ALL_TOPICS = [
     '`/pending` — List the threads waiting on your decision, with links: the follow-up digest on demand, in a message only you can see.',
     '`/dashboard` — Get your own sign-in link to the Activity dashboard, in a message only you can see.',
     '`/call` — Get a private link that opens a voice call with the agent about this conversation (when voice calls are enabled).',
+    '`/my` — See your own settings (reminders, summaries, reply mentions, voice clips, voice preferences); `/my reminders off` changes one, in a message only you can see.',
     '`/status` — See the harness, model, effort and active/queued requests.',
     '`/jobs` — List running background jobs.',
     '`/model` — Over the HTTP endpoint connection, a window only you can see: pick a model, then its effort, then whether it applies to this thread or the whole conversation. Otherwise it opens the harness, model and effort settings card.',
