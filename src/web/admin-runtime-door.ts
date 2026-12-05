@@ -1,7 +1,9 @@
 // The admin dashboard's door to the settings layer (src/gateway/settings/) for what ONE
 // conversation runs on: the `engine`, `licensePool`, `model` and `effort` keys of the
 // conversation editor's save (PUT /channels/:channelId/meta and PUT /dms/:channelId in
-// routes/channels.js).
+// routes/channels.js), and the reads its model and effort controls are filled from
+// (GET /channels/:channelId/settings and …/settings/options, the settings service's own JSON
+// routes of ./settings-api.ts, mounted by the same router).
 //
 // Who is acting is the signed-in admin session — the console, never a chat account — so the door
 // names no account, its admission is the session check the admin router already made, and its
@@ -25,9 +27,10 @@
 //     own license cannot serve stays on a save that changes neither;
 //   - an effort is any of one fixed list (invalidModelOrEffort again), whatever the model.
 // Everything a refusal says, and whether it answers 400 or 403, is unchanged.
+import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { ChannelSettings } from "../config/channel-settings.ts";
 import { ENGINES, getEngine } from "../config/settings.js";
-import { getChannelMeta } from "../config/store.js";
+import { getChannelEntry, getChannelMeta } from "../config/store.js";
 import { LICENSE_POOL_ANY, readLicensePool } from "../engines/license-state.js";
 import { engineLabel, harnessOf, modelBelongsToEngine } from "../engines/registry.js";
 import { assertEngineSelectable } from "../engines/selection.js";
@@ -39,6 +42,7 @@ import { SETTINGS } from "../gateway/settings/registry.ts";
 import { RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } from "../gateway/settings/runtime.ts";
 import { createSettingsService, type OutcomeDiff, type SettingWriter, type WriterInput } from "../gateway/settings/service.ts";
 import type { DoorContext, SettingChange, SettingRefusal, SettingTarget } from "../gateway/settings/types.ts";
+import { settingsRoutes } from "./settings-api.ts";
 
 type Meta = ChannelSettings;
 type Body = Record<string, unknown>;
@@ -207,4 +211,35 @@ export async function prepareAdminRuntimeSave(input: { body: Body; channelId: st
   const service = input.checksLock ? conversationSaves : directMessageSaves;
   const target: SettingTarget = { channelId, slug, ...(input.meta !== undefined ? { meta: input.meta } : {}) };
   return service.prepareSettingsChange({ target, scope: "channel", changes }, adminDoor());
+}
+
+// ── The reads ─────────────────────────────────────────────────────────────────────────────────
+const READS = /^\/settings(?:\/options)?\/?$/;
+
+/**
+ * What one conversation runs on, as the layer shows it through this door: mounted by the admin
+ * router under `/channels/:channelId` (any conversation's id, a direct message's included),
+ * behind that router's signed-in admin session.
+ *
+ *   GET …/settings            the settings this door may show     { settings: SettingView[] }
+ *   GET …/settings/options    one setting's choices, for a draft  { options: SettingOption[] }
+ *
+ * Reads only. The service's POST is not mounted: the editor saves its whole form in one request
+ * (the PUTs this door prepares above), which also re-provisions the conversation's folder.
+ */
+export function adminConversationSettings(): RequestHandler {
+  const resolved = new WeakMap<Request, { target: SettingTarget; door: DoorContext }>();
+  const routes = settingsRoutes(async (req) => resolved.get(req)!);
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== "GET" || !READS.test(req.path)) return next();
+    try {
+      const channelId = str(req.params.channelId);
+      const entry = await getChannelEntry(channelId) as { slug?: string } | null;
+      if (!entry?.slug) return void res.status(404).json({ error: "unknown conversation" });
+      resolved.set(req, { target: { channelId, slug: entry.slug }, door: adminDoor() });
+      routes(req, res, next);
+    } catch (error) {
+      next(error);
+    }
+  };
 }

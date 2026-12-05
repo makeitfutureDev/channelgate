@@ -69,8 +69,9 @@ import { platformOfConversation } from "../../platforms/ids.js";
 import { platformLabel } from "../../platforms/registry.js";
 import { invalidModelOrEffort, sanitizeMcps, sanitizeCodexMcps } from "./helpers.js";
 // What a conversation runs on (engine, licensePool, model, effort) is the settings layer's: the
-// two saves below hand those keys to the admin door and fold what it prepares into their own write.
-import { prepareAdminRuntimeSave } from "../admin-runtime-door.ts";
+// two saves below hand those keys to the admin door and fold what it prepares into their own
+// write, and the editor's model and effort controls read their choices through the same door.
+import { adminConversationSettings, prepareAdminRuntimeSave } from "../admin-runtime-door.ts";
 import { channelCodexHome } from "../../gateway/channel-codex-auth.js";
 // Per-channel environment secrets. WRITE-ONLY: listChannelEnv is the only shape that may leave the
 // process, and there is deliberately no reveal route (see config/channel-env.js and web/secrets.js).
@@ -153,6 +154,10 @@ export function createChannelsRouter({
       next(error);
     }
   });
+
+  // What one conversation runs on, read through the settings layer: GET …/settings and
+  // …/settings/options (../admin-runtime-door.ts). Reads only; the editor's Save is the PUT below.
+  router.use("/channels/:channelId", adminConversationSettings());
 
   const registeredChannel = async (req, res) => {
     const entry = (await getChannelsIndex())[req.params.channelId];
