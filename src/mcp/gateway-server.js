@@ -159,6 +159,9 @@ export function signedToolset(claims = {}, readerHint = "") {
 
 // The tool surface of a run with no standing (ctxFromClaims `unvouchedPrincipal`): the surfaces
 // that hold settings, schedules and background work narrow to the delivered agent message's.
+// `unvouched` is a VERIFIED capability saying so. A capability that failed verification has no
+// claims to read: it keeps the reader's tool list, and the chokepoint answers every call with
+// the reason it was rejected, which a narrowed list would hide behind "tool not found".
 function unvouchedToolset(toolset, unvouched) {
   return unvouched && (toolset === "full" || toolset === SSH_TOOLSET) ? AGENT_MESSAGE_TOOLSET : toolset;
 }
@@ -188,7 +191,8 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
   // used to be read as the API principal, an admin of the channel, so text inside a transcript
   // could change the channel's settings. The person it names is attribution only: never an admin,
   // never a manager, no personal scope, whatever that person's own rank. It keeps the id for the
-  // audit trail and gets the delivered agent message's tool surface (see `toolset` below).
+  // audit trail and gets the delivered agent message's tool surface (see `toolset` below), and
+  // its permission prompts are never answered by that person's rank (see `approvalBody` below).
   const agentPrincipal = isAgentPrincipal(claimedAuthor);
   const apiPrincipal = !agentPrincipal && isApiPrincipal(claimedAuthor);
   const unvouchedPrincipal = !agentPrincipal && !apiPrincipal && claims.principalTrusted !== true;
@@ -267,7 +271,7 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
     // beyond it changes settings, acts for a person, or leaves work behind (a schedule, a
     // background agent, a saved approval) that would later run with the named person's rank and
     // personal scope. A toolset that is already reduced stays as signed.
-    toolset: unvouchedToolset(normalizeToolset(signedToolset(claims, toolset)), unvouchedPrincipal),
+    toolset: unvouchedToolset(normalizeToolset(signedToolset(claims, toolset)), unvouchedPrincipal && claims.principalTrusted === false),
     // Either source may switch the ack-only report_progress tool ON — the claim (new tokens) or
     // CG_PROGRESS_REPORT (the Codex path, which sets it as an argv-visible `-c` override rather
     // than through the capability). It grants no authority: the handler acknowledges a snapshot
@@ -278,8 +282,17 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
       // An approval request carries the run's SIGNED Auto/Admin posture, never one a caller chose:
       // the verified claim overwrites any `runPosture` in the body, and a token without the claim
       // sends none (the daemon then decides from the stored channel, as for older tokens).
+      // The daemon reads the AUTHOR's rank from the id on the request (an admin author in an Admin
+      // channel is answered without a card). An unvouched run names a person who did not write
+      // the turn, so that person's rank must answer nothing: its posture never carries Admin, and
+      // a token without the claim carries no Auto either. What is left to answer without a card
+      // is what answers any member: the channel's own Auto mode, or a tool a person approved.
       const approvalBody = (body) => {
         const { runPosture: _ignored, ...rest } = body || {};
+        if (unvouchedPrincipal) {
+          const signed = claims.approvalPosture && typeof claims.approvalPosture === "object" ? claims.approvalPosture : { autoMode: false };
+          return { ...rest, runPosture: { ...signed, adminMode: false } };
+        }
         return claims.approvalPosture !== undefined ? { ...rest, runPosture: claims.approvalPosture } : rest;
       };
       return { ...transport, call: (kind, body, options) => transport.call(kind,

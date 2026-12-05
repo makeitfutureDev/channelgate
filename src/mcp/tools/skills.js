@@ -200,8 +200,11 @@ export function register(server, ctx) {
 
   // The HTTP run API principal ranks as an admin (its key is an admin credential), but it is not a
   // person: it has no personal grants and cannot own a personal skill.
-  const isAdminUser = async () => Boolean(createdBy) && (await isAdminAuthorNow(createdBy));
-  const approvedAuthor = async () => Boolean(createdBy) && ((await isAdminUser()) || (await isApproved(createdBy)));
+  // A run the gateway did not vouch for (ctxFromClaims `unvouchedPrincipal`) names a person who
+  // did not write the turn: that person's rank and approval are not its own. The control server
+  // does not register these tools for it; this is the second refusal behind that.
+  const isAdminUser = async () => Boolean(createdBy) && !ctx.unvouchedPrincipal && (await isAdminAuthorNow(createdBy));
+  const approvedAuthor = async () => Boolean(createdBy) && !ctx.unvouchedPrincipal && ((await isAdminUser()) || (await isApproved(createdBy)));
   const personalAuthor = async () => !ctx.apiPrincipal && (await approvedAuthor());
   const activeSkillSlugs = async () => {
     const stored = (await loadMeta()) || {};
@@ -419,7 +422,7 @@ export function register(server, ctx) {
     "remove_my_skills",
     { description: "Remove skills from YOUR OWN grants. Organization and channel grants are unaffected.", inputSchema: { slugs: z.array(z.string()).min(1) } },
     async ({ slugs }) => {
-      if (!createdBy || ctx.apiPrincipal) return text("No verified user context — personal skill grants can only be changed from your own Slack message.");
+      if (!createdBy || ctx.apiPrincipal || ctx.unvouchedPrincipal) return text("No verified user context — personal skill grants can only be changed from your own Slack message.");
       const r = await revokeSkillsFromUser(createdBy, slugs);
       if (r.removed.length) await logEvent("user_skills_updated", { user: createdBy, author: createdBy, channel: channelId, slug, source: "gateway-mcp", added: [], removed: r.removed });
       return text(`🗑️ Removed ${r.removed.length} of your grant(s)${r.removed.length ? `: ${r.removed.join(", ")}` : ""}. Yours now: ${r.names.join(", ") || "(none)"}.${stillRequiredLine(r.stillRequired)}`);
