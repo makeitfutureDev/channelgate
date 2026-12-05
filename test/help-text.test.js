@@ -83,15 +83,17 @@ test('Teams help starts with a compact quick start and keeps the full guide in e
   assert.doesNotMatch(visible, /Whisper|Composio|hearteyesrobot|2705_whiteheavycheckmark/);
 
   const normalize = text => text.replace(/[`*]/g, '').split(/\s+/).filter(Boolean);
-  // The card holds every topic whole: what `/help <topic>` sends for each, in topic order.
-  const words = normalize(cardText(card).join(' ')).join(' ');
-  let from = 0;
-  for (const topic of TEAMS_HELP_TOPICS) {
-    const at = words.indexOf(normalize(teamsHelpTopicText(topic)).join(' '), from);
-    assert.ok(at >= from, `the card is missing topic ${topic}, or has it out of order`);
-    from = at + 1;
-  }
-  assert.ok(words.includes('Explore the guide Select a topic to expand or collapse it.'));
+  // The card is, word for word and with nothing else: what the one-message guide says before its
+  // command list (title, intro, quick start, shortcuts, the command hint), the line that
+  // introduces the topics, then every topic whole (what `/help <topic>` sends), in topic order.
+  const commandsAt = TEAMS_HELP_TEXT.indexOf(teamsHelpTopicText('commands'));
+  assert.ok(commandsAt > 0, 'the one-message guide leads with the quick start, then lists the commands');
+  const expected = [
+    TEAMS_HELP_TEXT.slice(0, commandsAt),
+    'Explore the guide', 'Select a topic to expand or collapse it.',
+    ...TEAMS_HELP_TOPICS.map(topic => teamsHelpTopicText(topic)),
+  ].join(' ');
+  assert.deepEqual(normalize(cardText(card).join(' ')), normalize(expected));
   assert.ok(!JSON.stringify(card).includes('`'), 'Commands use native monospace runs');
 });
 
