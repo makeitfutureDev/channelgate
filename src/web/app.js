@@ -36,7 +36,7 @@ import { isLoopbackHost, hostAllowed, timingSafeEqualStr } from "./security.js";
 import { dropCounts } from "../util/drops.js";
 import { fileExplorerContext } from "../slack/app.js";
 import { requestApproval } from "../gateway/approvals.ts";
-import { canEditChannelFiles } from "../slack/file-explorer.js";
+import { canEditChannelFiles } from "../gateway/channel-files.ts";
 import { ADMIN_CONVERSATION_PATH_RE, ADMIN_VIEW_PATHS } from "../../public/admin-routes.js";
 import { runUpdateSmoke } from "../gateway/update-smoke.js";
 import { webErrorHandler } from "./error-handler.ts";

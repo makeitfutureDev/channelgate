@@ -7,19 +7,16 @@
     ],
     "src/gateway/active-runs.js": [
       "src/slack/busy-thread-choice.js",
-      "src/slack/directory.js",
       "src/slack/message-pipeline.js",
       "src/slack/message-receipts.js",
       "src/slack/progress.js",
       "src/slack/thread-running-reaction.ts"
     ],
     "src/gateway/agent-mail.js": [
-      "src/slack/directory.js",
       "src/slack/format.js",
       "src/slack/progress.js"
     ],
     "src/gateway/api-runs.js": [
-      "src/slack/directory.js",
       "src/slack/footer.js",
       "src/slack/format.js",
       "src/slack/progress.js"
@@ -32,12 +29,6 @@
     ],
     "src/gateway/background-status.js": [
       "src/platforms/googlechat/cards.js"
-    ],
-    "src/gateway/channel-file-root.js": [
-      "src/slack/file-explorer.js"
-    ],
-    "src/gateway/confined-file.js": [
-      "src/slack/file-explorer.js"
     ],
     "src/gateway/question-access.js": [
       "src/slack/members.js"
@@ -65,37 +56,15 @@
       "src/slack/tables.js",
       "src/slack/upload.js"
     ],
-    "src/mcp/tools/workspace-read.js": [
-      "src/slack/file-explorer.js"
-    ],
     "src/platforms/approval-delivery.js": [
       "src/platforms/googlechat/cards.js",
       "src/platforms/msteams/cards.js"
     ],
-    "src/platforms/googlechat.js": [
-      "src/slack/directory.js"
-    ],
-    "src/platforms/googlechat/connector.js": [
-      "src/slack/directory.js"
-    ],
     "src/platforms/googlechat/controls.js": [
-      "src/platforms/msteams/settings-general.js",
-      "src/slack/file-explorer.js"
+      "src/platforms/msteams/settings-general.js"
     ],
     "src/platforms/googlechat/settings.js": [
       "src/platforms/msteams/settings.js"
-    ],
-    "src/platforms/msteams.js": [
-      "src/slack/directory.js"
-    ],
-    "src/platforms/msteams/connector.js": [
-      "src/slack/directory.js"
-    ],
-    "src/platforms/msteams/controls.js": [
-      "src/slack/file-explorer.js"
-    ],
-    "src/platforms/msteams/file-consent.js": [
-      "src/slack/file-explorer.js"
     ],
     "src/platforms/msteams/settings.js": [
       "src/slack/resume-session.js"
@@ -117,21 +86,11 @@
     ],
     "src/web/app.js": [
       "src/slack/app.js",
-      "src/slack/file-explorer.js",
       "src/slack/footer.js"
     ],
     "src/web/conversation-settings.js": [
       "src/platforms/msteams/settings-catalog.js",
       "src/platforms/msteams/settings.js"
-    ],
-    "src/web/file-download.js": [
-      "src/slack/file-explorer.js"
-    ],
-    "src/web/file-editor.js": [
-      "src/slack/file-explorer.js"
-    ],
-    "src/web/file-upload.js": [
-      "src/slack/file-explorer.js"
     ],
     "src/web/routes/approvals.js": [
       "src/slack/busy-thread-choice.js",

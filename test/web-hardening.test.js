@@ -156,8 +156,8 @@ test("file explorer share, send-to-me, preview and edit re-prove the opened file
   const sendDm = src.match(/command\.o === "send_dm"\) \{[\s\S]*?await uploadLocalFile\(\{[\s\S]*?\}\);/)?.[0] || "";
   assert.match(share, /rootPath: file\.rootReal/);
   assert.match(sendDm, /rootPath: file\.rootReal/);
-  const explorer = read("src/slack/file-explorer.js");
-  const opener = explorer.match(/async function openVisibleFile\(file\) \{[\s\S]*?\n\}/)?.[0] || "";
+  const explorer = read("src/gateway/channel-files.ts");
+  const opener = explorer.match(/async function openVisibleFile\(file[^)]*\)[^{]*\{[\s\S]*?\n\}/)?.[0] || "";
   assert.match(opener, /O_NOFOLLOW/);
   assert.match(opener, /\/proc\/self\/fd\//);
   assert.match(opener, /isWithin\(file\.rootReal, openedReal\)/);

@@ -14,7 +14,7 @@ import { validatePlatformAdapter } from "./contract.js";
 import { createNullConnector } from "./connector.js";
 import { liveConnector, transportSnapshot } from "./live.js";
 import { formatTeamsOutbound, MAX_TEAMS_MESSAGE_CHARS } from "./format/teams.js";
-import { normalizeName } from "../slack/directory.js";
+import { normalizeName } from "./format/mentions.js";
 
 export const teamsAdapter = validatePlatformAdapter({
   id: "msteams",

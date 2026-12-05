@@ -5,8 +5,7 @@ import { replyMenuCard } from "./reply-menu.js";
 import { validateConnector } from "../connector.js";
 import { parseConversationId } from "../ids.js";
 import { createTeamsApi, isConversationId } from "./api.js";
-import { buildNameDirectory } from "../format/mentions.js";
-import { normalizeName } from "../../slack/directory.js";
+import { buildNameDirectory, normalizeName } from "../format/mentions.js";
 import { rememberTeamsServiceUrl, teamsServiceUrl } from './service-routing.js';
 import { createTeamsMemberRoster } from './member-roster.ts';
 

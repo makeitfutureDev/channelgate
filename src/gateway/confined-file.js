@@ -28,7 +28,7 @@ import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import path from "node:path";
 
-import { isProtectedExportPath, resolveVisiblePath } from "../slack/file-explorer.js";
+import { isProtectedExportPath, resolveVisiblePath } from "./channel-files.ts";
 
 export function isWithin(root, target) {
   return target === root || target.startsWith(`${root}${path.sep}`);

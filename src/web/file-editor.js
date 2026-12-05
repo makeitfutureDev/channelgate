@@ -9,7 +9,7 @@
 import crypto from "node:crypto";
 import express from "express";
 import path from "node:path";
-import { readEditableFile, writeEditableFile } from "../slack/file-explorer.js";
+import { readEditableFile, writeEditableFile } from "../gateway/channel-files.ts";
 import { logEvent } from "../util/logger.js";
 import { timingSafeEqualStr } from "./security.js";
 

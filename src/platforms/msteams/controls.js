@@ -12,7 +12,7 @@ import { createTeamsBackgroundControls } from './background-controls.js';
 import { createTeamsRecoveryControls } from './recovery-controls.js';
 import { createTeamsReminderAckControls } from './reminder-ack-controls.ts';
 import { teamsWorkspaceContext } from './workspace-access.js';
-import { listVisibleDirectory, normalizeRelativePath, parentRelative, canEditChannelFiles, readEditableFile, resolveVisiblePath, PREVIEW_BYTES, formatFileSize } from '../../slack/file-explorer.js';
+import { listVisibleDirectory, normalizeRelativePath, parentRelative, canEditChannelFiles, readEditableFile, resolveVisiblePath, PREVIEW_BYTES, formatFileSize } from '../../gateway/channel-files.ts';
 import { createFileDownloadGrantUrl } from '../../web/file-download.js';
 import { createFileEditorGrantUrl, BROWSER_EDIT_MAX_CHARS, BROWSER_EDIT_MAX_BYTES } from '../../web/file-editor.js';
 import { docxText, DOCX_MAX_FILE_BYTES } from '../../util/docx-text.js';

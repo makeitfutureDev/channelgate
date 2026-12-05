@@ -88,6 +88,16 @@
   and registers as the engine's card renderer; Teams, Google Chat, the admin API and the
   approval links import the engine. The shim `src/slack/thread-keys.js` is gone. The recorded
   imports of a chat system from outside it drop from 83 to 79.
+- Internal (a move, no behavior change): the channel file rules left the Slack folder for
+  `src/gateway/channel-files.ts` (the file root and its mounts, path containment, no-follow
+  opens, protected and export names, listing, preview, edit, create, browser upload and the
+  "may write" rule `canEditChannelFiles`), unchanged and now typed. `src/slack/file-explorer.js`
+  keeps the Block Kit views and re-exports the core; the Teams and Google Chat explorers, the
+  browser download, edit and upload doors, the export paths and the workspace read tools import
+  the core. The gateway's three callers of Slack's mention directory ask
+  `src/platforms/mention-directory.ts`, and the Teams and Google Chat adapters take
+  `normalizeName` from `src/platforms/format/mentions.js`. The recorded imports of a chat system
+  from outside it drop from 78 to 61.
 - Internal (types and derivation only, no behavior change): every fact the gateway decides from
   a run's origin is declared in one typed table, `src/gateway/origins.ts`, and the run origins,
   principal kinds and the interactive, escalatable, automated and delegated lists are views of

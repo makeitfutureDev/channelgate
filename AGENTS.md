@@ -266,7 +266,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   per-attempt engine/model, mount and credential-name facts), `diagnosis.js` (a failed run opens
   a root-cause thread and proposes, never applies), `drivesync.js`, `transcribe.js` (local
   Whisper), `browser-env.js`, `make-toolbox.js`, `safe-fs.js` (no-follow writes under
-  agent-writable folders), `shutdown.js`.
+  agent-writable folders), `channel-files.ts` + `channel-file-root.js` (a channel's file root
+  with its mounts, and the containment, no-follow, protected-name and "may write" rules every
+  explorer, browser door and export path shares), `shutdown.js`.
 - `src/engines/` — engines. `adapters.js` holds the validated manifests (`claude`, `codex`
   and their account variants, `qwen`); `registry.js` derives ids, the fallback graph (claude ↔ codex only) and the
   optional `credentialState()` fingerprint the orchestrator only ever COMPARES; `contract.js`

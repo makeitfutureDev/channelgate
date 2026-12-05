@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { getPublicUrl } from '../../config/settings.js';
 import { getChannelEntry, getChannelMeta, getUser, setUser } from '../../config/store.js';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
-import { normalizeRelativePath, listVisibleDirectory, resolveVisiblePath, canEditChannelFiles, readEditableFile, PREVIEW_BYTES, formatFileSize } from '../../slack/file-explorer.js';
+import { normalizeRelativePath, listVisibleDirectory, resolveVisiblePath, canEditChannelFiles, readEditableFile, PREVIEW_BYTES, formatFileSize } from '../../gateway/channel-files.ts';
 import { effectiveMeta } from '../../gateway/run.js';
 import { openConfinedFile } from '../../gateway/confined-file.js';
 import { docxText, DOCX_MAX_FILE_BYTES } from '../../util/docx-text.js';

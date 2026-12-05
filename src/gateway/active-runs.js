@@ -20,7 +20,7 @@ import { footerText } from "./reply-stats.js";
 import { startRunningReaction } from "../slack/thread-running-reaction.ts";
 import { startProgress } from "../slack/progress.js";
 import { slackThreadFor } from "../platforms/thread-keys.ts";
-import { getDirectory } from "../slack/directory.js";
+import { getDirectory } from "../platforms/mention-directory.ts";
 import { recordUsage, createUsageBank } from "./usage.js";
 import { maybeDiagnoseRunError } from "./diagnosis.js";
 import { modelLabel } from "./model-info.js";

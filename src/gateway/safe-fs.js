@@ -2,7 +2,7 @@
 // workspace folders. The daemon runs unsandboxed while agents can rewrite the workspace between
 // (and during) turns, so a planted symlink at a managed path would otherwise make the daemon read
 // secrets into agent-visible files or write over host files (a shell rc file is delayed code
-// execution). Same posture as file-explorer.js (lstat/realpath-verified paths) and
+// execution). Same posture as channel-files.ts (lstat/realpath-verified paths) and
 // run-grant-artifacts.js (exclusive temp + atomic rename): never read or write THROUGH a link the
 // gateway didn't create — operate on the link NODE, never its target.
 import { open, lstat, mkdir, readdir, realpath, rename, rm, stat, unlink } from "node:fs/promises";

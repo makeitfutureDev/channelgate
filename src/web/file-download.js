@@ -6,7 +6,7 @@
 // credential reaches Slack or the browser.
 import crypto from "node:crypto";
 import express from "express";
-import { normalizeRelativePath } from "../slack/file-explorer.js";
+import { normalizeRelativePath } from "../gateway/channel-files.ts";
 import { openConfinedFile } from "../gateway/confined-file.js";
 import { logEvent } from "../util/logger.js";
 

@@ -19,7 +19,7 @@ import { validatePlatformAdapter } from "./contract.js";
 import { createNullConnector } from "./connector.js";
 import { liveConnector, transportSnapshot } from "./live.js";
 import { formatChatOutbound, MAX_CHAT_MESSAGE_CHARS } from "./format/gchat.js";
-import { normalizeName } from "../slack/directory.js";
+import { normalizeName } from "./format/mentions.js";
 
 export const googleChatAdapter = validatePlatformAdapter({
   id: "googlechat",

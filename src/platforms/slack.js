@@ -31,6 +31,8 @@ const slackMembers = () => import("../slack/members.js");
 // Slack's own rendering of an unattended result and of a notice that carries the reply menu, for
 // the shared delivery path (./deliver.ts). Loaded on first use for the same reason.
 export const slackDelivery = () => import("../slack/deliver.js");
+// Slack's cached workspace name → id directory, for the shared port (./mention-directory.ts).
+export const slackMentionDirectory = getDirectory;
 export function createSlackMemberRoster(client, { teamId = "" } = {}) {
   return {
     async list(conversationId) {
