@@ -75,6 +75,8 @@ export interface NarrowedNamedMembers {
  * new policy would not admit them otherwise: under "Locked" even an admin must be named, and
  * "Admins only" admits an approved manager only by name. A save that would leave a conversation
  * locked with nobody named is refused: nobody could use it or reopen its settings from chat.
+ * A direct message has no list to be let in by (its person is admitted as a user), so neither of
+ * those two applies to its record.
  * Returns null when the save tightens nothing or changes nothing about the list. Synchronous: the
  * caller is inside the write transaction.
  */
@@ -84,7 +86,8 @@ export function narrowedNamedMembers(current: AccessFields | null | undefined, p
   if (STRICTNESS[after] <= STRICTNESS[before]) return null;
   const stored = listed(current?.allowedUsers);
   const requested = Array.isArray(patch?.allowedUsers) ? [...new Set(patch.allowedUsers.map(String))] : stored;
-  const actor = facts.actor && facts.isUserId(facts.actor) ? facts.actor : "";
+  const direct = current?.isDM === true;
+  const actor = !direct && facts.actor && facts.isUserId(facts.actor) ? facts.actor : "";
   let kept = requested;
   if (before === "approved") {
     const was = new Set(stored);
@@ -93,7 +96,7 @@ export function narrowedNamedMembers(current: AccessFields | null | undefined, p
   }
   const actorNamed = Boolean(actor) && !kept.includes(actor) && (after === "none" || !facts.isAdminId(actor));
   if (actorNamed) kept = [...kept, actor];
-  if (after === "none" && !kept.length) {
+  if (after === "none" && !kept.length && !direct) {
     throw Object.assign(new Error("Locking this conversation would leave nobody named, so nobody (admins included) could use the agent there or reopen its settings from chat. Tick at least one named member in the same save, or choose Admins only."),
       { statusCode: 400, code: "locked_without_members" });
   }

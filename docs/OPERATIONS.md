@@ -66,23 +66,39 @@ users it admits whatever the setting.
   approves them as a user"). Nobody who is not an approved user can be added to a
   conversation's named members any more, on any settings surface.
 - **Named members are kept to people somebody chose.** Switching a conversation from Approved
-  members to Admins only or Locked clears its named members down to the organization admins and
-  the people ticked in that save, on every settings surface (`channel_access_members_evicted`,
-  count only, beside the `channel_meta_changed` row that shows the list before and after).
+  members to Admins only or Locked removes the roster the open policy seeded and anyone who is
+  not a user, on every settings surface (`channel_access_members_evicted`, count only, beside
+  the `channel_meta_changed` row that shows the list before and after). Organization admins,
+  members a manager ticked, people ticked in that save and the person making the change stay;
+  the person is added when the new policy would not admit them otherwise, and the settings
+  surface says so and how many people were removed. Only Slack seeds a roster (recorded per
+  conversation as `seededUsers`; a Slack list from before that marker counts as seeded under
+  Approved members): on Microsoft Teams and Google Chat every named member was chosen and
+  survives a mode-only change. A save that would leave a conversation Locked with nobody named
+  is refused (the dashboard answers 400: tick a member in the same save, or choose Admins only).
   Un-approving a person, or taking the admin role from a person who is not approved, removes
   them from every conversation's named members: one `channel_meta_changed` per conversation
   with `source: user_unapproved`, and `user_unapproved` lists them in `removedFrom`. Neither is
-  undone by approving the person again. Conversations narrowed BEFORE this release can still
-  name people who are not users; the second upgrade query below lists them.
+  undone by approving the person again. Conversations that share one access list (a linked work
+  folder) are changed once, in the conversation that owns the list. If the lists could not be
+  read, the approval change is still saved and audited and the Users page says the lists were
+  not checked: review restricted conversations' Access settings by hand. Conversations narrowed
+  BEFORE this release can still name people who are not users; the second upgrade query below
+  lists them.
 - **A conversation the agent was removed from.** On Slack, Microsoft Teams and Google Chat the
   chat system's own event marks the conversation archived (`conversation_archived` in the Audit
   feed, with the event as `detail`; the admin dashboard shows it as Archived). Turns there are
   refused, its schedules pause, and a pending approval card posted there is retired so the
   person's next message elsewhere posts a new one. Adding the agent again restores it
-  (`conversation_restored`), and so does any message the chat system delivers from it. On Teams
-  a team-wide removal marks the team's own conversation and the channels with a Graph
-  subscription; another channel of that team keeps its record until someone writes there. To
-  list what is marked:
+  (`conversation_restored`), and so does a message the chat system delivers from it after the
+  removal (not a message from before the removal that is replayed after a restart, and not a
+  turn the gateway itself started). On Teams a team-wide removal marks the team's own
+  conversation and the channels with a Graph subscription, each with the team it was archived
+  for (`archivedGroups`); another channel of that team keeps its record until someone writes
+  there. The bot added to the team again, the app installed again, or the team unarchived or
+  restored brings ALL of those conversations back at once, and their schedules run again on
+  their next due minute; a restored channel brings back that channel. A channel deleted on its
+  own stays archived when its team returns. To list what is marked:
 
   ```sh
   sqlite3 ~/.channelgate/gateway.db "SELECT slug, json_extract(data,'$.archivedAt') AS since FROM channel_meta WHERE json_extract(data,'$.archived')=1 AND json_extract(data,'$.archivedReason')='bot_removed';"
@@ -96,7 +112,13 @@ users it admits whatever the setting.
   conversation gets one notice. A schedule is also **paused**: disabled, with the status
   `paused: its creator is no longer allowed to use the agent here` and a `schedule_paused` event
   (`reason: creator_not_allowed`). It stays paused when its creator is approved again; resume it
-  on the Automations page (or `update_schedule`), or have a current user create it again.
+  on the Automations page (or `update_schedule`), or have a current user create it again. A
+  one-time schedule is cancelled instead (its row removed; `schedule_paused` has
+  `retired: true`). A schedule with failure notices off, or one that only sends a direct message
+  on a match, is paused without a notice in the conversation: the event and the run record are
+  the trail. A replay whose author could not be checked (the gateway could not read the records)
+  is not run and not counted as a refusal: `run_recover_skip` with `reason: author check
+  failed`, and the thread is asked to send the message again.
   Schedules owned by the run API (`api`), by another conversation's agent (`agent:<slug>`) or by
   no author are not affected. To find the paused ones, and the ones that will pause at their
   next fire because their creator is not a user:

@@ -261,6 +261,8 @@ test("the rule: who stays named when access is tightened", () => {
   assert.deepEqual(rule({ platform: "slack", access: "admins", allowedUsers: ["GUEST", "BOB"] }, { access: "none" }, facts({ actor: "ADMIN" })), { allowedUsers: ["GUEST", "BOB", "ADMIN"], dropped: 0, actorNamed: true });
   assert.throws(() => rule({ access: "admins", allowedUsers: [] }, { access: "none" }, facts()), /would leave nobody named/);
   assert.throws(() => rule({ platform: "msteams", access: "approved", allowedUsers: ["GUEST"] }, { access: "none" }, facts({ actor: "admin UI" })), /would leave nobody named/);
+  // A direct message's record has no list to be let in by: nobody is added, nothing is refused.
+  assert.equal(rule({ isDM: true, access: "approved", allowedUsers: [] }, { access: "none" }, facts({ actor: "MGR" })), null);
   // Not a tightening: nothing is touched.
   assert.equal(rule(chosen, { access: "approved" }, facts({ actor: "MGR" })), null);
   assert.equal(rule(chosen, { allowNetwork: true }, facts({ actor: "MGR" })), null);

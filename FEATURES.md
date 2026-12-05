@@ -291,30 +291,57 @@ there is a way in later: the moment an admin approves that person anywhere, a re
 conversation still naming them admits them. Three rules close that, each one function for every
 chat system and the dashboard (`src/config/named-members.ts`, `src/config/user-approval.ts`):
 
-- **Narrowing a conversation keeps only admins and the people ticked in that save.** When a
-  save moves a conversation from *Approved members* to *Admins only* or *Locked*, the list it
-  had is the roster the open policy built up plus whatever an earlier release left on it. All of
-  it goes, people who are not approved users included (before, those were kept); what stays is
-  the organization admins (under *Locked*, the admin who locks the conversation is not locked
-  out) and anyone added in the same save. The rule runs inside the audited settings write
-  (`commitChannelSettingsChange`), so it holds on Slack's Access page, the Microsoft Teams
-  settings window, the Google Chat settings card, the admin dashboard's channel save and the
-  agent's channel tools alike; `channel_access_members_evicted` (count only, with `source`) is
-  written there once. Going from *Admins only* to *Locked* touches nothing: those members were
-  chosen. Widening back re-admits nobody by itself.
+- **Narrowing a conversation drops the seeded roster, never a member somebody chose, and never
+  the person narrowing it.** When a save moves a conversation from *Approved members* to
+  *Admins only* or *Locked*, its list may hold the roster the open policy seeded and ids an
+  earlier release left on it. Of the stored entries these stay and no others: the organization
+  admins; the members a manager ticked who are approved users; anyone added in the same save;
+  and the person making the change. Seeded entries and people who are not users go. Which
+  entries are seeded is recorded, not guessed: the roster seed marks what it adds
+  (`seededUsers`, stored beside the list, bookkeeping with no audit row); a list stored before
+  the marker existed is read as a seed only on a chat system that seeds at all (the adapter's
+  `namedMemberSeed` capability, true for Slack only) and only under *Approved members*, which is
+  exactly how Slack lists were treated before. Microsoft Teams and Google Chat have no seed, so
+  every entry there was ticked by a manager and a mode-only save keeps the approved ones (before,
+  that save wiped the list, and could leave the manager who made it unable to open their own
+  settings card). Under a restricted policy nothing is a seed.
+  - **The person who tightens access stays named.** On any tightening (*Admins only* to
+    *Locked* included) the acting person is added to the list when the new policy would not
+    admit them otherwise: under *Locked* even an admin must be named, and *Admins only* admits
+    an approved manager only by name. Only an admin or approved user is ever added; the
+    dashboard, the run API and another conversation's agent are no person and add nobody.
+  - **A conversation is never left locked with nobody named.** A save that would do that is
+    refused in words and writes nothing ("Locking this conversation would leave nobody named
+    ... Tick at least one named member in the same save, or choose Admins only.", HTTP 400 on
+    the dashboard). From chat this cannot happen, because the person locking is kept. A direct
+    message's record is exempt from both: its person is admitted as a user, not by a list.
+  - **Every door reports it in the same sentence.** The audited settings write
+    (`commitChannelSettingsChange`) returns how many people left the list and whether the acting
+    person was added; `namedMembersNote()` turns that into one sentence ("Locked: 2 previously
+    admitted members were removed from the named members. You were added to the named members,
+    so you keep access.") that Slack's Access page, the Microsoft Teams settings window, the
+    Google Chat settings card and the admin dashboard's save bar all show (the dashboard's
+    channel save returns it as `namedMembers: { evicted, note }`).
+    `channel_access_members_evicted` (count only, with `source`) is written once, as before.
+  Going from *Admins only* to *Locked* evicts nobody: those members were chosen. Widening back
+  re-admits nobody by itself.
 - **A person who stops being a user leaves every list.** Un-approving a person (Users page), or
   taking the admin role from someone who is not approved, removes them from the named members
   of every conversation, each through the audited write: one `channel_meta_changed` per changed
   conversation, `source: user_unapproved`, the `allowedUsers` key only. `user_unapproved` lists
   the conversations (`removedFrom`), and the Users page says which in its "saved" line. Approving
   the person again later puts them back nowhere. Their managers entries and exclusions are not
-  touched. A conversation whose write is refused (a setting it follows from another
-  conversation) is reported on the page and the rest still go.
+  touched. A conversation whose write is refused is reported on the page and the rest still
+  go. Conversations that own their list go first; a conversation that shares another's list (a
+  linked work folder) is not written separately: it leaves with its owner and is counted with
+  it, or is covered by the owner's reported failure. If the conversations naming the person
+  cannot be read at all, the approval change is still saved, `user_unapproved` is still written
+  and the page says the lists could not be checked.
 - **The roster seed adds users only, and decides inside the write.** Slack's two seeds (the
   roster read when the agent joins or a message arrives, and a member joining) go through
   `seedNamedMembers()`: the policy and each person's approval are read in the write transaction,
   so a conversation narrowed, or a person un-approved, after the caller looked is not seeded. It
-  never throws and writes no audit row. The channel's own access card adds its person through
+  marks what it adds as seeded (`seededUsers`), never throws and writes no audit row. The channel's own access card adds its person through
   the audited write (same audit row as before; the approved-users rule is asked at the write).
 
 **The agent leaving a conversation is recorded the same way on every chat system.** Slack has
@@ -329,18 +356,32 @@ patches):
   conversation: that conversation is marked, and so is every other channel of the team the
   gateway can name, which is the channels with a Microsoft Graph subscription (the only place a
   channel's team is recorded). Other channels of that team keep their record until a message or
-  an "added" event says otherwise. The bot added again, or the app installed again, restores the
-  conversation the event names.
+  an "added" event says otherwise. Each conversation archived by a team-wide event records the
+  team it was archived for (`archivedGroups`: opaque references the chat system hands
+  `markAgentRemoved`; the core compares them and never reads them). The bot added again, the
+  app installed again, the team unarchived or the team restored arrives once as well, and
+  restores the conversation the event names AND every conversation archived for that team
+  (`markAgentPresentInGroup`), so the sibling channels are served again, and their schedules
+  resume, without anyone writing there. A restored channel (`channelRestored`) restores that
+  channel only; a channel that was deleted on its own stays archived when its team returns.
 - **Google Chat**: the app removed from a space; added again restores it. An event that names
   its member counts only when the member is this app.
 - **A message is proof of presence.** The "added" event can be missed, so a message a chat
   system delivers from a conversation archived this way restores the record before the turn is
-  set up (`platforms/ingest.js`); an automated turn proves nothing and restores nothing.
+  set up (`platforms/ingest.js`). What is not a delivery proves nothing and restores nothing: an
+  automated turn, a fork's daemon-made opening request, and a message SENT at or before the
+  removal that is only being worked through now (a durable-inbox replay after a restart). Each
+  transport hands the gateway the message's own time (`sentAt` on the inbound record: the Teams
+  activity or Graph timestamp, Google Chat's message or reaction time), and Teams archives with
+  the removal event's own time so both are on one clock; a message with no time restores as
+  before. The check reads the record first and opens a write only for a conversation archived
+  for a removal, so an ordinary addressed message costs no write transaction.
 - Events `conversation_archived` (with `detail`: the chat system's event) and
   `conversation_restored`. Marking never registers a conversation and changes nobody's access.
 - What an archived conversation means is unchanged and now applies on all three: a turn there is
   refused ("This channel is archived. Re-invite the bot before starting work."), its schedules
-  pause and resume when the agent is back, configuration updates are refused, Activity and the
+  pause and resume on their next due minute when the agent is back (a schedule paused for
+  another reason, such as its creator's access, stays paused), configuration updates are refused, Activity and the
   dashboards do not list it, the admin dashboard shows it as Archived, and a pending user card
   posted there is retired as described above. Slack additionally stops the conversation's
   running turns when the bot leaves; the other two do not yet.
@@ -369,20 +410,35 @@ any harness is chosen.
   it again, or an admin can approve its creator again and resume it. Nothing resumes it on its
   own, not even re-approving the creator. A result an earlier fire already produced and had not
   delivered yet is still delivered. A reminder posts no engine turn and is paused all the same:
-  automation of a person who is not a user does not keep speaking for them.
+  automation of a person who is not a user does not keep speaking for them. The notice follows
+  the schedule's own failure settings, like every other failure notice: a schedule with
+  `failureNotify: false`, or one that only speaks in a direct message on a match
+  (`dm-on-match`), is paused, recorded and audited without a post in the conversation. A
+  **one-time** schedule has no later fire to resume for, so it is retired (its row deleted, the
+  notice says it was cancelled, `schedule_paused` carries `retired: true`, the run record
+  stays) instead of remaining disabled for ever.
 - **Background agents and background shell jobs** (`_start()` in `src/gateway/background.js`,
   which is also where a shell job's approval card lands when it is clicked later): not started,
   with the refusal in the tool's answer or on the approval card ("Background work was not
   started: the person it would run as is no longer allowed to use the agent in this
   conversation."). **A finished job's continuation** (the engine turn that interprets its output
   in the thread) is not run either: the thread gets one notice that the job ended and was not
-  continued, and the job's row is retired.
+  continued, and the job's row is retired. No origin is exempt, the diagnosis turn included: the
+  daemon places that turn in the diagnosis conversation as the person whose run failed, whether
+  or not that conversation admits them, but a job that outlives the turn would run there as
+  them, so it is refused by the same rule (and the conversation's own tools refuse such a turn
+  the same way).
 - **A turn replayed after a restart** (Slack's replay of its durable rows,
   `src/slack/run-recovery.ts`): the stored author is asked before anything is announced; a
   refused replay posts one notice ("The message that a gateway restart interrupted was not
-  resumed: its author is no longer allowed to use the agent in this conversation.") and its row
-  is retired. Microsoft Teams and Google Chat replay an interrupted message through the shared
-  intake, which asks the typed door.
+  resumed: its author is no longer allowed to use the agent in this conversation."), its row
+  is retired and the thread's outcome is recorded as ended, as for a replay that hit the attempt
+  cap. If the rule's own lookup fails, nothing was decided: it is not audited or worded as a
+  refusal, and the turn is not run either; its reservation is released, its row retired, the
+  thread is asked to send the message again (`run_recover_skip`, `reason: "author check
+  failed"`), and the other interrupted turns are replayed (before, the whole recovery rejected
+  and the thread stayed blocked until the next restart). Microsoft Teams and Google Chat replay
+  an interrupted message through the shared intake, which asks the typed door.
 - **Already asked, unchanged:** a channel API token's run (refused with 403 when the token's
   owner is no longer authorized, at every run start), a request asked through a call or a direct
   message and its recovery (`canResumeDelegated`), an agent conversation's every hop

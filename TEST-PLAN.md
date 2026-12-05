@@ -111,6 +111,124 @@ complete, whoever lands the wave adds them to the QA registry for Claude Code an
 with the Teams and Google Chat fixtures above (case 9 with the Slack fixture), and points the
 existing registry cases behind items 1 to 4 at this entry for the re-run.
 
+## Narrowing keeps chosen members; a team's channels return together (0.7.1, 2026-12-05)
+
+Fixes from the third independent review of "One kind of user" (the section below). Automated:
+- [x] `test/named-members-narrowing.test.ts` (each test failed on the previous code):
+  - Google Chat, the card that saves one field: an approved manager (not an admin) of a
+    conversation with a chosen list sets *Locked* with a mode-only save. The approved members
+    and the manager stay, the id that is no user goes, the card says "1 previously admitted
+    member was removed from the named members", one `channel_access_members_evicted` row; the
+    manager's card opens again and the same door widens the conversation back. Before: the list
+    was wiped and the manager's next card was refused ("You are no longer allowed to use this
+    workspace");
+  - a manager who was never named locks an empty-listed conversation, or sets *Admins only*: the
+    save names them and the card says "You were added to the named members";
+  - Microsoft Teams, the window whose one Apply sends only what changed: same outcome and the
+    same sentence on the card; an admin who locks from chat is named ("under Locked even an
+    admin must be named") and recovers the conversation from the same window; *Admins only*
+    adds nothing for an admin;
+  - the admin dashboard: a mode-only save keeps a chosen list and answers
+    `namedMembers: { evicted, note }` (0 and "" when nothing moved); a lock that would name
+    nobody answers 400 "would leave nobody named", writes nothing and no audit row; naming a
+    person in the same save goes through;
+  - Slack: `namedMemberSeed` is true for Slack and false for Teams and Google Chat; a list with
+    no marker is the seed and leaves exactly as before; the seed marks what it adds
+    (`seededUsers`); a member a manager ticked is not marked, survives a later lock while the
+    seeded ones leave, and the admin who locks is named; the marker never appears in
+    `channel_meta_changed`; after a widening and a new seed only the new seed leaves;
+  - the rule as a function (chosen list, legacy seeded list, marked list, same-save tick, the
+    actor added only when the new policy would not admit them and only when they are a user,
+    Admins only to Locked, the empty-lock refusal, non-tightening saves untouched) and the
+    audited write's one result (`evicted`, `actorNamed`, `namedMembersNote`), with the run API's
+    principal, an agent and the dashboard keeping nobody.
+- [x] `test/conversation-presence-team.test.ts` (each test failed on the previous code):
+  - Microsoft Teams, a team with three known channels plus a channel deleted earlier, another
+    team's channel and a conversation archived for another reason: the bot removed from the team
+    archives the three; the bot added again restores all three from ONE event (with the Graph
+    subscription rows already gone), clears the group reference, and restores none of the other
+    three; the schedule the archive paused runs on its next due minute and the one paused for
+    its creator's access stays paused; app uninstalled then installed, team archived then
+    unarchived, team deleted then restored behave the same; `channelRestored` restores that
+    channel only;
+  - the lifecycle classifier names `team-restored` and `channel-restored`; the core records and
+    restores by an opaque group reference on a non-Teams record (no chat system named);
+  - an addressed message in a served conversation opens no write transaction;
+  - a message sent before the removal and ingested after it does not restore; a fork's
+    daemon-made opening turn does not restore; a message sent after it does; a message with no
+    time restores as before; each transport sets `sentAt` (Teams activity, Google Chat message).
+- [x] `test/stored-author-edges.test.ts`:
+  - recovery, the author lookup throws for one of two interrupted turns: the recovery resolves,
+    the other turn is replayed, the failed one is not run, its reservation is released, its row
+    retired, its thread told to send the message again (not "no longer allowed"), no
+    `automated_turn_refused`, `run_recover_skip` with `author check failed`, thread outcome
+    recorded; a refused replay records the thread outcome too (failed before);
+  - background work asked for in a diagnosis conversation as a person it does not admit is
+    refused and audited for both kinds; an admitted author is not refused (a decision made
+    explicit: this test passed before and after);
+  - a schedule paused for its creator's access posts no notice when `failureNotify` is false or
+    its delivery is `dm-on-match`, and is still paused and audited; a one-time schedule is
+    deleted, its notice says "was cancelled", `schedule_paused` has `retired: true`, the run
+    record stays, nothing fires again (both failed before);
+  - un-approval when listing the conversations throws: the result carries the error, the person
+    is saved and `user_unapproved` is written; a conversation linked to another's list, listed
+    before its owner, is counted as removed with one audited write on the owner and no error
+    (failed before with `workspace_setting_linked`).
+- [x] Updated for the new rule: `test/named-members-upkeep.test.ts`, `test/access-settings.test.js`.
+
+Live acceptance (none executed yet). Fixtures: a scratch gateway with Slack, Microsoft Teams
+and Google Chat connected; admin A, approved members M and B, a person G who is not a user.
+- [ ] NARROW-1 (Microsoft Teams, then Google Chat; engine-independent, no turn decides the
+  outcome. Not yet executed): conversation `narrow-chosen` on *Approved members*, managed by
+  members, with M (the manager) and B ticked by a manager and G put on the list with the
+  database. As M, open `/settings` and set access to *Locked* without touching the people.
+  Pass: the card says "Locked: 1 previously admitted member was removed from the named members";
+  the list shows M and B; M can open `/settings` again and set *Approved members* back; B's
+  mention is answered while it is locked; the Activity page has one "Named members removed"
+  row with count 1.
+- [ ] NARROW-2 (Slack; engine-independent. Not yet executed): channel `narrow-seeded` on
+  *Approved members* where M and B were only seeded (they posted; nobody ticked them) and a
+  manager ticked approved member C. As A, set *Locked* on the Access page. Pass: "Locked: 2
+  previously admitted members were removed from the named members. You were added to the named
+  members, so you keep access."; the list shows C and A.
+- [ ] NARROW-3 (Slack, Microsoft Teams, Google Chat; Claude, then Codex as the conversation's
+  engine. Not yet executed): as admin A, not named, lock a conversation whose list is empty from
+  the chat settings. Pass: A is named and told so; A's next mention is answered by the
+  conversation's engine (run once with each engine); A sets it back to *Approved members* from
+  the same settings surface.
+- [ ] NARROW-4 (admin dashboard; engine-independent. Not yet executed): on the channel page of
+  a Teams conversation whose only named entry is G, choose *Locked* and save. Pass: the save
+  bar says "Couldn't save: Locking this conversation would leave nobody named ..." and a reload
+  shows the previous access. Tick B in the same save. Pass: "Saved. Locked: 1 previously
+  admitted member was removed from the named members."
+- [ ] TEAM-RESTORE-1 (Microsoft Teams; Claude, then Codex. Not yet executed): a team with three
+  channels the agent has answered in (so each has a Graph subscription), a daily schedule in
+  the second channel created by M, and a schedule in the third paused for its creator's access.
+  Remove the app from the team. Pass: the dashboard shows all three channels Archived. Add the
+  app to the team again and write nothing. Pass: all three are served again within the event's
+  delivery (one `conversation_restored` each); the second channel's schedule runs at its next
+  due minute with the conversation's engine (once per engine); the third channel's paused
+  schedule is still paused.
+- [ ] TEAM-RESTORE-2 (Microsoft Teams; engine-independent. Not yet executed): archive the team
+  in Teams, then unarchive it; delete a channel, then restore it from Teams' deleted channels.
+  Pass: the team's channels are archived and restored together; the restored channel is served
+  again; a channel deleted before the team was archived stays Archived until it is restored.
+- [ ] PRESENCE-1 (Microsoft Teams or Google Chat; engine-independent. Not yet executed): send a
+  mention, stop the gateway before it is answered, remove the app from the conversation, start
+  the gateway. Pass: the replayed message is refused as archived and the conversation stays
+  Archived (no `conversation_restored` with `detail: message`). Add the app again and mention
+  it. Pass: answered.
+- [ ] STORED-EDGE-1 (Slack, Microsoft Teams, Google Chat; engine-independent, the fire is
+  refused before a harness is chosen. Not yet executed): M creates a one-time schedule for five
+  minutes ahead and a recurring one with failure notices off; un-approve M. Pass: at the
+  one-time's minute the conversation gets "... was cancelled and did not run ..." and
+  `list_schedules` no longer shows it; the recurring one is paused with no post in the
+  conversation and a `schedule_paused` event.
+- [ ] STORED-EDGE-2 (admin dashboard; engine-independent. Not yet executed): two conversations
+  share one work folder (the second shows "linked to" the first) and name P; un-approve P.
+  Pass: the "saved" line says P was removed from the named members of 2 conversations and
+  reports no failure; the Activity page has one channel settings change, on the first.
+
 ## One kind of user (0.7.1, 2026-12-05)
 
 Automated:
@@ -208,15 +326,17 @@ Automated:
   without a thread; no private decision link is minted for a user card's requester (with a
   control showing the same requester does get one for a card they may decline).
 - [x] `test/named-members-upkeep.test.ts` (named members stay people somebody chose):
-  - the narrowing rule as a function: from Approved members (or a stored `everyone`) to Admins
-    only or Locked, only admins and ids on the save's list that the stored list lacks stay; an
-    id the list already held is not a tick; nothing happens on a widening, on Admins only to
-    Locked, or on an unrelated save;
+  - the narrowing rule as a function, for a SEEDED list (a Slack record with no seed marker):
+    from Approved members (or a stored `everyone`) to Admins only or Locked, only admins and ids
+    on the save's list that the stored list lacks stay; an id the list already held is not a
+    tick; nothing happens on a widening or on an unrelated save, and Admins only to Locked
+    evicts nobody (what a manager chose is the section "Narrowing keeps chosen members" below);
   - every door applies it and writes `channel_access_members_evicted` once: the audited write
     called directly, the admin dashboard's channel save, Slack's Access page (count returned
-    for its notice), the Google Chat settings card (the admin who locks keeps their grant) and
-    the Microsoft Teams settings window's Apply; a person left on a list by an earlier release
-    is not admitted there after a later approval;
+    for its notice), the Google Chat settings card and the Microsoft Teams settings window's
+    Apply (on those two the approved member a manager chose stays, the id that is no user goes,
+    the admin who narrows keeps their grant); a person left on a list by an earlier release is
+    not admitted there after a later approval;
   - un-approving removes the person from every conversation that names them (open, admins-only
     and locked), one `channel_meta_changed` per changed conversation with only `allowedUsers`
     and `source: user_unapproved`, `user_unapproved` lists them, managers entries stay, a
@@ -392,8 +512,10 @@ conversations who has no ChannelGate user record (N).
   engine-independent, no turn runs. Not yet executed): on a scratch gateway, with the database,
   put an unapproved member G and an approved member M on the named members of an *Approved
   members* conversation `one-user-narrow` that an admin A is also named on. On the chat
-  system's own settings surface set it to *Admins only*. Pass: the list shows only A; the
-  Activity page has one "Named members removed (conversation restricted)" row with count 2.
+  system's own settings surface set it to *Admins only*. Pass on Slack (the list is the seeded
+  roster): the list shows only A; the Activity page has one "Named members removed
+  (conversation restricted)" row with count 2. Pass on Microsoft Teams and Google Chat (no
+  seed; M was chosen): the list shows A and M, count 1 (see NARROW-1 to NARROW-4 below).
   Approve G on the Users page. Pass: the "saved" line names no conversation and G's message in
   `one-user-narrow` is refused with the channel's own access card. Repeat on the dashboard's
   channel save, ticking M in the same save as the switch to *Locked*. Pass: A and M are named.
