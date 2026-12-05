@@ -99,15 +99,11 @@
     "src/web/routes/channels.js": [
       "src/slack/members.js"
     ],
-    "src/web/routes/helpers.js": [
-      "src/slack/util.js"
-    ],
     "src/web/routes/settings.js": [
       "src/platforms/googlechat/auth.js",
       "src/platforms/googlechat/pubsub.js",
       "src/platforms/googlechat/workspace-events.js",
-      "src/platforms/msteams/meeting-transcript-settings.ts",
-      "src/slack/util.js"
+      "src/platforms/msteams/meeting-transcript-settings.ts"
     ],
     "src/web/routes/teams-doctor.ts": [
       "src/platforms/msteams/auth.js",

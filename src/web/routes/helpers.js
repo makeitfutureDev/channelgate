@@ -3,7 +3,7 @@
 // unchanged.
 import { sanitizeMcpMatch, sanitizeCodexMcpSelection } from "../security.js";
 import { ENGINES } from "../../config/settings.js";
-import { isValidModel } from "../../slack/util.js";
+import { isValidModel } from "../../engines/model-shape.ts";
 import { isLicenseListedModel } from "../../engines/registry.js";
 import { sanitizeSkillGrantNames } from "../../gateway/access-grants.js";
 

@@ -38,6 +38,7 @@ import { syncComposioPolicyUi, paintComposioPolicy, readComposioPolicy } from ".
 import { describeEvent, eventLabel, isAdminEvent } from "./admin-events.js";
 import { automationRunMarkup, automationSummaryMarkup, automationStatusLabel, automationStatusTone } from "./admin-schedules.js";
 import { engineChoices, engineDisplayName, harnessOf, mountLicenseLock, mountLicensePicker, mountLicensesManager, policyAdmits } from "./admin-licenses.js";
+import { followConversationRuntime } from "./admin-ui-conversation-runtime.js";
 
 // ── Inline SVG icon ─────────────────────────────────────────────────────────────
 const ICON_FOLDER = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1.5 4.5a1 1 0 0 1 1-1h3l1.5 1.5h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1Z"/></svg>`;
@@ -148,9 +149,11 @@ function engineOptionsHtml() {
   return engineChoices(licenseEnv()).map((choice) => `<option value="${escapeHtml(choice.id)}">${escapeHtml(choice.label)}</option>`).join("");
 }
 
-function syncEffortOptions({ engineSelect, modelSelect, effortSelect, label, value, engine: pinnedEngine, blankLabel = "default" }) {
+// `listed`: the efforts the settings layer answered for the chosen model of one conversation
+// (admin-ui-conversation-runtime.js); absent, the page's own lists.
+function syncEffortOptions({ engineSelect, modelSelect, effortSelect, label, value, engine: pinnedEngine, blankLabel = "default", listed }) {
   const engine = pinnedEngine || effectiveEngine(engineSelect?.value || "");
-  const modelEfforts = MODEL_EFFORT_OPTIONS[engine]?.[modelSelect?.value || ""];
+  const modelEfforts = listed || MODEL_EFFORT_OPTIONS[engine]?.[modelSelect?.value || ""];
   const options = modelEfforts?.length
     ? [["", "default"], ...modelEfforts.map((effort) => [effort, effort])]
     : EFFORT_OPTIONS[engine] || EFFORT_OPTIONS.claude;
@@ -212,10 +215,11 @@ function modelMatchesEngine(model, engine) {
 }
 
 // Fill a model <select> for an engine. `engine` pins the list (the Settings per-engine defaults);
-// otherwise it follows the paired engine <select> like syncEffortOptions does.
-function syncModelOptions({ engineSelect, modelSelect, value, engine, blankLabel = "default" }) {
+// otherwise it follows the paired engine <select> like syncEffortOptions does. `listed`: the
+// models the settings layer answered for that license in one conversation's editor.
+function syncModelOptions({ engineSelect, modelSelect, value, engine, blankLabel = "default", listed }) {
   const eng = engine || effectiveEngine(engineSelect?.value || "");
-  const options = [["", blankLabel], ...(MODEL_OPTIONS[eng] || MODEL_OPTIONS.claude)];
+  const options = [["", blankLabel], ...(listed ? listed.map((option) => [option.value, option.label]) : MODEL_OPTIONS[eng] || MODEL_OPTIONS.claude)];
   const current = value !== undefined ? value : modelSelect.value;
   if (current && modelMatchesEngine(current, eng) && !options.some(([v]) => v === current)) options.push([current, current]);
   modelSelect.innerHTML = options.map(([v, text]) => `<option value="${escapeHtml(v)}">${escapeHtml(text)}</option>`).join("");
@@ -226,6 +230,24 @@ function syncDefaultEffort(modelSelect, effortSelect, engine, value) {
   const sync = (next) => syncEffortOptions({ modelSelect, effortSelect, engine, value: next, blankLabel: "CLI default" });
   sync(value || "");
   modelSelect.onchange = () => sync(effortSelect.value);
+}
+
+// One conversation editor's model and effort controls, kept on the settings layer's choices
+// (admin-ui-conversation-runtime.js). The caller paints from the page's own lists first, as
+// before; `reload()` after the license changed and `reloadEfforts()` after the model changed
+// repaint with what the layer answers for the license the picker shows.
+function followRuntimeChoices({ channelId, engineSelect, modelSelect, effortSelect, effortLabel }) {
+  return followConversationRuntime({
+    api,
+    channelId,
+    engine: () => effectiveEngine(engineSelect.value),
+    model: () => modelSelect.value,
+    paintModels: (listed) => {
+      syncModelOptions({ engineSelect, modelSelect, blankLabel: "gateway default (Settings)", listed });
+      syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel });
+    },
+    paintEfforts: (listed) => syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel, listed }),
+  });
 }
 
 function addModelShortcutRow(name = "", target = {}) {
@@ -2502,11 +2524,13 @@ function renderChannelDetail(ch) {
     onChange: () => syncChannelRuntime(),
   });
   let shownEngine = engineSelect.value;
+  const runtimeChoices = followRuntimeChoices({ channelId: ch.channelId, engineSelect, modelSelect, effortSelect, effortLabel });
   // Model and effort belong to the engine the picker resolved to; so does the MCP catalog.
   const syncChannelRuntime = () => {
     shownEngine = engineSelect.value;
     syncModelOptions({ engineSelect, modelSelect, blankLabel: "gateway default (Settings)" });
     syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel });
+    void runtimeChoices.reload();
     renderMcpBoxForEngine(mcpsBox, engineSelect.value, mcpsCount, legacyAuthSource === "channel" ? ch.channelId : "");
   };
   const paintHarnessPolicy = () => {
@@ -2572,7 +2596,10 @@ function renderChannelDetail(ch) {
   syncModelOptions({ engineSelect, modelSelect, value: meta.model || "", blankLabel: "gateway default (Settings)" });
   syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel, value: meta.effort || "" });
   syncChannelRuntime();
-  modelSelect.addEventListener("change", () => syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel }));
+  modelSelect.addEventListener("change", () => {
+    syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel });
+    void runtimeChoices.reloadEfforts();
+  });
   card.querySelector(".ch-composio-state").textContent = GLOBAL_COMPOSIO_MODE === "sdk"
     ? (meta.hasComposioToken ? "saved · inactive in SDK mode" : "inactive in SDK mode")
     : (meta.hasComposioToken ? "" : "no token (no shared composio-agent here)");
@@ -2967,13 +2994,21 @@ function buildConfigEditor(cfg = {}, { storesPool = false, channelId = "" } = {}
     onChange: () => {
       syncModelOptions({ engineSelect, modelSelect, blankLabel: "gateway default (Settings)" });
       syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel });
+      void runtimeChoices?.reload();
       renderMcpBoxForEngine(mcpsBox, engineSelect.value, mcpsCount);
     },
   });
+  // A conversation's editor reads its choices from the settings layer; a template has no
+  // conversation to ask about and keeps the page's lists.
+  const runtimeChoices = channelId ? followRuntimeChoices({ channelId, engineSelect, modelSelect, effortSelect, effortLabel }) : null;
   renderMcpBoxForEngine(mcpsBox, engineSelect.value, mcpsCount);
   syncModelOptions({ engineSelect, modelSelect, value: cfg.model || "", blankLabel: "gateway default (Settings)" });
   syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel, value: cfg.effort || "" });
-  modelSelect.addEventListener("change", () => syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel }));
+  void runtimeChoices?.reload();
+  modelSelect.addEventListener("change", () => {
+    syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel });
+    void runtimeChoices?.reloadEfforts();
+  });
 
   // Capability cards → hidden flag checkboxes (identical mapping + copy to the channel Access tab).
   const flags = {

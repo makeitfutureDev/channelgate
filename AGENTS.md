@@ -187,7 +187,13 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   conversation and thread checks and acts as the account the person holds on the conversation's
   chat system; `src/web/activity-settings-panel.ts` is the browser side) and the Gemini voice's
   `read_settings` / `change_setting` (`src/gateway/voice/settings-tools.ts`, the voice door:
-  the thread the call is in, as the account the conversation service admitted) and the Teams and
+  the thread the call is in, as the account the conversation service admitted), the admin
+  dashboard's conversation editor (`src/web/admin-runtime-door.ts`, the admin door at
+  conversation scope: the runtime keys of `PUT /api/channels/:id/meta` and `PUT /api/dms/:id`
+  become one prepared change folded into the route's own audited write, with this door's own
+  writer for the save rules it still keeps; the layer's two reads are mounted for the admin
+  session under `/api/channels/:id/settings`, and `ui/admin/admin-ui-conversation-runtime.ts`
+  is the browser side) and the Teams and
   Google Chat settings engine (`src/platforms/msteams/settings-door.ts`, the menu door:
   `settings-general.js` still reads the card, resolves the selection and words its refusals, a
   session's rows are written by `changeSettings`, and a conversation's default is planned with
