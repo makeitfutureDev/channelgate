@@ -67,17 +67,21 @@ test("effective capabilities fail closed: a throw, a missing key or a non-true v
 });
 
 test("Google Chat's buttons and dialogs follow the RUNNING connection's connector, and nothing when disconnected", () => {
-  assert.deepEqual(googleChatAdapter.liveCapabilityKeys, ["buttons", "modals"]);
+  assert.deepEqual(googleChatAdapter.liveCapabilityKeys, ["buttons", "modals", "questionForms"]);
   assert.equal(platformSupports("googlechat", "buttons"), false);
   const manager = capabilities => ({ snapshot: () => ({ connected: true }), getConnector: () => ({ platform: "googlechat", capabilities }) });
   try {
     registerTransport("googlechat", manager(HTTP));
     assert.equal(platformSupports("googlechat", "buttons"), true);
     assert.equal(platformSupports("googlechat", "modals"), true);
+    // Question forms need their Submit delivered: the endpoint connection confirms them too.
+    registerTransport("googlechat", manager(connection.googleChatConnectionCapabilities(googleChatAdapter.capabilities, { connection: "http", endpointUrl: "https://x" })));
+    assert.equal(platformSupports("googlechat", "questionForms"), true);
     assert.equal(capabilitiesFor("googlechat").richCards, "cards-v2", "static facts are untouched");
     registerTransport("googlechat", manager(PUBSUB));
     assert.equal(platformSupports("googlechat", "buttons"), false);
     assert.equal(platformSupports("googlechat", "modals"), false);
+    assert.equal(platformSupports("googlechat", "questionForms"), false);
   } finally { unregisterTransport("googlechat"); }
   assert.equal(platformSupports("googlechat", "modals"), false);
 });

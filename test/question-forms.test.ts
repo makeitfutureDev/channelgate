@@ -1,0 +1,449 @@
+// `ask_questions` on Microsoft Teams and Google Chat: the neutral form intent built from the
+// stored question record, each chat system's card for it, and a click's way back — through the
+// REAL transports, their durable inbox and the shared ingest — into the same store Slack's cards
+// use. The engine is a recording fake; every chat write is a recording fake connector.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { ensureTestEnv } from "./helpers.js";
+
+ensureTestEnv();
+const load = (name: string) => import(name);
+const { createQuestion, getQuestion, formatQuestionAnswers, cancelPendingQuestions, updateQuestion } = await load("../src/gateway/questions.js");
+const { questionFormIntent, questionAnswersFromSubmission, questionFormNotice } = await load("../src/gateway/question-form.ts");
+const { readUiSubmission, uiForm, UiSubmissionError } = await load("../src/platforms/ui-intent.ts");
+const { QUESTION_SUBMIT_ACTION, QUESTION_CANCEL_ACTION, QUESTION_CLOSED_TEXT, QUESTION_OWNER_TEXT, submittedQuestionFor } = await load("../src/platforms/question-forms.ts");
+const { questionFormCard, questionNoticeCard, teamsQuestionSubmission } = await load("../src/platforms/msteams/question-controls.ts");
+const { questionFormChatCard, googleChatQuestionSubmission } = await load("../src/platforms/googlechat/question-controls.ts");
+const { validateChatCard } = await load("../src/platforms/googlechat/cards.js");
+const { startTeams } = await load("../src/platforms/msteams/transport.js");
+const { createTeamsControls } = await load("../src/platforms/msteams/controls.js");
+const { teamsAdapter } = await load("../src/platforms/msteams.js");
+const { startGoogleChat } = await load("../src/platforms/googlechat/transport.js");
+const { createGoogleChatControls } = await load("../src/platforms/googlechat/controls.js");
+const { googleChatAdapter } = await load("../src/platforms/googlechat.js");
+const { googleChatConnectionCapabilities } = await load("../src/platforms/googlechat/connection.ts");
+const { registerTransport, unregisterTransport } = await load("../src/platforms/live.js");
+const { platformSupports } = await load("../src/platforms/registry.js");
+const { createIngest } = await load("../src/platforms/ingest.js");
+const { makeInbound } = await load("../src/platforms/inbound.js");
+const { getDb } = await load("../src/db/index.js");
+const { setUser, upsertChannelEntry, saveChannelMeta, getChannelEntry } = await load("../src/config/store.js");
+const { register } = await load("../src/mcp/tools/questions.js");
+
+const log = { error() {}, warn() {}, info() {}, log() {} };
+const SERVICE = "https://smba.trafficmanager.net/emea/";
+const AUTHOR = "29:qf-author", OTHER = "29:qf-other";
+await setUser(AUTHOR, { name: "Author", approved: true });
+await setUser(OTHER, { name: "Other", approved: true });
+await setUser("29:qf-admin", { name: "Admin", approved: true, isAdmin: true });
+
+async function until(predicate: () => unknown, what: string) {
+  for (let count = 0; count < 1500; count++) {
+    if (await predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail(`never reached: ${what}`);
+}
+const rows = (eventId: string) => getDb().prepare("SELECT event_id, status, conversation_id, data FROM inbound_events WHERE event_id = ?").all(eventId);
+
+// One question of each kind: a required single choice, an optional multi choice that also takes a
+// written answer, and a required written answer.
+const QUESTIONS = { title: "Release plan", questions: [
+  { id: "env", prompt: "Which environment?", type: "single", allowCustom: false, options: [{ label: "Staging", value: "stg" }, { label: "Production", value: "prod" }] },
+  { id: "checks", prompt: "Which checks?", type: "multi", required: false, options: [{ label: "Unit", value: "unit" }, { label: "Live", value: "live" }, { label: "Security", value: "sec" }] },
+  { id: "notes", prompt: "Anything else?", type: "text" },
+] };
+const pending = (over: Record<string, unknown> = {}) => createQuestion({ channelId: `teams:19:model${randomUUID()}@thread.tacv2`, threadKey: "1700000000001",
+  authorId: AUTHOR, slug: "qf-model", isDM: false, ...over }, QUESTIONS);
+
+// ── the intent ────────────────────────────────────────────────────────────────────────────────
+test("the form intent is built from the stored question record: one input per kind, required flags, submit and cancel, a text fallback", () => {
+  const record = pending();
+  const form = questionFormIntent(record);
+  assert.equal(form.ref, record.id);
+  assert.equal(form.title, "Release plan");
+  assert.deepEqual(form.fields.map((field: any) => [field.id, field.kind, field.required]), [
+    ["c0", "single-choice", true], ["c1", "multi-choice", false], ["t1", "text", false], ["t2", "text", true]]);
+  // Options are named by position: a card never carries the record's own values.
+  assert.deepEqual(form.fields[0].options, [{ value: "0", label: "Staging" }, { value: "1", label: "Production" }]);
+  assert.deepEqual(form.actions.map((item: any) => [item.id, item.primary, item.submitsInputs]), [["submit", true, true], ["cancel", false, false]]);
+  assert.equal(form.text, "Release plan\n1. Which environment? (Staging / Production)\n2. Which checks? (Unit / Live / Security) (optional)\n3. Anything else?");
+  assert.doesNotMatch(JSON.stringify(form), /stg|prod|unit|sec"|29:qf-author/, "no stored value and no identity in the intent");
+});
+
+test("a submission is read against the rendered form, then mapped to the record's own values", () => {
+  const record = pending();
+  const form = questionFormIntent(record);
+  const read = readUiSubmission(form, { c0: ["1"], c1: ["0", "2"], t1: ["and a smoke test"], t2: "ship on Friday", extra: ["x"], __proto__: ["y"] });
+  assert.deepEqual(read, { c0: ["1"], c1: ["0", "2"], t1: ["and a smoke test"], t2: ["ship on Friday"] }, "undeclared inputs are dropped");
+  assert.deepEqual(questionAnswersFromSubmission(record, read), {
+    env: { values: ["prod"], custom: "" }, checks: { values: ["unit", "sec"], custom: "and a smoke test" }, notes: { values: [], custom: "ship on Friday" } });
+  for (const bad of [{ c0: ["7"] }, { c0: ["0", "1"] }, { c0: ["prod"] }, { c1: ["0", "0"] }, { c0: [{ value: "0" }] }, { t2: ["x".repeat(2001)] }, { t2: ["a", "b"] }]) {
+    assert.throws(() => readUiSubmission(form, bad), UiSubmissionError, JSON.stringify(bad).slice(0, 40));
+  }
+  assert.throws(() => uiForm({ ref: record.id, title: "t", text: "t", fields: [{ kind: "single-choice", id: "c0", label: "l", required: true, options: [{ value: "a,b", label: "x" }], selected: [] }], actions: form.actions }),
+    /simple option values/, "an option value a chat system could split is refused when the form is made");
+});
+
+// ── the renderers ─────────────────────────────────────────────────────────────────────────────
+test("Teams renders the intent as one Adaptive Card: a choice set or a text input per question kind, Submit and Cancel", () => {
+  const record = pending();
+  const card = questionFormCard(questionFormIntent(record));
+  assert.equal(card.type, "AdaptiveCard");
+  assert.equal(card.fallbackText.split("\n")[0], "Release plan");
+  const inputs = card.body.filter((item: any) => item.type.startsWith("Input."));
+  assert.deepEqual(inputs.map((item: any) => [item.type, item.id, item.isMultiSelect ?? item.isMultiline, item.isRequired === true]), [
+    ["Input.ChoiceSet", "c0", false, true], ["Input.ChoiceSet", "c1", true, false], ["Input.Text", "t1", false, false], ["Input.Text", "t2", true, true]]);
+  assert.deepEqual(inputs[0].choices, [{ title: "Staging", value: "0" }, { title: "Production", value: "1" }]);
+  assert.equal(inputs[3].maxLength, 2000);
+  assert.deepEqual(card.actions.map((item: any) => [item.type, item.title, item.verb, item.fallback.type, item.associatedInputs]), [
+    ["Action.Execute", "Submit answers", QUESTION_SUBMIT_ACTION, "Action.Submit", undefined], ["Action.Execute", "Cancel", QUESTION_CANCEL_ACTION, "Action.Submit", "none"]]);
+  for (const item of card.actions) assert.deepEqual(item.data, { cgAction: item.verb, q: record.id }, "an action names the durable record only");
+  assert.ok(Buffer.byteLength(JSON.stringify(card)) < 24_000);
+  JSON.parse(JSON.stringify(card));
+  // Teams hands a multi-select back comma-separated, beside the action's own data.
+  assert.deepEqual(teamsQuestionSubmission(questionFormIntent(record), { cgAction: QUESTION_SUBMIT_ACTION, q: record.id, c0: "1", c1: "0,2", t2: "a, b", other: "x" }),
+    { c0: ["1"], c1: ["0", "2"], t2: "a, b" });
+  assert.equal(questionFormCard(questionFormIntent(record), { error: "Still open: 1" }).body[1].text, "Still open: 1");
+  assert.equal(questionNoticeCard(questionFormNotice({ ...record, status: "cancelled" })).actions, undefined, "a settled card has nothing to click");
+});
+
+test("Google Chat renders the intent as one valid Cards v2 card: a selection or text input per question kind, Submit and Cancel", () => {
+  const record = pending({ channelId: "gchat:spaces/MODEL" });
+  const card = questionFormChatCard(questionFormIntent(record));
+  validateChatCard(card);
+  const widgets = card.sections.flatMap((section: any) => section.widgets);
+  const inputs = widgets.filter((widget: any) => widget.selectionInput || widget.textInput).map((widget: any) => widget.selectionInput || widget.textInput);
+  assert.deepEqual(inputs.map((item: any) => [item.name, item.type]), [["c0", "RADIO_BUTTON"], ["c1", "CHECK_BOX"], ["t1", "SINGLE_LINE"], ["t2", "MULTIPLE_LINE"]]);
+  assert.deepEqual(inputs[0].items, [{ text: "Staging", value: "0", selected: false }, { text: "Production", value: "1", selected: false }]);
+  const buttons = widgets.flatMap((widget: any) => widget.buttonList?.buttons || []);
+  assert.deepEqual(buttons.map((button: any) => button.text), ["Submit answers", "Cancel"]);
+  const parameters = (button: any) => Object.fromEntries(button.onClick.action.parameters.map(({ key, value }: any) => [key, value]));
+  assert.ok(Object.values(parameters(buttons[0])).includes(QUESTION_SUBMIT_ACTION));
+  assert.ok(JSON.stringify(parameters(buttons[1])).includes(record.id));
+  assert.doesNotMatch(JSON.stringify(card), /29:qf-author|"stg"|"prod"/);
+  assert.deepEqual(googleChatQuestionSubmission(questionFormIntent(record), { c0: { stringInputs: { value: ["1"] } }, c1: { stringInputs: { value: ["0", "2"] } },
+    t2: { stringInputs: { value: ["ship it"] } }, other: { stringInputs: { value: ["x"] } } }), { c0: ["1"], c1: ["0", "2"], t2: ["ship it"] });
+});
+
+// ── Teams, through the real transport ─────────────────────────────────────────────────────────
+async function teams(t: any) {
+  const appId = randomUUID(), native = `19:qf${randomUUID().replace(/-/g, "")}@unq.gbl.spaces`, channelId = `teams:${native}`;
+  const entry = await upsertChannelEntry(channelId, { name: `qf-${native.slice(5, 13)}`, type: "im", isDM: true, platform: "msteams" });
+  await saveChannelMeta(entry.slug, { channelId, name: entry.name, type: "im", isDM: true, platform: "msteams", dmUserId: AUTHOR, template: "custom", engine: "claude", cleanMode: true, allowNetwork: false });
+  const posted: any[] = [], cards: any[] = [], updated: any[] = [], edited: any[] = [], seen: any[] = [];
+  const members = [{ id: AUTHOR }, { id: OTHER }];
+  const connector: any = { platform: "msteams", botId: `28:${appId}`, capabilities: teamsAdapter.capabilities, members,
+    api: { sendActivity: async () => ({}), listMembers: async () => connector.members },
+    threadFor: (key: string) => (/^[0-9]+$/.test(String(key || "")) ? String(key) : null),
+    async post(payload: any) { posted.push(payload); return { messageId: `p${posted.length}`, conversationId: payload.conversationId, threadKey: payload.threadKey || "" }; },
+    async postCard(payload: any) { cards.push(payload); return { messageId: `c${cards.length}`, conversationId: payload.conversationId }; },
+    async updateCard(payload: any) { updated.push(payload); },
+    async edit(payload: any) { edited.push(payload); },
+    async remove() {},
+    async directory() { return { map: new Map(), maxWords: 1 }; },
+  };
+  const controls = createTeamsControls({ connector, authorize: async () => assert.fail("no workspace access"), log });
+  const ingest = createIngest({ connector, log, queueMemoryReview: () => {}, onCommand: controls.onCommand, controls: controls.conversation,
+    queueNotice: controls.queueNotice, harnessSwitch: controls.harnessSwitch, run: async (args: any) => { seen.push(args); return { content: `answer to ${args.text}`, engine: "claude" }; } });
+  const transport = await startTeams({ appId, onMessage: (message: any, context: any) => ingest(message, context), onInvoke: controls.onInvoke, log,
+    deps: { auth: { token: async () => "test-token" }, api: {}, jwks: { get: async () => ({}) }, connector } });
+  t.after(() => transport.stop());
+  const context = { channelId, threadKey: channelId, authorId: AUTHOR, slug: entry.slug };
+  const click = async (data: Record<string, unknown>, actor = AUTHOR, conversation = native) => {
+    const result = await controls.onInvoke({ type: "invoke", name: "adaptiveCard/action", id: randomUUID(), replyToId: "c1", from: { id: actor }, recipient: { id: `28:${appId}` },
+      conversation: { id: conversation, conversationType: "personal" }, serviceUrl: SERVICE, value: { action: { type: "Action.Execute", verb: data.cgAction, data } } });
+    return result.body.value.body.map((item: any) => item.text || "").join(" ");
+  };
+  return { connector, controls, ingest, cards, updated, posted, edited, seen, context, entry, native, channelId, click };
+}
+const submit = (record: any, answers: Record<string, unknown> = {}) => ({ cgAction: QUESTION_SUBMIT_ACTION, q: record.id, ...answers });
+
+test("Teams: a submitted form closes the request and its answers run as the requester's next turn, once", async (t) => {
+  const h = await teams(t);
+  const record = await h.connector.askQuestions(h.context, QUESTIONS);
+  assert.equal(record.status, "pending");
+  assert.equal(record.messageTs, "c1", "the card's message is bound to the durable record");
+  assert.equal(h.cards.length, 1);
+  assert.equal(h.cards[0].conversationId, h.channelId);
+  assert.equal(h.cards[0].card.actions[0].data.q, record.id);
+  assert.equal((await h.connector.askQuestions(h.context, QUESTIONS)).id, record.id, "the same questions asked again are that card");
+  assert.equal(h.cards.length, 1);
+
+  // A required question left open: nothing is submitted, the form comes back with the reason and the draft.
+  assert.match(await h.click(submit(record, { c0: "1" })), /answer every required question before submitting \(still open: 3\)/);
+  assert.equal(getQuestion(record.id).status, "pending");
+  assert.deepEqual(getQuestion(record.id).answers.env.values, ["prod"]);
+  // A value the stored definition does not offer never reaches the record.
+  assert.match(await h.click(submit(record, { c0: "5", t2: "x" })), /names a choice it does not offer/);
+  assert.match(await h.click(submit(record, { c0: "prod", t2: "x" })), /names a choice it does not offer/);
+  assert.equal(h.seen.length, 0);
+
+  assert.match(await h.click(submit(record, { c0: "0", c1: "0,2", t2: "ship on Friday" })), /Answers submitted/);
+  const closed = getQuestion(record.id);
+  assert.equal(closed.status, "submitted");
+  assert.deepEqual(closed.answers, { env: { values: ["stg"], custom: "" }, checks: { values: ["unit", "sec"], custom: "" }, notes: { values: [], custom: "ship on Friday" } });
+  const [row] = rows(`question:${record.id}`);
+  assert.ok(row, "the continuation is a durable inbox event named after the request");
+  assert.equal(row.conversation_id, JSON.stringify([h.channelId, h.channelId]), "queued in the form's own session");
+  assert.equal(h.updated.at(-1).messageId, "c1");
+  assert.equal(h.updated.at(-1).card.actions, undefined, "the shared card loses its buttons");
+
+  await until(() => h.seen.length === 1 && rows(`question:${record.id}`)[0].status === "done", "the continuation turn");
+  assert.equal(h.seen[0].text, formatQuestionAnswers(closed));
+  assert.equal(h.seen[0].authorId, AUTHOR);
+  assert.equal(h.seen[0].threadKey, h.channelId);
+  assert.equal(h.seen[0].questionSubmissionId, record.id, "the run re-checks the submission itself");
+  assert.notEqual(h.seen[0].untrustedPrincipal, true);
+
+  // The closed card answers, and continues nothing.
+  assert.match(await h.click(submit(record, { c0: "1", t2: "again" })), /Answers submitted/);
+  assert.match(await h.click({ cgAction: QUESTION_CANCEL_ACTION, q: record.id }), /Answers submitted/);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(h.seen.length, 1);
+  assert.equal(rows(`question:${record.id}`).length, 1);
+  assert.equal(getQuestion(record.id).answers.notes.custom, "ship on Friday");
+});
+
+test("Teams: only the requester, still a member, on that conversation's own card may answer; nothing else is trusted", async (t) => {
+  const h = await teams(t);
+  const record = await h.connector.askQuestions(h.context, QUESTIONS);
+  const answers = { c0: "0", t2: "fine" };
+  // Another member, and an organization admin: refused, the form stays open for its requester.
+  assert.equal(await h.click(submit(record, answers), OTHER), QUESTION_OWNER_TEXT);
+  assert.equal(await h.click(submit(record, answers), "29:qf-admin"), QUESTION_OWNER_TEXT);
+  assert.equal(await h.click({ cgAction: QUESTION_CANCEL_ACTION, q: record.id }, OTHER), QUESTION_OWNER_TEXT);
+  // The card's data cannot name an identity or another conversation's request.
+  assert.equal(await h.click(submit(record, { ...answers, actorId: AUTHOR, authorId: OTHER }), OTHER), QUESTION_OWNER_TEXT);
+  const elsewhere = await teams(t);
+  assert.match(await elsewhere.click(submit(record, answers)), /does not belong to this question card/);
+  assert.equal(await h.click(submit({ id: randomUUID() }, answers)), QUESTION_CLOSED_TEXT);
+  assert.equal(await h.click(submit({ id: "../../x" }, answers)), QUESTION_CLOSED_TEXT);
+  // The requester left the conversation, or the roster cannot be read: not a yes.
+  h.connector.members = [{ id: OTHER }];
+  assert.match(await h.click(submit(record, answers)), /Only current conversation members can answer/);
+  h.connector.api.listMembers = async () => { throw new Error("503"); };
+  assert.match(await h.click(submit(record, answers)), /membership could not be confirmed right now/);
+  // Gateway approval revoked.
+  h.connector.api.listMembers = async () => [{ id: AUTHOR }];
+  await setUser(AUTHOR, { name: "Author", approved: false });
+  try { assert.match(await h.click(submit(record, answers)), /no longer have access/); }
+  finally { await setUser(AUTHOR, { name: "Author", approved: true }); }
+  assert.equal(getQuestion(record.id).status, "pending");
+  assert.deepEqual(getQuestion(record.id).answers, {});
+  assert.equal(h.seen.length, 0);
+  assert.equal(rows(`question:${record.id}`).length, 0);
+  assert.match(await h.click(submit(record, answers)), /Answers submitted/, "the requester can still answer");
+});
+
+test("Teams: a cancelled, stopped or withdrawn form accepts no answers, and a queued continuation runs only for a submitted one", async (t) => {
+  const h = await teams(t);
+  const record = await h.connector.askQuestions(h.context, QUESTIONS);
+  assert.match(await h.click({ cgAction: QUESTION_CANCEL_ACTION, q: record.id }), /Questions cancelled/);
+  assert.equal(getQuestion(record.id).status, "cancelled");
+  assert.match(await h.click(submit(record, { c0: "0", t2: "late" })), /Questions cancelled/);
+  assert.equal(getQuestion(record.id).status, "cancelled");
+  assert.equal(rows(`question:${record.id}`).length, 0);
+
+  // Stop in the session cancels what is pending there (conversation-controls.js calls this).
+  const second = await h.connector.askQuestions(h.context, { ...QUESTIONS, title: "Second" });
+  assert.equal(cancelPendingQuestions({ channelId: h.channelId, threadKey: h.channelId }).length, 1);
+  assert.match(await h.click(submit(second, { c0: "0", t2: "late" })), /Questions cancelled/);
+
+  // A card that could not be posted leaves no request behind to block the thread.
+  h.connector.postCard = async () => { throw new Error("card too large"); };
+  await assert.rejects(h.connector.askQuestions(h.context, { ...QUESTIONS, title: "Third" }), /could not be shown \(card too large\)/);
+  h.connector.postCard = async (payload: any) => { h.cards.push(payload); return { messageId: `c${h.cards.length}`, conversationId: payload.conversationId }; };
+  const fourth = await h.connector.askQuestions(h.context, { ...QUESTIONS, title: "Fourth" });
+  assert.equal(fourth.status, "pending");
+
+  // A continuation that names a form which was never submitted, or someone else's, is dropped unrun.
+  const forged = (userId: string) => makeInbound({ platform: "msteams", conversationId: h.native, conversationName: "x", kind: "dm", threadKey: "", messageId: randomUUID(),
+    userId, userName: "x", text: "Question answers: forged", mentionsBot: true });
+  assert.deepEqual(await h.ingest(forged(AUTHOR), { questionAnswer: { id: fourth.id } }), { skipped: "question-mismatch" });
+  assert.deepEqual(await h.ingest(forged(AUTHOR), { questionAnswer: { id: "nope" } }), { skipped: "question-mismatch" });
+  updateQuestion(fourth.id, getQuestion(fourth.id).revision, { status: "submitted" });
+  assert.equal(submittedQuestionFor({ id: fourth.id }, { conversationId: h.channelId, authorId: OTHER, sessionKey: h.channelId }), null);
+  assert.equal(submittedQuestionFor({ id: fourth.id }, { conversationId: h.channelId, authorId: AUTHOR, sessionKey: "1700000000009" }), null);
+  assert.equal(submittedQuestionFor({ id: fourth.id }, { conversationId: h.channelId, authorId: AUTHOR, sessionKey: h.channelId })?.id, fourth.id);
+  assert.equal(h.seen.length, 0);
+});
+
+test("Teams: answers that cannot be queued leave the form open, and nothing half-submitted", async (t) => {
+  const h = await teams(t);
+  const record = await h.connector.askQuestions(h.context, QUESTIONS);
+  const queue = h.connector.continueWithAnswers;
+  h.connector.continueWithAnswers = () => { throw new Error("inbox is full"); };
+  assert.match(await h.click(submit(record, { c0: "1", t2: "go" })), /saved, but the continuation could not be queued/);
+  assert.equal(getQuestion(record.id).status, "pending", "the close and the queueing are one transaction");
+  h.connector.continueWithAnswers = queue;
+  assert.match(await h.click(submit(record, { c0: "1", t2: "go" })), /Answers submitted/);
+  await until(() => h.seen.length === 1, "the continuation turn");
+});
+
+// ── Google Chat, through the real transport ───────────────────────────────────────────────────
+const BOT = { name: "users/qfbot", type: "BOT" };
+const ana = { email: "ana@qf.example", name: "users/8101" }, bob = { email: "bob@qf.example", name: "users/8102" };
+await setUser(ana.email, { name: "Ana", approved: true, googleChatUserName: ana.name });
+await setUser(bob.email, { name: "Bob", approved: true, googleChatUserName: bob.name });
+
+async function googleChat(t: any) {
+  const space = `spaces/QF${randomUUID().replace(/-/g, "").slice(0, 12)}`, thread = `${space}/threads/work`, channelId = `gchat:${space}`;
+  const SPACE = { name: space, displayName: "Question forms", spaceType: "SPACE" };
+  const posted: any[] = [], cards: any[] = [], updated: any[] = [], edited: any[] = [], seen: any[] = [];
+  const connector: any = { platform: "googlechat", botUserId: BOT.name,
+    capabilities: googleChatConnectionCapabilities(googleChatAdapter.capabilities, { connection: "http", endpointUrl: "https://qf.example/api/googlechat/events" }),
+    api: { listMembers: async () => [{ id: ana.name, email: ana.email }, { id: bob.name, email: bob.email }] },
+    async post(payload: any) { posted.push(payload); return { conversationId: space, messageId: `${space}/messages/post-${posted.length}`, threadKey: payload.threadKey || "" }; },
+    async postCard(payload: any) { cards.push(payload); return { conversationId: space, messageId: `${space}/messages/card-${cards.length}`, threadKey: payload.threadKey || "" }; },
+    async updateCard(payload: any) { updated.push(payload); },
+    async edit(payload: any) { edited.push(payload); },
+    async remove() {},
+    async directory() { return { map: new Map(), maxWords: 1 }; },
+  };
+  // The capability is the RUNNING connection's: the tool, the page and every click ask it.
+  registerTransport("googlechat", { snapshot: () => ({ connected: true }), getConnector: () => connector });
+  const controls = createGoogleChatControls({ connector, authorize: async () => assert.fail("no workspace access"), log });
+  const ingest = createIngest({ connector, log, queueMemoryReview: () => {}, onCommand: controls.onCommand, controls: controls.conversation, queueNotice: controls.queueNotice,
+    harnessSwitch: controls.harnessSwitch, run: async (args: any) => { seen.push(args); return { content: `answer to ${args.text}`, engine: "claude" }; } });
+  const transport = await startGoogleChat({ subscription: `projects/cg-test/subscriptions/qf-${randomUUID().slice(0, 8)}`, capabilities: connector.capabilities,
+    onMessage: (message: any, context: any) => ingest(message, context), onCard: controls.onCard, log,
+    deps: { auth: { token: async () => "t" }, api: {}, connector, puller: { start() {}, async stop() {} } } });
+  t.after(async () => { unregisterTransport("googlechat"); await transport.stop(); });
+  // The conversation exists once its first message ran.
+  await transport.onEvent({ chat: { messagePayload: { space: SPACE, message: { name: `${space}/messages/${randomUUID().slice(0, 8)}`, text: "@Bot plan the release", argumentText: " plan the release",
+    sender: { name: ana.name, email: ana.email, displayName: ana.email, type: "HUMAN" }, thread: { name: thread }, annotations: [{ type: "USER_MENTION", userMention: { user: BOT } }] } } } });
+  await until(() => seen.length === 1, "the opening turn");
+  const entry = await getChannelEntry(channelId);
+  const context = { channelId, threadKey: seen[0].threadKey, authorId: ana.email, slug: entry.slug };
+  const button = (card: any, action: string) => card.sections.flatMap((section: any) => section.widgets).flatMap((widget: any) => widget.buttonList?.buttons || [])
+    .find((item: any) => item.onClick.action.parameters.some(({ value }: any) => value === action));
+  const inputs = (values: Record<string, string[]>) => Object.fromEntries(Object.entries(values).map(([name, value]) => [name, { stringInputs: { value } }]));
+  // A click is durable control work: it is answered (a private line or the replaced card) a moment later.
+  const click = async (card: any, action: string, values: Record<string, string[]> = {}, user = ana, message = `${space}/messages/card-${cards.length}`) => {
+    const before = posted.length + updated.length;
+    await transport.onEvent({ commonEventObject: { formInputs: inputs(values) }, chat: { user: { name: user.name, email: user.email, type: "HUMAN" }, buttonClickedPayload: {
+      space: SPACE, message: { name: message, thread: { name: thread }, sender: BOT }, action: button(card, action).onClick.action } } }, {}, { messageId: `click-${randomUUID()}` });
+    await until(() => posted.length + updated.length > before, "the click's answer");
+  };
+  return { connector, cards, updated, posted, seen, context, thread, space, channelId, click };
+}
+
+test("Google Chat: a submitted form closes the request and its answers run as the requester's next turn, once", async (t) => {
+  const h = await googleChat(t);
+  assert.equal(h.context.threadKey, h.thread);
+  const record = await h.connector.askQuestions(h.context, QUESTIONS);
+  assert.equal(record.messageTs, `${h.space}/messages/card-1`);
+  assert.equal(h.cards[0].threadKey, h.thread, "the card lands in the thread the person wrote in");
+  const card = h.cards[0].card;
+
+  await h.click(card, QUESTION_SUBMIT_ACTION, { c0: ["1"] });
+  assert.match(h.posted.at(-1).text, /answer every required question before submitting \(still open: 3\)/);
+  assert.equal(h.posted.at(-1).ephemeralTo, ana.name, "the reason goes to the clicker only");
+  assert.equal(getQuestion(record.id).status, "pending");
+  await h.click(card, QUESTION_SUBMIT_ACTION, { c0: ["4"], t2: ["x"] });
+  assert.match(h.posted.at(-1).text, /names a choice it does not offer/);
+  assert.equal(h.seen.length, 1);
+
+  await h.click(card, QUESTION_SUBMIT_ACTION, { c0: ["1"], c1: ["1"], t1: ["and a smoke test"], t2: ["ship on Friday"] });
+  const closed = getQuestion(record.id);
+  assert.equal(closed.status, "submitted");
+  assert.deepEqual(closed.answers, { env: { values: ["prod"], custom: "" }, checks: { values: ["live"], custom: "and a smoke test" }, notes: { values: [], custom: "ship on Friday" } });
+  const [row] = rows(`question:${record.id}`);
+  assert.equal(row.conversation_id, JSON.stringify([h.channelId, h.thread]), "queued in the form's own session");
+  assert.equal(h.updated.at(-1).messageId, record.messageTs);
+  assert.doesNotMatch(JSON.stringify(h.updated.at(-1).card), /buttonList/, "the shared card loses its buttons");
+
+  await until(() => h.seen.length === 2 && rows(`question:${record.id}`)[0].status === "done", "the continuation turn");
+  assert.equal(h.seen[1].text, formatQuestionAnswers(closed));
+  assert.equal(h.seen[1].authorId, ana.email);
+  assert.equal(h.seen[1].threadKey, h.thread);
+  assert.equal(h.seen[1].questionSubmissionId, record.id);
+
+  await h.click(card, QUESTION_SUBMIT_ACTION, { c0: ["0"], t2: ["again"] });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(h.seen.length, 2, "a closed card continues nothing");
+  assert.equal(rows(`question:${record.id}`).length, 1);
+  assert.equal(getQuestion(record.id).answers.env.values[0], "prod");
+});
+
+test("Google Chat: another member, another card's message and a cancelled form are refused", async (t) => {
+  const h = await googleChat(t);
+  const record = await h.connector.askQuestions(h.context, QUESTIONS);
+  const card = h.cards[0].card, answers = { c0: ["0"], t2: ["fine"] };
+  await h.click(card, QUESTION_SUBMIT_ACTION, answers, bob);
+  assert.equal(h.posted.at(-1).text, QUESTION_OWNER_TEXT);
+  assert.equal(h.posted.at(-1).ephemeralTo, bob.name);
+  // The record's action replayed from a different message of the space.
+  await h.click(card, QUESTION_SUBMIT_ACTION, answers, ana, `${h.space}/messages/other-card`);
+  assert.match(h.posted.at(-1).text, /does not belong to this question card/);
+  assert.equal(getQuestion(record.id).status, "pending");
+  assert.equal(h.updated.length, 0, "a refusal never touches the shared card");
+
+  await h.click(card, QUESTION_CANCEL_ACTION, {}, bob);
+  assert.equal(getQuestion(record.id).status, "pending", "only the requester cancels");
+  await h.click(card, QUESTION_CANCEL_ACTION);
+  assert.equal(getQuestion(record.id).status, "cancelled");
+  assert.match(JSON.stringify(h.updated.at(-1).card), /Questions cancelled/);
+  await h.click(card, QUESTION_SUBMIT_ACTION, answers);
+  assert.equal(getQuestion(record.id).status, "cancelled");
+  assert.equal(rows(`question:${record.id}`).length, 0);
+  assert.equal(h.seen.length, 1);
+});
+
+test("Google Chat over Pub/Sub has no question form: the capability is off and nothing is posted", async (t) => {
+  const h = await googleChat(t);
+  const record = await h.connector.askQuestions(h.context, QUESTIONS);
+  // The connection changes to one that delivers no clicks.
+  h.connector.capabilities = googleChatConnectionCapabilities(googleChatAdapter.capabilities, { connection: "pubsub", subscription: "projects/p/subscriptions/s" });
+  assert.equal(platformSupports("googlechat", "questionForms"), false);
+  await assert.rejects(h.connector.askQuestions(h.context, { ...QUESTIONS, title: "Again" }), /unavailable on this connection/);
+  assert.equal(h.cards.length, 1);
+  await assert.rejects(googleChatAdapter.postQuestionForm(h.context, QUESTIONS), /unavailable on this connection/);
+  assert.equal(getQuestion(record.id).status, "pending");
+});
+
+// ── the tool: registered by capability ────────────────────────────────────────────────────────
+test("ask_questions registers by capability and foreground origin, never by chat system", async () => {
+  const names = (ctx: Record<string, unknown>) => {
+    const out: string[] = [];
+    register({ registerTool(name: string) { out.push(name); } }, { principalTrusted: true, createdBy: "U1", slug: "s", text: (value: string) => ({ content: [{ type: "text", text: value }] }), ...ctx }, { post: async () => ({ id: "x" }) });
+    return out;
+  };
+  const teamsChannel = "teams:19:abc@thread.tacv2", gchat = "gchat:spaces/AAA";
+  assert.deepEqual(names({ channelId: "C123", threadKey: "1700000000.000100", origin: "slack_foreground" }), ["ask_questions"]);
+  assert.deepEqual(names({ channelId: teamsChannel, threadKey: "1700000000001", origin: "msteams_foreground" }), ["ask_questions"]);
+  assert.deepEqual(names({ channelId: teamsChannel, threadKey: teamsChannel, origin: "msteams_foreground" }), ["ask_questions"], "a chat without threads");
+  // Not a person's turn in this chat system, not a trusted principal, or not a real thread of it.
+  assert.deepEqual(names({ channelId: teamsChannel, threadKey: "1700000000001", origin: "slack_foreground" }), []);
+  assert.deepEqual(names({ channelId: teamsChannel, threadKey: "1700000000001", origin: "schedule" }), [], "schedules ask only where scheduledQuestionForms holds");
+  assert.deepEqual(names({ channelId: teamsChannel, threadKey: "1700000000001", origin: "msteams_foreground", questionThreadKey: "" }), ["ask_questions"]);
+  assert.deepEqual(names({ channelId: teamsChannel, threadKey: "1700000000001", origin: "background_agent" }), []);
+  assert.deepEqual(names({ channelId: teamsChannel, threadKey: "1700000000001", origin: "msteams_foreground", principalTrusted: false }), []);
+  assert.deepEqual(names({ channelId: teamsChannel, threadKey: "schedule:abc", origin: "msteams_foreground" }), []);
+  assert.deepEqual(names({ channelId: "C123", threadKey: "", origin: "schedule", questionThreadKey: "" }), ["ask_questions"], "Slack schedules keep the tool");
+
+  // Google Chat: only while the running connection delivers clicks.
+  assert.deepEqual(names({ channelId: gchat, threadKey: "spaces/AAA/threads/t1", origin: "googlechat_foreground" }), []);
+  const live = (capabilities: unknown) => ({ snapshot: () => ({ connected: true }), getConnector: () => ({ platform: "googlechat", capabilities }) });
+  try {
+    registerTransport("googlechat", live(googleChatConnectionCapabilities(googleChatAdapter.capabilities, { connection: "http", endpointUrl: "https://x" })));
+    assert.deepEqual(names({ channelId: gchat, threadKey: "spaces/AAA/threads/t1", origin: "googlechat_foreground" }), ["ask_questions"]);
+    assert.deepEqual(names({ channelId: gchat, threadKey: gchat, origin: "googlechat_foreground" }), ["ask_questions"]);
+    assert.deepEqual(names({ channelId: gchat, threadKey: "spaces/BBB/threads/t1", origin: "googlechat_foreground" }), [], "another space's thread");
+    registerTransport("googlechat", live(googleChatConnectionCapabilities(googleChatAdapter.capabilities, { connection: "pubsub", subscription: "projects/p/subscriptions/s" })));
+    assert.deepEqual(names({ channelId: gchat, threadKey: "spaces/AAA/threads/t1", origin: "googlechat_foreground" }), []);
+  } finally { unregisterTransport("googlechat"); }
+});
+
+test("the tool's wording names no chat system, and a disconnected Teams refuses in words", async () => {
+  let definition: any = null, handler: any = null;
+  register({ registerTool(_name: string, def: any, fn: any) { definition = def; handler = fn; } },
+    { channelId: "teams:19:abc@thread.tacv2", threadKey: "1700000000001", origin: "msteams_foreground", principalTrusted: true, createdBy: AUTHOR, slug: "s",
+      text: (value: string) => ({ content: [{ type: "text", text: value }] }) });
+  assert.doesNotMatch(definition.description, /Slack|Teams|Google|Block Kit|modal/);
+  const result = await handler(QUESTIONS);
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /Could not post questions: Microsoft Teams is not connected right now\./);
+});

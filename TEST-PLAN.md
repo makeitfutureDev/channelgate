@@ -22034,3 +22034,78 @@ with Codex (the card offers Claude).
 - [ ] HSA-SLACK-01 (Claude and Codex). With Ask set, repeat the first case in a private Slack QA
   channel. Pass: Slack's own card and behaviour, unchanged.
 - These cases are defined, not claimed as executed.
+
+## Question forms on Teams and Google Chat (RC-1, RC-6, 2026-12-05)
+
+Automated: `node scripts/run-tests.mjs test/question-forms.test.ts test/guide-dropped-pages.test.ts
+test/googlechat-http-connection.test.js`. The first file builds the form intent from a stored
+request with one question of each kind and asserts its inputs, required flags, actions and text
+fallback, and that it carries no stored value or identity; reads a submission against the form
+(undeclared inputs dropped; unknown, duplicate, non-string and oversized values refused); checks
+the Teams Adaptive Card and the Google Chat Cards v2 card for each question kind and each
+decoder; then drives the REAL Teams and Google Chat transports with the shared ingest and a
+recording engine: a required question left open returns the form with the reason and keeps the
+draft, a value the definition does not offer never reaches the record, Submit closes the request,
+queues the durable event `question:<id>` in the form's session and runs one turn authored by the
+requester with `questionSubmissionId` and the formatted answers, and a later click on the settled
+card continues nothing. Refusals: another member, an organization admin, an identity or another
+conversation's request named in the card data, a forged id, a different card message (Google
+Chat), a requester who left the conversation, an unreadable roster, a revoked approval. Closing:
+Cancel, a session stop, a card that could not be posted, and a continuation naming a request that
+was never submitted (`question-mismatch`). An intake that throws leaves the request pending.
+Registration: the tool appears for Slack, Teams and Google Chat over the HTTP endpoint in a
+person's foreground turn in a real thread, and not for another origin, an untrusted principal, a
+synthetic thread key, a Teams schedule, or Google Chat over Pub/Sub; its
+description names no chat system. The second file asserts that the questions page and its
+SKILL.md paragraph ship by capability in each chat system's words and that Slack's text is
+unchanged. Slack's own behaviour stays covered, unchanged, by `test/questions.test.js`,
+`test/question-admin-access.test.js`, `test/question-continuation.test.js`,
+`test/question-interactions.test.js`, `test/question-views.test.js` and
+`test/scheduled-questions.test.js`.
+
+Live acceptance (not yet executed). Run every case once with Claude and once with Codex as the
+conversation's harness. Fixtures: the private Teams QA channel and the QA bot's personal Teams
+chat; the private Google Chat QA space on the HTTP endpoint connection.
+- [ ] QF-TEAMS-01 (Claude and Codex). In a new thread of the Teams QA channel send `@<app> before
+  drafting a kickoff note, ask me whether to include a timeline (Yes/No), which teams to invite
+  (Sales, Support, Engineering; several allowed) and the project name. Draft only after I
+  submit.` Pass: one card in that thread titled by the agent, with a single-choice list, a
+  multi-choice list, a text box, *Submit answers* and *Cancel*; the turn ends without a draft;
+  Audit shows the `ask_questions` tool call. Wait two minutes: nothing more runs.
+- [ ] QF-TEAMS-02 (Claude and Codex). Continue QF-TEAMS-01: press *Submit answers* with the
+  project name empty. Pass: the card comes back saying which question is still open and keeps the
+  choices. Fill everything and submit. Pass: the card is replaced by "Answers submitted" with the
+  answers and no buttons; exactly one new turn runs in the same thread, authored by the sender,
+  and the draft uses the exact answers.
+- [ ] QF-TEAMS-03 (Claude and Codex). New thread, same request sent by Apps. As another member,
+  and then as Contact (admin), press *Submit answers* and *Cancel*. Pass: each sees "Only the
+  person these questions were asked of can answer them."; the card keeps its buttons; nothing
+  runs. As Apps press *Cancel*. Pass: "Questions cancelled", no buttons, nothing runs; a later
+  message in the thread is answered normally.
+- [ ] QF-TEAMS-04 (Claude and Codex). New thread, same request; with the card waiting restart the
+  gateway, then submit. Pass: the continuation runs once. New thread, same request; send `/stop`
+  in that thread, then press *Submit answers*. Pass: the card shows "Questions cancelled" and
+  nothing runs.
+- [ ] QF-TEAMS-05 (Claude and Codex). In the QA bot's personal Teams chat send the request of
+  QF-TEAMS-01 without a mention. Pass: the card appears in the chat; submitting continues in the
+  same session (the draft refers to the earlier request).
+- [ ] QF-TEAMS-06 (Claude and Codex). In the Teams QA channel create a one-time schedule "in two
+  minutes, ask me with a form which report I want". Pass: the scheduled run posts its question as
+  ordinary text and no form (schedules have no `ask_questions` on Teams).
+- [ ] QF-GCHAT-01 (Claude and Codex). In a new thread of the Google Chat QA space (HTTP endpoint
+  connection) send the request of QF-TEAMS-01 with a mention. Pass: one card in that thread with
+  radio buttons, check boxes, a text input, *Submit answers* and *Cancel*; no draft yet.
+- [ ] QF-GCHAT-02 (Claude and Codex). Continue QF-GCHAT-01: submit with the project name empty.
+  Pass: a message only the sender sees names the open question. Fill everything and submit. Pass:
+  the card is replaced by "Answers submitted" with the answers; one new turn runs in the thread
+  as the sender and the draft uses the exact answers. Press the old card again where the client
+  still shows it: nothing runs.
+- [ ] QF-GCHAT-03 (Claude and Codex). New thread, same request by Apps; as another member press
+  *Submit answers*. Pass: only that member sees "Only the person these questions were asked of
+  can answer them."; the card is unchanged; nothing runs.
+- [ ] QF-GCHAT-04 (Claude and Codex). Switch the Google Chat connection to Pub/Sub and send the
+  request of QF-TEAMS-01 in a new thread. Pass: the agent asks its questions as ordinary text;
+  no card; the channel's `gateway-usage` skill has no `references/questions.md`. Switch back to
+  the HTTP endpoint afterwards.
+- [ ] QF-SLACK-01 (Claude and Codex). Re-run `QST-01` and `QST-03` in the Slack fixtures. Pass:
+  unchanged cards, modal and continuation.

@@ -475,8 +475,7 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
         admissionThreadKey: threadTs || `schedule-fire-${run.id}`,
         signal: loopHandle?.controller.signal ?? null,
         origin: "schedule",
-        ...(platformSupports(platformOfConversation(sched.channelId), "richCards") === "block-kit" &&
-          platformSupports(platformOfConversation(sched.channelId), "modals")
+        ...(platformSupports(platformOfConversation(sched.channelId), "scheduledQuestionForms")
           ? { questionThreadKey: isSlackTs(threadTs) ? threadTs : "" } : {}),
         sudoScheduleId: sched.sudo === true ? sched.id : "",
       });

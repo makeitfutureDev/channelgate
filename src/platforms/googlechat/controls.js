@@ -26,6 +26,7 @@ import { handlePlatformApproval } from '../../slack/approvals.js';
 import { createConversationControls } from '../conversation-controls.js';
 import { createGoogleChatQueueControls } from './queue-controls.js';
 import { createGoogleChatHarnessSwitchControls } from './harness-switch-controls.ts';
+import { createGoogleChatQuestionControls } from './question-controls.ts';
 import { createGoogleChatBackgroundControls } from './background-controls.js';
 import { createGoogleChatReminderAckControls } from './reminder-ack-controls.ts';
 
@@ -77,6 +78,7 @@ export function createGoogleChatControls({ connector, conversation = createConve
   const states = new Map();
   const queue = createGoogleChatQueueControls({ connector, conversation, log });
   const harnessSwitch = createGoogleChatHarnessSwitchControls({ connector, log });
+  const questions = createGoogleChatQuestionControls({ connector, log });
   const background = createGoogleChatBackgroundControls({ connector, log });
   // What this CONNECTION delivers (connection.ts): clicks and dialogs over the HTTP endpoint only.
   const interactive = () => connector.capabilities?.buttons === true;
@@ -305,6 +307,8 @@ export function createGoogleChatControls({ connector, conversation = createConve
       // clicker against the verified conversation, so they need no opened-controls state.
       if (queue.isAction(action)) return await queue.onAction(event, { action, data });
       if (harnessSwitch.isAction(action)) return await harnessSwitch.onAction(event, { action, data });
+      // A question form's inputs are read by its own decoder, against the form that was rendered.
+      if (questions.isAction(action)) return await questions.onAction(event, { action, data });
       if (background.isAction(action)) return await background.onAction(event, { action, data });
       if (reminderAck.isAction(action)) return await reminderAck.onAction(event, { data });
       if (action.startsWith('menu.')) {

@@ -2,6 +2,14 @@
 
 ## 0.7.1 — in development
 
+- Questions: the agent can now ask its clarification questions as a form on Microsoft Teams and
+  on Google Chat, as it already did on Slack. One card in the thread holds every question (pick
+  one, pick several, or write an answer) with Submit answers and Cancel; after Submit the agent
+  continues with exactly those answers. Only the person who was asked can answer or cancel.
+  Limits: on Google Chat this needs the HTTP endpoint connection (over Pub/Sub the agent keeps
+  asking in plain text), an admin cannot answer for someone else there, and scheduled tasks ask
+  with a form only on Slack. Slack's cards and forms are unchanged.
+
 - Restarts: a request that was being worked on when the gateway restarted is now picked up again
   on Microsoft Teams and Google Chat, as it already was on Slack. The thread says "I was
   interrupted by a gateway restart… picking it back up now" and the answer follows in the same

@@ -190,8 +190,11 @@ export async function startTeams({
   // turn: the event keeps `harnessRun` on its own row, so the intake's one re-run after a restart
   // (durable-inbox.js) carries the chosen harness, and so does Run again once that is spent. Only
   // daemon code writes `harnessRun`.
+  // A submitted question form (`questionRun`, below) rides the same way: its marker stays on the
+  // payload, so a re-run after a restart is still that form's answers.
   const harnessTurn = (lane, { working: _working, retryId: _retryId, harnessRun = null, ...payload }) =>
-    ({ replay: { lane, payload }, ...(harnessRun?.choice ? { harnessChoice: harnessRun.choice } : {}) });
+    ({ replay: { lane, payload }, ...(harnessRun?.choice ? { harnessChoice: harnessRun.choice } : {}),
+      ...(payload.questionRun?.id ? { questionAnswer: { id: payload.questionRun.id } } : {}) });
   connector.rerunTurn = ({ choiceId, replay, choice }) => {
     const payload = replay?.payload;
     const target = replay?.lane === "graph" ? dispatchInbox : replay?.lane === "bot" ? botInbox : null;
@@ -531,6 +534,24 @@ export async function startTeams({
     const conversationId = queueKey(inbound);
     const position = queuePosition(conversationId);
     const accepted = botInbox.accept({ id: eventId, conversationId, payload: { inbound, eventId, serviceUrl: sourceUrl } });
+    if (position && accepted?.accepted) {
+      try { noticeInbox.accept({ id: eventId, conversationId, payload: { inbound, namespace: botNamespace, eventId, serviceUrl: sourceUrl, position } }); }
+      catch (error) { log.warn?.(`[msteams] queue notice could not be accepted: ${error?.message || error}`); }
+    }
+    return accepted;
+  };
+  // ── Question forms (../question-forms.ts) ────────────────────────────────────────────────────
+  // A submitted form's answers are the requester's next message in the form's session, queued in
+  // the same durable lane as their typed ones. Called inside the transaction that closes the form
+  // (gateway/questions.js acceptQuestionAnswers), so it is synchronous and takes the session key
+  // as given instead of resolving it. Only daemon code writes `questionRun`; ingest.js runs it
+  // only for a form that was submitted by this author in this session.
+  connector.continueWithAnswers = ({ id, inbound, sessionKey, serviceUrl: sourceUrl = "" }) => {
+    if (!id || !sessionKey || !inbound?.conversationId || inbound.platform !== "msteams") throw new Error("Incomplete question form answers");
+    const eventId = `question:${id}`;
+    const conversationId = JSON.stringify([inbound.conversationId, sessionKey]);
+    const position = queuePosition(conversationId);
+    const accepted = botInbox.accept({ id: eventId, conversationId, payload: { inbound, eventId, serviceUrl: sourceUrl, questionRun: { id } } });
     if (position && accepted?.accepted) {
       try { noticeInbox.accept({ id: eventId, conversationId, payload: { inbound, namespace: botNamespace, eventId, serviceUrl: sourceUrl, position } }); }
       catch (error) { log.warn?.(`[msteams] queue notice could not be accepted: ${error?.message || error}`); }

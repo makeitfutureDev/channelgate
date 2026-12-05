@@ -131,6 +131,29 @@ export function acceptQuestionSubmission(id, revision, runId, rec) {
   }
 }
 
+// The same guarantee for a chat system whose accepted turns live in its transport's durable
+// intake (Teams, Google Chat): `accept` is that intake, called inside the transaction that makes
+// the submission terminal, so the answers are queued exactly when the form closes and never one
+// without the other. It must be synchronous and open no transaction of its own.
+export function acceptQuestionAnswers(id, revision, accept) {
+  const db = getDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const current = getQuestion(id);
+    if (!current || current.status !== "pending" || current.revision !== revision || missingQuestionAnswers(current).length) {
+      db.exec("ROLLBACK");
+      return null;
+    }
+    const submitted = updateQuestion(id, revision, { status: "submitted", submittedAt: Date.now() });
+    if (accept(submitted)?.accepted !== true) throw new Error("The answers could not be queued.");
+    db.exec("COMMIT");
+    return submitted;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
 export function cancelPendingQuestions(context) {
   return listPendingQuestions(context).map((r) => updateQuestion(r.id, r.revision, { status: "cancelled" }));
 }

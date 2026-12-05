@@ -11,6 +11,7 @@ import { dispatchChatFeature } from '../gateway/chat-feature.ts';
 import { loopStopNotice } from '../gateway/loops.js';
 import { forgetSessionContext, sessionLoopRows, stopSessionLoops } from './session-controls.ts';
 import { harnessSwitchChoices } from './harness-switch-choice.ts';
+import { cancelPendingQuestions } from '../gateway/questions.js';
 
 // How a saved /model reply starts. The native pickers that drive /model and then /effort read it
 // to tell a saved selection from a refusal, so the wording lives in one place.
@@ -90,7 +91,9 @@ export function createConversationControls() {
           const cancelled = await cancelPendingForSession?.({ conversationId: message.conversationId, sessionKey });
           // A message waiting on its harness-switch card is this session's work too: its card
           // answers "already used, stopped, or expired" from here on.
-          const waiting = harnessSwitchChoices.discardSession(message.conversationId, sessionKey);
+          // So is an unanswered question form: its card answers "already submitted or cancelled".
+          const waiting = harnessSwitchChoices.discardSession(message.conversationId, sessionKey)
+            + cancelPendingQuestions({ channelId: message.conversationId, threadKey: sessionKey }).length;
           if (command === 'clear' && !runQueue.beginClear(key)) return await respond('This session is already being cleared.');
           // Durable first (as Slack's stop does): a tick waiting for the session finds its row gone.
           const droppedLoops = loops.length ? stopSessionLoops(message.conversationId, sessionKey) : 0;

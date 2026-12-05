@@ -6,6 +6,7 @@ import { describeSelectionText } from "../gateway/license-pool.js";
 import { isStopActiveCommand } from "./stop-active-command.ts";
 import { stopActiveTurn } from "../gateway/stop-active-turn.ts";
 import { conversationTurn } from "./conversation-turn.ts";
+import { submittedQuestionFor } from "./question-forms.ts";
 import { AUTOMATED_ORIGINS as AUTOMATED_ORIGIN_LIST } from "../gateway/origins.ts";
 import { eligiblePendingMessage } from "./pending-activity.ts";
 import { dispatchIncomingMessage } from "../gateway/message-flow.ts";
@@ -119,7 +120,10 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
   // `replay` is the transport's own JSON description of this message (the payload of its durable
   // inbox row). A waiting harness-switch card keeps it, and an accepted click hands it back to the
   // transport's `connector.rerunTurn`; a message that arrived without one is never asked about.
-  return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, interruptedWorking = null, fork = null, automation = null, harnessChoice = null, replay = null } = {}) {
+  // `questionAnswer` is set only by the transport's intake of a submitted question form
+  // (question-forms.ts): { id }. Its text is the form's answers, never a command or a directive,
+  // and it runs only as the requester's own answers in the session the form was asked in.
+  return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, interruptedWorking = null, fork = null, automation = null, harnessChoice = null, replay = null, questionAnswer = null } = {}) {
     if (message.platform !== adapter.id) throw new Error(`${adapter.id} ingest received a ${message.platform} message`);
     if (automation && !AUTOMATED_ORIGINS.has(automation.origin)) throw new Error(`${adapter.id} ingest received an unknown automated origin`);
     const automated = Boolean(automation);
@@ -280,7 +284,14 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       }
       // Commands and directives belong to a message a person typed: never to a fork's opening
       // request, and never to a turn the daemon started for someone.
-      const typed = !fork && !automated && !harnessChoice;
+      const typed = !fork && !automated && !harnessChoice && !questionAnswer;
+      // The author passed every message gate above; the answers must also be theirs, to a form
+      // that was submitted, in this session. Anything else is dropped unrun.
+      const question = questionAnswer ? submittedQuestionFor(questionAnswer, { conversationId: message.conversationId, authorId: message.userId, sessionKey }) : null;
+      if (questionAnswer && !question) {
+        await logEvent("question_continuation_refused", { channel: message.conversationId, author: message.userId, slug: entry.slug, platform: adapter.id, threadKey: sessionKey });
+        return { skipped: "question-mismatch" };
+      }
       // "Switch" on the harness-switch card: the thread continues on the chosen harness, under the
       // same checks a typed `claude` / `codex` directive passes. "Try again" changes nothing.
       // The one re-run of such a turn after a restart (durable-inbox.js) does not pin again: the
@@ -355,6 +366,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       return processTurn(conversationTurn({
         connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation, onWorking, interruptedWorking,
         rememberReply, replyMenu, reply, queueMemoryReview, askHarnessSwitch, harnessReplay: replay,
+        ...(question ? { questionSubmissionId: question.id } : {}),
       }));
     }
   };

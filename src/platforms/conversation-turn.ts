@@ -78,6 +78,8 @@ type TurnOptions = {
   askHarnessSwitch?: ((card: { message: Message; choiceId: string; ask: HarnessSwitchAsk; text: string; buttons: { action: string; label: string }[] }) => Promise<unknown>) | null;
   // The transport's replay of this message, kept with the waiting card (ingest.js `replay`).
   harnessReplay?: unknown;
+  // The submitted question form this turn carries the answers of (ingest.js `questionAnswer`).
+  questionSubmissionId?: string;
 };
 const earlierMessages = threadExcerpt as (options: { connector: Connector; message: Message; log: Console }) => Promise<string>;
 // Slack's wording for the same moment (gateway/active-runs.js).
@@ -99,6 +101,7 @@ export function turnTaskKind(automation: { origin: string } | null | undefined, 
 export function conversationTurn({
   connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
   onWorking, interruptedWorking = null, rememberReply, replyMenu, reply, queueMemoryReview, askHarnessSwitch = null, harnessReplay = null,
+  questionSubmissionId = "",
 }: TurnOptions): Turn {
   const bankUsage = createUsageBank();
   const origin = automation ? automation.origin : requireForegroundOrigin(adapter.id);
@@ -278,6 +281,9 @@ export function conversationTurn({
         ...turnReplyCallbacks(signal, { onDelta: progress.activity, onEvent: (event) => { noteEvent(event); return progress.event(event); }, onRuntimeResolved: progress.runtime }),
         progressReport: false,
         ...(askHarnessSwitch ? { fallbackPolicy: "ask" } : {}),
+        // A submitted question form's answers: the run re-checks that they are this author's,
+        // for this session (gateway/run.js).
+        ...(questionSubmissionId ? { questionSubmissionId } : {}),
         // Permission escalation is bound to the authenticated surface.
         origin,
         // Nobody typed an automated turn's text: its author's rank and personal scope never apply.

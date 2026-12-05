@@ -59,6 +59,8 @@ export const teamsAdapter = validatePlatformAdapter({
     richCards: "adaptive-cards",
     buttons: true,
     modals: true, // settings use native Adaptive Card task-module dialogs
+    // `ask_questions`: one Adaptive Card with the form's inputs (msteams/question-controls.ts).
+    questionForms: true,
     nativeTables: false,
     nativeCharts: false,
     lists: false,
@@ -85,7 +87,7 @@ export const teamsAdapter = validatePlatformAdapter({
     // the tenant refuses is reported with the consent remedy.
     memberRoster: true,
   },
-  guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md", "references/questions.md"],
+  guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities, requester = null } = {}) {
     return formatTeamsOutbound(markdown, { capabilities: capabilities || teamsAdapter.capabilities, directory, normalizeName, requester });
   },
@@ -98,9 +100,17 @@ export const teamsAdapter = validatePlatformAdapter({
   },
   validDeliveryThread: (key, conversationId) => /^[0-9]+$/.test(String(key)) && /@thread\.(?:tacv2|skype)(?:;|$)/.test(String(conversationId)),
   normalizeName,
-  async workspaceAccess(grant) {
+  // `ask_questions`: the session a person's turn runs in — a channel thread, a group-chat session
+  // or the conversation itself — shown and answered by the running transport's own controls.
+  questionFormThread: (key, conversationId) => Boolean(key) && (key === conversationId || /^group:[^\s]+$/.test(String(key)) || teamsAdapter.validDeliveryThread(key, conversationId)),
+  async postQuestionForm(context, input) {
+    const connector = liveConnector("msteams");
+    if (typeof connector?.askQuestions !== "function") throw new Error("Microsoft Teams is not connected right now.");
+    return connector.askQuestions(context, input);
+  },
+  async workspaceAccess(grant, options) {
     const { teamsWorkspaceContext } = await import("./msteams/workspace-access.js");
-    return teamsWorkspaceContext(grant);
+    return teamsWorkspaceContext(grant, options);
   },
   // Lazy settings import for the same reason as the Google Chat adapter: no static cycle from a
   // descriptor into the config/database stack.
