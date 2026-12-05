@@ -1,5 +1,84 @@
 # ChannelGate — Test Plan
 
+## The background memory review also runs in conversations that allow only Codex (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/memory-review-codex.test.ts test/memory-review-codex-settings-route.test.ts test/memory-review-claude-spawn.test.ts test/memory-review.test.js test/channel-engines.test.js test/engine-licenses-lifecycle.test.js test/turn-hooks.test.ts test/turn-lifecycle-characterization.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `memory-review-claude-spawn` (written and passing BEFORE the reviewer moved behind the
+  engine contract, unedited by it): the Claude Code reviewer's runner arguments, MCP config,
+  spawned argv and environment, run id, lease, egress liveness and usage row, on the gateway's
+  own login and on an added Claude sign-in license behind the egress proxy — identical after the
+  move.
+- [x] `memory-review-codex`, through the fake Codex CLI and the fake container backend: a
+  Codex-only conversation is reviewed by Codex — `exec --ephemeral` (never `resume`/`fork`, the
+  thread's stored session id appears nowhere), `--sandbox read-only`,
+  `approval_policy="never"`, no bypass, `-m` the adapter's declared review model and not the
+  conversation's, `apps._default.enabled=false` and no app enabled, `mcp_servers.gateway.*` the
+  only server overrides, no attachment; the runner receives no channel secret, no Composio,
+  Make or custom connection, no catalog or plugin server, no personal skill; the capability
+  carries the `memory-review` toolset and the `memory_review` origin; one `review` lease whose id
+  is the process's run id, released; egress liveness ownerless on behalf of the author; one usage
+  row (`codex`, the review model, `memory_review`), one `memory_review` audit row with
+  `saved: 1`, and the notice "🧠 Memory updated — …" naming no harness. The Codex review model
+  setting is used and exposed (`settingsForApi().memoryReviewCodexModel`), blank returns to the
+  adapter's default, which is one of the adapter's own models. Harness choice: unrestricted and
+  Claude-only → Claude Code; Codex-only → Codex; both → Claude Code; Qwen-only and a license
+  without a utility turn → nobody, nothing spawned. Two ChatGPT sign-in licenses: harness-wide
+  approval tries the default sign-in then both licenses in registry order; approving one license
+  uses only it, and when it is not signed in the review is skipped
+  (`no-container-codex-credential`), never moved to the default sign-in or the other license. A
+  failing Codex review resolves the queue with the error, logs `memory_review_error` and posts
+  nothing. The shared post-turn hook (`queueTurnMemoryReview`) on each chat system of the
+  registry (Slack, Microsoft Teams, Google Chat) reaches the Codex reviewer and posts the notice
+  into that conversation's thread.
+- [x] `memory-review-codex-settings-route`: the admin settings route stores *Memory review model
+  (Codex)* trimmed, reads it back, ignores a value that is not one argv token, keeps the Claude
+  setting separate, and a blank value reads back as the Codex adapter's declared default.
+- [x] `memory-review`, `channel-engines`, `engine-licenses-lifecycle`: the three cases that
+  asserted "a Codex-only conversation gets no review" now use a Qwen-only conversation for "no
+  harness here can review", and the license test expects Codex candidates for a Codex-only one.
+- [x] `turn-hooks`, `turn-lifecycle-characterization`: unchanged and passing — every chat
+  system's lifecycle reaches the one hook that queues the reviewer.
+
+Live acceptance (not yet executed). QA registry: owed.
+
+- [ ] Codex-only conversation on Slack (Codex). Fixture: a private Slack QA channel, Enterprise
+  license, Settings → memory review interval 5, notice on, *Memory review model (Codex)* left at
+  its default; channel Settings → Agent → approved harnesses: Codex only; Codex signed in on the
+  gateway host. Action: in a thread, `@<bot> from now on answer me in two sentences at most`.
+  Pass: the answer arrives; within about two minutes "🧠 Memory updated — …" in the SAME thread;
+  `MEMORY.md` holds the preference; Audit shows `memory_review` (saved ≥ 1); Usage shows a
+  `memory_review` row under Codex with the review model, not the thread's model; `/resume` and
+  the channel's Codex session list show no new session from the review.
+- [ ] Codex-only conversation on Microsoft Teams (Codex). Fixture: a private QA team channel,
+  same settings and approval. Same action. Pass: as above, the notice in the thread the answer
+  landed in.
+- [ ] Codex-only conversation on Google Chat (Codex). Fixture: a private QA space, same settings
+  and approval. Same action. Pass: as above.
+- [ ] Claude Code unchanged on each chat system (Claude Code). Fixture: the same three
+  conversations with approved harnesses reset to unrestricted. Same action. Pass: the review runs
+  on Claude Code exactly as before (Usage row under Claude with `haiku` or the configured
+  *Memory review model (Claude)*), the same notice.
+- [ ] Both approved (Claude Code and Codex). Fixture: approved harnesses Claude Code and Codex,
+  the thread pinned to Codex (`/model` → Codex, this thread). Same action. Pass: the review's
+  usage row is Claude Code's — the reviewer follows the approval, not the thread's harness.
+- [ ] Approved license only (Codex). Fixture: an added ChatGPT sign-in license, signed in;
+  approved harnesses: that license only. Same action. Pass: the review's usage row names that
+  license; nothing is billed to the gateway's own Codex sign-in. Then sign the license out on the
+  host and repeat: no notice, no usage row, the daemon log says the review was skipped with the
+  sign-in remedy.
+- [ ] Review model setting (Codex). Fixture: Settings → *Memory review model (Codex)* set to
+  another model the Codex sign-in serves. Same action in the Codex-only Slack fixture. Pass: the
+  Usage row shows that model.
+- [ ] Qwen only (engine-independent: no harness can review here). Fixture: approved harnesses
+  Qwen only. Same action. Pass: an answer, and no `memory_review` row or notice.
+
 ## The admin dashboard changes what a conversation runs on through the settings layer (0.7.1, 2026-12-05)
 
 Automated:
@@ -24012,8 +24091,10 @@ reviewer which chat system it is reading. Slack's own events are covered unchang
 `test/invalid-model-handling.test.js` and `test/menu.test.js`.
 
 Live acceptance (run each case once with Claude and once with Codex as the conversation's
-harness; the reviewer itself always runs on a Claude sign-in, so the harness changes only the
-turn being reviewed):
+harness; in a conversation that also approves Claude Code the reviewer runs on a Claude sign-in,
+so the harness changes only the turn being reviewed — a conversation that approves only Codex is
+reviewed by Codex, see "The background memory review also runs in conversations that allow only
+Codex"):
 - [ ] Google Chat memory review. Fixture: a private QA space with the app added, memory on,
   Settings → memory review interval 5 and notice on. In a thread, send `@<app> from now on answer
   me in two sentences at most`. Pass: the answer arrives; within about a minute "🧠 Memory

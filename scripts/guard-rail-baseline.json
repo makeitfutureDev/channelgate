@@ -30,7 +30,6 @@
     "src/gateway/engine-target.js": 1,
     "src/gateway/external-usage.js": 5,
     "src/gateway/mcp-discovery.js": 6,
-    "src/gateway/memory-review.js": 2,
     "src/gateway/model-info.js": 1,
     "src/gateway/run.js": 4,
     "src/gateway/session-adopt.js": 1,

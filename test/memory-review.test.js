@@ -275,11 +275,12 @@ test("a channel locked to an added Claude sign-in license is reviewed on that li
   const row = (await readUsage({ channelId: "C_MEM_REVIEW_SEAT" })).find((u) => u.taskKind === "memory_review");
   assert.equal(row?.engine, seat.id, "banked under the license that ran it");
 
-  // Locked to the other harness: no review at all.
-  const codexOnly = { ...meta, engine: "codex", approvedEngines: ["harness:codex"] };
-  await saveChannelMeta(entry.slug, codexOnly);
+  // Locked to a harness that declares no restricted utility turn (Qwen): no review at all. (A
+  // Codex-only conversation is reviewed by Codex: test/memory-review-codex.test.ts.)
+  const qwenOnly = { ...meta, engine: "qwen", approvedEngines: ["qwen"] };
+  await saveChannelMeta(entry.slug, qwenOnly);
   const locked = await review.runMemoryReview({
-    channelId: "C_MEM_REVIEW_SEAT", slug: entry.slug, threadKey: "7000.021", authorId: "U_MEM_REVIEW", meta: codexOnly, resolveTarget: proxied,
+    channelId: "C_MEM_REVIEW_SEAT", slug: entry.slug, threadKey: "7000.021", authorId: "U_MEM_REVIEW", meta: qwenOnly, resolveTarget: proxied,
     fetchTranscript: async () => "Alex: hi", run: async () => { throw new Error("must not run"); },
   });
   assert.equal(locked.skipped, "harness-not-approved");

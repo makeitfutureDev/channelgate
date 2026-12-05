@@ -15,6 +15,14 @@ export function adapterOr(engine, fallbackId = "claude") { return adapterFor(eng
 export function engineSupports(engine, capability) { return Boolean(adapterFor(engine)?.supports?.[capability]); }
 export function mintsOwnSessionId(engine) { return Boolean(adapterFor(engine)?.mintsOwnSessionId); }
 export function usesMcpConfigFile(engine) { return requireAdapter(engine).mcpTransport === "file"; }
+// The restricted utility turn THIS license declared (contract.js `utilityTurn`), or null. A
+// declaration that names another adapter was inherited by spreading a base adapter and is not
+// this license's: it approves nothing, so a license that never declared one never runs one.
+export function utilityTurnOf(engine) {
+  const adapter = adapterFor(engine);
+  const turn = adapter?.utilityTurn;
+  return turn && turn.engine === adapter.id ? turn : null;
+}
 // What an engine id is called on its own. A shipped license an administrator renamed answers to
 // that name; a harness's own sign-in stays the harness here (its name is a LICENSE name, below).
 export function engineLabel(engine) {

@@ -20,6 +20,7 @@
 import { mkdirSync } from "node:fs";
 import { commandHealth } from "./contract.js";
 import { runClaude } from "./claude.js";
+import { claudeUtilityTurn, codexUtilityTurn } from "./utility-turn.ts";
 import { isIsolatedTarget, runtimeTargetOr } from "./runtime-target.js";
 import { discoverCodexModels } from "./model-discovery.js";
 import { dedicatedCodexCredentialState } from "./codex-eu.js";
@@ -74,7 +75,7 @@ function codexLoginLicense(codex, record) {
     const ready = auth.authenticated === true && plan?.matches !== false;
     return { ready, signedIn: auth.authenticated === true, method: auth.method || "", plan, detail: ready ? plan.detail : auth.authenticated ? plan.detail : `Not signed in — ${auth.detail}.`, fingerprint: auth.fingerprint || "" };
   };
-  return {
+  const adapter = {
     ...codex,
     subscriptionUsage: { provider: "codex", login: id },
     id, label: record.label, license: licenseFacts(record), optIn: true, modelFamily: "codex",
@@ -124,8 +125,13 @@ function codexLoginLicense(codex, record) {
         throw error;
       }
     },
+    // A ChatGPT sign-in of its own is a license the gateway's restricted utility turn (the memory
+    // reviewer) may run on, on the harness's one fixed model. Declared for THIS license: the
+    // base's declaration names the base and would approve nothing here (registry.js utilityTurnOf).
+    utilityTurn: codexUtilityTurn({ engine: id, modelKey: codex.utilityTurn.modelKey, model: codex.utilityTurn.model, adapter: () => adapter }),
     updateSmoke: undefined,
   };
+  return adapter;
 }
 
 // Runs Claude Code with every stream, event, result and error passed through a redactor that
@@ -252,6 +258,11 @@ function claudeLoginLicense(claude, record) {
       }, access.secrets, ctx.runtime);
     },
     claudeRunAccess,
+    // The gateway's restricted utility turn (the memory reviewer) on this sign-in, on the harness's
+    // one fixed model. Declared for THIS license (registry.js utilityTurnOf); a provider license
+    // declares none — its server need not serve that model, and a run nobody asked for must not
+    // be billed to a metered key.
+    utilityTurn: claudeUtilityTurn({ engine: id, modelKey: claude.utilityTurn.modelKey, model: claude.utilityTurn.model, label: record.label, licenseAccess: claudeRunAccess }),
     // An interactive `claude` on this license in a channel's container — an SSH session
     // (gateway/ssh-session.js). → { configDir, env } — the environment a turn gets, whose sign-in
     // is the channel's PLACEHOLDER for this license — or { problem }. Never a live token: a

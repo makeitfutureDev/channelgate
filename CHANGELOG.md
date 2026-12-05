@@ -2,6 +2,16 @@
 
 ## 0.7.1 — in development
 
+- Added: the background memory review runs in conversations that allow only Codex. Such a
+  conversation used to get no review; it is now reviewed by a short read-only Codex run (a fresh
+  `codex exec --ephemeral`, the gateway's save tool and nothing else) on a license the
+  conversation approves. Conversations that approve Claude Code are reviewed by Claude Code
+  exactly as before. The reviewer never resumes the thread's session, so it does not touch its
+  prompt cache, and it runs on one fixed review model per harness: Settings gains *Memory review
+  model (Codex)* beside the Claude one. Works the same on Slack, Microsoft Teams and Google Chat.
+- Internal: the reviewer is an engine-contract fact (`utilityTurn`, `src/engines/utility-turn.ts`)
+  instead of a direct call to the Claude runner; `runCodex` takes `ephemeral`.
+
 - Changed (admin dashboard): the conversation editor refuses an effort the chosen model does not
   take (`effort "none" is not supported by the selected Codex model`); such a pairing used to be
   stored and ignored when the conversation ran. With a model chosen the editor already offers

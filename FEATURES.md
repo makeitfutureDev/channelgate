@@ -1,5 +1,35 @@
 # ChannelGate — Features
 
+## The background memory review also runs in conversations that allow only Codex (0.7.1, 2026-12-05)
+
+- **What changed.** A conversation whose approved harnesses leave Claude Code out used to get no
+  memory review at all (`harness-not-approved`). It is now reviewed by Codex when it approves
+  Codex. The harness rule: Claude Code when the conversation approves it (unchanged), otherwise
+  Codex, otherwise no review. Only a license the conversation approves is used, in the order the
+  reviewer already used for Claude sign-ins: the harness's own sign-in, then the approved sign-in
+  licenses. The "🧠 Memory updated" notice, the `memory_review` audit row, the cadence counter
+  and the save path are shared and unchanged, on Slack, Microsoft Teams and Google Chat alike
+  (the shared post-turn hook queues it).
+- **Through the engine contract.** The reviewer is the adapter fact `utilityTurn` (a *restricted
+  utility turn*, `src/engines/utility-turn.ts`): Claude Code declares it with exactly the
+  reviewer's previous spawn (pinned byte for byte by a characterization test), Codex with a fresh
+  `codex exec --ephemeral` in the read-only sandbox, `approval_policy="never"`, the gateway
+  control server alone with the memory-review toolset, and the license's own run path for its
+  sign-in. An added Claude or ChatGPT sign-in license declares its own; Qwen, the dedicated Codex
+  logins and custom-server or cloud licenses declare none and never review.
+- **Prompt cache and model.** The reviewer never resumes or forks the thread's own engine
+  session: it is a separate, short, fresh run with its own prompt, so it cannot invalidate the
+  thread's prompt cache whatever model it uses. It runs on ONE fixed review model per harness
+  chosen by the gateway — Settings → Agent instructions → *Memory review model (Claude)*
+  (default `haiku`) and *Memory review model (Codex)* (new; default the small model the Codex
+  adapter declares) — never the thread's or the conversation's model, so reviews stay
+  comparable and cheap.
+- **Limits.** Codex discovers the conversation's shared skills in `.agents/skills` natively; the
+  CLI offers no switch for that here, and the read-only sandbox and one-tool server leave a skill
+  nothing to act with. A conversation with no harness restriction is still reviewed by Claude
+  Code and skipped, not moved to Codex, where Claude Code is not signed in.
+  → TEST-PLAN: Channel memory (Codex memory review).
+
 ## The Teams and Google Chat settings card changes harness, license, model and effort through the settings layer (0.7.1, 2026-12-05)
 
 - **What moved.** Everything the Microsoft Teams and Google Chat settings engine writes about
@@ -3899,7 +3929,8 @@ where a license did not behave like the harness's own sign-in.
   own Claude login is not approved or not usable in a conversation, the reviewer runs on the first
   added Claude SIGN-IN license that is (`reviewLicenseCandidates`, the adapter's `claudeRunAccess`);
   its usage is recorded under that license. It never runs on a custom-server or cloud license, and
-  a conversation with no usable Claude sign-in still skips the review.
+  a conversation with no usable Claude sign-in still skips the review (since 2026-12-05 one that
+  approves Codex and not Claude Code is reviewed by Codex instead).
 - **Verification says what happened.** HTTP 403 from a custom server's model list is reported as
   unverified ("the server refused its model list") rather than a rejected key; a 404 names the
   address as the likely cause. Moving a license's endpoint to another host requires its key again,
@@ -6427,7 +6458,9 @@ their normal streaming behavior.
 - Enterprise organization admins can approve one or more harnesses per channel through the
   admin editor or Slack Settings → Agent. Unrestricted is the default. Pins, saved sessions,
   API overrides, automation and fallback cannot launch outside the approved set; queued work
-  rechecks the live policy. Claude memory review is skipped when Claude is excluded.
+  rechecks the live policy. When Claude Code is excluded the memory review runs on Codex if the
+  conversation approves Codex, and is skipped when it approves neither (see Background memory
+  review).
 - Approval changes are audited. Restrictions remain enforced after Enterprise expiry/downgrade;
   changing or clearing them requires Enterprise. These approvals govern managed engine launches,
   not arbitrary shell commands already permitted to Worker/Admin authors.
@@ -10401,12 +10434,38 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   move on. The tool writes daemon-side, so saving works in EVERY mode — including `read` channels
   (which also keep the narrow direct `Write(MEMORY.md)` grant). Responses show a usage meter.
   **Background memory review** (`src/gateway/memory-review.js`): after a delivered foreground turn,
-  a small reviewer run (Settings: model, default `haiku`; interval, default every 5 non-trivial
+  a small reviewer run (Settings: one model per harness, *Memory review model (Claude)* default
+  `haiku` and *Memory review model (Codex)* default the small model the Codex adapter declares;
+  interval, default every 5 non-trivial
   turns per channel, 0 = off; a correction/preference/decision-shaped message reviews at once; a
   turn in which the model saved on its own resets the cadence) reads the thread transcript and the
   index inside the same gated folder with every mutating tool denied and a gateway MCP narrowed to
   the save tool, saves what the model did not, and posts "🧠 Memory updated — …" in the thread
-  when it did (Settings toggle) so a wrong save is visible and correctable. Memory activity is
+  when it did (Settings toggle) so a wrong save is visible and correctable. The reviewer is the
+  engine contract's **restricted utility turn** (`utilityTurn`, `src/engines/utility-turn.ts`),
+  and the harness follows the conversation's approved harnesses: Claude Code when the
+  conversation approves it (unchanged: the gateway's own login first, then the approved Claude
+  sign-in licenses); otherwise Codex when it approves Codex (the gateway's own Codex sign-in when
+  approved, then the approved ChatGPT sign-in licenses, in that order; a license the conversation
+  does not approve is never used, and a skip is never moved to another harness); otherwise no
+  review. Custom-server and cloud licenses, the dedicated Codex logins and Qwen declare no
+  utility turn and never review. The Codex reviewer is a fresh `codex exec --ephemeral` (no
+  rollout written) with the read-only sandbox, `approval_policy="never"`, the conversation's
+  network switch compiled as for an ordinary Codex turn, the gateway control server ONLY with the
+  memory-review toolset (no Composio, no catalog, Make or custom connection, no plugin package,
+  no personal skill, no channel secret), signed in through the same relay path as a Codex turn,
+  in the conversation's project lane container under a `review` lease and marked live for the
+  egress proxy like the Claude reviewer, under the one stall watchdog; its usage is recorded as
+  `memory_review` under the license that ran it, and like every memory review it is outside the
+  product license's counts and gate. Two facts hold for both harnesses: the reviewer NEVER
+  resumes or forks the thread's own engine session — it is a separate, short, fresh run with its
+  own prompt, so it cannot invalidate the thread's prompt cache whatever model it uses — and it
+  runs on ONE fixed review model per harness chosen by the gateway (the setting above, never the
+  thread's or the conversation's model), so reviews stay comparable and cheap. Limits: Codex
+  still discovers the conversation's shared skills in `.agents/skills` natively (the CLI has no
+  switch for it here); the reviewer's read-only sandbox and one-tool server leave a skill nothing
+  to act with. A conversation with no harness restriction is reviewed by Claude Code, and is
+  skipped (not moved to Codex) where Claude Code is not signed in. Memory activity is
   measured: `memory_saved` (with a review flag), `memory_review`, `memory_review_error` audit
   events and usage rows with `task_kind = memory_review`. The review and the run audit events
   (`run_start`, `run_done`, `run_error`, and `unauthorized_message` for a refused message) are

@@ -713,10 +713,12 @@ export function createSettingsRouter({
       if (typeof body.agentsFile === "boolean") patch.agentsFile = body.agentsFile;
       if (typeof body.agentsInstructions === "string") patch.agentsInstructions = body.agentsInstructions;
       if (typeof body.agentMemory === "boolean") patch.agentMemory = body.agentMemory;
-      // Background memory review: interval is a non-negative integer (0 = off), model a short
-      // alias/id string (never a shell-relevant value — it rides argv as one token), notify a bool.
+      // Background memory review: interval is a non-negative integer (0 = off), each harness's
+      // model a short alias/id string (never a shell-relevant value — it rides argv as one token;
+      // blank returns to the harness's own default), notify a bool.
       if (body.memoryReviewEvery !== undefined && Number.isFinite(Number(body.memoryReviewEvery)) && Number(body.memoryReviewEvery) >= 0) patch.memoryReviewEvery = Math.floor(Number(body.memoryReviewEvery));
       if (typeof body.memoryReviewModel === "string" && /^[A-Za-z0-9._:-]{0,80}$/.test(body.memoryReviewModel.trim())) patch.memoryReviewModel = body.memoryReviewModel.trim();
+      if (typeof body.memoryReviewCodexModel === "string" && /^[A-Za-z0-9._:-]{0,80}$/.test(body.memoryReviewCodexModel.trim())) patch.memoryReviewCodexModel = body.memoryReviewCodexModel.trim();
       if (typeof body.memoryReviewNotify === "boolean") patch.memoryReviewNotify = body.memoryReviewNotify;
       // Scheduled Google Drive sync. Key file / subject are plain strings (a path + an email, not
       // secrets); interval floors at 1 minute; conflict policy is an enum.

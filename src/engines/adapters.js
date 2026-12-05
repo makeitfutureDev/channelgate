@@ -17,6 +17,7 @@ import { makeChannelCodexAdapter } from "./codex-channel.js";
 import { makeCodexEuAdapter } from "./codex-eu.js";
 import { makeBedrockAdapter } from "./bedrock.js";
 import { buildLicenseAdapters } from "./license-adapters.js";
+import { claudeUtilityTurn, codexUtilityTurn } from "./utility-turn.ts";
 
 // Which Claude login the gateway is using (src/gateway/claude-login.js). Imported LAZILY: that
 // module reads a setting, src/config/settings.js imports the engine registry, and the registry
@@ -94,6 +95,9 @@ const claude = validateEngineAdapter({
     },
   }),
   compileConfinement: (request) => baseCompile("claude", request, FULL_NETWORK_MODES),
+  // The restricted utility turn (utility-turn.ts; today the memory reviewer): on ONE fixed model,
+  // the operator's `memoryReviewModel` or this small default — never a thread's or a channel's.
+  utilityTurn: claudeUtilityTurn({ engine: "claude", modelKey: "memoryReviewModel", model: "haiku" }),
   async run(ctx) {
     const r = ctx.runtime;
     requirePluginRuntime(r.pluginRuntime, this.id);
@@ -368,6 +372,10 @@ const codex = validateEngineAdapter({
     },
   }),
   compileConfinement: (request) => baseCompile("codex", request, FULL_NETWORK_MODES),
+  // The restricted utility turn (utility-turn.ts; today the memory reviewer): on ONE fixed model,
+  // the operator's `memoryReviewCodexModel` or this small default — the cheapest model of the
+  // list above. The model id is declared here and nowhere else.
+  utilityTurn: codexUtilityTurn({ engine: "codex", modelKey: "memoryReviewCodexModel", model: "gpt-6-luna", adapter: () => codex }),
   async run(ctx) {
     const r = ctx.runtime;
     requirePluginRuntime(r.pluginRuntime, this.id);
@@ -382,7 +390,11 @@ const codex = validateEngineAdapter({
     for (const server of codexMcpPolicy.servers) {
       if (server.enabled && !server.definition) server.enabled = false;
     }
-    return runCodex({ cwd: ctx.cwd, prompt: ctx.prompt, extraEnv: r.channelEnv, browserNamespace: r.browserNamespace, sessionId: ctx.session.id, isNewSession: ctx.session.fresh, forkSourceSessionId: r.forkSourceSessionId, dangerouslySkip: r.dangerouslySkip, writable: r.writable, networkMode: ctx.policy.network.mode, clean: r.clean, autoApprove: r.autoApprove, composioUserEndpoint: r.composioUserEndpoint, composioEndpoint: r.composioEndpoint, composioUserToken: r.composioUserToken, composioToken: r.composioToken, makeToolboxUrl: r.makeToolboxUrl, makeToolboxKey: r.makeToolboxKey, customMcps: r.customMcps, codexMcpPolicy, gatewayCapability: r.gatewayCapability, gatewayFsRoot: r.gatewayFsRoot, gatewayWorkspaceRoot: r.gatewayWorkspaceRoot, progressReport: r.progressReport, model: r.model, effort: r.effort, codexStateDir: r.codexStateDir, personalSkills: r.personalSkillCatalog, pluginSkills: requirePluginRuntime(r.pluginRuntime, this.id).skills, attachments: r.attachments, target, artifactDir: ctx.artifactDir ?? target.artifactDir ?? null, signal: r.signal, timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, onDelta: r.onDelta, onEvent: r.onEvent, onSessionResolved: r.onSessionResolved, provider: r.codexProvider || null });
+    // `utilityRunner` is the test seam of a restricted utility turn (utility-turn.ts); an ordinary
+    // turn's runtime never carries one. `runId` and `ephemeral` likewise come only from such a
+    // turn, whose caller holds a lease under the same id; blank lets the runner mint its own, as it
+    // always has, and an ordinary turn keeps its rollout.
+    return (r.utilityRunner || runCodex)({ runId: r.runId || "", ephemeral: r.ephemeral === true, cwd: ctx.cwd, prompt: ctx.prompt, extraEnv: r.channelEnv, browserNamespace: r.browserNamespace, sessionId: ctx.session.id, isNewSession: ctx.session.fresh, forkSourceSessionId: r.forkSourceSessionId, dangerouslySkip: r.dangerouslySkip, writable: r.writable, networkMode: ctx.policy.network.mode, clean: r.clean, autoApprove: r.autoApprove, composioUserEndpoint: r.composioUserEndpoint, composioEndpoint: r.composioEndpoint, composioUserToken: r.composioUserToken, composioToken: r.composioToken, makeToolboxUrl: r.makeToolboxUrl, makeToolboxKey: r.makeToolboxKey, customMcps: r.customMcps, codexMcpPolicy, gatewayCapability: r.gatewayCapability, gatewayFsRoot: r.gatewayFsRoot, gatewayWorkspaceRoot: r.gatewayWorkspaceRoot, progressReport: r.progressReport, model: r.model, effort: r.effort, codexStateDir: r.codexStateDir, personalSkills: r.personalSkillCatalog, pluginSkills: requirePluginRuntime(r.pluginRuntime, this.id).skills, attachments: r.attachments, target, artifactDir: ctx.artifactDir ?? target.artifactDir ?? null, signal: r.signal, timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, onDelta: r.onDelta, onEvent: r.onEvent, onSessionResolved: r.onSessionResolved, provider: r.codexProvider || null });
   },
   interrupt: () => false,
   discoverMcps: ({ channelId = "" } = {}) => listEngineMcps("codex", { channelId }),

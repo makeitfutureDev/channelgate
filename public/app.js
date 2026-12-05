@@ -4191,6 +4191,7 @@ function readSettingsForm() {
     agentMemory: document.getElementById("set-agentmemory").checked,
     memoryReviewEvery: Number(document.getElementById("set-memory-review-every").value),
     memoryReviewModel: document.getElementById("set-memory-review-model").value,
+    memoryReviewCodexModel: document.getElementById("set-memory-review-codex-model").value,
     memoryReviewNotify: document.getElementById("set-memory-review-notify").checked,
     scheduleMinIntervalMinutes: Number(document.getElementById("set-sched-min").value) || undefined,
     scheduleMaxPerChannel: Number(document.getElementById("set-sched-max").value) || undefined,
@@ -4398,6 +4399,7 @@ function paintSettings(s) {
   document.getElementById("set-agentmemory").checked = s.agentMemory !== false;
   document.getElementById("set-memory-review-every").value = s.memoryReviewEvery ?? 5;
   document.getElementById("set-memory-review-model").value = s.memoryReviewModel || "";
+  document.getElementById("set-memory-review-codex-model").value = s.memoryReviewCodexModel || "";
   document.getElementById("set-memory-review-notify").checked = s.memoryReviewNotify !== false;
   document.getElementById("set-sched-min").value = s.scheduleMinIntervalMinutes ?? 60;
   document.getElementById("set-sched-max").value = s.scheduleMaxPerChannel ?? 20;

@@ -115,7 +115,8 @@ test("a channel's approved harnesses remain enforced when Enterprise is lost", a
 });
 
 test("memory reviews obey current policy, including revocation during runtime preparation", async () => {
-  const f = await channel("codex");
+  // Approved for a harness that declares no restricted utility turn (Qwen): nothing reviews here.
+  const f = await channel("qwen");
   const args = { channelId: f.channelId, slug: f.entry.slug, authorId: "U_APPROVAL", threadKey: "review-thread", meta: { approvedEngines: null }, fetchTranscript: async () => "Remember this preference", resolveTarget: (slug, meta) => fakeTarget(backend, slug, meta), run: async () => { throw new Error("unapproved reviewer ran"); } };
   assert.deepEqual(await runMemoryReview(args), { skipped: "harness-not-approved", saved: 0 });
   await patchChannelMeta(f.entry.slug, { approvedEngines: ["claude", "codex"] });
