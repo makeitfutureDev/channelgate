@@ -87,6 +87,11 @@ export const googleChatAdapter = validatePlatformAdapter({
     attachmentsIn: "partial",
     // Outside DMs a Chat app only receives messages it is @-mentioned in.
     seesUnmentionedMessages: false,
+    // An uploaded audio attachment (media.download).
+    voiceClips: "audio-attachments",
+    // The Workspace Events subscriptions of setup step 8 (`message.v1.created`) deliver every new
+    // message of a space, thread replies included; without them only mentions arrive.
+    unmentionedThreadReplies: "all-message-events",
     ownPostReplies: true,
     mentionSyntax: "gchat",
     mentionByEmail: true, // <chat-user data-email="…"> in Markdown mode

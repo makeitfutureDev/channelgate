@@ -111,7 +111,7 @@ export function register(server, ctx) {
   server.registerTool(
     "set_my_voice_auto_start",
     audience("everyone", {
-      description: "Turn YOUR OWN voice auto-start on or off: when on, a voice clip you reply with in a Slack thread where this agent answered last starts the agent without an @mention or 🤖 reaction. Never applies to top-level channel messages or to a clip that mentions someone. Off by default. This only changes the verified requester, never another user.",
+      description: "Turn YOUR OWN voice auto-start on or off: when on, a voice clip you reply with in a thread where this agent answered last starts the agent without an @mention or reaction. Never applies to top-level messages, direct messages, a clip that mentions someone, or a thread where another agent spoke after this one. Works in every thread on chat systems that deliver unmentioned thread replies; on some it needs an administrator to turn that delivery on. Off by default. This only changes the verified requester, never another user.",
       inputSchema: { enabled: z.boolean() },
     }),
     async ({ enabled }) => {

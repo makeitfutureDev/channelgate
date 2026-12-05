@@ -1,5 +1,51 @@
 # ChannelGate — Features
 
+## Voice clips start the agent on every chat system (0.7.3, 2026-12-06)
+
+A person's **Start on voice clips in agent threads** setting (off by default) now works on Slack,
+Microsoft Teams and Google Chat, with Claude Code and with Codex: a voice clip that person sends as
+a reply in a thread where this agent answered last starts a turn without an @mention or reaction,
+exactly as a mention would (same admission, transcription, transcript post, busy-thread choice and
+the person's own credentials; the event `voice_auto_start` is recorded). It never applies to a
+top-level message, a direct message (which needs no mention), a clip that mentions anyone (a
+person or another app: on Google Chat another app's mention never counts as this agent's), a
+video (an `.mp4`, `.webm` or `.mpeg` file counts only with an audio content type, so a Teams
+screen recording, which arrives without one, does not start it), a thread where another agent
+spoke after this one, or a person who may not talk in that
+conversation or thread (an un-approved person, a narrowed channel, a `/sudo` thread for a
+non-admin). On Teams and Google Chat such a clip is simply not answered. On Slack the admission
+still runs right after the voice check, as it always has, so a person who may not talk there and
+turned the setting on gets the usual access reply (kept unchanged; owner decision pending).
+
+The rule is one module, `src/platforms/voice-auto-start.ts`; Slack's
+`src/slack/voice-auto-trigger.js` only describes a Slack event in its terms (Slack's behaviour is
+unchanged). What differs is declared on the adapters: `voiceClips` (a voice message arrives as an
+audio attachment, recognized by content type or extension) and `unmentionedThreadReplies`
+(`always` on Slack; `all-message-events` on Teams and Google Chat). "Answered last" comes from
+Slack's own thread replies on Slack, and on Teams and Google Chat from the gateway's own records
+(`src/gateway/thread-speaker-store.ts`: when the agent last posted in each thread, and when another
+app was seen posting there; a conversation quiet for 30 days loses its record on a later sweep). The Activity dashboard's card, `/my voice-clips`, the
+`set_my_voice_auto_start` tool and the operating manual say where it applies.
+
+**Recorded limits** (platform capabilities, not missing effort):
+
+- **Microsoft Teams:** Bot Framework delivers a channel message without a bot mention only when
+  the app holds the resource-specific `ChannelMessage.Read.Group` permission (the all-message
+  setup in `docs/PLATFORMS.md`); without it a clip still needs a mention. Only channels have
+  threads: personal chats need no mention and group chats are flat, so neither ever auto-starts.
+  A channel's audio file is a SharePoint file, transcribed only when the scoped drive access
+  (*Read group and channel files from allowed drives*) covers it; otherwise the turn says the
+  audio could not be downloaded. The gateway is not shown other apps' channel posts unless Teams
+  delivers them, so on Teams "another agent spoke after this one" is known only for posts Teams
+  does deliver.
+- **Google Chat:** a Chat app receives a space message without a mention only through the
+  Workspace Events subscriptions of setup step 8 (administrator-approved
+  `chat.app.messages.readonly`, a reaction events topic); without them a clip still needs a
+  mention. Direct messages never auto-start (they need no mention); spaces' threads do. Other
+  apps' posts in a thread arrive through the same subscriptions and keep the agent out.
+- **Threads the agent answered before this release** have no record on Teams and Google Chat
+  yet: there a clip starts the agent once it has answered in that thread again (a mention).
+
 ## A person's own settings: one writer on every door, `/my`, and preferences on Teams and Google Chat (0.7.1, 2026-12-05)
 
 Quiet-thread reminders, pending-decision summaries, reply mentions, starting on voice clips, the
@@ -5895,7 +5941,8 @@ spoke after this one. A thread this agent never spoke in, one it cannot read and
 1,000 messages are skipped too, so the person mentions the agent there instead. Opted-out authors
 cost no extra Slack call. Change it in Slack App Home → **Help & settings**, on the Activity
 dashboard → **Settings**, or ask the agent (`set_my_voice_auto_start`, which changes only the
-verified requester). Slack only; Teams and Google Chat still need a mention.
+verified requester). Since 0.7.3 it also works on Microsoft Teams and Google Chat (see "Voice clips
+start the agent on every chat system").
 
 ## Admin sign-in remedies are shown (2026-11-25)
 

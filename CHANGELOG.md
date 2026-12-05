@@ -35,6 +35,14 @@
   gains `dashboard` (`session`, `anchor`, and `refused`/`error` for a refused pin), open tabs
   keep their module versions for the last four served commits across a restart, and
   `public/admin-teams-doctor.js` now ships on the dashboard path.
+- Added: *Start on voice clips in agent threads* works on Microsoft Teams and Google Chat too,
+  with Claude Code and Codex: a voice clip you reply with in a thread where the agent answered
+  last starts it without a mention. On Teams it needs the app's channel-message permission (the
+  all-message setup) and works in channel threads; on Google Chat it needs the Workspace Events
+  setup and works in space threads. Never on top-level messages, in direct messages, when the
+  clip mentions someone (another app included), for a video, after another agent spoke, or for someone who may not talk there (on
+  Teams and Google Chat such a clip is not answered at all). The Activity setting says where it
+  works. Slack is unchanged.
 - Changed: a conversation keeps one list of selected catalog connections ("Cloud MCP") for every
   harness, instead of one for Claude Code and another for Codex. A record that still has both
   lists reads as their union and is stored as one list on its next write, whichever writer it

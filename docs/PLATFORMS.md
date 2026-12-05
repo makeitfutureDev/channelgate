@@ -176,6 +176,11 @@ short-circuit that.
    acts only within an hour, on a message under six days old that the app has not already
    handled, and only once the app's own `users/…` id is known (above).
 
+   The same `message.v1.created` events let a person who turned on *Start on voice clips in agent
+   threads* start the app with a voice clip replied into a space thread where it answered last,
+   without a mention (`src/platforms/voice-auto-start.ts`); other apps' posts in that thread,
+   seen through the same events, keep it out.
+
 9. **HTTP endpoint connection — buttons and dialogs.** Card and button clicks reach a
    Chat app only through an HTTP endpoint connection
    ([Google's connection settings](https://developers.google.com/workspace/chat/configure-chat-api);
@@ -509,7 +514,9 @@ setting under Settings → Chat connections → Microsoft Teams (`teamsAllMessag
 It requests Graph subscriptions for known installed conversations, not a tenant-wide message feed.
 Normal group/channel messages still need a real bot mention, except a reply in a thread started by
 the bot's own unattended post (a schedule result, a reminder) or a group-chat reply quoting one,
-which Teams delivers to the bot under these grants (see `docs/TEAMS-PARITY.md`). A robot reaction is an explicit
+which Teams delivers to the bot under these grants (see `docs/TEAMS-PARITY.md`), and a voice clip
+replied into a channel thread where the agent answered last by a person who turned on *Start on
+voice clips in agent threads* (`src/platforms/voice-auto-start.ts`). A robot reaction is an explicit
 activation by the reacting user and is checked against that user's current ChannelGate access.
 
 For a test installation, extend the CLI setup above:

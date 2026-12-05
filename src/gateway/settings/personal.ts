@@ -162,7 +162,7 @@ export const PERSONAL_SETTINGS: readonly SettingDefinition[] = Object.freeze([
   definition({ key: PERSONAL_REPLY_MENTIONS, label: "Mention me in replies", kind: "toggle", doors: ON_ADMIN, parse: toggle,
     description: "Mention you when I deliver your replies in channels and group conversations (direct messages need no mention)." }),
   definition({ key: PERSONAL_VOICE_AUTO_START, label: "Start on voice clips", kind: "toggle", doors: OPEN, parse: toggle,
-    description: "A voice clip you reply with in a thread where I answered last starts me without a mention." }),
+    description: "A voice clip you reply with in a thread where I answered last starts me without a mention (never on top-level messages, in direct messages, or after another agent)." }),
   definition({ key: "personal.voice.language", label: "Voice language", kind: "text", doors: OPEN,
     description: "The language the voice speaks with you on a call (empty: it follows you).",
     parse(raw) {

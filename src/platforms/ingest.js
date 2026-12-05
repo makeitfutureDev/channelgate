@@ -27,6 +27,8 @@ import { deliverConversationAnswer as deliver } from "./answer-delivery.js";
 import { sessionKeyForMessage, rememberReplySession } from "./reply-sessions.js";
 import { acknowledgeReaction, reopenReaction } from "./reaction-controls.js";
 import { admitsOwnPostReply, adoptOwnPostSession } from "./own-posts.ts";
+import { admitsVoiceAutoStart } from "./voice-auto-start.ts";
+import { noteThreadSpeaker } from "../gateway/thread-speaker-store.ts";
 import { observePlatformFollowupMessage } from "../gateway/platform-followups.ts";
 import { noteUserActivity } from "../gateway/nudges.js";
 import { CODE_CHANNEL_SESSION_KEY, isCodeChannelMeta, syncCodeChannelMeta } from "../gateway/code-channels.js";
@@ -143,11 +145,28 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
     // flat chat, is a reply to the bot (own-posts.ts). Admission below still decides whether that
     // person may talk here.
     const ownPostReply = !message.isDM && !message.mentionsBot && message.trigger === "message" && admitsOwnPostReply(message);
-    if (!message.isDM && !message.mentionsBot && !ownPostReply && !(message.trigger === "reaction" && platformSupports(adapter.id, "reactionTriggers"))) {
+    // Another app posting in a thread the surface shows us means this agent no longer spoke last
+    // there (voice auto-start below; gateway/thread-speaker-store.ts).
+    if (message.fromApp && !message.isDM && message.threadKey && message.trigger === "message") {
+      try { noteThreadSpeaker({ conversationId: message.conversationId, threadKey: message.threadKey, self: false }); }
+      catch (error) { log.warn?.(`[${adapter.id}] thread speaker not recorded: ${error?.message || error}`); }
+    }
+    // And the author's own voice auto-start setting (voice-auto-start.ts): a voice clip replied
+    // into a thread where this agent answered last, by a person who may talk here, starts a turn
+    // as a mention would. A daemon-made turn is never one.
+    const voiceAutoStart = !message.isDM && !message.mentionsBot && !ownPostReply && !automation && !fork && !harnessChoice && !questionAnswer
+      && message.trigger === "message" && await admitsVoiceAutoStart(message).catch((error) => {
+        log.warn?.(`[${adapter.id}] voice auto-start check failed: ${error?.message || error}`);
+        return false;
+      });
+    if (!message.isDM && !message.mentionsBot && !ownPostReply && !voiceAutoStart && !(message.trigger === "reaction" && platformSupports(adapter.id, "reactionTriggers"))) {
       // An unaddressed channel message the surface delivered anyway (Teams all-message delivery)
       // still tells the follow-up digest and the quiet-thread nudge that a person replied.
       await observeUnaddressed(message).catch(() => {});
       return { skipped: "not-mentioned" };
+    }
+    if (voiceAutoStart && !queuedNoticeOnly) {
+      await logEvent("voice_auto_start", { channel: message.conversationId, author: message.userId, platform: adapter.id }).catch(() => {});
     }
 
     // An automated turn acts for a person the gateway already knows; it never creates or approves one.
@@ -254,6 +273,11 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       const rememberReply = (sent) => {
         if (message.kind !== "dm" && sent?.messageId) {
           rememberReplySession(message.conversationId, sent.messageId, sessionKey);
+          // This agent spoke in the thread (what voice auto-start asks).
+          if (message.threadKey) {
+            try { noteThreadSpeaker({ conversationId: message.conversationId, threadKey: message.threadKey, self: true }); }
+            catch (error) { log.warn?.(`[${adapter.id}] thread speaker not recorded: ${error?.message || error}`); }
+          }
         }
       };
 

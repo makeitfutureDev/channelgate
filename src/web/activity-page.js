@@ -1665,7 +1665,8 @@ function settingsBrowser(config, browser, theme, connections) {
       const mentions = card("Mention me in replies", "Automatically mention you when delivering your replies in channels and group conversations. Follows you across conversations; direct messages never need a mention.");
       const mentioned = Boolean(data.general.replyMentions);
       mentions.append(row(mentioned ? "On" : "Off", "", [button(mentioned ? "Turn off" : "Turn on", () => { void send({ action: "replyMentions", enabled: !mentioned }); }, "settings-button" + (mentioned ? "" : " primary"))]));
-      const voiceStart = card("Start on voice clips in agent threads", "When you reply with a voice clip in a Slack thread where the agent answered last, it starts without an @mention or 🤖. Never on top-level channel messages, and never when the clip mentions someone.");
+      const voiceStart = card("Start on voice clips in agent threads", "When you reply with a voice clip in a thread where the agent answered last, it starts without an @mention or reaction. Never on top-level messages or in direct messages, never when the clip mentions someone, and never when another agent spoke after it.");
+      if (data.general.voiceAutoStartReach) voiceStart.append(node("p", "settings-copy", data.general.voiceAutoStartReach));
       const voiceStarts = Boolean(data.general.voiceAutoStart);
       voiceStart.append(row(voiceStarts ? "On" : "Off", "", [button(voiceStarts ? "Turn off" : "Turn on", () => { void send({ action: "voiceAutoStart", enabled: !voiceStarts }); }, "settings-button" + (voiceStarts ? "" : " primary"))]));
       const keys = card("Passkeys", "Sign back in to this dashboard without a new Slack link.");

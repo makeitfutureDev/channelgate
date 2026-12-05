@@ -75,6 +75,12 @@ export const teamsAdapter = validatePlatformAdapter({
     // Bots in channels receive only @-mentioned messages unless granted RSC
     // ChannelMessage.Read.Group.
     seesUnmentionedMessages: false,
+    // An audio file on the activity (a channel file arrives as a SharePoint reference, recognized
+    // by its extension and downloadable through the scoped drive configuration).
+    voiceClips: "audio-attachments",
+    // With the RSC `ChannelMessage.Read.Group` grant Bot Framework delivers every channel message,
+    // thread replies included. Only channels have threads: personal and group chats are flat.
+    unmentionedThreadReplies: "all-message-events",
     ownPostReplies: true,
     mentionSyntax: "teams",
     mentionByEmail: true, // mention by UPN/email or Entra object id
