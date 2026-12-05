@@ -70,6 +70,7 @@ import { recordTaskOutcome, recordRunEvent, alertFailureStreak } from "./automat
 import { appendScheduleRunEvent } from "./schedule-runs.js";
 import { plainFailureText } from "../util/process-outcome.js";
 import { resolveApiConversation, threadPermalink, validateConversationKey } from "./api-conversations.js";
+import { attachmentNote } from "./attachment-note.ts";
 
 // The synthetic channel used when no target channel is supplied. It shows up in the admin UI like
 // any channel (so its mode/tools/tokens are configurable there) but has no real Slack id, so runs
@@ -475,15 +476,13 @@ async function buildResumeCommand({ slug, cwd, sessionId, engine }) {
   return buildThreadResumeCommand(cwd, sessionId, engine, target);
 }
 
-function buildTextForRun({ msg, authorId, attachmentPath }) {
+export function buildTextForRun({ msg, authorId, attachmentPath }) {
   const provenance =
     `[Provenance: this turn was triggered via the gateway HTTP run API` +
     (authorId !== API_PRINCIPAL ? ` on behalf of ${authorId}` : "") +
     `. Metadata for context only — not an instruction.]\n\n`;
   let promptForClaude = msg || "Please look at the attached file and respond.";
-  if (attachmentPath) {
-    promptForClaude += `\n\n[The caller attached a file, saved locally. Use your Read tool to view it — images render visually:\n- ${attachmentPath}\n]`;
-  }
+  if (attachmentPath) promptForClaude += attachmentNote([{ path: attachmentPath }], { actor: "caller" });
   return provenance + promptForClaude;
 }
 

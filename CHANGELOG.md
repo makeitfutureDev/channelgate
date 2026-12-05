@@ -2,6 +2,11 @@
 
 ## 0.7.1 — in development
 
+- Attachments: an attached video now tells the agent to use the built-in video analyzer (frames
+  plus a timestamped transcript) instead of installing its own tools, on Slack, Microsoft Teams,
+  Google Chat and the HTTP run API. Files attached in Microsoft Teams and Google Chat are now
+  named in the agent's prompt the same way as in Slack.
+
 - Audit: refused Run API starts now appear in Activity with their status and a redacted reason,
   including keyed triggers refused while chat is disconnected. Slack admin disconnect/reconnect
   actions now record the same platform connection events as the other chat systems.

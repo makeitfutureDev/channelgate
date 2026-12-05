@@ -1,0 +1,64 @@
+// The note that tells an engine which files arrived with a turn.
+//
+// Every surface that saves inbound attachments into the channel folder (Slack, Microsoft Teams,
+// Google Chat, the HTTP run API) hands the engine the same bracketed note, built here, so a hint
+// added for one kind of file reaches every chat system and every harness at once.
+//
+// Videos get an extra line. A Read of a large MP4 shows nothing useful, and an engine left to work
+// it out alone installed its own Whisper and guessed at the audio track. The always-present
+// `gateway-usage` skill ships the analyzer (frames, a contact sheet and a timestamped local
+// transcript) and the workflow for it, so the note points there.
+import path from "node:path";
+
+export interface AttachmentNoteFile {
+  path: string;
+  mimetype?: string | null;
+  name?: string | null;
+}
+
+export type AttachmentNoteActor = "user" | "caller";
+
+export const VIDEO_EXTENSIONS: readonly string[] = [".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"];
+
+export const VIDEO_WORKFLOW_REFERENCE = "references/video-understanding.md";
+export const VIDEO_ANALYZER_COMMAND =
+  "python3 .claude/skills/gateway-usage/scripts/analyze_video.py VIDEO_PATH --output-dir OUTPUT_DIR";
+
+/** A video by its declared type, or — when the type is missing or generic — by a common extension. */
+export function isVideoAttachment(file: Partial<AttachmentNoteFile> | null | undefined): boolean {
+  if (!file) return false;
+  const type = String(file.mimetype || "").trim().toLowerCase();
+  if (type.startsWith("video/")) return true;
+  return [file.path, file.name].some((value) =>
+    VIDEO_EXTENSIONS.includes(path.extname(String(value || "")).toLowerCase()));
+}
+
+/** The line added when at least one attachment is a video; "" otherwise. */
+export function videoAttachmentHint(files: readonly AttachmentNoteFile[]): string {
+  const videos = files.filter(isVideoAttachment);
+  if (!videos.length) return "";
+  const which = videos.length === 1 ? "The attached video" : `The ${videos.length} attached videos`;
+  return `${which} cannot be understood by reading the binary: follow the gateway-usage skill's ` +
+    `${VIDEO_WORKFLOW_REFERENCE} and run its built-in analyzer, \`${VIDEO_ANALYZER_COMMAND}\` ` +
+    "(selected frames, a contact sheet and a timestamped local transcript), then answer from its output. " +
+    "Do not install your own tools (pip, Whisper, ffmpeg) or Read the video file itself.";
+}
+
+/**
+ * The bracketed attachment note appended to a turn's prompt, starting with a blank line, or "" when
+ * no file was saved. The wording for images and other files is unchanged from the notes each
+ * surface used to build on its own.
+ */
+export function attachmentNote(
+  files: readonly AttachmentNoteFile[] | null | undefined,
+  { actor = "user" }: { actor?: AttachmentNoteActor } = {},
+): string {
+  const saved = (files || []).filter((file) => file && typeof file.path === "string" && file.path);
+  if (!saved.length) return "";
+  const head = actor === "caller" && saved.length === 1
+    ? "The caller attached a file, saved locally. Use your Read tool to view it — images render visually:"
+    : `The ${actor} attached ${saved.length} file(s), saved locally. Use your Read tool to view them — images render visually:`;
+  const list = saved.map((file) => `- ${file.path}${file.mimetype ? ` (${file.mimetype})` : ""}`).join("\n");
+  const video = videoAttachmentHint(saved);
+  return `\n\n[${head}\n${list}\n${video ? `${video}\n` : ""}]`;
+}

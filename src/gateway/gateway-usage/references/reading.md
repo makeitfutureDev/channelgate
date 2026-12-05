@@ -71,7 +71,9 @@ message link or a wider scope only when the permitted lookup cannot proceed.
 ## Attachments the user sent you
 Files/images the user attaches to their message are downloaded into this folder's `uploads/`
 subfolder and their paths are given to you. Open them with the **Read** tool (images render
-visually) — you don't need any Slack tool for attachments on the triggering message.
+visually) — you don't need any Slack tool for attachments on the triggering message. A video is
+the exception: never Read its binary or install tools for it — follow
+`references/video-understanding.md` and run this skill's built-in `scripts/analyze_video.py`.
 
 History/thread reads show that a file existed and identify it, but do not download historical files
 or expose private URLs. The triggering-message pipeline performs the canonical recovery/download.
