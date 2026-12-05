@@ -659,9 +659,10 @@ with the run origin `msteams_meeting_transcript`, as an **untrusted principal** 
 no personal connections, never escalated), with the transcript fenced as untrusted quoted speech.
 In the gateway's own tools that turn is nobody, whatever the organizer's role: it can read the
 conversation's files, memory and history, post and deliver files, and ask for a tool permission
-on a card in the organizer's name. It cannot change settings, create schedules or reminders,
-start background work, or use the skill catalog, secrets, email or file links; reply to the
-summary to ask for those yourself.
+on a card in the organizer's name. An administrator organizer's summary gets that card too, in
+an Admin-mode conversation included: Admin mode never answers for it. It cannot change
+settings, create schedules or reminders, start background work, or use the skill catalog,
+secrets, email or file links; reply to the summary to ask for those yourself.
 Typed commands, `ask` directives and user auto-approval never run from transcript text. Reply to
 the header (or quote the answer in a group chat) to continue the same session. Transcript text is
 never written to logs, events or the durable queue. A restart before the turn starts repeats the

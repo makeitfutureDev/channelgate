@@ -14,13 +14,20 @@
   delivery, and the approval card for the harness's own tool requests, now asked in the
   organizer's name — and nothing else: no settings, schedules or reminders, background work,
   skill catalog, secrets, email or file links. Reply to the summary to ask for any of those
-  yourself. Runs started through the run API with the organization key, the schedules and
-  background agents they create, a message from another conversation's agent and every turn a
-  person writes are unchanged.
+  yourself. The organizer's role answers no approval either: in an Admin-mode conversation a
+  summary organized by an administrator used to have every tool request (a shell command, a
+  connector call) approved with no card, and now waits for a person's click like any member's;
+  only the conversation's own Auto mode, or an approval a person already gave there for that
+  tool, still answers without one. Runs started through the run API with the organization key,
+  the schedules and background agents they create, a message from another conversation's agent
+  and every turn a person writes are unchanged.
   Internal: only a run whose own author is the `api` principal gets that principal's standing
   (`ctxFromClaims` in `src/mcp/gateway-server.js`); any other capability the daemon signed with
   `principalTrusted: false` keeps its author id for the audit trail and gets the delivered agent
-  message's tool surface. `test/unvouched-run-standing.test.ts`.
+  message's tool surface, and its approval requests carry a posture with Admin off. Behind the
+  reduced surface, the schedule, personal-skill, SSH-key and Composio-staging handlers refuse
+  such a run themselves. A capability that fails verification keeps its tool list, so every call
+  still answers with the reason it was rejected. `test/unvouched-run-standing.test.ts`.
 - Background jobs: after a restart, a slow recovery reply for one job no longer delays monitoring
   the other running jobs. Container jobs that finished while the daemon was down retain their
   recorded success or failure instead of being reported as an unknown result.

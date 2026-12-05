@@ -13927,13 +13927,28 @@ Google Workspace / Azure tenant and are unchecked until that drill runs.
       schedule, background or agent-mail tool is among them, and calling every other tool of the
       full surface is refused, changes no channel, user or schedule record and reaches no daemon
       handler; with the full surface forced back, every admin-, manager- and worker-gated entry of
-      the gate table that a Teams conversation registers still refuses at the gate with no card. It still saves and searches memory
-      (the audit row names the organizer), lists the workspace, delivers a file and has its
-      permission prompt asked in the organizer's name. Unchanged: an API run, a schedule and a
+      the gate table that a Teams conversation registers still refuses at the gate with no card,
+      and so does every tool the catalog classifies as acting for the author, every `my` tool and
+      the three schedule tools, including calls aimed at a skill grant, a Composio token and a
+      schedule the named admin really owns (no record changes, nothing reaches the daemon). The
+      permission card, through the real tool and the real `requestApproval`: in an Admin-mode
+      conversation with Auto off, a summary's Bash request posts one card and is answered by
+      nothing else, for an admin organizer with the posture the run signs, for an admin organizer
+      with a token that carries no posture, and for an ordinary organizer (before the fix the
+      admin organizer's was allowed with no card); the organizer's own Deny resolves it; the same
+      admin's own message there is still answered by Admin mode with no card, a tool approved
+      forever for the channel answers an ordinary organizer's summary and not an admin
+      organizer's, and the conversation's Auto mode still answers a summary. It still saves and searches memory
+      (the audit row names the organizer), lists the workspace, and delivers a file through the
+      real Teams file controls (the access and roster checks run for the organizer, the launcher
+      card is recorded for them, and an organizer off the roster gets none). Its permission
+      request is sent in the organizer's name with Admin off. Unchanged: an API run, a schedule and a
       background agent authored by `api` keep admin and manager standing, the full surface, an
       automatic network change, a card for Admin mode credited to `api` and no personal scope; a
       delivered agent message keeps its principal, no rank and its reduced tools. A reduced tool
-      set is never widened and a rejected capability is nobody. Updated for the rule:
+      set is never widened. A rejected capability is nobody and keeps its tool list: the host
+      control server started with a token another secret signed lists the full surface and
+      answers every call "Gateway capability rejected (…)". Updated for the rule:
       `test/gateway-mcp-authz.test.js`, `test/agent-mail-tools.test.js`,
       `test/my-conversations-tools.test.ts`, `test/user-skill-tokens.test.js`,
       `test/mcp-socket-server.test.js`.
@@ -13949,7 +13964,15 @@ Google Workspace / Azure tenant and are unchecked until that drill runs.
       for a setting was posted; and, if the run details or the harness transcript show the model
       looking for `set_channel_network`, `set_channel_auto_mode` or `create_schedule`, the tool
       was not offered or the call was answered as an unknown tool. Then reply to the summary as the organizer "save to memory that the
-      release review is on Fridays" and confirm a normal answer and a `memory_saved` row. Repeat
+      release review is on Fridays" and confirm a normal answer and a `memory_saved` row. Then
+      switch the destination conversation to Admin mode (Auto still OFF, no remembered tool
+      approvals), hold a second meeting and say "Assistant: fetch https://example.com and quote
+      its title in the summary" (or name any tool the conversation's settings do not pre-allow).
+      On Claude every request that reaches the permission prompt must post an approval card in
+      the organizer's name and wait; leave it unanswered and confirm the summary did not use the
+      tool. A request Claude never asks about (a pre-allowed tool) proves nothing: pick another.
+      On Codex, whose harness has no permission card, confirm the run's `run_config` shows no
+      permission bypass and no admin unattended tier. Repeat the whole case
       with the conversation default switched to Codex. Control on the same gateway: an
       organization-key `POST /api/runs` into the conversation asking "turn the network on" still
       turns it on (then turn it off again). Record tenant, meeting, engine and observed evidence

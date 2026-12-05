@@ -6928,7 +6928,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   untrusted principal (no admin tier, no personal scope, no commands or directives from the text).
   In the gateway's own tools the turn is nobody, whatever the organizer's role: it reads the
   conversation's files, memory and history, posts and delivers files natively and asks for tool
-  permissions on a card in the organizer's name, and has no settings, schedules, background work,
+  permissions on a card in the organizer's name (an administrator organizer's summary in an
+  Admin-mode conversation gets the card too; Admin mode never answers for it), and has no
+  settings, schedules, background work,
   skill catalog, secrets, email or file links (see *A run the gateway did not vouch for has no
   standing in the gateway tools*). A reply to the summary is that person's own turn.
   The admin settings show the live per-organizer state. Recording/speech-to-text fallback is not
@@ -7539,7 +7541,20 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   settings, schedules, background work, skill catalog, secrets, email, file links or agent mail:
   each either changes lasting state or leaves work behind that would later run with the named
   person's rank and personal scope. The conversation's own tools follow the named person's live
-  access. Applies to every chat system and both harnesses; the rule is in `ctxFromClaims`
+  access. The permission card is the same: the daemon answers an admin author's prompts in an
+  Admin-mode conversation without a card, reading the rank from the author id on the request, so
+  an unvouched run's requests carry a posture with Admin off (and, for a token without a signed
+  posture, Auto off). What still answers such a run without a card is what answers any member:
+  the conversation's own Auto mode, or a tool a person already approved for the thread or the
+  channel (and not even that where Admin mode would have answered for the named person).
+  The reduced surface is the first control and not the only one: the control-plane gate refuses
+  the run at every tier, and the handlers with no gate entry that act for the author or leave
+  work behind (`create_schedule`, `update_schedule`, `delete_schedule`, the personal skill grant
+  and token tools, `list_my_ssh_keys`, `remove_my_ssh_key`, the personal side of
+  `stage_file_for_composio`) refuse it themselves. Read-only tools outside the reduced surface
+  have no such second refusal. A capability that fails verification is a different case: it has
+  no claims, keeps the tool list it was started with, and every call answers with the reason it
+  was rejected. Applies to every chat system and both harnesses; the rule is in `ctxFromClaims`
   (`src/mcp/gateway-server.js`). → TEST-PLAN: A run nobody vouched for has no standing.
 - **An API run behaves like an admin's message in its channel.** The run API key (like an admin
   session on `/api/runs`) is an admin credential. Every run acts as one fixed principal, `api`
