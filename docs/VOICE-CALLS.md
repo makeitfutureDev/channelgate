@@ -7,11 +7,13 @@ conversation or channel, and keep talking.
 
 ## What a call does
 
-1. Open a call from any of three places: the **📞 Call** button under an agent reply (a private
-   link, yours alone, valid ten minutes, opens the dashboard with the overlay bound to that
-   thread), the **Call the agent** icon on an Activity row, or the dashboard's own **📞 Call**
-   button, which starts a call in no conversation yet. The Slack button is only shown while the
-   gateway has voice calls configured.
+1. Open a call from any of these places, on Slack, Microsoft Teams or Google Chat: the
+   **📞 Call** button under an agent reply or the typed `/call` (a private link, yours alone,
+   valid ten minutes, opens the dashboard with the overlay bound to that thread), the **Call
+   the agent** icon on an Activity row, or the dashboard's own **📞 Call** button, which starts
+   a call in no conversation yet. The reply button is only shown while the gateway has voice
+   calls configured; on Teams and Google Chat it works for the person who asked, and on Google
+   Chat it needs the HTTP endpoint connection (`/call` works on both).
 2. Press **Start call**, allow the microphone and talk. The voice knows your eight most recent
    open conversations (the same list as your Activity page) and, when the call is in a thread,
    its recent messages (up to 40, read before it says a word). You can interrupt it.
@@ -302,7 +304,8 @@ requests for call history continue to use the caller’s Activity session.
   List results carry a `summary` (the true total, and that only a page was read) and a
   ready-to-say line per row with that row's own channel.
 - `src/web/activity.js` — the routes under the caller's Activity session: the dashboard with
-  `?call=<channel>[&thread=<ts>]`, `POST /:id/call/start` (bound or not),
+  `?call=<conversation>[&thread=<key>]` for a conversation of any chat system (validated by
+  `callTarget` in `src/web/activity-launch.ts`), `POST /:id/call/start` (bound or not),
   `GET /:id/call/:callId/events` (SSE), `POST /:id/call/:callId/audio`,
   `POST /:id/call/:callId/switch` (owner-only, CSRF-protected destination change),
   `POST /:id/call/:callId/offer` (ChatGPT: the browser's WebRTC offer in, OpenAI's answer out; up to

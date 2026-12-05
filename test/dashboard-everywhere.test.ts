@@ -395,6 +395,32 @@ test("a Teams reply's Dashboard and Call click opens a window only the clicker s
   assert.deepEqual(posted, [], "a sign-in link is never posted into the conversation");
 });
 
+test("a Google Chat reply's Dashboard and Call click posts a card only the clicker can see, for the clicker's own account", async () => {
+  const { createGoogleChatControls } = await load("../src/platforms/googlechat/controls.js");
+  await people();
+  const posts: any[] = [], asked: any[] = [];
+  const connector = { platform: "googlechat", botUserId: "users/bot", capabilities: { buttons: true, modals: false }, api: { listMembers: async () => spaceMembers },
+    postCard: async (payload: any) => { posts.push(payload); return { ...payload, messageId: "spaces/AAA/messages/p" }; }, updateCard: async () => {} };
+  const controls = createGoogleChatControls({ connector, log: { warn() {} }, authorize: async () => { throw new Error("no workspace is opened for a link"); },
+    launch: async (request: any) => { asked.push(request); return request.userId === GCHAT ? { ok: true, kind: request.kind, url: "https://gw.example.com/activity/open#" + "c".repeat(43), text: "" } : { ok: false, kind: request.kind, text: "Only approved users can open the Activity dashboard." }; } });
+  const menu = chatMenu.replyMenuCard({ menu: { conversationId: "spaces/AAA", sessionKey: SPACE_THREAD, authorId: GCHAT, dashboard: true, call: true }, capabilities: { buttons: true, modals: false } });
+  const button = (name: string) => menu.sections.flatMap((section: any) => section.widgets).flatMap((widget: any) => widget.buttonList?.buttons || []).find((item: any) => item.onClick?.action?.function === name);
+  const click = (name: string, userId: string, senderName: string) => controls.onCard({ conversationId: SPACE, rawConversationId: "spaces/AAA", userId, threadKey: SPACE_THREAD,
+    raw: { senderName }, messageId: "spaces/AAA/messages/answer", action: button(name).onClick.action, formInputs: {} });
+  await click("menu.dashboard", GCHAT, GCHAT_NAME);
+  await click("menu.call", GCHAT, GCHAT_NAME);
+  assert.deepEqual(asked.map((request) => [request.kind, request.platform, request.userId, request.conversationId]), [["dashboard", "googlechat", GCHAT, SPACE], ["call", "googlechat", GCHAT, SPACE]]);
+  const linked = posts.filter((post) => GRANT.test(JSON.stringify(post)));
+  assert.equal(linked.length, 2);
+  assert.ok(posts.every((post) => post.privateTo), "every card of this flow names its one viewer");
+  assert.ok(linked.every((post) => post.privateTo === GCHAT_NAME && !GRANT.test(String(post.text))), "the link is only ever in a card its clicker alone can see");
+  // The buttons belong to the person who asked: another clicker is refused before anything is minted.
+  const before = posts.length, count = asked.length;
+  await click("menu.dashboard", "eve@example.com", "users/eve");
+  assert.equal(asked.length, count);
+  for (const post of posts.slice(before)) { assert.equal(post.privateTo, "users/eve"); assert.doesNotMatch(JSON.stringify(post), GRANT); }
+});
+
 // ── voice calls bound to another chat system's thread ────────────────────────────────────────
 class FakeSession extends EventEmitter {
   ready = false; texts: string[] = []; options: unknown;

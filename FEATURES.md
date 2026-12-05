@@ -1,5 +1,62 @@
 # ChannelGate — Features
 
+## The Activity dashboard opens from every chat system (0.7.1, 2026-12-05)
+
+The Activity dashboard and its voice calls could only be reached by a Slack person, and the
+dashboard router refused to exist without a connected Slack workspace. Both now work for a
+person on Slack, Microsoft Teams or Google Chat, under one rule.
+
+**Who is signed in.** A dashboard session belongs to ONE account on ONE named chat system. The
+session row and the passkey row keep their columns (no migration): a Slack session is bound to
+the Slack workspace id as before, and a session of another chat system is bound to that system's
+name (`accountBinding` / `bindingPlatform`, `src/web/activity-launch.ts`). Every request re-reads
+the account: it must still be approved, it must still be an account of the chat system the
+session names, and that chat system must be connected, or the request is refused (403). The
+person's accounts on other chat systems come only from an administrator's link on the Users
+page (`src/gateway/person-identities.ts`, read from either side); two accounts with the same
+name or e-mail address and no link are two people. An administrator-only action (subscription
+defaults, the ROI default rate) is decided by the session account's own current role on every
+request; a linked account's role never counts.
+
+**How to get in.** `createAccountActivityUrl` (`src/web/activity.js`) mints the ten-minute
+sign-in link, only for an approved account of exactly the chat system it was asked from, and
+only while that chat system is connected. One shared rule (`src/gateway/dashboard-launch.ts`)
+serves every entry point:
+
+| Entry point | Slack | Google Chat | Microsoft Teams |
+| --- | --- | --- | --- |
+| `/dashboard`, `/home` | a message only you see | a private message in place | your personal chat with the app |
+| `/call` | a message only you see | a private message in place | your personal chat with the app |
+| **📊 Dashboard** / **📞 Call** under a reply | Home tab and the reply's Call button, as before | a card only you see (HTTP endpoint connection) | a window only you see |
+
+The link is never posted where anyone else can read it: a command is answered only through the
+private reply path (which never falls back to the conversation), and where no private path
+exists the answer is a sentence without a link. On Teams and Google Chat the reply buttons are
+sealed for the person who asked; anyone else is told to type the command. A call link is minted
+only when the conversation service admits the asking account itself to that conversation
+(approval, access policy, live membership); it opens the dashboard with the call bound to the
+thread, or to the conversation when the gateway does not index that thread.
+
+**What is shown.** The feed lists the signed-in account's conversations on its own chat system
+and, per linked account, on the others; each chat system is asked through its own conversation
+surface and fails closed on its own. With Slack disconnected a Teams person still gets their
+Teams conversations, the page says some conversations could not be checked, and nothing on Slack
+can be opened, hidden, pinned or marked done. A Slack session is refused while Slack is down.
+Each row's open link is the thread's stored link on its own chat system, and so are the
+Automations board's "last run" and run links; where the gateway holds no link there is none,
+never a Slack-shaped one.
+
+**Calls.** The row Call button, `?call=<conversation>[&thread=<key>]` and `POST …/call/start`
+accept a conversation and thread of any chat system. The target is validated through that chat
+system's conversation surface (`callTarget`) and the call manager admits it through the
+conversation service for the caller's own account, reaching it over its own connection.
+
+Limits: on Google Chat the reply buttons need the HTTP endpoint connection (Pub/Sub delivers no
+clicks; the typed commands work on both). The agent's name on the page is still the Slack bot's
+when Slack is connected and a neutral one otherwise. A session or passkey a Teams or Google Chat
+person obtained before this change through the Slack workspace is refused: sign in again from
+your own chat system.
+
 ## Activity Skills, Automations and API tokens list Teams and Google Chat conversations (0.7.1, 2026-12-05)
 
 The Activity dashboard's **Skills**, **Automations** (the conversation picker, the health board
