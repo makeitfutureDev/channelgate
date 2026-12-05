@@ -1319,6 +1319,40 @@ to that rollback: it only runs when the image is provably behind this revision, 
 there is reported and stepped over rather than rolled back (see
 [Container runtime](#container-runtime)).
 
+**Real-browser checks in an update.** On both paths the test phase runs `npm run check:static` and
+`npm test` (the dashboard path runs `npm run check:types` first), then `npm run test:browser`, the
+page tests in a real Chromium, when the host has a Playwright module and a Chromium. They run in
+the same throwaway home as the unit suite. A failing browser run fails the candidate: the
+dashboard path restores the previous release, the full path rolls back. The update state records
+the outcome as `browserChecks` (`passed` or `failed`). A host without either records
+`browserChecks: "unavailable"` with the reason in `browserChecksReason`, and the result says that
+only the unit-level suite ran. That is never reported as a pass, and the update still goes ahead.
+
+Playwright and Chromium are not dependencies of the gateway (the channel image pins both, in
+`containers/versions.json` under `npm.playwright`). The updater looks for them as
+`scripts/run-browser-tests.ts` does, in the service account's own environment and home:
+`CG_BROWSER_MODULE` (Playwright's `index.mjs`) and `CG_BROWSER_EXECUTABLE` (a Chromium) when set,
+otherwise `playwright` or `playwright-core` in the global npm root, then a Chromium that
+Playwright downloaded for that account (`~/.cache/ms-playwright`, or `PLAYWRIGHT_BROWSERS_PATH`)
+or one on `PATH`. Do not install Playwright into the checkout: the update's `npm ci` removes it.
+One way to set a host up, with the pinned version:
+
+```sh
+cd <checkout>
+PW=$(node -p "require('./containers/versions.json').npm.playwright")
+sudo npx -y "playwright@$PW" install-deps chromium    # once, as root: Chromium's system libraries
+# As the service account (the browser lands in its own ~/.cache/ms-playwright):
+npm install --prefix ~/.local/lib/cg-playwright "playwright@$PW"
+~/.local/lib/cg-playwright/node_modules/.bin/playwright install chromium
+```
+
+Then add `CG_BROWSER_MODULE=<home>/.local/lib/cg-playwright/node_modules/playwright/index.mjs` to
+`service.env` and restart the service once, so updates started from the dashboard or a chat
+see it; export the same line in the shell when you run `npm run update` by hand. A global
+`sudo npm install -g "playwright@$PW"` works as well, without the variable. To check, run
+`npm run test:browser -- test/activity-access-launch-browser.test.ts` as the service account:
+it names the Playwright and Chromium it found, or says in one line which one is missing.
+
 Before promotion: run static checks, the complete suite, `npm run backup`, `npm run restore:drill`,
 then `npm run release:artifacts`. Deploy one canary service, verify `/api/health`, Slack mention/DM,
 both enabled engines, approval gating, and backup restore. The transactional updater automatically

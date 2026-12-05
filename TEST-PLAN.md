@@ -4504,6 +4504,42 @@ Live, on the testing gateway (not yet executed):
 3. Land a release whose `release.json` lowers `securityEpoch`, then run the updater. Pass: the
    update state records `dashboardSkipReason` naming the security epoch and the full path runs.
 
+### Updates run the real-browser suite when the host can
+
+Engine-independent: the update's checks run no engine turn and read no engine output; what they
+prove about the dashboards is the same on Slack, Microsoft Teams and Google Chat.
+
+Automated: `node scripts/run-tests.mjs test/update-runner.test.js
+test/update-runner-builtins.test.ts`. Pass: every test passes. Covered: when a browser resolves,
+the checks run `npm run check:static`, `npm test`, then `npm run test:browser` with the resolved
+`CG_BROWSER_MODULE` and `CG_BROWSER_EXECUTABLE`, all three in one throwaway home (removed after),
+the browser resolved from the service account's own home and the unit suite given neither
+variable; without one, no browser run starts and the result is `unavailable` with the reason; a
+full update records `browserChecks` `passed`, or `unavailable` with `browserChecksReason` and a
+result that says only the unit-level suite ran; a failing browser run rolls a full update back
+(restore, reinstall, restart on the old revision) and a dashboard release back (the previous
+anchor stays served, no restart), with `browserChecks: "failed"` and a candidate error naming the
+browser checks; a dashboard release on a host without a browser is published and says so; the
+runner's static import closure includes `scripts/run-browser-tests.ts` and still names no npm
+package.
+
+Live, on the testing gateway (not yet executed):
+
+1. On a host with no Playwright (unset `CG_BROWSER_MODULE`, none in the global npm root), land a
+   commit that changes only `public/styles.css` and run the updater. Pass: the update result is
+   `updated` on the dashboard path, `update-state.json` under the runtime root holds
+   `browserChecks: "unavailable"` and a `browserChecksReason` naming the missing piece, and the
+   result text says only the unit-level suite ran.
+2. Set the host up as `docs/OPERATIONS.md` describes (the pinned Playwright, its Chromium,
+   `CG_BROWSER_MODULE` in `service.env`, one restart) and repeat with another stylesheet-only
+   commit. Pass: the update log shows the browser step naming the Playwright and Chromium it
+   used, and `browserChecks` is `passed`.
+3. Land a commit that changes a stylesheet and a browser test that is made to fail, then run the
+   updater. Pass: the result is `rolled_back` with a candidate error starting "Real-browser checks
+   failed", `browserChecks` is `failed`, `instanceId` is unchanged and `dashboard.anchor` is the
+   commit served before. Repeat with a commit that also changes a server file. Pass: the full
+   update rolls back to the old revision and records the same.
+
 ## Running Slack thread reaction
 
 - Automated coverage in `test/thread-running-reaction.test.ts` checks the root target, overlap and terminal cleanup, delayed requests, transient errors and restart reconciliation.

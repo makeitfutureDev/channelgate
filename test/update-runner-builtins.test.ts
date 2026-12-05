@@ -66,6 +66,8 @@ test("the update runner's static import closure names no npm package", () => {
   // The release paths it gates on come from a built-ins-only module; the release store does not.
   assert.ok(files.includes("src/web/ui-release-paths.ts"));
   assert.ok(!files.includes("src/web/ui-assets.ts"), "the release store is loaded by the daemon only");
+  // The browser resolver the candidate checks use is built-ins only; Playwright is imported on demand.
+  assert.ok(files.includes("scripts/run-browser-tests.ts"));
 });
 
 test("the runner and the Whisper installer run main() when started through a symlinked path", () => {

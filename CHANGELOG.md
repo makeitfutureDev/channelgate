@@ -51,6 +51,12 @@
   sources, page declarations and their browser tests, refuses a lower security epoch, and
   verifies every published file by fetching it back; `scripts/check-ui-only.mjs <base>` tells
   whether a commit qualifies. No pages ship yet.
+- Added: updates check a candidate in a real browser when the host can. After `npm test`, both
+  the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
+  Chromium are found; a failing browser run rolls the candidate back. Without them the update
+  state records `browserChecks: "unavailable"` with the reason and the result says only the
+  unit-level suite ran; it is never reported as a pass. OPERATIONS.md describes how to give a
+  host the pinned Playwright and its Chromium.
 - Changed: a conversation keeps one list of selected catalog connections ("Cloud MCP") for every
   harness, instead of one for Claude Code and another for Codex. A record that still has both
   lists reads as their union and is stored as one list on its next write, whichever writer it
