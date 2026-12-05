@@ -37,7 +37,7 @@ import { handleCodeChannelIpc } from "./slack/code-channel-kickoff.js";
 import { requestSkillSwap } from "./gateway/skill-runtime.js";
 import { CREDENTIAL_NOTICE_IPC, postCredentialNotice } from "./gateway/credential-tools.ts";
 import { BackgroundJobs, setActiveBackgroundJobs } from "./gateway/background.js";
-import { requestApproval, setDurableApprovalExecutor } from "./slack/approvals.js";
+import { requestApproval, setDurableApprovalExecutor } from "./gateway/approvals.ts";
 import { executeInstructionApproval, INSTRUCTION_ACTION } from "./gateway/instruction-approvals.js";
 import { executeChannelAccessApproval, CHANNEL_ACCESS_ACTION, setChannelAccessApprovalRequester } from "./gateway/channel-access-approvals.js";
 import { executeSecretHostApproval, SECRET_HOST_ACTION, setSecretHostApprovalRequester } from "./gateway/secret-host-approvals.js";

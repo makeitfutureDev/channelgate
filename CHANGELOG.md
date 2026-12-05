@@ -63,6 +63,13 @@
   tool names and section model are `src/platforms/reply-blocks.ts` (the Block Kit renderer stays
   in `src/slack/reply-blocks.js`). The recorded imports of a chat system from outside it drop
   from 103 to 83.
+- Internal (a move, no behavior change): the approval decision engine left the Slack folder for
+  `src/gateway/approvals.ts` (`requestApproval`, `applyApprovalDecision`, `canResolveApproval`,
+  `lookupApproval`, `listPendingApprovals`, `handlePlatformApproval`, the durable executor).
+  `src/slack/approvals.js` keeps the Block Kit cards, the Slack API calls and the Bolt handlers,
+  and registers as the engine's card renderer; Teams, Google Chat, the admin API and the
+  approval links import the engine. The shim `src/slack/thread-keys.js` is gone. The recorded
+  imports of a chat system from outside it drop from 83 to 79.
 - Internal (types and derivation only, no behavior change): every fact the gateway decides from
   a run's origin is declared in one typed table, `src/gateway/origins.ts`, and the run origins,
   principal kinds and the interactive, escalatable, automated and delegated lists are views of

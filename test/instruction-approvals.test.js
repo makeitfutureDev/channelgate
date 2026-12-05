@@ -10,7 +10,8 @@ ensureTestEnv();
 process.env.CG_FS_ROOT = process.env.TMPDIR;
 const { setUser, upsertChannelEntry, saveChannelMeta, getChannelMeta } = await import("../src/config/store.js");
 const { prepareInstructionApproval, executeInstructionApproval } = await import("../src/gateway/instruction-approvals.js");
-const { requestApproval, lookupApproval, applyApprovalDecision, handleApprovalClick, listPendingApprovals, setDurableApprovalExecutor } = await import("../src/slack/approvals.js");
+const { requestApproval, lookupApproval, applyApprovalDecision, listPendingApprovals, setDurableApprovalExecutor } = await import("../src/gateway/approvals.ts");
+const { handleApprovalClick } = await import("../src/slack/approvals.js");
 const { approvalActionKey, getApprovalRequest, transitionApprovalRequest, recoverInterruptedApprovalExecutions } = await import("../src/gateway/approval-requests.js");
 const repo = fileURLToPath(new URL("..", import.meta.url));
 let serial = 0;
@@ -87,7 +88,8 @@ test("an approval created in a terminated process is actionable in a fresh proce
   const f = await fixture();
   const script = `
     const { prepareInstructionApproval, executeInstructionApproval } = await import('./src/gateway/instruction-approvals.js');
-    const { requestApproval, lookupApproval, applyApprovalDecision, setDurableApprovalExecutor } = await import('./src/slack/approvals.js');
+    const { requestApproval, lookupApproval, applyApprovalDecision, setDurableApprovalExecutor } = await import('./src/gateway/approvals.ts');
+    await import('./src/slack/approvals.js'); // registers the Slack card renderer
     const input = JSON.parse(process.argv[1]);
     if (input.id) {
       setDurableApprovalExecutor(executeInstructionApproval);

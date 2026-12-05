@@ -210,8 +210,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   caller's DM folder. The browser side is an overlay on the Activity dashboard
   (`src/web/activity.js` routes: SSE down, octet-stream POSTs up; no WebSocket server); the
   Gemini key is a write-only setting (`getVoiceCallConfig`).
-- `src/gateway/{approval-requests,instruction-approvals,approval-link-tokens}.js` +
-  `src/slack/approvals.js` + `src/web/approval-links.js` + `src/platforms/approval-delivery.js` —
+- `src/gateway/approvals.ts` (the decision engine) +
+  `src/gateway/{approval-requests,instruction-approvals,approval-link-tokens}.js` +
+  `src/slack/approvals.js` (Slack's cards and handlers) + `src/web/approval-links.js` +
+  `src/platforms/approval-delivery.js` —
   approvals: one decision path with scopes once / thread / forever ("forever" is admin-only), the
   `permission_prompt` and `request_approval` cards, durable approvals (`background_shell`,
   `channel_instructions`) that never expire and re-post after a restart, and signed single-use

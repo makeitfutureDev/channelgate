@@ -5,7 +5,8 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 
-const { requestApproval } = await import("../src/slack/app.js");
+const { requestApproval } = await import("../src/gateway/approvals.ts");
+await import("../src/slack/approvals.js"); // registers the Slack card renderer
 
 // A fake Slack client that records the approval message it posts. requestApproval() returns a
 // promise that only resolves on a button click / timeout, so we never await it — we inspect the

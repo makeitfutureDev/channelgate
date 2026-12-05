@@ -32,7 +32,7 @@
 //
 // This module is deliberately free of any chat/HTTP dependency: it mints, it verifies, it builds
 // URLs. The Express surface is src/web/routes/approve.js; delivery is the caller's business
-// (src/slack/approvals.js posts the links as an ephemeral to the requester).
+// (src/gateway/approvals.ts posts the links as an ephemeral to the requester).
 import crypto from "node:crypto";
 
 import { getApprovalLinks, getAiTestingUsers, getPublicUrl } from "../config/settings.js";

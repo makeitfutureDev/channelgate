@@ -5,7 +5,8 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const { setUser, upsertChannelEntry, saveChannelMeta, getChannelMeta } = await import("../src/config/store.js");
-const { requestApproval, setApprovalClient, lookupApproval, applyApprovalDecision } = await import("../src/slack/approvals.js");
+const { requestApproval, lookupApproval, applyApprovalDecision } = await import("../src/gateway/approvals.ts");
+const { setApprovalClient } = await import("../src/slack/approvals.js");
 const { approvalPostureFor } = await import("../src/gateway/approval-posture.ts");
 const { applyRunOverrides } = await import("../src/gateway/run.js");
 const { buildSettings } = await import("../src/gateway/folders.js");

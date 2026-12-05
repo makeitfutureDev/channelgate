@@ -22,7 +22,7 @@ import { handleGeneral, generalRuntimeScopes } from '../msteams/settings-general
 import { verifyMenuAction, menuActionData } from './reply-menu.js';
 import { createGoogleChatDialogs } from './dialogs.ts';
 import { createGoogleChatModelDialog } from './model-dialog.ts';
-import { handlePlatformApproval } from '../../slack/approvals.js';
+import { handlePlatformApproval } from '../../gateway/approvals.ts';
 import { createConversationControls } from '../conversation-controls.js';
 import { createGoogleChatQueueControls } from './queue-controls.js';
 import { createGoogleChatHarnessSwitchControls } from './harness-switch-controls.ts';
