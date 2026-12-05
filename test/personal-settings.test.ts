@@ -141,7 +141,9 @@ test("/my lists, shows and changes the person's own settings, refuses a key and 
   assert.match(await myCommandText({ actor: MINE, text: "/my mentions on" }), /Changed for you — Mention me in replies/);
   assert.equal((await store.getUser(MINE))?.replyMentions, true);
   assert.match(await myCommandText({ actor: MINE, text: "/my voice-style nope" }), /Choose a style/);
-  assert.match(await myCommandText({ actor: MINE, text: `/my composio ${TOKEN}` }), /never typed in a message/);
+  const typedKey = await myCommandText({ actor: MINE, text: `/my composio ${TOKEN}` });
+  assert.match(typedKey, /never typed in a message[\s\S]*delete the message that contained the key/);
+  assert.equal(typedKey.includes(TOKEN), false);
   assert.equal((await store.getUser(MINE))?.composioToken, "");
   assert.match(await myCommandText({ actor: MINE, text: "/my wat on" }), /don't know a setting called `wat`/);
   assert.match(await myCommandText({ actor: PENDING, text: "/my mentions on" }), /approved users/);

@@ -12,6 +12,7 @@
 // shared conversation.
 import { getUser } from "../config/store.js";
 import { personalDoor } from "./personal-settings.ts";
+import { PERSONAL_COMPOSIO_TOKEN } from "./settings/personal.ts";
 import { describeSettings, changeSettings, SettingsReadRefused } from "./settings/service.ts";
 import type { DoorContext, SettingView } from "./settings/types.ts";
 
@@ -34,6 +35,8 @@ export const MY_SETTING_NAMES: Readonly<Record<string, string>> = Object.freeze(
 });
 const SHORT_NAME = Object.fromEntries(Object.entries(MY_SETTING_NAMES).map(([name, key]) => [key, name]));
 const NOT_A_USER = "Your own settings are for approved users. An administrator can approve you.";
+/** A key typed into a message stays in that conversation's history: the person is told to remove it. */
+export const DELETE_TYPED_KEY = "⚠️ Now delete the message that contained the key: it stays readable in this conversation's history (and search) until you do.";
 
 /** The command door for one verified author: answered privately, and only while they are a user. */
 export function myCommandDoor(actor: string, source = "command"): DoorContext {
@@ -71,7 +74,7 @@ export async function myCommandText({ actor, text, source = "command", onChanged
   if (!key) return `I don't know a setting called \`${name}\`. Send \`/my\` for the list.`;
   if (!value) return view ? line(view) : `\`${name}\` is not changed here. Send \`/my\` for the list.`;
   const result = await changeSettings({ target: {}, scope: "person", changes: [{ key, value }] }, door);
-  if (!result.ok) return `🚫 ${result.refusal.text} Nothing was changed.`;
+  if (!result.ok) return `🚫 ${result.refusal.text} Nothing was changed.${key === PERSONAL_COMPOSIO_TOKEN ? `\n${DELETE_TYPED_KEY}` : ""}`;
   if (!result.changed.length) return `Nothing changed: ${view ? view.said : "that is already your setting"}.`;
   onChanged?.();
   return `✅ Changed for you — ${result.changed.map((outcome) => outcome.said).join("; ")}.${result.notes.length ? ` ${result.notes.join(" ")}` : ""}`;
