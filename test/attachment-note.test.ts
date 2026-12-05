@@ -73,30 +73,38 @@ test("the Slack pipeline builds its attachment note through the shared helper", 
 
 // Microsoft Teams and Google Chat share src/platforms/conversation-turn.ts: the saved files must be
 // named in the engine prompt there too (before this, only Codex saw an image, through -i).
-for (const [platform, adapter, conversationId] of [
+type PostPayload = { conversationId?: string; threadKey?: string; text?: string };
+type RunArgs = { text: string; attachments: string[] };
+const surfaces: Array<[string, { capabilities: unknown }, string]> = [
   ["googlechat", googleChatAdapter, "spaces/ATTNOTE1"],
   ["msteams", teamsAdapter, "19:attnote@thread.tacv2"],
-]) {
+];
+for (const [platform, adapter, conversationId] of surfaces) {
   test(`${platform}: attached files reach the engine prompt with the video hint`, async () => {
     const userId = platform === "googlechat" ? "attnote@example.com" : "29:attnote";
     await setUser(userId, { name: "Att Note", approved: true });
-    const posted = [];
+    const posted: PostPayload[] = [];
     const connector = {
       platform,
       capabilities: adapter.capabilities,
-      async post(payload) { posted.push(payload); return { messageId: `m${posted.length}`, conversationId: payload.conversationId, threadKey: payload.threadKey || "" }; },
+      async post(payload: PostPayload) { posted.push(payload); return { messageId: `m${posted.length}`, conversationId: payload.conversationId, threadKey: payload.threadKey || "" }; },
       async edit() {},
       async directory() { return { map: new Map(), maxWords: 1 }; },
     };
-    const seen = [];
-    const ingest = createIngest({ connector, run: async (args) => { seen.push(args); return { content: "ok", engine: "claude" }; }, log: { info: () => {}, warn: () => {} } });
-    const message = makeInbound({
-      platform, conversationId, kind: "channel", userId, userName: "Att Note", text: "what happens here?", mentionsBot: true,
+    const seen: RunArgs[] = [];
+    // Options and inbound fields go through variables, as in message-flow.test.ts: the JS modules'
+    // destructured defaults infer narrower parameter types than the shapes they actually accept.
+    const options = { connector, run: async (args: RunArgs) => { seen.push(args); return { content: "ok", engine: "claude" }; }, log: { ...console, info: () => {}, warn: () => {} } };
+    const ingest = createIngest(options);
+    // Spread over makeInbound's result: its JS default (`attachments = []`) infers as never[].
+    const fields = { platform, conversationId, kind: "channel", userId, userName: "Att Note", text: "what happens here?", mentionsBot: true };
+    const message = {
+      ...makeInbound(fields),
       attachments: [
         { name: "demo.mp4", contentType: "video/mp4", download: async () => Buffer.from("VIDEO") },
         { name: "shot.png", contentType: "image/png", download: async () => Buffer.from("PNG") },
       ],
-    });
+    };
     const result = await ingest(message);
     assert.equal(result.result?.content, "ok", JSON.stringify(result));
     const { text, attachments } = seen[0];

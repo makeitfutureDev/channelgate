@@ -21797,14 +21797,14 @@ off; Apps = approved member with a registered SSH key and no grant, Contact = ad
 
 ## Attached videos point the engine at the built-in analyzer (ATT-01-VIDEO, 2026-12-05)
 
-- [x] Unit/regression: `test/attachment-note.test.js` — the shared note (`src/gateway/attachment-note.ts`)
+- [x] Unit/regression: `test/attachment-note.test.ts` — the shared note (`src/gateway/attachment-note.ts`)
   adds the `gateway-usage` video-understanding hint (`references/video-understanding.md` +
   `scripts/analyze_video.py`, no own installs, no Read of the binary) for `video/mp4` and for a `.mov`
   recognized by extension; images, PDFs and text files get none and keep the exact existing
   "Use your Read tool … images render visually" wording; the run API keeps its singular caller
   wording; the Slack pipeline builds its note through the helper; Google Chat and Teams turns now
   name every saved file in the engine prompt (with type) and carry the hint for a video. Automated:
-  `node scripts/run-tests.mjs test/attachment-note.test.js`.
+  `node scripts/run-tests.mjs test/attachment-note.test.ts`.
 - [ ] Live retest ATT-01-VIDEO, separately for Claude and Codex in the private Slack QA fixtures:
   attach a ~250 MB MP4 screen recording with a spoken track and ask what happens in it. Pass: the
   engine runs `scripts/analyze_video.py` from the gateway-usage skill (no `pip install`, no own
