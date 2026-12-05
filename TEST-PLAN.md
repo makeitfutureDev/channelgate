@@ -5,7 +5,7 @@
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/settings-layer.test.ts test/settings-runtime.test.ts test/settings-api.test.ts test/settings-runtime-characterization.test.ts test/settings-chat-commands.test.ts test/platform-runtime-doors.test.ts test/platform-runtime-doors-characterization.test.ts test/activity-thread-settings.test.ts test/activity-settings-page.test.js test/voice-settings-tools.test.ts test/voice-calls.test.js test/teams-settings-general.test.js test/teams-settings.test.js test/teams-settings-batch.test.js test/teams-model-command.test.js test/teams-text-model-lock.test.js test/settings-tool.test.ts test/slack-runtime-doors.test.ts test/slack-runtime-doors-characterization.test.ts test/command-text-identity.test.ts test/admin-runtime-characterization.test.ts test/admin-runtime-reads.test.ts test/shared-commands.test.ts test/model-wizard-buttons.test.js test/model-wizard-channel-scope-thread.test.js test/model-refresh.test.ts
+node scripts/run-tests.mjs test/settings-layer.test.ts test/settings-runtime.test.ts test/settings-api.test.ts test/settings-runtime-characterization.test.ts test/settings-chat-commands.test.ts test/platform-runtime-doors.test.ts test/platform-runtime-doors-characterization.test.ts test/activity-thread-settings.test.ts test/activity-settings-page.test.js test/voice-settings-tools.test.ts test/voice-calls.test.js test/teams-settings-general.test.js test/teams-settings.test.js test/teams-settings-batch.test.js test/teams-model-command.test.js test/teams-text-model-lock.test.js test/settings-tool.test.ts test/slack-runtime-doors.test.ts test/slack-runtime-doors-characterization.test.ts test/command-text-identity.test.ts test/admin-runtime-characterization.test.ts test/admin-runtime-reads.test.ts test/shared-commands.test.ts test/model-wizard-buttons.test.js test/model-wizard-channel-scope-thread.test.js test/model-refresh.test.ts test/test-env-model-lists.test.ts
 npm run check:types
 npm run check:static
 ```
@@ -65,6 +65,14 @@ npm run check:static
   scopes and the Teams and Google Chat card's are built well inside the budget and offer the
   list the registry held; one budget covers both scopes of a view; a discovery that never
   answers, throws or rejects never fails or delays the surface beyond the budget.
+- [x] `test-env-model-lists`: in a test process (`ensureTestEnv()`), Codex model discovery
+  (`codex … debug models`) fails so the registry keeps the lists it ships, whatever this
+  machine's own account lists; every other `codex` invocation reaches the one that was on
+  PATH with its arguments; a `codex` a test puts on PATH afterwards is first again,
+  discovery included. The whole suite was NOT run with this change in this slice (focused
+  files only: the test-environment tests, every file that sets PATH before
+  `ensureTestEnv()`, and the files about discovery, PATH and a missing CLI); the first full
+  run is the check that no other file depended on the machine's list.
 - [ ] The full regression suite, `test:coverage`, `secret-scan`, `test:security-coverage` and
   `check:dco` were not run for this slice (focused tests only).
 

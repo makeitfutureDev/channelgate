@@ -570,7 +570,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `migrate-workspace.mjs`, `migrate-skills-manager.mjs`.
 - `test/` — a flat directory of `*.test.js` files run by `scripts/run-tests.mjs` (never a bare
   glob), `helpers.js` (`ensureTestEnv()` pins a scratch runtime root — call it before importing
-  anything that opens the database; the runner fails if a test touched the real home),
+  anything that opens the database; it also makes Codex model discovery fail in the test
+  process, so a test offers the model lists the registry ships and never this machine's own
+  account's; the runner fails if a test touched the real home),
   `fixtures/` (fake engines, plugins, a fake runtime backend), and two `*.live.test.js` files that
   self-skip unless `CG_LIVE_CONTAINER=1` / `CG_LIVE_PLUGIN_CONTAINER=1`.
 - `~/.channelgate/` — the runtime root (`gateway.db`, `config/` (with `egress-ca/`),
