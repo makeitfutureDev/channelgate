@@ -1,0 +1,513 @@
+// What a session or a conversation runs on: the four runtime settings — harness, license, model
+// and effort — and the one writer that stores them.
+//
+// A harness is the coding-agent command line; a license is a credential of one harness, with the
+// further licenses of that harness a turn may move to (src/gateway/license-pool.js). At thread
+// scope they are the session's own pin (`thread_overrides`: engine, license_pool, model, effort);
+// at channel scope the conversation's default (`engine`, `licensePool`, `model`, `effort` on its
+// record). Everything a door once decided for itself about them is here: how a submitted pick
+// becomes a selection (resolveSelection), what a session keeps when its selection changes
+// (keepWhatStillFits), and the checks of a model and an effort. Where the doors differed before
+// the layer, the difference is a named field of DoorPreserve, never a branch on the door.
+//
+// The four are planned TOGETHER: a model belongs to a license and an effort to a model, so a
+// change to one decides what happens to the others.
+import type { ChannelSettings } from "../../config/channel-settings.ts";
+import { getDefaultModel, getEnabledEngines, getEngine } from "../../config/settings.js";
+import { harnessLabel, isHarnessId, readLicensePool, storeLicensePool } from "../../engines/license-state.js";
+import { isValidModel } from "../../engines/model-shape.ts";
+import { effortBelongsToEngine, effortBelongsToModel, effortsForModel, harnessOf, isEngineId, isLicenseListedModel, modelBelongsToEngine, modelsForEngine, refreshEngineModels } from "../../engines/registry.js";
+import { assertEngineSelectable } from "../../engines/selection.js";
+import { readLicenseChoice } from "../../platforms/license-choice.js";
+import { conversationEngine, effectiveMeta } from "../effective-meta.js";
+import { LICENSE_POOL_ANY, describeLicenseSelection, harnessSelection, impliedLicensePool, licensePicker, primaryLicenseOf, resolveLicensePick, selectableHarnesses, selectableLicenses } from "../license-pool.js";
+import { sessionSelection } from "../session-selection.ts";
+import { getSessionEngine } from "../sessions.js";
+import { threadRuntimeRows } from "../thread-engine.js";
+import { invalid } from "./refusal.ts";
+import type { OutcomeDiff, SettingWriter, ThreadRuntimeRows, ThreadRuntimeWrite, WriterInput, WriterPlan } from "./service.ts";
+import type { AuthorityRule, DoorEntry, DoorPreserve, LicenseOption, ReadContext, SettingDefinition, SettingOption, SettingValue } from "./types.ts";
+
+type Meta = ChannelSettings;
+type Pool = "" | "any" | string[];
+export type Selection = { engine: string; licensePool: Pool };
+
+// The selection modules are untyped JavaScript: these are the shapes this file calls them with.
+type Loose = Record<string, unknown>;
+type Picker = { show: boolean; licenses: LicenseOption[]; selected: string; also: string[] };
+const str = (value: unknown): string => (typeof value === "string" ? value : "");
+const defaultModel = getDefaultModel as (engine: string) => string;
+const gatewayEngine = getEngine as () => string;
+const harnessName = harnessLabel as (id: string) => string;
+const harnessOfEngine = harnessOf as (engine: unknown) => string;
+const engineId = isEngineId as (value: unknown) => boolean;
+const modelBelongs = modelBelongsToEngine as (model: unknown, engine: string) => boolean;
+const effortFitsModel = effortBelongsToModel as (effort: unknown, engine: string, model?: string) => boolean;
+const effortFitsHarness = effortBelongsToEngine as (effort: unknown, engine: string) => boolean;
+const effortsFor = effortsForModel as (engine: string, model?: string) => readonly string[];
+const modelsFor = modelsForEngine as (engine: string) => readonly { value: string; label: string; description?: string }[];
+const readPool = readLicensePool as (value: unknown) => Pool;
+const storePool = storeLicensePool as (pool: unknown) => string;
+const usableLicenses = selectableLicenses as (harness: string, meta: Meta) => string[];
+const pickerFor = licensePicker as (input: Loose) => Picker;
+const pick = resolveLicensePick as (input: Loose) => Selection;
+const describePool = (engine: string, pool: unknown): Pool => (describeLicenseSelection as (selection: Loose) => { pool: Pool })({ engine, pool }).pool;
+const selectable = assertEngineSelectable as (engine: string, where: Loose) => Promise<unknown>;
+
+// ── The runtime triple of a settings form (moved here from gateway/runtime-settings.js) ────────
+// Callers retain authority; these helpers only resolve inheritance and validate the
+// engine-specific runtime triple.
+export const RUNTIME_DEFAULT_VALUE = "__default__";
+export const RUNTIME_FIELDS: readonly string[] = Object.freeze(["engine", "model", "effort"]);
+type Triple = { engine: string; model: string; effort: string };
+const clean = (value: unknown): string => (value === RUNTIME_DEFAULT_VALUE ? "" : String(value || "").trim());
+
+export function nextRuntimeTriple(current: Partial<Record<keyof Triple, unknown>> = {}, field: string, value: unknown, inheritedEngine: string): Triple {
+  if (!RUNTIME_FIELDS.includes(field)) throw new Error("Unknown runtime control.");
+  const next = { engine: clean(current.engine), model: clean(current.model), effort: clean(current.effort), [field]: clean(value) } as Triple;
+  const engine = next.engine || inheritedEngine;
+  if (!modelBelongs(next.model, engine)) next.model = "";
+  if (!effortFitsModel(next.effort, engine, next.model || defaultModel(engine))) next.effort = "";
+  return next;
+}
+
+export function runtimeSettingsPatch(form: Partial<Record<keyof Triple, unknown>> = {}, { gatewayEngine: fallback = gatewayEngine(), enabledEngines = getEnabledEngines() as string[] } = {}): { patch: Triple; actualEngine: string } {
+  const engine = clean(form.engine), actualEngine = engine || fallback;
+  if (!enabledEngines.includes(actualEngine)) throw new Error("That engine is no longer enabled.");
+  const model = clean(form.model), effort = clean(form.effort);
+  if (model && !modelBelongs(model, actualEngine)) throw new Error("That model does not belong to the selected engine.");
+  if (effort && !effortFitsModel(effort, actualEngine, model || defaultModel(actualEngine))) throw new Error("That effort is not supported by the selected model.");
+  return { patch: { engine, model, effort }, actualEngine };
+}
+
+// ── A submitted pick → the selection that is stored ───────────────────────────────────────────
+export type SelectionInput =
+  /** Typed text and the `claude`/`codex` directive: a harness named with no license step behind it. */
+  | { kind: "harness-word"; harness: string }
+  /** A license step was shown: "any" or the license to run on, and the ones to move to. */
+  | { kind: "picked"; harness: string; license: string; also: string[] }
+  /** An engine id named directly. "implied": a model shortcut and the switch card; "none": a license id typed as the first word. */
+  | { kind: "engine"; engine: string; pool: "implied" | "none" }
+  /** No pin: follow the level above. */
+  | { kind: "follow" };
+
+/**
+ * `pinned` is the selection already stored at the level being changed (a session's pin). A
+ * harness word names where a session already is when its pin is a usable license of that
+ * harness: the pin is kept, never traded for the conversation's default one. Throws the license
+ * pool's own refusal for a license this conversation may not use.
+ */
+export function resolveSelection(input: SelectionInput, where: { meta: Meta; pinned?: { engine: string; pool: unknown } | null }): Selection {
+  const { meta } = where;
+  switch (input.kind) {
+    case "follow":
+      return { engine: "", licensePool: "" };
+    case "picked":
+      return pick({ harness: input.harness, meta, license: input.license, also: input.also });
+    case "engine":
+      // The id is fixed by the pick; this decides only what the turn may move to.
+      return { engine: input.engine, licensePool: input.pool === "implied" ? (impliedLicensePool as (engine: string, meta: Meta) => Pool)(input.engine, meta) : "" };
+    case "harness-word": {
+      const pinned = where.pinned;
+      if (pinned?.engine && harnessOfEngine(pinned.engine) === input.harness && usableLicenses(input.harness, meta).includes(pinned.engine)) {
+        return { engine: pinned.engine, licensePool: describePool(pinned.engine, pinned.pool) };
+      }
+      // The conversation's own licenses for that harness, or — where the conversation runs on
+      // another harness — the harness's own license with its other sign-ins to move to, because a
+      // typed word is never asked which license.
+      return (harnessSelection as (harness: string, meta: Meta, options: Loose) => Selection)(input.harness, meta, { noLicenseStep: true });
+    }
+    default: { const unknown: never = input; return unknown; }
+  }
+}
+
+/**
+ * What a level keeps of the model and effort it held once it runs on `engine`. The model stays
+ * while it belongs to that license. The effort stays by the caller's rule, because the writers
+ * before the layer differed on exactly this:
+ *   engine                — it belongs to the harness;
+ *   model                 — it fits the first model of the chain that belongs to the license
+ *                           (the kept model, then `modelChain`);
+ *   model-if-same-licence — as `model`, but only when the license did not change;
+ *   replace               — nothing is kept: the caller supplies the new effort.
+ */
+export function keepWhatStillFits(input: { previousEngine: string; engine: string; held: { model: string; effort: string }; modelChain: unknown[]; rule: DoorPreserve["effortKeep"] }): { model: string; effort: string } {
+  const { previousEngine, engine, held, modelChain, rule = "model" } = input;
+  const model = held.model && modelBelongs(held.model, engine) ? held.model : "";
+  if (!held.effort || rule === "replace") return { model, effort: "" };
+  if (rule === "engine") return { model, effort: effortFitsHarness(held.effort, engine) ? held.effort : "" };
+  if (rule === "model-if-same-licence" && engine !== previousEngine) return { model, effort: "" };
+  return { model, effort: effortFitsModel(held.effort, engine, resolvedModel([model, ...modelChain], engine)) ? held.effort : "" };
+}
+
+/** The first candidate that is a model of this license: what a run without a named model resolves to. */
+const resolvedModel = (candidates: unknown[], engine: string): string => str(candidates.find((value) => value && modelBelongs(value, engine)));
+
+// ── The four definitions ──────────────────────────────────────────────────────────────────────
+export const RUNTIME_HARNESS = "runtime.harness";
+export const RUNTIME_LICENSE = "runtime.license";
+export const RUNTIME_MODEL = "runtime.model";
+export const RUNTIME_EFFORT = "runtime.effort";
+
+/** Why the Activity page, the voice agent and a gateway tool do not change a conversation's default yet. */
+export const RUNTIME_CHANNEL_SCOPE_LATER = "opened by 073-settings-runtime-rules after owner decision 1";
+const ADMIN_THREAD_SCOPE = "the admin dashboard changes what a conversation runs on, not one session";
+const threadOnly: DoorEntry = ({ scope }) => (scope === "thread" ? "open" : { excluded: RUNTIME_CHANNEL_SCOPE_LATER });
+const RUNTIME_DOORS = Object.freeze({
+  command: "open",
+  menu: "open",
+  admin: ({ scope }) => (scope === "channel" ? "open" : { excluded: ADMIN_THREAD_SCOPE }),
+  activity: threadOnly,
+  voice: threadOnly,
+  tool: threadOnly,
+} satisfies SettingDefinition["doors"]);
+
+const metaOf = (ctx: ReadContext): Meta => ctx.meta || {};
+const isThread = (ctx: ReadContext): boolean => ctx.scope === "thread";
+type SessionRead = Awaited<ReturnType<typeof sessionSelection>>;
+/** What the session runs on, read the way a turn reads it; shared by the definitions of one call. */
+async function sessionOf(ctx: ReadContext): Promise<SessionRead> {
+  if (!ctx.cache.has("runtime.session")) ctx.cache.set("runtime.session", await sessionSelection(str(ctx.target.slug), str(ctx.target.sessionKey), metaOf(ctx)));
+  return ctx.cache.get("runtime.session") as SessionRead;
+}
+/** The conversation's own default (a record naming a license that was since removed names none). */
+function conversationOf(ctx: ReadContext): { own: Selection & Triple; effective: Triple & { pool: Pool }; templated: boolean } {
+  const meta = metaOf(ctx), projected = (effectiveMeta as (meta: Meta) => Meta)(meta);
+  const engine = engineId(meta.engine) ? str(meta.engine) : "";
+  const runs = (conversationEngine as (meta: Meta) => string)(meta);
+  const model = resolvedModel([projected.model, defaultModel(runs)], runs);
+  return {
+    own: { engine, licensePool: engine ? readPool(meta.licensePool) : "", model: str(meta.model), effort: str(meta.effort) },
+    effective: { engine: runs, pool: readPool(projected.licensePool), model, effort: effortFitsModel(projected.effort, runs, model) ? str(projected.effort) : "" },
+    templated: Boolean(projected.engine) && !engine,
+  };
+}
+
+/** A stored selection as the license setting's value: [] (none), ["any"], or the license and the ones to move to. */
+const licenseValue = (engine: string, pool: Pool): string[] => (!engine ? [] : pool === LICENSE_POOL_ANY ? [LICENSE_POOL_ANY] : [engine, ...(Array.isArray(pool) ? pool : [])]);
+/** A registered license reads as its harness; an id nothing answers to any more reads as itself. */
+const harnessValue = (engine: string): string => (!engine ? "" : harnessOfEngine(engine) || engine);
+// What a person typed, as text. The word `default` (or nothing) means "no value of its own at
+// this level". How the word is matched is each command's own rule from before the layer, kept
+// exactly: /model and /effort read it as typed, /license in any case.
+const typed = (raw: unknown): string => {
+  if (raw != null && typeof raw !== "string") throw invalid("That value is not text.");
+  return str(raw).trim();
+};
+const orDefault = (text: string): string => (text === "default" ? "" : text);
+
+type Inherited = "channel" | "template" | "gateway" | null;
+async function readRuntime<V>(ctx: ReadContext, of: { thread(session: SessionRead): { value: V; effective: V; own: boolean }; channel(conversation: ReturnType<typeof conversationOf>): { value: V; effective: V; own: boolean } }, inheritsFromChannel: (meta: Meta) => boolean): Promise<{ value: V; effective: V; inheritedFrom: Inherited }> {
+  if (isThread(ctx)) {
+    const { value, effective, own } = of.thread(await sessionOf(ctx));
+    return { value, effective, inheritedFrom: own ? null : inheritsFromChannel(metaOf(ctx)) ? "channel" : "gateway" };
+  }
+  const conversation = conversationOf(ctx);
+  const { value, effective, own } = of.channel(conversation);
+  return { value, effective, inheritedFrom: own ? null : conversation.templated ? "template" : "gateway" };
+}
+const namesLicense = (meta: Meta): boolean => engineId(meta.engine);
+
+/** The license that will run under a draft of the form, else the one that runs now. */
+async function draftEngine(ctx: ReadContext, draft: Record<string, SettingValue>): Promise<{ engine: string; pool: unknown; harness: string }> {
+  const meta = metaOf(ctx);
+  const current = isThread(ctx) ? await sessionOf(ctx) : { engine: conversationOf(ctx).effective.engine, pool: conversationOf(ctx).effective.pool };
+  const license = Array.isArray(draft[RUNTIME_LICENSE]) ? (draft[RUNTIME_LICENSE] as string[])[0] || "" : "";
+  const harness = str(draft[RUNTIME_HARNESS]);
+  if (engineId(license) && (!harness || harnessOfEngine(license) === harness)) return { engine: license, pool: "", harness: harnessOfEngine(license) };
+  if (isHarnessId(harness) && harness !== harnessOfEngine(current.engine)) {
+    const first = (primaryLicenseOf as (harness: string, meta: Meta) => string)(harness, meta);
+    return { engine: first || current.engine, pool: "", harness };
+  }
+  return { engine: current.engine, pool: current.pool, harness: harnessOfEngine(current.engine) };
+}
+
+const everyParticipant = (): AuthorityRule => "participant";
+const base = { group: "runtime", scopes: ["thread", "channel"], writer: "runtime", doors: RUNTIME_DOORS, authority: everyParticipant, readable: everyParticipant } as const;
+
+const harness: SettingDefinition<string> = {
+  ...base,
+  key: RUNTIME_HARNESS,
+  label: "Harness",
+  description: "The coding agent that answers: Claude Code or Codex.",
+  kind: "choice",
+  read: (ctx) => readRuntime(ctx, {
+    thread: (session) => ({ value: harnessValue(session.rawEngine), effective: harnessOfEngine(session.engine), own: Boolean(session.rawEngine) }),
+    channel: ({ own, effective }) => ({ value: harnessValue(own.engine), effective: harnessOfEngine(effective.engine), own: Boolean(own.engine) }),
+  }, namesLicense),
+  options: async (ctx) => (selectableHarnesses as (meta: Meta) => string[])(metaOf(ctx)).map((id) => ({ value: id, label: harnessName(id) })),
+  // A harness id, or a license id named where the harness goes.
+  parse: (raw) => orDefault(typed(raw)),
+};
+
+const license: SettingDefinition<string | string[]> = {
+  ...base,
+  key: RUNTIME_LICENSE,
+  label: "License",
+  description: "Which license of the harness answers, and the licenses a turn moves to when that one cannot.",
+  kind: "multi-choice",
+  dependsOn: [RUNTIME_HARNESS],
+  read: (ctx) => readRuntime<string | string[]>(ctx, {
+    thread: (session) => ({ value: licenseValue(session.rawEngine, readPool(session.rawPool)), effective: licenseValue(session.engine, describePool(session.engine, session.pool)), own: Boolean(session.rawEngine) }),
+    channel: ({ own, effective }) => ({ value: licenseValue(own.engine, own.licensePool), effective: licenseValue(effective.engine, describePool(effective.engine, effective.pool)), own: Boolean(own.engine) }),
+  }, namesLicense),
+  async options(ctx, draft) {
+    const at = await draftEngine(ctx, draft);
+    const picker = pickerFor({ harness: at.harness, meta: metaOf(ctx), engine: at.engine, pool: at.pool });
+    // The license step exists only when this harness has several licenses usable here.
+    return picker.show ? [{ value: LICENSE_POOL_ANY, label: "Any license" }, ...picker.licenses.map((item) => ({ value: item.id, label: item.label }))] : [];
+  },
+  // A list is a license step's pick: "any" or the license to run on, then the ones to move to.
+  // Text is what a person typed (names, numbers or ids of the list a surface printed): it is
+  // read against the harness's licenses when the change is planned. Nothing, or `default`: no pin.
+  parse(raw) {
+    if (Array.isArray(raw)) {
+      if (raw.some((item) => typeof item !== "string")) throw invalid("A license selection is a list of license ids.");
+      return raw.length === 1 && raw[0].toLowerCase() === "default" ? [] : [...raw];
+    }
+    const text = typed(raw);
+    return text && text.toLowerCase() !== "default" ? text : [];
+  },
+};
+
+const model: SettingDefinition<string> = {
+  ...base,
+  key: RUNTIME_MODEL,
+  label: "Model",
+  description: "The model the harness runs, when not its default.",
+  kind: "choice",
+  dependsOn: [RUNTIME_HARNESS, RUNTIME_LICENSE],
+  read: (ctx) => readRuntime(ctx, {
+    thread: (session) => ({ value: str(session.rawModel), effective: session.model, own: Boolean(session.rawModel) }),
+    channel: ({ own, effective }) => ({ value: own.model, effective: effective.model, own: Boolean(own.model) }),
+  }, (meta) => Boolean(meta.model)),
+  async options(ctx, draft) {
+    const { engine } = await draftEngine(ctx, draft);
+    // The list a person chooses from is the provider's current one, unless this door never refreshed it.
+    if (!ctx.door.preserve?.staleModelList) await (refreshEngineModels as (engine: string) => Promise<unknown>)(engine);
+    return modelsFor(engine).map((item): SettingOption => ({ value: item.value, label: item.label || item.value, ...(item.description ? { note: item.description } : {}) }));
+  },
+  // Never refreshes anything: whether the name is a model of the license is judged when the change is planned.
+  parse: (raw) => orDefault(typed(raw)),
+};
+
+const effort: SettingDefinition<string> = {
+  ...base,
+  key: RUNTIME_EFFORT,
+  label: "Effort",
+  description: "How much reasoning the model spends, when not its default.",
+  kind: "choice",
+  dependsOn: [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL],
+  read: (ctx) => readRuntime(ctx, {
+    thread: (session) => ({ value: str(session.rawEffort), effective: session.effort, own: Boolean(session.rawEffort) }),
+    channel: ({ own, effective }) => ({ value: own.effort, effective: effective.effort, own: Boolean(own.effort) }),
+  }, (meta) => Boolean(meta.effort)),
+  async options(ctx, draft) {
+    const { engine } = await draftEngine(ctx, draft);
+    const current = isThread(ctx) ? (await sessionOf(ctx)).model : conversationOf(ctx).effective.model;
+    const chosen = str(draft[RUNTIME_MODEL]);
+    return effortsFor(engine, chosen && modelBelongs(chosen, engine) ? chosen : resolvedModel([current, defaultModel(engine)], engine)).map((value) => ({ value, label: value }));
+  },
+  // An effort is matched in lower case; `Default` is therefore an effort nobody offers.
+  parse: (raw) => orDefault(typed(raw)).toLowerCase(),
+};
+
+export const RUNTIME_SETTINGS: readonly SettingDefinition[] = Object.freeze([harness, license, model, effort].map((definition) => Object.freeze(definition) as unknown as SettingDefinition));
+
+// ── The writer ────────────────────────────────────────────────────────────────────────────────
+type Given = { harness?: string; license?: string | string[]; model?: string; effort?: string };
+
+/**
+ * Everything the door submitted about the runtime, changed or not. A submitted value that equals
+ * the stored one is no change for the service (no authority is evaluated for it), yet it still
+ * says what the person asked for: a harness word in a session already on that harness is how
+ * today's `/model codex` re-resolves a pin that stopped being usable. Reading those here is safe
+ * only while the runtime settings stay open to every participant at every scope.
+ */
+function given(input: WriterInput): Given {
+  const values = new Map<string, SettingValue>([...input.unchanged, ...input.changes].map((change) => [change.definition.key, change.value]));
+  const out: Given = {};
+  if (values.has(RUNTIME_HARNESS)) out.harness = values.get(RUNTIME_HARNESS) as string;
+  if (values.has(RUNTIME_LICENSE)) out.license = values.get(RUNTIME_LICENSE) as string | string[];
+  if (values.has(RUNTIME_MODEL)) out.model = values.get(RUNTIME_MODEL) as string;
+  if (values.has(RUNTIME_EFFORT)) out.effort = values.get(RUNTIME_EFFORT) as string;
+  return out;
+}
+
+const unlicensed = (harnessId: string) => invalid(`${harnessName(harnessId)} has no license this conversation can use.`, { kind: "harness-unlicensed", harness: harnessName(harnessId) });
+const modelUsage = () => invalid("That model does not belong to the selected harness.", { kind: "model-usage" });
+const effortUnknown = (available: readonly string[]) => invalid(`Choose an effort from: ${available.join(", ")}, default.`, { kind: "effort-unknown", available: [...available] });
+
+/** The licenses a person named, read against the harness's own list. */
+function namedLicenses(text: string, harnessId: string, at: { meta: Meta; engine: string; pool: unknown }): { license: string; also: string[] } {
+  const name = harnessName(harnessId);
+  // The license step exists only when this harness has several licenses usable here.
+  const picker = pickerFor({ harness: harnessId, meta: at.meta, engine: at.engine, pool: at.pool });
+  if (!picker.show) throw invalid(`${name} has a single license here, so there is nothing to choose.`, { kind: "license-single", harness: name });
+  const choice = (readLicenseChoice as (text: string, licenses: LicenseOption[]) => { error?: string; license?: string; also?: string[] })(text, picker.licenses);
+  if (choice.error) throw invalid(choice.error, { kind: "license-unknown", problem: choice.error, harness: name, licenses: picker.licenses });
+  return { license: str(choice.license), also: choice.also || [] };
+}
+
+/** How this door checks a model name against the license that will run it. */
+function modelAccepted(name: string, engine: string, check: DoorPreserve["modelCheck"] = "belongs"): boolean {
+  if (/\s/.test(name)) return false;
+  if (!name) return true;
+  const listed = isLicenseListedModel as (model: string, engine?: string) => boolean;
+  if (check === "shape-any-licence") return isValidModel(name) || listed(name);
+  if (check === "offered-and-shape") return (isValidModel(name) || listed(name, engine)) && modelBelongs(name, engine);
+  return modelBelongs(name, engine);
+}
+const effortAccepted = (level: string, engine: string, modelName: string, check: DoorPreserve["effortCheck"] = "per-model"): boolean =>
+  (check === "listed" ? effortFitsHarness(level, engine) : effortFitsModel(level, engine, modelName));
+
+type Level = {
+  /** The license that runs here now, and the selection it runs under. */
+  engine: string;
+  pool: unknown;
+  /** What is stored at this level ("" where nothing is). */
+  own: { engine: string; pool: unknown; model: string; effort: string };
+  /** The model a turn here resolves to now. */
+  model: string;
+  /** The models below a level's own, in the order a run tries them, before the license's default. */
+  inheritedModels: unknown[];
+  /** The license that runs once this level names none. */
+  follows(): Promise<string>;
+};
+
+/** The selection, model and effort to store for what the door submitted. Throws the refusal. */
+async function planLevel(input: WriterInput, level: Level): Promise<(Selection & Triple) | { effort: string }> {
+  const meta = input.ctx.meta || {}, preserve = input.door.preserve || {};
+  const asked = given(input);
+  const admit = async (engine: string): Promise<void> => {
+    if (preserve.engineCheck !== "door") await selectable(engine, { channelId: str(meta.channelId) || str(input.target.channelId), meta });
+  };
+  // An effort alone changes nothing else: it is judged against the model that runs now.
+  if (asked.harness === undefined && asked.license === undefined && asked.model === undefined) {
+    const level_ = str(asked.effort);
+    if (!effortAccepted(level_, level.engine, level.model, preserve.effortCheck)) throw effortUnknown(effortsFor(level.engine, level.model));
+    return { effort: level_ };
+  }
+
+  let next: Selection;
+  const picked = Array.isArray(asked.license) && asked.license.length ? asked.license : null;
+  if (asked.harness) {
+    const wanted = asked.harness;
+    if (isHarnessId(wanted)) {
+      if (!usableLicenses(wanted, meta).length) {
+        // No license of that harness can run here. Its own sign-in says why when it is the reason.
+        await admit(wanted);
+        throw unlicensed(wanted);
+      }
+      const named = typeof asked.license === "string" && asked.license ? namedLicenses(asked.license, wanted, { meta, engine: level.engine, pool: level.pool }) : null;
+      next = named ? resolveSelection({ kind: "picked", harness: wanted, ...named }, { meta })
+        : picked ? resolveSelection({ kind: "picked", harness: wanted, license: picked[0], also: picked.slice(1) }, { meta })
+          : resolveSelection({ kind: "harness-word", harness: wanted }, { meta, pinned: { engine: level.own.engine, pool: level.own.pool } });
+    } else if (engineId(wanted)) next = resolveSelection({ kind: "engine", engine: wanted, pool: "none" }, { meta });
+    else throw invalid("That harness is not one this conversation can run on.");
+  } else if (asked.harness === "" || (Array.isArray(asked.license) && !asked.license.length)) {
+    // No pin: this level follows the one above again.
+    next = resolveSelection({ kind: "follow" }, { meta });
+  } else if (asked.license !== undefined) {
+    // Licenses of the harness this level is on.
+    const on = harnessOfEngine(level.engine);
+    const named = picked ? { license: picked[0], also: picked.slice(1) } : namedLicenses(str(asked.license), on, { meta, engine: level.engine, pool: level.pool });
+    next = resolveSelection({ kind: "picked", harness: on, ...named }, { meta });
+  } else {
+    // A model alone: the level stays on its selection and only the model changes.
+    next = { engine: level.engine, licensePool: describePool(level.engine, level.pool) };
+  }
+
+  const runs = next.engine || await level.follows();
+  if (asked.model !== undefined && !modelAccepted(asked.model, runs, preserve.modelCheck)) throw modelUsage();
+  if (next.engine) await admit(next.engine);
+  // Model and effort stay only while they still belong to the license that will run. A model the
+  // door named replaces the one that was held.
+  const kept = keepWhatStillFits({
+    previousEngine: level.engine, engine: runs,
+    held: { model: asked.model !== undefined ? asked.model : level.own.model, effort: level.own.effort },
+    modelChain: [...level.inheritedModels, defaultModel(runs)],
+    rule: preserve.effortKeep || "model",
+  });
+  let level_ = kept.effort;
+  if (asked.effort !== undefined) {
+    const runsModel = resolvedModel([kept.model, ...level.inheritedModels, defaultModel(runs)], runs);
+    if (!effortAccepted(asked.effort, runs, runsModel, preserve.effortCheck)) throw effortUnknown(effortsFor(runs, runsModel));
+    level_ = asked.effort;
+  }
+  return { engine: next.engine, licensePool: next.licensePool, model: asked.model !== undefined ? asked.model : kept.model, effort: level_ };
+}
+
+const diff = (pairs: [string, unknown, unknown][]): OutcomeDiff[] =>
+  pairs.filter(([, from, to]) => JSON.stringify(from) !== JSON.stringify(to)).map(([key, from, to]) => ({ key, from, to }));
+const selectionDiff = (before: Selection & { model: string; effort: string }, after: Selection & { model: string; effort: string }): OutcomeDiff[] => diff([
+  [RUNTIME_HARNESS, harnessValue(before.engine), harnessValue(after.engine)],
+  [RUNTIME_LICENSE, licenseValue(before.engine, before.licensePool), licenseValue(after.engine, after.licensePool)],
+  [RUNTIME_MODEL, before.model, after.model],
+  [RUNTIME_EFFORT, before.effort, after.effort],
+]);
+const storedFields = (values: { engine: unknown; licensePool: unknown; model: unknown; effort: unknown }): WriterPlan["stored"] => [
+  { field: "engine", setting: RUNTIME_LICENSE, value: values.engine },
+  { field: "licensePool", setting: RUNTIME_LICENSE, value: values.licensePool },
+  { field: "model", setting: RUNTIME_MODEL, value: values.model },
+  { field: "effort", setting: RUNTIME_EFFORT, value: values.effort },
+];
+
+async function planThread(input: WriterInput): Promise<WriterPlan> {
+  const meta = input.ctx.meta || {};
+  const slug = str(input.target.slug), sessionKey = str(input.target.sessionKey);
+  const session = await sessionSelection(slug, sessionKey, meta);
+  const planned = await planLevel(input, {
+    engine: session.engine, pool: session.pool, model: session.model,
+    own: { engine: session.rawEngine, pool: session.rawPool, model: str(session.rawModel), effort: str(session.rawEffort) },
+    inheritedModels: [meta.model],
+    // Without a pin the session keeps the engine its live session was born under, else the
+    // conversation's (resolveThreadEngine's order below the pin).
+    async follows() {
+      const minted = await (getSessionEngine as (slug: string, key: string) => Promise<string>)(slug, sessionKey).catch(() => "");
+      return engineId(minted) ? minted : engineId(meta.engine) ? str(meta.engine) : gatewayEngine();
+    },
+  });
+  // The rows are decided here, on what the session held when the change was planned, and written
+  // as decided: a door that showed the person a selection passes `expected`, and the store
+  // refuses the write when those rows are no longer the stored ones.
+  const write: ThreadRuntimeWrite = planned;
+  const rows = (threadRuntimeRows as (slug: string, key: string) => ThreadRuntimeRows)(slug, sessionKey);
+  const asSelection = (stored: ThreadRuntimeRows) => ({ engine: stored.engine, licensePool: readPool(stored.licensePool), model: stored.model, effort: stored.effort });
+  const outcomes = (before: ThreadRuntimeRows, after: ThreadRuntimeRows) => selectionDiff(asSelection(before), asSelection(after));
+  const after: ThreadRuntimeRows = "engine" in planned
+    ? { engine: planned.engine, licensePool: planned.engine ? storePool(readPool(planned.licensePool)) : "", model: planned.model.trim(), effort: planned.effort.trim() }
+    : { ...rows, effort: planned.effort.trim() };
+  return {
+    stored: storedFields({ ...rows, licensePool: readPool(rows.licensePool) }),
+    preview: outcomes(rows, after),
+    thread: { write: () => write, outcomes },
+  };
+}
+
+async function planChannel(input: WriterInput): Promise<WriterPlan> {
+  const meta = input.ctx.meta || {};
+  const conversation = conversationOf(input.ctx);
+  const planned = await planLevel(input, {
+    engine: conversation.effective.engine, pool: conversation.effective.pool, model: conversation.effective.model,
+    own: { engine: conversation.own.engine, pool: conversation.own.licensePool, model: conversation.own.model, effort: conversation.own.effort },
+    inheritedModels: [],
+    // What clearing the conversation's default hands it to: a template's license, else the gateway's.
+    follows: async () => (conversationEngine as (meta: Meta) => string)({ ...meta, engine: "", licensePool: "" }),
+  });
+  const next = "engine" in planned ? planned : { engine: conversation.own.engine, licensePool: conversation.own.licensePool, model: conversation.own.model, effort: planned.effort };
+  // The same last check every settings form makes of the triple it is about to store.
+  const { patch } = runtimeSettingsPatch(next, { gatewayEngine: next.engine || conversation.effective.engine });
+  const stored = { ...patch, licensePool: patch.engine ? next.licensePool : "" as Pool };
+  const own = (record: ChannelSettings) => ({ engine: str(record.engine), licensePool: readPool(record.licensePool), model: str(record.model), effort: str(record.effort) });
+  const outcomes = (before: ChannelSettings, after: ChannelSettings) => selectionDiff(own(before), own(after));
+  return {
+    stored: storedFields(own(meta)),
+    preview: outcomes(meta, { ...meta, ...stored }),
+    channel: { patch: () => stored, outcomes },
+  };
+}
+
+export const runtimeWriter: SettingWriter = {
+  plan: (input) => (input.scope === "thread" ? planThread(input) : planChannel(input)),
+};

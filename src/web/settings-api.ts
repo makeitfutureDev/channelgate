@@ -1,0 +1,83 @@
+// Settings as JSON: the three functions of the settings service (src/gateway/settings/service.ts)
+// for a browser page. Built once here; a page mounts it under its own authentication and tells
+// it who is asking:
+//
+//   GET  <base>/settings            what this door may show             { settings: SettingView[] }
+//   GET  <base>/settings/options    the choices of one setting           { options: SettingOption[] }
+//   POST <base>/settings            change settings                      SettingsChangeResult
+//
+// `resolve(req)` is the mounting page's whole contribution: the target (which conversation,
+// session or person) and the door (the verified account, the page's own admission, its surface).
+// Nothing in a request names either. A request says only WHICH settings, at which scope, and the
+// new values: every rule about who may see or change them is the service's.
+//
+// Nothing here reads a store, and a secret's value is never in an answer: a view carries
+// { configured } and, on a page that may show it, the last four characters.
+import express, { Router, type Request, type Response } from "express";
+import * as settings from "../gateway/settings/service.ts";
+import type { DoorContext, SettingRefusal, SettingScope, SettingTarget, SettingValue } from "../gateway/settings/types.ts";
+
+export type SettingsResolver = (req: Request) => Promise<{ target: SettingTarget; door: DoorContext }>;
+/** The three service functions the routes call (a page serves the built-in ones). */
+export type SettingsApiService = Pick<settings.SettingsService, "describeSettings" | "settingOptions" | "changeSettings">;
+
+const SCOPES: readonly SettingScope[] = ["thread", "channel", "person", "gateway"];
+const GROUPS: readonly string[] = ["runtime", "posture", "access", "policy", "personal"];
+const scopeOf = (value: unknown): SettingScope | null => (SCOPES.includes(value as SettingScope) ? value as SettingScope : null);
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+
+/** What a refusal answers with: the request was wrong (400), not allowed (403), or lost a race (409). */
+const STATUS: Record<SettingRefusal["code"], number> = {
+  unknown: 400, invalid: 400, "not-applicable": 400,
+  door: 403, card: 403, authority: 403,
+  busy: 409, stale: 409,
+  unavailable: 501,
+};
+
+function plainObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+export function settingsRoutes(resolve: SettingsResolver, service: SettingsApiService = settings): Router {
+  const router = Router();
+
+  router.get("/settings", async (req: Request, res: Response) => {
+    const scope = req.query.scope === undefined ? undefined : scopeOf(req.query.scope);
+    if (scope === null) return void res.status(400).json({ error: "Unknown scope." });
+    const group = text(req.query.group);
+    if (group && !GROUPS.includes(group)) return void res.status(400).json({ error: "Unknown group." });
+    const keys = text(req.query.keys).split(",").map((key) => key.trim()).filter(Boolean);
+    const { target, door } = await resolve(req);
+    res.json({ settings: await service.describeSettings(target, door, { ...(scope ? { scope } : {}), ...(group ? { group } : {}), ...(keys.length ? { keys } : {}) }) });
+  });
+
+  router.get("/settings/options", async (req: Request, res: Response) => {
+    const scope = scopeOf(req.query.scope), key = text(req.query.key);
+    if (!scope || !key) return void res.status(400).json({ error: "Name a setting (key) and its scope." });
+    // The values chosen so far in the form, so a list can depend on them (a model list on the license).
+    let draft: Record<string, unknown> | null = {};
+    if (req.query.draft !== undefined) {
+      try { draft = plainObject(JSON.parse(text(req.query.draft))); } catch { draft = null; }
+      if (!draft) return void res.status(400).json({ error: "The draft is not a JSON object." });
+    }
+    const { target, door } = await resolve(req);
+    res.json({ options: await service.settingOptions(key, scope, target, door, draft as Record<string, SettingValue>) });
+  });
+
+  router.post("/settings", express.json({ limit: "64kb" }), async (req: Request, res: Response) => {
+    const body = plainObject(req.body) || {};
+    const scope = scopeOf(body.scope);
+    if (!scope) return void res.status(400).json({ error: "Unknown scope." });
+    if (!Array.isArray(body.changes) || !body.changes.length || body.changes.some((change) => !plainObject(change) || typeof (change as { key?: unknown }).key !== "string")) {
+      return void res.status(400).json({ error: "Send the changes as a list of { key, value }." });
+    }
+    const expected = body.expected === undefined ? undefined : plainObject(body.expected);
+    if (expected === null) return void res.status(400).json({ error: "`expected` is not a JSON object." });
+    const changes = (body.changes as { key: string; value?: unknown }[]).map(({ key, value }) => ({ key, value }));
+    const { target, door } = await resolve(req);
+    const result = await service.changeSettings({ target, scope, changes, ...(expected ? { expected: expected as Record<string, SettingValue> } : {}) }, door);
+    res.status(result.ok ? 200 : STATUS[result.refusal.code]).json(result);
+  });
+
+  return router;
+}

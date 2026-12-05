@@ -168,6 +168,72 @@ export function setThreadRuntimeOverrides(slug, threadKey, { engine = "", model 
   }
 }
 
+// The four runtime rows of one session exactly as stored ("" where there is no row): a pin naming
+// a license that was since removed is still read here, where getThreadEngine reads "no pin".
+/** @returns {{engine: string, licensePool: string, model: string, effort: string}} */
+export function threadRuntimeRows(slug, threadKey) {
+  return { engine: getOverride(slug, threadKey, "engine"), licensePool: getOverride(slug, threadKey, "license_pool"), model: getOverride(slug, threadKey, "model"), effort: getOverride(slug, threadKey, "effort") };
+}
+
+// What a writer that compared the rows it was shown finds when they are no longer the stored ones.
+export class StaleThreadSettings extends Error {
+  constructor() {
+    super("Thread settings changed. Reopen General before applying your changes.");
+    this.name = "StaleThreadSettings";
+  }
+}
+
+// One change to what a session runs on, planned ON the rows it replaces (the settings layer's
+// thread write, src/gateway/settings/). In one immediate transaction: read the four raw rows,
+// compare them with what the caller was shown (`expected`: engine, model and effort always, the
+// license pool only when it names one), hand them to the synchronous `plan`, and write exactly the
+// kinds it returns — a plan that returns only `effort` touches no other row. The pool sits beside
+// the license it was chosen with, so a written engine rewrites it too: with the plan's pool, else
+// none. Returns the rows before and after.
+/**
+ * @typedef {{engine: string, licensePool: string, model: string, effort: string}} ThreadRuntimeRows the stored values, "" when there is no row
+ * @param {string} slug
+ * @param {string} threadKey
+ * @param {(rows: ThreadRuntimeRows) => ({engine?: string, licensePool?: string | string[], model?: string, effort?: string} | null | undefined)} plan
+ * @param {{expected?: {engine?: string, model?: string, effort?: string, licensePool?: string | string[]}}} [options]
+ * @returns {{before: ThreadRuntimeRows, after: ThreadRuntimeRows}}
+ */
+export function changeThreadRuntime(slug, threadKey, plan, { expected } = {}) {
+  const db = getDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const before = threadRuntimeRows(slug, threadKey);
+    if (expected) {
+      if (["engine", "model", "effort"].some(kind => before[kind] !== expected[kind])) throw new StaleThreadSettings();
+      if (Object.hasOwn(expected, "licensePool") && before.licensePool !== storeLicensePool(readLicensePool(expected.licensePool))) throw new StaleThreadSettings();
+    }
+    const write = plan({ ...before }) || {};
+    const writes = kind => write[kind] !== undefined;
+    const after = { ...before };
+    if (writes("engine") || writes("licensePool")) {
+      const engine = writes("engine") ? String(write.engine || "") : before.engine;
+      if (writes("engine") && engine && !VALID.has(engine)) throw new Error("Unknown thread engine.");
+      const pool = engine ? storeLicensePool(readLicensePool(writes("licensePool") ? write.licensePool : writes("engine") ? "" : before.licensePool)) : "";
+      // A license move recorded under the previous pin (selection-session.ts) ends with that pin; a
+      // model or effort change that keeps the pin keeps it.
+      if (before.engine !== engine || before.licensePool !== pool) setOverride(slug, threadKey, "selection_move", "");
+      if (writes("engine")) setOverride(slug, threadKey, "engine", engine);
+      setOverride(slug, threadKey, "license_pool", pool);
+      Object.assign(after, { engine, licensePool: pool });
+    }
+    for (const kind of ["model", "effort"]) {
+      if (!writes(kind)) continue;
+      after[kind] = String(write[kind] || "").trim();
+      setOverride(slug, threadKey, kind, after[kind]);
+    }
+    db.exec("COMMIT");
+    return { before, after };
+  } catch (error) {
+    try { db.exec("ROLLBACK"); } catch { /* transaction already gone */ }
+    throw error;
+  }
+}
+
 // ── Per-thread CLEAN override ("/clean" directive) ────────────────────────────────────────────
 // A thread flagged clean runs bare (channel cleanMode semantics, scoped to this thread): empty
 // strict MCP config, bare gateway folder, no skills, no provenance/replay. Sticky by design — the
