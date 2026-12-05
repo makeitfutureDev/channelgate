@@ -96,6 +96,35 @@ Automated:
   thread are still refused there with nothing posted or saved; Slack refuses a user card
   without a thread; no private decision link is minted for a user card's requester (with a
   control showing the same requester does get one for a card they may decline).
+- [x] `test/named-members-upkeep.test.ts` (named members stay people somebody chose):
+  - the narrowing rule as a function: from Approved members (or a stored `everyone`) to Admins
+    only or Locked, only admins and ids on the save's list that the stored list lacks stay; an
+    id the list already held is not a tick; nothing happens on a widening, on Admins only to
+    Locked, or on an unrelated save;
+  - every door applies it and writes `channel_access_members_evicted` once: the audited write
+    called directly, the admin dashboard's channel save, Slack's Access page (count returned
+    for its notice), the Google Chat settings card (the admin who locks keeps their grant) and
+    the Microsoft Teams settings window's Apply; a person left on a list by an earlier release
+    is not admitted there after a later approval;
+  - un-approving removes the person from every conversation that names them (open, admins-only
+    and locked), one `channel_meta_changed` per changed conversation with only `allowedUsers`
+    and `source: user_unapproved`, `user_unapproved` lists them, managers entries stay, a
+    conversation that did not name them gets no row, re-approving restores nothing, an admin
+    who is merely un-approved keeps their entries until the admin role goes too, an unchanged
+    save reports nothing, and the Users page's answer names the conversations;
+  - the count: the card says "2 did when this card was posted"; one conversation drops the
+    person before the admin clicks; the result says 1 admits them now and names no other
+    conversation; `user_approved` lists exactly that one; the Users page's Approve returns and
+    audits the same list;
+  - the seed adds approved users and admins only, leaves stored entries alone, writes no audit
+    row, adds nothing to a conversation narrowed since the caller read it (Slack's roster seed
+    handed a stale record included) and nothing to an unknown conversation;
+  - the channel's own card adds its person through the audited write: one audit row with
+    `source: access_request`, idempotent, and a person who is no longer a user is refused in
+    words without a throw.
+  `test/access-settings.test.js`, `test/access-policy-eviction-web.test.js` and
+  `test/admin-events-view.test.js` carry the changed expectations (un-approved ids are dropped
+  on narrowing; the approval events are in the Activity page's default view).
 - [x] `test/conversation-presence.test.ts` (the agent leaving a conversation, on every chat
   system):
   - the record change itself: removed marks `archived` / `archivedAt` / `archivedReason
@@ -186,7 +215,8 @@ conversations who has no ChannelGate user record (N).
   name an unapproved member G on a *Locked* conversation `one-user-locked` that names no admin
   (the state an earlier release left a guest in). G mentions the agent there. Pass: the card is
   posted and says "A restricted conversation whose named members already include them admits
-  them too (none does now)". On the admin dashboard, open `one-user-locked`. Pass: G is shown
+  them too (none did when this card was posted; the count is taken again when you decide)". On
+  the admin dashboard, open `one-user-locked`. Pass: G is shown
   ticked, editable, marked "listed, not admitted until an admin approves them as a user (untick
   to remove)". A, who is not named there, presses **Approve as a user** on the card (Slack,
   Teams, Google Chat with card clicks). Pass: accepted; G's next message there is answered.
@@ -247,6 +277,29 @@ conversations who has no ChannelGate user record (N).
   gateway running the previous build, a channel guest creates a recurring schedule; upgrade.
   Pass: its next fire is paused with the notice, and the query in `docs/OPERATIONS.md` (Paused
   schedules of people who are no longer users) lists it.
+- [ ] ONE-USER-18 (Slack, Microsoft Teams, Google Chat and the admin dashboard;
+  engine-independent, no turn runs. Not yet executed): on a scratch gateway, with the database,
+  put an unapproved member G and an approved member M on the named members of an *Approved
+  members* conversation `one-user-narrow` that an admin A is also named on. On the chat
+  system's own settings surface set it to *Admins only*. Pass: the list shows only A; the
+  Activity page has one "Named members removed (conversation restricted)" row with count 2.
+  Approve G on the Users page. Pass: the "saved" line names no conversation and G's message in
+  `one-user-narrow` is refused with the channel's own access card. Repeat on the dashboard's
+  channel save, ticking M in the same save as the switch to *Locked*. Pass: A and M are named.
+- [ ] ONE-USER-19 (admin dashboard, then each chat system; Claude, then Codex as the
+  conversation's engine. Not yet executed): approved member P is a named member of a *Locked*
+  conversation `one-user-named` and of an open one. Un-approve P on the Users page. Pass: the
+  "saved" line says P was removed from the named members of 2 conversations and names them; the
+  Activity page shows "User un-approved" with both in `removedFrom` and one channel settings
+  change per conversation. Approve P again. Pass: the "saved" line names no conversation; P's
+  message in `one-user-named` is refused with the channel's own access card; in the open
+  conversation P is answered (run once with each engine).
+- [ ] ONE-USER-20 (one chat system with card clicks; engine-independent. Not yet executed):
+  with the database, name unapproved member G on two *Locked* conversations. G mentions the
+  agent in an open conversation. Pass: the card says "2 did when this card was posted". Untick
+  G in one of the two. A presses **Approve as a user**. Pass: the card's result says "1
+  restricted conversation that already named them admits them now" and names none; the Activity
+  page's "User approved" row lists that one conversation in `namedIn`.
 
 ## Slack's restart recovery runs through the shared turn lifecycle (0.7.1, 2026-12-05)
 

@@ -97,7 +97,6 @@
       "src/slack/message-pipeline.js"
     ],
     "src/web/routes/channels.js": [
-      "src/slack/access-settings.js",
       "src/slack/members.js"
     ],
     "src/web/routes/helpers.js": [

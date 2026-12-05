@@ -52,9 +52,17 @@ both intake paths call).
   `user_approval_requested` when the card is posted. They can then use the agent in that
   conversation, in any conversation open to approved members that they are in, and in their own
   direct message. A restricted conversation whose named members already include them (a former
-  guest of an admins-only or locked channel) admits them too: the card says so and counts how
-  many do when it is posted. It gives no admin rights and names them nowhere. The refused
-  message is not replayed: the card's result asks them to send it again.
+  guest of an admins-only or locked channel) admits them too. The card says so and gives the
+  number as of its posting, in those words ("2 did when this card was posted; the count is taken
+  again when you decide"), because a card can wait for days. The number that holds is counted
+  when the decision is made (`restrictedConversationsNaming()` in `src/config/named-members.ts`,
+  read live): the card's result says how many admit the person now, without naming them in a
+  conversation everyone reads; the `user_approved` event lists them by conversation id
+  (`namedIn`); and the Users page, when the approval is made there, names them in its "saved"
+  line. `user_approved`, `user_unapproved` and `channel_access_members_evicted` are in the
+  Activity page's default "Admin & security events" view. It gives no admin rights and names
+  them nowhere. The refused message is not replayed: the card's result asks them to send it
+  again.
 - **Declining changes nothing** and starts a 24-hour cooling-off period for that person across
   the gateway; the refusal says so.
 - **One card per person across the gateway** while it is pending: a second message in that
@@ -112,6 +120,37 @@ stays until someone removes it and can always be removed. The Teams and Google C
 only admins, approved users and people already listed; the dashboard shows a listed person who
 is not approved as "listed, not admitted until an admin approves them as a user (untick to
 remove)", editable, and locks every other unapproved member.
+
+**Named members stay people somebody chose.** A name on the list that nobody decided to keep
+there is a way in later: the moment an admin approves that person anywhere, a restricted
+conversation still naming them admits them. Three rules close that, each one function for every
+chat system and the dashboard (`src/config/named-members.ts`, `src/config/user-approval.ts`):
+
+- **Narrowing a conversation keeps only admins and the people ticked in that save.** When a
+  save moves a conversation from *Approved members* to *Admins only* or *Locked*, the list it
+  had is the roster the open policy built up plus whatever an earlier release left on it. All of
+  it goes, people who are not approved users included (before, those were kept); what stays is
+  the organization admins (under *Locked*, the admin who locks the conversation is not locked
+  out) and anyone added in the same save. The rule runs inside the audited settings write
+  (`commitChannelSettingsChange`), so it holds on Slack's Access page, the Microsoft Teams
+  settings window, the Google Chat settings card, the admin dashboard's channel save and the
+  agent's channel tools alike; `channel_access_members_evicted` (count only, with `source`) is
+  written there once. Going from *Admins only* to *Locked* touches nothing: those members were
+  chosen. Widening back re-admits nobody by itself.
+- **A person who stops being a user leaves every list.** Un-approving a person (Users page), or
+  taking the admin role from someone who is not approved, removes them from the named members
+  of every conversation, each through the audited write: one `channel_meta_changed` per changed
+  conversation, `source: user_unapproved`, the `allowedUsers` key only. `user_unapproved` lists
+  the conversations (`removedFrom`), and the Users page says which in its "saved" line. Approving
+  the person again later puts them back nowhere. Their managers entries and exclusions are not
+  touched. A conversation whose write is refused (a setting it follows from another
+  conversation) is reported on the page and the rest still go.
+- **The roster seed adds users only, and decides inside the write.** Slack's two seeds (the
+  roster read when the agent joins or a message arrives, and a member joining) go through
+  `seedNamedMembers()`: the policy and each person's approval are read in the write transaction,
+  so a conversation narrowed, or a person un-approved, after the caller looked is not seeded. It
+  never throws and writes no audit row. The channel's own access card adds its person through
+  the audited write (same audit row as before; the approved-users rule is asked at the write).
 
 **The agent leaving a conversation is recorded the same way on every chat system.** Slack has
 always marked a conversation archived when its bot leaves or is removed. Microsoft Teams and
@@ -5558,17 +5597,17 @@ their normal streaming behavior.
 ## Access policy and runtime controls consistency (security audit batch 4)
 
 - **"Admins only" and "Locked" lock the channel the moment they are saved.** Under the default
-  "Approved members" policy every approved member is seeded into the channel's guest list so the
-  Access page can show them; the run gate honours that list before the policy. Narrowing the
-  policy — from the Slack Access control or the admin UI's channel save — now evicts those seeded
-  (approved, non-admin) users from the list inside the same metadata transaction and keeps the
-  explicit guests (un-approved users), which remain the one deliberate way into a restricted
-  channel, and the admins (admitted by role under "Admins only"; under "Locked" the admin who
-  locks the channel keeps their own grant instead of locking themselves out of its controls). The
-  Slack save notice reports how many members were removed, an audit event
-  (`channel_access_members_evicted`) records the count only, and widening the policy back does not
-  re-admit anyone by itself (seeding resumes on the next message). The org-wide access reset still
-  clears the whole list.
+  "Approved members" policy every approved member is seeded into the channel's named members so
+  the Access page can show them; the run gate honours that list before the policy. Narrowing the
+  policy, on any settings surface, evicts everyone the list held from it inside the same
+  metadata transaction, people who are not approved users included (since 0.7.1: see "Named
+  members stay people somebody chose" above; earlier these were kept as channel guests, which no
+  longer exist), and keeps the admins (admitted by role under "Admins only"; under "Locked" the
+  admin who locks the channel keeps their own grant instead of locking themselves out of its
+  controls) and anyone ticked in the same save. The Slack save notice reports how many members
+  were removed, an audit event (`channel_access_members_evicted`) records the count only, and
+  widening the policy back does not re-admit anyone by itself (seeding resumes on the next
+  message). The org-wide access reset still clears the whole list.
 - **Settings runtime controls are open to everyone who may open Settings.** The channel engine /
   model / effort pickers, thread pins and the thread reset in Slack Settings are editable by every
   participant, like `/model`, the wizard, the shortcuts and the platform controls (the gateway's

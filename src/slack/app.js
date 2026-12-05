@@ -57,7 +57,8 @@ import { channelCodexLoginStatus } from "../gateway/channel-codex-login.js";
 import { resolveMakeToolboxUpdate } from "../gateway/make-toolbox.js";
 import { assertCanManageChannelConnections, canManageChannelConnections } from "../gateway/channel-connections.ts";
 import { channelVpnConfigured, getChannelVpnStatus, setChannelVpnEnabled, unconfiguredChannelVpnStatus } from "../gateway/channel-vpn-control.js";
-import { changeChannelSettings } from "../config/channel-settings-service.ts";
+import { commitChannelSettingsChange } from "../config/channel-settings-service.ts";
+import { seedNamedMembers } from "../config/named-members.ts";
 import { channelAccessOf, manageAccessOf } from "../config/channel-settings.ts";
 import { settingsComposioCache } from "./composio-inventory-cache.js";
 import { COMPOSIO_INVENTORY_ACTION_ID } from "./composio-inventory-view.js";
@@ -112,7 +113,7 @@ import { listCustomMcps, normalizeCustomMcpName, normalizeCustomMcpToken, normal
 import { listUserCustomMcps, removeChannelCustomMcp, removeUserCustomMcp, saveChannelCustomMcp, saveUserCustomMcp } from "../gateway/custom-mcp-store.js";
 import { listEmailAccounts, normalizeEmailAccountInput } from "../gateway/email-accounts.js";
 import { listUserEmailAccounts, removeChannelEmailAccount, removeUserEmailAccount, saveChannelEmailAccount, saveUserEmailAccount } from "../gateway/email-account-store.js";
-import { ACCESS_EDIT_ACTION_ID, ACCESS_CALLBACK_ID, accessFieldForm, accessFieldTarget, accessSettingsPatch, assertAccessManager, memberAccessForm, memberCanUse, restrictedAccessAllowedUsers } from "./access-settings.js";
+import { ACCESS_EDIT_ACTION_ID, ACCESS_CALLBACK_ID, accessFieldForm, accessFieldTarget, accessSettingsPatch, assertAccessManager, memberAccessForm, memberCanUse } from "./access-settings.js";
 import { assertValidEnvName, assertValidEnvValue, listChannelEnv, patchChannelEnv } from "../config/channel-env.js";
 import { assertValidSwapRuleFields } from "../gateway/egress/catalog-rules.js";
 // The two scopes that are not the channel's (config/scoped-env.js).
@@ -1648,10 +1649,16 @@ const skillManagerItems = (meta, opts) => channelSkillRows(meta ? effectiveMeta(
 // The audited write is the shared one (config/channel-settings-service.ts); this door adds its own
 // expired-view message and the folder re-provisioning.
 async function patchAuditedChannelSettings(entry, actor, patch) {
-  const after = await changeChannelSettings({ channelId: entry.channelId, slug: entry.slug, actor, source: "slack-settings", patch });
-  if (!after) throw new Error("This channel settings view expired. Open it again from a recent reply.");
-  await ensureChannelFolder(entry.slug, effectiveMeta(after));
-  return after;
+  return (await commitAuditedChannelSettings(entry, actor, patch)).settings;
+}
+
+// The same write for a caller that also reports what a narrowing took off the named members.
+async function commitAuditedChannelSettings(entry, actor, patch) {
+  const committed = await commitChannelSettingsChange({ channelId: entry.channelId, slug: entry.slug, actor, source: "slack-settings", patch });
+  if (!committed) throw new Error("This channel settings view expired. Open it again from a recent reply.");
+  await committed.audit();
+  await ensureChannelFolder(entry.slug, effectiveMeta(committed.settings));
+  return committed;
 }
 
 // The access form was a pushed modal until its controls moved onto General Settings itself. One
@@ -1675,23 +1682,14 @@ export async function saveAccessSettings(client, state, userId, form) {
     const humans = await filterConversationHumanMemberIds(client, state.channelId, requested);
     if (requested.some((id) => !humans.includes(id))) throw new Error("Named users and managers must be current human members of this channel.");
     const { entry } = await channelSettingsContext(client, args);
-    const [userIsAdmin, userIsApproved, users] = await Promise.all([isAdmin(userId), isApproved(userId), getUsers()]);
+    const [userIsAdmin, userIsApproved] = await Promise.all([isAdmin(userId), isApproved(userId)]);
     const actor = { authorId: userId, isAdminUser: userIsAdmin, isApprovedUser: userIsApproved };
-    // Narrowing the use policy evicts the members seeded under "approved" (see
-    // restrictedAccessAllowedUsers) inside the same transaction, so "Admins only" is true the
-    // moment it is saved rather than after an admin also clears the named members.
-    let dropped = 0;
-    const saved = await patchAuditedChannelSettings({ ...entry, channelId: state.channelId }, userId, (current) => {
-      const patch = accessSettingsPatch(current, form, actor);
-      const narrowed = restrictedAccessAllowedUsers(current, patch, users);
-      if (narrowed) {
-        patch.allowedUsers = narrowed.allowedUsers;
-        dropped = narrowed.dropped;
-      }
-      return patch;
-    });
-    if (dropped) await logEvent("channel_access_members_evicted", { channel: state.channelId, slug: entry.slug, access: saved.access, count: dropped, author: userId });
-    return { entry, saved, userIsAdmin, dropped };
+    // Narrowing the use policy takes the members the open policy admitted off the list inside the
+    // same transaction, so "Admins only" is true the moment it is saved. That rule and its audit
+    // row are the shared write's (config/named-members.ts); this door reports the count.
+    const committed = await commitAuditedChannelSettings({ ...entry, channelId: state.channelId }, userId,
+      (current) => accessSettingsPatch(current, form, actor));
+    return { entry, saved: committed.settings, userIsAdmin, dropped: committed.evicted };
   });
 }
 
@@ -3732,10 +3730,12 @@ async function connectAndWire(app) {
         const meta = await getChannelMeta(entry.slug);
         if (!meta || (meta.allowedUsers || []).includes(event.user)) return;
         if (channelAccessOf(meta) !== "approved") return; // restrictive channel — don't auto-add
-        const next = await patchChannelMeta(entry.slug, (current) => ({
-          allowedUsers: [...new Set([...(current?.allowedUsers || []), event.user])],
-        }));
-        await ensureChannelFolder(entry.slug, next);
+        // The shared seed decides again inside the write (config/named-members.ts): the policy and
+        // the person's approval as stored at that instant, so a join that races a narrowing or an
+        // un-approval adds nobody.
+        const seeded = await seedNamedMembers(entry.slug, [event.user]);
+        if (!seeded) return;
+        await ensureChannelFolder(entry.slug, seeded.meta);
         console.log(`[slack] ${entry.slug}: added joining MakeItFuture member ${event.user}`);
       }
     } catch (e) {

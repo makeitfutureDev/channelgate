@@ -42,8 +42,8 @@ const areas = [
   // the meaningful floors. Set just under measured reality when added (99/86/76 on 2026-12-05).
   {
     name: "access-requests", floor: [95, 82, 72],
-    include: ["src/gateway/user-approval-requests.ts", "src/gateway/access-requests.ts", "src/gateway/channel-access-approvals.js", "src/config/user-approval.ts"],
-    tests: ["test/one-kind-of-user.test.ts"],
+    include: ["src/gateway/user-approval-requests.ts", "src/gateway/access-requests.ts", "src/gateway/channel-access-approvals.js", "src/config/user-approval.ts", "src/config/named-members.ts"],
+    tests: ["test/one-kind-of-user.test.ts", "test/named-members-upkeep.test.ts", "test/access-card-top-level.test.ts", "test/conversation-presence.test.ts"],
   },
   {
     name: "access-grants",

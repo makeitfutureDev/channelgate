@@ -155,6 +155,13 @@ export function notApprovedUserIds(ids = []) {
   });
 }
 
+// The organization admins among `ids`. Synchronous for the same reason: narrowing a conversation's
+// policy decides inside the write transaction which named members stay (./named-members.ts).
+export function adminUserIdsAmong(ids = []) {
+  const read = getDb().prepare("SELECT data FROM users WHERE user_id = ?");
+  return ids.filter((id) => Boolean(fromJson(read.get(String(id))?.data, null)?.isAdmin));
+}
+
 export async function getComposioToken(userId) {
   return (await getUser(userId))?.composioToken || "";
 }

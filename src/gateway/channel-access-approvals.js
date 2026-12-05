@@ -12,8 +12,8 @@
 // Someone who is NOT an approved user never gets this card and is never added by it: the list
 // admits approved users only, and becoming one is an organization admin's decision on its own
 // card (user-approval-requests.ts).
-import { getChannelEntry, getChannelMeta, patchChannelMeta, isAdminPrincipal, isApproved } from "../config/store.js";
-import { logChannelPolicyChange } from "../config/channel-audit.js";
+import { getChannelEntry, getChannelMeta, isAdminPrincipal, isApproved } from "../config/store.js";
+import { changeChannelSettings } from "../config/channel-settings-service.ts";
 import { canManage, isAuthorized } from "./modes.js";
 import { approvalActionKey, findRecentDeniedApproval } from "./approval-requests.js";
 import { logEvent } from "../util/logger.js";
@@ -118,17 +118,19 @@ export async function executeChannelAccessApproval(record) {
     if (Array.isArray(meta.excludedUsers) && meta.excludedUsers.includes(action.authorId)) {
       throw new Error("This person is excluded from this channel in Settings → Access. Remove the exclusion there first.");
     }
-    let before = null;
-    const after = await patchChannelMeta(action.slug, (current) => {
-      if (!current || current.archived) return null;
-      before = current;
-      const list = Array.isArray(current.allowedUsers) ? current.allowedUsers : [];
-      if (list.includes(action.authorId)) return null;
-      return { allowedUsers: [...list, action.authorId] };
+    // The shared audited write (config/channel-settings-service.ts): the record replaced is read
+    // inside the write, the audit row lists the changed key only, and its own rule (a named member
+    // is an admin or an approved user) is asked there too, at the instant of the write.
+    const after = await changeChannelSettings({
+      channelId: action.channelId, slug: action.slug, actor: decider, source: "access_request",
+      patch: (current) => {
+        if (current.archived) return null;
+        const list = Array.isArray(current.allowedUsers) ? current.allowedUsers : [];
+        return list.includes(action.authorId) ? null : { allowedUsers: [...list, action.authorId] };
+      },
     });
     const who = action.requesterName || action.authorId;
     if (!after) return { ok: true, completed: true, label: "channel access", message: `${who} can already use the agent here.` };
-    await logChannelPolicyChange({ channelId: action.channelId, slug: action.slug, actor: decider, before, after, source: "access_request" });
     await logEvent("channel_access_granted", { channel: action.channelId, slug: action.slug, author: action.authorId, decidedBy: decider }).catch(() => {});
     return { ok: true, completed: true, label: "channel access", message: `${who} can now use the agent in this channel. Ask them to send their message again.` };
   } catch (error) {

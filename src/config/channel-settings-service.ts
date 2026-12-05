@@ -10,11 +10,15 @@
 //
 // What does NOT live here, on purpose: authority. Each door decides who may make the change, where
 // it always did, before it calls this — and a door that re-checks inside the write transaction
-// passes that check as `admit`. This function trusts its caller and adds one rule of its own, the
-// same on every door: a conversation's named members are admins and approved users, so nobody
-// else can be ADDED to that list (assertNewNamedMembersApproved).
+// passes that check as `admit`. This function trusts its caller and adds two rules of its own, the
+// same on every door, about a conversation's named members: they are admins and approved users, so
+// nobody else can be ADDED to that list (assertNewNamedMembersApproved), and narrowing the
+// conversation from "Approved members" keeps only the admins and the people ticked in that save
+// (./named-members.ts narrowedNamedMembers).
 import { notApprovedUserIds, patchChannelMeta } from "./store.js";
 import { logChannelPolicyChange } from "./channel-audit.js";
+import { narrowedNamedMembersNow } from "./named-members.ts";
+import { logEvent } from "../util/logger.js";
 import type { ChannelSettings } from "./channel-settings.ts";
 
 type Patch = Partial<ChannelSettings> | null | undefined;
@@ -48,9 +52,14 @@ export interface CommittedChannelSettingsChange {
   settings: ChannelSettings;
   /** The record this write replaced. */
   before: ChannelSettings;
-  /** Writes the audit row (nothing when no policy key moved). Call exactly once. */
+  /** How many named members a narrowing of the conversation took off its list (0 otherwise). */
+  evicted: number;
+  /** Writes the audit rows (nothing when no policy key moved). Call exactly once. */
   audit: () => Promise<unknown>;
 }
+
+/** The count-only audit row of a narrowing that took named members off the list. */
+export const NAMED_MEMBERS_EVICTED_EVENT = "channel_access_members_evicted";
 
 // A conversation's named members (`allowedUsers`) admit admins and approved users only
 // (gateway/modes.js isAuthorized). A person who is neither would sit on the list unadmitted and
@@ -78,22 +87,33 @@ export async function commitChannelSettingsChange(change: ChannelSettingsChange)
   const { channelId, slug, actor, source = "", patch, admit } = change;
   // Captured inside the store's write transaction, so the audit diff is against what this write
   // really replaced even when another writer lands between a door's read and the commit.
-  const replaced: { record: ChannelSettings | null } = { record: null };
+  const replaced: { record: ChannelSettings | null; evicted: number } = { record: null, evicted: 0 };
   const settings: ChannelSettings | null = await patchChannelMeta(slug, (stored: ChannelSettings | null) => {
     const current = admit ? admit(stored) : stored;
     if (!current) return null; // no record to change — nothing written, nothing audited
     const partial = typeof patch === "function" ? patch(current) : patch;
     if (partial == null) return null;
     assertNewNamedMembersApproved(current, partial);
+    // Decided here, against the record this write replaces, so no door can narrow a conversation
+    // and leave the list that the open policy had built up.
+    const narrowed = narrowedNamedMembersNow(current, partial);
     replaced.record = current;
-    return partial;
+    replaced.evicted = narrowed?.dropped || 0;
+    return narrowed ? { ...partial, allowedUsers: narrowed.allowedUsers } : partial;
   });
   const before = replaced.record;
   if (!settings || !before) return null;
+  const evicted = replaced.evicted;
   return {
     settings,
     before,
-    audit: () => logChannelPolicyChange({ channelId, slug, actor, before, after: settings, source }),
+    evicted,
+    audit: async () => {
+      const changes = await logChannelPolicyChange({ channelId, slug, actor, before, after: settings, source });
+      // Count only, as before: who was on the list is in the `channel_meta_changed` row above.
+      if (evicted) await logEvent(NAMED_MEMBERS_EVICTED_EVENT, { channel: channelId, slug, access: settings.access, count: evicted, author: actor, source }).catch(() => {});
+      return changes;
+    },
   };
 }
 

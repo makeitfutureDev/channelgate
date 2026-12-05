@@ -362,6 +362,12 @@ export function createUsersRouter({ slack, composioInventory = loadComposioInven
           hasComposioToken: Boolean(saved.composioToken),
           ...cleanAccessGrants(saved),
         },
+        // What the approval decision meant for conversations' named members, for the page to say:
+        // the lists a person who stopped being a user was taken off, and on an approval the
+        // restricted conversations that already named them and admit them from now on.
+        removedNamedMembers: saved.removedNamedMembers || [],
+        namedMemberRemovalErrors: saved.namedMemberRemovalErrors || [],
+        namedIn: saved.namedIn || [],
       });
     } catch (e) {
       next(e);

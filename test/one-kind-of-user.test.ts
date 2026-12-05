@@ -136,7 +136,7 @@ test("which card a refusal posts: the admin's for a person who is not a user, th
   assert.equal(cards[0].authorId, "U_WHICH_NEW");
   assert.match(cards[0].toolInput.details, /^Approve Newcomer \(U_WHICH_NEW\) as a ChannelGate user\?/);
   assert.match(cards[0].toolInput.details, /use the agent in this conversation, in any conversation open to approved members that they are a member of, and in their own direct message/);
-  assert.match(cards[0].toolInput.details, /A restricted conversation whose named members already include them admits them too \(none does now\)/);
+  assert.match(cards[0].toolInput.details, /A restricted conversation whose named members already include them admits them too \(none did when this card was posted; the count is taken again when you decide\)/);
   assert.match(cards[0].toolInput.details, /Only an organization admin can decide this/);
   // A locked or admins-only channel that names them (a former guest) is one approval away too.
   for (const access of ["none", "admins"]) assert.deepEqual(await ask({ meta: { access, allowedUsers: ["U_WHICH_NEW"] } }), { posted: true });
@@ -436,7 +436,7 @@ test("the card counts the restricted conversations that already name the person;
   const click = (channel: string, ts: string, value: string) => handleApprovalClick({ ack: async () => {}, body: { user: { id: ADMIN }, channel: { id: channel }, message: { ts } }, action: { action_id: "cg_approve", value }, client });
 
   assert.deepEqual(await refuse("C_STALE_A"), { kind: "user", posted: true });
-  assert.match(JSON.stringify(posted[0].blocks), /A restricted conversation whose named members already include them admits them too \(2 do now\)/);
+  assert.match(JSON.stringify(posted[0].blocks), /A restricted conversation whose named members already include them admits them too \(2 did when this card was posted; the count is taken again when you decide\)/);
   const first = pendingFor(NEW);
   assert.equal(first.channelId, "C_STALE_A");
 
@@ -748,7 +748,7 @@ test("approving on the Users page and approving from the card are the same write
   const user = await store.getUser(PAGE);
   assert.deepEqual([user.name, user.approved, user.approvalSource, user.autoApprovalBlocked], ["Page New", true, "manual", false]);
   assert.equal(events("user_approved", PAGE).length, 1);
-  assert.deepEqual(JSON.parse(events("user_approved", PAGE)[0].data), { decidedBy: "admin UI", source: "admin_ui" });
+  assert.deepEqual(JSON.parse(events("user_approved", PAGE)[0].data), { decidedBy: "admin UI", source: "admin_ui", namedIn: [] });
   // The page sends the tick with every save of the person's form: no event without a change.
   assert.equal((await save({ approved: true, nudges: false })).status, 200);
   assert.equal((await save({ name: "Renamed" })).status, 200);
@@ -765,5 +765,5 @@ test("approving on the Users page and approving from the card are the same write
   const saved = await setManualUserApproval(CARD, { approved: true, decidedBy: "U_PAGE_ADMIN", source: "approval_card", channel: "C_PAGE", slug: "page", patch: { name: "Card New" } });
   assert.deepEqual([saved.name, saved.approved, saved.approvalSource, saved.autoApprovalBlocked], ["Card New", true, "manual", false]);
   const [row] = events("user_approved", CARD);
-  assert.deepEqual([row.channel, row.slug, JSON.parse(row.data)], ["C_PAGE", "page", { decidedBy: "U_PAGE_ADMIN", source: "approval_card" }]);
+  assert.deepEqual([row.channel, row.slug, JSON.parse(row.data)], ["C_PAGE", "page", { decidedBy: "U_PAGE_ADMIN", source: "approval_card", namedIn: [] }]);
 });

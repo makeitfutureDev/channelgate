@@ -26,8 +26,9 @@
   channel open to approved members that they are in, and in their own direct message. Only an
   organization admin can approve or decline it; a channel manager cannot. One card per person
   across the gateway; a declined request is not asked again for a day. The person sends their
-  message again after approval. The card also says how many restricted channels already name
-  the person, since approval opens those too. An admin can decide it in whichever channel it
+  message again after approval. The card also says how many restricted channels already named
+  the person when it was posted, since approval opens those too; the number is counted again
+  when the admin decides and the card's result gives it. An admin can decide it in whichever channel it
   was posted, and on the dashboard's Approvals page; a message the person sends elsewhere says
   where the request waits, and a card left in an archived channel is replaced by a new one on
   their next message. No card is posted for a direct message, or in an *Admins only* or
@@ -45,6 +46,19 @@
   interrupted; each says so once in the thread. **After upgrading, expect schedules created by
   former guests to pause at their next fire**; `docs/OPERATIONS.md` has the query that lists
   paused ones. Work owned by the run API or by another channel's agent is unaffected.
+- **Named members no longer keep people nobody chose.** Three changes, the same on Slack,
+  Microsoft Teams, Google Chat and the admin dashboard:
+  - Switching a channel from *Approved members* to *Admins only* or *Locked* now clears its
+    named members down to the organization admins and the people ticked in that same save.
+    Before, people who were not approved users stayed on the list, and a later approval let them
+    straight into the restricted channel. Tick the people you want to keep after narrowing.
+  - **Un-approving a person removes them from every channel's named members** (also when the
+    admin role is taken from someone who is not approved). Approving them again later does not
+    put them back. The Users page says which channels they were removed from; each removal is
+    in the Audit feed as a channel settings change.
+  - Approving a person on the Users page now says which restricted channels already named them
+    and admit them from that moment; the `user_approved` event lists them (`namedIn`). User
+    approvals and un-approvals now show in the Activity page's Admin & security events.
 - The card that asks an admin to approve a person, and the channel's own access card, are now
   also posted in conversations that have no threads (a Microsoft Teams group chat, a Google
   Chat conversation whose message carries no thread): they appear in the conversation itself.

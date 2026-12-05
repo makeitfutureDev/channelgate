@@ -57,11 +57,23 @@ users it admits whatever the setting.
   once in the conversation without buttons: decide it on the dashboard's Approvals page (or
   approve the person on the Users page).
 - **Restricted conversations that already name the person.** Approval also lets the person into
-  every admins-only or locked conversation whose named members include them; the card says how
-  many do. To review them first, use the second query below, or untick the person on the
+  every admins-only or locked conversation whose named members include them. The card gives the
+  number as of its posting; it is counted again when the admin decides: the card's result gives
+  the number, `user_approved` lists the conversations (`namedIn`, shown on the Activity page
+  under Admin & security events), and the Users page names them when the approval is made
+  there. To review them first, use the second query below, or untick the person on the
   conversation's access settings (the dashboard marks them "listed, not admitted until an admin
   approves them as a user"). Nobody who is not an approved user can be added to a
   conversation's named members any more, on any settings surface.
+- **Named members are kept to people somebody chose.** Switching a conversation from Approved
+  members to Admins only or Locked clears its named members down to the organization admins and
+  the people ticked in that save, on every settings surface (`channel_access_members_evicted`,
+  count only, beside the `channel_meta_changed` row that shows the list before and after).
+  Un-approving a person, or taking the admin role from a person who is not approved, removes
+  them from every conversation's named members: one `channel_meta_changed` per conversation
+  with `source: user_unapproved`, and `user_unapproved` lists them in `removedFrom`. Neither is
+  undone by approving the person again. Conversations narrowed BEFORE this release can still
+  name people who are not users; the second upgrade query below lists them.
 - **A conversation the agent was removed from.** On Slack, Microsoft Teams and Google Chat the
   chat system's own event marks the conversation archived (`conversation_archived` in the Audit
   feed, with the event as `detail`; the admin dashboard shows it as Archived). Turns there are

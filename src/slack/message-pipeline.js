@@ -22,6 +22,7 @@ import { SHARED_PERSONAL_COMMAND } from "../gateway/personal-commands.ts";
 import { privateReplyFor } from "../platforms/private-reply.ts";
 import { asConnector } from "../platforms/notify.js";
 import { getChannelEntry, upsertChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUser, getUsers, setUser, isAdmin, isApproved } from "../config/store.js";
+import { seedNamedMembers } from "../config/named-members.ts";
 import { engineSupports, engineLabel, harnessOf, ENGINE_IDS } from "../engines/registry.js";
 import { HARNESS_IDS } from "../engines/license-state.js";
 import { selectionLabel } from "./license-controls.js";
@@ -651,21 +652,18 @@ export async function syncAllowedFromMembers(client, channelId, slug, meta) {
     return meta;
   }
   const users = await getUsers();
-  const set = new Set(meta.allowedUsers || []);
-  let added = 0;
-  for (const id of members) {
-    if (users[id]?.approved && !set.has(id)) {
-      set.add(id);
-      added++;
-    }
-  }
-  if (!added) return meta;
-  const next = await patchChannelMeta(slug, (current) => ({
-    allowedUsers: [...new Set([...(current?.allowedUsers || []), ...set])],
-  }));
-  await ensureChannelFolder(slug, next);
-  console.log(`[slack] ${slug}: added ${added} MakeItFuture member(s) to allowedUsers`);
-  return next;
+  const listed = new Set(meta.allowedUsers || []);
+  const fresh = members.filter((id) => users[id]?.approved && !listed.has(id));
+  if (!fresh.length) return meta;
+  // The shared seed (config/named-members.ts) decides again inside the write, against the policy
+  // and each person's approval as stored at that instant: the record handed in here was read
+  // before the roster call, and a conversation narrowed (or a person un-approved) since then must
+  // not be seeded. It adds users only and never throws for anyone else.
+  const seeded = await seedNamedMembers(slug, fresh);
+  if (!seeded) return meta;
+  await ensureChannelFolder(slug, seeded.meta);
+  console.log(`[slack] ${slug}: added ${seeded.added.length} MakeItFuture member(s) to allowedUsers`);
+  return seeded.meta;
 }
 
 // Is this Slack conversation a registered code channel? Read-only; used by the mention gate for

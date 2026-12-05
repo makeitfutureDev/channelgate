@@ -3595,7 +3595,7 @@ function openUserDrawer(id) {
     const composioTokenLabel = drawer.querySelector(".ud-composio-label").value;
     saved.textContent = "saving…";
     try {
-      await api(`/api/users/${encodeURIComponent(id)}`, {
+      const result = await api(`/api/users/${encodeURIComponent(id)}`, {
         method: "PUT",
         body: JSON.stringify({
           name: drawer.querySelector(".ud-name").value,
@@ -3611,7 +3611,10 @@ function openUserDrawer(id) {
       // Refresh the table + re-open the drawer on the same user (fresh masked token previews).
       await loadUsers();
       const s2 = document.querySelector("#user-drawer .ud-saved");
-      if (s2) { s2.textContent = "✓ saved"; setTimeout(() => (s2.textContent = ""), 2500); }
+      // An approval decision also changes who restricted conversations admit; say what it did
+      // (and leave that on screen: it is the only place the admin is told).
+      const note = userApprovalOutcomeNote(result);
+      if (s2) { s2.textContent = note ? `✓ saved. ${note}` : "✓ saved"; if (!note) setTimeout(() => (s2.textContent = ""), 2500); }
     } catch (err) {
       saved.textContent = "✗ " + err.message;
     }
@@ -3619,6 +3622,19 @@ function openUserDrawer(id) {
 
   // Reflect the selected row without a full re-render.
   for (const tr of document.querySelectorAll("#users tbody tr")) tr.classList.toggle("sel", tr.dataset.id === id);
+}
+
+// What saving a person's approval did to conversations' named members, in one sentence ("" when
+// nothing). `result` is the user PUT's answer.
+function userApprovalOutcomeNote(result) {
+  const names = (rows) => rows.map((row) => row.name || row.channelId).join(", ");
+  const count = (rows) => `${rows.length} conversation${rows.length === 1 ? "" : "s"}`;
+  const parts = [];
+  const removed = result?.removedNamedMembers || [], named = result?.namedIn || [], failed = result?.namedMemberRemovalErrors || [];
+  if (removed.length) parts.push(`No longer a user, so removed from the named members of ${count(removed)}: ${names(removed)}.`);
+  if (failed.length) parts.push(`Could not remove them from the named members of ${count(failed)} (${failed.map((row) => row.channelId).join(", ")}); remove them in that conversation's Access settings.`);
+  if (named.length) parts.push(`${named.length === 1 ? "1 restricted conversation already named them and admits" : `${named.length} restricted conversations already named them and admit`} them from now on: ${names(named)}.`);
+  return parts.join(" ");
 }
 
 // ── Settings ────────────────────────────────────────────────────────────────────

@@ -21,9 +21,9 @@
 // It is posted only where approval would let the person in: a conversation whose own policy would
 // still refuse them (admins only or locked without them on its list, excluded) gets the plain
 // refusal. Direct messages never get a card.
-import { getChannelEntry, getChannelMeta, getUser, isAdmin, listChannels } from "../config/store.js";
+import { getChannelEntry, getChannelMeta, getUser, isAdmin } from "../config/store.js";
 import { setManualUserApproval } from "../config/user-approval.ts";
-import { channelAccessOf } from "../config/channel-settings.ts";
+import { restrictedConversationsNaming } from "../config/named-members.ts";
 import { isAuthorized } from "./modes.js";
 import { approvalActionKey, findPendingApproval, findRecentDeniedApproval, transitionApprovalRequest } from "./approval-requests.js";
 import { ACCESS_REQUEST_COOLDOWN_MS } from "./channel-access-approvals.js";
@@ -94,21 +94,12 @@ const whoOf = (action: UserApprovalAction) => action.requesterName && action.req
   ? `${action.requesterName} (${action.authorId})` : action.authorId;
 
 // `alsoNamedIn`: how many OTHER restricted conversations already name the person as a member when
-// the card is posted. Those admit them the moment they are approved, so the admin is told.
+// the card is posted. Those admit them the moment they are approved, so the admin is told. A card
+// can wait for days, so the text says the number is the card's own date; the number that holds is
+// counted again when the admin decides (executeUserApproval).
 export function describeUserApprovalRequest(action: UserApprovalAction, { alsoNamedIn = 0 }: { alsoNamedIn?: number } = {}): string {
-  const named = alsoNamedIn > 1 ? `${alsoNamedIn} do now` : alsoNamedIn === 1 ? "1 does now" : "none does now";
+  const named = `${alsoNamedIn > 0 ? alsoNamedIn : "none"} did when this card was posted; the count is taken again when you decide`;
   return `Approve ${whoOf(action)} as a ChannelGate user?${action.note ? `\n${action.note}` : ""}\n\nApproving makes them an approved user, the same as approving them on the admin dashboard's Users page: they can use the agent in this conversation, in any conversation open to approved members that they are a member of, and in their own direct message. A restricted conversation whose named members already include them admits them too (${named}). It gives no admin rights. Only an organization admin can decide this.`;
-}
-
-interface ListedChannel { channelId?: string; isDM?: boolean; meta?: AccessMeta | null }
-
-// The restricted (admins-only or locked) conversations, other than the card's own, whose named
-// members include this person and would admit them as an approved user.
-async function restrictedConversationsNaming(userId: string, exceptChannelId: string): Promise<number> {
-  const channels: ListedChannel[] = await listChannels();
-  return channels.filter(({ channelId, isDM, meta }) => channelId !== exceptChannelId && !isDM && meta && !meta.isDM && !meta.archived && !meta.disabled
-    && Array.isArray(meta.allowedUsers) && meta.allowedUsers.includes(userId) && channelAccessOf(meta) !== "approved"
-    && isAuthorized(meta, userId, false, { isAdminUser: false, isApprovedUser: true })).length;
 }
 
 // Can the saved card still be decided where it was posted? Not when its conversation is gone,
@@ -155,7 +146,7 @@ export async function requestUserApproval({ request = registeredRequester, chann
     }
     if (existing?.msgTs) return { pending: true, ...(existing.channelId !== action.channelId ? { elsewhere: true } : {}) };
     if (existing?.action?.kind === USER_APPROVAL_ACTION) action = existing.action as UserApprovalAction;
-    const alsoNamedIn = await restrictedConversationsNaming(action.authorId, action.channelId).catch(() => 0);
+    const alsoNamedIn = (await restrictedConversationsNaming(action.authorId, { exceptChannelId: action.channelId }).catch(() => [])).length;
     const result = await request({
       channelId: action.channelId, slug: action.slug, authorId: action.authorId, threadKey: action.threadKey,
       toolName: "ChannelGate user approval",
@@ -213,11 +204,17 @@ export async function executeUserApproval(record: SavedApproval | null | undefin
     // The same write and the same audit event as the Users page's Approve (web/routes/users.js,
     // through config/user-approval.ts). A person the gateway has no record of yet gets one, under
     // the name the chat system gave for them.
-    await setManualUserApproval(action.authorId, {
+    const decided = await setManualUserApproval(action.authorId, {
       approved: true, decidedBy: decider, source: "approval_card", channel: action.channelId, slug: action.slug,
       patch: !existing?.name && action.requesterName && action.requesterName !== action.authorId ? { name: action.requesterName } : {},
     });
-    return { ok: true, completed: true, label: "user approval", message: `${who} is now an approved ChannelGate user. Ask them to send their message again.` };
+    // Counted at the decision, not when the card was posted. The card is read by everyone in this
+    // conversation, so it gives the number; which conversations is in the `user_approved` audit
+    // event, which the admin dashboard's Activity page shows (and in the Users page's own answer
+    // when the approval is made there).
+    const named = decided.namedIn.length;
+    const alsoAdmitted = named ? ` ${named} restricted conversation${named === 1 ? "" : "s"} that already named them admit${named === 1 ? "s" : ""} them now (the admin dashboard's Activity page lists which, under Admin & security events).` : "";
+    return { ok: true, completed: true, label: "user approval", message: `${who} is now an approved ChannelGate user. Ask them to send their message again.${alsoAdmitted}` };
   } catch (error) {
     return { ok: false, error: (error as Error).message };
   }
