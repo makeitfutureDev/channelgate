@@ -15,7 +15,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, closeSync, constants as fsConstants, fchmodSync, fstatSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { openSharedDir, readSharedFile, writeInSharedDir } from "./shared-files.ts";
 import path from "node:path";
-import { getDb } from "../db/index.js";
+import {
+  registeredSshKey, countSshKeysOfUser, insertSshKey, sshKeyById, sshKeyByFingerprint, sshKeysOfUser, allSshKeys,
+  sshKeyOfUserByRef, deleteSshKey, sshKeysOfUsers, stampSshKeyUse, insertSshSession, endSshSession, endOpenSshSessions, sshSessions,
+} from "./ssh-access-store.ts";
 import { sshAccessDir } from "../config/paths.js";
 import { egressEnv, EGRESS_UNSET_ENV_NAMES } from "../runtimes/container/egress-env.js";
 import { CONTAINER_EGRESS_CONNECT } from "../runtimes/container/image-paths.js";
@@ -122,57 +125,53 @@ export const MAX_KEYS_PER_USER = 5;
 export async function addSshKey(userId, text, { label = "", now = Date.now } = {}) {
   if (!userId) throw new Error("No user identity — a key can only be registered by the person who will use it.");
   const parsed = parsePublicKey(text);
-  const db = getDb();
-  const existing = db.prepare("SELECT id, user_id, fingerprint, key_type, public_key, label, created_ms, last_used_ms FROM ssh_keys WHERE fingerprint = ?").get(parsed.fingerprint);
+  const existing = registeredSshKey(parsed.fingerprint);
   if (existing) {
     if (existing.user_id === userId) return { key: rowToKey(existing), created: false, parsed };
     throw new Error("That key is already registered to another account. Every person registers their OWN key; keys are never shared.");
   }
-  const count = db.prepare("SELECT COUNT(*) AS n FROM ssh_keys WHERE user_id = ?").get(userId)?.n || 0;
+  const count = countSshKeysOfUser(userId)?.n || 0;
   if (count >= MAX_KEYS_PER_USER) throw new Error(`You already have ${MAX_KEYS_PER_USER} registered keys — remove one first (list_my_ssh_keys / remove_my_ssh_key).`);
   const id = randomUUID();
   const cleanLabel = String(label || parsed.comment || "").replace(/[^\x20-\x7e]/g, "").slice(0, 80);
-  db.prepare("INSERT INTO ssh_keys(id, user_id, fingerprint, key_type, public_key, label, created_ms) VALUES(?, ?, ?, ?, ?, ?, ?)")
-    .run(id, userId, parsed.fingerprint, parsed.type, parsed.line, cleanLabel, now());
-  return { key: rowToKey(db.prepare("SELECT * FROM ssh_keys WHERE id = ?").get(id)), created: true, parsed };
+  insertSshKey({ id, userId, fingerprint: parsed.fingerprint, keyType: parsed.type, publicKey: parsed.line, label: cleanLabel, createdMs: now() });
+  return { key: rowToKey(sshKeyById(id)), created: true, parsed };
 }
 
 export async function listSshKeys(userId) {
-  return getDb().prepare("SELECT * FROM ssh_keys WHERE user_id = ? ORDER BY created_ms").all(userId).map(rowToKey);
+  return sshKeysOfUser(userId).map(rowToKey);
 }
 
 export function listAllSshKeys() {
-  return getDb().prepare("SELECT * FROM ssh_keys ORDER BY user_id, created_ms").all().map(rowToKey);
+  return allSshKeys().map(rowToKey);
 }
 
 /** Remove one of the caller's OWN keys, addressed by id or fingerprint. Never someone else's. */
 export async function removeSshKey(userId, ref) {
   const wanted = String(ref || "").trim();
   if (!userId || !wanted) return null;
-  const db = getDb();
-  const row = db.prepare("SELECT * FROM ssh_keys WHERE user_id = ? AND (id = ? OR fingerprint = ?)").get(userId, wanted, wanted);
+  const row = sshKeyOfUserByRef(userId, wanted);
   if (!row) return null;
-  db.prepare("DELETE FROM ssh_keys WHERE id = ?").run(row.id);
+  deleteSshKey(row.id);
   return rowToKey(row);
 }
 
 export async function findSshKeyByFingerprint(fingerprint) {
-  return rowToKey(getDb().prepare("SELECT * FROM ssh_keys WHERE fingerprint = ?").get(String(fingerprint || "")));
+  return rowToKey(sshKeyByFingerprint(String(fingerprint || "")));
 }
 
 export async function findSshKeyById(id) {
-  return rowToKey(getDb().prepare("SELECT * FROM ssh_keys WHERE id = ?").get(String(id || "")));
+  return rowToKey(sshKeyById(String(id || "")));
 }
 
 export async function keysForUsers(userIds = []) {
   const ids = [...new Set((userIds || []).filter(Boolean))];
   if (!ids.length) return [];
-  const placeholders = ids.map(() => "?").join(", ");
-  return getDb().prepare(`SELECT * FROM ssh_keys WHERE user_id IN (${placeholders}) ORDER BY user_id, created_ms`).all(...ids).map(rowToKey);
+  return sshKeysOfUsers(ids).map(rowToKey);
 }
 
 export function touchSshKey(id, { now = Date.now } = {}) {
-  getDb().prepare("UPDATE ssh_keys SET last_used_ms = ? WHERE id = ?").run(now(), String(id || ""));
+  stampSshKeyUse(String(id || ""), now());
 }
 
 // ── Channel grants (channel_meta.sshUsers) ─────────────────────────────────────────────────────
@@ -494,27 +493,24 @@ export function containerHostKeyFingerprint(target) {
 
 // ── Sessions (ssh_sessions): who is inside which box, and the record after they leave ─────────
 export function openSshSession({ id = randomUUID(), userId, slug, channelId, fingerprint, client = "", container = "", now = Date.now } = {}) {
-  getDb().prepare("INSERT INTO ssh_sessions(id, user_id, slug, channel_id, fingerprint, client, container, started_ms) VALUES(?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(id, String(userId || ""), String(slug || ""), String(channelId || ""), String(fingerprint || ""), String(client || "").slice(0, 120), String(container || ""), now());
+  insertSshSession({
+    id, userId: String(userId || ""), slug: String(slug || ""), channelId: String(channelId || ""), fingerprint: String(fingerprint || ""),
+    client: String(client || "").slice(0, 120), container: String(container || ""), startedMs: now(),
+  });
   return id;
 }
 
 export function closeSshSession(id, { reason = "", now = Date.now } = {}) {
-  getDb().prepare("UPDATE ssh_sessions SET ended_ms = ?, end_reason = ? WHERE id = ? AND ended_ms IS NULL").run(now(), String(reason || "").slice(0, 200), String(id || ""));
+  endSshSession(String(id || ""), now(), String(reason || "").slice(0, 200));
 }
 
 /** A daemon restart drops every brokered session (the byte pipe ran through the daemon); say so in the rows. */
 export function closeOrphanSshSessions(reason = "daemon restart", { now = Date.now } = {}) {
-  return getDb().prepare("UPDATE ssh_sessions SET ended_ms = ?, end_reason = ? WHERE ended_ms IS NULL").run(now(), reason).changes;
+  return endOpenSshSessions(now(), reason);
 }
 
 export function listSshSessions({ slug = "", live = true, limit = 50 } = {}) {
-  const where = [];
-  const args = [];
-  if (slug) { where.push("slug = ?"); args.push(slug); }
-  if (live) where.push("ended_ms IS NULL");
-  const sql = `SELECT * FROM ssh_sessions${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY started_ms DESC LIMIT ?`;
-  return getDb().prepare(sql).all(...args, Math.max(1, Math.min(500, Number(limit) || 50))).map((row) => ({
+  return sshSessions({ slug, live, limit: Math.max(1, Math.min(500, Number(limit) || 50)) }).map((row) => ({
     id: row.id, userId: row.user_id, slug: row.slug, channelId: row.channel_id, fingerprint: row.fingerprint, client: row.client,
     container: row.container, startedAt: Number(row.started_ms), endedAt: row.ended_ms == null ? null : Number(row.ended_ms), endReason: row.end_reason || "",
   }));

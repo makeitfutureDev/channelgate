@@ -34,7 +34,11 @@ import { userReplyMentionsEnabled } from "../config/user-preferences.js";
 // construction; the remaining guards (one in flight per pair, a per-hour cap per pair and per
 // source channel, a turn-time ceiling) bound a chatty origin thread.
 import { randomUUID } from "node:crypto";
-import { getDb, toJson, fromJson } from "../db/index.js";
+import { toJson, fromJson } from "../db/index.js";
+import {
+  agentMessageById, agentMessagesInStatus, recentAgentMessages, insertAgentMessage, saveAgentMessageProgress,
+  countAgentMessagesOfPairSince, countAgentMessagesInFlight, countAgentMessagesOfSourceSince,
+} from "./agent-mail-store.ts";
 import { getChannelEntry, getChannelMeta, getUser, listChannels, defaultChannelMeta } from "../config/store.js";
 import { agentPrincipal } from "../config/api-principal.js";
 import { effectiveMeta } from "./effective-meta.js";
@@ -124,40 +128,38 @@ function rowToRecord(row) {
 }
 
 export function getAgentMessage(id) {
-  return rowToRecord(getDb().prepare("SELECT * FROM agent_messages WHERE id = ?").get(String(id || "")));
+  return rowToRecord(agentMessageById(String(id || "")));
 }
 
 export function listAgentMessages({ status = "", limit = 50 } = {}) {
   const take = Math.max(1, Math.min(500, Number(limit) || 50));
   const rows = status
-    ? getDb().prepare("SELECT * FROM agent_messages WHERE status = ? ORDER BY created_ms DESC LIMIT ?").all(status, take)
-    : getDb().prepare("SELECT * FROM agent_messages ORDER BY created_ms DESC LIMIT ?").all(take);
+    ? agentMessagesInStatus(status, take)
+    : recentAgentMessages(take);
   return rows.map(rowToRecord);
 }
 
 function insert(record) {
   const { id, fromChannelId, fromSlug, fromThreadKey, requestedBy, toChannelId, toSlug, toThreadKey = "", status, createdMs, updatedMs, ...data } = record;
-  getDb().prepare(`INSERT INTO agent_messages (id, from_channel_id, from_slug, from_thread_key, requested_by, to_channel_id, to_slug, to_thread_key, status, created_ms, updated_ms, data)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, fromChannelId, fromSlug, fromThreadKey, requestedBy, toChannelId, toSlug, toThreadKey, status, createdMs, updatedMs, toJson(data));
+  insertAgentMessage({ id, fromChannelId, fromSlug, fromThreadKey, requestedBy, toChannelId, toSlug, toThreadKey, status, createdMs, updatedMs, data: toJson(data) });
 }
 
 function update(record, patch = {}) {
   if (patch.status && !STATUSES.includes(patch.status)) throw new Error(`unknown agent message status ${patch.status}`);
   Object.assign(record, patch, { updatedMs: Date.now() });
   const { id, fromChannelId, fromSlug, fromThreadKey, requestedBy, toChannelId, toSlug, toThreadKey = "", status, createdMs, updatedMs, ...data } = record;
-  getDb().prepare("UPDATE agent_messages SET to_thread_key = ?, status = ?, updated_ms = ?, data = ? WHERE id = ?")
-    .run(toThreadKey, status, updatedMs, toJson(data), id);
+  saveAgentMessageProgress({ id, toThreadKey, status, updatedMs, data: toJson(data) });
   return record;
 }
 
 function countPair({ fromThreadKey, toChannelId, sinceMs }) {
-  return getDb().prepare("SELECT count(*) AS n FROM agent_messages WHERE from_thread_key = ? AND to_channel_id = ? AND created_ms >= ? AND status <> 'refused'").get(fromThreadKey, toChannelId, sinceMs).n;
+  return countAgentMessagesOfPairSince(fromThreadKey, toChannelId, sinceMs);
 }
 function countInFlight({ fromThreadKey, toChannelId }) {
-  return getDb().prepare("SELECT count(*) AS n FROM agent_messages WHERE from_thread_key = ? AND to_channel_id = ? AND status IN ('queued', 'running', 'answered', 'awaiting_origin')").get(fromThreadKey, toChannelId).n;
+  return countAgentMessagesInFlight(fromThreadKey, toChannelId);
 }
 function countSource({ fromChannelId, sinceMs }) {
-  return getDb().prepare("SELECT count(*) AS n FROM agent_messages WHERE from_channel_id = ? AND created_ms >= ? AND status <> 'refused'").get(fromChannelId, sinceMs).n;
+  return countAgentMessagesOfSourceSince(fromChannelId, sinceMs);
 }
 
 // Can a reply be brought back to this session? A real Slack thread (or a key derived from one),

@@ -1,6 +1,5 @@
 // Durable owner-scoped device registration and single-use incoming-call invitations.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { getDb } from "../../db/index.js";
 import { getIosCallConfig, getVoiceCallConfig } from "../../config/settings.js";
 import { getChannelMeta, getChannelEntry, getUser } from "../../config/store.js";
 import { isAuthorized } from "../modes.js";
@@ -10,9 +9,16 @@ import { platformOfConversation } from "../../platforms/ids.js";
 import { postNotice } from "../../platforms/notify.js";
 import { logEvent } from "../../util/logger.js";
 import { pushConfigReady, sendVoipPush, type PushConfig, type PushDevice, type PushResult } from "./apns.ts";
+import {
+  releaseStaleNoticeClaims, missExpiredRingingCalls, failStuckAcceptingCalls, deleteSettledCallsBefore,
+  dueScheduledCalls, ringScheduledCall, failRingingCall, abandonNoticesOfCallsRungBefore, callsWithNoticeDue,
+  claimCallNotice, settleCallNotice, releaseCallNotice, listOwnerDevices, deviceByToken, saveDevice,
+  deleteOwnerDevice, cancelScheduledCall, ownerDeviceForApp, countOwnerCallsSince, ownerPendingOrRecentCall,
+  inIncomingCallAdmission, insertIncomingCall, ownerPushDevices, deleteRejectedDevice, ringingCallByToken,
+  answerRingingCall, markCallAccepted, failIncomingCall, ownerCallSummaries,
+} from "./incoming-store.ts";
+import type { Invitation } from "./incoming-store.ts";
 
-type DeviceRow = PushDevice & { id: string; owner_id: string; bundle_id: string; name: string; last_seen_ms: number };
-type Invitation = { id: string; owner_id: string; channel_id: string; thread_ts: string; token_hash: string; title: string; status: string; expires_ms: number; ring_ms: number; created_ms: number; call_id: string; notice_claim_ms: number };
 export interface InviteTarget { ownerId: string; channelId: string; threadTs: string }
 export interface DeviceInput { platform?: unknown; kind?: unknown; token?: unknown; bundleId?: unknown; environment?: unknown; name?: unknown }
 export interface RegisteredDevice { id: string; name: string; bundleId: string; environment: "sandbox" | "production"; lastSeen: number }
@@ -66,65 +72,57 @@ export function createIncomingCalls(deps: Dependencies = {}): IncomingCallServic
   });
   const targetOf = (row: Invitation): InviteTarget => ({ ownerId: row.owner_id, channelId: row.channel_id, threadTs: row.thread_ts });
   function expire() {
-    const db = getDb();
-    db.prepare("UPDATE incoming_calls SET notified=0 WHERE notified=2 AND notice_claim_ms<?").run(now() - 60_000);
-    db.prepare("UPDATE incoming_calls SET status='missed' WHERE status='ringing' AND expires_ms<=?").run(now());
-    db.prepare("UPDATE incoming_calls SET status='failed' WHERE status='accepting' AND expires_ms<?").run(now() - 60_000);
-    db.prepare("DELETE FROM incoming_calls WHERE created_ms<? AND status NOT IN ('scheduled','ringing','accepting') AND notified=1").run(now() - 7 * 86400_000);
+    releaseStaleNoticeClaims(now() - 60_000);
+    missExpiredRingingCalls(now());
+    failStuckAcceptingCalls(now() - 60_000);
+    deleteSettledCallsBefore(now() - 7 * 86400_000);
   }
   async function flushNotices() {
     expire();
-    const due = getDb().prepare("SELECT * FROM incoming_calls WHERE status='scheduled' AND ring_ms<=? ORDER BY ring_ms LIMIT 20").all(now()) as unknown as Invitation[];
+    const due = dueScheduledCalls(now());
     for (const row of due) {
       // Claim before asynchronous checks, so two processes cannot deliver the same schedule.
       const token = randomBytes(32).toString("base64url");
-      if (!getDb().prepare("UPDATE incoming_calls SET status='ringing',token_hash=?,expires_ms=? WHERE id=? AND status='scheduled'").run(digest(token), now() + 45_000, row.id).changes) continue;
+      if (!ringScheduledCall(row.id, digest(token), now() + 45_000)) continue;
       try {
         if (now() - row.ring_ms > 60_000 || !(await authorize(targetOf(row)))) throw error("Scheduled call expired or access ended.");
         await deliver(row.id, targetOf(row), row.title, token);
-      } catch { getDb().prepare("UPDATE incoming_calls SET status='failed' WHERE id=? AND status='ringing'").run(row.id); }
+      } catch { failRingingCall(row.id); }
     }
-    const db = getDb();
     // Give up on a notice that has been tried and is still failing long after its call: the row
     // becomes ordinary history (and is swept with it) instead of being retried for ever.
-    const abandoned = db.prepare(`UPDATE incoming_calls SET notified=1 WHERE notified=0 AND notice_claim_ms>0
-      AND status IN ('declined','missed','failed') AND ring_ms<? RETURNING *`).all(now() - NOTICE_GIVE_UP_MS) as unknown as Invitation[];
+    const abandoned = abandonNoticesOfCallsRungBefore(now() - NOTICE_GIVE_UP_MS);
     for (const row of abandoned) void logEvent("incoming_call_notice_abandoned", { channel: row.channel_id, author: row.owner_id, invitation: row.id, outcome: row.status });
     // notice_claim_ms is the last attempt. Untried notices go first, so stuck ones cannot starve them.
-    const rows = db.prepare(`SELECT * FROM incoming_calls WHERE notified=0 AND status IN ('declined','missed','failed')
-      AND (notice_claim_ms=0 OR ?-notice_claim_ms>=MIN(?,MAX(?,notice_claim_ms-ring_ms))) ORDER BY notice_claim_ms LIMIT 50`)
-      .all(now(), NOTICE_RETRY_MAX_MS, NOTICE_RETRY_MIN_MS) as unknown as Invitation[];
+    const rows = callsWithNoticeDue(now(), NOTICE_RETRY_MAX_MS, NOTICE_RETRY_MIN_MS);
     for (const row of rows) {
-      if (!db.prepare("UPDATE incoming_calls SET notified=2,notice_claim_ms=? WHERE id=? AND notified=0").run(now(), row.id).changes) continue;
-      try { await notify(row, row.status); db.prepare("UPDATE incoming_calls SET notified=1 WHERE id=?").run(row.id); }
-      catch { db.prepare("UPDATE incoming_calls SET notified=0 WHERE id=?").run(row.id); }
+      if (!claimCallNotice(row.id, now())) continue;
+      try { await notify(row, row.status); settleCallNotice(row.id); }
+      catch { releaseCallNotice(row.id); }
     }
   }
   function listDevices(ownerId: string): RegisteredDevice[] {
     // Tokens and token hashes never appear in a listing response.
-    return getDb().prepare("SELECT id, name, bundle_id AS bundleId, environment, last_seen_ms AS lastSeen FROM user_devices WHERE owner_id=? ORDER BY last_seen_ms DESC").all(ownerId) as unknown as RegisteredDevice[];
+    return listOwnerDevices(ownerId);
   }
   function registerDevice(ownerId: string, input: DeviceInput) {
     const c = config();
     const token = typeof input.token === "string" ? input.token.toLowerCase() : "";
     if (!ownerId || input.platform !== "ios" || input.kind !== "voip" || input.bundleId !== c.bundleId
         || !/^[a-f0-9]{32,512}$/.test(token) || token.length % 2 || typeof input.environment !== "string" || !["sandbox", "production"].includes(input.environment)) throw error("Invalid iPhone registration.");
-    const db = getDb();
-    const old = db.prepare("SELECT id, owner_id FROM user_devices WHERE token=? AND bundle_id=? AND environment=?").get(token, c.bundleId, String(input.environment)) as { id: string; owner_id: string } | undefined;
+    const old = deviceByToken(token, c.bundleId, String(input.environment));
     const id = old?.id || randomUUID();
     if ((!old || old.owner_id !== ownerId) && listDevices(ownerId).length >= 10) throw error("Remove an old device before registering another.", 429);
     const name = typeof input.name === "string" ? input.name.trim().slice(0, 80) : "iPhone";
-    db.prepare(`INSERT INTO user_devices(id,owner_id,token,bundle_id,environment,name,created_ms,last_seen_ms) VALUES(?,?,?,?,?,?,?,?)
-      ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id, name=excluded.name, last_seen_ms=excluded.last_seen_ms`)
-      .run(id, ownerId, token, c.bundleId, String(input.environment), name, now(), now());
+    saveDevice({ id, ownerId, token, bundleId: c.bundleId, environment: String(input.environment), name, createdMs: now(), lastSeenMs: now() });
     return { ok: true, id };
   }
   function removeDevice(ownerId: string, id: string) {
-    getDb().prepare("DELETE FROM user_devices WHERE owner_id=? AND id=?").run(ownerId, id);
+    deleteOwnerDevice(ownerId, id);
     return { ok: true };
   }
   function cancel(ownerId: string, id: string) {
-    getDb().prepare("UPDATE incoming_calls SET status='cancelled',notified=1 WHERE owner_id=? AND id=? AND status='scheduled'").run(ownerId, id);
+    cancelScheduledCall(ownerId, id);
     return { ok: true };
   }
   // Every refusal that needs no write. The approval gate asks it BEFORE posting a card; request()
@@ -137,12 +135,11 @@ export function createIncomingCalls(deps: Dependencies = {}): IncomingCallServic
     if (typeof title !== "string" || !title.trim() || title.length > 160) throw error("Give a call reason of 1–160 characters.");
     if (!Number.isInteger(inMinutes) || inMinutes < 0 || inMinutes > 10080) throw error("Delay must be 0–10080 whole minutes.");
     expire();
-    if (!getDb().prepare("SELECT 1 FROM user_devices WHERE owner_id=? AND bundle_id=?").get(target.ownerId, c.bundleId)) throw error("No iPhone registered. Sign in to the iPhone app and enable incoming calls.", 409);
+    if (!ownerDeviceForApp(target.ownerId, c.bundleId)) throw error("No iPhone registered. Sign in to the iPhone app and enable incoming calls.", 409);
   }
   function admitRate(ownerId: string): void {
-    const db = getDb();
-    const recent = db.prepare("SELECT COUNT(*) AS n FROM incoming_calls WHERE owner_id=? AND created_ms>?").get(ownerId, now() - 3600_000) as { n: number };
-    const active = db.prepare("SELECT id FROM incoming_calls WHERE owner_id=? AND (status IN ('scheduled','ringing','accepting') OR created_ms>?)").get(ownerId, now() - 60_000);
+    const recent = countOwnerCallsSince(ownerId, now() - 3600_000);
+    const active = ownerPendingOrRecentCall(ownerId, now() - 60_000);
     if (active || recent.n >= 10) throw error("An incoming call is pending or the call limit was reached. Try later.", 429);
   }
   async function preflight(target: InviteTarget, title: string, inMinutes = 0) {
@@ -151,24 +148,21 @@ export function createIncomingCalls(deps: Dependencies = {}): IncomingCallServic
   }
   async function request(target: InviteTarget, title: string, inMinutes = 0) {
     await admissible(target, title, inMinutes);
-    const db = getDb();
     // Serialize admission with an immediate transaction: concurrent runs cannot ring twice.
     const id = randomUUID(), token = randomBytes(32).toString("base64url");
-    db.exec("BEGIN IMMEDIATE");
-    try {
+    inIncomingCallAdmission(() => {
       admitRate(target.ownerId);
-      db.prepare("INSERT INTO incoming_calls(id,owner_id,channel_id,thread_ts,token_hash,title,status,created_ms,expires_ms,ring_ms) VALUES(?,?,?,?,?,?,?,?,?,?)")
-        .run(id, target.ownerId, target.channelId, target.threadTs, inMinutes ? "" : digest(token), title.trim(), inMinutes ? "scheduled" : "ringing", now(), inMinutes ? 0 : now() + 45_000, now() + inMinutes * 60_000);
-      db.exec("COMMIT");
-    } catch (e) { db.exec("ROLLBACK"); throw e; }
+      insertIncomingCall({ id, ownerId: target.ownerId, channelId: target.channelId, threadTs: target.threadTs, tokenHash: inMinutes ? "" : digest(token),
+        title: title.trim(), status: inMinutes ? "scheduled" : "ringing", createdMs: now(), expiresMs: inMinutes ? 0 : now() + 45_000, ringMs: now() + inMinutes * 60_000 });
+    });
     if (inMinutes) return { ok: true, id, delivered: 0, scheduledAt: now() + inMinutes * 60_000, expiresAt: 0 };
     const delivered = await deliver(id, target, title.trim(), token);
     return { ok: true, id, delivered, scheduledAt: 0, expiresAt: now() + 45_000 };
   }
   async function deliver(id: string, target: InviteTarget, title: string, token: string) {
-    const db = getDb(), c = config();
+    const c = config();
     if (!pushConfigReady(c) || !voiceEnabled()) throw error("Incoming calls are disabled.", 503);
-    const devices = db.prepare("SELECT * FROM user_devices WHERE owner_id=? AND bundle_id=?").all(target.ownerId, c.bundleId) as unknown as DeviceRow[];
+    const devices = ownerPushDevices(target.ownerId, c.bundleId);
     let delivered = 0;
     await Promise.all(devices.map(async device => {
       try {
@@ -177,12 +171,12 @@ export function createIncomingCalls(deps: Dependencies = {}): IncomingCallServic
         if (result.status === 200) delivered++;
         else if (result.status === 410 || result.reason === "BadDeviceToken" || result.reason === "DeviceTokenNotForTopic") {
           // Delete only this registration, and only if ownership still matches.
-          db.prepare("DELETE FROM user_devices WHERE id=? AND owner_id=?").run(device.id, target.ownerId);
+          deleteRejectedDevice(device.id, target.ownerId);
         }
       } catch { /* Never expose APNs credentials, tokens or raw transport errors. */ }
     }));
     if (!delivered) {
-      db.prepare("UPDATE incoming_calls SET status='failed' WHERE id=? AND status='ringing'").run(id);
+      failRingingCall(id);
       throw error("Apple did not accept the incoming call. Check APNs configuration and device registration.", 502);
     }
     return delivered;
@@ -190,10 +184,9 @@ export function createIncomingCalls(deps: Dependencies = {}): IncomingCallServic
   async function claim(ownerId: string, token: string, status: "accepting" | "declined") {
     if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw error("Call invitation is unavailable.", 404);
     expire();
-    const db = getDb();
-    const row = db.prepare("SELECT * FROM incoming_calls WHERE owner_id=? AND token_hash=? AND status='ringing' AND expires_ms>?").get(ownerId, digest(token), now()) as unknown as Invitation | undefined;
+    const row = ringingCallByToken(ownerId, digest(token), now());
     if (!row || !(await authorize(targetOf(row)))) throw error("Call invitation is unavailable.", 404);
-    if (!db.prepare("UPDATE incoming_calls SET status=? WHERE id=? AND status='ringing' AND expires_ms>?").run(status, row.id, now()).changes) throw error("Call invitation was already handled.", 409);
+    if (!answerRingingCall(row.id, status, now())) throw error("Call invitation was already handled.", 409);
     return row;
   }
   async function accept<T extends { id: string }>(ownerId: string, token: string, start: (target: InviteTarget, reason: string) => Promise<T>): Promise<T> {
@@ -201,10 +194,10 @@ export function createIncomingCalls(deps: Dependencies = {}): IncomingCallServic
     const row = await claim(ownerId, token, "accepting");
     try {
       const call = await start(targetOf(row), row.title);
-      getDb().prepare("UPDATE incoming_calls SET status='accepted',call_id=?,notified=1 WHERE id=?").run(call.id, row.id);
+      markCallAccepted(row.id, call.id);
       return call;
     } catch (e) {
-      getDb().prepare("UPDATE incoming_calls SET status='failed' WHERE id=?").run(row.id);
+      failIncomingCall(row.id);
       throw e;
     }
   }
@@ -225,5 +218,5 @@ export function incomingCalls(): IncomingCallService { return singleton ||= crea
 export function __setIncomingCallsForTests(service?: IncomingCallService): void { singleton = service; }
 
 export function getIncomingCallList(ownerId: string): IncomingCallSummary[] {
-  return getDb().prepare("SELECT id, title, status, created_ms AS createdAt, ring_ms AS scheduledAt FROM incoming_calls WHERE owner_id=? ORDER BY created_ms DESC LIMIT 30").all(ownerId) as unknown as IncomingCallSummary[];
+  return ownerCallSummaries(ownerId);
 }
