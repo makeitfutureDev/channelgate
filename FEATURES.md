@@ -8473,11 +8473,15 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   turn's connection when both are on the same one, otherwise that system's live connection; when
   it is not connected nothing is posted and the cooldown is not spent), and the run is authored
   by the failing turn's author there, as before. The card names the failed conversation — a
-  Slack channel reference on Slack, otherwise the chat system and the conversation's name — and
+  Slack channel reference on Slack, otherwise the chat system and the conversation's name
+  (people choose that name, so it is cut to 80 characters and reduced to plain words: no Slack
+  control sequence, link, mention or emphasis survives, and the prompt calls it untrusted) — and
   links the failed thread only where the chat system has permanent thread links (a connector's
   optional `threadLink()`, today Slack's); Teams and Google Chat cards carry no link. The prompt
   names the conversation's chat system. Replies in the diagnosis thread continue its session, on
-  Teams and Google Chat without a mention (the card is one of the bot's own posts).
+  Teams and Google Chat without a mention (the card is one of the bot's own posts). In a
+  conversation without real threads a reply that quotes the card continues the session only for
+  the person the diagnosis ran as; anyone else's starts a fresh one.
   → TEST-PLAN: Engines; Self-diagnosis on every chat system.
 
 ## Environment secrets: three scopes

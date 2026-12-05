@@ -21917,6 +21917,7 @@ turn being reviewed):
   `googlechat`.
 - [ ] Slack unchanged. In a private Slack QA channel repeat the first case. Pass: the same notice
   and the same `run_start` / `run_done` / `memory_review` rows as before this change.
+
 ## Self-diagnosis on every chat system (INTAKE-1, RUN-5, 2026-12-05)
 
 A failed live run on Microsoft Teams or Google Chat opens the same root-cause thread as on Slack,
@@ -21930,7 +21931,10 @@ in the channel named by Settings → `errorDiagnosisChannel`, under the same rul
   no cooldown; a second failure inside the half hour opens nothing; a failure inside a diagnosis
   thread is not diagnosed; with the dev channel on a chat system that is not connected nothing is
   posted or spent, and once it is connected the card goes there (a conversation name cannot carry
-  a Slack broadcast into it); the hook never rejects and does nothing while the setting is empty.
+  a Slack broadcast into it); a name written as a Slack link, a user-group or channel reference,
+  a Markdown link or a mention tag reaches the card and the prompt as plain words, and the prompt
+  marks it untrusted; the card is remembered as an own post bound to the diagnosis session and
+  its author; the hook never rejects and does nothing while the setting is empty.
 - [x] Unit (`test/conversation-turn-forced-exit.test.ts`): the Teams and Google Chat turn hands a
   shown failure to the diagnosis once, and never a turn that ended on the harness-switch card, a
   turn the daemon's exit ended, or a stopped or steered turn.
