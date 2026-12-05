@@ -590,7 +590,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   process, so a test offers the model lists the registry ships and never this machine's own
   account's; the runner fails if a test touched the real home),
   `fixtures/` (fake engines, plugins, a fake runtime backend), and two `*.live.test.js` files that
-  self-skip unless `CG_LIVE_CONTAINER=1` / `CG_LIVE_PLUGIN_CONTAINER=1`.
+  self-skip unless `CG_LIVE_CONTAINER=1` / `CG_LIVE_PLUGIN_CONTAINER=1`. The page tests that
+  drive a real Chromium are gated on `CG_BROWSER_MODULE` and skip in `npm test`:
+  `npm run test:browser` (`scripts/run-browser-tests.ts`, and the `browser` job in CI) finds
+  Playwright and Chromium and runs them, and fails when it finds none.
 - `~/.channelgate/` — the runtime root (`gateway.db`, `config/` (with `egress-ca/`),
   `channels/<platform>/<slug>/` metadata mirrors, `logs/`, `run/mcp.sock` + `run/egress-ca.pem`
   (the trust bundle), `eg/<12 hex>/egress.sock` (per-channel egress sockets), `run-tmp/`,

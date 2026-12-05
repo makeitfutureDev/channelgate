@@ -115,10 +115,6 @@ export async function prepareDirectoryVerifier({ createdBy, channelId }, {
   };
 }
 
-export async function verifyDirectoryChannel({ entry, createdBy, channelId }, dependencies) {
-  return (await prepareDirectoryVerifier({ createdBy, channelId }, dependencies))(entry);
-}
-
 export function nextAgentDirectoryRefreshDelay(at = Date.now()) {
   const next = new Date(at);
   next.setHours(3, 0, 0, 0);

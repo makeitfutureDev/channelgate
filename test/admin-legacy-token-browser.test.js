@@ -36,7 +36,7 @@ test("API shows only an existing organization token, masks it and revokes the di
   const field = card.locator("input");
   await page.getByText("No channel tokens yet.", { exact: false }).waitFor();
   assert.equal(await card.isVisible(), false);
-  assert.equal(await page.locator("#view-api").getByText(/organization-wide/i).count(), 0);
+  assert.equal(await page.locator("#view-api").getByText(/organization-wide token/i).count(), 0);
   assert.equal(await page.locator("#view-settings").getByText(/deprecated organization-wide key/i).count(), 0);
 
   const stored = "mock-gateway-token-7129";

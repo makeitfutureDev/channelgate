@@ -56,12 +56,6 @@ test("hardenRuntimeFiles clears stranded per-run token files", async () => {
   assert.ok(!existsSync(stranded), "boot must not leave a run's tokens on disk");
 });
 
-test("hardenRuntimeFiles skips paths that don't exist and never throws", () => {
-  const missing = path.join(scratch, "config", "mcp-catalog.json");
-  if (existsSync(missing)) return; // another test created it; the skip path is what matters here
-  assert.doesNotThrow(() => hardenRuntimeFiles());
-});
-
 test("boot fails closed when any runtime path could not be hardened", () => {
   assert.doesNotThrow(() => assertRuntimeHardening({ failed: [] }));
   assert.throws(

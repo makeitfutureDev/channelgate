@@ -61,6 +61,43 @@
   Chat settings engine uses it in place of its two door facts. A session's rows are read before
   a plan awaits anything, and every door compares the rows as stored with the ones a change was
   made on.
+- Internal (tests): `npm run test:browser` runs the page tests that drive a real Chromium
+  (`scripts/run-browser-tests.ts`; 59 files that every other run skipped, because nothing set
+  `CG_BROWSER_MODULE`). It finds Playwright and Chromium, fails in one line when either is
+  missing, and CI runs it in a new `browser` job with the Playwright version pinned in
+  `containers/versions.json`. Two page tests that had gone stale unnoticed were corrected: the
+  Activity test that expected a stored Done to hide running work (the rule changed on
+  2026-11-28), and the API page test that rejected a sentence the protocol hardening added to
+  the reference. `npm run test:live-container` now includes `test/session-carry.live.test.js`.
+- Internal (tests): the gaps the 2026-12-05 test audit named are closed with tests that run the
+  shipped code, each one checked to fail when the behaviour is broken. Authority first: every
+  control-plane tool that answers with an approval card is held, from the gate table itself, to
+  asking for that card with Auto on; the skill-source tools refuse a member and a manager by
+  name; the tool list over the real control socket; the user, channel and direct-message
+  listings with live tokens stored; the bot-token Slack tools pinned to the signed channel; a
+  person's own SSH access for a user named in an admins-only conversation. Three security
+  properties that were held by matching source text are now held by behaviour: a turn's liveness
+  window (`test/turn-liveness-window.test.ts`), a file swapped for a symlink between resolving
+  and opening (`test/file-explorer-swap-race.test.ts`) and the homes an engine's runner is
+  handed and its process is started with, in a container and in a direct-host `/sudo` thread
+  (`test/run-engine-homes.test.ts`). The rest covers Microsoft Teams and Google Chat where only
+  Slack was tested: the session audit row of a typed `/effort` and of the Teams Model card,
+  stored-author refusals of schedules and loops, a conversation archived by a removal, reply
+  buttons when the member list cannot be read, and the empty-result sentence.
+- Internal (tests): `npm run test:security-coverage` holds nine more areas to a coverage floor,
+  each set just under what was measured on 2026-12-05 (lines/branches/functions): control-plane
+  98/86/96, egress 89/80/88, approvals 89/63/74, run-api 63/69/62, unattended-authority
+  100/80/84, host-boundary 82/83/89, ssh 94/79/83, settings-layer 99/90/98, chat-endpoints
+  98/82/83. The product license plane (`src/ee/`) is under no floor: that is the owner's call.
+- Internal (tests): tests that no longer told anything were removed, each after a search proved
+  nothing else depends on it. Unused code went with its tests (three Teams card builders and the
+  Teams guide text nothing sends); five wrappers that only tests called were deleted and their
+  tests now call the real function (the reply menu rule, the agent directory verifier, the
+  thread completion inspection, the Claude provider error, the member roster of the admin page);
+  tests and assertions whose only claim was that a removed thing is absent are gone; so are two
+  tests that re-ran `npm run check:static` on the repository, one duplicated container destroy
+  test, five restated lines of a per-chat-system twin and two tests that asserted next to
+  nothing. No product behaviour changed.
 - Changed (admin dashboard): the conversation editor refuses an effort the chosen model does not
   take (`effort "none" is not supported by the selected Codex model`); such a pairing used to be
   stored and ignored when the conversation ran. With a model chosen the editor already offers

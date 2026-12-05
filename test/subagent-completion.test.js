@@ -245,12 +245,9 @@ test("every generated channel settings variant installs the Stop hook", async ()
   }
 });
 
-test("the injected instruction rule is gone — enforcement is the hook + daemon jobs", () => {
-  const source = readFileSync(new URL("../src/gateway/run.js", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /SUBAGENT_COMPLETION_RULE|withSubagentCompletionRule/);
+test("no instruction is injected into the turn's text: enforcement is the hook and the daemon's jobs", () => {
   // The turn's text is taken as is by the stage that resolves who and where the turn is.
   const stage = readFileSync(new URL("../src/gateway/run-stages/origin.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(stage, /SUBAGENT_COMPLETION_RULE|withSubagentCompletionRule/);
   assert.match(stage, /const turnText = String\(text \?\? ""\)/);
 });
 

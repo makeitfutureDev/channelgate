@@ -54,10 +54,6 @@ export async function loadChannelGuestRoster(request, channelId, listedIds = [])
   return { items: channelGuestItems(result.members, listedIds), members: result.members, notes, complete: result.complete !== false, platformLabel: label };
 }
 
-export async function loadChannelGuestOptions(request, channelId, listedIds = []) {
-  return (await loadChannelGuestRoster(request, channelId, listedIds)).items;
-}
-
 // What the page says while the roster loads, and under the list: named for the conversation's
 // own chat system (the channel list carries `platformLabel`).
 export function channelGuestLoadingText(platformLabel) {

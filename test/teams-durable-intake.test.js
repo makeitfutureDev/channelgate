@@ -198,7 +198,11 @@ test("queued Teams activities recover raw attachments and resolver closures afte
   assert.equal(typeof onWorking, "function", "the turn can record its visible working message on its own row");
 });
 
-test("ambiguous running Teams work receives a routed interruption notice and never reruns", async t => {
+// A row left `running` with no turn mark is intake that never reached an engine turn (a command, a
+// handler cut short). Only a started turn is re-run once after a restart
+// (durable-inbox-restart-rerun, teams-restart-recovery); this one may have had effects nobody can
+// confirm, so the conversation is told and nothing runs again.
+test("Teams intake interrupted before its turn started receives a routed interruption notice and is not rerun", async t => {
   const appId = randomUUID(), notices = [], remembered = [];
   const body = activity(appId, { conversation: { id: "19:channel;messageid=root-1", conversationType: "channel" } });
   seed(appId, body, "running");
@@ -291,7 +295,9 @@ test("Teams intake preserves same-session FIFO and runs independent channel root
   assert.deepEqual(received, ["first", "other root", "second"]);
 });
 
-test("actual process exit recovers accepted queued Teams work and notices interrupted running work", async t => {
+// The first activity's handler never starts an engine turn (the child's `onMessage` only hangs),
+// so its row carries no turn mark: the notice, not the one re-run a started turn gets.
+test("actual process exit recovers accepted queued Teams work and notices intake interrupted before its turn started", async t => {
   const appId = randomUUID(), first = activity(appId), pending = activity(appId), delivered = [], notices = [];
   // The child shares only this test's scratch database. It accepts two verified activities,
   // holds the first turn and exits after the second receives its acknowledgement.

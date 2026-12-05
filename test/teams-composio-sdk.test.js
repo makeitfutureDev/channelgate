@@ -17,26 +17,23 @@ const TENANT = "6F1C2A3B-1111-4222-8333-944455556666";
 const AUTHOR = "29:1AbC-dEf_GhIjKlMnOp";
 const CHANNEL = "teams:19:Q3plan@thread.tacv2";
 
-test("Teams authors and conversations get tenant-scoped Composio identities; Slack ones are unchanged", () => {
-  assert.equal(composioIdentity({ workspaceId: "T1", kind: "user", id: "U1" }), "slack:T1:user:U1");
-  assert.equal(composioIdentity({ workspaceId: "T1", kind: "channel", id: "C1" }), "slack:T1:channel:C1");
+// That Slack identities are unchanged beside these is asserted once, for all three chat systems,
+// in test/googlechat-composio-sdk.test.js.
+test("Teams authors and conversations get tenant-scoped Composio identities", () => {
   assert.equal(composioIdentity({ workspaceId: TENANT, kind: "user", id: AUTHOR }), `msteams:${TENANT.toLowerCase()}:user:${AUTHOR}`);
   assert.equal(composioIdentity({ workspaceId: TENANT, kind: "channel", id: CHANNEL }), `msteams:${TENANT.toLowerCase()}:channel:19:Q3plan@thread.tacv2`);
   assert.equal(composioSubjectPlatform({ kind: "user", id: AUTHOR }), "msteams");
-  assert.equal(composioSubjectPlatform({ kind: "channel", id: "C1" }), "slack");
   assert.throws(() => composioIdentity({ workspaceId: "T1", kind: "user", id: AUTHOR }), /Microsoft Teams tenant/, "a Slack team never stands in for a tenant");
   assert.throws(() => composioIdentity({ workspaceId: TENANT, kind: "channel", id: "teams:19:x y" }), /Microsoft Teams channel identifier/);
   assert.throws(() => composioIdentity({ workspaceId: TENANT, kind: "channel", id: "teams:" }), /Microsoft Teams channel identifier/);
   assert.throws(() => composioIdentity({ workspaceId: TENANT, kind: "user", id: "29:a/b" }), /invalid Composio (workspace|user) identifier/, "not a Teams id falls back to Slack rules and fails them");
 });
 
-test("the workspace of a Teams subject is the configured tenant, of a Slack subject the Slack team", () => {
+test("the workspace of a Teams subject is the configured tenant", () => {
   saveSettings({ teamsTenantId: TENANT });
   assert.equal(composioWorkspaceId({ kind: "user", id: AUTHOR, slackTeamId: "T1" }), TENANT);
   assert.equal(composioWorkspaceId({ kind: "channel", id: CHANNEL }), TENANT);
-  assert.equal(composioWorkspaceId({ kind: "user", id: "U1", slackTeamId: "T1" }), "T1");
   assert.match(composioWorkspaceMissing({ kind: "channel", id: CHANNEL }), /Microsoft Teams tenant ID/);
-  assert.match(composioWorkspaceMissing({ kind: "channel", id: "C1" }), /Slack workspace/);
 });
 
 function fakeClient(calls) {

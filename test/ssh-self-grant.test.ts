@@ -246,6 +246,61 @@ for (const [label, prefix, platform, origin, person] of SURFACES) {
   }
 }
 
+// The role the conversations above do not have: a conversation only admins talk in, where an
+// approved user was NAMED on its list (so they may talk there) and manages nothing. Being named
+// admits them; it does not make them a manager.
+for (const [label, prefix, platform, origin, person] of SURFACES) {
+  for (const manageAccess of ["admins", "custom"]) {
+    test(`${label}: an approved user named in an admins-only conversation (managed by ${manageAccess === "admins" ? "admins" : "a named list"}) asks for their own SSH access and gets the manager card`, async () => {
+      const c = await conversation(prefix, platform, origin, person);
+      const named = person("member", 9000 + counter);
+      await store.setUser(named, { name: "Nia Named", approved: true, isAdmin: false });
+      await store.patchChannelMeta(c.slug, { access: "admins", allowedUsers: [named], manageAccess, managers: manageAccess === "custom" ? [c.people.manager] : [] });
+      const approvals: any[] = [];
+      for (const engine of ["claude", "codex"]) {
+        const t = await turn(c, named, engine, approvals);
+        try {
+          const answer = await t.call("grant_channel_ssh");
+          assert.match(answer, AWAITING, engine);
+          assert.match(answer, /Nothing has changed yet/);
+          assert.match(await t.call("show_channel_ssh"), /You are not granted here/);
+          // Someone else's access is not theirs to give.
+          assert.match(await t.call("grant_channel_ssh", { user: c.people.admin }), /Only this channel's managers \(or an admin\) can run `grant_channel_ssh`/);
+        } finally { await t.close(); }
+      }
+      assert.equal(approvals.length, 2, "one card per request");
+      for (const body of approvals) {
+        assert.deepEqual([body.toolName, body.approvalType, body.requiredTier, body.authorId, body.durableAction.requesterTier], ["grant_channel_ssh", "agent", "manage", named, ""]);
+        assert.match(body.toolInput.details, /^Give Nia Named SSH access to THIS channel's container\?/);
+      }
+      assert.deepEqual(await c.sshUsers(), [], "nothing is granted before a click");
+
+      // Their own click decides nothing; an approved user who was not named is not admitted at all.
+      const own = await click(approvals[0], named);
+      assert.equal(own.ok, false);
+      assert.match(own.error, /Only one of this channel's managers \(or an admin\) can approve this/);
+      const outsider = await turn(c, c.people.member, "claude", approvals);
+      try { assert.match(await outsider.call("grant_channel_ssh"), /You are not allowed in this channel\. No approval card was posted and nothing was changed/); } finally { await outsider.close(); }
+      assert.equal(approvals.length, 2);
+      assert.deepEqual(await c.sshUsers(), []);
+
+      // Whoever manages this conversation clicks: applied for the named person.
+      const approver = manageAccess === "custom" ? c.people.manager : c.people.admin;
+      const applied = await click(approvals[0], approver);
+      assert.equal(applied.ok, true, applied.error);
+      assert.deepEqual(await c.sshUsers(), [named]);
+      assert.ok(approvedRows(c.slug).some((row: any) => row.author === named && row.approvedBy === approver));
+
+      // Taken off the list before the second card is clicked: that saved call applies nothing.
+      await store.patchChannelMeta(c.slug, { allowedUsers: [], sshUsers: [] });
+      const lapsed = await click(approvals[1], c.people.admin);
+      assert.equal(lapsed.ok, false);
+      assert.match(lapsed.error, /requester is no longer authorized in this channel/);
+      assert.deepEqual(await c.sshUsers(), []);
+    });
+  }
+}
+
 test("a direct message's owner needs nobody; the tool itself refuses a non-manager's grant that skipped the card", async () => {
   const owner = "U_SSH_DM_OWNER";
   await store.setUser(owner, { name: "Dee Owner", approved: true, isAdmin: false });

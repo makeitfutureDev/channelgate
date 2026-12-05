@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Dedicated coverage floors for the four security-sensitive areas. Each area runs independently,
+// Dedicated coverage floors for the security-sensitive areas. Each area runs independently,
 // so excellent coverage in ordinary UI code cannot hide a regression in an authorization boundary.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -119,6 +119,88 @@ const areas = [
   // re-based on measured reality for scripts/update-runner.mjs (58/74/57 on 2026-08-08); the
   // transactional heavy paths are live-update-exercised, not unit-covered. Raise as tests grow.
   { name: "updates", floor: [55, 70, 52], include: ["src/gateway/update-state.js", "scripts/update-runner.mjs"], tests: ["test/update-state.test.js", "test/update-runner.test.js", "test/update-smoke.test.js", "test/update-entrypoints.test.js", "test/update-marker.test.js", "test/update-script.test.js"] },
+  // ── Added 2026-12-05 ──────────────────────────────────────────────────────────────────────
+  // Nine areas whose modules decide authority and whose tests existed with no floor under them.
+  // Each floor is set just under what was measured that day (the three numbers in each comment
+  // are lines/branches/functions as this script runs the area). Read the three together, as the
+  // settings-generator note above explains: a branch % that falls while lines and functions
+  // climb is new code being reached. Raise a floor as tests appear; never lower one to pass.
+  // src/ee/ (the product license plane) is deliberately under no floor here: adding one is a
+  // change to that directory's rules and needs the owner.
+  //
+  // The gate in front of every control-plane tool: who is offered a tool, who may call it, which
+  // calls wait for a card and for whom. Measured 98.4/86.1/96.3.
+  {
+    name: "control-plane", floor: [96, 83, 92],
+    include: ["src/mcp/gateway-server.js", "src/mcp/tool-audience.ts", "src/gateway/control-plane-approvals.js"],
+    tests: ["test/gateway-tool-audience.test.ts", "test/mcp-control-plane-approval.test.js", "test/control-plane-approvals.test.js", "test/gateway-mcp-authz.test.js", "test/unvouched-run-standing.test.ts",
+      "test/control-plane-cards-auto-mode.test.ts", "test/skill-source-tools-refusal.test.ts", "test/mcp-socket-tool-listing.test.ts"],
+  },
+  // The egress proxy's decisions: the destination policy, the placeholder swap rules and grants,
+  // liveness, the response scrubber, the gateway's own address, a secret's approved hosts.
+  // Measured 89.3/80.3/87.6; grants.js (74/66/57) and the branches of liveness.js and
+  // secret-host-approvals.js (61 and 62) are what hold the area down.
+  {
+    name: "egress", floor: [87, 77, 84],
+    include: ["src/gateway/egress/rules.js", "src/gateway/egress/policy.js", "src/gateway/egress/grants.js", "src/gateway/egress/scrub.js", "src/gateway/egress/liveness.js",
+      "src/gateway/egress/self-destination.ts", "src/gateway/egress/catalog-rules.js", "src/gateway/secret-host-approvals.js"],
+    tests: ["test/egress-ca.test.js", "test/egress-connect.test.js", "test/egress-decode.test.ts", "test/egress-forwarder.test.js", "test/egress-grants.test.js", "test/egress-hosts.test.js",
+      "test/egress-policy.test.js", "test/egress-private-hosts.test.js", "test/egress-proxy-hardening.test.js", "test/egress-proxy.test.js", "test/egress-rules.test.js", "test/egress-run.test.js",
+      "test/egress-scrub.test.js", "test/egress-secret-approval.test.js", "test/egress-self-destination.test.ts", "test/egress-service.test.js", "test/egress-supabase-shape.test.ts",
+      "test/capability-liveness.test.js", "test/turn-liveness-window.test.ts"],
+  },
+  // One decision path for every approval: tiers, scopes, replay, the click bound to its card,
+  // single-use browser links. Measured 89.4/63.4/74.0; direct-permission-requests.ts
+  // (72/38/25) is the least covered file of the nine areas.
+  {
+    name: "approvals", floor: [87, 60, 70],
+    include: ["src/gateway/approvals.ts", "src/gateway/approval-requests.js", "src/gateway/approval-link-tokens.js", "src/gateway/direct-permission-requests.ts", "src/web/approval-links.js"],
+    tests: ["test/approvals-layer.test.js", "test/approvals-api.test.js", "test/approval-links.test.js", "test/durable-approvals.test.js", "test/approval-click-mismatch.test.ts"],
+  },
+  // The HTTP run API and the key that is an admin credential. Measured 62.8/69.2/62.3:
+  // api-runs.js is 55/66/55, its run lifecycle is exercised by the live gates more than by units.
+  {
+    name: "run-api", floor: [60, 66, 59],
+    include: ["src/gateway/api-runs.js", "src/web/auth.js"],
+    tests: ["test/run-api.test.js", "test/api-tokens.test.js", "test/api-runs-admission.test.js", "test/admin-auth-http.test.js"],
+  },
+  // Authority nobody is watching: a stored author's standing at the moment an unattended turn
+  // starts, the credential tools, a person's own SSH access, a conversation's shared accounts.
+  // Measured 99.7/79.7/84.2.
+  {
+    name: "unattended-authority", floor: [97, 76, 80],
+    include: ["src/gateway/stored-author.ts", "src/gateway/credential-tools.ts", "src/gateway/ssh-self-grant.ts", "src/gateway/channel-connections.ts"],
+    tests: ["test/stored-author-automation.test.ts", "test/stored-author-edges.test.ts", "test/stored-author-automation-platforms.test.ts", "test/credential-tools.test.ts",
+      "test/ssh-self-grant.test.ts", "test/channel-connections.test.ts"],
+  },
+  // What a container can reach on the host: shared files, no-follow writes, the additional
+  // folders, the masks over the operator's home. Measured 82.4/82.9/88.6; safe-fs.js is
+  // 47/64/33 under these four tests (its other callers' tests are not in this list).
+  {
+    name: "host-boundary", floor: [80, 79, 85],
+    include: ["src/gateway/shared-files.ts", "src/gateway/safe-fs.js", "src/gateway/extra-folders.js", "src/runtimes/container/operator-home-masks.ts"],
+    tests: ["test/shared-files.test.ts", "test/extra-folders.test.js", "test/operator-home-credential-masks.test.js", "test/container-bind-boundary.test.js"],
+  },
+  // SSH into a channel container: key, user, channel, grant, then the session. Measured
+  // 94.2/79.3/83.0.
+  {
+    name: "ssh", floor: [92, 76, 80],
+    include: ["src/gateway/ssh-broker.js", "src/gateway/ssh-access.js"],
+    tests: ["test/ssh-broker.test.js", "test/ssh-access.test.js", "test/ssh-session.test.js"],
+  },
+  // Who may change which setting, through which door. Measured 99.1/90.4/98.0.
+  {
+    name: "settings-layer", floor: [97, 87, 95],
+    include: ["src/gateway/settings/authority.ts", "src/gateway/settings/service.ts", "src/gateway/settings/registry.ts"],
+    tests: ["test/settings-layer.test.ts", "test/settings-runtime.test.ts", "test/settings-api.test.ts"],
+  },
+  // The two unauthenticated chat endpoints' proof of sender: the Teams token verification and
+  // the Google Chat sender pin. Measured 98.5/82.3/83.3.
+  {
+    name: "chat-endpoints", floor: [96, 79, 80],
+    include: ["src/platforms/msteams/verify.js", "src/platforms/googlechat/sender-pin.ts"],
+    tests: ["test/platform-teams.test.js", "test/googlechat-webhook.test.js"],
+  },
 ];
 
 // A floor over a file that no longer exists passes VACUOUSLY (empty report = 100%), so a rename

@@ -167,14 +167,6 @@ export function teamsHelpTopicText(name, activationReactions) {
   const topic = id && helpTopics(activationReactions).find(item => item.id === id);
   return topic ? topicText(topic).join('\n\n') : null;
 }
-// Every topic, in card order: what the native card contains.
-export function teamsHelpGuideText(activationReactions) {
-  return [
-    `**${TITLE}**`, INTRO, '**Get started**', ...QUICK_START,
-    '**Useful commands**', ...SHORTCUTS, COMMAND_HINT,
-    ...helpTopics(activationReactions).flatMap(topicText),
-  ].join('\n\n');
-}
 
 // `spacing` is left at the Adaptive Card default (Default): spelling it out on every row cost
 // about 1.7 KB of the card's 24 KB budget.

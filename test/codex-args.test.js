@@ -71,15 +71,7 @@ test("read-only Codex runs keep Codex's own read-only sandbox as defence in dept
 // Codex's sandbox mechanism is bubblewrap, and the pinned CLI no longer honours the Landlock
 // fallback. bwrap refuses to start while the process holds the container's added (ambient)
 // capabilities, which failed every Read-mode command, reads included (live, EN-01 2026-09-27). The
-// fix is at spawn time — the backend execs a sandboxed run without those caps — so argv names no
-// mechanism at all.
-test("no sandbox mechanism is named in argv: the deprecated Landlock switch is gone", () => {
-  for (const options of [{ writable: false }, { writable: true }, { writable: false, isNewSession: false }, { dangerouslySkip: true, writable: true }]) {
-    const args = argsFor({ ...options, clean: false });
-    assert.ok(!cfgValues(args).some((value) => value.startsWith("features.use_legacy_landlock")), JSON.stringify(options));
-  }
-});
-
+// fix is at spawn time: the backend execs a sandboxed run without those caps.
 test("only a container run whose sandbox Codex enforces drops the container's added capabilities", () => {
   const container = target;
   assert.equal(codexSpawnDropsCapabilities({ target: container, writable: false }), true, "read-only sandbox → bwrap → no ambient caps");

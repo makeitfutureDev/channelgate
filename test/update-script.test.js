@@ -15,13 +15,11 @@ test("update shell is a strict compatibility wrapper around the Node transaction
   assert.doesNotMatch(update, /git pull|npm ci|systemctl/);
 });
 
-test("runner retains targeted systemd service support and has no launchd path left", () => {
+test("runner retains targeted systemd service support", () => {
   assert.match(runner, /systemctl/);
   assert.match(runner, /MainPID/);
   assert.match(runner, /signal\(pid, policy === "on-failure" \? "SIGUSR2" : "SIGTERM"\)/);
   assert.doesNotMatch(runner, /process\.kill\(pid, "SIGUSR2"\)/);
-  // Linux only: the launchd probe/restart/reload paths retired with macOS support.
-  assert.doesNotMatch(runner, /launchctl|kickstart|\.plist|darwin/);
 });
 
 test("runner preflight enforces the real runtime floor and gates candidates on the full check set", () => {

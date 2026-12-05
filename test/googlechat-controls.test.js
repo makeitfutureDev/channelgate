@@ -132,7 +132,7 @@ test('working-only progress adds no detailed replies and authenticated requester
   assert.ok(!formatChatOutbound('Done', { requester: { id: 'users/a"b' } }).text.includes('chat-user'), 'a malformed id adds no mention');
 });
 
-test('unapproved intake records only trusted Chat identity so managers can select a scoped guest', async () => {
+test('unapproved intake records only the trusted Chat identity: the roster can match the person, and nobody can name them a member until an admin approves them', async () => {
   const { createIngest } = await import('../src/platforms/ingest.js');
   const f = await fixture();
   f.connector.recordUser = f.controls.recordUser;
@@ -144,8 +144,21 @@ test('unapproved intake records only trusted Chat identity so managers can selec
   assert.equal((await getUser('newguest@example.com')).googleChatUserName, 'users/newguest');
   f.connector.api.listMembers = async () => [{ id: f.message.raw.senderName, name: 'Owner' }, { id: 'users/newguest', name: 'Guest' }, { id: 'users/unknown', name: 'Unknown' }];
   const current = await googleChatWorkspaceContext({ channelId: f.message.conversationId, ownerId: f.owner, slug: f.entry.slug }, { connector: f.connector });
+  // `selectable` says only that the roster entry is matched to an identity the gateway knows.
   assert.ok(current.members.some(member => member.id === 'newguest@example.com' && member.selectable));
   assert.ok(current.members.some(member => member.id === 'users/unknown' && !member.selectable));
+  // Matched is not approved: the person is no user, so the shared write every settings door ends
+  // in refuses to name them, and admits them the moment an organization admin has approved them.
+  const { notApprovedUserIds } = await import('../src/config/store.js');
+  const { changeChannelSettings } = await import('../src/config/channel-settings-service.ts');
+  assert.equal((await getUser('newguest@example.com')).approved, false);
+  assert.deepEqual(notApprovedUserIds(current.members.filter(member => member.selectable).map(member => member.id)), ['newguest@example.com']);
+  const name = () => changeChannelSettings({ channelId: f.message.conversationId, slug: f.entry.slug, actor: f.owner, source: 'googlechat_settings', patch: { allowedUsers: ['newguest@example.com'] } });
+  await assert.rejects(name(), /^Error: newguest@example\.com is not an approved ChannelGate user, so a conversation's named members cannot include them/);
+  assert.deepEqual((await getChannelMeta(f.entry.slug)).allowedUsers || [], []);
+  await setUser('newguest@example.com', { approved: true });
+  await name();
+  assert.deepEqual((await getChannelMeta(f.entry.slug)).allowedUsers, ['newguest@example.com']);
 });
 
 test('control errors explain policy privately and never leak host paths or Google response bodies', async () => {
