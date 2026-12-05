@@ -20,6 +20,8 @@ export function validateConnector(connector) {
   for (const method of REQUIRED_METHODS) {
     if (typeof connector[method] !== "function") throw new TypeError(`ChatConnector ${connector.platform} missing ${method}()`);
   }
+  // Optional: the permanent link to a thread, only on a chat system that has such links.
+  if (connector.threadLink != null && typeof connector.threadLink !== "function") throw new TypeError(`ChatConnector ${connector.platform} threadLink must be a function`);
   // Optional read-only discovery provider. Capability and live provider are both necessary;
   // disconnected/null connectors deliberately have no provider, even on a capable platform.
   if (connector.agentDirectory) {

@@ -104,7 +104,7 @@ async function ensureUserKnown(message) {
 // `harnessSwitch` is the surface's "ask before switching harness" card ({ available, notice },
 // harness-switch-choice.ts). Without one, or while it cannot take a click, a turn fails over
 // automatically whatever the setting says: asking where nobody can answer would strand the thread.
-export function createIngest({ connector, log = console, run = runMessage, onCommand = null, voice = prepareVoiceAttachments, controls = createConversationControls(), queueNotice = null, queueMemoryReview = null, harnessSwitch = null } = {}) {
+export function createIngest({ connector, log = console, run = runMessage, onCommand = null, voice = prepareVoiceAttachments, controls = createConversationControls(), queueNotice = null, queueMemoryReview = null, diagnoseRunError = null, harnessSwitch = null } = {}) {
   const adapter = platformOr(connector?.platform);
 
   // `fork` is set only by the daemon's own fork runner (a thread fork's opening request, authored
@@ -354,7 +354,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         ? harnessSwitch.notice : null;
       return processTurn(conversationTurn({
         connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation, onWorking, interruptedWorking,
-        rememberReply, replyMenu, reply, queueMemoryReview, askHarnessSwitch, harnessReplay: replay,
+        rememberReply, replyMenu, reply, queueMemoryReview, diagnoseRunError, askHarnessSwitch, harnessReplay: replay,
       }));
     }
   };

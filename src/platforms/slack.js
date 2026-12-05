@@ -108,6 +108,12 @@ export function createSlackConnector(client, { capabilities, teamId = "" } = {})
 
     threadFor: (threadKey) => slackThreadFor(threadKey),
     supportsThreads: () => true,
+    // The permanent link to a thread (optional on a connector: a chat system without permanent
+    // thread links leaves it out, and callers then go without a link).
+    async threadLink({ conversationId, threadKey } = {}) {
+      const res = await client.chat.getPermalink({ channel: conversationId, message_ts: threadKey });
+      return res?.permalink || "";
+    },
     directory: () => getDirectory(client).catch(() => ({ map: new Map(), maxWords: 1 })),
   });
 }

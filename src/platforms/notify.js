@@ -114,15 +114,23 @@ export async function postDirectMessage(target, { userId, text, blocks = null, c
   return postNotice(connector, { conversationId, text, blocks, clientMessageId, ownPost: false });
 }
 
-// Resolve readiness for the destination surface. An unrelated Slack outage must never hold a
-// Chat/Teams result, and a Slack client must never receive a namespaced foreign conversation id.
-export function automationTarget(slackManager, conversationId) {
+// What a post into `conversationId` goes through, given the client the caller already holds: that
+// client when it belongs to the conversation's chat system, otherwise that system's live
+// connector when it is ready. Null when the destination is not connected. The ONE readiness rule
+// for unattended posts — `automationTarget` and the self-diagnosis both resolve through it.
+export function deliveryTargetFor(client, conversationId) {
   const platform = platformOfConversation(conversationId);
-  // Keep native Slack delivery (menus, images, trusted prefixes and permalink APIs) on its
-  // WebClient path even when Slack also registers a live connector for directory reads.
-  const client = slackManager?.snapshot?.().connected ? slackManager.getClient?.() : null;
   if (asConnector(client)?.platform === platform) return client;
   const live = liveConnector(platform);
   if (live && live.ready?.() !== false) return live;
   return null;
+}
+
+// Resolve readiness for the destination surface. An unrelated Slack outage must never hold a
+// Chat/Teams result, and a Slack client must never receive a namespaced foreign conversation id.
+export function automationTarget(slackManager, conversationId) {
+  // Keep native Slack delivery (menus, images, trusted prefixes and permalink APIs) on its
+  // WebClient path even when Slack also registers a live connector for directory reads.
+  const client = slackManager?.snapshot?.().connected ? slackManager.getClient?.() : null;
+  return deliveryTargetFor(client, conversationId);
 }

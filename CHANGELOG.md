@@ -2,6 +2,13 @@
 
 ## 0.7.1 — in development
 
+- Self-diagnosis: with a diagnosis channel set in Settings, a failed request on Microsoft Teams
+  or Google Chat now opens the same 🩺 root-cause thread there as a failed Slack request does,
+  under the same rules (one per half hour, never for a usage limit, a sign-in problem, an outage
+  or a request you stopped, and it proposes a fix without applying one). The card names the chat
+  system and the conversation; for now it links the failed thread on Slack only. The diagnosis
+  channel may be on any connected chat system. Slack is unchanged.
+
 - Restarts: a request that was being worked on when the gateway restarted is now picked up again
   on Microsoft Teams and Google Chat, as it already was on Slack. The thread says "I was
   interrupted by a gateway restart… picking it back up now" and the answer follows in the same

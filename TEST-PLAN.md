@@ -21911,14 +21911,61 @@ turn being reviewed):
   `run_done` rows, and no `memory_review` row or notice.
 - [ ] Failed run. In a QA space pin a model the license does not serve (`/model` → an invalid
   name, this thread only) and send a request. Pass: the error reply arrives and the Audit feed
-  shows `run_start` then `run_error` with the harness named; no self-diagnosis thread is expected
-  on Teams or Google Chat (still Slack-only).
+  shows `run_start` then `run_error` with the harness named; no self-diagnosis thread is opened
+  (a rejected model is provider account state, on every chat system).
 - [ ] Refused message (engine-independent: nothing runs). From an account that is not approved,
   message the app in a Slack DM and in a Google Chat space. Pass: both get the refusal text and
   the Audit feed shows one `unauthorized_message` row each, with `platform` `slack` and
   `googlechat`.
 - [ ] Slack unchanged. In a private Slack QA channel repeat the first case. Pass: the same notice
   and the same `run_start` / `run_done` / `memory_review` rows as before this change.
+
+## Self-diagnosis on every chat system (INTAKE-1, RUN-5, 2026-12-05)
+
+A failed live run on Microsoft Teams or Google Chat opens the same root-cause thread as on Slack,
+in the channel named by Settings → `errorDiagnosisChannel`, under the same rules.
+
+- [x] Unit (`test/diagnosis-platforms.test.ts`): Slack's card, permalink and prompt are unchanged
+  word for word and the findings are threaded under the card; a failed Google Chat turn and a
+  failed Teams turn (driven through the real ingest) post the 🩺 card in the dev conversation
+  through its connector, name the chat system and the conversation, carry no link, and run the
+  diagnosis as the failing author with origin `diagnosis`; a usage limit posts nothing and spends
+  no cooldown; a second failure inside the half hour opens nothing; a failure inside a diagnosis
+  thread is not diagnosed; with the dev channel on a chat system that is not connected nothing is
+  posted or spent, and once it is connected the card goes there (a conversation name cannot carry
+  a Slack broadcast into it); a name written as a Slack link, a user-group or channel reference,
+  a Markdown link or a mention tag reaches the card and the prompt as plain words, and the prompt
+  marks it untrusted; the card is remembered as an own post bound to the diagnosis session and
+  its author; the hook never rejects and does nothing while the setting is empty.
+- [x] Unit (`test/conversation-turn-forced-exit.test.ts`): the Teams and Google Chat turn hands a
+  shown failure to the diagnosis once, and never a turn that ended on the harness-switch card, a
+  turn the daemon's exit ended, or a stopped or steered turn.
+- [x] Unit (`test/diagnosis-skip.test.js`): unchanged and passing.
+
+Live acceptance (not yet executed). Run each case once with Claude and once with Codex as the
+failing conversation's harness; the harness of the diagnosis run is the dev channel's own.
+Fixture for all: Settings → `errorDiagnosisChannel` set to the private gateway development
+channel (its work folder is the repository), no diagnosis in the last 30 minutes.
+- [ ] Google Chat failure. In a private QA space, send `@<app> run the isolated hard-kill
+  lifecycle fixture once` (the controlled engine fixture that exits 137 mid-tool). Pass: the
+  thread gets the failure reply; within a minute the dev channel shows "🩺 Run error in the Google
+  Chat conversation "<space name>" — `<error>`. Diagnosing…" with NO thread link, then a reply in
+  that thread with a root cause and a proposed fix and no applied change (`git status` in the
+  repository is clean); the Audit feed shows `run_error` then `diagnosis_run` for the space.
+- [ ] Microsoft Teams failure. Wait out the cooldown, repeat in a private QA team channel. Pass:
+  as above with "the Microsoft Teams conversation "<channel name>"".
+- [ ] Cooldown and recursion. Within 30 minutes of a card, fail another turn on either system.
+  Pass: its thread gets the failure reply and no second card appears. Reply inside the diagnosis
+  thread and make that turn fail: no card.
+- [ ] Not a failure. In a QA space: stop a running turn (`stop`); send a second message that
+  steers a running turn; drive the harness into a usage limit with "ask before switching harness"
+  on. Pass: "Stopped.", the steer notice and the choice card respectively, and no 🩺 card.
+- [ ] Dev channel on another chat system than the failure, and disconnected. Disconnect the dev
+  channel's chat system in Settings, fail a Teams turn. Pass: no card anywhere and no
+  `diagnosis_run` row; reconnect and fail again: the card appears (the cooldown was not spent).
+- [ ] Slack unchanged. Fail a turn in a private Slack QA channel. Pass: the card reads "🩺 *Run
+  error in #<channel>* — `<error>` (failed thread). Diagnosing…" with a working link, as before.
+
 ## Ask before switching harness on Teams and Google Chat (INTAKE-1, RUN-5, 2026-12-05)
 
 Automated: `node scripts/run-tests.mjs test/harness-switch-choice.test.js

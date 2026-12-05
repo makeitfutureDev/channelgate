@@ -59,8 +59,7 @@ import { assertQuestionAccess } from "../gateway/question-access.js";
 import { refreshQuestionCard } from "./questions.js";
 import { clearStoppedTurn, formatStoppedTurnContext, saveStoppedTurn, takeStoppedTurn } from "../gateway/stopped-turns.js";
 import { isMemorySaveTool } from "../gateway/channel-memory.js";
-import { logRunDone, logRunError, logRunStart, logUnauthorizedMessage, queueTurnMemoryReview } from "../gateway/turn-hooks.ts";
-import { maybeDiagnoseRunError } from "../gateway/diagnosis.js";
+import { diagnoseTurnRunError, logRunDone, logRunError, logRunStart, logUnauthorizedMessage, queueTurnMemoryReview } from "../gateway/turn-hooks.ts";
 import { composeVoicePrompt, isAudioFile, resolveAudioTranscripts } from "../gateway/transcribe.js";
 import { postVoiceTranscripts } from "./voice-transcripts.js";
 import { formatUpdateResult, startUpdate } from "../gateway/updater.js";
@@ -1925,8 +1924,7 @@ const slackMessages = {
           // Self-diagnosis (Settings → errorDiagnosisChannel): open a thread in the dev channel
           // asking Claude to root-cause this failure. Fire-and-forget — it must never delay or
           // fail the error path; the module itself rate-limits and refuses recursion.
-          maybeDiagnoseRunError({ client, err, channelId: event.channel, slug: entry.slug, threadKey, authorId: event.user })
-            .catch((e) => console.warn("[diagnosis] failed:", e.message));
+          diagnoseTurnRunError({ client, err, channelId: event.channel, slug: entry.slug, threadKey, authorId: event.user });
         }
       }
     } finally {

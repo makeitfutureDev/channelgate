@@ -1,7 +1,7 @@
 // What every foreground chat turn records and starts around its run, written ONCE for every chat
 // system: the run audit events the admin Audit feed reads (`run_start`, `run_done`, `run_error`),
-// the `unauthorized_message` event of a refused message, and the background memory review a
-// delivered answer may queue. Slack's pipeline (src/slack/message-pipeline.js) and the Teams and
+// the `unauthorized_message` event of a refused message, the background memory review a
+// delivered answer may queue, and the self-diagnosis a failed run may open. Slack's pipeline (src/slack/message-pipeline.js) and the Teams and
 // Google Chat turn (src/platforms/conversation-turn.ts) both call in here, so a surface cannot
 // drift from the others by forgetting one of them.
 //
@@ -10,6 +10,7 @@
 import { logEvent } from "../util/logger.js";
 import { runFailureDiagnostics } from "../util/process-outcome.js";
 import { maybeQueueMemoryReview } from "./memory-review.js";
+import { maybeDiagnoseRunError } from "./diagnosis.js";
 
 // The conversation, person and folder every event of a turn is filed under. `channelId` is the
 // stored conversation id (bare on Slack, namespaced elsewhere).
@@ -86,4 +87,28 @@ export function queueTurnMemoryReview(
     fetchTranscript,
     ...(noticeThreadKey !== undefined && noticeThreadKey !== threadKey ? { noticeThreadKey } : {}),
   });
+}
+
+export interface TurnRunFailure extends TurnIdentity {
+  // The failed conversation's connector or Slack client: where the link to the failed thread
+  // comes from, and what the card is posted through when the dev channel is on the same chat system.
+  client: unknown;
+  // The failed turn's session key. A failure inside a diagnosis thread is never diagnosed again.
+  threadKey: string;
+  err: unknown;
+}
+
+// After a failed foreground run the person was TOLD about: maybe open a root-cause thread in the
+// admin-configured dev channel (gateway/diagnosis.js, Settings → errorDiagnosisChannel). The
+// caller decides that this was a real, reported failure — never a stopped or steered turn, the
+// daemon's forced exit, or a turn that ended on a harness-switch card. Fire-and-forget: it never
+// delays or fails the error path, and the module rate-limits itself, refuses recursion and skips
+// provider account state. Returns the diagnosis promise (tests await it); it never rejects.
+export function diagnoseTurnRunError(
+  { client, err, channelId, slug, threadKey, authorId }: TurnRunFailure,
+  diagnose?: ((args: Record<string, unknown>) => unknown) | null,
+): Promise<void> {
+  return Promise.resolve()
+    .then(() => (diagnose ?? maybeDiagnoseRunError)({ client, err, channelId, slug, threadKey, authorId }))
+    .then(() => undefined, (e: unknown) => console.warn("[diagnosis] failed:", e && typeof e === "object" && "message" in e ? e.message : e));
 }
