@@ -2,6 +2,11 @@
 
 ## 0.7.1 — in development
 
+- Audit: saving a changed new-channel, user DM or admin DM default under Conversations →
+  Templates now records the template, changed field names and signed-in administrator. Restores
+  are recorded too; unchanged or refused saves do not create a change event. Template values and
+  credentials are never included in these events.
+
 - Voice calls: Gemini 4 Live (`gemini-4-live`) is the new default voice model. It costs the same
   as Gemini 3.8 Live and answers faster. An install that had saved 3.8 Live under Settings → Voice
   calls keeps it until an admin selects Gemini 4 Live; 3.8 Live remains available.
