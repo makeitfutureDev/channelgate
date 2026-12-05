@@ -1,7 +1,7 @@
 // Activity adds these fields only after the viewer's access to the native thread is established.
 import type { PendingTurn } from "../platforms/pending-activity.ts";
 import { platformOfConversation } from "../platforms/ids.js";
-import { slackThreadFor } from "../slack/thread-keys.js";
+import { slackThreadFor } from "../platforms/thread-keys.ts";
 import { notifyThreadChanged } from "./thread-changes.js";
 import { runQueue, turnReceipt } from "./thread-turn-owner.ts";
 import type { ThreadSnapshot } from "./thread-turn-queue.ts";

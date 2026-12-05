@@ -18,7 +18,7 @@ const { getAck, getAcks, deleteAck } = await import("../src/config/acks.js");
 const { startScheduler, tick, resetSchedulerState, runSchedule } = await import("../src/gateway/scheduler.js");
 const { setUser } = await import("../src/config/store.js");
 const { notifyMention, noticeWithMention, withNotifyMention } = await import("../src/platforms/notify-mentions.ts");
-const { deliverResult } = await import("../src/slack/deliver.js");
+const { deliverResult } = await import("../src/platforms/deliver.ts");
 
 await setUser("29:notify-owner", { name: "Nora Owner", approved: true, platform: "msteams" });
 await setUser("nora@example.com", { name: "Nora Chat", approved: true, platform: "googlechat" });

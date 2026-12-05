@@ -95,7 +95,7 @@ import { attachmentFileName, downloadSlackFiles, formatBytes, isAttachmentOnDisk
 import { footerButtons, footerText } from "./footer.js";
 import { resumeReplyForThread } from "./resume-session.js";
 import { SUDO_DISABLED_TEXT, sudoOffButton } from "./sudo-button.js";
-import { postNoticeWithMenu } from "./deliver.js";
+import { postNoticeWithMenu } from "../platforms/deliver.ts";
 import { setAssistantStatus, startProgress } from "./progress.js";
 import { renameAgentSession } from "./agent-sessions.js";
 import { codeChannelReplyTarget, isCodeChannelMeta, syncCodeChannelMeta } from "../gateway/code-channels.js";

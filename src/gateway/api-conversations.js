@@ -4,7 +4,7 @@
 import { getDb } from "../db/index.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
 import { postNotice } from "../platforms/notify.js";
-import { isSlackTs } from "../slack/thread-keys.js";
+import { isSlackTs } from "../platforms/thread-keys.ts";
 import { DEFAULT_PLATFORM } from "../platforms/registry.js";
 
 export function validateConversationKey(key) {

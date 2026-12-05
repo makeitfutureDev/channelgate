@@ -365,8 +365,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `message-pipeline.js` (Slack intake, in-thread commands, durable queue, attachment
   preparation and native delivery for the shared turn lifecycle) with `message-normalize.js`, `download.js` (`uploads/<thread>/…`),
   `util.js` (dedupe, the per-thread run queue) and `members.js`; `progress.js` (assistant status,
-  the timeline card, the heartbeat, the streamed answer), `deliver.js` (the one unattended
-  delivery path), `footer.js` (stats + Resume / Files / Secrets / Settings / file buttons),
+  the timeline card, the heartbeat, the streamed answer), `deliver.js` (Slack's rendering for
+  the unattended delivery path in `src/platforms/deliver.ts`), `footer.js` (stats + Resume / Files / Secrets / Settings / file buttons),
   `format.js` (mrkdwn), `manager.js` (live connect); the native bot-token artifacts `charts.js`,
   `tables.js`, `lists.js`, `upload.js`, `read.js`; the modals `channel-settings.js` (runtime, MCP,
   skills, secrets, access tabs), `secret-explorer.js` (list and write, never read),

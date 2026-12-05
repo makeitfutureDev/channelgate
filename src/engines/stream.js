@@ -7,7 +7,8 @@
 
 import { createClaudeAgentNames } from "./claude-agent-names.ts";
 import { isProgressReportTool, normalizeProgressReport } from "./progress-report.js";
-import { isReplyBlocksTool, normalizeReplyBlocks } from "../platforms/slack.js";
+import { isReplyBlocksTool } from "../platforms/reply-blocks.ts";
+import { normalizeReplyBlocks } from "../platforms/slack.js";
 import { isLoopTool, normalizeLoopWakeup } from "./loop-wakeup.js";
 
 const CLAUDE_PROVIDER_ERROR_MAX = 500;

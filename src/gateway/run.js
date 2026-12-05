@@ -1912,7 +1912,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     model, // configured cascade: thread → channel/DM → gateway default ("" = engine default)
     // WHERE the turn ran, for the reply footer and any delivery surface that renders a result
     // without access to the target. A plain record on purpose: results cross the unattended
-    // delivery boundary (slack/deliver.js) and must stay serializable.
+    // delivery boundary (platforms/deliver.ts) and must stay serializable.
     runtime: { backend: target.backend, isolated: isolatedRuntime, container: runtimeSignal.container, image: runtimeSignal.image },
     dangerouslySkip,
     composioMode: composio.mode,

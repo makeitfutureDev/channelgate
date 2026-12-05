@@ -9,13 +9,14 @@ import { openConfinedFile } from "../../gateway/confined-file.js";
 import { logEvent } from "../../util/logger.js";
 import { postTable } from "../../slack/tables.js";
 import { postChart } from "../../slack/charts.js";
-import { buildReplyBlocks, composeReplyInputSchema, describeReplyBlocks, chartFieldsSchema, tableFieldsSchema } from "../../slack/reply-blocks.js";
+import { buildReplyBlocks } from "../../slack/reply-blocks.js";
+import { composeReplyInputSchema, describeReplyBlocks, chartFieldsSchema, tableFieldsSchema } from "../../platforms/reply-blocks.ts";
 import { channelHistory, threadReplies } from "../../slack/read.js";
 import { downloadChannelFile, formatBytes, uploadsSubFor } from "../../slack/download.js";
 import { resolveSlackConfig } from "../../config/settings.js";
 import { effectiveWorkDir } from "../../gateway/folders.js";
 import { channelFileRoot } from "../../gateway/channel-file-root.js";
-import { slackThreadFor } from "../../slack/thread-keys.js";
+import { slackThreadFor } from "../../platforms/thread-keys.ts";
 import { platformOfConversation } from "../../platforms/ids.js";
 
 // ctx.threadKey is the RUN's session key, not necessarily a Slack thread_ts: a scheduled run uses
@@ -361,7 +362,7 @@ export function register(server, ctx) {
 
   // ── Composed replies — Block Kit attached to the FINAL answer ──────────────────
   // The handler validates and acknowledges; the daemon reads the call from the engine stream
-  // (engines/stream.js, engines/codex.js → slack/reply-blocks.js) and progress.js appends the
+  // (engines/stream.js, engines/codex.js → platforms/reply-blocks.ts, slack/reply-blocks.js) and progress.js appends the
   // blocks under the answer text on chat.stopStream. Same ack-only posture as report_progress —
   // and the same gate: only a run with a live Slack progress writer (a foreground turn, a visible
   // API run) is offered the tool, so a scheduled, background or clean run never stages blocks

@@ -10,7 +10,7 @@ import { listChannels } from "../config/store.js";
 import { getErrorDiagnosisChannel } from "../config/settings.js";
 import { logEvent, readEvents } from "../util/logger.js";
 import { recordUsage } from "./usage.js";
-import { deliverResult } from "../slack/deliver.js";
+import { deliverResult } from "../platforms/deliver.ts";
 import { postNotice } from "../platforms/notify.js";
 
 // Not every failed run is a DEFECT in this source. A provider quota, a missing or expired sign-in,
