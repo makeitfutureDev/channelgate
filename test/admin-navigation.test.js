@@ -56,15 +56,16 @@ test("admin navigation uses real links and browser history", () => {
   assert.match(app, /initialConversationRoute/);
 });
 
-test("MCP checklists show Claude and Codex together while persisting separate grants", () => {
+test("MCP checklists show one list of selected connections for every harness", () => {
   const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 
-  assert.match(app, /AVAILABLE_MCPS\s*=\s*\{\s*claude:\s*null,\s*codex:\s*null\s*\}/);
-  assert.match(app, /\/api\/mcp\/available\?engine=\$\{encodeURIComponent\(engine\)\}/);
-  assert.match(app, /for \(const engine of \["claude", "codex"\]\)/);
+  assert.match(app, /AVAILABLE_MCPS\s*=\s*\{\s*connections:\s*null\s*\}/);
+  assert.match(app, /\/api\/mcp\/available\?engine=\$\{encodeURIComponent\(list\)\}/);
+  assert.match(app, /loadMcpCatalog\("connections"\)/);
   assert.match(app, /data-mcp-engine/);
   assert.match(app, /loading MCP lists/);
-  assert.match(app, /allowedCodexMcps/);
+  assert.match(app, /allowedMcps: selectedMcpEntries\(mcpsBox, "connections"\)/);
+  assert.doesNotMatch(app, /allowedCodexMcps:/, "the retired per-harness list is never sent");
   assert.match(app, /captureMcpSelection/);
   assert.match(app, /paintAllMcpBoxes/);
 });

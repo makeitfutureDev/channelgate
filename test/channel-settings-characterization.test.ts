@@ -32,7 +32,6 @@ const CHANNEL_DEFAULTS = {
   allowedUsers: [],
   allowedMcps: [],
   allowedChannelCodexMcps: [],
-  allowedCodexMcps: [],
   skills: [],
   skillTemplate: "",
   adminMode: false,
@@ -62,7 +61,7 @@ test("a new channel's defaults are exactly these fields, values and order", () =
   const meta = defaultChannelMeta({ channelId: "C0CHAR", name: "char", type: "channel", isDM: false, platform: "slack" });
   assert.deepStrictEqual(meta, CHANNEL_DEFAULTS);
   assert.deepStrictEqual(Object.keys(meta), Object.keys(CHANNEL_DEFAULTS));
-  assert.equal(Object.keys(meta).length, 37);
+  assert.equal(Object.keys(meta).length, 36); // allowedCodexMcps retired: one list of selected connections
   // What the store writes: undefined-valued keys do not reach the row.
   assert.equal(JSON.stringify(meta), JSON.stringify(CHANNEL_DEFAULTS));
 });
@@ -98,7 +97,7 @@ test("the audited policy keys and their reporting order are exactly these", () =
     "egressPrivateHosts", "cleanMode", "skillRuntimeSwap", "approvedEngines", "monthlySpendingLimitUSD",
     "engine", "licensePool", "codexAuthSource", "model", "effort", "runtime", "workDir", "extraFolders",
     "syncDriveFolder", "access", "manageAccess", "managers", "allowedUsers", "excludedUsers", "sshUsers",
-    "allowedMcps", "allowedCodexMcps", "template", "skillTemplate", "skills",
+    "allowedMcps", "template", "skillTemplate", "skills",
   ]);
   assert.ok(Object.isFrozen(POLICY_KEYS));
 });

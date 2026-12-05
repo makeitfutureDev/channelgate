@@ -85,7 +85,7 @@ test("Claude selected names, stale URL grants and unavailable definitions are dr
   assert.deepEqual(unreadable.servers, {}, "a corrupt operator config admits nothing");
   assert.match(unreadable.rejected[0].reason, /could not be read/);
   assert.ok(!/private|do-not-print|selected-invalid/.test(JSON.stringify(unreadable)), "no config bytes or paths are disclosed");
-  assert.deepEqual(await resolveClaudeMcpConfig([], opts), { servers: {}, rejected: [] }, "no grant never loads an ambient config");
+  assert.deepEqual(await resolveClaudeMcpConfig([], opts), { servers: {}, rejected: [], unavailable: [] }, "no grant never loads an ambient config");
 });
 
 test("actual Claude launches keep settings isolation while grants add, resume, change and revoke", async () => {
