@@ -88,10 +88,6 @@ export function claudeProviderError(event, harnessLabel = "Claude") {
   return { code, kind, detail, message: detail ? `${label}: ${detail}` : label };
 }
 
-export function claudeProviderErrorMessage(event) {
-  return claudeProviderError(event)?.message || "";
-}
-
 function clip(s, n) {
   if (typeof s !== "string") return "";
   const one = s.replace(/\s+/g, " ").trim();

@@ -742,16 +742,6 @@ test("parsers: podman and docker inspect shapes, and the gone-error matcher", ()
   assert.equal(isContainerGoneError("Error: permission denied"), false);
 });
 
-test("destroy: rm always, the HOME volume only when explicitly asked", async () => {
-  const h = harness({ state: { exists: true, status: "running" } });
-  const t = target("destroy-chan");
-  await h.lifecycle.destroy(t, { reason: "rollback" });
-  assert.deepEqual(h.fake.last("rm"), ["podman", "rm", "-f", t.container.name]);
-  assert.equal(h.fake.last("volume"), null, "a rollback must never delete the channel's HOME volume");
-  await h.lifecycle.destroy(t, { volumes: true, reason: "channel deleted" });
-  assert.deepEqual(h.fake.find("volume"), [t.container.homeVolume, t.container.tmpVolumes.tmp, t.container.tmpVolumes["var-tmp"]].map((v) => ["podman", "volume", "rm", v]), "HOME and both temp volumes, one rm each");
-});
-
 test("names: install-scoped, clamped, and a foreign install label is not ours", async () => {
   const { containerName, homeVolumeName, isOurContainer, LABEL_INSTALL } = await import("../src/runtimes/container/names.js");
   const t = target("names-chan");

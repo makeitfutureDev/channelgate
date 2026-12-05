@@ -4,8 +4,11 @@ import {
   channelGuestAcceptedIds,
   channelGuestItems,
   channelGuestSavePatch,
-  loadChannelGuestOptions,
+  loadChannelGuestRoster,
 } from "../public/admin-state.js";
+
+// The rows the page paints: the roster the page loads (loadChannelGuestRoster), its items.
+const loadChannelGuestOptions = async (request, channelId, listedIds = []) => (await loadChannelGuestRoster(request, channelId, listedIds)).items;
 
 test("guest options load only from the selected channel's encoded member endpoint", async () => {
   const paths = [];

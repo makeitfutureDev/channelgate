@@ -29,6 +29,15 @@
   98/86/96, egress 89/80/88, approvals 89/63/74, run-api 63/69/62, unattended-authority
   100/80/84, host-boundary 82/83/89, ssh 94/79/83, settings-layer 99/90/98, chat-endpoints
   98/82/83. The product license plane (`src/ee/`) is under no floor: that is the owner's call.
+- Internal (tests): tests that no longer told anything were removed, each after a search proved
+  nothing else depends on it. Unused code went with its tests (three Teams card builders and the
+  Teams guide text nothing sends); five wrappers that only tests called were deleted and their
+  tests now call the real function (the reply menu rule, the agent directory verifier, the
+  thread completion inspection, the Claude provider error, the member roster of the admin page);
+  tests and assertions whose only claim was that a removed thing is absent are gone; so are two
+  tests that re-ran `npm run check:static` on the repository, one duplicated container destroy
+  test, five restated lines of a per-chat-system twin and two tests that asserted next to
+  nothing. No product behaviour changed.
 - Changed (admin dashboard): the conversation editor refuses an effort the chosen model does not
   take (`effort "none" is not supported by the selected Codex model`); such a pairing used to be
   stored and ignored when the conversation ran. With a model chosen the editor already offers

@@ -7,7 +7,9 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 const { runClaude } = await import("../src/engines/claude.js");
 const { PersistentClaudeSession } = await import("../src/engines/persistent-session.js");
-const { claudeProviderErrorMessage } = await import("../src/engines/stream.js");
+const { claudeProviderError } = await import("../src/engines/stream.js");
+// The sentence a turn fails with: the classification's message, or "" for an event that is no provider error.
+const claudeProviderErrorMessage = (event) => claudeProviderError(event)?.message || "";
 const { replaySafeFallbackKind } = await import("../src/gateway/run.js");
 
 const RESET_MESSAGE = "Claude usage limit reached: You’ve hit your session limit · resets 6am (Europe/Bucharest)";

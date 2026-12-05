@@ -10,13 +10,6 @@ const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf
 const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 const manager = readFileSync(new URL("../public/admin-licenses.js", import.meta.url), "utf8");
 
-test("the legacy channel and gateway Codex sign-in blocks are gone", () => {
-  for (const legacy of ["Connect a Codex account for this channel", "ch-codex-auth-source", "ch-auth-channel-panel", "This channel's Codex setup", 'id="gateway-codex-login"']) {
-    assert.ok(!html.includes(legacy), legacy);
-  }
-  assert.ok(!app.includes("/codex-login`"), "no channel sign-in route is called");
-});
-
 test("the runtime pane lists this channel's licenses through the one licenses manager", () => {
   const runtime = html.slice(html.indexOf('data-pane="runtime"'));
   assert.ok(runtime.includes('class="setcard ch-licenses-card"'));

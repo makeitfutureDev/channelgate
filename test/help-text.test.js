@@ -2,14 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { HELP_TEXT } from "../src/slack/help.js";
-import { TEAMS_HELP_TEXT, TEAMS_HELP_TOPICS, createTeamsHelpCard, teamsHelpGuideText, teamsHelpTopicText } from "../src/platforms/msteams/help.js";
+import { TEAMS_HELP_TEXT, TEAMS_HELP_TOPICS, createTeamsHelpCard, teamsHelpTopicText } from "../src/platforms/msteams/help.js";
 import { adaptiveCardAttachment } from '../src/platforms/msteams/cards.js';
 import { ensureTestEnv } from './helpers.js';
 ensureTestEnv();
 const { teamsAdapter } = await import('../src/platforms/msteams.js');
 
 test("Teams /help includes practical workflows and its supported commands", () => {
-  const guide = teamsHelpGuideText();
+  // Everything Teams help can send as text: the one-message guide and each `/help <topic>`.
+  const guide = [TEAMS_HELP_TEXT, ...TEAMS_HELP_TOPICS.map(topic => teamsHelpTopicText(topic))].join('\n\n');
   for (const expected of [
     '**How to use me**', '`@agent /help`', 'quote the original message', '👽 Alien',
     'Heart eyes robot', '👍 Like', 'Smile robot', '🛑 Stop sign', 'Tick button (Checkmark button)',
@@ -82,8 +83,15 @@ test('Teams help starts with a compact quick start and keeps the full guide in e
   assert.doesNotMatch(visible, /Whisper|Composio|hearteyesrobot|2705_whiteheavycheckmark/);
 
   const normalize = text => text.replace(/[`*]/g, '').split(/\s+/).filter(Boolean);
-  const expected = teamsHelpGuideText().replace('**All commands**', 'Explore the guide Select a topic to expand or collapse it. All commands');
-  assert.deepEqual(normalize(cardText(card).join(' ')), normalize(expected));
+  // The card holds every topic whole: what `/help <topic>` sends for each, in topic order.
+  const words = normalize(cardText(card).join(' ')).join(' ');
+  let from = 0;
+  for (const topic of TEAMS_HELP_TOPICS) {
+    const at = words.indexOf(normalize(teamsHelpTopicText(topic)).join(' '), from);
+    assert.ok(at >= from, `the card is missing topic ${topic}, or has it out of order`);
+    from = at + 1;
+  }
+  assert.ok(words.includes('Explore the guide Select a topic to expand or collapse it.'));
   assert.ok(!JSON.stringify(card).includes('`'), 'Commands use native monospace runs');
 });
 
@@ -160,10 +168,6 @@ test("/help describes creating files and broad UTF-8 text editing", () => {
   assert.match(HELP_TEXT, /create new files/i);
   assert.match(HELP_TEXT, /UTF-8 text files.*including `\.env`/i);
   assert.match(HELP_TEXT, /Worker\/Auto/i);
-});
-
-test("help does not advertise the removed files command", () => {
-  assert.doesNotMatch(HELP_TEXT, /\/files/);
 });
 
 test('Teams help reflects the selected activation emojis in cards and text', async () => {

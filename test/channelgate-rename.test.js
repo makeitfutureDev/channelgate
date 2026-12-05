@@ -233,10 +233,6 @@ test("every shell script parses and the service scripts carry the new identities
   for (const name of ["install-systemd.sh", "uninstall-systemd.sh"]) {
     execFileSync("bash", ["-n", path.join(scriptsDir, name)], { stdio: "pipe" });
   }
-  // Linux only: the launchd installers are gone, and nothing may bring them back by another name.
-  assert.equal(existsSync(path.join(scriptsDir, "install-launchd.sh")), false);
-  assert.equal(existsSync(path.join(scriptsDir, "uninstall-launchd.sh")), false);
-
   assert.match(systemd, /^UNIT_NAME="channelgate\.service"$/m);
   assert.match(systemd, /Environment=CHANNELGATE_DIR=\$SERVICE_HOME/);
 

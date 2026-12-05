@@ -31,13 +31,10 @@ function toolsFor(authorId, { trusted = true } = {}) {
 }
 const reply = async (tools, name, args = {}) => (await tools.get(name).handler(args)).content[0].text;
 
-test("the tool set is five, on the allowlist, and the old six are gone", () => {
+test("the tool set is five, each on the allowlist", () => {
   const names = [...toolsFor(DEV).keys()].filter((n) => n.includes("secret"));
   assert.deepEqual(names.sort(), ["allow_secret_host", "list_secrets", "remove_secret", "set_secret", "set_secret_mode"]);
   for (const name of names) assert.ok(GATEWAY_TOOL_NAMES.includes(name), `${name} on the Claude permission allowlist`);
-  for (const old of ["list_my_secrets", "list_org_secrets", "set_my_secret", "set_org_secret", "remove_my_secret", "remove_org_secret"]) {
-    assert.ok(!GATEWAY_TOOL_NAMES.includes(old), `${old} retired`);
-  }
 });
 
 test("list_secrets: one call, every scope, names only; filterable; the organization's tails only for admins", async () => {

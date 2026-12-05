@@ -191,13 +191,12 @@ test("service packages pin dedicated identities and hardened runtime boundaries"
   assert.ok(uninstall.indexOf('stop_unit_containers "$SYSTEM_DIR/$unit"') < uninstall.indexOf('rm -f "$SYSTEM_DIR/$unit"'));
   assert.ok(uninstall.indexOf('systemctl disable --now "$unit"') < uninstall.indexOf('stop_unit_containers "$SYSTEM_DIR/$unit"'));
   assert.doesNotMatch(uninstall, /podman (rm|volume)/);
-  // The npm aliases point at the systemd scripts and nothing else; the launchd ones are gone.
+  // The npm aliases point at the systemd scripts and nothing else.
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
   assert.equal(pkg.scripts["service:install"], "bash scripts/install-systemd.sh");
   assert.equal(pkg.scripts["service:uninstall"], "bash scripts/uninstall-systemd.sh");
   assert.equal(pkg.scripts["service:repair"], "bash scripts/repair-service-unit.sh");
   assert.deepEqual(Object.keys(pkg.scripts).filter((name) => name.startsWith("service:")).sort(), ["service:install", "service:repair", "service:uninstall"]);
-  assert.doesNotMatch(JSON.stringify(pkg.scripts), /launchd/);
 });
 
 test("the service entry point gates the Node version before any src module is imported", () => {
@@ -232,8 +231,6 @@ test("the entry point refuses every platform but Linux with one plain line", asy
   // The gate module must stay free of imports so the refusal never depends on a Linux-only module.
   const gate = readFileSync(path.join(root, "src/platform-gate.js"), "utf8");
   assert.doesNotMatch(gate, /^\s*import\s/m);
-  // And no launchd/macOS surface is left for the entry point to fall through to.
-  assert.doesNotMatch(readFileSync(path.join(root, "src/start.js"), "utf8"), /darwin|launchd/i);
 });
 
 test("backup fails closed and restore replaces managed directories instead of merging", () => {

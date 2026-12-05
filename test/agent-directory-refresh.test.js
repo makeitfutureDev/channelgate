@@ -5,9 +5,12 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 const {
   AGENT_DIRECTORY_METADATA_KEY, readAgentDirectoryMetadata, reconcileAgentDirectory,
-  prepareDirectoryVerifier, verifyDirectoryChannel, nextAgentDirectoryRefreshDelay,
+  prepareDirectoryVerifier, nextAgentDirectoryRefreshDelay,
   startAgentDirectoryRefresh,
 } = await import("../src/gateway/agent-directory-refresh.js");
+// One entry checked by the verifier production prepares for a search (prepareDirectoryVerifier):
+// prepared for the asker and the source conversation, then asked about one destination.
+const verifyDirectoryChannel = async ({ entry, createdBy, channelId }, dependencies) => (await prepareDirectoryVerifier({ createdBy, channelId }, dependencies))(entry);
 const { createSlackAgentDirectory } = await import("../src/slack/agent-directory.js");
 
 const at = Date.parse("2026-10-21T12:00:00Z");
