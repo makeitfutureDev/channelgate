@@ -168,15 +168,18 @@ These channel modes do not leave the container. The separate organization-admin-
 **Who changes them:** a shared conversation's mode, Auto, Lean and network switch are an
 organization admin's, on every door (Settings, the typed `/mode`, `/auto`, `/lean` and
 `/network`, the tools below); a channel manager no longer changes them. The owner of a direct
-message changes their own, except that only an organization admin switches any conversation into
-Admin mode. Skill model swap stays with the owner or a channel manager. A run nobody started (a
+message changes their own mode, Auto and Lean, except that only an organization admin switches any
+conversation into Admin mode; the network switch is an organization admin's everywhere. Skill model swap stays with the owner or a channel manager. A run nobody started (a
 schedule, a background agent, a loop tick, a memory review) never changes any of them, and a
 voice call refuses in words. A refusal ("Nothing was changed: …") is the answer: relay it, do not
 retry another way.
-- `/mode [read|worker|admin]`, `/auto [on|off]`, `/lean [on|off]`, `/network [on|off]` — typed by
-  a person on Slack, Microsoft Teams or Google Chat: with no value, show it; with one, change it.
-- `set_channel_bash` (organization admins; a direct message's owner) — Bash + file-edit tools in the working folder.
-- `set_channel_auto_mode` (organization admins; a direct message's owner) — autonomous: permission prompts auto-approved, folder
+- `/mode [read|worker|admin]`, `/auto [on|off]`, `/lean channel [on|off]`, `/network [on|off]` —
+  typed by a person on Slack, Microsoft Teams or Google Chat: with no value, show it; with one,
+  change it. Lean for one thread is not available through `/lean` (`/lean on` without `channel`
+  changes nothing); on Slack `/clean` does that.
+- `set_channel_bash` (organization admins) — Bash + file-edit tools in the working folder. Off in
+  an Admin-mode conversation leaves Admin mode: that posts an admin approval card; end your turn.
+- `set_channel_auto_mode` (organization admins) — autonomous: permission prompts auto-approved, folder
   writable. Needed for `run_in_background`.
 - `set_channel_skill_swap` (managers) — **Allow skill engine and model swapping**: a skill that
   declares `model:` in its SKILL.md may take the turn over when it is USED. Its materialized copy

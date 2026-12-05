@@ -5,16 +5,24 @@
 - Changed: a shared conversation's mode, Auto, Lean and network switch are an organization
   admin's on every door of Slack, Microsoft Teams and Google Chat; a channel manager no longer
   changes them (the Settings pages show them read-only), and on Teams and Google Chat a manager
-  can no longer switch a channel into Admin mode. A direct message's owner keeps their own; skill
-  model swap stays a manager's. Access settings stay a manager's; the approved-harness lock an
-  admin's. Every door, the agent's tools included, writes them through the settings layer; a run
-  nobody started (a schedule, a background agent, a loop) changes none of them, and the voice
-  agent refuses in words.
-- Added: `/mode`, `/auto`, `/lean` and `/network` typed commands on Slack, Microsoft Teams and
-  Google Chat: show the setting, or change it (`/auto on`).
+  can no longer switch a channel into Admin mode. A direct message's owner keeps their own mode,
+  Auto and Lean; Allow network is an organization admin's everywhere, a direct message included.
+  Skill model swap stays a manager's. Access settings stay a manager's; the approved-harness lock
+  an admin's. Every chat door and the agent's tools write them through the settings layer (the
+  admin dashboard still writes them through its own audited routes); a run nobody started (a
+  schedule, a background agent, a loop) changes none of them, and the voice agent refuses in
+  words. The agent's `set_channel_bash` and `set_channel_auto_mode` are admin tools now, and
+  shell access off in an Admin-mode conversation posts the admin approval card instead of a
+  refusal naming a card that never came.
+- Added: `/mode`, `/auto`, `/lean channel` and `/network` typed commands on Slack, Microsoft Teams
+  and Google Chat: show the setting, or change it (`/auto on`, `/lean channel on`). A bare `/mode`
+  explains the modes and whether the network switch is enforced. Lean for one thread is not built
+  yet: `/lean on` without `channel` changes nothing and says so, and `/clean` stays Slack's.
 - Fixed: at the first boot of this version, ids of people who are no ChannelGate user are removed
   once from conversations' named members and managers (leftovers of the retired guest grant),
-  with one audit row per conversation changed.
+  with one `channel_meta_changed` audit row per conversation changed (source
+  `guest-list-cleanup`) naming the lists before and after; those names disappear from the Access
+  page.
 - Changed: one rule on every door for what a conversation or a thread runs on (harness,
   license, model, effort), on Slack, Microsoft Teams and Google Chat, with Claude Code and with
   Codex. What changes for people:

@@ -173,12 +173,13 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   the rule that only `{ configured }` ever leaves it of a secret. A session that is working
   refuses nothing: the change is stored and the result says when it applies (`working`).
   `posture.ts` (mode, Auto, Lean, network, skill model swap: a shared conversation's first four
-  are an organization admin's, a direct message's its owner's, entering Admin mode always an
-  admin's; one coherent mode function writes them), `access.ts` (who may use and manage a
+  are an organization admin's, a direct message's mode, Auto and Lean its owner's, the network
+  switch and entering Admin mode always an admin's; one coherent mode function writes them), `access.ts` (who may use and manage a
   conversation, its named members and managers: a manager's, checked against the current human
   members) and `policy.ts` (the approved-harness lock: an admin's) declare the rest of a
   conversation's settings with their writers; a definition's `command` becomes a typed command
-  on every chat system (`setting-commands.ts`: `/mode`, `/auto`, `/lean`, `/network`).
+  on every chat system (`setting-commands.ts`: `/mode`, `/auto`, `/lean channel`, `/network`).
+  The admin dashboard's PUT routes still write these settings directly, not through the layer.
   `runtime.ts` declares harness, license, model and effort for a session and for a
   conversation, with their writer (`resolveSelection`, `keepWhatStillFits`, the form helpers).
   The writer holds the ONE rule every door gets, never a branch on the door and no per-door
