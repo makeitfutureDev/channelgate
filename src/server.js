@@ -319,6 +319,14 @@ async function main() {
   } catch (e) {
     console.warn(`[gateway] channel Codex accounts were not moved to licenses (they keep working as before): ${e?.message || e}`);
   }
+  // Once per install: people who are no ChannelGate user leave the conversations' named-member
+  // and manager lists (the retired guest grant). Never fatal; see the module.
+  try {
+    const { cleanGuestLists } = await import("./gateway/guest-list-cleanup.ts");
+    await cleanGuestLists();
+  } catch (e) {
+    console.warn(`[gateway] guest-list cleanup did not run: ${e?.message || e}`);
+  }
   console.log(`[gateway] runtime root: ${root}`);
   console.log(`[gateway] singleton lock: ${lock.file}`);
 

@@ -201,6 +201,12 @@ export function channelMetaRow(slug) {
   return getDb().prepare("SELECT data FROM channel_meta WHERE slug = ?").get(slug);
 }
 
+// Every stored conversation record as its raw JSON text, for a one-time pass that must tell a
+// record it cannot read from an empty one (gateway/guest-list-cleanup.ts).
+export function channelMetaRows() {
+  return getDb().prepare("SELECT slug, data FROM channel_meta ORDER BY slug").all();
+}
+
 // Conversation kinds Slack actually reports on a message event. A stored value outside this set
 // (missing, legacy, or a membership-event letter) is "unknown", and unknown is treated as PRIVATE
 // everywhere downstream (see PUBLIC_CHANNEL_TYPES in slack/app.js) — so it must never be
