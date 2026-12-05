@@ -1602,6 +1602,9 @@ conversation (see the section above). A call link is minted
 only when the conversation service admits the asking account itself to that conversation
 (approval, access policy, live membership); it opens the dashboard with the call bound to the
 thread, or to the conversation when the gateway does not index that thread.
+The sign-in page that redeems the link leaves only for this gateway's own session page, carrying
+nothing but a `call` and an optional `thread` (each plain text of at most 512 characters), so a
+Teams or Google Chat destination opens like a Slack one.
 
 **What is shown.** The feed lists the signed-in account's conversations on its own chat system
 and, per linked account, on the others; each chat system is asked through its own conversation

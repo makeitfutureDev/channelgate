@@ -33,6 +33,12 @@
   own account keeps its own list and names the one list's connections it does not hold.
 - Deprecated: `allowedCodexMcps` in an admin API save. It is still accepted for this release and
   read as part of `allowedMcps`.
+- Fixed (Microsoft Teams, Google Chat): a private call link (`/call`, or **📞 Call** under a
+  reply) opened the sign-in page and stopped at "This private link expired or is unavailable"
+  instead of the dashboard. The sign-in page accepted only a Slack-shaped call destination; it
+  now accepts the gateway's own session page with a `call` and `thread` of any chat system (the
+  server already validated them) and still refuses another origin, another path or query key, a
+  control character and a value over 512 characters.
 - Fixed: the update checks every chat transport, not only Slack. Preflight records which of
   Slack, Microsoft Teams and Google Chat are connected, and after the restart (and after a
   rollback's restart) each of them must be connected again within the same ten minutes, or the
