@@ -442,7 +442,9 @@ test("a request from a direct message is a delegated, interactive user turn that
   // The tool's status list is the service's; the tool module itself stays free of gateway code.
   assert.deepEqual([...CONVERSATION_STATUSES], [...CONVERSATION_STATUS_FILTERS]);
   const imports = (file: string) => [...source(file).matchAll(/^import[^;]*?from "([^"]+)";/gms)].map((match) => match[1]);
-  assert.deepEqual(imports("src/mcp/tools/my-conversations.ts"), ["zod", "@modelcontextprotocol/sdk/server/mcp.js"]);
+  // Its one local import is the audience declaration every tool carries, which itself imports nothing.
+  assert.deepEqual(imports("src/mcp/tools/my-conversations.ts"), ["zod", "@modelcontextprotocol/sdk/server/mcp.js", "../tool-audience.ts"]);
+  assert.deepEqual(imports("src/mcp/tool-audience.ts"), []);
   for (const file of ["src/gateway/dm-conversations.ts", "src/gateway/delegated-turn.ts", "src/gateway/conversations.ts"]) {
     assert.ok(!imports(file).some((name) => /(^|\/)slack\//.test(name)), `${file} reaches chat systems only through the conversation surface`);
   }
