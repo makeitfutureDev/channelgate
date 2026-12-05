@@ -41,6 +41,7 @@ import { acquireKeyedLock } from "../util/keyed-lock.js";
 import { logEvent } from "../util/logger.js";
 import { platformOfConversation } from "./ids.js";
 import { platformOr, platformSupports } from "./registry.js";
+import { rememberReplySession } from "./reply-sessions.js";
 import { readUiSubmission, UiSubmissionError, type UiForm, type UiNotice, type UiRawSubmission } from "./ui-intent.ts";
 
 export const QUESTION_SUBMIT_ACTION = "questions.submit";
@@ -52,6 +53,10 @@ export const QUESTION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 export const QUESTION_CLOSED_TEXT = "These questions have already been submitted or cancelled.";
 /** Slack's wording for the same refusal (gateway/question-access.js). */
 export const QUESTION_OWNER_TEXT: string = QUESTION_RESPONDER_TEXT;
+/** Slack's wording (src/slack/message-pipeline.js): the requester lost access while the answers waited. */
+export const QUESTION_ACCESS_LOST_TEXT = "The submitted answers were not run because the requester no longer has access or access could not be verified.";
+/** Only the requester's own click can be run as their message on this chat system. */
+export const QUESTION_REQUESTER_ONLY_TEXT = "Only the person who requested these questions can submit this form here. An organization admin can still cancel it.";
 /** Slack's wording (src/slack/message-pipeline.js): a typed reply cannot say which card it answers. */
 export const QUESTION_AMBIGUOUS_REPLY_TEXT = "There are multiple question cards in this thread. Please use Submit on the card you want to answer so the correct task continues.";
 // A chat system's own answer window (a Teams card action) is shorter than a slow roster read.
@@ -79,6 +84,22 @@ export interface QuestionSurface {
   show: (record: QuestionRecord, form: UiForm) => Promise<{ messageId?: string; threadKey?: string } | null | undefined>;
   /** Replaces the shared card with its outcome (best effort; the record is already settled). */
   settle: (record: QuestionRecord, notice: UiNotice) => Promise<unknown>;
+  /**
+   * Can the answers someone ELSE submits be queued as the requester's message here? Absent = yes.
+   * Asked before anything is saved, so a permanent no is a plain refusal, not a retry.
+   */
+  canContinueAs?: (record: QuestionRecord, requester: QuestionContinuation["requester"]) => boolean;
+}
+
+// A schedule's form is run only while its requester still has access: re-checked once the run
+// holds the fire's session (gateway/run.js). A refusal there is an authorization answer, not a
+// failed run — the turn says Slack's sentence and nothing is diagnosed (conversation-turn.ts).
+export class QuestionAccessLost extends Error {
+  constructor(cause?: unknown) { super(QUESTION_ACCESS_LOST_TEXT, { cause }); this.name = "QuestionAccessLost"; }
+}
+export async function verifyQuestionContinuation(record: QuestionRecord, connector: unknown): Promise<void> {
+  try { await assertQuestionAccess(record, connector); }
+  catch (error) { throw new QuestionAccessLost(error); }
 }
 
 // The `ask_questions` tool call: save the request, then show its form. → the pending record.
@@ -114,11 +135,22 @@ export async function postQuestionForm(context: QuestionContext, input: unknown,
 // The session a schedule's form belongs to when the schedule has no thread of its own: the one a
 // click or a typed reply at the card resolves to. A direct message is one session; elsewhere it is
 // the thread the card opened when the chat system has threads (its own `questionFormThread` says
-// so), and the conversation itself when it has none.
+// so). A flat group chat has neither: every message there starts a session and a quoted one
+// points back to its root (reply-sessions.js), so the card is registered as the root of the
+// session the chat system names for it (`questionFormCardSession`) and a reply QUOTING the card
+// lands there. Without that fact the form belongs to the conversation itself.
 function cardSession(channelId: string, isDM: boolean, sent: { messageId?: string; threadKey?: string }): string {
   if (isDM) return channelId;
-  const adapter = platformOr(platformOfConversation(channelId)) as { questionFormThread?: (key: string, conversationId: string) => boolean };
-  return [sent.threadKey, sent.messageId].find((key) => key && adapter.questionFormThread?.(key, channelId) === true) || channelId;
+  const adapter = platformOr(platformOfConversation(channelId)) as {
+    questionFormThread?: (key: string, conversationId: string) => boolean;
+    questionFormCardSession?: (messageId: string, conversationId: string) => string;
+  };
+  const thread = [sent.threadKey, sent.messageId].find((key) => key && adapter.questionFormThread?.(key, channelId) === true);
+  if (thread) return thread;
+  const flat = sent.messageId ? adapter.questionFormCardSession?.(sent.messageId, channelId) || "" : "";
+  if (!flat || adapter.questionFormThread?.(flat, channelId) !== true) return channelId;
+  rememberReplySession(channelId, sent.messageId, flat);
+  return flat;
 }
 
 // A settled form's shared card is replaced with its outcome. Best effort: every record here is
@@ -198,6 +230,10 @@ export async function answerQuestionForm({ action, data, read, conversationId, a
   const onBehalf = actorId !== found.authorId;
   const [requester, actor] = await Promise.all([getUser(found.authorId).catch(() => null), onBehalf ? getUser(actorId).catch(() => null) : null]) as ({ name?: string } | null)[];
   // Saved with the outcome, so the settled card and the turn both say who answered for whom.
+  // An admin's Submit that this chat system could never run as the requester: said now, plainly.
+  if (onBehalf && action === QUESTION_SUBMIT_ACTION && surface.canContinueAs?.(found, requester) === false) {
+    return { text: QUESTION_REQUESTER_ONLY_TEXT, final: false, denied: true };
+  }
   const behalf = onBehalf ? { answeredBy: actorId, answeredByName: questionPersonName(actor?.name, "an organization admin"), requesterName: questionPersonName(requester?.name, "the requester") } : {};
   const audit = (record: QuestionRecord, step: string) => Promise.resolve(auditQuestionAdminAction(record, actorId, step, { platform: surface.platform })).catch(() => {});
 

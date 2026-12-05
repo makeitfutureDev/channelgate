@@ -92,6 +92,9 @@ export function createGoogleChatQuestionControls({ connector, log = console }: {
       if (!record.messageTs || typeof connector.updateCard !== "function") return;
       await connector.updateCard({ conversationId: record.channelId, messageId: record.messageTs, card: questionNoticeChatCard(notice), text: notice.title });
     },
+    // Someone the gateway knows only by a synthetic id has no sender Google would name, so an
+    // admin's answers could never be queued as that person's message.
+    canContinueAs: (record, requester) => Boolean(requesterSender(record.authorId, requester)),
   };
   const post = (context: QuestionContext, input: unknown) => postQuestionForm(context, input, surface);
   // The gateway tool reaches the form through the live connector (src/platforms/googlechat.js).

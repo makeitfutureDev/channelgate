@@ -6,8 +6,7 @@ import { describeSelectionText } from "../gateway/license-pool.js";
 import { isStopActiveCommand } from "./stop-active-command.ts";
 import { stopActiveTurn } from "../gateway/stop-active-turn.ts";
 import { conversationTurn } from "./conversation-turn.ts";
-import { assertQuestionAccess } from "../gateway/question-access.js";
-import { QUESTION_AMBIGUOUS_REPLY_TEXT, retireQuestionFormsForReply, submittedQuestionFor } from "./question-forms.ts";
+import { QUESTION_AMBIGUOUS_REPLY_TEXT, retireQuestionFormsForReply, submittedQuestionFor, verifyQuestionContinuation } from "./question-forms.ts";
 import { AUTOMATED_ORIGINS as AUTOMATED_ORIGIN_LIST } from "../gateway/origins.ts";
 import { eligiblePendingMessage } from "./pending-activity.ts";
 import { dispatchIncomingMessage } from "../gateway/message-flow.ts";
@@ -386,7 +385,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         // A schedule's form: the run takes that fire's session, so access is checked again once
         // it holds the session, and the display thread's history is not replayed into it.
         ...(question ? { questionSubmissionId: question.id, ...(question.sessionThreadKey
-          ? { scheduledQuestion: true, verifyQuestionAccess: () => assertQuestionAccess(question, connector) } : {}) } : {}),
+          ? { scheduledQuestion: true, verifyQuestionAccess: () => verifyQuestionContinuation(question, connector) } : {}) } : {}),
       }));
     }
   };

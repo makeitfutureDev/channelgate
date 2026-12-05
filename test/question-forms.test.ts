@@ -9,11 +9,12 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const load = (name: string) => import(name);
-const { createQuestion, getQuestion, formatQuestionAnswers, cancelPendingQuestions, updateQuestion, listPendingQuestions } = await load("../src/gateway/questions.js");
+const { createQuestion, getQuestion, formatQuestionAnswers, cancelPendingQuestions, updateQuestion, listPendingQuestions, bindQuestionMessage } = await load("../src/gateway/questions.js");
 const { COMMANDS } = await load("../src/gateway/commands.ts");
 const { questionFormIntent, questionAnswersFromSubmission, questionFormNotice } = await load("../src/gateway/question-form.ts");
 const { readUiSubmission, uiForm, UiSubmissionError } = await load("../src/platforms/ui-intent.ts");
-const { QUESTION_SUBMIT_ACTION, QUESTION_CANCEL_ACTION, QUESTION_CLOSED_TEXT, QUESTION_OWNER_TEXT, QUESTION_AMBIGUOUS_REPLY_TEXT, submittedQuestionFor, retireQuestionFormsForReply } = await load("../src/platforms/question-forms.ts");
+const { QUESTION_SUBMIT_ACTION, QUESTION_CANCEL_ACTION, QUESTION_CLOSED_TEXT, QUESTION_OWNER_TEXT, QUESTION_AMBIGUOUS_REPLY_TEXT, QUESTION_ACCESS_LOST_TEXT, QUESTION_REQUESTER_ONLY_TEXT,
+  submittedQuestionFor, retireQuestionFormsForReply } = await load("../src/platforms/question-forms.ts");
 const { QUESTION_RESPONDER_TEXT } = await load("../src/gateway/question-access.js");
 const { withInboundAnswerScope } = await load("../src/gateway/turn-answer.ts");
 const { readEvents } = await load("../src/util/logger.js");
@@ -134,11 +135,13 @@ test("Google Chat renders the intent as one valid Cards v2 card: a selection or 
 
 // ── Teams, through the real transport ─────────────────────────────────────────────────────────
 // `over`: a run that does something other than answer, and a recording diagnosis hook.
-type Over = { run?: (args: any) => Promise<any>; diagnoseRunError?: (args: any) => unknown };
+// `group`: a flat group chat instead of the personal chat.
+type Over = { run?: (args: any) => Promise<any>; diagnoseRunError?: (args: any) => unknown; group?: boolean };
 async function teams(t: any, over: Over = {}) {
-  const appId = randomUUID(), native = `19:qf${randomUUID().replace(/-/g, "")}@unq.gbl.spaces`, channelId = `teams:${native}`;
-  const entry = await upsertChannelEntry(channelId, { name: `qf-${native.slice(5, 13)}`, type: "im", isDM: true, platform: "msteams" });
-  await saveChannelMeta(entry.slug, { channelId, name: entry.name, type: "im", isDM: true, platform: "msteams", dmUserId: AUTHOR, template: "custom", engine: "claude", cleanMode: true, allowNetwork: false });
+  const appId = randomUUID(), native = `19:qf${randomUUID().replace(/-/g, "")}@${over.group ? "thread.v2" : "unq.gbl.spaces"}`, channelId = `teams:${native}`;
+  const kind = over.group ? { type: "mpim", isDM: false } : { type: "im", isDM: true };
+  const entry = await upsertChannelEntry(channelId, { name: `qf-${native.slice(5, 13)}`, ...kind, platform: "msteams" });
+  await saveChannelMeta(entry.slug, { channelId, name: entry.name, ...kind, platform: "msteams", ...(over.group ? {} : { dmUserId: AUTHOR }), template: "custom", engine: "claude", cleanMode: true, allowNetwork: false });
   const posted: any[] = [], cards: any[] = [], updated: any[] = [], edited: any[] = [], seen: any[] = [];
   const members = [{ id: AUTHOR }, { id: OTHER }];
   const connector: any = { platform: "msteams", botId: `28:${appId}`, capabilities: teamsAdapter.capabilities, members,
@@ -159,9 +162,9 @@ async function teams(t: any, over: Over = {}) {
     deps: { auth: { token: async () => "test-token" }, api: {}, jwks: { get: async () => ({}) }, connector } });
   t.after(() => transport.stop());
   const context = { channelId, threadKey: channelId, authorId: AUTHOR, slug: entry.slug };
-  const click = async (data: Record<string, unknown>, actor = AUTHOR, conversation = native) => {
-    const result = await controls.onInvoke({ type: "invoke", name: "adaptiveCard/action", id: randomUUID(), replyToId: "c1", from: { id: actor }, recipient: { id: `28:${appId}` },
-      conversation: { id: conversation, conversationType: "personal" }, serviceUrl: SERVICE, value: { action: { type: "Action.Execute", verb: data.cgAction, data } } });
+  const click = async (data: Record<string, unknown>, actor = AUTHOR, conversation = native, card = "c1") => {
+    const result = await controls.onInvoke({ type: "invoke", name: "adaptiveCard/action", id: randomUUID(), replyToId: card, from: { id: actor }, recipient: { id: `28:${appId}` },
+      conversation: { id: conversation, conversationType: over.group ? "groupChat" : "personal" }, serviceUrl: SERVICE, value: { action: { type: "Action.Execute", verb: data.cgAction, data } } });
     return result.body.value.body.map((item: any) => item.text || "").join(" ");
   };
   return { connector, controls, ingest, cards, updated, posted, edited, seen, context, entry, native, channelId, click };
@@ -342,7 +345,7 @@ async function googleChat(t: any, over: Over = {}) {
   };
   const say = (text: string, user = ana) => transport.onEvent({ chat: { messagePayload: { space: SPACE, message: { name: `${space}/messages/${randomUUID().slice(0, 8)}`, text: `@Bot ${text}`, argumentText: ` ${text}`,
     sender: { name: user.name, email: user.email, displayName: user.email, type: "HUMAN" }, thread: { name: thread }, annotations: [{ type: "USER_MENTION", userMention: { user: BOT } }] } } } });
-  return { connector, cards, updated, posted, seen, context, thread, space, channelId, click, say };
+  return { connector, cards, updated, posted, edited, seen, context, thread, space, channelId, click, say };
 }
 
 test("Google Chat: a submitted form closes the request and its answers run as the requester's next turn, once", async (t) => {
@@ -936,4 +939,98 @@ test("Google Chat: the same restart rule — a re-run retires nothing and report
   // A re-run of a message whose first pass closed nothing is an ordinary turn.
   assert.deepEqual(retireQuestionFormsForReply({ ...scope, replyId: "gc-other", rerun: true }), { retired: [], context: "" });
   assert.equal(getQuestion(asked.id).status, "pending");
+});
+
+// ── review follow-ups ─────────────────────────────────────────────────────────────────────────
+test("Teams group chat: a schedule's card is the root of its own session; Submit and a reply quoting the card continue the run, a plain message does not", async (t) => {
+  const h = await teams(t, { group: true });
+  const scheduled = { ...h.context, threadKey: "", sessionThreadKey: "sched-qf-g-1700000000000", sourceSudo: false };
+  const session = (card: string) => getDb().prepare("SELECT thread_key FROM conversation_reply_sessions WHERE conversation_id = ? AND message_id = ?").get(h.channelId, card)?.thread_key;
+  const record = await h.connector.askQuestions(scheduled, QUESTIONS);
+  assert.equal(h.cards[0].threadKey, "", "posted into the chat");
+  assert.equal(record.threadKey, "group:c1", "the chat system's flat-chat session for the card, never the conversation id");
+  assert.equal(session("c1"), "group:c1", "the card is registered as that session's root");
+  assert.match(await h.click(submit(record, { c0: "0", t2: "ship on Friday" })), /Answers submitted/);
+  await until(() => h.seen.length === 1, "the continuation turn");
+  assert.equal(h.seen[0].authorId, AUTHOR);
+  assert.equal(h.seen[0].threadKey, "group:c1");
+  assert.equal(h.seen[0].questionSubmissionId, record.id);
+  assert.equal(typeof h.seen[0].verifyQuestionAccess, "function");
+
+  const typed = (text: string, replyToId = "") => makeInbound({ platform: "msteams", conversationId: h.native, conversationName: "x", kind: "group", threadKey: "", messageId: randomUUID(),
+    replyToId, userId: AUTHOR, userName: "Author", text, mentionsBot: true });
+  const second = await h.connector.askQuestions({ ...scheduled, sessionThreadKey: "sched-qf-g-1700000000001" }, { ...QUESTIONS, title: "Second" });
+  assert.equal(second.threadKey, "group:c2");
+  // A plain message in a flat chat starts its own session (reply-sessions.js): the form stays up.
+  await h.ingest(typed("staging please"));
+  assert.equal(getQuestion(second.id).status, "pending");
+  assert.equal(h.seen[1].questionSubmissionId, undefined);
+  assert.notEqual(h.seen[1].threadKey, "group:c2");
+  // Another member quoting the card answers nothing.
+  await h.ingest({ ...typed("production", "c2"), userId: OTHER, userName: "Other" });
+  assert.equal(getQuestion(second.id).status, "pending");
+  // The requester quoting the card: that reply is the answer and resumes the run that asked.
+  await h.ingest(typed("staging please", "c2"));
+  assert.equal(getQuestion(second.id).status, "cancelled");
+  assert.equal(getQuestion(second.id).answeredInThread, true);
+  assert.equal(h.seen.at(-1).threadKey, "group:c2");
+  assert.equal(h.seen.at(-1).questionSubmissionId, second.id);
+  assert.match(h.seen.at(-1).text, REPLY_CONTEXT);
+  // A channel's card opens its own reply chain; a personal chat is one session: neither is remapped.
+  assert.equal(teamsAdapter.questionFormCardSession("1700000000009", "teams:19:x@thread.tacv2"), "");
+  assert.equal(teamsAdapter.questionFormCardSession("", h.channelId), "");
+});
+
+test("Teams and Google Chat: a schedule's form whose requester lost access before the run is refused in Slack's words, not as a failed run", async (t) => {
+  const diagnosed: any[] = [];
+  const refusing = (author: string, name: string) => async (args: any) => {
+    // gateway/run.js re-checks once the run holds the fire's session; the requester is gone by then.
+    await setUser(author, { name, approved: false });
+    try { await args.verifyQuestionAccess(); } finally { await setUser(author, { name, approved: true }); }
+    return assert.fail("the run must not start");
+  };
+  const errorsBefore = readEvents({ limit: 400 }).filter((event: any) => event.event === "run_error").length;
+
+  const teamsChat = await teams(t, { diagnoseRunError: (args: any) => { diagnosed.push(args); }, run: refusing(AUTHOR, "Author") });
+  const first = await teamsChat.connector.askQuestions({ ...teamsChat.context, threadKey: "", sessionThreadKey: "sched-qf-lost-1700000000000", sourceSudo: false }, QUESTIONS);
+  assert.match(await teamsChat.click(submit(first, { c0: "0", t2: "go" })), /Answers submitted/);
+  const said = (h: any) => [...h.posted, ...h.edited].some((item: any) => item.text === QUESTION_ACCESS_LOST_TEXT);
+  await until(() => said(teamsChat), "the Teams refusal");
+  assert.equal(QUESTION_ACCESS_LOST_TEXT, "The submitted answers were not run because the requester no longer has access or access could not be verified.");
+  assert.ok(![...teamsChat.posted, ...teamsChat.edited].some((item: any) => /⚠️|no longer have access to answer/.test(String(item.text))), "never the raw error");
+
+  let runs = 0;
+  const chat: any = await googleChat(t, { diagnoseRunError: (args: any) => { diagnosed.push(args); },
+    run: async (args: any) => runs++ ? refusing(ana.email, "Ana")(args) : { content: "ok", engine: "claude" } });
+  const second = await chat.connector.askQuestions({ ...chat.context, threadKey: chat.thread, sessionThreadKey: "sched-qf-lost-1700000000001", sourceSudo: false }, QUESTIONS);
+  await chat.click(chat.cards[0].card, QUESTION_SUBMIT_ACTION, { c0: ["1"], t2: ["go"] });
+  await until(() => said(chat), "the Google Chat refusal");
+  await setUser(ana.email, { name: "Ana", approved: true, googleChatUserName: ana.name });
+  assert.equal(getQuestion(second.id).status, "submitted");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(diagnosed.length, 0, "an authorization refusal opens no diagnosis");
+  assert.equal(readEvents({ limit: 400 }).filter((event: any) => event.event === "run_error").length, errorsBefore, "and is not audited as a run error");
+});
+
+test("Google Chat: an admin cannot submit for a requester the gateway cannot name as a sender; refused plainly before anything is saved, Cancel still works", async (t) => {
+  const h = await googleChat(t);
+  const guest = "qf-synthetic-guest";
+  await setUser(guest, { name: "Guest", approved: true });
+  h.connector.api.listMembers = async () => [{ id: ana.name, email: ana.email }, { id: cara.name, email: cara.email }, { id: guest }];
+  const message = `${h.space}/messages/card-guest`;
+  const record = bindQuestionMessage(createQuestion({ ...h.context, authorId: guest, isDM: false }, QUESTIONS).id, message, "");
+  const card = questionFormChatCard(questionFormIntent(record));
+  await h.click(card, QUESTION_SUBMIT_ACTION, { c0: ["1"], t2: ["ship on Friday"] }, cara, message);
+  assert.equal(h.posted.at(-1).text, QUESTION_REQUESTER_ONLY_TEXT);
+  assert.equal(h.posted.at(-1).ephemeralTo, cara.name);
+  assert.doesNotMatch(h.posted.at(-1).text, /again in a moment/);
+  const still = getQuestion(record.id);
+  assert.equal(still.status, "pending");
+  assert.deepEqual(still.answers || {}, record.answers || {}, "no draft was saved");
+  assert.deepEqual(adminAudit(record.id), [], "and nothing was audited");
+  assert.equal(h.updated.length, 0, "the shared card stays");
+  assert.equal(h.seen.length, 1);
+  await h.click(card, QUESTION_CANCEL_ACTION, {}, cara, message);
+  assert.equal(getQuestion(record.id).status, "cancelled");
+  assert.match(JSON.stringify(h.updated.at(-1).card), /Questions cancelled by Cara \(organization admin\) on behalf of Guest/);
 });

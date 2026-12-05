@@ -6207,9 +6207,17 @@ same capability, in each chat system's own words.
   to the turn end with "Note: these answers were submitted by <admin> (organization admin) on
   behalf of <requester>." Each admin step (`save`, `submit`, `cancel`) is recorded as the
   `question_admin_action` event Slack already writes, with the chat system named. On Google Chat
-  an admin cannot answer for a guest the gateway knows only by a synthetic id (no e-mail, no
-  recorded resource name): Submit then says the continuation could not be queued and the form
-  stays open for that person.
+  an admin cannot submit for a guest the gateway knows only by a synthetic id (no e-mail, no
+  recorded resource name): Google would not name that person as the sender of the answers, so
+  the admin's Submit is refused before anything is saved or audited — "Only the person who
+  requested these questions can submit this form here. An organization admin can still cancel
+  it." — and the form stays open for that person (the surface's `canContinueAs`). **Deliberate
+  difference, Slack unchanged:** the "by <admin> (organization admin) on behalf of <requester>"
+  label on the settled card and the note in the turn's text exist on Teams and Google Chat only.
+  Slack had no wording for it, and this slice was scoped to leave Slack's cards and prompts as
+  they were: there an admin's submission is recorded in the same `question_admin_action` events
+  but the card and the turn do not name the admin. Adding the label to Slack is an open
+  follow-up that needs its own approval.
 - **Scheduled runs ask with a form on Teams and Google Chat too (0.7.3).** `scheduledQuestionForms`
   is now declared by all three adapters, and everything behind it is the path Slack's schedules
   already used: the tool registers for origin `schedule` with a daemon-signed display address,
@@ -6220,16 +6228,26 @@ same capability, in each chat system's own words.
   Where the card goes is the chat system's own answer, asked through the adapter's
   `questionFormThread` (the scheduler no longer tests for a Slack timestamp): the schedule's
   delivery thread when it is a real thread there (a Teams channel reply chain, a Google Chat
-  thread); otherwise the conversation itself — in a direct message or a chat without threads the
-  form belongs to the conversation's one session, and in a Teams channel or a threaded Google
-  Chat space the card is a new top-level message whose own thread becomes the answer thread, as
-  on Slack. The signed display address is validated by the same adapter function
+  thread); otherwise the conversation itself — in a direct message the form belongs to the
+  conversation's one session, and in a Teams channel or a Google Chat space the card is a new
+  top-level message whose own thread becomes the answer thread, as on Slack. A Teams group chat
+  has no threads and no single session (every message there starts one, and a quoted message
+  points back to its root): the card is registered as the root of its own session (the adapter's
+  `questionFormCardSession`, `group:<card message>`), so Submit and a reply **quoting the card**
+  continue the run, while a plain unquoted message starts an ordinary new session and leaves the
+  form up. A Google Chat group chat or space without threads gives every top-level message its
+  own thread, so a typed message never lands in the card's thread there: the card's Submit is
+  the way to answer. The signed display address is validated by the same adapter function
   (`src/gateway/mcp-capability.js`), so it can only be "" or a thread of that conversation,
   never a synthetic session key. A single pending scheduled form accepts a typed reply; with
   another card up in the same session the reply is refused with Slack's sentence ("There are
   multiple question cards in this thread. Please use Submit on the card you want to answer so the
   correct task continues.") and nothing is retired. A schedule's form is never sent as a direct
-  message to its creator on any chat system: it appears where the schedule delivers.
+  message to its creator on any chat system: it appears where the schedule delivers. When the
+  creator lost access between the answer and the run (the re-check above), the thread gets
+  Slack's sentence — "The submitted answers were not run because the requester no longer has
+  access or access could not be verified." — and the refusal is not recorded as a run error and
+  opens no self-diagnosis (`QuestionAccessLost`, `src/platforms/conversation-turn.ts`).
 - **A restart does not close a form nobody answered (0.7.3).** When the gateway restarted between
   a turn asking a form and that turn ending, the one re-run of the person's message used to treat
   itself as a typed reply and closed the new form as "Continued with your reply in the thread".

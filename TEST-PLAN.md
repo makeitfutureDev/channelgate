@@ -22143,6 +22143,14 @@ engine session (`-r <session>`), creates no session for the display thread, and 
 another author or session. `test/own-post-replies.test.js` asserts that a Teams schedule's run
 is given its announcement thread as the form's display address, and the capability test that the
 signed address is "" or a thread of that conversation on each chat system, never a synthetic key.
+Review follow-ups (0.7.3): in a Teams **group chat** a schedule's card is bound to
+`group:<card message>` and registered in `conversation_reply_sessions`; Submit and the
+requester's reply quoting the card continue the run in that session, a plain message and another
+member's quote leave the form pending. A schedule's continuation whose access re-check refuses
+(Teams and Google Chat) posts Slack's "The submitted answers were not run…" sentence, never the
+raw error, calls no diagnosis hook and writes no `run_error`. On Google Chat an admin's Submit
+for a requester known only by a synthetic id is refused privately with the requester-only
+sentence before any draft or audit row is written, and the admin's Cancel still settles the card.
 Restart (0.7.3): a reply closes the form that was up, its run asks a new form, and the reply's
 re-run (marked by the durable intake) leaves that new form pending with its card untouched, is
 told only about the form its first pass closed, and a later reply or Submit still answers it;
@@ -22225,7 +22233,10 @@ chat; the private Google Chat QA space on the HTTP endpoint connection.
   *Channel* (no announcement): the card is a new top-level post and the answer continues under
   it. Repeat in the QA bot's personal chat: the card appears in the chat and a typed reply
   ("Sales") instead of the card continues the same run and replaces the card with "Continued
-  with your reply in the thread".
+  with your reply in the thread". Repeat in a Teams group chat with the bot: Submit continues
+  the run; in a second fire, reply to the card with Teams' *Reply* (quote) and "Sales": the same
+  run continues and the card is replaced; a plain unquoted "Sales" instead starts a normal new
+  answer and leaves the card up (expected, recorded in FEATURES.md).
 - [ ] QF-TEAMS-12 (Claude and Codex; not yet executed). In the QA bot's personal Teams chat ask
   `before answering, ask me with a form which colour I prefer, then tell me a fact about it` and,
   with the engine still running after the card appeared (use a request that keeps working, e.g.

@@ -18,7 +18,10 @@
   only the requester or an organization admin can answer.
 - Questions: a scheduled task can now ask its creator with a form on Microsoft Teams and Google
   Chat (HTTP endpoint connection) too. The card appears where the schedule delivers (its thread,
-  or the conversation), and the answers continue that scheduled run.
+  or the conversation), and the answers continue that scheduled run. In a Teams group chat a
+  typed answer continues it when it is a reply quoting the card; in a Google Chat group chat or
+  space without threads use the card's Submit. If the creator lost access before the answers
+  ran, the thread says so in one sentence instead of showing a run error.
 - Questions: after a gateway restart, a question form the interrupted request had just asked is
   no longer closed as "Continued with your reply in the thread" on Microsoft Teams and Google
   Chat. It stays open until someone answers it.

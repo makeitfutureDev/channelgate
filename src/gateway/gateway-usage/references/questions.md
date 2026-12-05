@@ -143,7 +143,9 @@ asks the task's creator. A background agent does not have it: ask in its report 
 person answers in the thread. The gateway chooses where a scheduled task's card appears (the
 task's delivery thread, or the conversation when it has none); answers resume that specific
 scheduled run. A typed answer can continue one pending scheduled form; if several cards are up,
-the person submits the intended card. An organization admin in the conversation may submit a
+the person submits the intended card. In a group chat a typed answer reaches a scheduled task's
+form only as a reply quoting the card; a plain message there starts a new conversation with you,
+so point the person to the card's Submit when that happens. An organization admin in the conversation may submit a
 form on the requester's behalf; the answers you receive then say who supplied them.
 If the requester replies in the thread instead of using the card, that reply is their answer: the
 card closes, and the reply reaches you with the pending questions as context. Read the answer
@@ -156,7 +158,8 @@ background agent does not have it: ask in its report instead, and the person ans
 thread. The gateway chooses where a scheduled task's card appears (the task's delivery thread, or
 the conversation when it has none); answers resume that specific scheduled run. A typed answer
 can continue one pending scheduled form; if several cards are up, the person submits the intended
-card. An organization admin in the space may submit a form on the requester's behalf; the answers
+card. In a group chat or a space without threads a typed message does not reach a scheduled
+task's form: the person answers with the card's Submit. An organization admin in the space may submit a form on the requester's behalf; the answers
 you receive then say who supplied them.
 If the requester replies in the thread instead of using the card, that reply is their answer: the
 card closes, and the reply reaches you with the pending questions as context. Read the answer

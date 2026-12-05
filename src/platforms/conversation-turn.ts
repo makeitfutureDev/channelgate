@@ -33,6 +33,7 @@ import { requireForegroundOrigin, type AutomatedOrigin } from "../gateway/origin
 import type { TurnRequest } from "../gateway/turn-request.ts";
 import { harnessSwitchAsk, harnessSwitchChoices, offerHarnessSwitch, type HarnessSwitchAsk } from "./harness-switch-choice.ts";
 import type { TurnEvent } from "../engines/events.ts";
+import { QuestionAccessLost } from "./question-forms.ts";
 
 type Message = ReturnType<typeof makeInbound>;
 type Posted = { messageId: string; threadKey?: string; conversationId?: string };
@@ -312,6 +313,14 @@ export function conversationTurn({
       // start does with it; a transient shutdown error is not an answer, and neither is a
       // harness-switch card for a failure the exit caused: this branch comes before the ask.
       if (isForceStopping() && !signal.aborted) { await progress.stop(); throw err; }
+      // The requester of a schedule's form lost access while the answers waited (as on Slack):
+      // an authorization answer in words, not a failed run — nothing is audited or diagnosed.
+      if (err instanceof QuestionAccessLost && !signal.aborted) {
+        try { recordPlatformThreadOutcome(message.conversationId, sessionKey, { status: "idle" }); } catch { /* Activity cannot replace the answer */ }
+        await progress.stop();
+        await deliver(connector, message, placeholder, err.message, rememberReply).catch(() => {});
+        return { skipped: "question-access" };
+      }
       try { recordPlatformThreadOutcome(message.conversationId, sessionKey, { status: signal.aborted ? "idle" : "error" }); } catch { /* Activity cannot replace the answer */ }
       log.error?.(`[${adapter.id}] run failed in ${entry.slug}: ${detail(err)}`);
       await progress.stop();

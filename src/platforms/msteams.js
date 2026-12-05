@@ -105,6 +105,10 @@ export const teamsAdapter = validatePlatformAdapter({
   // `ask_questions`: the session a person's turn runs in — a channel thread, a group-chat session
   // or the conversation itself — shown and answered by the running transport's own controls.
   questionFormThread: (key, conversationId) => Boolean(key) && (key === conversationId || /^group:[^\s]+$/.test(String(key)) || teamsAdapter.validDeliveryThread(key, conversationId)),
+  // A card posted into a flat group chat opens no thread: the session a reply QUOTING that card
+  // resolves to (reply-sessions.js). A channel's card opens its own reply chain instead.
+  questionFormCardSession: (messageId, conversationId) =>
+    messageId && !/@thread\.(?:tacv2|skype)(?:;|$)/.test(String(conversationId)) ? `group:${messageId}` : "",
   async postQuestionForm(context, input) {
     const connector = liveConnector("msteams");
     if (typeof connector?.askQuestions !== "function") throw new Error("Microsoft Teams is not connected right now.");
