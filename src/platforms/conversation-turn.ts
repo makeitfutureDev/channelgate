@@ -63,6 +63,16 @@ type TurnOptions = {
 const STEERED_TEXT = "↪️ Interrupted to answer your newer message, which runs next in this session.";
 const detail = (error: unknown) => String(error && typeof error === "object" && "message" in error ? error.message || error : error);
 
+// The usage ledger's task kind of a turn. A turn the daemon started is named after its own
+// origin, minus the chat system's prefix ("msteams_meeting_transcript" → "meeting-transcript"), so
+// a second automated origin is never recorded under the first one's name.
+export function turnTaskKind(automation: { origin: string } | null | undefined, platformId: string): string {
+  if (!automation) return "interactive";
+  const origin = String(automation.origin || "");
+  const own = origin.startsWith(`${platformId}_`) ? origin.slice(platformId.length + 1) : origin;
+  return own.replaceAll("_", "-") || "automated";
+}
+
 // Teams and Google Chat share queue controls, attachment preparation and editable final replies.
 export function conversationTurn({
   connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
@@ -222,7 +232,7 @@ export function conversationTurn({
         threadKey: message.threadKey, sessionKey, authorId: message.userId, slug: entry.slug, isDM: message.isDM,
         text, footer, menu, placeholder, identity: connector.deliveryIdentity,
       }, currentInboundRequestId(), async () => {
-        await bankUsage({ channelId: message.conversationId, slug: entry.slug, authorId: message.userId, engine: result.engine, taskKind: automation ? "meeting-transcript" : "interactive", result });
+        await bankUsage({ channelId: message.conversationId, slug: entry.slug, authorId: message.userId, engine: result.engine, taskKind: turnTaskKind(automation, adapter.id), result });
         await progress.stop();
         return signal.aborted ? "cancel" : "send";
       }, async () => {

@@ -58,11 +58,12 @@ export function describeDuration(minutes) {
 /**
  * Which Composio API key this run may spend, for the identity the caller named.
  *
- * Reuses the ONE definition of the identity precedence — `resolveComposioConnections` in run.js,
- * imported lazily so the MCP server does not pull the run orchestrator into every stdio child
- * that never stages a file. The rules it enforces matter here exactly as much as they do when the
- * MCP config is built: a DM has no shared identity, and `composio-agent` is the channel's own key
- * only — there is no organization default.
+ * Reuses the ONE definition of the identity precedence — `resolveComposioConnections`, defined in
+ * gateway/run-integrations.js and re-exported by run.js, imported lazily so the MCP server does
+ * not pull the run orchestrator into every stdio child that never stages a file. The rules it
+ * enforces matter here exactly as much as they do when the MCP config is built: a DM has no
+ * shared identity, and `composio-agent` is the channel's own key only — there is no organization
+ * default.
  */
 export async function resolveComposioKey({ identity, authorId, meta }) {
   const { resolveComposioConnections } = await import("../../gateway/run.js");
