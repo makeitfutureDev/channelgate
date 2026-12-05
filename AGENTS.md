@@ -187,7 +187,12 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   conversation and thread checks and acts as the account the person holds on the conversation's
   chat system; `src/web/activity-settings-panel.ts` is the browser side) and the Gemini voice's
   `read_settings` / `change_setting` (`src/gateway/voice/settings-tools.ts`, the voice door:
-  the thread the call is in, as the account the conversation service admitted) go through the layer;
+  the thread the call is in, as the account the conversation service admitted) go through the layer,
+  and so do Slack's `/model` wizard, Settings runtime controls, model and effort shortcuts and
+  `/resume` (`src/slack/runtime-door.ts` builds each one's `DoorContext`) and, on every chat
+  system, the `claude` / `codex` directive (`engine-directive.ts`) and the harness-switch
+  card's pin (`src/platforms/harness-switch-choice.ts`); a door that resolves its own license
+  selection hands it over with `src/gateway/runtime-pick.ts` (`selectionChanges`);
   every other door still writes through its own code until its slice re-points it. The layer never calls `isAuthorized` and imports no chat
   system, nothing from `src/web/` and nothing from `src/mcp/`. A new setting is a definition and
   its writer's plan; a new door is a `DoorContext`, never a second copy of a rule.

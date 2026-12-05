@@ -149,6 +149,16 @@
   reduced surface, the schedule, personal-skill, SSH-key and Composio-staging handlers refuse
   such a run themselves. A capability that fails verification keeps its tool list, so every call
   still answers with the reason it was rejected. `test/unvouched-run-standing.test.ts`.
+- Audit: every way a thread's harness, license, model or effort is changed from Slack now writes
+  one `thread_setting_changed` event naming the person, the door and each setting that moved:
+  the `/model` wizard (source `slack-runtime-picker`), the Settings page's thread controls and
+  its thread reset (`slack-settings`, beside the `thread_runtime_updated` row the page already
+  wrote), a model or effort shortcut (`slack-shortcut`) and `/resume` (`slack-resume`); and, on
+  Slack, Microsoft Teams and Google Chat alike, the `claude` / `codex` directive (`directive`)
+  and **Switch** on the harness-switch card (`harness-switch-card`). A change of nothing and a
+  refusal write none. What these store, what they answer and who may use them is unchanged,
+  with Claude Code and with Codex; the Slack Settings page's `channel_meta_changed` rows for its
+  runtime controls now carry the conversation's id.
 - A typed `/model`, `/license` or `/effort` that changes what a session runs on now writes one
   `thread_setting_changed` audit event (Microsoft Teams and Google Chat, and the Teams Model
   card's Apply; Claude Code and Codex alike): the session, who typed it, the door (`command`),
