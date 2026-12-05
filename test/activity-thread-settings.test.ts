@@ -16,7 +16,7 @@ ensureTestEnv();
 const load = (name: string) => import(name);
 const { getDb } = await load("../src/db/index.js");
 const { saveSettings } = await load("../src/config/settings.js");
-const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await load("../src/config/store.js");
+const { setUser, getUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await load("../src/config/store.js");
 const { setActivityIdentities } = await load("../src/config/activity-identities.js");
 const { registerTransport, resetTransports } = await load("../src/platforms/live.js");
 const { forgetListMemberships } = await import("../src/gateway/dashboard-viewers.ts");
@@ -100,8 +100,7 @@ async function dashboard(t: any, options: Loose = {}) {
   };
 }
 const changed = () => fx.events("thread_setting_changed");
-// The conversation's own settings: a listing with no scope ends with the person's own (scope person).
-const keysOf = (body: Loose): string[] => (body.settings as Loose[]).filter((view) => view.scope !== "person").map((view) => `${view.scope}:${view.key}`);
+const keysOf = (body: Loose): string[] => (body.settings as Loose[]).map((view) => `${view.scope}:${view.key}`);
 
 test("a person reads and changes a thread on another chat system as the account they hold there", async (t) => {
   const { teams } = await fixture();
@@ -137,6 +136,14 @@ test("a person reads and changes a thread on another chat system as the account 
   // The same value again is no change: no row, no line.
   const again = await web.post(TEAMS_CHANNEL, THREAD, { scope: "thread", changes: [{ key: RUNTIME_EFFORT, value: "high" }], expected: { ...NO_ROWS, effort: "high" } });
   assert.deepEqual([again.status, again.body.ok, again.body.changed, changed().length, posted.length], [200, true, [], 1, 1]);
+
+  // A person's own settings are not this page's: neither listed, read nor changed here, and never said in the thread.
+  assert.equal((await web.get(TEAMS_CHANNEL, THREAD, "", { scope: "person" })).status, 400);
+  assert.equal((await web.get(TEAMS_CHANNEL, THREAD)).body.settings.some((view: Loose) => view.scope === "person"), false);
+  const own = await web.post(TEAMS_CHANNEL, THREAD, { scope: "person", changes: [{ key: "personal.voice.instructions", value: "my private prompt" }] });
+  assert.equal(own.status, 400);
+  assert.equal(posted.length, 1);
+  assert.equal(JSON.stringify(await getUser(TEAMS)).includes("my private prompt"), false);
 });
 
 test("the signed-in account's own chat system: a Slack thread is changed as that account", async (t) => {

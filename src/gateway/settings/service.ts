@@ -583,7 +583,8 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
         if (done?.notes?.length) effectNotes.push(...done.notes);
         if (done?.session) followed = done.session;
       }
-      if (door.announce && changed.length && channelId) {
+      // A person's own setting is never said in a conversation: it is theirs, and its value may be private text.
+      if (door.announce && changed.length && channelId && scope !== "person") {
         // A notice that cannot be posted does not undo a stored change.
         // In the thread the change was made from, where the door knows it: a conversation's
         // default changed from inside a thread is said there, like the typed command's answer.

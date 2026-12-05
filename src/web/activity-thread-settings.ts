@@ -59,11 +59,13 @@ const statusOf = (error: unknown): number => {
 
 export function activityThreadSettings(page: ActivitySettingsPage, service?: SettingsApiService): RequestHandler {
   const resolved = new WeakMap<Request, { target: SettingTarget; door: DoorContext }>();
+  // A thread and its conversation's default only: a person's own settings have their own page
+  // (GET and POST /:id/api/settings), and a change made here is said in the thread.
   const routes = settingsRoutes(async (req) => {
     const held = resolved.get(req);
     if (!held) throw Object.assign(new Error("Thread denied"), { status: 403 });
     return held;
-  }, service);
+  }, service, { scopes: ["thread", "channel"] });
 
   return async (req: Request, res: Response, next: NextFunction) => {
     const route = ROUTE.exec(req.path);

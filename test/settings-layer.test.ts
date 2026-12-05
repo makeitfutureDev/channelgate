@@ -779,6 +779,14 @@ test("the notice line is posted only when the door asks for it, and only for a c
   const channel = await fx.channel({ memory: false });
   await announcing.changeSettings({ scope: "channel", target: channel, changes: [{ key: MEMORY, value: true }] }, doorOf("menu", person(PEOPLE.manager), { announce: true }));
   assert.deepEqual(posted.at(-1), { channelId: channel.channelId, sessionKey: "", text: "Settings changed for this conversation: Memory is now on." });
+
+  // A person's own setting is never said in a conversation, whatever the door asks.
+  const count = posted.length;
+  await setUser(PEOPLE.member, { replyMentions: false });
+  const own = await announcing.changeSettings({ scope: "person", target: { channelId: channel.channelId }, changes: [{ key: REPLY_MENTIONS, value: true }] },
+    doorOf("activity", person(PEOPLE.member), { announce: true }));
+  assert.equal(own.ok && own.changed.length, 1);
+  assert.equal(posted.length, count);
 });
 
 test("the runtime settings: the exact rule of every door at every scope", () => {
