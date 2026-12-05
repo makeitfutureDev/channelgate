@@ -7407,6 +7407,12 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   channel with 409 `code: "channel_archived"` and its reason — one shared mapping
   (`src/gateway/membership-refusal.ts`). → TEST-PLAN: HTTP run API conversations; Run API refusals
   while Slack membership is re-verified.
+- Every refused Run API start records one `api_run_refused` audit event before a job exists:
+  HTTP status, a redacted reason capped at 500 characters, registered channel/slug when resolved,
+  the verified principal, and only a boolean for `conversationKey`. Request messages, files and
+  caller attribution are excluded. Activity includes these refusals in its default admin events.
+  Slack disconnect/reconnect admin actions use the same `platform_disconnect` / `platform_connect`
+  events as other platforms, including the resulting status. → TEST-PLAN: PL-05-SLACK audit trail.
 - HTTP run API (`POST /api/runs`) for automations: accepts message/file input, optional target
   Slack channel, per-run engine/model/effort/mode overrides, idempotency keys, status polling,
   stop, and completion webhooks. Requests overriding only engine, model or mode retain the

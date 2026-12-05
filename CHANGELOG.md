@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Audit: refused Run API starts now appear in Activity with their status and a redacted reason,
+  including keyed triggers refused while chat is disconnected. Slack admin disconnect/reconnect
+  actions now record the same platform connection events as the other chat systems.
+
 - Tokens: asking the agent for an API token or a skill catalog token (`create_api_token`,
   `create_my_skill_token`) now works only in a turn you started by writing in the conversation.
   A schedule, a loop, a background agent, a follow-up the gateway started, a run started through

@@ -49,6 +49,7 @@ import { runQueue } from "./thread-turn-owner.ts";
 import { isMemorySaveTool } from "./channel-memory.js";
 import { maybeQueueMemoryReview } from "./memory-review.js";
 import { ensureChannelFolder, effectiveWorkDir } from "./folders.js";
+import { auditApiRunStart } from "./api-run-audit.ts";
 import { channelGateRefusal } from "./membership-refusal.ts";
 import { getEngine, ENGINES, getProgressView } from "../config/settings.js";
 import { recordUsage } from "./usage.js";
@@ -593,6 +594,10 @@ function countInflight() {
 // Returns job admission/session facts plus conversationKey/threadTs/threadReused/threadPermalink.
 // or { ok:false, code, error }. The run itself proceeds in the background.
 export async function startApiRun(input = {}) {
+  return auditApiRunStart(input, () => startApiRunUnchecked(input), resolveChannel);
+}
+
+async function startApiRunUnchecked(input) {
   const { message, file, fileUrl, engine: engineIn, harness: harnessIn, licenses, model, effort, mode, idempotencyKey } = input;
   const msg = String(message ?? "").trim();
   const hasFile = Boolean((typeof file?.dataBase64 === "string" && file.dataBase64) || (typeof file === "string" && file) || fileUrl);
