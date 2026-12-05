@@ -32,8 +32,10 @@ const adminAssets = [
 ];
 
 
+// The daemon also calls this on a request path (a pin's check), so a git that hangs is killed.
 function git(repo: string, ...args: string[]) {
-  return execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 2 * 1024 * 1024 });
+  return execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 2 * 1024 * 1024,
+    timeout: 10_000, killSignal: "SIGKILL" });
 }
 
 // A new typed module is eligible only when both regular files exist at the target. The

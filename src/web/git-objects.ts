@@ -12,6 +12,9 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
 export const ANCHOR_MAX_BYTES = 4 * 1024 * 1024;
+// Git runs synchronously on the daemon's event loop, in a .git folder a channel may write: an
+// object replaced by a FIFO would block it in open() forever, so every call has a deadline.
+export const GIT_TIMEOUT_MS = 10_000;
 
 export interface AnchoredTreeOptions {
   // Descend into sub-folders; `nameRe` is then tested against the path below `prefix`.
@@ -20,6 +23,8 @@ export interface AnchoredTreeOptions {
   nameRe: RegExp;
   // Total file bytes allowed for the surface.
   maxBytes?: number;
+  // How long one git call may take.
+  timeoutMs?: number;
 }
 
 type ObjectFormat = "sha1" | "sha256";
@@ -36,10 +41,15 @@ function gitEnv() {
   return env;
 }
 
-function git(repo: string, args: string[], input?: string, maxBuffer = 1024 * 1024): Buffer {
-  return execFileSync("git", ["--no-replace-objects", ...args], {
-    cwd: repo, input, env: gitEnv(), maxBuffer, stdio: ["pipe", "pipe", "pipe"],
-  });
+function git(repo: string, args: string[], input?: string, maxBuffer = 1024 * 1024, timeout = GIT_TIMEOUT_MS): Buffer {
+  try {
+    return execFileSync("git", ["--no-replace-objects", ...args], {
+      cwd: repo, input, env: gitEnv(), maxBuffer, timeout, killSignal: "SIGKILL", stdio: ["pipe", "pipe", "pipe"],
+    });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ETIMEDOUT") throw new Error(`git ${args[0]} timed out after ${timeout} ms`);
+    throw error;
+  }
 }
 
 function objectFormat(repo: string): ObjectFormat {
@@ -61,8 +71,8 @@ function objectId(format: ObjectFormat, type: string, bytes: Buffer) {
 
 // One `cat-file --batch` round for a set of ids. Each answer is checked against its own id and the
 // type the caller expects before anything reads it.
-function readObjects(repo: string, format: ObjectFormat, wanted: { id: string; type: string }[], maxBuffer: number) {
-  const out = git(repo, ["cat-file", "--batch"], wanted.map(entry => entry.id).join("\n") + "\n", maxBuffer);
+function readObjects(repo: string, format: ObjectFormat, wanted: { id: string; type: string }[], maxBuffer: number, timeout: number) {
+  const out = git(repo, ["cat-file", "--batch"], wanted.map(entry => entry.id).join("\n") + "\n", maxBuffer, timeout);
   const objects = new Map<string, GitObject>();
   let at = 0;
   for (const { id, type } of wanted) {
@@ -105,14 +115,15 @@ const TREE_MODE = "40000";
 export function readAnchoredTree(repo: string, commit: string, prefix: string, options: AnchoredTreeOptions): Map<string, Buffer> {
   const format = objectFormat(repo);
   const maxBytes = options.maxBytes ?? ANCHOR_MAX_BYTES;
+  const timeout = options.timeoutMs ?? GIT_TIMEOUT_MS;
   if (!new RegExp(`^[0-9a-f]{${idLength(format)}}$`).test(commit)) throw new Error("the anchor is not a full commit id");
   const small = 1024 * 1024;
-  const head = readObjects(repo, format, [{ id: commit, type: "commit" }], small).get(commit)!;
+  const head = readObjects(repo, format, [{ id: commit, type: "commit" }], small, timeout).get(commit)!;
   const tree = /^tree ([0-9a-f]+)\n/.exec(head.bytes.toString("utf8"));
   if (!tree || tree[1].length !== idLength(format)) throw new Error("malformed commit");
   let current = tree[1];
   for (const segment of prefix.split("/").filter(Boolean)) {
-    const entries = parseTree(readObjects(repo, format, [{ id: current, type: "tree" }], small).get(current)!.bytes, format);
+    const entries = parseTree(readObjects(repo, format, [{ id: current, type: "tree" }], small, timeout).get(current)!.bytes, format);
     const next = entries.find(entry => entry.name === segment);
     if (!next || next.mode !== TREE_MODE) throw new Error(`${prefix} is not a folder at this commit`);
     current = next.id;
@@ -121,7 +132,7 @@ export function readAnchoredTree(repo: string, commit: string, prefix: string, o
   const files = new Map<string, Buffer>();
   let total = 0;
   const walk = (treeId: string, below: string) => {
-    const entries = parseTree(readObjects(repo, format, [{ id: treeId, type: "tree" }], small).get(treeId)!.bytes, format);
+    const entries = parseTree(readObjects(repo, format, [{ id: treeId, type: "tree" }], small, timeout).get(treeId)!.bytes, format);
     const blobs: { id: string; path: string }[] = [];
     for (const entry of entries) {
       const relative = below + entry.name;
@@ -132,7 +143,7 @@ export function readAnchoredTree(repo: string, commit: string, prefix: string, o
     }
     if (!blobs.length) return;
     // The cap bounds what Git may hand back for this round; the sum below bounds the surface.
-    const objects = readObjects(repo, format, blobs.map(blob => ({ id: blob.id, type: "blob" })), maxBytes - total + blobs.length * 160 + 1);
+    const objects = readObjects(repo, format, blobs.map(blob => ({ id: blob.id, type: "blob" })), maxBytes - total + blobs.length * 160 + 1, timeout);
     for (const blob of blobs) {
       const bytes = objects.get(blob.id)!.bytes;
       total += bytes.length;

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { deflateSync } from "node:zlib";
-import { ANCHOR_MAX_BYTES, readAnchoredTree } from "../src/web/git-objects.ts";
+import { ANCHOR_MAX_BYTES, GIT_TIMEOUT_MS, readAnchoredTree } from "../src/web/git-objects.ts";
 
 const formats = ["sha1", "sha256"] as const;
 
@@ -104,5 +104,16 @@ for (const format of formats) {
     const large = r.commit();
     assert.throws(() => readAnchoredTree(r.repo, large, "public", js), /exceeds 4194304 bytes/);
     assert.equal(readAnchoredTree(r.repo, large, "public", { ...js, maxBytes: 2 * ANCHOR_MAX_BYTES }).get("large.js")?.length, ANCHOR_MAX_BYTES);
+  });
+
+  test(`${format}: an object replaced by a FIFO times out instead of hanging the daemon`, t => {
+    const r = repository(t, format);
+    const id = r.git("rev-parse", "HEAD:public/app.js");
+    const file = path.join(r.repo, ".git/objects", id.slice(0, 2), id.slice(2));
+    rmSync(file, { force: true });
+    execFileSync("mkfifo", [file]);
+    const started = Date.now();
+    assert.throws(() => readAnchoredTree(r.repo, r.head, "public", { ...js, timeoutMs: 500 }), /timed out after 500 ms/);
+    assert.ok(Date.now() - started < GIT_TIMEOUT_MS, "the deadline, not the default, ended the read");
   });
 }
