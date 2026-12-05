@@ -9082,7 +9082,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   from the gateway's user store at every spawn for THAT account — an account linked to an admin's
   on another chat system has only its own rank. Never escalated, on any chat system: schedules
   (except the separately approved sudo schedule), background agents, loop ticks, continuations,
-  restart replays, diagnosis, memory review, agent mail, a delegated or voice-dispatched turn, a
+  restart replays (Slack's, and the one re-run of a Teams or Google Chat turn a restart
+  interrupted, which runs as the daemon's `recovery`), diagnosis, memory review, agent mail, a delegated or voice-dispatched turn, a
   Teams meeting-transcript summary or any other run the gateway did not vouch for; those of an
   admin author keep the admin tier (prompts answered without a card). Members in the same
   conversation keep the approval cards, and a card decides once.

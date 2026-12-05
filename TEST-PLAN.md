@@ -379,7 +379,7 @@ delivered.
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/admin-escalation.test.ts test/admin-turn-spawn-flags.test.ts test/admin-turn-approval-cards.test.ts test/origin-tables.test.ts test/run-escalation.test.js test/origins.test.ts test/schedule-sudo.test.js test/voice-calls.test.js
+node scripts/run-tests.mjs test/admin-escalation.test.ts test/admin-turn-spawn-flags.test.ts test/admin-turn-approval-cards.test.ts test/origin-tables.test.ts test/run-escalation.test.js test/origins.test.ts test/schedule-sudo.test.js test/voice-calls.test.js test/teams-durable-intake.test.js test/googlechat-restart-rerun.test.ts
 npm run check:types && npm run check:static
 ```
 
@@ -403,6 +403,11 @@ npm run check:types && npm run check:static
   system, never the bypass; a demoted author, a linked account of an admin, an unvouched run and
   a meeting-transcript summary get neither; every chat system's foreground origin aimed at
   another chat system's conversation does not escalate.
+- [x] `teams-durable-intake`, `googlechat-restart-rerun` (the real transports, durable intake and
+  shared ingest): the one re-run of a turn a restart interrupted reaches the run with origin
+  `recovery`, not the chat system's foreground origin, and no untrusted-principal flag, so an
+  admin author's re-run in an Admin-mode conversation keeps the admin tier and never escalates
+  (as Slack's restart replay); the live turn before it carries the foreground origin and would.
 - [x] `admin-turn-approval-cards`, `origin-tables`, `run-escalation` updated to the same rule;
   `origins`, `schedule-sudo`, `voice-calls`, `platforms`, `platform-teams`,
   `platform-googlechat`, `platform-ingest`, `platform-approvals`, `run-approval-posture`,
@@ -434,10 +439,18 @@ is judged on `run_config`.
 8. Google Chat: A schedules "in two minutes, fetch https://example.com and post its title" in the
    space. Pass: the scheduled run's `run_config` has origin `schedule`, `dangerouslySkip: false`,
    `adminUnattended: true`.
+9. Teams and Google Chat (HTTP endpoint and Pub/Sub), A, Admin mode: "@bot run `sleep 90` in the
+   shell, then tell me the date." While the turn runs, the operator restarts the gateway
+   (`systemctl --user restart channelgate.service` on a test deployment). Pass: after the restart
+   the thread says the turn was interrupted by a gateway restart and is being picked back up, the
+   answer arrives, and the re-run's `run_config` has origin `recovery`, `dangerouslySkip: false`,
+   `adminUnattended: true` (Claude: no permission card for the shell; Codex: no card either). The
+   same case on Slack (reference) gives the same `run_config`.
 
 Pass rule: every case passes on Claude Code and on Codex, on every chat system it names.
 
-QA registry: owed (cases 1 to 8, for Claude Code and Codex).
+QA registry: owed (cases 1 to 9, for Claude Code and Codex): this branch does not write to the
+registry; the cases are added before the 0.7.3 release campaign.
 
 ## Admin turns on every chat system (0.7.1, 2026-12-05)
 

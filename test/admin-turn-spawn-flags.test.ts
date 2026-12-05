@@ -7,7 +7,9 @@
 // reads the argv each harness received:
 //   • Slack, Teams and Google Chat alike: the admin's own turn escalates (Claude
 //     --dangerously-skip-permissions, Codex --dangerously-bypass-approvals-and-sandbox);
-//   • the admin's unattended runs (a restart replay) run at the admin tier instead: no bypass flag,
+//   • the admin's unattended runs (a restart replay: Slack's, and Teams' and Google Chat's re-run,
+//     which run as `recovery` — test/teams-durable-intake.test.js, googlechat-restart-rerun) run
+//     at the admin tier instead: no bypass flag,
 //     prompts routed to the gateway (Claude) or to Codex's own reviewer, never to a card;
 //   • everyone else, and every run the rank must not reach — a demoted author's replay, a linked
 //     account of an admin, an unvouched run, a foreground origin aimed at another chat system's

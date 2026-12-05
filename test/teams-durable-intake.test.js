@@ -686,6 +686,17 @@ test("a Teams turn interrupted by a restart is re-run once in its own session, a
   assert.equal(seen.length, 2, "the interrupted turn runs again");
   assert.equal(seen[1].threadKey, seen[0].threadKey, "in the same session, so the engine resumes it");
   assert.equal(seen[1].text, seen[0].text);
+  // The re-run resends a prompt nobody is watching: it runs as the daemon's `recovery`, as Slack's
+  // restart replay does, so an admin author's re-run in an Admin-mode conversation keeps the admin
+  // tier and never the bypass (what it spawns with: test/admin-turn-spawn-flags.test.ts).
+  assert.equal(seen[0].origin, "msteams_foreground");
+  assert.equal(seen[1].origin, "recovery");
+  assert.ok(!seen[1].untrustedPrincipal, "the person's own rank still applies");
+  const { mayEscalate, adminUnattendedTier } = await import("../src/gateway/run.js");
+  const admin = { meta: { adminMode: true }, isAdminAuthor: true };
+  assert.equal(mayEscalate({ ...admin, origin: seen[0].origin, channelId: seen[0].channelId }), true, "the live turn escalates");
+  assert.equal(mayEscalate({ ...admin, origin: seen[1].origin, channelId: seen[1].channelId }), false, "its re-run does not");
+  assert.equal(adminUnattendedTier({ ...admin, dangerouslySkip: false }), true);
   // The working message the dead process left behind becomes the notice; a new one follows it.
   assert.equal(second.edited[0].messageId, "old-working");
   assert.match(second.edited[0].text, /interrupted by a gateway restart while working on your last message — picking it back up now/);

@@ -118,6 +118,11 @@ export function conversationTurn({
   questionSubmissionId = "", scheduledQuestion = false, verifyQuestionAccess = null, questionContext = "",
 }: TurnOptions): Turn {
   const origin = automation ? automation.origin : requireForegroundOrigin(adapter.id);
+  // The one re-run of a person's turn a restart interrupted (set in withQueue) runs as the daemon's
+  // `recovery`, as Slack's restart replay does (slack/run-recovery.ts): nobody is watching the
+  // prompt it resends, so it never escalates; an admin author keeps the admin tier (gateway/run.js).
+  // A provider-started turn keeps its own origin, which never escalates either.
+  let rerunTurn = false;
   // What this turn's audit events, usage row and post-delivery hooks are filed under.
   const facts = { channelId: message.conversationId, authorId: message.userId, slug: entry.slug, sessionKey,
     taskKind: turnTaskKind(automation, adapter.id), automated: Boolean(automation) };
@@ -134,6 +139,7 @@ export function conversationTurn({
       // above a new working message: the old one was left behind by the process that died, and
       // becomes the notice where the transport remembered it instead of spinning forever.
       const rerun = currentInboundRerun();
+      rerunTurn = rerun;
       // A daemon killed while this request's harness-switch card was being posted left the row
       // running, so it is re-run here; a card that did get out must not run it a second time.
       if (rerun) harnessSwitchChoices.discardRequest(currentInboundRequestId());
@@ -291,8 +297,8 @@ export function conversationTurn({
         // A submitted question form's answers: the run re-checks that they are this author's,
         // for this session (gateway/run.js).
         ...(questionSubmissionId ? { questionSubmissionId, ...(verifyQuestionAccess ? { verifyQuestionAccess } : {}) } : {}),
-        // Permission escalation is bound to the authenticated surface.
-        origin,
+        // Permission escalation is bound to the authenticated surface, and never to a re-run.
+        origin: rerunTurn && !automation ? "recovery" : origin,
         // Nobody typed an automated turn's text: its author's rank and personal scope never apply.
         ...(automation ? { untrustedPrincipal: true } : {}),
       }, resumed));

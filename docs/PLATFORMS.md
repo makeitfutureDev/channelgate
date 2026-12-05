@@ -1033,7 +1033,8 @@ Admins are the same on every chat system: who is an admin is decided only by the
 user records (Settings → Users, role admin), and an admin's own turn in an admin-mode channel
 runs with the permission bypass on Slack, Teams and Google Chat alike (Claude
 `--dangerously-skip-permissions`, Codex full access). Everyone else gets the approval cards, and
-schedules, background agents, restart replays, delegated and voice-dispatched turns never get the
+schedules, background agents, restart replays (the one re-run of a turn a restart interrupted runs
+as the daemon's `recovery` on every chat system), delegated and voice-dispatched turns never get the
 bypass on any chat system. The decision is the origin's `escalatable` fact
 (`src/gateway/origins.ts`, read by `run.js` `mayEscalate`), bound to a conversation of the
 origin's own chat system.
