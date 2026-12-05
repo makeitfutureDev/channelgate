@@ -250,7 +250,7 @@ test("a queued message action runs once through the bot's durable lane as the in
 test("the webhook verifies message-action invokes before any handler sees them", async () => {
   const appId = randomUUID();
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const jwk = { ...publicKey.export({ format: "jwk" }), kid: "action-key", alg: "RS256" };
+  const jwk = { ...publicKey.export({ format: "jwk" }), kid: "action-key", alg: "RS256", endorsements: ["msteams"] };
   const token = () => {
     const head = Buffer.from(JSON.stringify({ alg: "RS256", kid: jwk.kid })).toString("base64url");
     const body = Buffer.from(JSON.stringify({ iss: "https://api.botframework.com", aud: appId, exp: Math.floor(Date.now() / 1000) + 60, serviceurl: SERVICE })).toString("base64url");

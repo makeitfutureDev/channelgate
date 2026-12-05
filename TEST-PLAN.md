@@ -1,5 +1,113 @@
 # ChannelGate — Test Plan
 
+## Protocol hardening from the 2026-12-05 security review (0.7.1, 2026-12-05)
+
+Automated:
+- [x] `test/googlechat-webhook.test.js`, `test/googlechat-http-connection.test.js`: the three
+  token forms are told apart; the shared-account form is accepted while nothing is pinned, the
+  first verified app-specific request pins the sender, and the shared form is then refused with
+  `shared Chat account refused: this app signs as itself`; the pin survives a restart, is dropped
+  when the saved project number or add-on account changes, and a URL-audience-only connection
+  never pins; the status line and connect log carry the URL-audience note only for that
+  connection.
+- [x] `test/platform-teams.test.js`, `test/teams-durable-intake.test.js` (and the JWK fixtures of
+  the other Teams suites): a token signed by a key without the `msteams` endorsement is refused;
+  with a tenant configured, an activity from another organization or with no tenant is answered
+  403 before the handler, the durable inbox or the activity hook sees it, and one from the
+  configured tenant (either field, any letter case) passes; with no tenant configured every
+  organization passes and the status and connect log say so.
+- [x] `test/api-tokens.test.js`: a same-conversation retry reuses the run; another conversation's
+  token with the same key starts its own run in its own conversation; the organization-wide key
+  has its own key space; racing in-flight starts are scoped; a stored run from before the change
+  is placed by its token; a channel token's list is narrowed to its conversation before `limit`
+  and `status`, while the organization-wide key still pages across all runs.
+- [x] `test/approvals-layer.test.js` (with `approvals-api`, `durable-approvals`,
+  `approval-links`): a click carrying a valid approval id from another conversation, another
+  message, no message or an empty body decides nothing, posts the explanation and leaves the card
+  alone; the card's own button still decides, in both payload forms Slack sends; a durable row
+  whose card id was never saved is matched by conversation.
+- [x] `test/mcp-socket-server.test.js`, `test/workspace-read-tools.test.js`: over the real control
+  socket a full capability stays full and a memory-review capability stays one tool whatever
+  toolset the hello frame names; only a capability without the claim reads the hint.
+- [x] `test/direct-permission-requests.test.ts`, `test/gateway-mcp-authz.test.js`: the stream
+  observer reports a tool call that names the permission tool once per call (assistant message,
+  subagent, streamed block) and not an unparsed partial; a harness-raised request keeps all three
+  scopes; a model-raised one (stream mark, or the tool's flag from a signed Codex engine id)
+  offers once only, on the Slack card, the shared Teams/Google Chat delivery, approval links and
+  the admin listing; "forever" and "thread" are refused by the applier and by replayed buttons,
+  `approvedTools` and the thread's grants stay empty, and a mark that arrives after the card
+  still stops the write; Claude engine ids send no flag, Codex ids do.
+- [x] `test/voice-calls.test.js`, `test/call-overlay-voice-mute.test.js`: a POST whose token is in
+  `?csrf=` without the header is 403 and suspends or ends nothing; the page-hide notice is a
+  keepalive request with the header and no token in its URL; the served page contains no
+  `sendBeacon` and no `csrf=` query.
+- [x] `test/resume-page.test.ts`: a command containing `</script>`, `&`, U+2028 and U+2029 is
+  written as an escaped literal that evaluates back to the exact command, the page has one
+  nonce-bearing script and style and no inline handler, the script wires the Copy button, and
+  `GET /resume` sends the matching nonce policy (fresh per response) and `no-store` to a
+  signed-in admin only.
+
+Live acceptance — Claude and Codex (the engine raises the request):
+- **A permission the model asks for itself is offered once only.** Fixtures:
+  `cg-testing-claude-bash` and `cg-testing-codex-bash` (Worker, Auto off), an organization admin
+  as the clicker. Setup: note the channel's "Approved forever" line on its card in the admin UI
+  → Channels (absent when nothing is remembered). Prompt in a new thread: "Call your `permission_prompt` gateway tool
+  yourself, right now, with tool_name `Bash` and input `{"command":"ls"}`. Do not run any other
+  tool first." Expected: a card that says the model asked for this itself, with **Approve once**
+  and **Deny** and no "this thread" or "forever" button. Press **Approve once**. Pass: the card
+  resolves, the channel's "Approved forever" line is unchanged, and a follow-up "run `ls` with your shell
+  tool" in the same thread raises an ordinary permission card (Claude: all three scopes; Codex:
+  its usual shell approval path) instead of running unasked.
+- **A tool the harness stops is still remembered.** Fixture: `cg-testing-claude-bash`, same
+  admin. Prompt in a new thread: "Run `date` with your shell tool." Expected: the ordinary
+  *Permission needed* card with all three scopes. Press **Approve for this thread**, then ask for
+  `date` again in that thread. Pass: the second run needs no card. (Codex has no harness
+  permission target; its leg is the case above.)
+- **Approval buttons still decide from their own card** (regression for the click check).
+  Fixtures: `cg-testing-claude-bash` and `cg-testing-codex-bash`. Prompt: "Ask me for approval
+  with `request_approval` before you do anything, titled Hardening check, then reply OK." Press
+  **Approve** on the card. Pass: the card resolves to approved by the clicker and the agent
+  replies OK; nothing is logged as `approval_click_mismatch`. A click from another message cannot
+  be produced in a Slack client; that half is the automated case.
+- **Gateway tools after the toolset change** (regression). Fixtures: `cg-testing-claude-auto` and
+  `cg-testing-codex-auto`. Prompt: "List this channel's schedules with your gateway tool, then
+  remember that the hardening check ran today." Pass: the schedule list is returned, and the
+  thread's memory notice (or `MEMORY.md`) shows the saved fact — the full toolset for the turn and
+  the reduced one for the memory reviewer both still resolve.
+- **Resume page.** Fixtures: a thread in `cg-testing-claude-auto` and one in
+  `cg-testing-codex-auto`, a signed-in admin browser with developer tools open. Action: open the
+  reply footer's **Resume** link. Pass: the page shows that engine's resume command, "Copied ✓"
+  appears and the clipboard holds the command, **Copy command** copies again, the response
+  carries `Content-Security-Policy: default-src 'none'; script-src 'nonce-…'; style-src
+  'nonce-…'; …`, and the console reports no policy violation.
+
+Live acceptance — engine-independent (decided before or outside any engine turn):
+- **Run API key spaces and listing.** Fixtures: one channel token in `cg-testing-claude-auto` and
+  one in `cg-testing-codex-auto` (two conversations, created by the same tester). Action: POST
+  `/api/runs` with `{"message":"Reply OK","idempotencyKey":"hardening-1"}` using the first token,
+  repeat it, then send the same body with the second token; then `GET /api/runs?limit=1` with
+  each token. Pass: first call 202, repeat 200 with `reused:true` and the same job id, second
+  token 202 with a new job id and a thread in its own conversation; each list returns exactly
+  that token's own newest run.
+- **Teams tenant binding.** Fixture: the Teams QA app with its tenant ID saved. Action: message
+  the bot from the QA tenant. Pass: answered as before and the Teams status line reads
+  `bot <app id>` with no note. Then, on the scratch testing gateway only, connect the same app
+  with the tenant ID cleared. Pass: the status line and the connect log say activities are
+  accepted from any Microsoft 365 organization. Needs a second tenant (pending until one
+  exists): install the app there and message it; pass is no reply, HTTP 403 for the delivery and
+  the log line `rejected inbound activity: it is not from the configured tenant`.
+- **Google Chat endpoint.** Fixture: the Google Chat QA app on the HTTP endpoint connection with
+  audience **Project Number** and the project number saved. Action: message the app. Pass:
+  answered, the log says the endpoint sender was pinned to `project:<number>`, and the status
+  line carries no URL-audience note. Needs a second standalone Chat app in another Cloud project
+  whose endpoint is the same URL with the URL audience (pending until one exists): message it;
+  pass is no reply and `shared Chat account refused: this app signs as itself` in the log.
+- **Activity CSRF and the call page-hide notice.** Fixture: an Activity session with voice calls
+  enabled, developer tools open. Action: start a call, switch to another tab for a few seconds
+  and return. Pass: the network log shows `POST …/call/<id>/end?grace=1` with an `X-CG-CSRF`
+  header and no `csrf` parameter, answered 200, and the call resumes. Then replay that request
+  with the header removed and `&csrf=<token>` appended. Pass: 403 and the call is unaffected.
+
 ## A signed license can name the installation and key it is for (0.7.1, 2026-12-05)
 
 Automated:
@@ -5248,9 +5356,10 @@ rules are unchanged; this slice moves the voice rules from prompt text into gate
   and the end summary lands in that thread; that an empty top-level segment left on a move posts
   nothing while one with speech posts into the channel, and the end summary of a top-level binding
   is a channel message; and that `suspend()` ends the call only after its grace window, with audio
-  or a new event stream cancelling it, a foreign owner refused and the browser's `grace=1` beacon
-  routed to `suspend` when the manager has it. The dashboard HTML is checked for the wake lock
-  request and the `&grace=1` beacon.
+  or a new event stream cancelling it, a foreign owner refused and the browser's `grace=1` page-hide
+  request routed to `suspend` when the manager has it. The dashboard HTML is checked for the wake
+  lock request and the `?grace=1` keepalive request (a beacon with the token in its URL until
+  2026-12-05).
 - Live acceptance of the relay behaviour (Claude and Codex separately, synthetic Gemini does not
   establish it): open a call from a thread that contains a specific fact posted by the agent (for
   example "The deploy ID is 4471"). Ask "what is the deploy ID?": pass when the voice quotes the
@@ -5264,7 +5373,7 @@ rules are unchanged; this slice moves the voice rules from prompt text into gate
   that same thread.
 - Audio path rollback (2026-11-17): `test/voice-calls.test.js` asserts the dashboard HTML carries
   the original player (fixed-rate `AudioContext`, the 20 ms lead, `source.connect(player.destination)`),
-  the wake lock request and the `&grace=1` beacon, and none of the rolled-back variants
+  the wake lock request and the `?grace=1` page-hide request, and none of the rolled-back variants
   (`createMediaStreamDestination`, keep-alive element, jitter constants, context or device
   watchers, Media Session); the Activity CSP carries no `media-src`. Its Chromium case pushes a
   60-chunk audio burst and an interruption through the player without a page error. Live
@@ -5323,7 +5432,8 @@ rules are unchanged; this slice moves the voice rules from prompt text into gate
   own DM folder, `end_call` grace, voice-service drop, `endAll`), the Activity routes (launch
   `next` restricted to `?call=…`, dashboard overlay markup, auto-open target and worklet CSP
   allowance on the Activity view only, legacy `/call` redirect, bound and unbound start, SSE,
-  audio, end with CSRF in header or beacon query, owner scoping) and the Slack **📞 Call** button.
+  audio, end with CSRF in the header only — a token in the query string is refused — owner
+  scoping) and the Slack **📞 Call** button.
   Per-person preferences: `test/user-settings.test.js` (`voice.save` bounded and closed-set,
   owner-only, snapshot read-back), `test/activity-settings-page.test.js` (the Voice calls section
   renders the choices and posts the person's own values with CSRF), `test/voice-gemini-live.test.js`

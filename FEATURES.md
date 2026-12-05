@@ -1,5 +1,75 @@
 # ChannelGate — Features
 
+## Protocol hardening from the 2026-12-05 security review (0.7.1, 2026-12-05)
+
+Nine places where the gateway accepted a request on less than it could have checked. Each now
+checks the stronger fact; none changes a working, correctly configured deployment except where a
+line below says so.
+
+- **Google Chat endpoint: the shared-account token is accepted only until the app has signed as
+  itself.** Google signs endpoint requests three ways (`docs/PLATFORMS.md`, Google Chat step 9).
+  Two name this deployment's app (an add-on's own service account; a standalone app whose
+  authentication audience is the project number). The third — Google's shared Chat account with
+  the endpoint URL as audience — is what ANY standalone Chat app pointed at the URL produces. The
+  endpoint keeps accepting it for a deployment configured that way, and refuses it (`401`,
+  `shared Chat account refused: this app signs as itself`) from the first verified request that
+  used one of the app-specific forms (`src/platforms/googlechat/sender-pin.ts`, kept across
+  restarts under `_meta`, lifted when the saved project number or add-on account changes). A
+  connection that can verify by URL audience only says so on its status line and in the connect
+  log. The project-number audience is now the documented recommendation.
+- **Teams webhook: Teams keys only, and the configured tenant only.** A Bot Framework token must
+  be signed by a published key endorsed for `msteams` (`401` otherwise), and when a tenant ID is
+  saved the activity's tenant (`channelData.tenant.id` or `conversation.tenantId`) must equal it
+  (`403` before anything is queued; an activity that names no tenant is refused too). With no
+  tenant ID saved every organization is accepted, as before, and the status line and connect log
+  say so (`src/platforms/msteams/verify.js`, `webhook.js`, `transport.js`).
+- **Run API: an `idempotencyKey` is matched only within the caller's own key space.** One space
+  per conversation for channel tokens, one for the organization-wide key
+  (`idempotencyScopeOf` in `src/gateway/api-runs.js`). Another conversation's token that sends a
+  key someone else used starts its own run; it no longer receives the other conversation's job.
+- **Run API: a channel token's run list is narrowed before `limit`.** `GET /api/runs?limit=N`
+  with a channel token returns that conversation's N newest runs; busier conversations no longer
+  push them out of the page (`listApiJobs`).
+- **Slack approval cards: a click decides only from the card the approval was posted as.** The
+  click's conversation and message must be the stored ones (`approvalClickMatchesCard` in
+  `src/slack/approvals.js`); anything else decides nothing, is logged as
+  `approval_click_mismatch` and tells the clicker so. Teams and Google Chat decisions were already
+  bound to their card.
+- **Control socket: the signed toolset is final.** A run capability that carries a toolset claim —
+  every capability the daemon mints — decides the tool surface; the connecting client's own
+  `toolset` (the hello frame, or `CG_TOOLSET` on the stdio entry) is read only for a capability
+  without the claim (`signedToolset` in `src/mcp/gateway-server.js`).
+- **A permission the model asked for itself is never remembered.** `permission_prompt` is Claude
+  Code's permission target and also an ordinary gateway tool, so the model can call it directly
+  with any tool name. Such a request gates nothing, but approving it "forever" or "for this
+  thread" used to add that name to the channel's approved tools (or the thread's), where later
+  real requests pass without a card. The daemon now recognises a direct request two ways — the
+  run's signed harness is not Claude Code (Codex never calls the tool as a harness), or the Claude
+  stream shows a tool call that names the permission tool
+  (`src/gateway/direct-permission-requests.ts`, `src/engines/stream.js`) — and such a card says
+  the model asked for it itself (Slack: *Permission asked for by the model*; Teams and Google
+  Chat: the first line of the card's details) and offers **Approve once** and **Deny** only, as do
+  browser approval links and the admin Approvals page. The two functions that write a remembered
+  approval refuse a marked request whatever asked, including a button replayed from a card posted
+  before the mark arrived. Harness-raised requests are unchanged.
+- **Activity dashboard: the CSRF token is read from the `X-CG-CSRF` header only.** The one caller
+  that put it in the URL — the call overlay's page-hide notice — is now a keepalive request with
+  the header (`src/web/activity.js`, `src/web/call-overlay.js`). An Activity tab opened before the
+  update keeps the old script until reloaded; its page-hide notice is refused and the call then
+  ends by the server's own timeout instead of suspending.
+- **Resume page: the command is data, and the page has its own policy.** `/resume` writes the
+  command into its script with `<`, `>`, `&`, U+2028 and U+2029 escaped, wires the Copy button
+  from that script, and sends a per-response nonce `Content-Security-Policy`
+  (`default-src 'none'`, no framing, no form target) with `Cache-Control: no-store`
+  (`src/web/resume-page.ts`).
+
+Platform scope: the permission, toolset and run API changes are in the shared core and apply on
+every chat system; the Slack click check is the Slack counterpart of what Teams and Google Chat
+already did; the Google Chat and Teams items are each that platform's own endpoint. Harness scope:
+the model-requested permission rule covers Claude Code (including licenses that run on it) and
+Codex; everything else is independent of the harness.
+→ TEST-PLAN: Protocol hardening from the 2026-12-05 security review.
+
 ## Self-service tokens: only in a person's own foreground turn, announced in the thread (0.7.1, 2026-12-05)
 
 `create_api_token` (the conversation's HTTP run API token) and `create_my_skill_token` (the
@@ -3624,7 +3694,8 @@ restarts end calls without a summary.
 
 On a phone (`src/web/call-overlay.js`, 2026-11-17) the overlay holds a Screen Wake Lock while a
 call is up (re-acquired whenever the page becomes visible again), and leaving the page
-(`pagehide`, which a locking phone fires like a closing tab) no longer hangs up: the beacon calls
+(`pagehide`, which a locking phone fires like a closing tab) no longer hangs up: a keepalive
+request (CSRF token in its header, since 2026-12-05) calls
 `…/end?grace=1`, which **suspends** the call (`suspend()`, event `suspended`) for 45 seconds; the
 next audio chunk or a reconnecting event stream cancels it (`resumed`), otherwise the call ends
 with "the caller's device went away" and the usual summary. The audio path is the original

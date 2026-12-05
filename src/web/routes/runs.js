@@ -101,7 +101,11 @@ export function createRunsRouter({ slack } = {}) {
     const limit = Number(req.query.limit) || 50;
     const now = new Date();
     const historyStart = costHistoryStart(now);
-    res.json({ ok: true, jobs: listApiJobs({ status, limit }).filter((job) => visible(req, job)).map((job) => publicJob(job, now, historyStart)) });
+    // A channel token lists its own conversation only, and the narrowing happens before the
+    // limit: filtering a page that was already cut returned fewer runs than exist (often none)
+    // whenever other conversations had run more recently.
+    const channelId = tokenPrincipal(req)?.channelId || "";
+    res.json({ ok: true, jobs: listApiJobs({ status, limit, channelId }).filter((job) => visible(req, job)).map((job) => publicJob(job, now, historyStart)) });
   });
 
   // Stop an in-flight run.

@@ -12,7 +12,7 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 
 const { setUser, upsertChannelEntry, saveChannelMeta, getChannelMeta } = await import("../src/config/store.js");
-const { requestApproval, handleApprovalClick, setApprovalClient } = await import("../src/slack/approvals.js");
+const { requestApproval, handleApprovalClick, setApprovalClient, approvalClickMatchesCard } = await import("../src/slack/approvals.js");
 
 const SLUG = "approvals-layer-test";
 const CHANNEL = "C_APPROVALS_LAYER";
@@ -36,8 +36,10 @@ function fakeClient() {
     updates,
     chat: {
       postMessage: async (payload) => {
-        posted.push(payload);
-        return { ts: `171${posted.length}.000100` };
+        // The record carries the ts Slack answered with, so a click can name the card it is on.
+        const record = { ...payload, ts: `171${posted.length + 1}.000100` };
+        posted.push(record);
+        return { ts: record.ts };
       },
       postEphemeral: async (payload) => ephemerals.push(payload),
       update: async (payload) => updates.push(payload),
@@ -97,6 +99,54 @@ test("an unauthorized clicker is refused; an authorized one then resolves the sa
   await click(client, "cg_approve", id, MEMBER);
   const decision = await pending;
   assert.equal(decision.allow, true, "author (authorized member) resolves an untiered approval");
+});
+
+// Security review 2026-12-05 (recommendation 14). A click was matched to its approval by the id in
+// the button alone; the conversation and the message it arrived from were never compared with the
+// card the approval was posted as (the other chat systems' path already does).
+test("a click decides only from the card the approval was posted as", async () => {
+  const client = fakeClient();
+  setApprovalClient(client);
+  const pending = requestApproval(null, {
+    channelId: CHANNEL,
+    slug: SLUG,
+    authorId: MEMBER,
+    threadKey: "1.250",
+    toolName: "Approve the plan?",
+    toolInput: { details: "plan text" },
+    approvalType: "agent",
+  });
+  await new Promise((r) => setImmediate(r));
+  const id = cardId(client);
+  const cardTs = client.posted.at(-1).ts;
+  let settled = false;
+  pending.then(() => { settled = true; });
+  const clickFrom = (body) => handleApprovalClick({ ack: async () => {}, body: { user: { id: ADMIN }, ...body }, action: { action_id: "cg_approve", value: id }, client });
+
+  // The same id in a button of another conversation, of another message, or of no message at all.
+  await clickFrom({ channel: { id: "C_SOMEWHERE_ELSE" }, message: { ts: cardTs } });
+  await clickFrom({ channel: { id: CHANNEL }, message: { ts: "1719.000999" } });
+  await clickFrom({ channel: { id: CHANNEL } });
+  await clickFrom({});
+  await new Promise((r) => setImmediate(r));
+  assert.equal(settled, false, "none of them decided the approval");
+  assert.equal(client.updates.length, 0, "and no card was rewritten");
+  assert.equal(client.ephemerals.length, 4, "each stray click is told why");
+  assert.match(client.ephemerals[0].text, /not on the card this approval was posted as/);
+
+  // The card itself still works — also when Slack reports the message through `container`.
+  await clickFrom({ container: { channel_id: CHANNEL, message_ts: cardTs } });
+  assert.equal((await pending).allow, true);
+
+  assert.equal(approvalClickMatchesCard({ channelId: "C1", msgTs: "1.1" }, { channelId: "C1", messageTs: "1.1" }), true);
+  assert.equal(approvalClickMatchesCard({ channelId: "C1", msgTs: "1.1" }, { channelId: "C1", messageTs: "1.2" }), false);
+  assert.equal(approvalClickMatchesCard({ channelId: "C1", msgTs: "1.1" }, { channelId: "C2", messageTs: "1.1" }), false);
+  // A durable row whose card id was never saved (a crash between posting and saving) is matched
+  // by conversation alone, so its card is not orphaned.
+  assert.equal(approvalClickMatchesCard({ channelId: "C1", msgTs: "" }, { channelId: "C1", messageTs: "9.9" }), true);
+  assert.equal(approvalClickMatchesCard({ channelId: "C1", msgTs: "" }, { channelId: "C2", messageTs: "9.9" }), false);
+  assert.equal(approvalClickMatchesCard({ channelId: "", msgTs: "" }, { channelId: "", messageTs: "" }), false);
+  assert.equal(approvalClickMatchesCard(null, { channelId: "C1" }), false);
 });
 
 test("requiredTier admin: member and author clicks can't approve, an admin's can — and a member CAN deny", async () => {

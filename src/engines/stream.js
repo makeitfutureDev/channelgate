@@ -9,6 +9,7 @@ import { createClaudeAgentNames } from "./claude-agent-names.ts";
 import { isProgressReportTool, normalizeProgressReport } from "./progress-report.js";
 import { isReplyBlocksTool, normalizeReplyBlocks } from "../platforms/slack.js";
 import { isLoopTool, normalizeLoopWakeup } from "./loop-wakeup.js";
+import { isPermissionPromptTool, requestedToolName } from "../gateway/direct-permission-requests.ts";
 
 const CLAUDE_PROVIDER_ERROR_MAX = 500;
 // Harness `systemMessage` text shown to the user (see the system branch in consume()).
@@ -181,6 +182,17 @@ export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
   const agentIds = new Set(); // stable ids known to represent native subagents
   const nonAgentTaskIds = new Set(); // explicit Bash/other task identities, including later aliases
   const seenToolUses = new Set();
+  // The model calling the gateway's permission tool ITSELF, by tool-use id. The harness's own
+  // permission checks never appear as a tool-use block that names that tool, so this is the one
+  // place a direct request can be told from a real one (gateway/direct-permission-requests.ts).
+  // Control data for the daemon: the ordinary tool row is still emitted beside it.
+  const directPermissionAsks = new Set();
+  const observeDirectPermissionAsk = (id, input) => {
+    const key = String(id || "").trim();
+    if (key && directPermissionAsks.has(key)) return;
+    if (key) directPermissionAsks.add(key);
+    onEvent?.({ kind: "permission_prompt_direct", toolName: requestedToolName(input) });
+  };
   let text = "";
   let deferAnswer = false;
   // Stop hooks run AFTER provider text has streamed. Once native background work starts, even
@@ -363,6 +375,9 @@ export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
       for (const block of content) {
         if (block?.type !== "tool_use") continue;
         if (primary) observeBackgroundLaunch(block.name, block.input);
+        // A completed message carries the whole input, and is the only form a subagent's call
+        // arrives in. A call already read off the partial stream is not reported twice.
+        if (isPermissionPromptTool(block.name)) observeDirectPermissionAsk(block.id, block.input);
         if (block.id && (block.name === "Agent" || block.name === "Task")) {
           agentNames.observe(String(block.id), block.input, "launch");
         }
@@ -478,6 +493,9 @@ export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
           /* incomplete partial JSON — emit the name without a target */
         }
         if (primary) observeBackgroundLaunch(b.name, input);
+        // Reported from the partial stream only when the input parsed; the completed message that
+        // follows reports it otherwise (and names the tool the model asked for).
+        if (input && isPermissionPromptTool(b.name)) observeDirectPermissionAsk(b.id, input);
         if (isProgressReportTool(b.name)) {
           const event = normalizeProgressReport(input);
           if (event) onEvent?.(event);

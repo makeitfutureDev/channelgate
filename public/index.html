@@ -310,7 +310,7 @@
                     <tr><td><code>engine</code></td><td>string</td><td>Supported alias of <code>harness</code>. If both are supplied, they must name the same harness.</td></tr>
                     <tr><td><code>model</code> / <code>effort</code></td><td>string</td><td>Per-run model / reasoning-effort override.</td></tr>
                     <tr><td><code>mode</code></td><td>string</td><td>Capability profile: <code>read</code>, <code>worker</code>, <code>auto</code>, <code>full</code>, <code>lean</code> (aliases <code>bash</code>→worker, <code>admin</code>→full).</td></tr>
-                    <tr><td><code>idempotencyKey</code></td><td>string</td><td>Any unique-per-request string. A repeat POST with the same key within 15&nbsp;min returns the original job instead of starting a second run.</td></tr>
+                    <tr><td><code>idempotencyKey</code></td><td>string</td><td>Any unique-per-request string. A repeat POST with the same key within 15&nbsp;min returns the original job instead of starting a second run. A key is matched only against runs started by a token of the same conversation (the organization-wide key has one key space of its own).</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -368,7 +368,7 @@
 
             <div class="setcard">
               <h4><span class="apidoc-verb get">GET</span> <code>/api/runs</code> — list recent runs</h4>
-              <p class="desc">Newest first. Optional <code>?status=</code> filter and <code>?limit=</code> (default 50, max 200). Returns <code>{ ok, jobs: [ … ] }</code> with the same shape as a single run.</p>
+              <p class="desc">Newest first. Optional <code>?status=</code> filter and <code>?limit=</code> (default 50, max 200), applied after a channel token's list is narrowed to its own conversation. Returns <code>{ ok, jobs: [ … ] }</code> with the same shape as a single run.</p>
             </div>
 
             <div class="setcard">
@@ -709,7 +709,7 @@
                       <input id="set-gchat-app-sa" type="text" placeholder="service-123456789012@gcp-sa-gsuiteaddons.iam.gserviceaccount.com" />
                     </label>
                     <label class="field">
-                      <span>Google Cloud project number (optional — only for a standalone Chat app whose authentication audience is the project number)</span>
+                      <span>Google Cloud project number (recommended for a standalone Chat app: set its authentication audience to the project number, so the endpoint accepts only your app)</span>
                       <input id="set-gchat-project-number" type="text" placeholder="123456789012" />
                     </label>
                     <label class="field">

@@ -18,7 +18,7 @@ const [{ createIngest }, { setUser, getChannelEntry, patchChannelMeta }, { teams
 const SERVICE = "https://smba.trafficmanager.net/emea/";
 const log = { error() {}, warn() {} };
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const jwk = { ...publicKey.export({ format: "jwk" }), kid: "durable-key", alg: "RS256" };
+const jwk = { ...publicKey.export({ format: "jwk" }), kid: "durable-key", alg: "RS256", endorsements: ["msteams"] };
 const jwks = { get: async () => jwk };
 function token(appId) {
   const head = Buffer.from(JSON.stringify({ alg: "RS256", kid: jwk.kid })).toString("base64url");
@@ -28,10 +28,14 @@ function token(appId) {
   signer.update(`${head}.${body}`);
   return `${head}.${body}.${signer.sign(privateKey, "base64url")}`;
 }
+// Teams names the sending organization on every activity; the transports below that configure a
+// tenant accept only this one (a tenant-less or foreign activity is refused at the webhook).
+const TENANT = "fixture-tenant";
 function activity(appId, overrides = {}) {
   return { type: "message", id: randomUUID(), timestamp: new Date().toISOString(), text: "hello",
     conversation: { id: "19:chat@thread.v2", conversationType: "personal" },
     from: { id: "29:author", name: "Test author" }, recipient: { id: `28:${appId}` },
+    channelData: { tenant: { id: TENANT } },
     serviceUrl: SERVICE, ...overrides };
 }
 function response(check = () => {}) {
@@ -61,6 +65,21 @@ async function transport(appId, onMessage, options = {}) {
     deps: { auth: { token: async () => "test-token" }, api: {}, jwks,
       connector: { post: async () => {} }, ...options.deps } });
 }
+
+// Security review 2026-12-05 (recommendation 11): an unset tenant keeps accepting every
+// organization, and the connection says so instead of leaving it to be discovered.
+test("a connection without a tenant ID says that every organization is accepted; one with it does not", async t => {
+  const appId = randomUUID(), warnings = [];
+  const open = await startTeams({ appId, onMessage: async () => {}, log: { error() {}, warn: (line) => warnings.push(String(line)) },
+    deps: { auth: { token: async () => "test-token" }, api: {}, jwks, connector: { post: async () => {} } } });
+  t.after(() => open.stop());
+  assert.match(open.detail, new RegExp(`^bot ${appId} — activities are accepted from any Microsoft 365 organization, because no tenant ID is saved`));
+  assert.equal(warnings.filter((line) => /accepted from any Microsoft 365 organization/.test(line) && /docs\/PLATFORMS\.md/.test(line)).length, 1);
+
+  const bound = await transport(appId, async () => {}, { tenantId: TENANT });
+  t.after(() => bound.stop());
+  assert.equal(bound.detail, `bot ${appId}`);
+});
 
 test("verified Bot activity is persisted before HTTP 200, then normalized for dispatch", async t => {
   const appId = randomUUID(), body = activity(appId), received = [];

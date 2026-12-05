@@ -795,11 +795,16 @@ test("a launch may carry the call destination, and the dashboard serves the over
   // suspends. The audio path is the plain AudioContext player (fixed-rate contexts, 20 ms lead,
   // straight to the destination): the media-element and jitter-buffer variants were rolled back.
   assert.match(html, /wakeLock\.request\("screen"\)/);
-  assert.match(html, /\/end\?csrf=" \+ encodeURIComponent\(csrf\) \+ "&grace=1"/);
+  // The page-hide notice is a keepalive fetch carrying the CSRF header; the token is never put
+  // in a URL (security review 2026-12-05, recommendation 19).
+  assert.match(html, /\/end\?grace=1", \{ method: "POST", credentials: "same-origin", keepalive: true, headers: \{ \.\.\.headers,/);
+  assert.doesNotMatch(html, /sendBeacon|[?&]csrf=/);
   assert.match(html, /new AudioContext\(\{ sampleRate: outputRate \}\)/);
   assert.match(html, /Math\.max\(player\.currentTime \+ 0\.02, playhead\)/);
   assert.match(html, /source\.connect\(player\.destination\)/);
-  assert.doesNotMatch(html, /createMediaStreamDestination|keepalive|JITTER_S|watchAudioRoute|devicechange|mediaSession/);
+  // The rolled-back silent keep-alive track is named by its own parts (its audio element and its
+  // silence file); `keepalive: true` on the page-hide request above is a fetch option, not audio.
+  assert.doesNotMatch(html, /createMediaStreamDestination|data-call="keepalive"|silencePath|call-silence|JITTER_S|watchAudioRoute|devicechange|mediaSession/);
   assert.doesNotMatch(csp, /media-src/);
   assert.match(html, /"callTarget":\{"channelId":"C_WORK","threadTs":"100.000001"\}/);
   assert.match(html, /"callAgent":"Atlas"/);
@@ -860,14 +865,19 @@ test("the call routes start (bound or not), stream, relay audio and end a call f
   assert.equal((await f.request(`${s.sessionBase}/call/call-9/events`, { headers: { cookie: s.cookie } })).status, 404);
   // The pagehide beacon only suspends when the manager can; this fixture cannot, so it hangs up.
   f.calls.suspend = (id, ownerId) => { f.suspended.push([id, ownerId]); return true; };
-  const grace = await f.request(`${s.sessionBase}/call/call-1/end?csrf=${s.csrf}&grace=1`, { method: "POST", headers: { cookie: s.cookie, Origin: f.base } });
+  // The token in the query string is not a token: only the header is read (recommendation 19).
+  for (const query of [`?csrf=${s.csrf}&grace=1`, `?csrf=${s.csrf}`]) {
+    assert.equal((await f.request(`${s.sessionBase}/call/call-1/end${query}`, { method: "POST", headers: { cookie: s.cookie, Origin: f.base } })).status, 403, `${query.replace(s.csrf, "<token>")} is refused`);
+  }
+  assert.deepEqual(f.suspended, []); assert.deepEqual(f.ended, []);
+  const grace = await f.request(`${s.sessionBase}/call/call-1/end?grace=1`, { method: "POST", headers: { ...s.headers, "Content-Type": "application/json" }, body: "{}" });
   assert.deepEqual(await grace.json(), { ok: true });
   assert.deepEqual(f.suspended, [["call-1", "U_MINE"]]); assert.deepEqual(f.ended, []);
   delete f.calls.suspend;
-  assert.deepEqual(await (await f.request(`${s.sessionBase}/call/call-1/end?csrf=${s.csrf}&grace=1`, { method: "POST", headers: { cookie: s.cookie, Origin: f.base } })).json(), { ok: true });
+  assert.deepEqual(await (await f.request(`${s.sessionBase}/call/call-1/end?grace=1`, { method: "POST", headers: { ...s.headers, "Content-Type": "application/json" }, body: "{}" })).json(), { ok: true });
   assert.deepEqual(f.ended, [["call-1", "U_MINE", "the caller hung up"]]);
   f.ended.length = 0;
-  const end = await f.request(`${s.sessionBase}/call/call-1/end?csrf=${s.csrf}`, { method: "POST", headers: { cookie: s.cookie, Origin: f.base } });
+  const end = await f.request(`${s.sessionBase}/call/call-1/end`, { method: "POST", headers: { ...s.headers, "Content-Type": "application/json" }, body: "{}" });
   assert.deepEqual(await end.json(), { ok: true });
   assert.deepEqual(f.ended, [["call-1", "U_MINE", "the caller hung up"]]);
   while (!text.includes('"type":"ended"')) { const { value, done } = await reader.read(); if (done) break; text += decoder.decode(value); }

@@ -169,9 +169,19 @@ test("an endpoint-only transport starts with no subscription: no puller, no reac
     assert.equal(transport.puller, null);
     assert.equal(transport.reactionSubscriptions, null);
     assert.equal(transport.connection, "http");
-    assert.match(transport.detail, /^HTTP endpoint connection \(https:\/\/gateway\.example\/api\/googlechat\/events; buttons and dialogs\)$/);
+    // With neither a project number nor an add-on account the endpoint can verify by URL audience
+    // only, which any standalone Chat app pointed at this URL satisfies: the status line and the
+    // connect log both say so, with the remedy.
+    assert.match(transport.detail, /^HTTP endpoint connection \(https:\/\/gateway\.example\/api\/googlechat\/events; buttons and dialogs\); endpoint requests are verified by URL audience only, .*save the project number$/);
+    assert.ok(warnings.some(m => /verified by URL audience only/.test(m) && /docs\/PLATFORMS\.md/.test(m)));
     assert.ok(warnings.some(m => /no Pub\/Sub subscription to read it/.test(m)));
   } finally { await transport.stop(); }
+  // An app that names itself (project number or add-on account) gets the plain status line.
+  const named = await startGoogleChat({ connection: "http", endpointUrl: "https://gateway.example/api/googlechat/events", projectNumber: "123456789012",
+    capabilities: HTTP, onMessage: async () => {}, log: quietLog, deps: fakeDeps() });
+  try {
+    assert.match(named.detail, /^HTTP endpoint connection \(https:\/\/gateway\.example\/api\/googlechat\/events; buttons and dialogs\)$/);
+  } finally { await named.stop(); }
 });
 
 test("a dialog event is answered inside the request and never queued; over Pub/Sub it is dropped", async () => {

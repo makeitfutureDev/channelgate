@@ -11,7 +11,7 @@ const { createTeamsConnector } = await import("../src/platforms/msteams/connecto
 
 const APP = "11111111-2222-3333-4444-555555555555";
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const jwk = { ...publicKey.export({ format: "jwk" }), kid: "card-key", use: "sig", alg: "RS256" };
+const jwk = { ...publicKey.export({ format: "jwk" }), kid: "card-key", use: "sig", alg: "RS256", endorsements: ["msteams"] };
 function token(key = privateKey) {
   const head = Buffer.from(JSON.stringify({ alg: "RS256", kid: "card-key" })).toString("base64url");
   const body = Buffer.from(JSON.stringify({ iss: "https://api.botframework.com", aud: APP, exp: Math.floor(Date.now()/1000)+60, serviceurl: DEFAULT_SERVICE_URL })).toString("base64url");

@@ -333,7 +333,8 @@ requests for call history continue to use the caller’s Activity session.
   phrases.
 - `src/web/call-overlay.js` — the overlay: microphone capture through an AudioWorklet
   (ScriptProcessor fallback), 120 ms batches resampled to 16 kHz, gapless playback of the 24 kHz
-  replies with interruption support, the screen wake lock, the suspend beacon on `pagehide`,
+  replies with interruption support, the screen wake lock, the suspend notice on `pagehide` (a keepalive request that carries the
+  CSRF token in its `X-CG-CSRF` header; the token is never put in a URL),
   the current conversation, live
   transcript and task list; `src/web/activity-page.js` mounts it and wires the row and top-bar
   actions.

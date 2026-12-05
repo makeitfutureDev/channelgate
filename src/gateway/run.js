@@ -25,6 +25,7 @@ import { resolveSession, resetSession, getSession, getSessionEngine, getSessionR
 import { carrySession } from "./session-carry.js";
 import { buildEngineMcpRuntime } from "./run-engine-mcp.js";
 import { approvalPostureFor } from "./approval-posture.ts";
+import { noteDirectPermissionRequest } from "./direct-permission-requests.ts";
 import { releaseRemoteMcps } from "../mcp/remote-mcp-registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { platformLabel } from "../platforms/registry.js";
@@ -1404,6 +1405,13 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     if (nativeCompact && event?.kind === "compaction" && event.trigger === "manual") nativeCompacted = true;
     if (event?.kind === "loop_wakeup") {
       loopWakeup = redactSecretFields(event, outputSecrets);
+      return undefined;
+    }
+    // The model called the permission tool itself, naming a tool: recorded under the SAME channel
+    // and thread its capability carries, so the approval that call raises can be approved once
+    // and is never remembered (gateway/direct-permission-requests.ts). Daemon control data.
+    if (event?.kind === "permission_prompt_direct") {
+      noteDirectPermissionRequest({ slug: entry.slug, threadKey, toolName: event.toolName });
       return undefined;
     }
     try {
