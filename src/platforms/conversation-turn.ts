@@ -26,6 +26,7 @@ import { logRunDone, logRunError, logRunStart, queueTurnMemoryReview } from "../
 import { isMemorySaveTool } from "../gateway/channel-memory.js";
 import { isCodeChannelMeta } from "../gateway/code-channels.js";
 import { getThreadClean } from "../gateway/thread-engine.js";
+import { harnessSwitchAsk, offerHarnessSwitch, type HarnessSwitchAsk } from "./harness-switch-choice.ts";
 
 type Message = ReturnType<typeof makeInbound>;
 type Posted = { messageId: string; threadKey?: string; conversationId?: string };
@@ -38,6 +39,7 @@ type Turn = MessageTurn<undefined, Lane, Prepared, Answer, Outcome>;
 type Connector = {
   post: (payload: { conversationId: string; threadKey: string; text: string; signal: AbortSignal }) => Promise<Posted>;
   directory?: (conversationId: string) => Promise<MentionDirectory>;
+  remove?: (payload: { conversationId: string; messageId: string }) => Promise<unknown>;
   workingText?: string;
   deliveryIdentity?: string;
   platform: string;
@@ -65,6 +67,10 @@ type TurnOptions = {
   reply: (text: string) => Promise<unknown>;
   // Tests replace the background memory review's queue (gateway/memory-review.js).
   queueMemoryReview?: ((args: Record<string, unknown>) => unknown) | null;
+  // The surface's "ask before switching harness" card (harness-switch-choice.ts), set only when
+  // the admin setting says to ask and this surface can take the click. With it the run is told to
+  // hand a switch of harness back instead of making it; without it failover stays automatic.
+  askHarnessSwitch?: ((card: { message: Message; choiceId: string; ask: HarnessSwitchAsk; text: string; buttons: { action: string; label: string }[] }) => Promise<unknown>) | null;
 };
 const earlierMessages = threadExcerpt as (options: { connector: Connector; message: Message; log: Console }) => Promise<string>;
 const STEERED_TEXT = "↪️ Interrupted to answer your newer message, which runs next in this session.";
@@ -83,7 +89,7 @@ export function turnTaskKind(automation: { origin: string } | null | undefined, 
 // Teams and Google Chat share queue controls, attachment preparation and editable final replies.
 export function conversationTurn({
   connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
-  onWorking, rememberReply, replyMenu, reply, queueMemoryReview,
+  onWorking, rememberReply, replyMenu, reply, queueMemoryReview, askHarnessSwitch = null,
 }: TurnOptions): Turn {
   const bankUsage = createUsageBank();
   const origin = automation ? automation.origin : `${adapter.id}_foreground`;
@@ -241,6 +247,7 @@ export function conversationTurn({
         signal,
         ...turnReplyCallbacks(signal, { onDelta: progress.activity, onEvent: (event) => { noteEvent(event); return progress.event(event); }, onRuntimeResolved: progress.runtime }),
         progressReport: false,
+        ...(askHarnessSwitch ? { fallbackPolicy: "ask" } : {}),
         // Permission escalation is bound to the authenticated surface.
         origin,
         // Nobody typed an automated turn's text: its author's rank and personal scope never apply.
@@ -252,6 +259,25 @@ export function conversationTurn({
       try { recordPlatformThreadOutcome(message.conversationId, sessionKey, { status: signal.aborted ? "idle" : "error" }); } catch { /* Activity cannot replace the answer */ }
       log.error?.(`[${adapter.id}] run failed in ${entry.slug}: ${detail(err)}`);
       await progress.stop();
+      // A replay-safe provider failure the run left to the PERSON: the thread gets the choice card
+      // instead of the error line. Nothing ran for the message; a click runs it again.
+      const ask = signal.aborted ? null : harnessSwitchAsk(err);
+      if (ask && askHarnessSwitch) {
+        try {
+          await offerHarnessSwitch({ platform: adapter.id, message, sessionKey, slug: entry.slug, ask, error: err,
+            notice: card => askHarnessSwitch({ message, ...card }) });
+          // The card is the answer now; the working line must not sit beside it.
+          if (placeholder?.messageId) {
+            const cleared = await connector.remove?.({ conversationId: placeholder.conversationId || message.rawConversationId, messageId: placeholder.messageId })
+              .then(() => true, () => false);
+            if (!cleared) await deliver(connector, message, placeholder, "Waiting for your choice below.", rememberReply).catch(() => {});
+          }
+          return { skipped: "harness-switch-ask" };
+        } catch (error) {
+          // The question could not be asked: the failure is shown as it always was.
+          log.warn?.(`[${adapter.id}] harness choice could not be posted: ${detail(error)}`);
+        }
+      }
       // A stop or a steer is not a failure: only an error the person is shown is audited as one.
       if (!signal.aborted) await logRunError(identity, err);
       await deliver(connector, message, placeholder, wasSteered(signal) ? STEERED_TEXT : signal.aborted ? "Stopped." : `⚠️ ${detail(err)}`, rememberReply, "", replyMenu());

@@ -8088,6 +8088,31 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   Slack thread gets the same card with *Try Codex again* / *Try Claude again*, in either mode. The
   retry pause itself now hands the global run slot and the container lease back for its length, so
   a sleeping turn never queues another channel's turn behind it. → TEST-PLAN: Engines.
+- **Ask before switching harness on Microsoft Teams and Google Chat (2026-12-05).** The `ask`
+  setting above was honoured on Slack only: a Teams or Google Chat turn always switched harness on
+  its own, whatever the admin chose. Those turns now pass the setting to the run, and a failure the
+  run hands back gets the same question with the same words as a card in the thread (an Adaptive
+  Card on Teams, a Cards v2 card on Google Chat) with *Switch to <other>* / *Try <failed> again*.
+  Nothing runs until someone clicks. *Switch* runs the waiting message on the other harness and
+  keeps the thread there (the same per-thread pin the `claude` / `codex` directive sets, a model
+  or effort of the harness it leaves cleared); *Try again* runs it where it failed, and a second
+  failure asks again. The sender may answer, and so may a current organization admin the
+  conversation admits; the message still runs as its sender. Anyone else is refused privately and
+  the card stays. The waiting message is one durable record (`active_runs`, kind
+  `harness_switch`) that the first accepted click consumes and that expires after 15 minutes; a
+  later click is told to send the message again. The thread shows as waiting in Activity
+  meanwhile. The decision — wording, record, authority, the pin — is one module both chat systems
+  share (`src/platforms/harness-switch-choice.ts`); each renders only its card. The re-run passes
+  every ordinary message gate again and its text is not read as a command or directive a second
+  time. Audit: `run_ask_switch` when the card is posted, `run_choice_switch` when it is answered.
+  **Limits, by design:** Google Chat connected over Pub/Sub delivers no button clicks, so there
+  the turn is never told to ask and failover stays automatic (a card nobody can press would
+  strand the thread); the same holds for a fork's opening request and for turns nobody typed
+  (meeting transcripts), as for schedules and API runs. With the setting on `auto`, Teams and
+  Google Chat are unchanged, including when both harnesses fail (the error line, no card: the
+  "try either again" card of that case remains Slack-only). A thread pinned by hand is never
+  asked about and never traded, as before. `/stop` does not discard a waiting card on these
+  chat systems; it expires. → TEST-PLAN: Ask before switching harness on Teams and Google Chat.
 - **A runtime the user PINNED is never traded away.** Failover exists so a DEFAULT never strands a
   thread; a thread someone pinned by hand — the `/model` wizard's "just this thread" scope, a
   `claude`/`codex` directive, or a per-run API engine/model override — is the opposite case, so it

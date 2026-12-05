@@ -21862,3 +21862,68 @@ turn being reviewed):
   `googlechat`.
 - [ ] Slack unchanged. In a private Slack QA channel repeat the first case. Pass: the same notice
   and the same `run_start` / `run_done` / `memory_review` rows as before this change.
+## Ask before switching harness on Teams and Google Chat (INTAKE-1, RUN-5, 2026-12-05)
+
+Automated: `node scripts/run-tests.mjs test/harness-switch-choice.test.js`. The regression asserts
+that the card's sentence and button order equal Slack's for a single failure and for both
+harnesses failing; that with the setting on `ask` a Teams turn passes `fallbackPolicy: "ask"`,
+posts one card naming only the waiting record, removes the working line and runs nothing more;
+that *Switch* re-runs the stored message as its sender, pins the thread to the other harness,
+clears a model of the harness it left and is single-shot; that *Try again* re-runs without a pin;
+that a re-run is not read as a command or directive again; that another member and a click from
+another conversation are refused without touching the card, while an admitted admin's click
+resolves it for the sender; that a forged id, another chat system's click and an expired record
+answer "already used, stopped, or expired"; that with `auto` no policy is passed and the failure
+is shown as before; that a pinned thread's failure (no `askFallback`) is shown as before; that an
+automated turn is never asked; that a card that cannot be posted leaves no record; that Google
+Chat with buttons asks with a Cards v2 card, refuses a stranger privately and settles the card to
+its outcome line; and that Google Chat without click delivery never asks. The run's own rules
+(what `ask` hands back, no cooldown, a pinned harness never offered) stay covered by
+`test/transient-retry.test.js` and `test/engine-licenses-failover.test.js`; Slack's card by
+`test/engine-switch-choice.test.js`.
+
+Live acceptance (not yet executed). Setup for every case: Settings → *How a failover happens* =
+Ask, cross-harness failover on, both harnesses enabled and approved in the fixture, the thread
+not pinned. A case needs its primary harness to fail before any tool call: use the test account
+whose sign-in for that harness is genuinely usage-limited (the fixtures of `ENG-11` / `ENG-12`).
+Run each case once with Claude as the conversation's harness (the card offers Codex) and once
+with Codex (the card offers Claude).
+- [ ] HSA-TEAMS-01 (Claude and Codex). Fixture: the private Teams QA channel. In a new thread
+  send `@<app> summarise this channel's purpose in one sentence`. Pass: no answer from the other
+  harness; one card "⚠️ <Harness> hit its usage limit. Nothing ran for your message. Switch this
+  thread to <Other>, or try <Harness> again?" with *Switch to <Other>* and *Try <Harness>
+  again*; no "Agent is working" line left beside it; Audit shows `run_start` then
+  `run_ask_switch`; Activity shows the thread waiting. Wait two minutes: still nothing ran.
+- [ ] HSA-TEAMS-02 (Claude and Codex). Continue HSA-TEAMS-01: as the sender press *Switch to
+  <Other>*. Pass: the card loses its buttons and reads "↪️ Switching this thread to <Other>…";
+  the answer arrives with the other harness in its footer; a second message in the thread also
+  runs there with no card; `/model` shows the thread on that harness; Audit shows
+  `run_choice_switch` (choice `switch`). Pressing the old card again, where the client still
+  shows it, answers that the choice was already used.
+- [ ] HSA-TEAMS-03 (Claude and Codex). New thread, same failure, press *Try <Harness> again*
+  while it is still limited. Pass: "🔁 Trying <Harness> again…", then a new card (it asked
+  again); the thread is not pinned.
+- [ ] HSA-TEAMS-04 (Claude and Codex). New thread, same failure, sent by Apps. As a member who
+  did not send it and is not an admin, press a button. Pass: only that person sees "This choice
+  belongs to the person who sent that message."; the card keeps its buttons; nothing runs. As
+  Contact (admin, member of the channel) press *Switch*. Pass: it runs, authored by Apps (the
+  footer and Usage name Apps, and Contact's personal connections are not offered to the turn).
+- [ ] HSA-TEAMS-05 (Claude and Codex). New thread, same failure; restart the gateway while the
+  card waits, then press *Switch* within 15 minutes. Pass: it runs. Repeat and wait 16 minutes
+  before pressing. Pass: "This choice has already been used, stopped, or expired. Send the
+  message again if it still needs attention.", and sending the message again works.
+- [ ] HSA-GCHAT-01 (Claude and Codex). Fixture: the Google Chat test space connected over the
+  HTTP endpoint. Repeat HSA-TEAMS-01, -02 and -04. Pass: the same, with a Cards v2 card; a
+  settled card becomes its outcome line; a refusal is a private message to the clicker.
+- [ ] HSA-GCHAT-02 (Claude and Codex). Fixture: a Google Chat connection over Pub/Sub (no click
+  delivery). Same message and failure. Pass: no card; the other harness answers with the usual
+  "hit its usage limit … using <Other>" note, exactly as with the setting on Auto.
+- [ ] HSA-PIN-01 (Claude and Codex). In the Teams fixture send `claude summarise …` (or
+  `codex …`) so the thread is pinned to the limited harness. Pass: the harness's own limit
+  message with the pinned hint; no card and no answer from the other harness.
+- [ ] HSA-AUTO-01 (Claude and Codex). Set *How a failover happens* back to Auto and repeat
+  HSA-TEAMS-01 and HSA-GCHAT-01's first step. Pass: no card; the other harness answers with the
+  note, as before this change.
+- [ ] HSA-SLACK-01 (Claude and Codex). With Ask set, repeat the first case in a private Slack QA
+  channel. Pass: Slack's own card and behaviour, unchanged.
+- These cases are defined, not claimed as executed.

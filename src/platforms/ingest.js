@@ -12,7 +12,7 @@ import { accessRequestReply, authorizationDenialReason } from "../gateway/modes.
 import { requestChannelAccess } from "../gateway/channel-access-approvals.js";
 import { autoApproveUser } from "../gateway/user-auto-approval.js";
 import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, defaultChannelMeta, getUser, setUser } from "../config/store.js";
-import { getDefaultChannelAccess, applyChannelTemplate, getDefaultNudges } from "../config/settings.js";
+import { getDefaultChannelAccess, applyChannelTemplate, getDefaultNudges, getEngineFallbackMode } from "../config/settings.js";
 import { effectiveWorkDir, ensureChannelFolder } from "../gateway/folders.js";
 import { adoptConversationName } from "../gateway/conversation-name.ts";
 import { runMessage, effectiveMeta } from "../gateway/run.js";
@@ -33,6 +33,7 @@ import { privateReplyFor } from "./private-reply.ts";
 import { PERSONAL_COMMAND } from "../gateway/personal-commands.ts";
 import { prepareVoiceAttachments } from "./voice.js";
 import { createConversationControls } from "./conversation-controls.js";
+import { pinHarnessChoice } from "./harness-switch-choice.ts";
 export { createConversationProgress } from "./conversation-progress.js";
 
 // Turns the daemon starts on a person's behalf from a provider event (no typed message): the
@@ -98,7 +99,10 @@ async function ensureUserKnown(message) {
 
 // `controls` may be shared with the surface's native controls (Teams queue cards steer the live
 // lanes they own); `queueNotice` lets a surface answer a queued message with its own controls.
-export function createIngest({ connector, log = console, run = runMessage, onCommand = null, voice = prepareVoiceAttachments, controls = createConversationControls(), queueNotice = null, queueMemoryReview = null } = {}) {
+// `harnessSwitch` is the surface's "ask before switching harness" card ({ available, notice },
+// harness-switch-choice.ts). Without one, or while it cannot take a click, a turn fails over
+// automatically whatever the setting says: asking where nobody can answer would strand the thread.
+export function createIngest({ connector, log = console, run = runMessage, onCommand = null, voice = prepareVoiceAttachments, controls = createConversationControls(), queueNotice = null, queueMemoryReview = null, harnessSwitch = null } = {}) {
   const adapter = platformOr(connector?.platform);
 
   // `fork` is set only by the daemon's own fork runner (a thread fork's opening request, authored
@@ -107,7 +111,10 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
   // request, never a command; the turn starts from a native copy of the source session, or from a
   // fresh session given the replayed source thread.
   // `automation` is set only by daemon-side producers (Teams meeting transcripts): { origin }.
-  return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, fork = null, automation = null } = {}) {
+  // `harnessChoice` is set only by an accepted click on the harness-switch card: { engine, switch }
+  // beside the stored message that failed. It was a turn already, so its text is never read as a
+  // command or a directive again; it passes every other gate like a new message.
+  return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, fork = null, automation = null, harnessChoice = null } = {}) {
     if (message.platform !== adapter.id) throw new Error(`${adapter.id} ingest received a ${message.platform} message`);
     if (automation && !AUTOMATED_ORIGINS.has(automation.origin)) throw new Error(`${adapter.id} ingest received an unknown automated origin`);
     const automated = Boolean(automation);
@@ -159,7 +166,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
     // Follow-up tracking is passive, like Slack's channel observer: it records the person's message
     // before access is decided, and grants nothing. Asking for your own overview or pending list
     // (`/home`, `/pending`) is not an answer in the thread it was typed in.
-    if (message.trigger === "message" && !queuedNoticeOnly && !PERSONAL_COMMAND.test(message.text.trim())) {
+    if (message.trigger === "message" && !queuedNoticeOnly && !harnessChoice && !PERSONAL_COMMAND.test(message.text.trim())) {
       try { observePlatformFollowupMessage({ message, slug: entry.slug, channelName: entry.name, addressed: true }); }
       catch (error) { log.warn?.(`[${adapter.id}] follow-up tracking failed: ${error?.message || error}`); }
     }
@@ -218,7 +225,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         return { skipped: "code-channel-archived" };
       }
       if (!codeChannel && message.trigger === "reaction" && message.threadKey) message = { ...message, threadKey: sessionKey };
-      if (message.trigger === "message" && !queuedNoticeOnly) {
+      if (message.trigger === "message" && !queuedNoticeOnly && !harnessChoice) {
         // A person's message answers any pending quiet-thread nudge here, and a reply under a
         // schedule result continues that run's session for the person it ran as.
         noteUserActivity(entry.slug, sessionKey);
@@ -268,7 +275,20 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       }
       // Commands and directives belong to a message a person typed: never to a fork's opening
       // request, and never to a turn the daemon started for someone.
-      const typed = !fork && !automated;
+      const typed = !fork && !automated && !harnessChoice;
+      // "Switch" on the harness-switch card: the thread continues on the chosen harness, under the
+      // same checks a typed `claude` / `codex` directive passes. "Try again" changes nothing.
+      if (harnessChoice?.switch) {
+        try {
+          await assertEngineSelectable(harnessChoice.engine, { meta });
+          const refusal = channelEngineRefusal(meta, harnessChoice.engine);
+          if (refusal) { await reply(refusal); return { command: true }; }
+          await pinHarnessChoice({ slug: entry.slug, threadKey: sessionKey, engine: harnessChoice.engine, meta: effectiveMeta(meta) });
+        } catch (error) {
+          await reply(error.message);
+          return { command: true };
+        }
+      }
       if (typed && !message.attachments.length && message.trigger !== "reaction" && isStopActiveCommand(message.text)) {
         await reply(stopActiveTurn({ slug: entry.slug, channelId: message.conversationId, threadKey: sessionKey,
           actor: message.userId, admin: authorIsAdmin, eventId: message.messageId }));
@@ -319,9 +339,14 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
           usage: 'Use `ask #space <your question or request>` (quote a name with spaces: `ask #"Sales Team" …`).',
         }, reply, { connector, actorName: message.userName, privately: privateReplyFor(connector, message, { log }) })) return { command: true };
       }
+      // Who decides a switch of harness (Settings → engineFallbackMode). Only a message a person
+      // sent can be asked about, and only while this surface can show the card and take its click;
+      // a fork's opening request and a daemon-started turn fail over on their own.
+      const askHarnessSwitch = !fork && !automated && getEngineFallbackMode() === "ask" && harnessSwitch?.available?.() === true
+        ? harnessSwitch.notice : null;
       return processTurn(conversationTurn({
         connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation, onWorking,
-        rememberReply, replyMenu, reply, queueMemoryReview,
+        rememberReply, replyMenu, reply, queueMemoryReview, askHarnessSwitch,
       }));
     }
   };

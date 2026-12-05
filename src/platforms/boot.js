@@ -57,7 +57,9 @@ async function startGoogleChatTransport(config, log, { onFatal } = {}) {
   connector.settleFork = forks.settle;
   const onCommand = async (args) => await forks.guard(args) || await forks.command(args) || controls.onCommand(args);
   // One set of live session lanes: the queue card's Steer interrupts the run this ingest owns.
-  const ingest = createIngest({ connector, log, onCommand, controls: controls.conversation, queueNotice: controls.queueNotice });
+  const ingest = createIngest({ connector, log, onCommand, controls: controls.conversation, queueNotice: controls.queueNotice, harnessSwitch: controls.harnessSwitch });
+  // An accepted click on the harness-switch card runs its waiting message again through this ingest.
+  connector.rerunTurn = (message, options) => ingest(message, options);
   return startGoogleChat({
     ...config,
     capabilities,
@@ -93,7 +95,9 @@ async function startTeamsTransport(config, log) {
   connector.runThreadForks = forks.runApproved;
   connector.settleFork = forks.settle;
   const onCommand = async args => await forks.guard(args) || await forks.command(args) || controls.onCommand(args);
-  const ingest = createIngest({ connector, log, onCommand, controls: controls.conversation, queueNotice: controls.queueNotice });
+  const ingest = createIngest({ connector, log, onCommand, controls: controls.conversation, queueNotice: controls.queueNotice, harnessSwitch: controls.harnessSwitch });
+  // An accepted click on the harness-switch card runs its waiting message again through this ingest.
+  connector.rerunTurn = (message, options) => ingest(message, options);
   const onMessage = (message, options) => options?.fork ? forks.runChild(ingest, message, options) : ingest(message, options);
   return startTeams({ ...config, capabilities, getActivationReactions: () => getMentionReactions('msteams'), getActivationVersion: getTeamsMentionReactionsUpdatedAt, getMeetingTranscriptSettings: () => resolveTeamsConfig().meetingTranscripts, onMessage, onInvoke: controls.onInvoke, onStop: controls.stop, log, deps: { auth, api, connector } });
 }
