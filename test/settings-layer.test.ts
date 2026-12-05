@@ -464,8 +464,16 @@ test("a secret on a shared surface: the change is refused and the input is not l
     assert.equal(JSON.stringify(refusal).includes(NEW_SECRET), false, door);
     assert.equal((await layer.describeSettings(at, shared)).some((view) => view.key === TOOLBOX_KEY), false, door);
     assert.ok("excluded" in (await layer.doorRuleFor(TOOLBOX_KEY, "channel", at, shared, { value: NEW_SECRET }) as { excluded: string }), door);
+    // Removing it is a change too: refused there unless the definition declares removableOnShared.
+    for (const value of ["", null]) {
+      assert.equal(refusalOf(await layer.changeSettings({ scope: "channel", target: at, changes: [{ key: TOOLBOX_KEY, value }] }, shared)).code, "door", `${door} ${value}`);
+      assert.ok("excluded" in (await layer.doorRuleFor(TOOLBOX_KEY, "channel", at, shared, { value }) as { excluded: string }), `${door} ${value}`);
+    }
   }
   assert.equal((await metaOf(at.slug)).makeToolboxKey, OLD_SECRET);
+  // The one secret that declares it: the personal Composio account.
+  assert.deepEqual(SETTINGS.all().filter((definition) => definition.removableOnShared).map((definition) => definition.key), ["personal.composioToken"]);
+  assert.throws(() => createSettingsRegistry([{ ...SETTINGS.get(RUNTIME_EFFORT)!, removableOnShared: true }]), /removableOnShared is for a secret only/);
 });
 
 test("a secret in a view: { configured } everywhere, the last four characters only on a private menu, Activity and the admin page", async () => {

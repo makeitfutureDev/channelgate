@@ -261,4 +261,11 @@ export interface SettingDefinition<V = SettingValue> {
   parse(raw: unknown, ctx: ReadContext): V;
   dependsOn?: readonly string[];
   command?: { name: string; aliases?: readonly string[]; usage: string };
+  /**
+   * A secret only: removing it (an empty value) enters nothing, so it is accepted on a shared
+   * surface too. Without this flag a shared surface refuses every change to a secret, removal
+   * included. Declared by the personal Composio account (./personal.ts), whose removal worked
+   * from a shared card and from the agent's tool in a channel before the layer.
+   */
+  removableOnShared?: boolean;
 }

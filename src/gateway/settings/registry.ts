@@ -18,6 +18,7 @@ function assertDefinition(definition: SettingDefinition): void {
   const unknown = Object.keys(doors).filter((door) => !(SETTING_DOORS as readonly string[]).includes(door));
   if (unknown.length) throw new Error(`Setting ${definition.key} names a door that does not exist: ${unknown.join(", ")}.`);
   if (!definition.scopes?.length) throw new Error(`Setting ${definition.key} declares no scope.`);
+  if (definition.removableOnShared && definition.kind !== "secret") throw new Error(`Setting ${definition.key} is no secret: removableOnShared is for a secret only.`);
 }
 
 /** Declare one setting with its own value type; the registry holds them all alike. */

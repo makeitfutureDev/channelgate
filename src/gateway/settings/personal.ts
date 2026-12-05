@@ -125,11 +125,14 @@ interface Spec {
   options?: SettingOption[];
   /** Reminders follow the gateway's default until the person chose. */
   inherits?: boolean;
+  /** A secret whose removal a shared surface accepts (./types.ts). */
+  removableOnShared?: boolean;
 }
 const self = () => "self" as const;
 function definition(spec: Spec): SettingDefinition {
-  const { key, label, description, kind, doors, options, inherits } = spec;
+  const { key, label, description, kind, doors, options, inherits, removableOnShared } = spec;
   return Object.freeze({
+    ...(removableOnShared ? { removableOnShared } : {}),
     key, group: "personal", scopes: Object.freeze(["person"]), label, description, kind, writer: "person", doors: Object.freeze({ ...doors }),
     authority: self, readable: self,
     async read(ctx: ReadContext) {
@@ -189,7 +192,9 @@ export const PERSONAL_SETTINGS: readonly SettingDefinition[] = Object.freeze([
     description: "Your own phrases that mute a call, separated by commas." }),
   definition({ key: "personal.voice.unmutePhrases", label: "Unmute phrases", kind: "text", doors: OPEN, parse: phrases,
     description: "Your own phrases that unmute a call, separated by commas." }),
-  definition({ key: PERSONAL_COMPOSIO_TOKEN, label: "Personal Composio account", kind: "secret", doors: { ...ON_ADMIN, command: { excluded: NOT_TYPED } },
+  // Removing it enters nothing: a Google Chat card in the direct message and the agent's tool in a
+  // channel removed it before the layer, so a shared surface still may (and never sets one).
+  definition({ key: PERSONAL_COMPOSIO_TOKEN, label: "Personal Composio account", kind: "secret", doors: { ...ON_ADMIN, command: { excluded: NOT_TYPED } }, removableOnShared: true,
     description: "Your Composio key (x-consumer-api-key): your own identity (composio-user) whenever you run me.",
     parse(raw) {
       if (raw === null) return "";

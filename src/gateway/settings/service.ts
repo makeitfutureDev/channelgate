@@ -43,8 +43,9 @@
 // Secrets are structural. Whatever a definition of kind "secret" reads or is handed, only
 // { configured } leaves this file: in a view, an outcome, `expected`, the read-back, a refusal
 // and an audit row. The last four characters appear in a view only, on a private menu, the
-// Activity page and the admin page. On a shared surface the secret is not listed and a value for
-// it is refused; removing one enters nothing, and is accepted there.
+// Activity page and the admin page. On a shared surface the secret is not listed and a change to
+// it is refused; only a definition that declares `removableOnShared` may be REMOVED there (a
+// removal enters nothing).
 import type { ChannelSettings } from "../../config/channel-settings.ts";
 import { changeChannelSettings } from "../../config/channel-settings-service.ts";
 import { getChannelEntry, getChannelMeta, setUser } from "../../config/store.js";
@@ -179,8 +180,9 @@ const isSecret = (definition: SettingDefinition): boolean => definition.kind ===
 /** A definition's value as it may leave the layer. */
 const shown = (definition: SettingDefinition, value: unknown): SettingValue => (isSecret(definition) ? secretState(value) : value as PlainValue);
 const SHARED_SECRET = "A secret can be set only where nobody else sees it: open the settings in a private place.";
-/** A submitted secret that enters nothing: the request removes what is stored. */
-const removesSecret = (raw: unknown): boolean => raw === null || (typeof raw === "string" && !raw.trim());
+/** A submitted secret that enters nothing, for a definition that lets a shared surface remove it. */
+const removesSecret = (definition: SettingDefinition, raw: unknown): boolean =>
+  definition.removableOnShared === true && (raw === null || (typeof raw === "string" && !raw.trim()));
 const WHERE: Record<SettingScope, string> = { thread: "one session", channel: "a conversation", person: "a person", gateway: "the gateway" };
 const lastFourShownOn = (door: DoorContext): boolean => (door.door === "menu" && door.surface === "private") || door.door === "activity" || door.door === "admin";
 
@@ -342,7 +344,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     if (!definition) return { excluded: `There is no setting called ${JSON.stringify(String(key))}.` };
     const shut = toolDoorRefusal(door);
     if (shut) return { excluded: shut };
-    if (isSecret(definition) && door.surface === "shared" && !(Object.hasOwn(change, "value") && removesSecret(change.value))) return { excluded: SHARED_SECRET };
+    if (isSecret(definition) && door.surface === "shared" && !(Object.hasOwn(change, "value") && removesSecret(definition, change.value))) return { excluded: SHARED_SECRET };
     const known = ruleWithoutValues(definition, scope, door);
     if (known) return known;
     const at = await resolve(target, scope, door, false);
@@ -393,7 +395,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       if (problem) return refuse({ code: "not-applicable", key: definition.key, text: problem });
       if (isSecret(definition)) {
         if (typeof raw === "string" && raw) unsayable.add(raw);
-        if (door.surface === "shared" && !removesSecret(raw)) return refuse({ code: "door", key: definition.key, text: SHARED_SECRET });
+        if (door.surface === "shared" && !removesSecret(definition, raw)) return refuse({ code: "door", key: definition.key, text: SHARED_SECRET });
       }
       const never = excludedOutright(definition, scope, door);
       if (never) return refuse({ code: "door", key: definition.key, text: never });
