@@ -12,6 +12,13 @@ export function rememberReplySession(conversationId, messageId, threadKey) {
     .run(conversationId, messageId, threadKey);
 }
 
+// The session a message is already recorded under, when it is: `{ thread_key }` or nothing.
+// A read only; nothing is remembered.
+export function recordedReplySession(conversationId, messageId) {
+  return getDb().prepare("SELECT thread_key FROM conversation_reply_sessions WHERE conversation_id = ? AND message_id = ?")
+    .get(conversationId, messageId);
+}
+
 export function sessionKeyForMessage(message) {
   if (message.threadKey) {
     // Native reaction envelopes can identify a reply, rather than its channel root. Use a known

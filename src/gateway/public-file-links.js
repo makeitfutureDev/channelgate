@@ -158,6 +158,15 @@ export function createPublicFileLink({
   return { ...getPublicFileLink(id), token, minutes: ttlMinutes };
 }
 
+// The stored row of a link that still works at `now` (not revoked, not expired), by token hash.
+// A probe's lookup: it spends nothing and deliberately skips the download cap that
+// claimPublicFileDownload() enforces.
+export function livePublicFileLinkRow(tokenHash, now) {
+  return getDb().prepare(
+    "SELECT * FROM public_file_links WHERE token_hash = ? AND revoked_ms = 0 AND expires_ms > ?",
+  ).get(tokenHash, now);
+}
+
 export function getPublicFileLink(id) {
   return rowToRecord(getDb().prepare("SELECT * FROM public_file_links WHERE id = ?").get(String(id ?? "")));
 }

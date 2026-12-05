@@ -195,6 +195,15 @@ export async function getThreadSudo(slug, threadKey) {
   return Boolean(getOverride(slug, threadKey, "sudo"));
 }
 
+// The stored sudo row itself (or nothing), for the synchronous reply-menu render path. It is a
+// display hint like the flag above: turning sudo off, and every run, still go through
+// getThreadSudo() and the admin re-check.
+export function threadSudoRow(slug, threadKey) {
+  return getDb()
+    .prepare("SELECT value FROM thread_overrides WHERE slug = ? AND thread_key = ? AND kind = 'sudo'")
+    .get(slug, threadKey);
+}
+
 export async function setThreadSudo(slug, threadKey, on) {
   setOverride(slug, threadKey, "sudo", on ? "1" : "");
 }

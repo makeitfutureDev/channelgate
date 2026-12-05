@@ -16,7 +16,7 @@
 // The seal stops a crafted invoke from naming another conversation, session or requester; a file
 // path never widens access because it is confined to the workspace and the clicker can browse it.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { getDb, metaGet } from '../../db/index.js';
+import { metaGet, metaSetDefault } from '../../db/index.js';
 
 export const MENU_KINDS = Object.freeze(['files', 'secrets', 'settings', 'file', 'dashboard', 'call']);
 /** The kinds whose click answers with the clicker's own private Activity sign-in link. */
@@ -29,7 +29,7 @@ let cachedKey = null;
 function menuKey() {
   if (cachedKey) return cachedKey;
   // INSERT OR IGNORE then read back: two processes racing on first use agree on one key.
-  getDb().prepare('INSERT OR IGNORE INTO _meta(key, value) VALUES(?, ?)').run(KEY, randomBytes(32).toString('base64'));
+  metaSetDefault(KEY, randomBytes(32).toString('base64'));
   cachedKey = Buffer.from(metaGet(KEY), 'base64');
   return cachedKey;
 }

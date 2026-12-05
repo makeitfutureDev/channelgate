@@ -296,6 +296,18 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   agent-writable folders), `channel-files.ts` + `channel-file-root.js` (a channel's file root
   with its mounts, and the containment, no-follow, protected-name and "may write" rules every
   explorer, browser door and export path shares), `shutdown.js`.
+- Row stores for the chat systems and the web layer, which prepare no SQL of their own: a table
+  with an owning module keeps its statements there (`slack-threads.js` also holds a root's
+  marker columns, `public-file-links.js` the probe's row, `src/platforms/reply-sessions.js` a
+  message's recorded session, `src/config/store.js` and `thread-engine.js` the raw rows the
+  Slack sudo shortcut renders from, `src/util/logger.js` the authored events of one name,
+  `src/db/index.js` the `_meta` key/value helpers); the others are `src/gateway/*-store.ts`,
+  storage only, typed rows, no chat system imported: `inbound-event-store.ts` (the transports'
+  statements on `inbound_events` beside the durable intake, Slack's completed-message receipts,
+  the Teams welcome claim and "Run again" rows), `teams-graph-subscription-store.ts`,
+  `teams-file-launcher-store.ts`, `slack-running-reaction-store.ts`, `activity-session-store.ts`
+  and `admin-session-store.ts` (rows only; the token hashing, every validity check and the
+  cache stay in `src/web/`).
 - `src/engines/` — engines. `adapters.js` holds the validated manifests (`claude`, `codex`
   and their account variants, `qwen`); `registry.js` derives ids, the fallback graph (claude ↔ codex only) and the
   optional `credentialState()` fingerprint the orchestrator only ever COMPARES; `contract.js`
@@ -672,9 +684,10 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   - **Harness names** (`harnessLiterals`, 59 at adoption): the same comparisons with `"claude"`,
     `"codex"` or `"qwen"` outside `src/engines/`, an adapter's `cli` or `modelFamily` compared
     with one included. Put the difference on the adapter's manifest and read the fact.
-  - **SQL placement** (`sqlPrepare`, 75 at adoption): a `.prepare(` call in `src/slack/`,
-    `src/platforms/msteams/`, `src/platforms/googlechat/`, `src/web/` or `src/mcp/`. A chat
-    system and a front door reach data through a store module; `src/mcp/` holds none today.
+  - **SQL placement** (`sqlPrepare`, 75 at adoption, none recorded now): a `.prepare(` call in
+    `src/slack/`, `src/platforms/msteams/`, `src/platforms/googlechat/`, `src/web/` or
+    `src/mcp/`. A chat system and a front door reach data through a store module (the row
+    stores under "Where things live"); with the record empty, any such call fails the check.
   - **JavaScript files** (`javascriptFiles`, 552 at adoption): a `.js`, `.mjs` or `.cjs` file
     under `src/` that is not on the recorded list. New source is TypeScript; converting or
     deleting a recorded file means pruning its entry.

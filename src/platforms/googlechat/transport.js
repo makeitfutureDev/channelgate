@@ -16,7 +16,11 @@ import { sessionKeyForMessage } from "../reply-sessions.js";
 import { makeInbound } from "../inbound.js";
 import { attachQueuedEventControls } from "../queued-events.js";
 import { GOOGLE_CHAT_QUEUE_LANE } from "./queue-controls.js";
-import { getDb, fromJson, metaGet, metaSet } from "../../db/index.js";
+import { fromJson, metaGet, metaSet } from "../../db/index.js";
+import {
+  cancelQueuedInboundEvents, closeQueuedReactionEvents, countWaitingInboundEvents, deleteQueuedInboundEvent,
+  inboundEventExistsInEither, inboundEventQueued, queuedInboundEvent, queuedInboundEvents,
+} from "../../gateway/inbound-event-store.ts";
 import { getUsers } from "../../config/store.js";
 import { logEvent } from "../../util/logger.js";
 import { isReactionEventType, parseReactionEvent, googleChatReactionAction, reactionIsFresh, resolveReactor, SUBSCRIPTION_LIFECYCLE_PREFIX } from "./reactions.js";
@@ -252,16 +256,14 @@ export async function startGoogleChat({
   const noticeInbox = deps.noticeInbox || (deps.createInbox || createDurableInbox)({
     namespace: `googlechat-queue-notices:${laneKey}`, concurrencyGroup: 'platform-events',
     handle: async ({ payload, eventId, position }) => {
-      const isQueued = () => getDb().prepare("SELECT 1 FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'queued'").get(namespace, eventId);
+      const isQueued = () => inboundEventQueued(namespace, eventId);
       const message = payload.event.type === 'reaction' ? await resolvedReaction(payload, { quiet: true }) : inboundFor(payload);
       if (message && isQueued()) await onMessage(message, { queuedNoticeOnly: true, position, isQueued, queuedEvent: { kind: GOOGLE_CHAT_QUEUE_LANE, eventId } });
     },
     // Queue notices have no engine effects; an interrupted, obsolete position can be omitted.
     log,
   });
-  const pendingRows = (conversationId, sessionKey) => getDb().prepare(`SELECT event_id, data FROM inbound_events
-    WHERE namespace = ? AND conversation_id = ? AND status = 'queued' ORDER BY rowid`)
-    .all(namespace, JSON.stringify([conversationId, sessionKey]));
+  const pendingRows = (conversationId, sessionKey) => queuedInboundEvents(namespace, JSON.stringify([conversationId, sessionKey]));
   const pendingMessage = row => {
     const payload = fromJson(row.data, {});
     return payload.event.type === "reaction" ? resolvedReaction(payload, { quiet: true }) : inboundFor(payload);
@@ -278,21 +280,14 @@ export async function startGoogleChat({
   // `/stop`, `/cancel`, `/clear` and 🛑 drop every queued request of the session, whoever sent it:
   // the caller already admitted the person to the conversation (Slack's stop rule).
   connector.cancelPendingForSession = async ({ conversationId, sessionKey }) => {
-    const db = getDb();
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const rows = pendingRows(conversationId, sessionKey);
-      const cancel = db.prepare("UPDATE inbound_events SET status = 'done', data = '{}' WHERE namespace = ? AND event_id = ? AND status = 'queued'");
-      let cancelled = 0;
-      for (const row of rows) cancelled += Number(cancel.run(namespace, row.event_id).changes);
-      db.exec('COMMIT');
-      for (const row of rows) {
-        const fork = fromJson(row.data, {}).event?.fork;
-        if (fork) connector.settleFork?.(fork.id);
-      }
-      if (cancelled) notifyThreadChanged({ channelId: conversationId, threadTs: sessionKey });
-      return { allowed: true, cancelled };
-    } catch (error) { db.exec('ROLLBACK'); throw error; }
+    // One immediate transaction reads the session's queued rows and closes them (inbound-event-store.ts).
+    const { rows, cancelled } = cancelQueuedInboundEvents(namespace, JSON.stringify([conversationId, sessionKey]));
+    for (const row of rows) {
+      const fork = fromJson(row.data, {}).event?.fork;
+      if (fork) connector.settleFork?.(fork.id);
+    }
+    if (cancelled) notifyThreadChanged({ channelId: conversationId, threadTs: sessionKey });
+    return { allowed: true, cancelled };
   };
 
   // The busy-thread Steer / Cancel card names one waiting row of THIS subscription's message lane.
@@ -385,8 +380,7 @@ export async function startGoogleChat({
     if (removedReactions.size > 2000) removedReactions.delete(removedReactions.keys().next().value);
     // A queued (not yet started) action for this reaction is withdrawn. Running work is not undone:
     // removing a Stop after it acted cannot restart anything.
-    const withdrawn = getDb().prepare(`UPDATE inbound_events SET status = 'done', data = '{}' WHERE namespace IN (?, ?) AND status = 'queued'
-      AND json_extract(data, '$.event.reaction.name') = ? RETURNING conversation_id`).all(namespace, controlNamespace, item.name);
+    const withdrawn = closeQueuedReactionEvents(namespace, controlNamespace, item.name);
     for (const row of withdrawn) notifyInboxThread(row.conversation_id);
   }
   async function fetchReacted(messageName) {
@@ -410,8 +404,7 @@ export async function startGoogleChat({
     return space;
   }
   // Work already queued or running in a session: what a newly accepted turn waits behind.
-  const waitingAhead = (conversationId) => Number(getDb().prepare("SELECT count(*) AS n FROM inbound_events WHERE namespace = ? AND conversation_id = ? AND status IN ('queued', 'running')")
-    .get(namespace, conversationId).n);
+  const waitingAhead = (conversationId) => Number(countWaitingInboundEvents(namespace, conversationId));
 
   async function onReactionEvent(envelope, attributes) {
     if (!reactionsEnabled) return;
@@ -467,18 +460,17 @@ export async function startGoogleChat({
   // ── Edit trigger (Workspace Events message updates, same subscriptions as reactions) ────────
   // "Newly mentioned" is judged against the durable inbox: a message already accepted under its
   // own name — its original mention, or an earlier edit — never runs again, whatever the edit.
-  const handledMessage = name => Boolean(getDb().prepare("SELECT 1 FROM inbound_events WHERE namespace IN (?, ?) AND event_id = ?")
-    .get(namespace, controlNamespace, name));
+  const handledMessage = name => Boolean(inboundEventExistsInEither(namespace, controlNamespace, name));
   function withdrawEdit(item) {
     // The mention was edited away before its queued run started: that run is withdrawn. The row is
     // deleted rather than tombstoned so adding the mention back later still counts as new. An
     // update older than the queued edit (out-of-order delivery) withdraws nothing.
     const at = Date.parse(item.lastUpdateTime);
     for (const ns of [namespace, controlNamespace]) {
-      const row = getDb().prepare("SELECT conversation_id,data FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'queued'").get(ns, item.messageName);
+      const row = queuedInboundEvent(ns, item.messageName);
       const queued = row ? fromJson(row.data, {}).event : null;
       if (!queued?.edit || !(Date.parse(queued.message?.lastUpdateTime) < at)) continue;
-      getDb().prepare("DELETE FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'queued'").run(ns, item.messageName);
+      deleteQueuedInboundEvent(ns, item.messageName);
       notifyInboxThread(row.conversation_id);
       log.info?.(`[googlechat] mention removed from ${item.messageName} before its edit trigger ran; withdrawn`);
     }

@@ -150,6 +150,18 @@ export async function getChannelEntry(channelId) {
   return row ? fromJson(row.data, null) : null;
 }
 
+// The stored rows as they are, for a synchronous render path that cannot await the projections
+// above (the Slack reply menu's sudo shortcut): no parsing, no template or folder-owner
+// projection, no retired-field stripping. Anything that DECIDES from a record uses
+// getChannelEntry() / getChannelMeta().
+export function channelIndexRow(channelId) {
+  return getDb().prepare("SELECT slug, data FROM channels WHERE channel_id = ?").get(channelId);
+}
+
+export function channelMetaRow(slug) {
+  return getDb().prepare("SELECT data FROM channel_meta WHERE slug = ?").get(slug);
+}
+
 // Conversation kinds Slack actually reports on a message event. A stored value outside this set
 // (missing, legacy, or a membership-event letter) is "unknown", and unknown is treated as PRIVATE
 // everywhere downstream (see PUBLIC_CHANNEL_TYPES in slack/app.js) — so it must never be

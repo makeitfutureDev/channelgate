@@ -12,11 +12,10 @@
 // approval, the passkey's existence and the admin account's version, so a long session is revoked
 // the moment any of those changes.
 import { getDb } from "../db/index.js";
+import { activitySessionRows } from "../gateway/activity-session-store.ts";
 
 export const ACTIVITY_SESSION_TTL_MS = 12 * 60 * 60_000;
 export const ACTIVITY_PASSKEY_SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
-
-const COLUMNS = ["owner_id", "team_id", "origin", "credential_id", "admin_auth", "cookie_hash", "csrf", "expires_at", "created_at"];
 
 function toRow(session) {
   return {
@@ -35,52 +34,41 @@ function fromRow(row) {
 
 export function createActivitySessionStore({ db = getDb } = {}) {
   const cache = new Map();
-  const statements = () => {
-    const d = db();
-    return {
-      get: d.prepare("SELECT id, " + COLUMNS.join(", ") + " FROM activity_sessions WHERE id = ?"),
-      put: d.prepare(`INSERT OR REPLACE INTO activity_sessions (id, ${COLUMNS.join(", ")}) VALUES (?, ${COLUMNS.map(() => "?").join(", ")})`),
-      del: d.prepare("DELETE FROM activity_sessions WHERE id = ?"),
-      prune: d.prepare("DELETE FROM activity_sessions WHERE expires_at <= ?"),
-      owner: d.prepare("SELECT id FROM activity_sessions WHERE owner_id = ? ORDER BY created_at ASC"),
-      count: d.prepare("SELECT COUNT(*) AS n FROM activity_sessions"),
-      oldest: d.prepare("SELECT id FROM activity_sessions ORDER BY created_at ASC LIMIT ?"),
-      all: d.prepare("DELETE FROM activity_sessions"),
-    };
-  };
+  // The table's row operations (gateway/activity-session-store.ts), asked for per operation.
+  const rows = () => activitySessionRows(db());
   function get(id) {
     if (!id || typeof id !== "string") return null;
     const cached = cache.get(id);
     if (cached) return cached;
     // Expiry is the router's decision (it owns the clock): an expired row is refused there and
     // removed by the next prune.
-    const session = fromRow(statements().get.get(id));
+    const session = fromRow(rows().find(id));
     if (!session) return null;
     cache.set(id, session);
     return session;
   }
   function set(id, session) {
     const row = toRow({ ...session, createdAt: session.createdAt || Date.now() });
-    statements().put.run(id, ...COLUMNS.map((column) => row[column]));
+    rows().put(id, row);
     cache.set(id, session);
     return session;
   }
-  function remove(id) { cache.delete(id); statements().del.run(id); }
+  function remove(id) { cache.delete(id); rows().remove(id); }
   function prune(at) {
     for (const [id, session] of cache) if (session.expiresAt <= at) cache.delete(id);
-    statements().prune.run(at);
+    rows().removeExpiredThrough(at);
   }
   // Keep at most `max` sessions per owner and `total` overall, dropping the oldest first.
   function capOwner(ownerId, max) {
-    const ids = statements().owner.all(ownerId).map((row) => row.id);
+    const ids = rows().ofOwner(ownerId).map((row) => row.id);
     while (ids.length >= max) remove(ids.shift());
   }
   function capTotal(total) {
-    const n = statements().count.get().n;
+    const n = rows().count();
     if (n < total) return;
-    for (const row of statements().oldest.all(n - total + 1)) remove(row.id);
+    for (const row of rows().oldest(n - total + 1)) remove(row.id);
   }
-  function clear() { cache.clear(); statements().all.run(); }
+  function clear() { cache.clear(); rows().removeAll(); }
   // Tests: forget the cache (what a restart does) without touching the rows.
   function forgetCache() { cache.clear(); }
   return { get, set, delete: remove, prune, capOwner, capTotal, clear, forgetCache };
