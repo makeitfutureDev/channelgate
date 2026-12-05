@@ -6,6 +6,7 @@ import { describeSelectionText } from "../gateway/license-pool.js";
 import { isStopActiveCommand } from "./stop-active-command.ts";
 import { stopActiveTurn } from "../gateway/stop-active-turn.ts";
 import { conversationTurn } from "./conversation-turn.ts";
+import { AUTOMATED_ORIGINS as AUTOMATED_ORIGIN_LIST } from "../gateway/origins.ts";
 import { eligiblePendingMessage } from "./pending-activity.ts";
 import { dispatchIncomingMessage } from "../gateway/message-flow.ts";
 import { accessRequestReply, authorizationDenialReason } from "../gateway/modes.js";
@@ -38,7 +39,7 @@ export { createConversationProgress } from "./conversation-progress.js";
 // Turns the daemon starts on a person's behalf from a provider event (no typed message): the
 // origin each may carry. Such a turn never runs commands or directives from its text, never
 // registers or auto-approves its author, and runs as an untrusted principal.
-const AUTOMATED_ORIGINS = new Set(["msteams_meeting_transcript"]);
+export const AUTOMATED_ORIGINS = new Set(AUTOMATED_ORIGIN_LIST); // a view of gateway/origins.ts
 
 // Store visibility controls where a conversation name may be shown. Map platform kinds explicitly.
 const STORE_TYPE = { dm: "im", group: "mpim", channel: "channel" };

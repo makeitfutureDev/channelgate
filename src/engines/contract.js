@@ -1,47 +1,13 @@
 import { spawn } from "node:child_process";
 import { processFailureMessage } from "../util/process-outcome.js";
+import { RUN_ORIGINS, PRINCIPAL_KIND_BY_ORIGIN } from "../gateway/origins.ts";
 
-export const RUN_ORIGINS = Object.freeze(["slack_foreground", "googlechat_foreground", "msteams_foreground", "msteams_meeting_transcript", "api_foreground", "voice_call", "dm_request", "ssh_session", "schedule", "background_agent", "agent_message", "continuation", "recovery", "diagnosis", "memory_review"]);
-export const PRINCIPAL_KINDS = Object.freeze(["user", "daemon"]);
-
-// Which principal kind each origin implies for a TRUSTED author. Explicit per-origin — the old
+// The run origins and the principal kind each implies for a TRUSTED author are views of the one
+// origin table (gateway/origins.ts), which declares every per-origin fact explicitly — the old
 // `origin.endsWith("foreground")` convention would silently classify any future `*_foreground`
-// origin as a live user. Audit labeling only; escalation never reads this.
-export const PRINCIPAL_KIND_BY_ORIGIN = Object.freeze({
-  slack_foreground: "user",
-  // A Google Chat / Teams turn is authored by a human the platform authenticated for us, exactly
-  // like a Slack one. It is a separate origin rather than a shared "chat_foreground" so the audit
-  // trail says which surface a run came from, and so escalation stays a per-surface decision
-  // instead of one a new platform inherits by naming itself.
-  googlechat_foreground: "user",
-  msteams_foreground: "user",
-  api_foreground: "user",
-  // A task the caller dispatched by voice (gateway/voice/calls.js): the person was authenticated
-  // by their Activity session and authorized like a poster in the bound thread. It is a live user
-  // turn for progress and queueing, but deliberately NOT escalatable (run.js ESCALATABLE_ORIGINS):
-  // an admin's spoken request runs as Worker and answers tool prompts through the thread's cards.
-  voice_call: "user",
-  // A request the person sent from their own direct message into one of their threads
-  // (gateway/dm-conversations.ts): the same standing as a spoken one, and not escalatable either.
-  dm_request: "user",
-  // An interactive SSH / VS Code Remote-SSH session inside a channel container. The developer was
-  // authenticated by their registered key and authorized like a poster (gateway/ssh-broker.js);
-  // the gateway prepares the session the way it prepares a turn, so its tool calls are theirs.
-  ssh_session: "user",
-  schedule: "daemon",
-  background_agent: "daemon",
-  // A message another channel's agent sent here (gateway/agent-mail.js), delivered by the daemon
-  // and answered as that agent's own fixed principal — no person, no rank.
-  agent_message: "daemon",
-  // A Teams meeting transcript summary (platforms/msteams/meeting-transcripts.ts): attributed to the
-  // meeting organizer, but started by Graph delivering a transcript nobody typed, so it always runs
-  // as an untrusted principal — no admin tier, no personal scope, never escalatable.
-  msteams_meeting_transcript: "daemon",
-  continuation: "daemon",
-  recovery: "daemon",
-  memory_review: "daemon",
-  diagnosis: "daemon",
-});
+// origin as a live user. The principal kind is audit labeling only; escalation never reads it.
+export { RUN_ORIGINS, PRINCIPAL_KIND_BY_ORIGIN };
+export const PRINCIPAL_KINDS = Object.freeze(["user", "daemon"]);
 
 export function validateRunContext(context) {
   if (!context || typeof context !== "object") throw new TypeError("RunContext is required");

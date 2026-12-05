@@ -26,6 +26,7 @@ import { logRunDone, logRunError, logRunStart, queueTurnMemoryReview } from "../
 import { isMemorySaveTool } from "../gateway/channel-memory.js";
 import { isCodeChannelMeta } from "../gateway/code-channels.js";
 import { getThreadClean } from "../gateway/thread-engine.js";
+import { requireForegroundOrigin } from "../gateway/origins.ts";
 
 type Message = ReturnType<typeof makeInbound>;
 type Posted = { messageId: string; threadKey?: string; conversationId?: string };
@@ -86,7 +87,7 @@ export function conversationTurn({
   onWorking, rememberReply, replyMenu, reply, queueMemoryReview,
 }: TurnOptions): Turn {
   const bankUsage = createUsageBank();
-  const origin = automation ? automation.origin : `${adapter.id}_foreground`;
+  const origin = automation ? automation.origin : requireForegroundOrigin(adapter.id);
   // What the run audit events of this turn are filed under (gateway/turn-hooks.ts).
   const identity = { channelId: message.conversationId, authorId: message.userId, slug: entry.slug };
   function noteWorking(placeholder: Posted) {

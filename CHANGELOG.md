@@ -44,6 +44,12 @@
   tool names and section model are `src/platforms/reply-blocks.ts` (the Block Kit renderer stays
   in `src/slack/reply-blocks.js`). The recorded imports of a chat system from outside it drop
   from 103 to 83.
+- Internal (types and derivation only, no behavior change): every fact the gateway decides from
+  a run's origin is declared in one typed table, `src/gateway/origins.ts`, and the run origins,
+  principal kinds and the interactive, escalatable, automated and delegated lists are views of
+  it; a chat system's foreground origin is read from the table instead of built from its name.
+  `src/gateway/principal.ts` adds a `Principal` that carries identity only and reads the current
+  role from the store at every call. The product license's exemption list is unchanged.
 - Microsoft Teams and Google Chat: answers there are now followed by the same background memory
   review Slack has. After a delivered answer the reviewer may save what the conversation taught
   and posts "🧠 Memory updated — …" in the thread the answer landed in (Settings → memory review

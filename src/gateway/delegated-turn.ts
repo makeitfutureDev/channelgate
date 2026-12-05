@@ -12,6 +12,7 @@ import { platformOfConversation } from "../platforms/ids.js";
 import { postNotice } from "../platforms/notify.js";
 import { DEFAULT_PLATFORM, platformLabel } from "../platforms/registry.js";
 import { personIdentities } from "./person-identities.ts";
+import { DELEGATED_ORIGINS as DELEGATED_ORIGIN_LIST, type DelegatedOrigin } from "./origins.ts";
 
 export const VOICE_CALL_ORIGIN = "voice_call";
 export const DM_REQUEST_ORIGIN = "dm_request";
@@ -40,9 +41,10 @@ const KINDS = Object.freeze({
     unknownOutcome: "The gateway restarted after this request from a direct message began. Its outcome is unknown. Check the thread before requesting it again.",
     accessLost: "The queued request from a direct message could not resume under the requester's current access.",
   }),
-});
+} satisfies Record<DelegatedOrigin, unknown>); // an origin the table marks delegated needs its row here
 export type DelegatedKind = (typeof KINDS)[keyof typeof KINDS];
-export const DELEGATED_ORIGINS = Object.freeze(Object.keys(KINDS));
+// A view of the origin table (gateway/origins.ts): the origins whose `delegated` fact is set.
+export const DELEGATED_ORIGINS: readonly string[] = DELEGATED_ORIGIN_LIST;
 export const isDelegatedOrigin = (origin: unknown) => DELEGATED_ORIGINS.includes(String(origin || ""));
 /** The facts of one delegated origin, or null for any other origin. */
 export const delegatedKind = (origin: unknown): DelegatedKind | null =>
