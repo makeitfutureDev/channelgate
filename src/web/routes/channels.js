@@ -81,6 +81,7 @@ import { listChannelEnv, normalizeEnvName, parseExposureChange, patchChannelEnv,
 import { ADMIN_UI_ACTOR } from "../../config/channel-audit.js";
 import { CHANNEL_SETTINGS_FIELDS, LEGACY_MANAGE_ACCESS, maskedSecretFields, omittedListingFields, projectedListingFields } from "../../config/channel-settings.ts";
 import { commitChannelSettingsChange } from "../../config/channel-settings-service.ts";
+import { namedMembersNote } from "../../config/named-members.ts";
 // Retired integrations' fields (config/dead-fields.js). Nothing reads them, so nothing masks them
 // — which is precisely why they must not ride out on a spread of the whole record.
 import { stripDeadFields } from "../../config/dead-fields.js";
@@ -514,8 +515,9 @@ export function createChannelsRouter({
         if (Array.isArray(body.allowedUsers)) {
           allowedUsersPatch = await validatedChannelGuests(channelId, body.allowedUsers);
         }
-        // Narrowing the use policy takes the members the open policy admitted off the named
-        // members. That is the audited write's own rule, the same on every door
+        // Narrowing the use policy takes the roster the open policy seeded off the named members
+        // and refuses a lock that would name nobody (this door has no acting person to keep).
+        // That is the audited write's own rule, the same on every door
         // (config/named-members.ts narrowedNamedMembers).
         const admit = (existing) => existing ?? defaultChannelMeta({ channelId, name: entry.name, type: entry.type, isDM: entry.isDM });
         return commitChannelSettingsChange({ channelId, slug: entry.slug, actor: ADMIN_UI_ACTOR, admit, patch: (current) => {
@@ -604,7 +606,9 @@ export function createChannelsRouter({
       // value — see the allowlist in config/channel-audit.js). A save that changes nothing on that
       // list — a memory toggle, a token rotation, a re-submitted form — writes no event at all.
       await committed.audit();
-      res.json({ ok: true, meta: maskChannelMeta(next_), workspaceSync });
+      // What tightening the access did to the named members, from the same write and in the same
+      // sentence every chat door shows (config/named-members.ts).
+      res.json({ ok: true, meta: maskChannelMeta(next_), workspaceSync, namedMembers: { evicted: committed.evicted, note: namedMembersNote(committed).trim() } });
     } catch (e) {
       if (e?.code === "workspace_sync_failed") return res.status(503).json({ error: e.message, code: e.code, saved: true, workspaceSync: e.workspaceSync });
       if (e.statusCode) return res.status(e.statusCode).json({ error: e.message });

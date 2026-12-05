@@ -10,14 +10,17 @@
 //
 // What does NOT live here, on purpose: authority. Each door decides who may make the change, where
 // it always did, before it calls this — and a door that re-checks inside the write transaction
-// passes that check as `admit`. This function trusts its caller and adds two rules of its own, the
-// same on every door, about a conversation's named members: they are admins and approved users, so
-// nobody else can be ADDED to that list (assertNewNamedMembersApproved), and narrowing the
-// conversation from "Approved members" keeps only the admins and the people ticked in that save
-// (./named-members.ts narrowedNamedMembers).
+// passes that check as `admit`. This function trusts its caller and adds its own rules, the same
+// on every door, about a conversation's named members (./named-members.ts): they are admins and
+// approved users, so nobody else can be ADDED to that list (assertNewNamedMembersApproved);
+// tightening the conversation's access drops the seeded roster and the people who are not users,
+// keeps the members a manager chose and the person making the change, and never leaves the
+// conversation locked with nobody named (narrowedNamedMembers); and which entries are seeded is
+// kept beside the list (seededUsersAfter). What a tightening did is in the result, for every door
+// to report in the same words (namedMembersNote).
 import { notApprovedUserIds, patchChannelMeta } from "./store.js";
 import { logChannelPolicyChange } from "./channel-audit.js";
-import { narrowedNamedMembersNow } from "./named-members.ts";
+import { narrowedNamedMembersNow, seededUsersAfter } from "./named-members.ts";
 import { logEvent } from "../util/logger.js";
 import type { ChannelSettings } from "./channel-settings.ts";
 
@@ -52,8 +55,10 @@ export interface CommittedChannelSettingsChange {
   settings: ChannelSettings;
   /** The record this write replaced. */
   before: ChannelSettings;
-  /** How many named members a narrowing of the conversation took off its list (0 otherwise). */
+  /** How many named members a tightening of the conversation's access took off its list (0 otherwise). */
   evicted: number;
+  /** The tightening named the person who made it, so the new policy does not lock them out. */
+  actorNamed: boolean;
   /** Writes the audit rows (nothing when no policy key moved). Call exactly once. */
   audit: () => Promise<unknown>;
 }
@@ -87,27 +92,32 @@ export async function commitChannelSettingsChange(change: ChannelSettingsChange)
   const { channelId, slug, actor, source = "", patch, admit } = change;
   // Captured inside the store's write transaction, so the audit diff is against what this write
   // really replaced even when another writer lands between a door's read and the commit.
-  const replaced: { record: ChannelSettings | null; evicted: number } = { record: null, evicted: 0 };
+  const replaced: { record: ChannelSettings | null; evicted: number; actorNamed: boolean } = { record: null, evicted: 0, actorNamed: false };
   const settings: ChannelSettings | null = await patchChannelMeta(slug, (stored: ChannelSettings | null) => {
     const current = admit ? admit(stored) : stored;
     if (!current) return null; // no record to change — nothing written, nothing audited
     const partial = typeof patch === "function" ? patch(current) : patch;
     if (partial == null) return null;
     assertNewNamedMembersApproved(current, partial);
-    // Decided here, against the record this write replaces, so no door can narrow a conversation
-    // and leave the list that the open policy had built up.
-    const narrowed = narrowedNamedMembersNow(current, partial);
+    // Decided here, against the record this write replaces, so no door can tighten a conversation
+    // and leave the roster the open policy had built up, lock its own actor out, or leave it
+    // locked with nobody named (that last one throws, and nothing is written).
+    const narrowed = narrowedNamedMembersNow(current, partial, actor);
+    const next = narrowed ? { ...partial, allowedUsers: narrowed.allowedUsers } : partial;
+    const seeded = seededUsersAfter(current, next);
     replaced.record = current;
     replaced.evicted = narrowed?.dropped || 0;
-    return narrowed ? { ...partial, allowedUsers: narrowed.allowedUsers } : partial;
+    replaced.actorNamed = narrowed?.actorNamed || false;
+    return seeded ? { ...next, seededUsers: seeded } : next;
   });
   const before = replaced.record;
   if (!settings || !before) return null;
-  const evicted = replaced.evicted;
+  const { evicted, actorNamed } = replaced;
   return {
     settings,
     before,
     evicted,
+    actorNamed,
     audit: async () => {
       const changes = await logChannelPolicyChange({ channelId, slug, actor, before, after: settings, source });
       // Count only, as before: who was on the list is in the `channel_meta_changed` row above.

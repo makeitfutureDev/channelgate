@@ -57,25 +57,27 @@ async function channel(id: string, meta: Record<string, unknown>, platform = "sl
 }
 const named = async (slug: string) => (await store.getChannelMeta(slug)).allowedUsers || [];
 
-// ── (a) Narrowing keeps admins and the people ticked in that save, nobody else ──────────────────
+// ── (a) Narrowing a seeded list keeps admins and the people ticked in that save, nobody else ────
+// (A record with no chat system is Slack's, where an unmarked list under the open policy is the
+// roster seed. What a manager chose, on any chat system, is test/named-members-narrowing.test.ts.)
 test("the narrowing rule: from Approved members to Admins only or Locked, only admins and ids ticked in the same save stay named", () => {
   const admins = new Set(["UADMIN"]);
-  const isAdminId = (id: string) => admins.has(id);
+  const isAdminId = { isAdminId: (id: string) => admins.has(id), isUserId: (id: string) => !["UGUEST", "UNKNOWN"].includes(id) };
   const current = { access: "approved", allowedUsers: ["UMEMBER", "UMEMBER2", "UGUEST", "UADMIN", "UNKNOWN"] };
   for (const access of ["admins", "none"]) {
     // The list as stored (an access-only save, or a form that sends the list back unchanged).
-    assert.deepEqual(narrowedNamedMembers(current, { access }, isAdminId), { allowedUsers: ["UADMIN"], dropped: 4 }, access);
-    assert.deepEqual(narrowedNamedMembers(current, { access, allowedUsers: [...current.allowedUsers] }, isAdminId), { allowedUsers: ["UADMIN"], dropped: 4 }, access);
+    assert.deepEqual(narrowedNamedMembers(current, { access }, isAdminId), { allowedUsers: ["UADMIN"], dropped: 4, actorNamed: false }, access);
+    assert.deepEqual(narrowedNamedMembers(current, { access, allowedUsers: [...current.allowedUsers] }, isAdminId), { allowedUsers: ["UADMIN"], dropped: 4, actorNamed: false }, access);
     // A person ticked in this very save is the manager's explicit choice and stays.
-    assert.deepEqual(narrowedNamedMembers(current, { access, allowedUsers: [...current.allowedUsers, "UTICKED"] }, isAdminId), { allowedUsers: ["UADMIN", "UTICKED"], dropped: 4 }, access);
+    assert.deepEqual(narrowedNamedMembers(current, { access, allowedUsers: [...current.allowedUsers, "UTICKED"] }, isAdminId), { allowedUsers: ["UADMIN", "UTICKED"], dropped: 4, actorNamed: false }, access);
   }
   // Not a narrowing from the open policy: nothing is touched.
   assert.equal(narrowedNamedMembers(current, { access: "approved" }, isAdminId), null);
   assert.equal(narrowedNamedMembers(current, { allowNetwork: true }, isAdminId), null);
-  assert.equal(narrowedNamedMembers({ access: "admins", allowedUsers: ["UGUEST"] }, { access: "none" }, isAdminId), null);
+  assert.equal(narrowedNamedMembers({ access: "admins", allowedUsers: ["UGUEST"] }, { access: "none" }, isAdminId), null, "everyone under Admins only was chosen");
   assert.equal(narrowedNamedMembers({ access: "admins", allowedUsers: ["UGUEST"] }, { access: "approved" }, isAdminId), null, "widening resurrects nobody by itself");
   // A stored `everyone` (retired) reads as the open policy.
-  assert.deepEqual(narrowedNamedMembers({ access: "everyone", allowedUsers: ["UGUEST"] }, { access: "admins" }, isAdminId), { allowedUsers: [], dropped: 1 });
+  assert.deepEqual(narrowedNamedMembers({ access: "everyone", allowedUsers: ["UGUEST"] }, { access: "admins" }, isAdminId), { allowedUsers: [], dropped: 1, actorNamed: false });
   assert.equal(narrowedNamedMembers({ access: "approved", allowedUsers: ["UADMIN"] }, { access: "none" }, isAdminId), null, "nothing to drop");
 });
 
@@ -133,7 +135,9 @@ test("every door that narrows applies it: the audited write, the admin dashboard
   const options = { connector: { botUserId: "users/bot", api: { listMembers: async () => [{ id: "users/narrow-owner", name: "Owner" }] } }, authorize: googleChatWorkspaceContext };
   await buildGoogleChatSettings(cardState, "narrow-state", options);
   await handleGoogleChatSettings("settings.access", { field: "access", access_access: "none" }, cardState, "narrow-state", options);
-  assert.deepEqual(await named(gchat), [owner], "under Locked the admin who locks it keeps their own grant");
+  // Google Chat has no roster seed: the approved member on the list was ticked by a manager and
+  // stays; the id that is no user leaves; the admin who locks it keeps their own grant.
+  assert.deepEqual(await named(gchat), ["narrow-member@example.com", owner]);
 
   // The Microsoft Teams settings window (its one Save for the whole section).
   const teamsOwner = "29:narrow-owner", teamsId = "teams:19:narrow@thread.v2";
@@ -158,7 +162,7 @@ test("every door that narrows applies it: the audited write, the admin dashboard
   await invoke({ stateId, scope: "channel", channel_engine: "claude", channel_model: modelsForEngine("claude")[0].value, channel_effort: "__default__", access_access: "admins" }, "settings.runtime.apply");
   const teamsSaved = await store.getChannelMeta(teamsEntry.slug);
   assert.equal(teamsSaved.access, "admins");
-  assert.deepEqual(teamsSaved.allowedUsers, [teamsOwner]);
+  assert.deepEqual(teamsSaved.allowedUsers, ["29:narrow-member", teamsOwner], "nor has Microsoft Teams: the chosen member stays");
 });
 
 // ── (b) Un-approving a person takes them off every list that names them ─────────────────────────

@@ -42,6 +42,8 @@ export interface ChannelSettings {
   managers?: string[];
   profile?: string;
   allowedUsers?: string[];
+  /** The named members the roster seed put there and no manager ticked (./named-members.ts). */
+  seededUsers?: string[];
   allowedMcps?: unknown[];
   allowedChannelCodexMcps?: unknown[];
   allowedCodexMcps?: unknown[];

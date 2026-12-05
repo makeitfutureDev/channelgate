@@ -318,7 +318,7 @@ export async function startGoogleChat({
       platform: 'googlechat', conversationId: base.rawConversationId, conversationName: base.conversationName, kind: base.kind,
       threadKey: threadKey ?? base.threadKey, messageId: reaction.id, replyToId: String(message?.name || reaction.messageName),
       userId, userName: userName || userId, userEmail: userId.includes('@') ? userId : '',
-      trigger: 'reaction', reactionAction: action,
+      trigger: 'reaction', reactionAction: action, sentAt: reaction.eventTime,
       // Reacting to the app's own answer continues that task; reacting to a person's message asks
       // the app to act on its text. The reacted text is content: it never runs as a command.
       text: fromApp ? 'Continue the task from this message.' : base.text,

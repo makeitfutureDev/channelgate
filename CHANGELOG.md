@@ -2,6 +2,43 @@
 
 ## 0.7.1 — in development
 
+- Fixed: tightening a conversation's access no longer removes the members somebody chose, and
+  never locks out the person doing it. Setting a conversation to *Admins only* or *Locked*
+  used to keep only the organization admins and the people ticked in that same save. That is
+  right for Slack, where the list under *Approved members* is a roster the gateway fills in by
+  itself; on Microsoft Teams and Google Chat every named member was ticked by a manager, so a
+  save that changed only the mode wiped the list, and a manager who was not an admin could no
+  longer open their own settings. Now, on every chat system and the dashboard: the roster the
+  gateway seeded (Slack only) and anyone who is not a user leave the list; approved members a
+  manager chose stay; the person making the change stays and is added when the new policy
+  would not admit them otherwise (under *Locked* even an admin must be named); a save that
+  would leave a conversation *Locked* with nobody named is refused with an explanation; and
+  the settings card, window or save bar says how many people were removed, in the same words
+  everywhere. On Slack the roster still leaves as before; what is new there is that the person
+  making the change is kept, and that a member a manager ticks from this release on is
+  remembered as chosen and stays. On the dashboard, locking a conversation whose list would end
+  up empty is now refused: tick a member in the same save, or set *Admins only* first.
+- Fixed (Microsoft Teams): adding the app back to a team restores all of its channels. Removing
+  the app from a team archived every channel the gateway knew there, but adding it again
+  restored only the team's main conversation: the other channels stayed archived, with their
+  schedules paused, until someone wrote in each. One "added", "installed", "team unarchived" or
+  "team restored" event now brings back every channel that was archived with that team, and
+  their schedules run again on their next due minute; a restored channel comes back on its own.
+  A schedule paused for another reason stays paused.
+- Fixed: a message is taken as proof that the agent is in a conversation only when the chat
+  system delivered it after the removal. A message sent before the app was removed and
+  processed after a restart, and a fork's opening request, no longer un-archive the
+  conversation (Microsoft Teams and Google Chat).
+- Fixed: schedules paused because their creator may no longer use the agent respect the
+  schedule's own notice settings (no post when failure notices are off or the schedule only
+  sends a direct message on a match), and a one-time schedule is cancelled and removed instead
+  of staying disabled for ever.
+- Fixed: after a restart, an interrupted message whose author could not be checked (the gateway
+  could not read its records) no longer blocks its thread until the next restart or stops the
+  other interrupted messages from resuming; the thread is asked to send the message again.
+- Fixed: un-approving a person named in two conversations that share one access list no longer
+  reports one of them as a failure, and the approval change is recorded even when the list of
+  conversations could not be read.
 - The agent is offered only the gateway tools the person it is working for can use, on Slack,
   Microsoft Teams and Google Chat and with Claude Code and Codex. The 27 tools only an
   organization admin can run (restart and update the gateway, the license key, the working

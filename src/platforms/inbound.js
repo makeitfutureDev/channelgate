@@ -17,6 +17,12 @@ import { requirePlatform } from "./registry.js";
 // The gate that matters downstream is dm-vs-not: a DM needs no mention, everything else does.
 const KINDS = new Set(["dm", "group", "channel"]);
 
+// ISO time or "": a value that is not a time is no time, never a guess.
+const sentTime = (value) => {
+  const ms = typeof value === "string" && value ? Date.parse(value) : NaN;
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : "";
+};
+
 export function makeInbound({
   platform,
   conversationId,
@@ -36,6 +42,10 @@ export function makeInbound({
   trigger = "message",
   reactionAction = "",
   attachments = [],
+  // When the chat system says this message (edit, reaction) was sent, in any Date-parsable form;
+  // "" when the transport has no such time. Lets the gateway tell a message delivered now from
+  // one accepted earlier and replayed (gateway/conversation-presence.ts).
+  sentAt = "",
   raw = null,
 } = {}) {
   requirePlatform(platform); // unknown platform is a programming error, not a degraded message
@@ -70,6 +80,7 @@ export function makeInbound({
     // messages carry none and a download is a network call we should not make until the message has
     // passed authorization.
     attachments: Array.isArray(attachments) ? attachments : [],
+    sentAt: sentTime(sentAt),
     raw,
   };
 }

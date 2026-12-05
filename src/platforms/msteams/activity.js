@@ -123,6 +123,7 @@ export function normalizeActivity(activity, { botId = "", fetchImpl = fetch, res
       name: String(m.mentioned?.name || ""), bot: String(m.mentioned?.id || "") === String(botId) })),
     mentionsBot,
     attachments: normalizeAttachments(activity.attachments, fetchImpl, resolveFile),
+    sentAt: activity.timestamp,
     raw: {
       activity,
       aadObjectId: String(from.aadObjectId || ""),

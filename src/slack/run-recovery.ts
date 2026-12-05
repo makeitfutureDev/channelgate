@@ -140,6 +140,8 @@ export interface RecoveryOptions {
   // The coordinator's own: whether a survivor's channel may run yet, and how long it waits.
   admit?: (rec: StoredRun) => Awaitable<boolean>;
   maxHoldMs?: number;
+  // Tests replace the stored-author rule (gateway/stored-author.ts) to make the lookup fail.
+  authorRefused?: typeof storedAuthorRefused;
 }
 
 const reserve = reserveRecoveryRuns as (stale: StoredRun[]) => Reservation[];
@@ -280,13 +282,32 @@ async function recoverRun(entry: Reservation, client: SlackClient, options: Reco
   // (gateway/stored-author.ts) and a refused replay ends here, before anything is announced, with
   // one plain notice. A delegated request re-checks its acting account by its own rule
   // (`canResumeDelegated`), and a queued /fork re-enters the command path, which asks the door.
-  if (!isDelegatedOrigin(rec.origin) && !rec.queuedFork
-    && await storedAuthorRefused({ channelId: rec.channelId, authorId: rec.authorId, origin: "recovery", threadKey: rec.threadKey })) {
+  //
+  // The rule reads the user and conversation records. If that read FAILS, nothing was decided: it
+  // is not a refusal (no audit row, no "no longer allowed"), and it must not reject this whole
+  // recovery with the thread's reservation still held, which blocked the thread until the next
+  // restart. Unanswered is not allowed either, so the turn ends here like any replay that cannot
+  // go on: its reservation released, its row retired, the thread told to send the message again,
+  // and the other survivors carry on.
+  let authorRefused = false, authorUnknown = false;
+  if (!isDelegatedOrigin(rec.origin) && !rec.queuedFork) {
+    try {
+      authorRefused = await (options.authorRefused || storedAuthorRefused)({ channelId: rec.channelId, authorId: rec.authorId, origin: "recovery", threadKey: rec.threadKey });
+    } catch (error) {
+      authorUnknown = true;
+      await logEvent("run_recover_skip", { slug: rec.slug, channel: rec.channelId, threadKey: rec.threadKey, reason: "author check failed", error: messageOf(error).slice(0, 200) }).catch(() => {});
+    }
+  }
+  if (authorRefused || authorUnknown) {
+    // A terminal end of this turn, recorded on its thread as the attempt cap below records its own.
+    threadOutcome(rec.channelId, rec.slackThreadTs || rec.threadKey, { error: true });
     finishActiveRun(id);
     runQueue.release(runKey, handle);
     try {
       await notice(client, { conversationId: rec.channelId, threadKey: rec.threadKey,
-        text: "The message that a gateway restart interrupted was not resumed: its author is no longer allowed to use the agent in this conversation." });
+        text: authorRefused
+          ? "The message that a gateway restart interrupted was not resumed: its author is no longer allowed to use the agent in this conversation."
+          : "⚠️ The message that a gateway restart interrupted could not be resumed: the gateway could not confirm that its author may still use the agent in this conversation. Please send it again." });
     } catch {
       /* the refusal is audited; the notice is best-effort */
     }

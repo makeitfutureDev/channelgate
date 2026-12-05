@@ -615,7 +615,7 @@ async function applyGeneralBatch(data, ctx) {
   }
   clearGeneralDraft(ctx, scope);
   ctx.state.tab = 'general';
-  ctx.state.notice = `${scope === 'channel' ? `Channel ${[runtime ? 'defaults' : '', Object.keys(access).length ? 'access' : ''].filter(Boolean).join(' and ')}` : 'Thread overrides'} saved. Applies to the next turn.`;
+  ctx.state.notice = `${scope === 'channel' ? `Channel ${[runtime ? 'defaults' : '', Object.keys(access).length ? 'access' : ''].filter(Boolean).join(' and ')}` : 'Thread overrides'} saved. Applies to the next turn.${scope === 'channel' ? ctx.namedMembersNote || '' : ''}`;
   await logEvent(scope === 'channel' ? 'channel_runtime_updated' : 'thread_runtime_updated', {
     channel: ctx.channelId, slug: ctx.entry.slug, author: ctx.ownerId, fields: [...(runtime ? SELECTION_FIELDS : []), ...Object.keys(access)], via: ctx.source || 'teams_settings',
   });
@@ -743,7 +743,7 @@ export async function handleGeneral(action, data, ctx, _ui) {
       const patch = field === 'mode' ? modeSettingsPatch(baseline, { mode: value }, { canEnableAdmin: !current.isDM || fresh.userIsAdmin }) : ['autoMode', 'cleanMode'].includes(field) ? modeSettingsPatch(baseline, { [field]: value }, { isAdminUser: fresh.userIsAdmin }) : { [field]: value };
       return current.isDM && ['user', 'admin'].includes(current.template) ? { ...baseline, ...patch, template: 'custom' } : patch;
     });
-    ctx.state.notice = 'Access setting saved. Applies to this conversation’s next runs.';
+    ctx.state.notice = `Access setting saved. Applies to this conversation’s next runs.${ctx.namedMembersNote || ''}`;
     return true;
   }
   if (action === 'settings.vpn') {
