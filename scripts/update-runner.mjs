@@ -235,6 +235,16 @@ export async function healthAt(auth) {
   );
 }
 
+// One admin module as the daemon serves it at a stamped version. The dashboard-only path compares
+// these bytes with the release it pinned; the internal secret stands in for an admin session.
+export async function fetchAdminAsset(auth, name, version) {
+  const response = await fetch(`http://127.0.0.1:${auth.port}/${encodeURIComponent(name)}?v=${encodeURIComponent(version)}`, {
+    headers: { "x-cg-secret": auth.secret }, redirect: "manual", signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`the gateway answered HTTP ${response.status} for ${name}`);
+  return response.text();
+}
+
 // Which probes to run, and in what order. systemd is the only service manager ChannelGate runs
 // under (Linux only), and BOTH scopes count: the documented install (scripts/install-systemd.sh)
 // is a hardened system unit, but a plain single-user box commonly runs
@@ -333,6 +343,7 @@ async function defaultPreflight({ root, repoRoot }) {
   // backwards-compatible diff may account for a different checkout. The diff check needs no
   // packages, so it still holds when the dashboard-only update itself cannot load.
   const dashboard = await loadDashboardUpdate();
+  let dashboardSkipReason = dashboard ? "" : "The dashboard-only update could not load.";
   const compatibleUi = Boolean(baselineHealth.callsView?.session && isDashboardOnlyUpdate(repoRoot, baselineHealth.revision, oldRevision, true));
   const baselineProblem = baselineFailure(baselineHealth, { expectedRevision: compatibleUi ? baselineHealth.revision : oldRevision });
   if (baselineProblem) throw refusal(baselineProblem);
@@ -346,6 +357,9 @@ async function defaultPreflight({ root, repoRoot }) {
     throw refusal(`insufficient disk space: need ${(needBytes / GIB).toFixed(1)} GiB, have ${(availableBytes / GIB).toFixed(1)} GiB`);
   }
 
+  const uiRelease = dashboard
+    ? dashboard.prepareDashboardUpdate(repoRoot, oldRevision, targetRevision, baselineHealth, root, (reason) => { dashboardSkipReason = reason; })
+    : null;
   return {
     branch,
     upstream,
@@ -354,7 +368,8 @@ async function defaultPreflight({ root, repoRoot }) {
     previousInstanceId: baselineHealth.instanceId || "",
     requireTransports: connectedTransports(baselineHealth),
     baselineHealth,
-    uiRelease: dashboard ? dashboard.prepareDashboardUpdate(repoRoot, oldRevision, targetRevision, baselineHealth, root) : null,
+    uiRelease,
+    dashboardSkipReason,
     service,
     needBytes,
     availableBytes,
@@ -603,6 +618,7 @@ function defaultOps({ root, repoRoot }) {
     publishUiAt: async ({ context }, revision, publish) => (await loadDashboardUpdate()).withDashboardCheckout(repoRoot, revision, context.branch, publish),
     restoreUi: async ({ context }) => (await loadDashboardUpdate()).moveDashboardCheckout(repoRoot, context.targetRevision, context.oldRevision, context.branch, true),
     health: () => healthAt(internalAuth(root)),
+    fetchAdmin: (_args, name, version) => fetchAdminAsset(internalAuth(root), name, version),
     typecheck: () => runCommand("npm", ["run", "check:types"], { cwd: repoRoot }),
     snapshot: ({ context, owner }) => defaultSnapshot({ root, repoRoot, context, owner }),
     checkout: ({ context }) => runCommand("git", ["merge", "--ff-only", context.targetRevision], { cwd: repoRoot, quiet: true, timeoutMs: 60_000 }),
@@ -673,6 +689,8 @@ export async function executeUpdateTransaction({
         requiredDiskBytes: Number(context.needBytes) || 0,
         availableDiskBytes: Number(context.availableBytes) || 0,
         optionalDownloadBytes: Number(context.optionalDownloadBytes) || 0,
+        // Why the dashboard-only path was not taken, when it was not.
+        ...(context.uiRelease || !context.dashboardSkipReason ? {} : { dashboardSkipReason: String(context.dashboardSkipReason).slice(0, 300) }),
       },
     });
     if (context.uiRelease) {
@@ -684,6 +702,7 @@ export async function executeUpdateTransaction({
         restore: () => ops.restoreUi(args),
         publishAt: (revision, publish) => ops.publishUiAt(args, revision, publish),
         health: () => ops.health(args),
+        fetchAdmin: (name, version) => ops.fetchAdmin(args, name, version),
         phase: name => phase(root, owner, name),
       });
       return finishUpdate({ root, owner, ...outcome });

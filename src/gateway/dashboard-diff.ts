@@ -4,9 +4,16 @@
 // an earlier dashboard-only update, and the runner must load with no node_modules at all. The
 // building and publishing half, which does need them, stays in ./dashboard-update.ts.
 import { execFileSync } from "node:child_process";
-import { activityLayoutFile } from "../web/activity-layout.ts";
 import { adminModuleName } from "../web/admin-module-names.ts";
-import { callsFiles } from "../web/dashboard-release.ts";
+
+// The served dashboard files. The stores read these paths from an anchor commit
+// (src/web/dashboard-release.ts); they are named here so this module imports no store.
+export const callsFiles = {
+  html: "public/activity/call-history.html",
+  css: "public/activity/call-history.css",
+  ts: "public/activity/call-history.ts",
+} as const;
+export const activityLayoutFile = "public/activity/dashboard.css";
 
 const records = ["CHANGELOG.md", "FEATURES.md", "TEST-PLAN.md"];
 const callsAssets: string[] = Object.values(callsFiles);
@@ -19,14 +26,16 @@ const adminAssets = [
   "public/admin-organization-grants.js", "public/admin-schedules.js", "public/admin-secrets.js",
   "public/admin-settings-navigation.js", "public/admin-settings-search.js", "public/admin-skills.js",
   "public/admin-state.js", "public/admin-subscriptions.js", "public/admin-system-health.js",
-  "public/admin-user-picker.js", "public/admin-view.js", "public/app.js",
+  "public/admin-teams-doctor.js", "public/admin-user-picker.js", "public/admin-view.js", "public/app.js",
   "public/index.html", "public/plugin-summary.js", "public/skill-assignment-picker.js",
   "public/skills-catalog-filters.js", "public/styles.css",
 ];
 
 
+// The daemon also calls this on a request path (a pin's check), so a git that hangs is killed.
 function git(repo: string, ...args: string[]) {
-  return execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 2 * 1024 * 1024 });
+  return execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 2 * 1024 * 1024,
+    timeout: 10_000, killSignal: "SIGKILL" });
 }
 
 // A new typed module is eligible only when both regular files exist at the target. The

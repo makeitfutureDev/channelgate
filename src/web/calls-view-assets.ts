@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { Script } from "node:vm";
-import { callsFiles, readDashboardView, type CallsSource } from "./dashboard-release.ts";
+import { readDashboardView, type CallsSource } from "./dashboard-release.ts";
 
 interface CallsView {
   html: string;
@@ -28,27 +27,14 @@ export function buildCallsView(source: CallsSource): CallsView {
   };
 }
 
-export function readCheckoutCalls(): CallsSource {
-  const root = new URL("../../", import.meta.url);
-  return {
-    html: readFileSync(new URL(callsFiles.html, root), "utf8"),
-    css: readFileSync(new URL(callsFiles.css, root), "utf8"),
-    ts: readFileSync(new URL(callsFiles.ts, root), "utf8"),
-  };
-}
-
-function readCallsSource(active?: CallsSource | null) {
-  if (active !== undefined) return active ?? readCheckoutCalls();
-  return readDashboardView(release => release?.calls ?? readCheckoutCalls());
-}
-
 // The shell and its browser code share one revision. Keep the previous bundle for a
-// tab that received its shell just before the next release or rollback.
-export function createCallsViewAssets(readSource = readCallsSource) {
+// tab that received its shell just before the next release or rollback. The source is the served
+// anchor's (./dashboard-release.ts), unless the caller already read it in the same view.
+export function createCallsViewAssets(readSource: () => CallsSource = () => readDashboardView(view => view.calls())) {
   const views = new Map<string, CallsView>();
   return {
     current(active?: CallsSource | null) {
-      const source = readSource(active);
+      const source = active ?? readSource();
       const revision = revisionOf(source);
       const view = views.get(revision) ?? buildCallsView(source);
       views.delete(revision);

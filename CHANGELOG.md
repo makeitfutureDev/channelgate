@@ -22,6 +22,19 @@
 - Rebuild the channel image once with `npm run build:image -- --no-cache` to pick up the
   refreshed base image (Node inside the container); a newer base alone never triggers a rebuild.
 
+- Security: the dashboards are served from commits, never from the checkout's working tree. The
+  admin dashboard, the Activity layout and the Calls view are read from verified Git objects of
+  the commit the gateway booted from, or of a commit a dashboard-only update pinned and verified;
+  a rewritten object, a symlink or an executable file is refused. In a channel whose work folder
+  is the gateway's checkout, a turn could edit `public/app.js` and the next admin page load
+  served it. Sign-in pages and scripts always come from the boot commit, only fonts and images
+  are still read from `public/` (never through a symlink), and `/ui/` is reserved. A landing or
+  an uncommitted edit now shows only after a dashboard-only update or a restart; the updater
+  ships it from the commit the gateway serves, also when the checkout is already current, and
+  records why when it takes the full path instead (`dashboardSkipReason`). Authenticated health
+  gains `dashboard` (`session`, `anchor`, and `refused`/`error` for a refused pin), open tabs
+  keep their module versions for the last four served commits across a restart, and
+  `public/admin-teams-doctor.js` now ships on the dashboard path.
 - Changed: a conversation keeps one list of selected catalog connections ("Cloud MCP") for every
   harness, instead of one for Claude Code and another for Codex. A record that still has both
   lists reads as their union and is stored as one list on its next write, whichever writer it

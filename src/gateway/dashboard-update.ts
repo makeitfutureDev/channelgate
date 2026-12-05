@@ -1,10 +1,10 @@
 import { acquireLandingLock, releaseLandingLock } from "../../scripts/with-landing-lock.mjs";
 import { execFileSync } from "node:child_process";
-import { activityLayoutFile, buildActivityLayout } from "../web/activity-layout.ts";
-import { adminAssetName, adminVersion } from "../web/admin-assets.ts";
-import { callsFiles, readDashboardRelease, selectDashboardRelease, useCheckoutCallsRelease, type DashboardSources } from "../web/dashboard-release.ts";
+import { buildActivityLayout } from "../web/activity-layout.ts";
+import { adminVersion } from "../web/admin-assets.ts";
+import { pinDashboardAnchor, readDashboardSources, type AdminSource, type CallsSource } from "../web/dashboard-release.ts";
 import { buildCallsView } from "../web/calls-view-assets.ts";
-import { dashboardChanges, type ViewsChanged } from "./dashboard-diff.ts";
+import { dashboardChanges } from "./dashboard-diff.ts";
 
 export { isDashboardOnlyUpdate } from "./dashboard-diff.ts";
 
@@ -33,81 +33,76 @@ export function moveDashboardCheckout(repo: string, from: string, to: string, br
   });
 }
 
+// One anchor commit's dashboards, and the revisions health reports while it is served.
 interface Snapshot {
-  source: DashboardSources;
-  revisions: { callsView?: string; adminView?: string; activityLayout?: string };
+  anchor: string;
+  source: { calls: CallsSource; admin: AdminSource; activityLayout: string };
+  revisions: { callsView: string; adminView: string; activityLayout: string };
 }
 
-function readAdminSource(repo: string, revision: string) {
-  const names = git(repo, "ls-tree", "-z", revision + ":public").split("\0").flatMap(entry => {
-    const [meta, name] = entry.split("\t");
-    if (!name || !adminAssetName.test(name)) return [];
-    if (!meta.startsWith("100644 blob ")) throw new Error("Admin bundle contains a non-regular asset");
-    return [name];
-  });
-  return Object.fromEntries(names.map(name => [name, git(repo, "show", revision + ":public/" + name)]));
+// Read from verified Git objects exactly as a daemon booted from `boot` serves `anchor`.
+function loadRelease(repo: string, boot: string, anchor: string): Snapshot {
+  const source = readDashboardSources(repo, boot, anchor);
+  if (!source.admin["index.html"]?.includes("<!--ASSET_IMPORTMAP-->") || !source.admin["index.html"]?.includes("{{ASSET_V}}")) {
+    throw new Error("Admin shell is missing its versioned asset entry points");
+  }
+  return { anchor, source, revisions: {
+    callsView: buildCallsView(source.calls).revision,
+    adminView: adminVersion(source.admin),
+    activityLayout: buildActivityLayout(source.activityLayout).revision,
+  } };
 }
 
-function loadRelease(repo: string, revision: string, changes: ViewsChanged, pinned?: DashboardSources | null): Snapshot {
-  const read = (file: string) => git(repo, "show", revision + ":" + file);
-  const snapshot: Snapshot = { source: {}, revisions: {} };
-  if (changes.calls) {
-    const calls = pinned?.calls ?? { html: read(callsFiles.html), css: read(callsFiles.css), ts: read(callsFiles.ts) };
-    snapshot.source.calls = calls;
-    snapshot.revisions.callsView = buildCallsView(calls).revision;
-  }
-  if (changes.layout) {
-    const layout = buildActivityLayout(pinned?.activityLayout ?? read(activityLayoutFile));
-    snapshot.source.activityLayout = layout.css;
-    snapshot.revisions.activityLayout = layout.revision;
-  }
-  if (changes.admin) {
-    const admin = pinned?.admin ?? readAdminSource(repo, revision);
-    if (!admin["index.html"]?.includes("<!--ASSET_IMPORTMAP-->") || !admin["index.html"]?.includes("{{ASSET_V}}")) {
-      throw new Error("Admin shell is missing its versioned asset entry points");
-    }
-    snapshot.source.admin = admin;
-    snapshot.revisions.adminView = adminVersion(admin);
-  }
-  return snapshot;
-}
-
+interface Surface { session: string; revision: string }
 interface Health {
   ok?: boolean;
   instanceId?: string;
   revision?: string;
   slack?: { connected?: boolean };
   containerRuntime?: { cli?: { ok?: boolean } };
-  callsView?: { session: string; revision: string };
-  adminView?: { session: string; revision: string };
-  activityLayout?: { session: string; revision: string };
+  dashboard?: { session: string; anchor: string; refused?: boolean; error?: string };
+  callsView?: Surface | null;
+  adminView?: Surface | null;
+  activityLayout?: Surface | null;
 }
 
-export function prepareDashboardUpdate(repo: string, oldRevision: string, targetRevision: string, health: Health, root?: string) {
-  const changes = dashboardChanges(repo, oldRevision, targetRevision);
-  if (!changes || (!changes.calls && !changes.admin && !changes.layout)) return null;
-  const sessions = [changes.calls && health.callsView?.session, changes.admin && health.adminView?.session,
-    changes.layout && health.activityLayout?.session].filter(value => value !== false);
-  const session = sessions[0];
-  if (!session || !sessions.every(value => value === session)) return null;
-  // A runner can die after advancing Git while its last verified serving assets stay pinned.
-  // Recover every surface in that selector, even if the incoming diff touches another one.
-  const priorPin = root ? readDashboardRelease(root, session) : null;
-  const affected = {
-    calls: changes.calls || Boolean(priorPin?.calls),
-    admin: changes.admin || Boolean(priorPin?.admin),
-    layout: changes.layout || priorPin?.activityLayout !== undefined,
-  };
-  const previous = loadRelease(repo, oldRevision, affected, priorPin);
-  if (!servesSnapshot(health, previous, session)) throw new Error("Serving dashboard assets do not match the checkout; repair the checkout before updating.");
-  return { previous, candidate: loadRelease(repo, targetRevision, affected), session, priorPin };
+const surfaces = ["callsView", "adminView", "activityLayout"] as const;
+
+// The dashboard path ships a target only from the anchor the daemon serves now, and only a target
+// the daemon will accept as a pin. Anything else returns null, so the full update runs; `skipped`
+// hears why. It never throws for a refused or stale serving state, which would block the full
+// update as well.
+export function prepareDashboardUpdate(repo: string, _oldRevision: string, targetRevision: string, health: Health, _root?: string,
+  skipped: (reason: string) => void = () => {}) {
+  const skip = (reason: string) => { skipped(reason); return null; };
+  const served = health.dashboard;
+  if (!served?.session || !served.anchor) return skip("The gateway does not report which commit its dashboards come from.");
+  if (served.refused) return skip(`The gateway refused its pinned dashboard: ${served.error || "unknown reason"}`);
+  const session = served.session, boot = health.revision ?? "";
+  if (!boot || !surfaces.every(name => health[name]?.session === session)) return skip("The dashboard surfaces do not report one serving session.");
+  if (served.anchor === targetRevision) return skip("The gateway already serves the target commit's dashboards.");
+  const changes = dashboardChanges(repo, served.anchor, targetRevision);
+  if (!changes) return skip("The update changes more than the served dashboards.");
+  if (!changes.calls && !changes.admin && !changes.layout) return skip("The update changes no served dashboard.");
+  // The daemon accepts a pin only as a dashboard-only change of the commit it booted from.
+  if (targetRevision !== boot && !dashboardChanges(repo, boot, targetRevision)) return skip("The update changes more than dashboards since the gateway started.");
+  let previous: Snapshot, candidate: Snapshot;
+  try {
+    previous = loadRelease(repo, boot, served.anchor);
+    candidate = loadRelease(repo, boot, targetRevision);
+  } catch (error) {
+    return skip(`A dashboard release failed verification: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!servesSnapshot(health, previous, session)) return skip("The served dashboards do not match their anchor commit.");
+  // Admin modules whose bytes change; publication fetches each of them back from the daemon.
+  const modules = [...new Set([...Object.keys(previous.source.admin), ...Object.keys(candidate.source.admin)])]
+    .filter(name => /\.(?:js|css)$/.test(name) && previous.source.admin[name] !== candidate.source.admin[name]).sort();
+  return { previous, candidate, session, modules };
 }
 
 function servesSnapshot(health: Health, snapshot: Snapshot, session: string) {
-  return (["callsView", "adminView", "activityLayout"] as const).every(name => {
-    const revision = snapshot.revisions[name];
-    return revision === undefined || (health[name]?.session === session && health[name]?.revision === revision);
-  });
+  return health.dashboard?.session === session && health.dashboard.anchor === snapshot.anchor && !health.dashboard.refused &&
+    surfaces.every(name => health[name]?.session === session && health[name]?.revision === snapshot.revisions[name]);
 }
 
 type Release = NonNullable<ReturnType<typeof prepareDashboardUpdate>>;
@@ -116,15 +111,18 @@ interface UiOps {
   checkout: () => Promise<unknown>;
   test: () => Promise<unknown>;
   health: () => Promise<Health>;
+  // An admin module's bytes as the daemon serves them at a stamped version.
+  fetchAdmin: (name: string, version: string) => Promise<string>;
   restore: () => Promise<unknown>;
   phase: (value: string) => unknown;
   publishAt: (revision: string, publish: () => Promise<void>) => Promise<void>;
 }
 
-// Pin a whole view before checking files out. A page sees all three assets from one release.
-// The ordinary disk reader resumes once the checkout and the served UI have both been verified.
+// The served anchor stays pinned while the checkout moves and the candidate is tested: nothing the
+// daemon serves is read from the working tree. Publication pins the candidate commit and proves,
+// on the same daemon instance, that it is what health and the module URLs now serve.
 export async function applyDashboardUpdate(root: string, ctx: UiContext, ops: UiOps) {
-  const { previous, candidate, session, priorPin } = ctx.uiRelease;
+  const { previous, candidate, session, modules } = ctx.uiRelease;
   const baseline = ctx.baselineHealth;
   const verify = async (snapshot: Snapshot) => {
     const health = await ops.health();
@@ -133,8 +131,14 @@ export async function applyDashboardUpdate(root: string, ctx: UiContext, ops: Ui
         health.containerRuntime?.cli?.ok === false || (baseline.slack?.connected && !health.slack?.connected)) {
       throw new Error("Dashboard verification failed for the serving gateway instance and selected UI release.");
     }
+    for (const name of modules) {
+      if (!Object.hasOwn(snapshot.source.admin, name)) continue;
+      if (await ops.fetchAdmin(name, snapshot.revisions.adminView) !== snapshot.source.admin[name]) {
+        throw new Error(`Dashboard verification failed: the served ${name} does not match the selected UI release.`);
+      }
+    }
   };
-  selectDashboardRelease(root, session, previous.source);
+  pinDashboardAnchor(root, session, previous.anchor);
   let checkedOut = false;
   try {
     ops.phase("checkout");
@@ -144,35 +148,30 @@ export async function applyDashboardUpdate(root: string, ctx: UiContext, ops: Ui
     await ops.test();
     ops.phase("verifying");
     await ops.publishAt(ctx.targetRevision, async () => {
-      selectDashboardRelease(root, session, candidate.source);
+      pinDashboardAnchor(root, session, candidate.anchor);
       await verify(candidate);
-      useCheckoutCallsRelease(root, session);
       await verify(candidate);
     });
-    return { result: "updated", patch: { phase: "complete", changed: true, runningRevision: baseline.revision,
+    return { result: "updated", patch: { phase: "complete", changed: true, runningRevision: baseline.revision, dashboardAnchor: candidate.anchor,
       reason: "Dashboard assets updated and verified on the same gateway instance." } };
   } catch (error) {
     const candidateError = error instanceof Error ? error.message : String(error);
+    pinDashboardAnchor(root, session, previous.anchor);
     if (!checkedOut) {
       // A failed git merge must never reset unrelated tracked work.
-      // Keep the last verified view available even if checkout failed partway.
       throw error;
     }
-    selectDashboardRelease(root, session, previous.source);
     ops.phase("rolling_back");
     try {
       await ops.restore();
       await ops.publishAt(ctx.oldRevision, async () => {
-        // The old checkout can contain a release whose validation was interrupted. Restore
-        // the exact serving mode that we verified before checkout, including any old pins.
-        if (priorPin) selectDashboardRelease(root, session, priorPin);
-        else useCheckoutCallsRelease(root, session);
+        pinDashboardAnchor(root, session, previous.anchor);
         await verify(previous);
       });
       return { result: "rolled_back", patch: { phase: "complete", changed: true, candidateError, runningRevision: baseline.revision,
-        reason: "The previous dashboard release was restored on the same gateway instance." } };
+        dashboardAnchor: previous.anchor, reason: "The previous dashboard release was restored on the same gateway instance." } };
     } catch (rollbackError) {
-      selectDashboardRelease(root, session, previous.source);
+      pinDashboardAnchor(root, session, previous.anchor);
       return { result: "failed", patch: { phase: "failed", changed: true, candidateError, runningRevision: baseline.revision,
         rollbackError: String(rollbackError), reason: "Dashboard rollback could not be verified." } };
     }

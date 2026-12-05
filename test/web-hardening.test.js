@@ -22,7 +22,6 @@ delete process.env.CG_API_KEY;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => readFileSync(path.join(root, rel), "utf8");
-const publicDir = path.join(root, "public");
 
 const { saveSettings } = await import("../src/config/settings.js");
 const { noPasswordLockdown, authMiddleware, isApiPath } = await import("../src/web/auth.js");
@@ -105,10 +104,11 @@ test("the admin shell and the login page carry a no-inline-script CSP and frame 
     assert.equal(response.headers.get("x-content-type-options"), "nosniff", p);
     assert.equal(response.headers.get("referrer-policy"), "same-origin", p);
   }
-  // The shell's one inline script is the import map, admitted by the hash of its exact content.
-  const json = importMapFor(publicDir).replace(/^<script type="importmap">/, "").replace(/<\/script>$/, "");
+  // The shell's one inline script is the import map (read from the served anchor commit),
+  // admitted by the hash of its exact content.
+  const json = importMapFor().replace(/^<script type="importmap">/, "").replace(/<\/script>$/, "");
   const expected = `'sha256-${createHash("sha256").update(json).digest("base64")}'`;
-  assert.ok(shellContentSecurityPolicy(publicDir).includes(`script-src 'self' ${expected}`));
+  assert.ok(shellContentSecurityPolicy().includes(`script-src 'self' ${expected}`));
   const shell = await (await fetch(`${base}/`)).text();
   assert.ok(shell.includes(json), "the served shell embeds the import map the hash was taken over");
   // No other inline script anywhere in the two pages (the login handler moved to /login.js).

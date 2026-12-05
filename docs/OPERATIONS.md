@@ -1270,10 +1270,38 @@ styles and shell, the common Activity layout (`public/activity/dashboard.css`), 
 view can ship during an agent turn. Use the normal update entry
 point. It holds the previous UI active during checks, activates the complete view, and verifies
 the new content revision against the original gateway instance. A failed candidate restores the
-previous view. If an update is interrupted after checkout, the next eligible dashboard update
-reconciles the pinned views against that instance’s authenticated health before it activates
-the new release. A failed retry keeps the original verified views available. Open tabs can still request the preceding release's versioned assets. The
-authenticated health response reports the UI revisions separately from the daemon's boot revision.
+previous view. A failed retry keeps the original verified views available. Open tabs can still
+request the versioned assets of the last four commits the gateway served, across a restart too
+(the list is `dashboard-anchors.json` under the runtime root). The authenticated health response
+reports the UI revisions separately from the daemon's boot revision.
+
+**Served dashboards come from commits, not from the working tree.** The admin dashboard (the
+top level of `public/`), the Activity layout and the Calls view are read from verified Git
+objects of an *anchor* commit: the commit the daemon booted from, or a later commit the
+dashboard-only update pinned and verified for that daemon process. Every object id is recomputed
+from the commit down, and only regular files are served; a symlink, an executable file or a
+rewritten object fails the surface instead. The daemon accepts a pin only when the pinned commit
+is a dashboard-only change of its boot commit and reads back verified; otherwise it serves the
+boot commit, and authenticated health reports `dashboard: { session, anchor, refused: true,
+error }`. The sign-in page and its scripts (`login.html`, `login.js`, `passkeys.js`, and
+`/activity/passkeys.js`) always come from the boot commit. Only fonts and images (`.woff2`,
+`.png`, `.svg`, `.ico`, `.webmanifest`) are still read from `public/` on disk, never through a
+symlink, and `/ui/` is reserved (every request there answers 404).
+
+What this changes for operators and developers:
+
+- A landing in the served checkout, a checkout by a failed full update, and an uncommitted edit
+  in `public/` no longer change what the running gateway serves. The served dashboards change
+  only on a dashboard-only update or a restart. To ship a landed dashboard change, run the
+  updater: it computes the diff from the commit the gateway serves (`dashboard.anchor`) to the
+  target, so it takes the dashboard path when that diff qualifies, even when the checkout is
+  already at the upstream commit.
+- When the dashboard path is not taken (the serving gateway refused its pin, reports another
+  session, or the diff is not dashboard-only), the full update runs, and the update state records
+  why as `dashboardSkipReason`.
+- Local edits to admin assets show only after a commit and a restart (or a dashboard-only
+  update). In a channel whose work folder is this checkout, that is what keeps a channel's
+  containers, which can write that folder, from changing the served dashboards.
 
 The first installation of this support, changes to server-consumed frontend files, login changes,
 and mixed backend releases use the full update. Its phases are: preflight → snapshot → checkout → install → audit → test →

@@ -4301,6 +4301,44 @@ old scripts and CSS. Each admin import map must match the hash in its CSP. A ref
 display the selected version, the gateway instance and login must persist, and each agent must
 deliver exactly one final answer. Include the instance ID and view revision in the evidence.
 
+### Dashboards served from verified commits (anchored assets)
+
+Engine-independent: what a browser receives is decided before any engine runs and is the same
+on Slack, Microsoft Teams and Google Chat.
+
+Automated: `node scripts/run-tests.mjs test/git-objects.test.ts test/dashboard-update.test.ts
+test/static-assets-guard.test.ts test/calls-view-assets.test.ts test/asset-versioning.test.js
+test/update-runner.test.js test/update-runner-builtins.test.ts`, then
+`npm run test:browser -- test/asset-versioning.test.js test/call-history-browser.test.js
+test/dashboard-live-turn.test.ts`. Pass: every file passes. Covered: for both SHA-1 and SHA-256
+repositories a clean folder round-trips while a rewritten loose object, a pack index pointing one
+object at another entry, a symlink, an executable file, a gitlink and a folder over 4 MiB are each
+refused; a pin, verification and rollback through the store; a refused pin is served from the
+boot commit, reported in health and makes the dashboard path return nothing without an error; an
+edit in the working tree after checkout leaves every health revision unchanged; a checkout
+already at the upstream commit with an older served commit takes the dashboard path;
+`public/admin-teams-doctor.js` is eligible; a changed admin module fetched back with the internal
+secret must match, or the release rolls back; the last four served commits persist (0600) and a
+new store still answers their versions; a full update whose candidate changes `public/app.js`
+and then fails its tests keeps the served admin revision at the boot value at every step; a
+symlink, a FIFO or a `.js` file under `public/` is never served from disk; `/ui/kit/dom.js` is a
+404.
+
+Live, on the testing gateway (not yet executed):
+
+1. Edit `public/app.js` in the served checkout without committing, then reload the admin
+   dashboard and fetch `/app.js?v=<adminView.revision>`. Pass: the served bytes and
+   `adminView.revision` are unchanged.
+2. Create a symlink under `public/` (for example `public/leak.svg` pointing at
+   `config/settings.json` under the runtime root) and request it. Pass: 404, never the target's
+   bytes. Remove the link.
+3. Land a commit that changes only `public/styles.css`, then run the updater. Pass: the update
+   state shows the dashboard path, `/api/health` keeps the same `instanceId` and reports
+   `dashboard.anchor` equal to the new commit and a new `adminView.revision`.
+4. Run a full update whose candidate changes `public/app.js` and fails `npm test`. Pass:
+   throughout the update and after the rollback, `adminView.revision` stays at its value before
+   the update and `/app.js` serves the old bytes.
+
 ## Running Slack thread reaction
 
 - Automated coverage in `test/thread-running-reaction.test.ts` checks the root target, overlap and terminal cleanup, delayed requests, transient errors and restart reconciliation.

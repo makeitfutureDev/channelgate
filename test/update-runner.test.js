@@ -342,6 +342,64 @@ test("candidate failure after checkout restores dependencies, restarts, verifies
   }
 });
 
+test("a full update whose candidate changes the admin dashboard and then fails its tests never serves it", async () => {
+  // The daemon serves its boot commit's verified objects (src/web/dashboard-release.ts), so the
+  // full path's early checkout of an untested candidate reaches no browser.
+  const { execFileSync } = await import("node:child_process");
+  const { readDashboardView, recentAdminSources, useDashboardSource } = await import("../src/web/dashboard-release.ts");
+  const { createAdminAssets } = await import("../src/web/admin-assets.ts");
+  const root = tempRoot();
+  const repo = tempDir("cg-update-runner-ui-");
+  const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  git("init", "-q"); git("config", "user.name", "Fixture"); git("config", "user.email", "fixture@example.invalid");
+  mkdirSync(path.join(repo, "public/activity"), { recursive: true });
+  writeFileSync(path.join(repo, "public/index.html"), '<!--ASSET_IMPORTMAP--><script type="module" src="/app.js?v={{ASSET_V}}"></script>');
+  writeFileSync(path.join(repo, "public/app.js"), "// boot release");
+  git("add", "-A"); git("commit", "-qm", "boot");
+  const boot = git("rev-parse", "HEAD");
+  writeFileSync(path.join(repo, "public/app.js"), "// untested candidate");
+  writeFileSync(path.join(repo, "server.js"), "// backend change");
+  git("add", "-A"); git("commit", "-qm", "candidate");
+  const candidate = git("rev-parse", "HEAD");
+  git("reset", "-q", "--hard", boot);
+  const restoreSource = useDashboardSource({ repo, boot });
+  // What the old daemon's /api/health reports as adminView.revision, and the bytes it serves.
+  const admin = createAdminAssets(() => readDashboardView((view) => view.admin(), root, "boot"), () => recentAdminSources(root));
+  const bootRevision = admin.current().version;
+  const seen = [];
+  const observe = (step) => seen.push({ step, revision: admin.current().version, app: admin.asset("app.js") });
+  try {
+    const reserved = reserve(root);
+    const state = await executeUpdateTransaction({
+      root,
+      owner: reserved.owner,
+      ops: {
+        claim: async () => {},
+        preflight: async () => ({ oldRevision: boot, targetRevision: candidate, previousInstanceId: "instance-old", requireTransports: [], service: { kind: "systemd" } }),
+        snapshot: async () => observe("snapshot"),
+        checkout: async () => { git("merge", "-q", "--ff-only", candidate); observe("checkout"); },
+        install: async ({ rollback }) => observe(rollback ? "install-old" : "install-new"),
+        audit: async () => { observe("audit"); return { moderate: 0, high: 0, critical: 0 }; },
+        test: async () => { observe("test"); throw new Error("npm test failed"); },
+        provision: async () => observe("provision"),
+        restart: async () => observe("restart"),
+        verify: async ({ expectedRevision }) => { observe("verify"); return { instanceId: "instance-new", revision: expectedRevision }; },
+        restore: async () => { git("reset", "-q", "--hard", boot); observe("restore"); },
+      },
+    });
+    assert.equal(state.result, "rolled_back");
+    assert.deepEqual(seen.map((entry) => entry.step), ["snapshot", "checkout", "install-new", "audit", "test", "restore", "install-old", "restart", "verify"]);
+    for (const entry of seen) {
+      assert.equal(entry.revision, bootRevision, entry.step);
+      assert.equal(entry.app, "// boot release", entry.step);
+    }
+  } finally {
+    restoreSource();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 test("preflight refusal does not mutate Git or attempt rollback", async () => {
   const root = tempRoot();
   const calls = [];
@@ -688,6 +746,31 @@ test("same-revision repair preserves a local image check failure as a visible wa
   } });
   assert.match(state.imageWarning, /Codex executable failed/);
   assert.match(state.reason, /needs attention/);
+});
+
+test("the update state records why the dashboard-only path was skipped, and only when it was", async () => {
+  const skippedRoot = tempRoot();
+  const takenRoot = tempRoot();
+  try {
+    const skipped = await executeUpdateTransaction({ root: skippedRoot, owner: reserve(skippedRoot).owner, ops: {
+      ...repairOps({ oldRevision: "same", targetRevision: "same", uiRelease: null, dashboardSkipReason: "The update changes more than the served dashboards." }),
+    } });
+    assert.equal(skipped.dashboardSkipReason, "The update changes more than the served dashboards.");
+    assert.equal(readUpdateState({ root: skippedRoot }).dashboardSkipReason, "The update changes more than the served dashboards.");
+    // A taken dashboard path records no skip reason, even one a callback left behind.
+    const anchor = "a".repeat(40);
+    const uiRelease = { previous: { anchor }, candidate: { anchor: "b".repeat(40) }, session: "s", modules: [] };
+    await executeUpdateTransaction({ root: takenRoot, owner: reserve(takenRoot).owner, ops: {
+      ...repairOps({ oldRevision: "old", targetRevision: "new", uiRelease, dashboardSkipReason: "stale" }),
+      checkoutUi: async () => { throw new Error("merge refused"); },
+    } });
+    const taken = readUpdateState({ root: takenRoot });
+    assert.equal(taken.targetRevision, "new", "the preflight patch was written");
+    assert.equal(taken.dashboardSkipReason, undefined);
+  } finally {
+    rmSync(skippedRoot, { recursive: true, force: true });
+    rmSync(takenRoot, { recursive: true, force: true });
+  }
 });
 
 function repairOps(context) {
