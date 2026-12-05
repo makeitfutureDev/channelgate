@@ -260,6 +260,38 @@ and starts no harness.
   there too or the door is moved onto that writer.
   → TEST-PLAN: The admin dashboard changes what a conversation runs on through the settings layer.
 
+## Slack's registered slash commands: one list for `/help`, the manifest and the handlers (0.7.1, 2026-12-05)
+
+- **Already shipped, verified here.** `/license` and `/effort` are in `slack-app-manifest.json`
+  beside `/model` since the typed runtime grammar (next section): same fields, a usage hint that
+  is the typed grammar, `should_escape: false`, and a handler each in `src/slack/app.js`. This
+  slice adds no manifest entry and changes none.
+- **Fixed: `/help` and the manifest disagreed.** Slack's guide called `/status` a registered
+  command, which the manifest registers as `/status-cg` (`/status` is Slack's own command), and
+  did not name `/home`, which the manifest registers. The sentence is now built from one list
+  (`src/slack/slash-commands.ts`): `/menu`, `/stop`, `/status-cg`, `/secrets`, `/model`,
+  `/license`, `/effort` and `/home`, with the note that some apps list `/status-cg` as
+  `/status`. A test holds `/help`, the manifest and the handlers to each other in both
+  directions, so a command added to one and forgotten in another fails the suite.
+- **`/help` is truthful on a Slack app that was not updated.** The gateway cannot see which
+  slash commands an installed app lists (Slack gives a bot no documented method for it), so the
+  guide says it in words: `/license` and `/effort` are newer than some installed apps; where
+  Slack answers "not a valid command" the app's operator re-imports the manifest once, and
+  until then both work typed after a mention (`@agent /effort high`).
+- **Each Slack app is updated once.** Re-import the manifest, or add the two commands by hand
+  under *Slash Commands* (`INSTALL.md`, section 4, upgrade note; `docs/OPERATIONS.md`, Upgrade
+  and rollback canary). Pasting the whole file replaces the app's name and bot name with the
+  file's, so the note says to put them back or to copy only the two entries.
+- **Nothing here is Slack-only behaviour.** The typed `/model`, `/license` and `/effort` are
+  one declaration in the command registry, served on Slack, Microsoft Teams and Google Chat,
+  with Claude Code and with Codex (they start no harness). Only the registration as a native
+  slash command is Slack's, because it is the Slack app's own configuration; Teams and Google
+  Chat need no app change.
+- **Not in this repository.** The Slack manifest skill's generator is kept with that skill's
+  own source, outside this repository, and is updated there; the file every install imports is
+  this repository's `slack-app-manifest.json`.
+  → TEST-PLAN: Slack's registered slash commands and the guide.
+
 ## Typed `/model`, `/license` and `/effort` on every chat system, for a session and for the conversation's default (0.7.1, 2026-12-05)
 
 One grammar on Slack, Microsoft Teams and Google Chat, with Claude Code and with Codex (the

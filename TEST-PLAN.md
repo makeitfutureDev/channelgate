@@ -641,6 +641,61 @@ QA registry (owed, not yet done): cases 1 to 10 exist only here. Whoever lands t
 them to the QA registry for Claude Code and for Codex with the Slack, Microsoft Teams and
 Google Chat fixtures above (case 10 with the Teams meeting fixture).
 
+## Slack's registered slash commands and the guide (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/slack-slash-commands.test.ts test/slack-manifest.test.js test/command-text-identity.test.ts test/help-text.test.js
+```
+
+- [x] `slack-slash-commands`: every command `/help` calls a registered Slack command is in
+  `slack-app-manifest.json` and every manifest command is called registered (the test failed on
+  the previous guide: `/status` named, `/status-cg` and `/home` missing); the guide's list is
+  the manifest's in its order and every entry has an `app.command` handler, with `/status` and
+  `/engine` the only handlers outside the manifest; every entry follows the fields Slack's
+  import takes (name shape, no built-in name, description up to 100 characters, an explicit
+  boolean `should_escape`, an https `url`, no unknown field); `/license` and `/effort` have
+  `/model`'s fields in its order and a usage hint equal to the typed grammar the registry
+  declares; the guide names `/license` and `/effort` as newer than some installed apps with the
+  typed way round, and Slack's pipeline serves both typed; the shared ingest (Microsoft Teams
+  and Google Chat) serves the three typed commands; `INSTALL.md` section 4 names every
+  registered command and carries the upgrade note.
+- [x] `command-text-identity`: the rest of Slack's guide is unchanged (checked by hash once the
+  sentence about registered commands is taken out). Edited: its copy of that sentence is now
+  read from `src/slack/slash-commands.ts`.
+
+Live acceptance (not yet executed). `/help` and a slash command start no harness, but the
+runtime answers name the conversation's harness, so run cases 2 and 3 once with the
+conversation on Claude Code and once on Codex; cases 1 and 4 are engine-independent (Slack app
+configuration and a static guide). Fixtures: a disposable Slack app in the Slack test
+workspace connected to the testing gateway, the Slack test channel with the bot and an approved
+member A; for case 5 the Microsoft Teams test channel and the Google Chat test space.
+
+1. Import (engine-independent): create the disposable app from the shipped
+   `slack-app-manifest.json`. Pass: Slack accepts the file and **Slash Commands** lists
+   `/menu`, `/stop`, `/status-cg`, `/secrets`, `/model`, `/license`, `/effort` and `/home`,
+   the last three runtime commands with their usage hints.
+2. Slack, both harnesses, app on the shipped manifest: A types `/license` and `/effort` at the
+   top of the channel. Pass: the conversation's default, ephemeral (TEST-PLAN: Typed /model,
+   /license and /effort with the scope word, case 12, has the full set).
+3. Slack, both harnesses, an app WITHOUT the two commands (remove `/license` and `/effort`
+   under Slash Commands, or use an app created from the 0.7.0 manifest): A types `/effort` at
+   the top of the channel. Pass: Slack's own "not a valid command", nothing in the gateway's
+   Audit. A: "@bot /effort high" in a thread. Pass: "Thread effort: high." Then add the two
+   commands by hand as `INSTALL.md` section 4 says, without restarting the gateway. Pass:
+   `/effort` at the top of the channel now answers with the conversation's default.
+4. Slack (engine-independent): A: "@bot /help". Pass: the guide names exactly the eight
+   commands of case 1 as registered, says some apps list `/status-cg` as `/status`, and says
+   that `/license` and `/effort` are newer than some installed apps with "typed after a
+   mention, as in `@agent /effort high`".
+5. Microsoft Teams and Google Chat, both harnesses: A: "/effort" and "/license" (after the
+   mention in a channel or space). Pass: answered as before, with no app or manifest change on
+   either chat system.
+
+QA registry: owed (cases 1 to 5; whoever lands the wave adds them for Claude Code and for
+Codex where marked, with the fixtures above).
+
 ## Typed /model, /license and /effort with the scope word (0.7.1, 2026-12-05)
 
 Automated:

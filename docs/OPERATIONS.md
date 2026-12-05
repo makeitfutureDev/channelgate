@@ -1282,6 +1282,16 @@ returns Git/dependencies to the prior revision after a failed health check; runt
 are never restored automatically. Keep the previous release artifact and backup until the canary
 has run for 24 hours.
 
+**After an upgrade, check the Slack app once.** An update changes the gateway, never the Slack
+app: a slash command a release adds to `slack-app-manifest.json` exists in Slack only after the
+app lists it. `/license` and `/effort` (in the manifest since 0.7.1) are the current case:
+re-import the manifest or add the two commands by hand, once per Slack app (`INSTALL.md`,
+section 4). Until then Slack answers "not a valid command" to them, both keep working as typed
+messages after a mention (`@agent /effort high`), and `/help` says so. Slack gives a bot no way to see
+which slash commands an installed app lists, so nothing warns about a missing one at boot (the
+boot check covers scopes only). Microsoft Teams and Google Chat take the typed commands and need
+no app change.
+
 The admin **Restart** button picks its exit code from the detected service manager (nonzero under
 the unit's `Restart=on-failure`, clean 0 for an unmanaged foreground run). Nothing in the test suite
 can prove a real systemd relaunch — that stays a manual canary step, and a follow-up if these

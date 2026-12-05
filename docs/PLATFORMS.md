@@ -1020,6 +1020,7 @@ request's thread or quote it):
 | Settings / variables in a dialog | ✅ modal | ✅ native dialog (HTTP endpoint connection) | ✅ task module |
 | Session commands | full Slack controls | native help/settings/files + text controls, `/tasks`, `/context`, `/compact`, `/loop` | text subset + `/tasks`, `/context`, `/compact`, `/loop` + native settings/files (branch) |
 | Personal overview and pending list | App Home, `/home` (ephemeral), `/pending` | `/home`, `/pending` (private message in place) | `/home`, `/pending` (in the personal chat) |
+| Typed `/model`, `/license`, `/effort` (a session, or with `channel` the conversation's default) | typed after a mention; also registered slash commands once the Slack app lists them (`INSTALL.md`, section 4: an app older than 0.7.1 is updated once for `/license` and `/effort`) | ✅ typed | ✅ typed |
 | Message actions (a message's own menu) | message shortcuts | ❌ (no message menu for Chat apps) | message extension: Ask, Browse files, Variables (manifest block) |
 | Reaction controls (start / stop / acknowledge) | ✅ | with Workspace Events (setup step 8) | with event delivery |
 | Composio SDK identities (Enterprise) | ✅ | ✅ | ✅ |

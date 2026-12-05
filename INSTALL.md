@@ -173,16 +173,30 @@ and rollback unverified. Check the log and service before retrying an interrupte
 For an existing app, add `/menu` from the updated `slack-app-manifest.json` to its App Manifest
 (or Slash Commands configuration) to enable the native command. After restarting the gateway,
 `@agent /menu` also works as a normal channel message without an app configuration update.
-The same holds for `/license` and `/effort`, which the manifest lists beside `/model` since
-0.7.1: an app created from an earlier manifest answers them with Slack's own "not a valid
-command" until both are added (App Manifest, or **Slash Commands** → **Create New Command** with
-the manifest's description and usage hint; Socket Mode needs no request URL). The typed forms
-`@agent /license …` and `@agent /effort …` in a thread work without any app change.
+
+**Upgrade note: `/license` and `/effort` (once per Slack app).** The manifest lists them beside
+`/model` since 0.7.1. An app created from an earlier manifest does not have them: Slack itself
+answers "not a valid command" and nothing reaches the gateway. Do one of these once:
+
+- **Re-import the manifest:** <https://api.slack.com/apps> → your app → **App Manifest** → paste
+  the current `slack-app-manifest.json` → **Save**. The whole file replaces the app's settings,
+  so put your own app name, description and bot name back into it first; to change nothing
+  else, copy only the two entries into the app's own `features.slash_commands`. The two
+  commands need no new scope (Slack asks for a reinstall only when the pasted file adds scopes
+  the app does not hold yet).
+- **Or add the two by hand:** **Slash Commands** → **Create New Command**, once for `/license`
+  and once for `/effort`, with the description and usage hint of the manifest's entry. In Socket
+  Mode the request URL is not used.
+
+Until then both keep working as typed messages after a mention (`@agent /license …`,
+`@agent /effort …`), with no Slack app change, and `/help` says so. Microsoft Teams and Google
+Chat take the typed commands and need nothing.
 
 1. Go to <https://api.slack.com/apps> → **Create New App** → **From a manifest**.
 2. Pick your workspace, paste the contents of [`slack-app-manifest.json`](./slack-app-manifest.json),
-   and create. It preconfigures Socket Mode, all scopes, events, the Assistant feature, and the
-   `/stop` and `/files` commands plus the *Browse channel files* message shortcut.
+   and create. It preconfigures Socket Mode, all scopes, events, the Assistant feature, the
+   slash commands (`/menu`, `/stop`, `/status-cg`, `/secrets`, `/model`, `/license`, `/effort`,
+   `/home`) and the *Browse channel files* and *Channel secrets* message shortcuts.
 3. **Basic Information → App-Level Tokens** → generate a token with `connections:write`
    → this is `SLACK_APP_TOKEN` (`xapp-…`).
 4. **Install App** → install to the workspace → copy the **Bot User OAuth Token**

@@ -9,6 +9,8 @@ Slack is ChannelGate's fully supported chat surface. Talk to the assistant in a 
 
 An operator creates a Slack app from the repository's `slack-app-manifest.json` and installs it in the intended workspace. In the admin website, open **Settings → Connection** and enter the bot OAuth token, app-level token, and signing secret. The app-level token needs `connections:write`; Slack Socket Mode carries inbound events without a public webhook.
 
+An upgrade changes the gateway, never the Slack app. When a release adds a slash command to the manifest, update the app once: 0.7.1 added `/license` and `/effort`, so an app created earlier needs the manifest re-imported or the two commands added under **Slash Commands** (`INSTALL.md`, section 4). Until then Slack answers "not a valid command" to them and both keep working as typed messages after a mention, such as `@ChannelGate /effort high`.
+
 Use the connection controls under **System** to connect or reconnect Slack. Add the bot to the channel, then approve the intended people under **Users**. Installing the Slack app does not approve every workspace member to use ChannelGate.
 
 ## Start a task
