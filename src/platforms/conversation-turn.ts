@@ -1,5 +1,6 @@
 import { renderInboundMentions, type MentionDirectory } from "./inbound-mentions.ts";
-import { currentInboundRequestId, deliverTurnAnswer } from "../gateway/turn-answer.ts";
+import { currentInboundRequestId, currentInboundRerun, deliverTurnAnswer, markInboundTurnStarted } from "../gateway/turn-answer.ts";
+import { isForceStopping } from "../gateway/shutdown.js";
 import { turnReplyCallbacks } from "../gateway/turn-replies.ts";
 import { runAdmissionRefusalKind } from "../gateway/run-admission-result.js";
 import { recordPlatformThreadMessage, recordPlatformThreadOutcome } from "../gateway/platform-threads.js";
@@ -67,6 +68,8 @@ type TurnOptions = {
   queueMemoryReview?: ((args: Record<string, unknown>) => unknown) | null;
 };
 const earlierMessages = threadExcerpt as (options: { connector: Connector; message: Message; log: Console }) => Promise<string>;
+// Slack's wording for the same moment (gateway/active-runs.js).
+const RERUN_TEXT = "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…";
 const STEERED_TEXT = "↪️ Interrupted to answer your newer message, which runs next in this session.";
 const detail = (error: unknown) => String(error && typeof error === "object" && "message" in error ? error.message || error : error);
 
@@ -133,7 +136,15 @@ export function conversationTurn({
   }
   return {
     withQueue(_before, start) {
-      return controls.execute({ message, sessionKey, requestId: currentInboundRequestId(), origin, queued: reply, work: async (signal: AbortSignal) => {
+      // The one re-run of a turn a restart interrupted (durable-inbox.js) says so in the thread,
+      // above a new working message: the old one was left behind by the process that died.
+      const rerun = currentInboundRerun();
+      markInboundTurnStarted();
+      return controls.execute({ message, sessionKey, requestId: currentInboundRequestId(), origin, queued: reply, recovery: rerun, work: async (signal: AbortSignal) => {
+        if (rerun) {
+          try { await connector.post({ conversationId: message.rawConversationId, threadKey: message.threadKey, text: RERUN_TEXT, signal }); }
+          catch (err) { log.warn?.(`[${adapter.id}] restart notice failed: ${detail(err)}`); }
+        }
         // Remember the editable working message so the final answer or restart recovery can replace it.
         let placeholder = null;
         try {
@@ -249,6 +260,9 @@ export function conversationTurn({
     },
 
     async onRunError(err, { signal, progress, placeholder }) {
+      // The final sweep of a daemon exit ended this turn. Its durable row decides what the next
+      // start does with it; a transient shutdown error is not an answer.
+      if (isForceStopping() && !signal.aborted) { await progress.stop(); throw err; }
       try { recordPlatformThreadOutcome(message.conversationId, sessionKey, { status: signal.aborted ? "idle" : "error" }); } catch { /* Activity cannot replace the answer */ }
       log.error?.(`[${adapter.id}] run failed in ${entry.slug}: ${detail(err)}`);
       await progress.stop();

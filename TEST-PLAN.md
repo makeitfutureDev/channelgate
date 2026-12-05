@@ -1,5 +1,44 @@
 # ChannelGate — Test Plan
 
+## One restart rule on every chat system (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/durable-inbox-restart-rerun.test.ts test/teams-durable-intake.test.js \
+  test/teams-restart-recovery.test.js test/active-runs.test.js test/recovery-queue.test.js
+```
+
+- Intake: a turn running at a (simulated) forced exit keeps its row `running`, is re-run exactly
+  once by the next start with its original payload, and a restart during the re-run is reported
+  with `rerunAttempted` and never run again; a row with no started turn, an inbox that did not opt
+  in and an excluded payload (a fork) keep the report; a handler that fails while the daemon stays
+  up is reported, also after a later restart; a stopped turn is not re-run and its receipt refuses
+  a recovery claim; a re-run reclaims its interrupted receipt where an ordinary duplicate is
+  refused; queued events of the conversation run after the re-run, in order.
+- Turn: the re-run posts Slack's "picking it back up" notice before the working message and
+  claims its turn as a recovery; an ordinary turn posts neither.
+- Teams end to end (transport, ingest, session queue, receipts): the interrupted turn runs again
+  with the same session key and text and its answer is delivered; with the re-run spent, the next
+  start runs nothing and posts the "interrupted repeatedly" notice. Slack's recovery suites pass
+  unchanged.
+
+Live acceptance (not yet executed; Teams test tenant and a Google Chat test space, each once with
+the conversation on Claude and once on Codex):
+
+1. A sends "@bot count slowly to 300, one number per line, pausing between numbers. Remember the
+   word 'heron'." While it runs, restart the gateway with a short drain
+   (`CG_SHUTDOWN_DRAIN_MS=1000`, `systemctl --user restart channelgate`).
+2. Pass: after the restart the thread shows "🔁 I was interrupted by a gateway restart while working
+   on your last message — picking it back up now…", then a working message and an answer, without
+   A sending anything. No "not run again automatically" notice and no shutdown error appears.
+3. A asks "which word did I ask you to remember?". Pass: "heron" (the session was resumed).
+4. Repeat 1 and restart again while the re-run is working. Pass: after the second restart nothing
+   runs; the thread shows "⚠️ I was interrupted repeatedly…" (on Teams as the card with Run again).
+5. Repeat 1, send `/stop` while it runs, wait for "Stopped.", then restart. Pass: nothing is re-run.
+6. Repeat 1 and send a second message to the same session before restarting. Pass: after the
+   restart the first is re-run and answered, then the second runs.
+
 ## Static guard rails: four counts that only shrink (0.7.1, 2026-12-05)
 
 Engine-independent: source rules, no engine or chat system is involved.
@@ -2721,8 +2760,10 @@ Live acceptance (Teams test tenant; once with the channel on Claude, once on Cod
 1. In a personal chat, A sends "@bot count slowly to 300, one number per line, pausing between
    numbers". While it runs, restart the gateway with `restart_gateway` (or `systemctl --user
    restart channelgate`) with a short drain (`CG_SHUTDOWN_DRAIN_MS=1000`).
-2. Pass: after the restart the "⏳ Agent is working…" message itself now reads "This Teams request
-   was interrupted…" with **Run again**; no second warning message; the request did not restart.
+2. (Superseded by "One restart rule on every chat system": the first restart now re-runs the turn.
+   Restart a second time while the re-run is working.) Pass: after that restart the "⏳ Agent is
+   working…" message itself now reads "⚠️ I was interrupted repeatedly…" with **Run again**; no
+   second warning message; the request did not restart again.
 3. B (if in a group) clicks Run again. Pass: "Only the person who sent the interrupted request…".
 4. A clicks Run again. Pass: the card reads "Running the interrupted request again" and a new answer
    to the same request appears in the same session; a second click says it was already run again.

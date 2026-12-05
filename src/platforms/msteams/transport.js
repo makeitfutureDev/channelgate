@@ -158,10 +158,13 @@ export async function startTeams({
   // ── Interrupted work ────────────────────────────────────────────────────────────────────────
   // A running turn remembers its visible "working" message on its own durable row, so after a
   // restart the interruption notice replaces that message instead of leaving it spinning beside a
-  // second one. The notice offers "Run again": an explicit choice of the person who asked, never an
-  // automatic replay (the outcome of the interrupted run is unknown). The choice is a held row in
+  // second one. The notice offers "Run again": an explicit choice of the person who asked. It is
+  // what remains once the intake's one automatic re-run of an interrupted turn is spent or does
+  // not apply (the outcome of the interrupted run is unknown). The choice is a held row in
   // its own namespace holding the original request; the card names only that row.
   const retryNamespace = `msteams-retry:${appId}`;
+  // Slack's wording for a turn interrupted again during its re-run (gateway/active-runs.js).
+  const RERUN_GAVE_UP_TEXT = "⚠️ I was interrupted repeatedly while working on your last message and have stopped retrying — please resend it (or `continue`) when you're ready.";
   const RETRY_TTL_MS = 24 * 60 * 60 * 1000;
   getDb().prepare("DELETE FROM inbound_events WHERE namespace = ? AND created_ms < ?").run(retryNamespace, Date.now() - 7 * RETRY_TTL_MS);
   const recordWorking = (namespace, eventId, placeholder) => {
@@ -254,16 +257,17 @@ export async function startTeams({
         if (resolveFile) inbound.attachments = (inbound.attachments || []).map(file => ({ ...file, download: file.reference ? resolveFile(file.reference) : null }));
         await withWorking(graphNamespace, retryId ? `retry:${retryId}` : inbound?.raw?.eventId || "")(inbound, { serviceUrl: sourceUrl });
       },
-      interrupted: async payload => {
+      interrupted: async (payload, { rerunAttempted = false } = {}) => {
         const { inbound, serviceUrl: sourceUrl } = payload;
         if (sourceUrl) connector.rememberServiceUrl?.(inbound.rawConversationId || inbound.conversationId, sourceUrl);
         await noticeInterrupted({ lane: "graph", payload, inbound: { ...inbound, rawConversationId: inbound.rawConversationId || inbound.conversationId },
-          text: "A Teams edit or reaction request was interrupted before its outcome could be confirmed. Check the conversation before retrying; it was not run again automatically." });
+          text: rerunAttempted ? RERUN_GAVE_UP_TEXT
+            : "A Teams edit or reaction request was interrupted before its outcome could be confirmed. Check the conversation before retrying; it was not run again automatically." });
       },
       log,
     };
     dispatchInbox = deps.graphDispatchInbox || (deps.createInbox || createDurableInbox)({
-      ...graphDispatchOptions, namespace: graphNamespace, isReady: sourceHolds.isReady,
+      ...graphDispatchOptions, namespace: graphNamespace, isReady: sourceHolds.isReady, rerunInterrupted: () => true,
       queuedNamespace: ({ inbound }) => ["stop", "ack", "reopen"].includes(inbound?.reactionAction) ? `msteams-graph-controls:${appId}` : null,
     });
     graphControlInbox = deps.graphControlInbox || (deps.createInbox || createDurableInbox)({
@@ -428,19 +432,25 @@ export async function startTeams({
       if (payload.inbound) return withWorking(namespace, eventId)(payload.inbound, { serviceUrl: payload.serviceUrl });
       return createTeamsActivityDispatcher({ botId, onMessage: withWorking(namespace, eventId), resolveFile, onActivity, graphEventsEnabled, getActivationReactions })(payload);
     },
-    interrupted: async payload => {
+    interrupted: async (payload, { rerunAttempted = false } = {}) => {
       const message = payload.inbound || normalizeActivity(payload.activity, { botId, activationReactions: getActivationReactions() });
       if (!message) return;
-      // Both a failed handler and a restart may leave unknown external effects. Notify in the
-      // original verified conversation instead of repeating the request automatically.
+      // A turn a restart interrupted is re-run once by the intake itself (durable-inbox.js) and
+      // never reaches this notice the first time. What does: a handler that failed while the
+      // daemon stayed up, a command or a fork's opening request cut short, and a turn interrupted
+      // again during its one re-run. Each may leave unknown external effects, so the original
+      // verified conversation is told and the person decides ("Run again").
       if (payload.serviceUrl) connector.rememberServiceUrl?.(message.rawConversationId, payload.serviceUrl);
       await noticeInterrupted({ lane: "bot", payload, inbound: message,
-        text: "This Teams request was interrupted before its outcome could be confirmed. External actions may already have happened. Inspect the task before retrying; it was not run again automatically." });
+        text: rerunAttempted ? RERUN_GAVE_UP_TEXT
+          : "This Teams request was interrupted before its outcome could be confirmed. External actions may already have happened. Inspect the task before retrying; it was not run again automatically." });
     },
     log,
   });
   const botInbox = deps.botInbox || (deps.createInbox || createDurableInbox)({
     ...botInboxOptions(botNamespace), namespace: botNamespace, isReady: sourceHolds.isReady,
+    // A fork's opening request copies another session; it is reported, not repeated.
+    rerunInterrupted: payload => !payload.fork,
   });
   connector.startForkTurn = turn => {
     const inbound = teamsForkInbound(turn);

@@ -1,5 +1,33 @@
 # ChannelGate — Features
 
+## One restart rule: an interrupted turn is re-run on every chat system (0.7.1, 2026-12-05)
+
+Slack re-ran a turn a gateway restart interrupted; Microsoft Teams and Google Chat reported it
+("not run again automatically") and left the retry to the person. The rule is now Slack's
+everywhere: the turn is re-run.
+
+- The durable intake of Teams and Google Chat (`src/platforms/durable-inbox.js`) re-runs an event
+  whose engine turn was running when the daemon stopped, once, on the next start. The turn keeps
+  its session key, so the engine resumes its session; the thread is told in Slack's words ("🔁 I
+  was interrupted by a gateway restart while working on your last message — picking it back up
+  now…") above a new working message; every message gate (mention, authorization, admission)
+  runs again; queued messages of the same session wait behind it in their order.
+- Bounded to one automatic re-run per event. The bound is on the event's own durable row and is
+  written before the re-run starts, so a turn that takes the daemon down with it cannot loop: a
+  restart during the re-run is reported ("⚠️ I was interrupted repeatedly while working on your
+  last message and have stopped retrying…", Slack's words; on Teams the card with **Run again**).
+  Slack keeps its own cap of two recovery attempts.
+- Never for a turn the person stopped (the stop closes the row and its turn receipt refuses a
+  recovery claim), nor for one whose answer was already saved (delivery recovery sends it).
+- A row left running by the final sweep of a daemon exit stays `running` for the next start, and
+  such a turn no longer posts a transient shutdown error as its answer.
+- Unchanged, and still reported rather than repeated: control lanes (`/stop`, `/status`, card
+  clicks), commands and intake that had not reached a turn, a handler that failed while the
+  daemon stayed up, a fork's opening request, Teams meeting-transcript summaries, and every
+  inbox that does not opt in (`rerunInterrupted`).
+- Engine-independent in the intake; live acceptance covers both harnesses because the re-run
+  resumes an engine session. → TEST-PLAN: One restart rule on every chat system.
+
 ## Self-service tokens: only in a person's own foreground turn, announced in the thread (0.7.1, 2026-12-05)
 
 `create_api_token` (the conversation's HTTP run API token) and `create_my_skill_token` (the
@@ -1859,8 +1887,10 @@ tracked reminder, and anywhere else answered "No pending Tick button reminder" �
 
 ## Teams: interrupted requests replace their working message and offer Run again (2026-11-22)
 
-Teams' durable intake never replays a request that was running when the daemon stopped (its tool
-effects are unknown) and posts a notice instead. Slack's recovery explains its dangling "working"
+(Since "One restart rule" above, a turn a restart interrupted is first re-run once; this notice
+and its Run again are what a second interruption, a fork's opening request and a failed handler
+get.) Teams' durable intake at the time never replayed a request that was running when the daemon
+stopped (its tool effects are unknown) and posted a notice instead. Slack's recovery explains its dangling "working"
 placeholder and replays automatically; on Teams the placeholder stayed "⏳ Agent is working…" next
 to the notice, and repeating the request meant retyping it.
 

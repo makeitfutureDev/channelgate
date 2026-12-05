@@ -632,3 +632,42 @@ test("one token serves many activities, and a verbatim replay within the token's
   await current.handler({ body: activity(appId, { serviceUrl: undefined, text: "forged" }), headers: { authorization: shared } }, forged);
   assert.equal(forged.code, 401);
 });
+
+test("a Teams turn interrupted by a restart is re-run once in its own session, and reported the second time", async t => {
+  const appId = randomUUID(), body = activity(appId, { text: "deploy the site", conversation: { id: `19:${randomUUID()}@thread.v2`, conversationType: "personal" } });
+  const seen = [];
+  const run = async args => { seen.push(args); return { content: `answer ${seen.length}`, engine: "claude" }; };
+  const first = await integratedTransport(appId, run);
+  await first.current.handler(request(appId, body), response());
+  await until(() => row(appId, body)?.status === "done");
+  await first.current.stop();
+  assert.equal(seen.length, 1);
+
+  // What a killed daemon leaves behind: the row still running with its turn started, the turn's
+  // receipt never retired, and no saved answer.
+  const namespace = `msteams-bot:${appId}`, eventId = activityFingerprint(body), requestId = JSON.stringify(["inbox", namespace, eventId]);
+  const db = getDb();
+  const killed = extra => db.prepare("UPDATE inbound_events SET status = 'running', owner = 'previous-process', data = ? WHERE namespace = ? AND event_id = ?")
+    .run(toJson({ activity: body, serviceUrl: SERVICE, inboxTurn: 1, ...extra }), namespace, eventId);
+  killed({});
+  assert.equal(db.prepare("UPDATE thread_turn_receipts SET state = 'interrupted' WHERE request_id = ?").run(requestId).changes, 1);
+  db.prepare("DELETE FROM turn_answers WHERE id = ?").run(requestId);
+
+  const second = await integratedTransport(appId, run);
+  await until(() => row(appId, body)?.status === "done");
+  await second.current.stop();
+  assert.equal(seen.length, 2, "the interrupted turn runs again");
+  assert.equal(seen[1].threadKey, seen[0].threadKey, "in the same session, so the engine resumes it");
+  assert.equal(seen[1].text, seen[0].text);
+  assert.match(second.posted[0].text, /interrupted by a gateway restart while working on your last message — picking it back up now/);
+  assert.ok([...second.posted, ...second.edited].some(payload => /answer 2/.test(payload.text)), "its answer is delivered");
+
+  // The daemon dies again during the re-run: the row is running with its one re-run spent.
+  killed({ inboxRerun: "used" });
+  const third = await integratedTransport(appId, run);
+  t.after(() => third.current.stop());
+  await until(() => row(appId, body)?.status === "done");
+  assert.equal(seen.length, 2, "never a second automatic re-run");
+  assert.equal(third.posted.length, 1);
+  assert.match(third.posted[0].text, /interrupted repeatedly while working on your last message and have stopped retrying/);
+});
