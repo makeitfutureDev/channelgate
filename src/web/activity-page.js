@@ -1452,7 +1452,9 @@ function settingsBrowser(config, browser, theme, connections) {
   const { document, location } = browser;
   const el = (id) => document.getElementById(id);
   const panel = el("settings-panel"), nav = el("settings-nav"), status = el("settings-status");
-  const SECTIONS = [["general", "General"], ["voice", "Voice calls"], ["connections", "Connections"], ["email", "Email accounts"], ["mcps", "MCP servers"], ["variables", "Variables"], ["skills", "Skills"], ["ssh", "SSH keys"], ["api", "API tokens"]].filter(([id]) => id !== "email" || config.emailAccounts === true);
+  const SECTIONS = [["general", "General"], ["voice", "Voice calls"], ["connections", "Connections"], ["email", "Email accounts"], ["mcps", "MCP servers"], ["variables", "Variables"], ["skills", "Skills"], ["ssh", "SSH keys"], ["api", "API tokens"]].filter(([id]) => id !== "email" || config.emailAccounts === true)
+    // A guest's settings: preferences and personal connections (gateway/activity-guests.ts).
+    .filter(([id]) => config.guest !== true || ["general", "connections", "email", "mcps", "variables"].includes(id));
   const voiceCalls = config.voiceCalls === true;
   const wanted = String(location?.hash || "").replace(/^#/, "");
   let section = SECTIONS.some(([id]) => id === wanted) ? wanted : config.emailPage ? "email" : config.connectionsPage ? "connections" : "general";
@@ -1910,7 +1912,7 @@ const SETTINGS_SECTION_LINKS = [["general", "General"], ["voice", "Voice calls"]
 const skillsInSettings = (base, emailAccounts) => `<section class="settings-page" aria-label="Settings"><div class="settings-head"><h1>Settings</h1><p class="settings-copy">Your own preferences and connections. They follow you into every conversation; nobody else's runs use them.</p></div><div class="settings-layout"><nav class="settings-nav" aria-label="Settings sections">${SETTINGS_SECTION_LINKS.filter(([id]) => id !== "email" || emailAccounts).map(([id, label]) => `<a class="settings-tab" href="${id === "skills" ? `${base}/skills` : `${base}/settings#${id}`}"${id === "skills" ? ' aria-current="page"' : ""}>${label}</a>`).join("")}</nav><div class="settings-panel settings-skills">${SKILLS_HTML}</div></div></section>`;
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 
-export function activityPage({ sessionId, csrf, view = "activity", agent = "", theme = "system", teamId = "", voiceCalls = false, connectionsPage = false, connectionsNew = false, emailPage = false, callTarget = null, logoColor = getLogoColor(), emailAccounts = getEmailAccountsEnabled() }) {
+export function activityPage({ sessionId, csrf, view = "activity", agent = "", theme = "system", teamId = "", voiceCalls = false, guest = false, connectionsPage = false, connectionsNew = false, emailPage = false, callTarget = null, logoColor = getLogoColor(), emailAccounts = getEmailAccountsEnabled() }) {
   const subscriptionsView = view === "subscriptions", settingsView = view === "settings", callsView = view === "calls", roiView = view === "roi", automationsView = view === "automations" || roiView, skillsView = view === "skills";
   const { layout, callsSource } = readDashboardView(release => ({
     layout: activityLayout(release),
@@ -1924,7 +1926,7 @@ export function activityPage({ sessionId, csrf, view = "activity", agent = "", t
   const plainId = (value) => typeof value === "string" && value.length <= 400 && !/[\u0000-\u0020\u007f]/.test(value);
   const launch = callTarget && callTarget.channelId && plainId(callTarget.channelId) && (!callTarget.threadTs || plainId(callTarget.threadTs))
     ? { channelId: callTarget.channelId, threadTs: String(callTarget.threadTs || "") } : null;
-  const config = JSON.stringify({ base, csrf, view, page: roiView ? "roi" : "", roiHref: `${base}/roi`, boardHref: `${base}/automations`, connectionsPage, connectionsNew, emailPage: emailPage && emailAccounts, emailAccounts: emailAccounts === true, themeColors: ACTIVITY_APP_COLORS, teamId: /^[A-Z0-9]{2,32}$/.test(String(teamId)) ? String(teamId) : "", defaultGroupOrder: DEFAULT_ACTIVITY_GROUP_ORDER, defaultGrouping: DEFAULT_ACTIVITY_GROUPING, columns: COLUMN_CONFIG, voiceCalls: voiceCalls === true,
+  const config = JSON.stringify({ base, csrf, view, page: roiView ? "roi" : "", roiHref: `${base}/roi`, boardHref: `${base}/automations`, connectionsPage, connectionsNew, emailPage: emailPage && emailAccounts, emailAccounts: emailAccounts === true, themeColors: ACTIVITY_APP_COLORS, teamId: /^[A-Z0-9]{2,32}$/.test(String(teamId)) ? String(teamId) : "", defaultGroupOrder: DEFAULT_ACTIVITY_GROUP_ORDER, defaultGrouping: DEFAULT_ACTIVITY_GROUPING, columns: COLUMN_CONFIG, voiceCalls: voiceCalls === true, ...(guest ? { guest: true } : {}),
     ...(voiceCalls ? { ...callOverlayConfig({ base, csrf, agent }), callTarget: launch } : {}) }).replaceAll("<", "\\u003c");
   const agentName = String(agent || "").trim() || "ChannelGate";
   const pinned = theme === "dark" || theme === "light" ? ` data-theme="${theme}"` : "";
@@ -1942,8 +1944,8 @@ ${layout.css}
 ${voiceCalls ? CALL_OVERLAY_CSS : ""}
 </style></head><body>
 <header class="top"><div class="agent"><span class="agent-mark" aria-hidden="true">${channelGateLogo(logoColor)}</span><div><span class="agent-name">${escapeHtml(agentName)}</span>${settingsView || callsView || automationsView || skillsView ? "" : '<div id="connection" class="connection reconnecting" role="status"><span id="connection-text">Connecting…</span></div>'}</div></div>
-${subscriptionsView || settingsView || callsView || automationsView || skillsView ? "" : '<div id="subscription-quick" class="subscription-quick-list" aria-label="Subscription usage" hidden></div><div id="subscriptions-notice" role="status" aria-live="polite"></div>'}
-<div id="page-menu" class="page-menu"><nav class="page-nav" aria-label="Dashboard"><a href="${base}"${view === "activity" ? ' aria-current="page"' : ''}>Activity</a><a href="${base}/calls"${callsView ? ' aria-current="page"' : ''}>Calls</a><a href="${base}/automations"${automationsView && !roiView ? ' aria-current="page"' : ''}>Automations</a><a href="${base}/roi"${roiView ? ' aria-current="page"' : ''}>ROI</a><a href="${base}/subscriptions"${subscriptionsView ? ' aria-current="page"' : ''}>Subscriptions</a><a href="${base}/settings"${settingsView || skillsView ? ' aria-current="page"' : ''}>Settings</a></nav>
+${subscriptionsView || settingsView || callsView || automationsView || skillsView || guest ? "" : '<div id="subscription-quick" class="subscription-quick-list" aria-label="Subscription usage" hidden></div><div id="subscriptions-notice" role="status" aria-live="polite"></div>'}
+<div id="page-menu" class="page-menu"><nav class="page-nav" aria-label="Dashboard"><a href="${base}"${view === "activity" ? ' aria-current="page"' : ''}>Activity</a>${guest ? "" : `<a href="${base}/calls"${callsView ? ' aria-current="page"' : ''}>Calls</a>`}<a href="${base}/automations"${automationsView && !roiView ? ' aria-current="page"' : ''}>Automations</a>${guest ? "" : `<a href="${base}/roi"${roiView ? ' aria-current="page"' : ''}>ROI</a><a href="${base}/subscriptions"${subscriptionsView ? ' aria-current="page"' : ''}>Subscriptions</a>`}<a href="${base}/settings"${settingsView || skillsView ? ' aria-current="page"' : ''}>Settings</a></nav>
 <button id="theme-toggle" class="icon-button" type="button" aria-label="Switch theme" title="Switch theme"><span class="menu-text" aria-hidden="true">Switch theme</span></button></div>
 ${voiceCalls && view === "activity" ? '<button id="call-agent" type="button" title="Start a voice call with the agent" aria-label="Call the agent">📞<span class="call-text"> Call</span></button>' : ""}<button id="nav-toggle" class="icon-button nav-toggle" type="button" aria-expanded="false" aria-controls="page-menu" aria-label="Menu" title="Menu"></button></header>
 <main>

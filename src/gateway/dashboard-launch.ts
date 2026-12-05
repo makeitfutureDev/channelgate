@@ -7,24 +7,30 @@
 //     verified person who clicked. The caller of this module establishes that and passes the
 //     account; nothing here trusts a name, an e-mail or an id the person typed;
 //   - that account must be an approved user (or an administrator) of the chat system it was asked
-//     from (createAccountActivityUrl re-reads the record), and the exchange re-checks it;
+//     from, or a GUEST asking from a conversation that names it and whose roster lists it right
+//     now (./activity-guests.ts); createAccountActivityUrl re-reads the record and the exchange
+//     re-checks it. A guest's link opens a session that shows only such conversations;
 //   - a call link is issued only for a conversation that account itself may open right now,
 //     decided by the conversation service (approval, the channel's access policy, live
-//     membership); the call is admitted again when it starts;
+//     membership); the call is admitted again when it starts. Voice calls are not open to
+//     guests: a guest's Call request is refused in words;
 //   - the link is short-lived and bound to that account. This module only builds the words: the
 //     caller delivers them where nobody else can read them, and never posts them anywhere else.
 //
 // A reply's buttons are for anyone who has access, not only for the person who asked: whoever
 // the chat system says CLICKED gets a link for their OWN account, if and only if that account may
 // talk in that conversation right now (`replyButtonAccess`, the one predicate every chat system's
-// click handler asks). What a card stores about its requester decides nothing.
+// click handler asks). What a card stores about its requester decides nothing. A guest of that
+// conversation may use its Dashboard button, by the guest rule; never its Call button.
 //
 // A refusal is a plain sentence and never carries a link.
 import { getUser } from "../config/store.js";
 import { voiceCallsAvailable } from "../config/settings.js";
-import { getChannelMeta } from "../config/store.js";
+import { getChannelEntry, getChannelMeta } from "../config/store.js";
 import { conversationService, type ConversationService } from "./conversations.ts";
 import { checkMessageAdmission } from "./message-flow.ts";
+import { guestMayOpen, isMemberAccount, type GuestCheck } from "./activity-guests.ts";
+import { platformOfConversation } from "../platforms/ids.js";
 
 export type LaunchKind = "dashboard" | "call";
 export type LaunchRequest = {
@@ -46,9 +52,14 @@ export type LaunchDeps = {
   callPath(channelId: string, threadKey?: string): Promise<string>;
   /** Why a message this account typed in that thread would be turned away right now, or null. */
   talkDenial(scope: { userId: string; slug: string; isDM: boolean; threadKey: string }): Promise<string | null>;
+  /** The guest rule for one account in one conversation: its grant there and its live membership. */
+  guestIn(userId: string, conversationId: string): Promise<GuestCheck>;
+  /** The stored conversation behind an id, for the admission a guest's typed message would get. */
+  loadEntry(conversationId: string): Promise<{ slug?: string; isDM?: boolean; type?: string } | null | undefined>;
 };
 
-export const LAUNCH_NOT_APPROVED = "The Activity dashboard is for approved users. An administrator can approve you.";
+export const LAUNCH_NOT_APPROVED = "The Activity dashboard is for approved users, and for a conversation's named guests when they ask from that conversation. An administrator can approve you.";
+export const LAUNCH_CALL_GUEST = "Voice calls are for approved users. An administrator can approve you.";
 export const LAUNCH_NO_ACTIVITY = "The Activity dashboard is not available on this gateway right now. An administrator can check its Public URL and this chat system's connection.";
 export const LAUNCH_NO_CALLS = "Voice calls are not enabled on this gateway. Ask an administrator to turn them on under Settings → Voice calls.";
 export const LAUNCH_CALL_DENIED = "You are not authorized to call the agent from this conversation.";
@@ -68,7 +79,22 @@ const defaultDeps = (): LaunchDeps => ({
     const meta = await (getChannelMeta as (slug: string) => Promise<Record<string, unknown> | null>)(slug);
     return meta ? (await checkMessageAdmission({ actorId: userId, isDM, meta, slug, threadKey })).denial : "unauthorized";
   },
+  guestIn: (userId, conversationId) => guestMayOpen(userId, conversationId),
+  loadEntry: (conversationId) => (getChannelEntry as (id: string) => Promise<any>)(conversationId),
 });
+
+// A guest's request from one conversation: the guest rule holds there for the asking account, on
+// the chat system it asked from, and a message it typed in that thread would be admitted.
+// `unsure`: the roster could not be read, which is not a refusal of the person.
+async function guestAdmitted(deps: LaunchDeps, request: LaunchRequest): Promise<"yes" | "no" | "unsure"> {
+  const userId = String(request.userId || ""), channelId = String(request.conversationId || "");
+  if (!userId || !channelId || (platformOfConversation as (id: string) => string)(channelId) !== request.platform) return "no";
+  const check = await deps.guestIn(userId, channelId);
+  if (!check.ok) return check.unavailable ? "unsure" : "no";
+  const entry = await deps.loadEntry(channelId);
+  if (!entry?.slug) return "no";
+  return await deps.talkDenial({ userId, slug: String(entry.slug), isDM: false, threadKey: String(request.threadKey || "") }) ? "no" : "yes";
+}
 
 const safeLink = (url: string) => /^https:\/\/[^\s()<>]+$/i.test(url) ? url : "";
 
@@ -77,7 +103,14 @@ export async function activityLaunch(request: LaunchRequest, overrides: Partial<
   const { kind, platform, userId } = request;
   const refuse = (text: string): Launch => ({ ok: false, kind, text });
   const user = (await deps.loadUser(userId)) || {};
-  if (!user.approved && !user.isAdmin) return refuse(LAUNCH_NOT_APPROVED);
+  if (!isMemberAccount(user)) {
+    // Not approved: a guest asking from a conversation that names them, or nobody.
+    let guest: "yes" | "no" | "unsure" = "no";
+    try { guest = await guestAdmitted(deps, request); } catch { guest = "unsure"; }
+    if (guest === "unsure") return refuse(LAUNCH_CALL_UNSURE);
+    if (guest !== "yes") return refuse(LAUNCH_NOT_APPROVED);
+    if (kind === "call") return refuse(LAUNCH_CALL_GUEST);
+  }
   let next = "";
   if (kind === "call") {
     if (!deps.voiceAvailable()) return refuse(LAUNCH_NO_CALLS);
@@ -132,7 +165,15 @@ export async function replyButtonAccess(click: ReplyButtonClick, overrides: Part
     if (await deps.talkDenial({ userId, slug: String(entry?.slug || ""), isDM: Boolean(isDM), threadKey: String(click.threadKey || "") })) return denied;
   } catch (error) {
     // Access that could not be checked is not a refusal of the person: say so.
-    return Number((error as { status?: unknown })?.status) === 503 ? { ok: false, text: LAUNCH_CALL_UNSURE } : denied;
+    if (Number((error as { status?: unknown })?.status) === 503) return { ok: false, text: LAUNCH_CALL_UNSURE };
+    // The conversation service admits approved accounts. A guest of this conversation may still
+    // open their own Activity from it; a call stays with approved accounts.
+    if (click.kind !== "dashboard") return denied;
+    try {
+      if (isMemberAccount(await deps.loadUser(userId))) return denied;
+      const guest = await guestAdmitted(deps, click);
+      return guest === "yes" ? { ok: true } : guest === "unsure" ? { ok: false, text: LAUNCH_CALL_UNSURE } : denied;
+    } catch { return denied; }
   }
   return { ok: true };
 }

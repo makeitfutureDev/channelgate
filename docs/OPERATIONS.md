@@ -19,7 +19,12 @@ With the gateway's **Public URL** set to its reachable HTTPS origin, approved us
 dashboard from their own chat system: on Slack **Home → Activity → Open live dashboard**, and on
 Slack, Microsoft Teams and Google Chat the typed `/dashboard` (or `/home`), answered privately.
 A session belongs to the one account that asked and needs that account's chat system connected;
-Slack does not have to be. This is served by the existing daemon and does not
+Slack does not have to be. A person who is not approved but is on a conversation's guest list
+(Settings → Access) and is a current member of it can ask too, from that conversation only
+(`/dashboard` there, or the Dashboard button under a reply): their Activity shows only such
+conversations, their own settings and connections and the automations they created there, and
+ends when the last such grant or membership does. Voice calls, Skills, API tokens, ROI and
+Subscriptions stay with approved users. This is served by the existing daemon and does not
 require administrator login, a new service or Slack OAuth setup. HTTP is accepted only on loopback
 for local development. Forward `/activity/*` to the daemon; preserve Host and Origin, disable
 proxy buffering for `/activity/*/stream`, and allow long-lived SSE connections. The bare

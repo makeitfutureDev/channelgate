@@ -1,5 +1,57 @@
 # ChannelGate — Features
 
+## Activity for a conversation's guests (0.7.1, 2026-12-05)
+
+Owner decision of 2026-12-05: whoever may use the agent may open Activity. Until now the
+Activity dashboard was for approved users and administrators; a person admitted to one
+conversation by name (its guest list, `allowedUsers`) could talk there and was refused the
+dashboard. The rule is written once (`src/gateway/activity-guests.ts`) and is the same on Slack,
+Microsoft Teams and Google Chat, with Claude Code and with Codex (no harness is involved).
+
+**Who is a guest.** An account on record that is neither approved nor an administrator, and that
+right now (a) is named in the guest list of a conversation of its own chat system that is in use
+and is not a direct message, and (b) is on that conversation's live member roster, read through
+the same roster port that constrains a guest list when it is saved. A conversation open to
+everyone names nobody and makes nobody a guest. A roster that cannot be read admits nobody.
+
+**The sign-in link.** A guest asks from a conversation where both hold: the typed `/dashboard`
+there, or the **📊 Dashboard** button under a reply there. The link is bound to their own account
+and delivered exactly as for anyone else (only where they alone read it; with no private path
+the conversation gets one sentence and no link). Asked anywhere else, or by a person no
+conversation names, the answer is the refusal as before. A guest signs in by chat link only: no
+passkey and no administrator hand-off.
+
+**What a guest's session shows.** Everything is decided again on every request and fails closed.
+
+| Activity route | A guest gets |
+| --- | --- |
+| Activity page, thread list, live feed, "load more" | Their own threads in the conversations where the guest rule holds right now; nothing from any other conversation, no direct message |
+| Open, hide, pin, note, Done, Later on one thread; pin a conversation | Only for such a thread or conversation; any other id is refused |
+| Display preferences (theme, grouping, group order, columns) | Their own |
+| Settings: read | Their own, without the skill catalog and SSH keys |
+| Settings: change | Their own reminders and reply preferences, Composio account, MCP servers, email accounts and variables; anything else is refused |
+| Connections (list, search apps, add, remove) | Their own personal connections |
+| Automations (conversations, list, board, runs, edit, pause, run now, acknowledge, time saved, delete) | Only automations they created, only in such a conversation |
+| Voice calls, call history, devices, incoming calls | Refused |
+| Skills, API tokens, ROI, Subscriptions (read and "make default"), passkeys | Refused |
+| History scan, "Close all" (everywhere or one conversation) | Refused |
+
+A refused route answers "not found", so the guest's own page keeps working; the pages for
+refused views lead back to Activity, and the menu does not offer them. Every admin-only and
+manager-only action stays behind its own role check.
+
+**Revocation.** Removing the person from a guest list, or their leaving the conversation, takes
+that conversation out of the very next request. With no conversation left the session is refused
+from that request on (an open live feed closes within 15 seconds), and the person cannot get a
+new link. Approving the person makes the same session an ordinary one.
+
+**Limits recorded for this release.** Voice calls stay with approved users: a call keeps its
+record in the caller's direct message and its voice tools resolve channels by name, and direct
+messages stay closed to people who are not approved. A guest's 📞 Call request is refused in
+words. Who may talk is unchanged everywhere, and no other surface changed (direct messages, the
+run API, the admin dashboard, the agent's tools). `/home` still lists open conversations for
+approved users only and points a guest to `/dashboard`.
+
 ## Reply buttons for anyone with access, the harness named in an empty result, and who answered a form (0.7.1, 2026-12-05)
 
 Three owner decisions of 2026-12-05, each written once in the core and identical on Slack,

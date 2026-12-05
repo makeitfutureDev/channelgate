@@ -2,6 +2,16 @@
 
 ## 0.7.1 — in development
 
+- The Activity dashboard now opens for a conversation's named guests too, on Slack, Microsoft
+  Teams and Google Chat: a person on a conversation's guest list who is a current member there
+  can send `/dashboard` (or press **📊 Dashboard** under a reply) in that conversation and gets
+  their own private sign-in link. Their Activity shows only the conversations that name them
+  (their own threads there), their own settings and personal connections, and the automations
+  they created there; everything else, voice calls included, stays with approved users.
+  Removing them from the guest list, or their leaving the conversation, takes it away on the
+  next request. Nothing changes for approved users, and who may talk is unchanged.
+- Internal: the guest rule is one module (`src/gateway/activity-guests.ts`); a guest's session
+  reaches only the routes on an explicit list in `src/web/activity.js`.
 - **📊 Dashboard** and **📞 Call** under an agent reply now work for anyone who has access to
   that conversation, on Slack, Microsoft Teams and Google Chat alike, not only for the person
   who asked (Teams and Google Chat used to refuse everyone else). Whoever presses the button
