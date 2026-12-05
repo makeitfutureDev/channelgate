@@ -95,7 +95,8 @@ connected accounts. The MCP tools run in a tool-router session scoped to this th
   with the same rules as the MCP tools. Discover the slug and its schema first
   (`COMPOSIO_SEARCH_TOOLS` / `schema`); the relay runs app tools only, not `COMPOSIO_*` meta tools.
   It enforces the organization's allowed apps, checks the account belongs to the identity, and
-  posts the same one-use approval card for a Slack join/invite/create. A personal identity pauses
+  posts the same one-use approval card for a Slack, Microsoft Teams or Google Chat
+  join/invite/add-member/create. A personal identity pauses
   while another person is working in this conversation. The grant stops working when the turn
   ends: a saved script is re-run from a later turn with that turn's grant (pass the path in, never
   hard-code it; never copy the grant anywhere else).
