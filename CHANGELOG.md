@@ -217,6 +217,12 @@
   one line in the thread and writes `thread_setting_changed` with door `voice` and your
   account on that chat system. With the GPT-Live voice, which has no tools, the same request
   goes to the agent as a task and the agent changes the thread with its `change_setting` tool.
+- Voice calls (GPT-Live voice): a request to change harness, license, model or effort is said
+  back in one sentence first and sent to the agent only after your yes, ending with "The caller
+  confirmed this change."; the voice tells you the result afterwards. The agent is told to make
+  such a change only when the request says you confirmed it (or the spoken exchange shows the
+  read-back and your yes), and otherwise to ask. This is by instruction to the voice and the
+  agent, not enforced by the gateway; the Gemini voice keeps the gateway-side confirmation.
 - Activity: every thread row has a **Settings** action that shows and changes what that thread
   runs on (harness, license when there are several, model, effort), for threads on Slack,
   Microsoft Teams and Google Chat. A value the thread does not choose itself is shown with

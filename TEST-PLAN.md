@@ -469,10 +469,58 @@ harnesses enabled, at least two models each.
     nothing changes; the voice says A no longer has access.
 12. GPT-Live voice selected: A says "set the effort of this thread to high". Pass: the request
     is posted as a spoken task, the agent changes the thread with `change_setting` and says so;
-    one `thread_setting_changed` with door `tool`.
+    one `thread_setting_changed` with door `tool`. (Since the GPT-Live section below the voice
+    first reads the change back and sends it only after A's yes.)
 
 QA registry (owed, not yet done): cases 1 to 12 exist only here. Whoever lands the wave adds
 them to the QA registry for Claude Code and for Codex with the fixtures above.
+
+## The GPT-Live voice reads a settings change back and sends it after the yes (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/voice-chatgpt-settings-confirmation.test.ts test/voice-settings-tools.test.ts test/voice-calls.test.js test/voice-chatgpt-live.test.ts test/voice-delegation-router.test.ts
+```
+
+- [x] `voice-chatgpt-settings-confirmation`: the GPT-Live briefing carries the rule (say the
+  change back in one sentence, delegate only after a yes ending with "The caller confirmed this
+  change.", nothing on anything but a plain yes, the result told afterwards, a question needs no
+  yes), after the exact-request rule it is an exception to, and a long thread does not push it
+  out of the session's instructions; the voice note of a task a GPT-Live call dispatches carries
+  the agent's rule once, before the spoken exchange it points to, also with nothing spoken; the
+  operating manual says the same; a confirmed request routes as a task and is not held back.
+  Through the real call manager: the session is created with the rule, a confirmed request and
+  an unconfirmed one both reach the agent with the rule in the note, and the gateway itself
+  writes no setting (instruction only).
+- [x] Gemini unchanged: its briefing keeps `VOICE_SETTINGS_RULE` and not the GPT-Live rule, its
+  tools are still `read_settings` and `change_setting` with no "confirmed" argument, and its
+  task note has no settings line (byte-equal to the GPT-Live note without that line, apart from
+  the existing sentence on who wrote the request). `voice-settings-tools`, `voice-calls`,
+  `voice-chatgpt-live` and `voice-delegation-router` pass unedited.
+
+Live acceptance (not yet executed). GPT-Live voice selected on a ChatGPT sign-in. Run every case
+once with the thread on Claude Code and once on Codex, on each chat system (Slack test channel,
+Microsoft Teams test channel, Google Chat test space). Fixtures: person A approved with a thread
+they started in each conversation, two harnesses enabled with at least two models each, an
+organization admin with the admin dashboard open on Audit.
+
+1. A calls from the thread and says "set the effort of this thread to high". Pass: the voice
+   says the change back in one sentence and waits; nothing is posted in the thread. A says
+   "yes". Pass: one request is posted in the thread naming the effort and high and ending with
+   "The caller confirmed this change."; the agent changes the thread (`thread_setting_changed`,
+   door `tool`) and the voice then tells A the effort is high.
+2. A says "switch this thread to Codex" (on a Codex thread: "to Claude Code"), and answers the
+   read-back with "no, leave it". Pass: nothing is posted, nothing changes, no event.
+3. A says "which model is this thread on?". Pass: no read-back; the question is delegated and
+   answered; nothing changes.
+4. A says "use <another model> here" and answers the read-back with "yes, but use medium effort
+   too". Pass: either nothing is sent and the voice asks again, or the agent changes nothing and
+   its reply (read to A) is a question to confirm; the model and effort are unchanged until A
+   answers a read-back with a plain yes.
+
+QA registry: owed (cases 1 to 4, for Claude Code and for Codex on each chat system; the Gemini
+cases of the section above are unchanged).
 
 ## The Activity page changes what one thread runs on (0.7.1, 2026-12-05)
 
