@@ -110,6 +110,23 @@ test("usage is cumulative per connection and reported as deltas by modality; cos
   assert.equal(estimateVoiceCost("unknown-model", { audioIn: 1_000_000 }), 3);
 });
 
+test("Gemini 4 Live is the default voice model, priced like 3.8 Live, with no thinking level in its setup", async () => {
+  const { DEFAULT_VOICE_MODEL, VOICE_RATES } = await import("../src/gateway/voice/gemini-live.js");
+  const { VOICE_CALL_MODELS } = await import("../src/config/settings.js");
+  assert.equal(DEFAULT_VOICE_MODEL, "gemini-4-live");
+  assert.deepEqual([...VOICE_CALL_MODELS], [...VOICE_MODELS], "the settings list and the session list name the same models");
+  assert.equal(VOICE_MODELS[0], "gemini-4-live"); assert.ok(VOICE_MODELS.includes("gemini-3.8-live"), "3.8 Live stays selectable");
+  assert.deepEqual(VOICE_RATES["gemini-4-live"], VOICE_RATES["gemini-3.8-live"]);
+  const totals = { audioIn: 1500, textIn: 100, audioOut: 660, textOut: 40 };
+  assert.equal(estimateVoiceCost("gemini-4-live", totals), estimateVoiceCost("gemini-3.8-live", totals));
+  // Gemini 4 Live keeps BLOCKING calls and response scheduling only without a thinking level, and
+  // rejects proactiveAudio:false and enableAffectiveDialog: none of them may ride the setup.
+  const { setup } = buildSetupMessage({ tools: [{ name: "check_tasks" }, { name: "run_task", nonBlocking: true }] });
+  assert.equal(setup.model, "models/gemini-4-live");
+  const text = JSON.stringify(setup);
+  for (const field of ["thinkingConfig", "thinkingLevel", "thinkingBudget", "proactivity", "enableAffectiveDialog"]) assert.equal(text.includes(field), false, field);
+});
+
 test("a goAway on a resumable session reconnects with the handle and never reports the call closed", () => {
   const { session, socket, seen } = connected();
   socket.message({ setupComplete: {} });

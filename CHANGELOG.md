@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Voice calls: Gemini 4 Live (`gemini-4-live`) is the new default voice model. It costs the same
+  as Gemini 3.8 Live and answers faster. An install that had saved 3.8 Live under Settings → Voice
+  calls keeps it until an admin selects Gemini 4 Live; 3.8 Live remains available.
+
 - Security: on an install that authenticates Claude with an API key in the daemon's environment
   (`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` in `service.env`), a channel container behind the
   egress proxy no longer holds that key. It holds a placeholder under the same name, which the

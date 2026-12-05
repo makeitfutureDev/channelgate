@@ -690,7 +690,7 @@ export function hasQwenApiKey(providerId) {
 // Gemini Live API. Off until an admin enables it AND stores a Gemini API key; `GEMINI_API_KEY` in
 // the environment is the bootstrap fallback for the key only. The key is write-only on listings
 // (has*/last4) and revealable only through /api/secrets/reveal (web/secrets.js).
-export const VOICE_CALL_MODELS = Object.freeze(["gemini-3.8-live", "gemini-2.5-flash-native-audio-preview-12-2025"]);
+export const VOICE_CALL_MODELS = Object.freeze(["gemini-4-live", "gemini-3.8-live", "gemini-2.5-flash-native-audio-preview-12-2025"]);
 export const VOICE_CALL_VOICES = Object.freeze(["Kore", "Puck", "Charon", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr"]);
 // Google issues two shapes: the classic `AIza…` key and the newer `AQ.…` key, which carries a dot.
 // Accept printable URL-safe characters plus the dot; refuse whitespace, quotes and separators so a

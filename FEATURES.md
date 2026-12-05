@@ -3572,7 +3572,10 @@ octet-stream POSTs and receives audio, transcript, binding and task events over 
 no WebSocket upgrade is needed on the public edge and the API key never reaches a browser.
 Settings → **Voice calls** holds the enable switch, the Gemini API key (write-only on listings,
 revealable only through `POST /api/secrets/reveal`; both the `AIza…` and the dotted `AQ.…`
-shapes), the model (`gemini-3.8-live` or the 2.5 native-audio preview) and the voice.
+shapes), the model (`gemini-4-live` by default since 2026-12-05 — same price as 3.8 Live, faster
+first audio; `gemini-3.8-live` and the 2.5 native-audio preview stay selectable) and the voice.
+The setup never sets a thinking level, which keeps Gemini 4 Live in the fast mode that allows the
+blocking tools and response scheduling a call relies on.
 
 The voice model is a **relay**, not the agent (`src/gateway/voice/calls.js`, 2026-11-17): its
 instructions say it is the phone line between the caller and the channel agent, that it has none

@@ -14,12 +14,15 @@ export const GEMINI_LIVE_HOST = "generativelanguage.googleapis.com";
 export const GEMINI_LIVE_PATH = "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 export const INPUT_MIME = "audio/pcm;rate=16000";
 export const OUTPUT_SAMPLE_RATE = 24_000;
-export const DEFAULT_VOICE_MODEL = "gemini-3.8-live";
+export const DEFAULT_VOICE_MODEL = "gemini-4-live";
 export const DEFAULT_VOICE_NAME = "Kore";
-// The models the admin UI offers. Every one of them speaks the same setup and supports the
-// function-calling shapes calls.js relies on (3.1 Flash Live does not call functions, so it is
-// deliberately absent).
-export const VOICE_MODELS = Object.freeze(["gemini-3.8-live", "gemini-2.5-flash-native-audio-preview-12-2025"]);
+// The models the admin UI offers, the default first. Every one of them speaks the same setup and
+// supports the function-calling shapes calls.js relies on (3.1 Flash Live does not call functions,
+// so it is deliberately absent). Gemini 4 Live keeps 3.8 Live's behavior as long as the setup sets
+// no `thinkingLevel` (its "fast mode": BLOCKING and NON_BLOCKING calls plus response scheduling);
+// a thinking level would forbid BLOCKING declarations and scheduling, so buildSetupMessage never
+// sends one. It also rejects `proactiveAudio: false` and `enableAffectiveDialog`, never sent either.
+export const VOICE_MODELS = Object.freeze(["gemini-4-live", "gemini-3.8-live", "gemini-2.5-flash-native-audio-preview-12-2025"]);
 export const VOICE_NAMES = Object.freeze(["Kore", "Puck", "Charon", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr"]);
 const SETUP_TIMEOUT_MS = 15_000;
 const MAX_AUDIO_FRAME_BYTES = 64 * 1024;
@@ -91,8 +94,9 @@ export function usageByModality(usage = {}) {
   };
 }
 
-// USD per 1M tokens, by model and modality (Gemini API pricing page, paid tier, November 2026).
+// USD per 1M tokens, by model and modality (Gemini API pricing page, paid tier, December 2026).
 export const VOICE_RATES = Object.freeze({
+  "gemini-4-live": { audioIn: 3, textIn: 0.75, audioOut: 12, textOut: 4.5 },
   "gemini-3.8-live": { audioIn: 3, textIn: 0.75, audioOut: 12, textOut: 4.5 },
   "gemini-2.5-flash-native-audio-preview-12-2025": { audioIn: 3, textIn: 0.5, audioOut: 12, textOut: 2 },
 });
