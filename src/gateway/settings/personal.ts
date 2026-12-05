@@ -42,10 +42,10 @@ export const PERSONAL_COMPOSIO_LABEL = "personal.composioLabel";
 export const PERSONAL_TOGGLES: readonly string[] = Object.freeze([PERSONAL_NUDGES, PERSONAL_FOLLOWUP_DIGESTS, PERSONAL_REPLY_MENTIONS, PERSONAL_VOICE_AUTO_START]);
 
 // ── Door rules ────────────────────────────────────────────────────────────────────────────────
-export const NOT_BY_VOICE = "Your personal settings are not changed by voice. Change them on your Activity page, or send /my in your personal chat with me.";
+export const NOT_BY_VOICE = "Your personal settings are not changed by voice. Change them on your Activity page, or use /my in your personal chat with me (on Slack, type it after a mention of me).";
 // The voice entry is also the rule of a request handed on through the agent's tool (a spoken task,
 // a request sent from the person's direct message into another conversation), so its words name both.
-export const NOT_HANDED_ON = "Your personal settings are changed only by you directly: not by voice, and not through a request handed on to another conversation. Change them on your Activity page, or send /my in your personal chat with me.";
+export const NOT_HANDED_ON = "Your personal settings are changed only by you directly: not by voice, and not through a request handed on to another conversation. Change them on your Activity page, or use /my in your personal chat with me (on Slack, type it after a mention of me).";
 const NOT_ON_ADMIN = "The admin dashboard does not change this personal setting: the person changes it in their own settings.";
 const NOT_TYPED = "A Composio key is entered only in a private settings window (Slack App Home or Settings → You, your private browser settings or the Activity page), never typed in a message.";
 const LABEL_NOT_HERE = "The label of your Composio account is set in your private settings.";

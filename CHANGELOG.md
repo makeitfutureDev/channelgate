@@ -19,6 +19,12 @@
     direct message with the bot, or use your private settings. Composio's SDK mode refuses a
     personal key everywhere, the admin dashboard included.
   - The voice of a call changes none of these; it says where to change them.
+  - The agent's `set_my_reply_mentions`, `set_my_voice_auto_start`, `set_my_composio_token` and
+    `clear_my_composio_token` now work only in a turn a person started and is watching: a
+    schedule, a background agent, a loop tick or a request handed on (a voice task, a request
+    sent from the direct message into another conversation) is refused and changes nothing.
+  - On Slack, `/my` is typed after a mention (`@agent /my`), in the direct message too: it is not
+    one of the app's Slack slash commands yet.
   - Every change is audited with the same events wherever it is made (the agent's tools and the
     admin dashboard wrote none), each naming the kind of door (`via`) and the surface (`source`).
 

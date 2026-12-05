@@ -105,7 +105,7 @@ const NEW_SLACK_LINES = [
   "• `/license [channel] [any|name[, name…]|default]` — where a harness has several licenses: show them, or choose the one this thread (with `channel`: the conversation) runs on and the ones to move to when it fails",
   "• `/effort [channel] [level|default]` — show or change the reasoning effort of this thread, or with `channel` of the conversation",
   // A person's own settings, answered privately (src/gateway/my-command.ts).
-  "• `/my` — your own settings, shown only to you: reminders, summaries, reply mentions, voice clips and your voice preferences; `/my reminders off` changes one (in a channel thread use `@agent /my`)",
+  "• `/my` — your own settings, shown only to you: reminders, summaries, reply mentions, voice clips and your voice preferences; `/my reminders off` changes one. Type it after a mention, `@agent /my`, in the direct message too: it is not one of the app's Slack slash commands, so Slack refuses it bare",
 ];
 // What the same change reworded in the guide, as [now, before].
 const REWORDED_SLACK_TEXT = [

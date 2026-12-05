@@ -24,7 +24,8 @@ starts for a settings change).
   The other preferences are the person's own page's.
 - **Never by voice.** A voice call changes none of these (owner decision): the voice's
   `change_setting` answers "Your personal settings are not changed by voice. Change them on your
-  Activity page, or send /my in your personal chat with me.". A request handed on through the
+  Activity page, or use /my in your personal chat with me (on Slack, type it after a mention of
+  me).". A request handed on through the
   agent's tool (a spoken task, or a request sent from the person's direct message into another
   conversation) is refused too: "Your personal settings are changed only by you directly: not by
   voice, and not through a request handed on to another conversation. …"
@@ -35,7 +36,8 @@ starts for a settings change).
   answered only privately, like `/home` (in the person's direct message, or where the chat system
   can answer privately in place); with no private path nothing is changed. A key is never typed
   (`/my composio …` is refused). Only an approved user or an admin is answered. On Slack it is
-  typed after a mention (`@agent /my`) or in the direct message: registering a `/my` Slack slash
+  typed after a mention (`@agent /my`), in the direct message too: Slack's client refuses a
+  bare `/my` it does not know as a slash command, and registering a `/my` Slack slash
   command needs the app manifest and is not part of this change.
 - **New: preferences on the Teams and Google Chat cards.** The private Teams settings window and
   the Google Chat dialog show *My preferences* (reminders, summaries, reply mentions, voice
