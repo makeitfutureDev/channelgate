@@ -1,8 +1,61 @@
 // How the surfaces behind the shared ingest (Microsoft Teams, Google Chat) word the answers of
 // the registry's commands (src/gateway/commands.ts). The command decides what happened; this
 // only says it. Null: nothing to say.
-import type { CommandReply } from "../gateway/commands.ts";
+import { harnessLabel } from "../engines/license-state.js";
+import { harnessOf } from "../engines/registry.js";
+import type { CommandHelp, CommandReply } from "../gateway/commands.ts";
 import { loopStopNotice } from "../gateway/loops.js";
+import type { LoopRow } from "../gateway/session-work-commands.ts";
+import { nextCronRun } from "../util/cron.js";
+import { zonedStamp } from "../util/timezone.js";
+import { licenseListText } from "./license-choice.js";
+
+// How a saved /model reply starts. The native pickers that drive /model and then /effort read it
+// to tell a saved selection from a refusal, so the wording lives in one place.
+export const SESSION_RUNTIME_SAVED = "Session harness:";
+
+// What a loop announcement tells people on surfaces without Slack's bare `stop` word.
+export const LOOP_STOP_HINT = "End it with `/loop stop` in this session (mention me outside a personal chat); `/stop` also ends it.";
+
+// The personal commands are answered on every chat system by gateway/chat-home.ts, outside the
+// registry, so the line names them itself; everything else on it is the registry's.
+const PERSONAL_COMMANDS = ["/home", "/pending", "/dashboard", "/call"];
+
+// The one-line command list: the answer to `/help` where no chat system's own guide took it.
+// Every command the registry serves here is on it, in the registry's order, in the form its
+// declaration gives; one without a form is listed by its name.
+export function commandHelpLine(commands: readonly CommandHelp[]): string {
+  const listed = commands.map((command) => command.line || `/${command.name}`);
+  const first = listed.findIndex((line) => line === "/help");
+  const order = first < 0 ? [...PERSONAL_COMMANDS, ...listed] : [...listed.slice(0, first + 1), ...PERSONAL_COMMANDS, ...listed.slice(first + 1)];
+  return `Commands: ${order.join(", ")}. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.`;
+}
+
+function nextTick(row: LoopRow): string {
+  if (row.enabled === false) return "paused";
+  const at = row.cron ? nextCronRun(row.cron) : row.runAt ? new Date(row.runAt) : null;
+  return at && Number.isFinite(at.getTime()) ? zonedStamp(at) : "not scheduled";
+}
+
+function preview(value: unknown, max = 140): string {
+  const text = String(value || "").replace(/\s+/g, " ").trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/** One line per pending loop of a session, as `/loop` and `/tasks` show it to `viewerId`. */
+export function loopLines(rows: readonly LoopRow[], viewerId: string): string[] {
+  return rows.map((row) => {
+    const cadence = row.cron ? `every \`${row.cron}\`` : "self-paced";
+    const left = Number.isFinite(Number(row.ticksRemaining)) ? `${Number(row.ticksRemaining)} tick${Number(row.ticksRemaining) === 1 ? "" : "s"} left` : "tick budget unknown";
+    const owner = row.createdBy && row.createdBy === viewerId ? "started by you" : "started by another participant";
+    const task = preview(row.loopReason || row.description || row.prompt);
+    return `🔁 Loop (${cadence}): next tick ${nextTick(row)} · ${left} · ${owner}${task ? ` — “${task}”` : ""}.`;
+  });
+}
+
+const NO_LOOP = "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead.";
+const whose = (mine: boolean): string => mine ? "yours" : "including another person’s";
+const requests = (count: number): string => `${count} request${count === 1 ? "" : "s"}`;
 
 export function sessionCommandReplyText(reply: CommandReply): string | null {
   switch (reply.kind) {
@@ -27,6 +80,59 @@ export function sessionCommandReplyText(reply: CommandReply): string | null {
       return `Session cleared. Your next message in this session starts fresh.${reply.loops ? " Its loop was stopped too." : ""}${reply.questionsCancelled ? " Pending questions were cancelled too." : ""}`;
     case "not-allowed":
       return `Only organization admins can use \`/${reply.command}\`.`;
+    case "help":
+      return commandHelpLine(reply.commands);
+    case "said":
+      return reply.text;
+    case "tasks": {
+      const lines = ["**Pending tasks in this session**"];
+      if (reply.clearing) lines.push("🧹 This session is being cleared.");
+      lines.push(reply.running.requests
+        ? `▶️ Running: ${requests(reply.running.requests)} (${whose(reply.running.mine)}).`
+        : reply.running.loopTicks ? "▶️ Running: a loop tick." : "▶️ Running: nothing.");
+      lines.push(reply.queued.count ? `⏳ Queued: ${requests(reply.queued.count)} (${whose(reply.queued.mine)}).` : "⏳ Queued: nothing.");
+      const loops = loopLines(reply.loops, reply.viewer);
+      lines.push(...(loops.length ? loops : ["🔁 Loop: none."]));
+      lines.push("Controls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it.");
+      return lines.join("\n\n");
+    }
+    case "loops": {
+      const lines = loopLines(reply.loops, reply.viewer);
+      return lines.length ? `${lines.join("\n\n")}\n\n${LOOP_STOP_HINT}` : NO_LOOP;
+    }
+    case "loops-stopped":
+      return reply.ticks === null ? "No loop is running in this session." : loopStopNotice(reply.ticks);
+    case "compact-unsupported":
+      return `${harnessLabel(harnessOf(reply.engine)) || "This harness"} doesn’t support /compact. Use /clear to start this session fresh.`;
+    case "runtime-busy":
+      return "Wait for this session’s work to finish, or stop it, before changing its runtime.";
+    case "model":
+      return `Harness: ${reply.selection}; model: ${reply.model || "engine default"}. Harnesses: ${reply.harnesses.map((item) => `${item.label} (${item.id})`).join(", ")}. Models: ${reply.models.join(", ")}.${reply.licenseStep ? " Licenses: /license." : ""}`;
+    case "model-usage":
+      return "Use /model [harness] [model|default] with a model belonging to that harness.";
+    case "model-saved":
+      return `${SESSION_RUNTIME_SAVED} ${reply.selection}; model: ${reply.model || "inherited default"}.`;
+    case "harness-unlicensed":
+      return `${reply.harness} has no license this conversation can use.`;
+    case "license":
+      return reply.licenses
+        ? `License selection: ${reply.selection}. ${reply.harness} licenses here: ${licenseListText(reply.licenses)}. Use /license any, /license <name, id or number>[, <more to move to when it fails>…], or /license default. When a license cannot answer, the turn moves to the next one.`
+        : `License selection: ${reply.selection}. ${reply.harness} has a single license here, so there is nothing to choose.`;
+    case "license-single":
+      return `${reply.harness} has a single license here, so there is nothing to choose.`;
+    case "license-unknown":
+      return `${reply.problem} ${reply.harness} licenses here: ${licenseListText(reply.licenses)}.`;
+    case "license-saved":
+      return reply.inherited ? `Session license: inherited default (${reply.selection}).` : `Session license: ${reply.selection}.`;
+    case "effort":
+      return `Effort: ${reply.effort || "engine default"}. Available: ${reply.available.join(", ")}.`;
+    case "effort-unknown":
+      return `Choose an effort from: ${reply.available.join(", ")}, default.`;
+    case "effort-saved":
+      return `Session effort: ${reply.effort || "inherited default"}.`;
+    // The typed grammar is the answer on these surfaces; a native picker is a chat system's own.
+    case "model-picker":
+      return null;
     default: {
       const unhandled: never = reply;
       return unhandled;

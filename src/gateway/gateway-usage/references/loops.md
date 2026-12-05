@@ -64,9 +64,9 @@ will deliver is not.
   work is done. Say plainly in that reply that the loop is finished, how many iterations ran, and
   that the pending tick (name the count you are dropping: normally one) was removed.
 - **The user** stops it by saying `stop` in the thread on Slack — @mentioning you in a channel, bare
-  in a DM — or, on Teams and Google Chat, with `/loop stop` (only the loop) or `/stop` in the same
-  session, mentioning you outside a personal chat; `/loop` there shows the loop's next tick and
-  remaining budget. That cancels the run AND the pending tick; the gateway's "Stopped" notice
+  in a DM — or, on Teams and Google Chat, with `/stop` in the same session, mentioning you outside
+  a personal chat. On every chat system `/loop stop` ends only the loop and `/loop` shows its next
+  tick and remaining budget. A stop cancels the run AND the pending tick; the gateway's "Stopped" notice
   carries the number of loop ticks it dropped. Anyone who may talk in the conversation can stop a
   loop and the running or queued requests of that thread or session, whoever asked for them, on
   every surface. A sentence like "please stop the loop" is NOT the stop word

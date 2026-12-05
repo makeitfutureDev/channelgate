@@ -649,7 +649,8 @@ test("Teams: a message the command registry answered is not a reply to the form;
   assert.deepEqual(settle.mock.calls[0].arguments[0].map((item: any) => item.id), [record.id]);
   assert.equal(h.updated.length, 1);
   assert.match(h.posted.at(-1).text, /^Session cleared\. Your next message in this session starts fresh\. Pending questions were cancelled too\.$/);
-  assert.deepEqual(dispatched.mock.calls.map((call: any) => call.arguments[0].name), ["status", "context", "clear"]);
+  // /tasks is the registry's too; /help is answered by the Teams guide before it.
+  assert.deepEqual(dispatched.mock.calls.map((call: any) => call.arguments[0].name), ["status", "context", "tasks", "clear"]);
   assert.equal(h.seen.length, 0, "no command ran a turn");
 
   // The next message is an ordinary turn with no question context, and a new form can be asked.

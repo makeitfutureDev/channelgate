@@ -91,16 +91,28 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `migrations.js` (versioned on `PRAGMA user_version`, currently 70 — append, never edit),
   `import-legacy.js`, `fts.js` (the optional FTS5 `channel_memory_fts` index; without FTS5 memory
   search degrades to a scan).
-- `src/gateway/run.js` — the run orchestrator: engine adapter selection and precedence (per-run
-  override → thread pin → channel → gateway default), Claude↔Codex failover, warm-vs-cold, session
-  recovery, license admission, MCP assembly, and the per-attempt preambles (runtime identity,
-  container access facts, channel credential names, the memory catalog). The heart of a turn.
+- `src/gateway/run.js` — the run orchestrator, the heart of a turn. It keeps the ORDER of a
+  turn's steps; the steps themselves are typed modules beside it.
   Everything it decides BEFORE the first attempt is the ordered stages of
   `src/gateway/run-stages/` (TypeScript; each takes the typed context so far and returns the
-  facts it adds, or ends the turn): the one list `PRE_ATTEMPT_STAGES` in `run.js` is the order of
-  a turn's checks. Product license admission is its own stage, `admitProductLicense`
+  facts it adds, or ends the turn): the origin and principal, the effective settings, engine
+  selection and precedence (per-run override → thread pin → channel → gateway default), the
+  channel budget, product license admission, the runtime target and folder, the session and
+  model, the environment and integrations (MCP assembly), the posture, and the
+  grant artifacts and per-attempt preambles (runtime identity, container access facts, channel
+  credential names, the memory catalog). The one list `PRE_ATTEMPT_STAGES` in `run.js` is the
+  order of a turn's checks. Product license admission is its own stage, `admitProductLicense`
   (`run-stages/product-license.ts`, the only caller of `licenseAdmission()`), whose result every
-  later stage requires. The run slot, the attempt, recovery and failover are still in `run.js`.
+  later stage requires.
+  Everything between those stages and the result is `src/gateway/run-attempts/` (TypeScript):
+  who may answer instead of the turn's own license and the pin facts (`candidates.ts`), the
+  failover decision ladder as pure functions (`failover.ts`), one attempt, the turn's own or a
+  takeover's (`attempt.ts`, built by `attempt-context.ts`), retrying an attempt in place
+  (`transient-retry.ts`), the license pool walk and the Claude↔Codex takeover (`takeover.ts`),
+  bringing the run environment up (`runtime-up.ts`) and the session row, the result object and
+  a failed turn's usage (`post-run.ts`). `run.js` itself holds the run slot, the credential
+  gate, the lease, the liveness mark, the cooldown reroute, the minting of the run capability,
+  and the sequence that calls the turn's own attempt and its recoveries.
 - `src/gateway/folders.js` + `library-skills.js` — channel folder provisioning: the generated
   `.claude/settings.json` (curated `permissions.allow`/`ask`/`deny`, `allowedMcpServers`,
   `autoMemoryEnabled:false`, `autoDreamEnabled:false`, the Stop hook — no `sandbox` block, no host
@@ -207,9 +219,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   carry only the verified run identity over the `conversations` daemon IPC; the daemon handler
   decides — the turn must be in a direct message whose stored owner (`meta.dmUserId`) is the
   author, on any chat system — and then calls the conversation service. A request is a durable delegated turn with
-  origin `dm_request` (a user principal, interactive, never escalatable), confirmed by the
-  person on an owner-tier card, authored by them, and reported back into the direct message
-  thread (`reportDelegatedResult`).
+  origin `dm_request` (a user principal, interactive, never escalatable), sent without a
+  confirmation card because the person's own message in their direct message is the approval,
+  authored by them, and reported back into the direct message thread (`reportDelegatedResult`).
 - `src/gateway/voice/` + `src/web/call-overlay.js` + `src/slack/call-button.js` — voice calls
   (`docs/VOICE-CALLS.md`): `gemini-live.js` is the Gemini Live WebSocket client (setup, binary
   PCM frames, transcription, function calls, usage deltas, resumption on `goAway`); `calls.js`
@@ -381,8 +393,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   never the sequence),
   the admitted command dispatcher (`src/gateway/chat-feature.ts`), the command registry
   (`src/gateway/commands.ts`: a typed command declared once — names, parser, who may run it, the
-  intake paths that serve it, a handler that returns its answer as data each surface words;
-  today `/clear`, `/stop`, `/context`, `/status`) with the one control-command list every
+  intake paths that serve it, how `/help` lists it there, a handler that returns its answer as
+  data each surface words; today `/help`, `/status`, `/tasks`, `/context`, `/compact`,
+  `/loop [status|stop]`, `/stop`, `/clear`, `/model`, `/license`, `/effort` and `/harnesses`,
+  with the larger handlers in `runtime-commands.ts` and `session-work-commands.ts`) with the one control-command list every
   transport's routing pattern is derived from (`command-names.ts`), and the shared engine reply
   callbacks for Slack, Teams, Google Chat and voice (`src/gateway/turn-replies.ts`), and the
   one event-to-status reducer (`src/gateway/turn-status.ts`: what an engine event means for the

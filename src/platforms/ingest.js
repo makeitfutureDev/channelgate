@@ -29,7 +29,6 @@ import { admitsOwnPostReply, adoptOwnPostSession } from "./own-posts.ts";
 import { observePlatformFollowupMessage } from "../gateway/platform-followups.ts";
 import { noteUserActivity } from "../gateway/nudges.js";
 import { CODE_CHANNEL_SESSION_KEY, isCodeChannelMeta, syncCodeChannelMeta } from "../gateway/code-channels.js";
-import { sessionControlCommand } from "./session-controls.ts";
 import { dispatchMessageText } from "../gateway/chat-feature.ts";
 import { privateReplyFor } from "./private-reply.ts";
 import { PERSONAL_COMMAND } from "../gateway/personal-commands.ts";
@@ -323,10 +322,9 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         settleQuestions: connector.settleQuestions ? records => connector.settleQuestions(records) : null,
       };
       if (typed && onCommand && await onCommand({ message, sessionKey, entry, meta, authorIsAdmin, reply, replyCard, controls, ...pendingControls })) return { command: true };
+      // The registry's typed commands (gateway/commands.ts), /tasks, /loop [status|stop] and the
+      // /compact refusal on engines that cannot compact among them.
       if (typed && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, ...pendingControls })) return { command: true };
-      // Session controls shared by every non-Slack surface: /tasks, /loop [status|stop] and the
-      // /compact refusal on engines that cannot compact (session-controls.ts).
-      if (typed && await sessionControlCommand({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, lanes: controls, ...pendingControls })) return { command: true };
       if (typed && message.trigger !== "reaction") {
         let directive;
         try {

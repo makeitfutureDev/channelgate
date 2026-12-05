@@ -1,0 +1,192 @@
+// Text identity of the typed commands that moved into the command registry
+// (src/gateway/commands.ts): /help, /tasks, /compact, /loop, /model, /license, /effort and
+// /harnesses. The fixtures were recorded from the per-intake implementations the registry
+// replaced (the shared ingest's conversation-controls.js and session-controls.ts, and the
+// if/else chain of Slack's message pipeline), so an answer that changes by one byte fails here.
+// The commands Slack gained with the move (/tasks and /loop [status|stop]) are pinned below.
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ensureTestEnv } from "./helpers.js";
+
+const scratch = ensureTestEnv();
+process.env.SESSION_KEEPALIVE = "0";
+// The Slack commands go through the real registration path: keep its work folders in the scratch dir.
+process.env.CG_WORKSPACE_DIR = path.join(String(scratch), "workspaces");
+
+const { setUser, upsertChannelEntry, patchChannelMeta } = await import("../src/config/store.js");
+const { processMessageEvent, runQueue } = await import("../src/slack/message-pipeline.js");
+const { parseSlashCommand } = await import("../src/slack/message-normalize.js");
+const { HELP_TEXT, slackHelpText } = await import("../src/slack/help.js");
+const { TEAMS_HELP_TEXT } = await import("../src/platforms/msteams/help.js");
+const { GOOGLE_CHAT_HELP_TEXT } = await import("../src/platforms/googlechat/help.js");
+const { createConversationControls } = await import("../src/platforms/conversation-controls.js");
+const { commandHelpLine, sessionCommandReplyText } = await import("../src/platforms/command-replies.ts");
+const { slackCommandReplyText } = await import("../src/slack/command-replies.ts");
+const { armLoop, stopThreadLoops, threadLoops } = await import("../src/gateway/loops.js");
+const { COMMANDS } = await import("../src/gateway/commands.ts");
+const { COMMAND_CORPUS, normalizeReply } = await import("./fixtures/command-corpus.ts");
+const { SLACK_COMMAND_CORPUS } = await import("./fixtures/slack-command-corpus.ts");
+
+const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
+const wakeup = { kind: "loop_wakeup", mode: "dynamic", delaySeconds: 300, prompt: "check the deploy", reason: "watching the deploy", noop: false };
+type Posted = { channel?: string; thread_ts?: string; text?: string; blocks?: unknown[] };
+
+// ── Microsoft Teams and Google Chat (the shared ingest) ───────────────────────────────────────
+test("the shared ingest answers every migrated command exactly as before the registry", async () => {
+  const expected = fixture("command-text-identity.json");
+  const actual: Record<string, unknown> = {};
+  for (const scenario of COMMAND_CORPUS) {
+    const command = createConversationControls().command as unknown as (input: Record<string, unknown>) => Promise<boolean>;
+    const channel = `teams:19:${scenario.id}@thread.v2`, session = "group:root";
+    if (scenario.loop) armLoop({ channelId: channel, slug: scenario.id, threadTs: session, authorId: "29:creator", wakeup });
+    for (const [index, text] of scenario.texts.entries()) {
+      const replies: string[] = [];
+      const handled = await command({ message: { conversationId: channel, userId: scenario.user || "29:creator", text, trigger: "message" }, sessionKey: session, slug: scenario.id,
+        meta: { ...scenario.meta }, authorIsAdmin: Boolean(scenario.admin), reply: async (value: string) => { replies.push(value); },
+        pendingForSession: scenario.pending ? async () => scenario.pending : null });
+      actual[`${scenario.id} ${index} | ${text}`] = { handled, replies: replies.map(normalizeReply) };
+    }
+    stopThreadLoops(channel, session);
+  }
+  assert.ok(Object.keys(expected).length > 300);
+  assert.deepEqual(Object.keys(actual), Object.keys(expected));
+  for (const [key, value] of Object.entries(expected)) assert.deepEqual(actual[key], value, key);
+});
+
+// The line the shared ingest answered `/help` with, verbatim from conversation-controls.js.
+const OLD_HELP_LINE = "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.";
+
+test("the shared /help line is generated from the registry and reads as it did", () => {
+  const served = COMMANDS.help("platform-ingest");
+  assert.equal(commandHelpLine(served), OLD_HELP_LINE);
+  assert.equal(sessionCommandReplyText({ kind: "help", commands: served }), OLD_HELP_LINE);
+  // A command the ingest stops serving leaves the line; one it gains is on it without an edit here.
+  assert.doesNotMatch(commandHelpLine(served.filter((command) => command.name !== "license")), /\/license/);
+  assert.match(commandHelpLine([...served, { name: "brandnew", summary: "test", line: null }]), /admins change it\), \/brandnew\. In a group chat/);
+  assert.match(commandHelpLine([...served, { name: "other", summary: "test", line: "/other <thing>" }]), /, \/other <thing>\. In a group chat/);
+});
+
+test("the Teams and Google Chat guides name every command the registry serves there", () => {
+  for (const name of COMMANDS.served("platform-ingest")) {
+    assert.ok(TEAMS_HELP_TEXT.includes(`/${name}`), `Teams guide: /${name}`);
+    assert.ok(GOOGLE_CHAT_HELP_TEXT.includes(`/${name}`), `Google Chat guide: /${name}`);
+  }
+});
+
+// ── Slack ─────────────────────────────────────────────────────────────────────────────────────
+function fakeSlack() {
+  const posted: Posted[] = [];
+  let seq = 0;
+  const ok = async () => ({ ok: true });
+  return {
+    posted,
+    chat: { postMessage: async (message: Posted) => { posted.push(message); return { ok: true, ts: `bot.${++seq}` }; }, update: ok, postEphemeral: ok },
+    users: { info: async ({ user }: { user: string }) => ({ user: { id: user, real_name: "Command User" } }), list: async () => ({ members: [], response_metadata: {} }) },
+    conversations: { history: async () => ({ messages: [] }), replies: async () => ({ messages: [], response_metadata: {} }) },
+    apiCall: ok,
+  };
+}
+let slackTs = 9000;
+const nextTs = () => `${++slackTs}.000`;
+async function slackSay(channel: string, user: string, thread: string, text: string) {
+  const client = fakeSlack();
+  await processMessageEvent({ type: "message", channel, channel_type: "im", user, text, thread_ts: thread, ts: nextTs() }, client, { botUserId: "U_BOT", teamId: "T_CMD" });
+  return client.posted;
+}
+
+const NEW_SLACK_LINES = [
+  "• `/tasks` — what is running and queued in this thread, and its loop",
+  "• `/loop [status|stop]` — show this thread's loop, or end only the loop (`/loop 5m <task>` still asks Claude Code to start one)",
+];
+
+test("Slack answers every migrated thread command exactly as before the registry", async () => {
+  const expected = fixture("slack-command-text-identity.json");
+  const actual: Record<string, unknown> = {};
+  for (const scenario of SLACK_COMMAND_CORPUS) {
+    await setUser(scenario.user, { name: "Command User", approved: true, ...(scenario.admin ? { isAdmin: true } : {}) });
+    const channel = `D_${scenario.id.toUpperCase().replace(/-/g, "_")}`;
+    const entry = await upsertChannelEntry(channel, { name: scenario.id, type: "im", isDM: true });
+    for (const [index, text] of scenario.texts.entries()) {
+      if (index === 1 && scenario.engine) await patchChannelMeta(entry.slug, () => ({ engine: scenario.engine }));
+      const posted = await slackSay(channel, scenario.user, nextTs(), text);
+      actual[`${scenario.id} ${index} | ${text}`] = posted.map((message) => ({
+        // The guide is compared on its own below: it gained the two commands Slack gained.
+        text: message.text === HELP_TEXT ? "<the Slack guide>" : String(message.text || ""), blocks: Array.isArray(message.blocks) ? message.blocks.length > 0 : false }));
+    }
+  }
+  assert.deepEqual(Object.keys(actual), Object.keys(expected));
+  for (const [key, value] of Object.entries(expected)) assert.deepEqual(actual[key], value, key);
+});
+
+test("the Slack guide is the one it was, plus the two commands Slack gained", () => {
+  const lines = HELP_TEXT.split("\n");
+  for (const line of NEW_SLACK_LINES) assert.equal(lines.filter((item) => item === line).length, 1, line);
+  const before = lines.filter((line) => !NEW_SLACK_LINES.includes(line)).join("\n");
+  // sha256 of HELP_TEXT as src/slack/help.js spelled it out by hand before its command list was generated.
+  assert.equal(createHash("sha256").update(before).digest("hex"), "2d3a26bec27385a117825972682ed6f8e3a3f0786e5ccc2d87805f1e68484c49");
+  assert.equal(slackCommandReplyText({ kind: "help", commands: COMMANDS.help("slack-pipeline") }), HELP_TEXT);
+});
+
+test("the Slack command list follows the registry: nothing it lacks, everything it has", () => {
+  const served = COMMANDS.help("slack-pipeline");
+  const list = (text: string) => text.slice(text.indexOf("*Commands* (this thread/channel)\n")).split("\n").slice(1);
+  for (const command of served) assert.ok(list(HELP_TEXT).includes(command.line || ""), `/${command.name} is listed with its declared line`);
+  // The registry's commands Slack does not serve have no registry line there. (`/status` and
+  // `/stop` on the list are Slack's own registered slash commands, worded as such.)
+  for (const name of ["license", "effort"]) assert.ok(list(HELP_TEXT).every((line) => !line.startsWith(`• \`/${name}`)), name);
+  const without = list(slackHelpText(served.filter((command) => command.name !== "compact")));
+  assert.ok(without.every((line) => !line.includes("`/compact`")), "a command Slack stops serving leaves the list");
+  assert.equal(without.length, list(HELP_TEXT).length - 1);
+  const gained = list(slackHelpText([...served, { name: "brandnew", summary: "a new command", line: null }]));
+  assert.equal(gained.at(-1), "• `/brandnew` — a new command", "a served command with no slot is still listed");
+});
+
+test("Slack /tasks and /loop [status|stop] answer in the thread; a loop request stays a message", async () => {
+  const user = "U_IDENTITY_TASKS", other = "U_IDENTITY_OTHER";
+  await setUser(user, { name: "Command User", approved: true });
+  const channel = "D_IDENTITY_TASKS";
+  const entry = await upsertChannelEntry(channel, { name: "identity-tasks", type: "im", isDM: true });
+  const texts = async (thread: string, text: string) => (await slackSay(channel, user, thread, text)).map((message) => String(message.text || "").replace(/next tick [^·]+ ·/g, "next tick <when> ·"));
+  const controls = "Controls: `stop` (after my mention in a channel) or 🛑 stops this thread’s running and queued work and its loop; `/loop stop` ends only the loop; `/status` at conversation top level lists background jobs and schedules. Anyone who may talk here may stop the thread’s work, whoever asked for it.";
+  const noLoop = "No loop is running in this thread. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead.";
+
+  const idle = nextTs();
+  assert.deepEqual(await texts(idle, "/context"), ["No activity in this thread yet — send a message first."]);
+  assert.deepEqual(await texts(idle, "/tasks"), [["*Pending tasks in this thread*", "▶️ Running: nothing.", "⏳ Queued: nothing.", "🔁 Loop: none.", controls].join("\n")]);
+  assert.deepEqual(await texts(idle, "/loop"), [noLoop]);
+  assert.deepEqual(await texts(idle, "/LOOP status"), [noLoop]);
+  assert.deepEqual(await texts(idle, "/loop stop"), ["No loop is running in this thread."]);
+
+  // Another person's request holds the thread, the viewer's own waits behind it, a loop tick
+  // waits too, and the thread has a pending loop.
+  const busy = nextTs(), key = `${entry.slug}::${busy}`;
+  const running = { aborted: false, controller: new AbortController(), authorId: other };
+  const queued = { aborted: false, controller: new AbortController(), authorId: user };
+  const tick = { aborted: false, controller: new AbortController(), authorId: user, loop: true, origin: "loop_tick" };
+  await runQueue.acquire(key, running);
+  const waiting = [runQueue.acquire(key, queued), runQueue.acquire(key, tick)];
+  armLoop({ channelId: channel, slug: entry.slug, threadTs: busy, authorId: user, wakeup });
+  const loopLine = "🔁 Loop (self-paced): next tick <when> · 24 ticks left · started by you — “watching the deploy”.";
+  assert.deepEqual(await texts(busy, "/tasks"), [["*Pending tasks in this thread*", "▶️ Running: 1 request (including another person’s).", "⏳ Queued: 2 requests (yours).", loopLine, controls].join("\n")]);
+  assert.deepEqual(await texts(busy, "/loop"), [`${loopLine}\nEnd it with \`/loop stop\` in this thread (after my mention in a channel); \`stop\` also ends it, with the thread’s other work.`]);
+  // Only the loop ends: its pending tick durably and the tick in the queue; people's requests stay.
+  assert.deepEqual(await texts(busy, "/loop stop"), ["🔁 Loop stopped — removed 1 pending loop tick; no further ticks are scheduled."]);
+  assert.equal(threadLoops(channel, busy).length, 0);
+  assert.deepEqual([running.aborted, queued.aborted, tick.aborted, tick.controller.signal.aborted], [false, false, true, true]);
+  assert.deepEqual(await texts(busy, "/loop stop"), ["No loop is running in this thread."]);
+  runQueue.release(key, running);
+  await waiting[0]; runQueue.release(key, queued);
+  await waiting[1]; runQueue.release(key, tick);
+
+  // `/loop 5m <task>` asks the harness for its own loop: Slack's parser knows the name, and the
+  // registry declines the tail, so the pipeline treats it as an ordinary message.
+  assert.deepEqual(parseSlashCommand("/loop 5m check the deploy"), { cmd: "loop", arg: "5m check the deploy" });
+  assert.equal(COMMANDS.declines({ name: "loop", arg: "5m check the deploy" }, "slack-pipeline"), true);
+  assert.equal(COMMANDS.declines({ name: "loop", arg: "stop" }, "slack-pipeline"), false);
+  // The commands the Slack pipeline does not serve have no Slack wording.
+  assert.equal(slackCommandReplyText({ kind: "effort-saved", effort: "high" }), null);
+  assert.equal(slackCommandReplyText({ kind: "model-picker" }), null, "the wizard is the answer; the pipeline opens it");
+});

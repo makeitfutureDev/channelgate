@@ -1,6 +1,13 @@
 // How Slack words the answers of the registry's commands (src/gateway/commands.ts). The command
 // decides what happened; this only says it. Null: nothing to say in a Slack thread.
+import { engineLabel } from "../engines/registry.js";
 import type { CommandReply } from "../gateway/commands.ts";
+import { loopStopNotice } from "../gateway/loops.js";
+import { loopLines } from "../platforms/command-replies.ts";
+import { slackHelpText } from "./help.js";
+
+const whose = (mine: boolean): string => mine ? "yours" : "including another person’s";
+const requests = (count: number): string => `${count} request${count === 1 ? "" : "s"}`;
 
 export function slackCommandReplyText(reply: CommandReply): string | null {
   switch (reply.kind) {
@@ -17,12 +24,51 @@ export function slackCommandReplyText(reply: CommandReply): string | null {
     }
     case "not-allowed":
       return `Only admins can use \`/${reply.command}\`.`;
+    case "help":
+      return slackHelpText([...reply.commands]);
+    case "said":
+      return reply.text;
+    case "compact-unsupported":
+      return `${engineLabel(reply.engine)} doesn't support \`/compact\` — use \`/clear\` to start fresh, or open a new thread.`;
+    case "tasks": {
+      const lines = ["*Pending tasks in this thread*"];
+      lines.push(reply.running.requests
+        ? `▶️ Running: ${requests(reply.running.requests)} (${whose(reply.running.mine)}).`
+        : reply.running.loopTicks ? "▶️ Running: a loop tick." : "▶️ Running: nothing.");
+      lines.push(reply.queued.count ? `⏳ Queued: ${requests(reply.queued.count)} (${whose(reply.queued.mine)}).` : "⏳ Queued: nothing.");
+      const loops = loopLines(reply.loops, reply.viewer);
+      lines.push(...(loops.length ? loops : ["🔁 Loop: none."]));
+      lines.push("Controls: `stop` (after my mention in a channel) or 🛑 stops this thread’s running and queued work and its loop; `/loop stop` ends only the loop; `/status` at conversation top level lists background jobs and schedules. Anyone who may talk here may stop the thread’s work, whoever asked for it.");
+      return lines.join("\n");
+    }
+    case "loops": {
+      const lines = loopLines(reply.loops, reply.viewer);
+      return lines.length
+        ? `${lines.join("\n")}\nEnd it with \`/loop stop\` in this thread (after my mention in a channel); \`stop\` also ends it, with the thread’s other work.`
+        : "No loop is running in this thread. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead.";
+    }
+    case "loops-stopped":
+      return reply.ticks === null ? "No loop is running in this thread." : loopStopNotice(reply.ticks);
     // A Slack thread clears without waiting for its work to end, so it has no interim notice.
     case "clearing":
+    // Slack's /model is its wizard: the pipeline opens it, there is no text.
+    case "model-picker":
     // Answers of commands the Slack pipeline does not serve.
     case "clear-in-progress":
     case "stopped":
     case "status":
+    case "runtime-busy":
+    case "model":
+    case "model-usage":
+    case "model-saved":
+    case "harness-unlicensed":
+    case "license":
+    case "license-single":
+    case "license-unknown":
+    case "license-saved":
+    case "effort":
+    case "effort-unknown":
+    case "effort-saved":
       return null;
     default: {
       const unhandled: never = reply;

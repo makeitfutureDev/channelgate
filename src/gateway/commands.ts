@@ -10,11 +10,18 @@
 // `intakes` records where a command is served TODAY. Adding an intake to a command makes it
 // available to more people: that is a product decision, not a refactor.
 //
-// This is the first slice: /clear, /stop (and /cancel), /context and /status. The commands still
-// executed per intake path move here one at a time.
-import { CONTROL_COMMAND_NAMES } from "./command-names.ts";
+// Declared here: /help, /status, /tasks, /context, /compact, /loop [status|stop], /stop (and
+// /cancel), /clear, /model, /license, /effort and /harnesses. The handlers with more than a few
+// lines live beside this file (runtime-commands.ts, session-work-commands.ts). Still executed per
+// intake path: Slack's /fork, /menu, /delete, /resume, /mode, /update, /sudo, /next, /clean and
+// its retired /effort, /engine and /files pointers (src/slack/message-pipeline.js); the personal
+// commands (gateway/chat-home.ts); and each chat system's own settings, files and jobs commands.
+import { CONTROL_COMMANDS, CONTROL_COMMAND_NAMES } from "./command-names.ts";
+import { dispatchChatFeature } from "./chat-feature.ts";
+import { runRuntimeCommand, type LicenseOption, type PickedLicense } from "./runtime-commands.ts";
 import { forgetSessionContext, readSessionContext, type SessionContext } from "./session-context.ts";
 import { sessionSelection } from "./session-selection.ts";
+import { runCompactCommand, runLoopCommand, runTasksCommand, type LoopRow } from "./session-work-commands.ts";
 
 export type CommandIntake = "slack-pipeline" | "platform-ingest";
 export type CommandInvocation = { name: string; arg: string };
@@ -27,7 +34,33 @@ export type CommandReply =
   | { kind: "clear-in-progress" }
   | { kind: "clearing" }
   | { kind: "cleared"; stoppedWork: boolean; loops: number; questionsCancelled: boolean }
-  | { kind: "not-allowed"; command: string; needs: "admin" };
+  | { kind: "not-allowed"; command: string; needs: "admin" }
+  /** The commands this intake serves, each with the line its declaration gives that intake. */
+  | { kind: "help"; commands: readonly CommandHelp[] }
+  /** An answer the feature behind the command worded itself (the approved-harness list, a refusal of the engine selection). */
+  | { kind: "said"; text: string }
+  | { kind: "tasks"; clearing: boolean; running: { requests: number; mine: boolean; loopTicks: number }; queued: { count: number; mine: boolean }; loops: readonly LoopRow[]; viewer: string }
+  | { kind: "loops"; loops: readonly LoopRow[]; viewer: string }
+  /** `ticks` null: no loop was running. */
+  | { kind: "loops-stopped"; ticks: number | null }
+  | { kind: "compact-unsupported"; engine: string }
+  | { kind: "runtime-busy" }
+  | { kind: "model"; selection: string; model: string; harnesses: readonly { id: string; label: string }[]; models: readonly string[]; licenseStep: boolean }
+  /** The surface answers /model with its own picker; nothing was read from the text. */
+  | { kind: "model-picker" }
+  | { kind: "model-usage" }
+  | { kind: "model-saved"; selection: string; model: string }
+  | { kind: "harness-unlicensed"; harness: string }
+  /** `licenses` null: the harness has one license here, so there is no choice. */
+  | { kind: "license"; selection: string; harness: string; licenses: readonly LicenseOption[] | null }
+  | { kind: "license-single"; harness: string }
+  | { kind: "license-unknown"; problem: string; harness: string; licenses: readonly LicenseOption[] }
+  | { kind: "license-saved"; selection: string; inherited: boolean }
+  | { kind: "effort"; effort: string; available: readonly string[] }
+  | { kind: "effort-unknown"; available: readonly string[] }
+  | { kind: "effort-saved"; effort: string };
+/** One served command as /help lists it. `line` null: the declaration words none for this intake. */
+export type CommandHelp = { name: string; summary: string; line: string | null };
 export type CommandEmit = (reply: CommandReply) => Promise<unknown>;
 
 /**
@@ -54,6 +87,18 @@ export type SessionLane = {
   abort(): { work: boolean; questions: boolean };
   /** Drop the engine session for good, so a late result of the stopped work cannot bring it back. */
   reset(): Promise<void>;
+  /**
+   * What holds the lane right now, read synchronously: a command that checks it and then changes
+   * the session with no await in between cannot race a request that is just starting.
+   */
+  work(): { active: { author: string; kind: string }[]; clearing: boolean };
+  /** Requests accepted for this session that wait outside `work()`, with who sent them. */
+  waiting(): Promise<{ count: number; authors: string[] }>;
+  /**
+   * End only the session's loop: its pending ticks durably, then a tick already in the lane.
+   * Never a person's request. Returns how many pending ticks were removed.
+   */
+  stopLoopTicks(): number;
 };
 
 export type CommandContext = {
@@ -66,6 +111,10 @@ export type CommandContext = {
   isAdmin: boolean;
   meta: Record<string, unknown>;
   lane?: SessionLane | null;
+  /** The surface answers /model with its own picker (Slack's wizard) instead of the typed grammar. */
+  nativeRuntimePicker?: boolean;
+  /** The license step a native picker already ran for the harness its /model names; typed text has none. */
+  picked?: PickedLicense | null;
 };
 
 export type Command<Args = unknown> = {
@@ -77,9 +126,18 @@ export type Command<Args = unknown> = {
   /** "participant": anyone the conversation admits (the authorization gate ran before any command). */
   may: "participant" | "admin";
   intakes: readonly CommandIntake[];
+  /**
+   * What may follow the name for the text to be this command on an intake, when not anything may.
+   * A control command's tail is also bound by its entry in CONTROL_COMMANDS (`/loop 5m <task>` is
+   * a request for the harness's own loop). Text that does not fit is not a command at all.
+   */
+  accepts?: Partial<Record<CommandIntake, (arg: string) => boolean>>;
+  /** How /help lists the command on each intake, in that surface's own form. */
+  help?: Partial<Record<CommandIntake, string>>;
   /** Pure: what follows the name, as the handler wants it. */
   parse(arg: string): Args;
-  run(context: CommandContext, args: Args, emit: CommandEmit): Promise<void>;
+  /** "pass": the text is not answered here after all and carries on as an ordinary message. */
+  run(context: CommandContext, args: Args, emit: CommandEmit): Promise<void | "pass">;
 };
 
 /** Declare one command with its own argument type; the registry holds them all alike. */
@@ -109,26 +167,46 @@ export function createCommandRegistry(commands: readonly Command[]) {
     const command = byName.get(String(name || "").toLowerCase());
     return command && command.intakes.includes(intake) ? command : null;
   };
+  // The tail a transport routes as this control, from the one list (command-names.ts), then the
+  // command's own rule for the intake.
+  const fits = (command: Command, invocation: CommandInvocation, intake: CommandIntake): boolean => {
+    const name = String(invocation.name || "").toLowerCase();
+    const tail = CONTROL_COMMANDS.find((spec) => spec.name === name)?.args ?? "any";
+    if (tail === "none" && invocation.arg) return false;
+    if (tail !== "any" && tail !== "none" && invocation.arg && !tail.includes(invocation.arg.toLowerCase())) return false;
+    return command.accepts?.[intake]?.(invocation.arg) ?? true;
+  };
+  const accepted = (invocation: CommandInvocation, intake: CommandIntake): Command | null => {
+    const command = servedOn(invocation.name, intake);
+    return command && fits(command, invocation, intake) ? command : null;
+  };
   return {
     commands,
     get: (name: string): Command | null => byName.get(String(name || "").toLowerCase()) || null,
     /** The commands one intake path serves, by their own names. */
     served: (intake: CommandIntake): string[] => commands.filter((command) => command.intakes.includes(intake)).map((command) => command.name),
-    /** The invocation `text` makes on `intake`, or null when it names no command served there. */
+    /** What /help lists on one intake: every command served there, in declaration order. */
+    help: (intake: CommandIntake): CommandHelp[] => commands.filter((command) => command.intakes.includes(intake))
+      .map((command) => ({ name: command.name, summary: command.summary, line: command.help?.[intake] ?? null })),
+    /** The invocation `text` makes on `intake`, or null when it is no command served there. */
     parse(text: unknown, intake: CommandIntake): CommandInvocation | null {
       const invocation = parseCommandText(text);
-      return invocation && servedOn(invocation.name, intake) ? invocation : null;
+      return invocation && accepted(invocation, intake) ? invocation : null;
     },
-    /** Run the command. False when `intake` does not serve it: the caller carries on as before. */
+    /** True when `intake` serves the name but what follows it is not the command: ordinary text. */
+    declines(invocation: CommandInvocation, intake: CommandIntake): boolean {
+      const command = servedOn(invocation.name, intake);
+      return Boolean(command) && !fits(command!, invocation, intake);
+    },
+    /** Run the command. False when `intake` does not answer it: the caller carries on as before. */
     async dispatch(invocation: CommandInvocation, context: CommandContext, emit: CommandEmit): Promise<boolean> {
-      const command = servedOn(invocation.name, context.intake);
+      const command = accepted(invocation, context.intake);
       if (!command) return false;
       if (command.may === "admin" && !context.isAdmin) {
         await emit({ kind: "not-allowed", command: command.name, needs: "admin" });
         return true;
       }
-      await command.run(context, command.parse(invocation.arg), emit);
-      return true;
+      return (await command.run(context, command.parse(invocation.arg), emit)) !== "pass";
     },
   };
 }
@@ -165,14 +243,92 @@ async function stopSession(context: CommandContext, emit: CommandEmit, clear: bo
   }
 }
 
-const clear = defineCommand({
-  name: "clear",
-  summary: "Stop this session's work and start a fresh session on the next message.",
+const BOTH: readonly CommandIntake[] = ["slack-pipeline", "platform-ingest"];
+const INGEST: readonly CommandIntake[] = ["platform-ingest"];
+const rest = (arg: string): string => arg;
+const bare = (arg: string): boolean => !arg;
+
+// Each chat system has its own guide (a card or a long message, src/slack/help.js and the two
+// help.js files under src/platforms); what it lists of the registry comes from these declarations.
+const help = defineCommand({
+  name: "help",
+  summary: "What I can do here and the commands this conversation answers.",
   control: true,
   may: "participant",
-  intakes: ["slack-pipeline", "platform-ingest"],
+  intakes: BOTH,
+  help: { "slack-pipeline": "• `/help` — show this guide", "platform-ingest": "/help" },
   parse: noArguments,
-  run: (context, _args, emit) => stopSession(context, emit, true),
+  run: async (ctx, _args, emit) => { await emit({ kind: "help", commands: COMMANDS.help(ctx.intake) }); },
+});
+
+// Slack's `/status` is its native slash command (the channel's job report, src/slack/app.js): a
+// different report, so the session status is not served there.
+const status = defineCommand({
+  name: "status",
+  summary: "What this session runs on, and whether it is busy.",
+  control: true,
+  may: "participant",
+  intakes: INGEST,
+  help: { "platform-ingest": "/status" },
+  parse: noArguments,
+  run: async (ctx, _args, emit) => {
+    const selection = await sessionSelection(ctx.slug, ctx.sessionKey, ctx.meta);
+    const jobs = await laneOf(ctx).workCount();
+    await emit({ kind: "status", selection: selection.described(), model: selection.model, effort: selection.effort, jobs });
+  },
+});
+
+const tasks = defineCommand({
+  name: "tasks",
+  summary: "What is running and queued in this session, and its loop.",
+  control: true,
+  may: "participant",
+  intakes: BOTH,
+  help: { "slack-pipeline": "• `/tasks` — what is running and queued in this thread, and its loop", "platform-ingest": "/tasks" },
+  parse: noArguments,
+  run: (ctx, _args, emit) => runTasksCommand(ctx, laneOf(ctx), emit),
+});
+
+const context = defineCommand({
+  name: "context",
+  summary: "How much of the model's context window this session's latest request used.",
+  control: true,
+  may: "participant",
+  intakes: BOTH,
+  help: { "slack-pipeline": "• `/context` — token usage of the last turn", "platform-ingest": "/context" },
+  parse: noArguments,
+  run: async (ctx, _args, emit) => { await emit({ kind: "context", figure: readSessionContext(ctx.channelId, ctx.sessionKey) }); },
+});
+
+// Not a control: on a harness that compacts natively the text IS the turn. Only the refusal on
+// the others is answered here. Slack hands the harness whatever follows the name; the shared
+// ingest treats `/compact` with a tail as an ordinary message.
+const compact = defineCommand({
+  name: "compact",
+  summary: "Compact this session's history on a harness that supports it.",
+  control: false,
+  may: "participant",
+  intakes: BOTH,
+  accepts: { "platform-ingest": bare },
+  help: {
+    "slack-pipeline": "• `/compact` — compact this thread's history on engines that support it (Claude Code, including Qwen; Codex → use `/clear`)",
+    "platform-ingest": "/compact",
+  },
+  parse: noArguments,
+  run: (ctx, _args, emit) => runCompactCommand(ctx, emit),
+});
+
+// `/loop`, `/loop status` and `/loop stop`. `/loop <interval> <task>` asks the harness for its
+// own loop and runs as an ordinary turn (CONTROL_COMMANDS bounds the tail).
+const loop = defineCommand({
+  name: "loop",
+  summary: "Show this session's loop, or end it with `stop`.",
+  control: true,
+  may: "participant",
+  intakes: BOTH,
+  help: { "slack-pipeline": "• `/loop [status|stop]` — show this thread's loop, or end only the loop (`/loop 5m <task>` still asks Claude Code to start one)", "platform-ingest": "/loop [stop]" },
+  parse: (arg) => arg.toLowerCase() === "stop",
+  run: (ctx, stop, emit) => runLoopCommand(ctx, laneOf(ctx), stop, emit),
 });
 
 // Slack's stop is the bare word `stop`, the 🛑 reaction and its native `/stop` (a channel-wide
@@ -183,35 +339,88 @@ const stop = defineCommand({
   summary: "Stop this session's running and queued work, and its loop.",
   control: true,
   may: "participant",
-  intakes: ["platform-ingest"],
+  intakes: INGEST,
+  help: { "platform-ingest": "/stop (or /cancel)" },
   parse: noArguments,
   run: (context, _args, emit) => stopSession(context, emit, false),
 });
 
-const context = defineCommand({
-  name: "context",
-  summary: "How much of the model's context window this session's latest request used.",
+const clear = defineCommand({
+  name: "clear",
+  summary: "Stop this session's work and start a fresh session on the next message.",
   control: true,
   may: "participant",
-  intakes: ["slack-pipeline", "platform-ingest"],
+  intakes: BOTH,
+  help: { "slack-pipeline": "• `/clear` — start a fresh session in this thread", "platform-ingest": "/clear" },
   parse: noArguments,
-  run: async (ctx, _args, emit) => { await emit({ kind: "context", figure: readSessionContext(ctx.channelId, ctx.sessionKey) }); },
+  run: (context, _args, emit) => stopSession(context, emit, true),
 });
 
-// Slack's `/status` is its native slash command (the channel's job report, src/slack/app.js): a
-// different report, so the session status is not served there.
-const status = defineCommand({
-  name: "status",
-  summary: "What this session runs on, and whether it is busy.",
+// Slack answers /model with its wizard (scope → harness → license → model → effort), which is
+// Slack rendering: there the command only says so (`nativeRuntimePicker`). Elsewhere the typed
+// grammar below it is the command; a chat system's own card or dialog for a bare `/model` is
+// that system's rendering and calls back in with the text it stands for.
+const model = defineCommand({
+  name: "model",
+  summary: "Show or choose the harness and model this session runs on.",
   control: true,
   may: "participant",
-  intakes: ["platform-ingest"],
-  parse: noArguments,
-  run: async (ctx, _args, emit) => {
-    const selection = await sessionSelection(ctx.slug, ctx.sessionKey, ctx.meta);
-    const jobs = await laneOf(ctx).workCount();
-    await emit({ kind: "status", selection: selection.described(), model: selection.model, effort: selection.effort, jobs });
+  intakes: BOTH,
+  help: {
+    "slack-pipeline": "• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings)",
+    "platform-ingest": "/model [harness] [model|default]",
+  },
+  parse: rest,
+  run: async (ctx, arg, emit) => {
+    if (ctx.nativeRuntimePicker) { await emit({ kind: "model-picker" }); return; }
+    await runRuntimeCommand("model", ctx, laneOf(ctx), arg, emit);
   },
 });
 
-export const COMMANDS = createCommandRegistry([clear, stop, context, status]);
+// Slack has no typed /license or /effort: its /model wizard holds both steps, and Slack answers
+// a typed `/effort` with a pointer to it (src/slack/message-pipeline.js).
+const license = defineCommand({
+  name: "license",
+  summary: "Show or choose which licenses of its harness this session runs on.",
+  control: true,
+  may: "participant",
+  intakes: INGEST,
+  help: { "platform-ingest": "/license [any|name[, name…]|default]" },
+  parse: rest,
+  run: (ctx, arg, emit) => runRuntimeCommand("license", ctx, laneOf(ctx), arg, emit),
+});
+
+const effort = defineCommand({
+  name: "effort",
+  summary: "Show or choose this session's reasoning effort.",
+  control: true,
+  may: "participant",
+  intakes: INGEST,
+  help: { "platform-ingest": "/effort [level|default]" },
+  parse: rest,
+  run: (ctx, arg, emit) => runRuntimeCommand("effort", ctx, laneOf(ctx), arg, emit),
+});
+
+// The approved-harness feature words its own answers (gateway/approved-harnesses.js): showing the
+// list is open to any participant, changing it is checked there against the admin flag.
+const HARNESSES_SOURCE = { "slack-pipeline": "slack-command", "platform-ingest": "chat-command" } as const;
+const harnesses = defineCommand({
+  name: "harnesses",
+  summary: "Which harnesses and licenses this conversation may run on; an admin changes it.",
+  control: true,
+  may: "participant",
+  intakes: BOTH,
+  help: {
+    "slack-pipeline": "• `/harnesses` — which harnesses and licenses this channel may run on; an admin sets it with `/harnesses all` or `/harnesses harness:claude, <license name>` (Enterprise)",
+    "platform-ingest": "/harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it)",
+  },
+  parse: rest,
+  run: async (ctx, arg, emit) => {
+    const answered = await dispatchChatFeature({ kind: "harnesses", arg, meta: ctx.meta, slug: ctx.slug, channelId: String(ctx.meta.channelId || ctx.channelId),
+      actor: ctx.actor, source: HARNESSES_SOURCE[ctx.intake], isAdmin: ctx.isAdmin }, (text) => emit({ kind: "said", text }));
+    return answered ? undefined : "pass";
+  },
+});
+
+// Declaration order is the order /help lists them in.
+export const COMMANDS = createCommandRegistry([help, status, tasks, context, compact, loop, stop, clear, model, license, effort, harnesses]);

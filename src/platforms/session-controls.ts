@@ -1,7 +1,7 @@
-// Session controls the non-Slack surfaces share (Teams and Google Chat ingest): the in-thread
-// counterparts of Slack's `/compact`, the pending-work view and native `/loop` pacing. (`/stop`,
-// `/clear`, `/status` and `/context` are declared once for every chat system in the command
-// registry, gateway/commands.ts.) Everything here is scoped to ONE session — the conversation
+// Loop pacing for the non-Slack surfaces (Teams and Google Chat ingest). The typed commands
+// (`/tasks`, `/loop [status|stop]`, `/compact`, `/stop`, `/clear`, `/status`, `/context`) are
+// declared once for every chat system in the command registry, gateway/commands.ts, and reach a
+// session through the lane of conversation-controls.js. Everything here is scoped to ONE session — the conversation
 // plus the session key ingest derived for the message (a native thread, a group chat's
 // synthetic `group:<root>` key or the conversation itself for a personal chat). Stopping follows Slack's rule for requests and
 // loops alike: any participant admitted to the conversation (`isAuthorized`, checked before any
@@ -10,32 +10,14 @@
 //
 // Loops are the harness's own `/loop` (gateway/loops.js adopts its ScheduleWakeup/CronCreate
 // pacing as durable schedule rows). This module arms them after a delivered foreground turn,
-// shows them, stops them, and lets a scheduled tick wait for the same session lane a person's
+// stops them, and lets a scheduled tick wait for the same session lane a person's
 // turn uses, so a tick and a typed request never resume one engine session at the same time.
-import { applyLoopWakeup, loopStopNotice, stopLoops, threadLoops } from "../gateway/loops.js";
-import { controlCommandPattern } from "../gateway/command-names.ts";
-import { resolveThreadEngine } from "../gateway/thread-engine.js";
-import { engineSupports, harnessOf } from "../engines/registry.js";
-import { harnessLabel } from "../engines/license-state.js";
-import { nextCronRun } from "../util/cron.js";
-import { zonedStamp } from "../util/timezone.js";
-
-// The typed session controls answered before any engine runs. `/loop` alone, `/loop status` and
-// `/loop stop` are controls; `/loop <interval> <task>` is a request for the harness's own `/loop`
-// skill and runs as an ordinary turn. `/compact` is a turn on engines that compact natively, so it
-// is deliberately absent: only its refusal is answered here.
-export const SESSION_CONTROL_COMMAND = controlCommandPattern(["tasks", "loop"]);
+import { applyLoopWakeup, stopLoops } from "../gateway/loops.js";
 
 // What a loop announcement tells people on surfaces without Slack's bare `stop` word.
-export const LOOP_STOP_HINT = "End it with `/loop stop` in this session (mention me outside a personal chat); `/stop` also ends it.";
+export { LOOP_STOP_HINT } from "./command-replies.ts";
 
-type Reply = (text: string) => Promise<unknown>;
 type Message = { conversationId: string; userId: string; trigger?: string; text: string };
-type LoopRow = {
-  id: string; createdBy?: string; enabled?: boolean; cron?: string; runAt?: string; once?: boolean;
-  ticksRemaining?: number; loopReason?: string; prompt?: string; description?: string;
-};
-type Pending = { count: number; authors: string[] };
 type LaneWork = { active: { author: string; kind: string }[]; clearing: boolean };
 export type SessionLanes = {
   execute(input: { message: { conversationId: string; userId: string }; sessionKey: string; kind?: string; origin?: string;
@@ -43,31 +25,6 @@ export type SessionLanes = {
   sessionWork?(conversationId: string, sessionKey: string): LaneWork;
   abortKind?(conversationId: string, sessionKey: string, kind: string): number;
 };
-
-// ── loops ─────────────────────────────────────────────────────────────────────────────────────
-function nextTick(row: LoopRow): string {
-  if (row.enabled === false) return "paused";
-  const at = row.cron ? nextCronRun(row.cron) : row.runAt ? new Date(row.runAt) : null;
-  return at && Number.isFinite(at.getTime()) ? zonedStamp(at) : "not scheduled";
-}
-
-function preview(value: unknown, max = 140): string {
-  const text = String(value || "").replace(/\s+/g, " ").trim();
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
-
-export function sessionLoopLines(conversationId: string, sessionKey: string, viewerId: string): string[] {
-  const rows = threadLoops(conversationId, sessionKey) as LoopRow[];
-  return rows.map((row) => {
-    const cadence = row.cron ? `every \`${row.cron}\`` : "self-paced";
-    const left = Number.isFinite(Number(row.ticksRemaining)) ? `${Number(row.ticksRemaining)} tick${Number(row.ticksRemaining) === 1 ? "" : "s"} left` : "tick budget unknown";
-    const owner = row.createdBy && row.createdBy === viewerId ? "started by you" : "started by another participant";
-    const task = preview(row.loopReason || row.description || row.prompt);
-    return `🔁 Loop (${cadence}): next tick ${nextTick(row)} · ${left} · ${owner}${task ? ` — “${task}”` : ""}.`;
-  });
-}
-
-const NO_LOOP = "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead.";
 
 // Arm the session's loop from a delivered turn's pacing decision and announce it in the session.
 // A refusal is announced too (applyLoopWakeup), because a loop that silently fails to arm looks
@@ -82,12 +39,6 @@ export async function armSessionLoop({ connector, message, slug, sessionKey, wak
     log.warn?.(`[session-controls] loop could not be armed: ${(error as Error)?.message || error}`);
     return null;
   }
-}
-
-// Every loop row of the session. Any admitted participant may stop them all (Slack parity): the
-// loop's starter is shown by `/loop` and `/tasks`, but is not a precondition for stopping it.
-export function sessionLoopRows(conversationId: string, sessionKey: string): LoopRow[] {
-  return threadLoops(conversationId, sessionKey) as LoopRow[];
 }
 
 // Drop the session's pending ticks (durably, first) and abort a tick already running in its lane.
@@ -125,59 +76,4 @@ export function enterConversationLane(lanes: SessionLanes, { conversationId, ses
       },
     })).then(refused, refused);
   });
-}
-
-// ── the commands ──────────────────────────────────────────────────────────────────────────────
-
-async function compactCommand({ slug, sessionKey, meta, reply }: { slug: string; sessionKey: string; meta: Record<string, unknown>; reply: Reply }): Promise<boolean> {
-  const engine = await resolveThreadEngine(slug, sessionKey, meta);
-  // Claude Code compacts natively: the text runs as an ordinary turn, like Slack's passthrough.
-  if (engineSupports(engine, "compact")) return false;
-  await reply(`${harnessLabel(harnessOf(engine)) || "This harness"} doesn’t support /compact. Use /clear to start this session fresh.`);
-  return true;
-}
-
-function tasksText({ message, sessionKey, lanes, pending }: { message: Message; sessionKey: string; lanes?: SessionLanes | null; pending: Pending }): string {
-  const work = lanes?.sessionWork?.(message.conversationId, sessionKey) || { active: [], clearing: false };
-  const requests = work.active.filter((job) => job.kind !== "loop");
-  const ticks = work.active.filter((job) => job.kind === "loop");
-  const mine = (authors: string[]) => authors.length && authors.every((author) => author === message.userId);
-  const lines = ["**Pending tasks in this session**"];
-  if (work.clearing) lines.push("🧹 This session is being cleared.");
-  lines.push(requests.length
-    ? `▶️ Running: ${requests.length} request${requests.length === 1 ? "" : "s"} (${mine(requests.map((job) => job.author)) ? "yours" : "including another person’s"}).`
-    : ticks.length ? "▶️ Running: a loop tick." : "▶️ Running: nothing.");
-  lines.push(pending.count
-    ? `⏳ Queued: ${pending.count} request${pending.count === 1 ? "" : "s"} (${mine(pending.authors) ? "yours" : "including another person’s"}).`
-    : "⏳ Queued: nothing.");
-  const loops = sessionLoopLines(message.conversationId, sessionKey, message.userId);
-  lines.push(...(loops.length ? loops : ["🔁 Loop: none."]));
-  lines.push("Controls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it.");
-  return lines.join("\n\n");
-}
-
-export async function sessionControlCommand({ message, sessionKey, slug, meta, authorIsAdmin, reply, lanes = null, pendingForSession = null }: {
-  message: Message; sessionKey: string; slug: string; meta: Record<string, unknown>; authorIsAdmin: boolean; reply: Reply;
-  lanes?: SessionLanes | null; pendingForSession?: ((scope: { conversationId: string; sessionKey: string }) => Promise<Pending | null>) | null;
-}): Promise<boolean> {
-  // Reaction targets and other content are never a second person's command.
-  if (message.trigger === "reaction") return false;
-  const text = String(message.text || "").trim();
-  if (/^\/compact\s*$/i.test(text)) return compactCommand({ slug, sessionKey, meta, reply });
-  if (!SESSION_CONTROL_COMMAND.test(text)) return false;
-  const [name = "", arg = ""] = text.slice(1).split(/\s+/, 2).map((part) => part.toLowerCase());
-  if (name === "tasks") {
-    const pending = (await pendingForSession?.({ conversationId: message.conversationId, sessionKey })) || { count: 0, authors: [] };
-    await reply(tasksText({ message, sessionKey, lanes, pending }));
-    return true;
-  }
-  // /loop, /loop status, /loop stop
-  if (arg !== "stop") {
-    const lines = sessionLoopLines(message.conversationId, sessionKey, message.userId);
-    await reply(lines.length ? `${lines.join("\n\n")}\n\n${LOOP_STOP_HINT}` : NO_LOOP);
-    return true;
-  }
-  if (!sessionLoopRows(message.conversationId, sessionKey).length) { await reply("No loop is running in this session."); return true; }
-  await reply(loopStopNotice(stopSessionLoops(message.conversationId, sessionKey, lanes)));
-  return true;
 }

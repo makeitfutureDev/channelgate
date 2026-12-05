@@ -1,5 +1,46 @@
 # ChannelGate — Features
 
+## Typed commands are declared once; Slack threads gain `/tasks` and `/loop [status|stop]` (0.7.1, 2026-12-05)
+
+- **One declaration per command.** `/help`, `/status`, `/tasks`, `/context`, `/compact`,
+  `/loop [status|stop]`, `/stop` (`/cancel`), `/clear`, `/model`, `/license`, `/effort` and
+  `/harnesses` are declared in the command registry (`src/gateway/commands.ts`; the larger
+  handlers in `runtime-commands.ts` and `session-work-commands.ts`): names, what may follow the
+  name, who may run it, which intake serves it, how `/help` lists it there, and one handler that
+  returns its answer as data. Slack's message pipeline and the ingest Microsoft Teams and Google
+  Chat share recognize their own messages, hand over the session's lane and word the answers
+  (`src/slack/command-replies.ts`, `src/platforms/command-replies.ts`). Every answer these
+  commands gave before the move is unchanged to the character on each chat system
+  (`test/command-text-identity.test.ts`, recorded from the previous implementations).
+- **`/help` follows the registry.** The command list at the end of Slack's guide and the
+  one-line command list of the shared ingest are built from the declarations of the commands
+  that intake serves: a command it stops serving leaves the list and a command it gains is
+  listed without editing the guide. The lines for commands still executed outside the registry
+  (below) are kept as they were. The Microsoft Teams and Google Chat guides stay hand-written
+  cards and messages; a test requires them to name every command the registry serves there.
+- **New on Slack: `/tasks`** in a thread (`@agent /tasks` in a channel) shows what holds the
+  thread (a request and whose, or a loop tick), what waits behind it and whose, the thread's
+  loop, and the controls. **`/loop`** or **`/loop status`** shows the thread's loop (cadence,
+  next tick, ticks left, who started it); **`/loop stop`** ends only the loop, its pending ticks
+  and a tick already running or waiting, and leaves people's requests alone. Any participant who
+  may talk in the conversation may use them, as on Microsoft Teams and Google Chat.
+  `/loop <interval> <task>` is still a request for the harness's own loop and runs as a turn.
+  A bare `/loop` used to be sent to the harness as a prompt; it now answers with the loop.
+- **Same on every chat system and both harnesses:** `/help`, `/tasks`, `/context`, `/compact`,
+  `/loop [status|stop]`, `/clear`, `/harnesses`. `/tasks`, `/loop` and `/harnesses` never start a
+  harness; `/compact` is a turn on a harness that compacts natively and a named refusal on the
+  others.
+- **Still different by chat system, not changed here:** Slack answers `/model` with its wizard
+  and has no typed `/license`; it answers a typed `/effort` (and `/engine`) with a pointer to
+  the wizard, a recorded product decision. Slack's `/status` and `/stop` are its registered slash
+  commands (a channel-wide report and sweep); in a thread, `stop` and 🛑 stop the thread.
+- **Outside the registry:** Slack's `/fork`, `/menu`, `/delete`, `/resume`, `/mode`, `/update`,
+  `/sudo`, `/next`, `/clean` and the retired `/files`, `/effort`, `/engine` pointers
+  (`src/slack/message-pipeline.js`); the personal commands `/home`, `/pending`, `/dashboard`,
+  `/call` (`src/gateway/chat-home.ts`, every chat system); and each chat system's own
+  `/settings`, `/files`, `/secrets`, `/sendfile`, `/jobs` and `/fork`.
+  → TEST-PLAN: Typed commands declared once.
+
 ## Reply buttons for anyone with access, the harness named in an empty result, and who answered a form (0.7.1, 2026-12-05)
 
 Three owner decisions of 2026-12-05, each written once in the core and identical on Slack,

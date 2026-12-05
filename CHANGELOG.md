@@ -2,6 +2,20 @@
 
 ## 0.7.1 — in development
 
+- Slack threads answer **`/tasks`** (what is running and queued in the thread, and its loop)
+  and **`/loop`**, **`/loop status`** and **`/loop stop`** (show the thread's loop; end only the
+  loop and leave people's requests running), as Microsoft Teams and Google Chat already did. In
+  a channel use `@agent /tasks`. `/loop <interval> <task>` still starts a loop on Claude Code; a
+  bare `/loop`, which used to be sent to the harness as a prompt, now shows the thread's loop.
+  Slack's `/help` lists both.
+- Internal: `/help`, `/tasks`, `/compact`, `/loop`, `/model`, `/license`, `/effort` and
+  `/harnesses` moved into the command registry (`src/gateway/commands.ts`) beside `/clear`,
+  `/stop`, `/context` and `/status`. Each is declared once and each chat system only words the
+  answer; the command list of Slack's guide and the shared one-line `/help` are generated from
+  the declarations. Every previous answer is unchanged to the character
+  (`test/command-text-identity.test.ts`). Contributors: a new typed command is one
+  `defineCommand` entry plus its wording in `src/slack/command-replies.ts` and
+  `src/platforms/command-replies.ts`.
 - **📊 Dashboard** and **📞 Call** under an agent reply now work for anyone who has access to
   that conversation, on Slack, Microsoft Teams and Google Chat alike, not only for the person
   who asked (Teams and Google Chat used to refuse everyone else). Whoever presses the button

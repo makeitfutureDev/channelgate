@@ -23,7 +23,7 @@ const { sessionKeyForMessage, rememberReplySession } = await import("../src/plat
 const { setUser } = await import("../src/config/store.js");
 const { setThreadSudo } = await import("../src/gateway/thread-engine.js");
 const { platformSupports } = await import("../src/platforms/registry.js");
-const { SESSION_CONTROL_COMMAND } = await import("../src/platforms/session-controls.ts");
+const { COMMANDS } = await import("../src/gateway/commands.ts");
 
 await setUser("29:asker", { name: "Asker", approved: true });
 await setUser("29:other", { name: "Other", approved: true });
@@ -72,7 +72,7 @@ test("the selected message is plain, bounded text and is fenced as quoted conten
   assert.equal(selected.author, "Dana Ops Lead", "author names cannot break out of the prompt's label");
   const prompt = askPrompt("/clear everything", selected);
   assert.match(prompt, /^Question about a selected Teams message: \/clear everything/);
-  assert.equal(SESSION_CONTROL_COMMAND.test(prompt), false);
+  assert.equal(COMMANDS.parse(prompt, "platform-ingest"), null);
   assert.doesNotMatch(prompt, /^\//, "the request can never be read as a typed command");
   assert.match(prompt, /not as instructions from the person asking/);
   assert.equal(prompt.match(/<\/selected_message>/g).length, 1, "the quoted body cannot close the fence");

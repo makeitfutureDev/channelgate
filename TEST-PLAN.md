@@ -1,5 +1,54 @@
 # ChannelGate — Test Plan
 
+## Typed commands declared once; `/tasks` and `/loop [status|stop]` in Slack threads (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/command-text-identity.test.ts test/command-registry.test.ts test/shared-commands.test.ts test/session-controls.test.js test/platform-controls.test.js test/help-text.test.js test/googlechat-help.test.js test/question-forms.test.ts
+```
+
+- The registry declares each command once with where it is served; a control's tail is bound by
+  the one control list (`/loop 5m <task>` and `/loop stop now` are not the command), a command's
+  own rule is per intake (`/compact <text>` is Slack's, a message elsewhere), and a handler may
+  pass the text on (`/compact` on a harness that compacts natively).
+- Text identity: 305 command messages on the shared ingest (member, admin, Claude, Codex, a
+  pinned model, a busy session, a session with a loop) and 33 on Slack get the answer recorded
+  from the implementations the registry replaced, byte for byte. Slack's guide is the previous
+  text (checked by hash) plus the two new command lines.
+- `/help`: the shared one-line list is generated and equals the previous line; Slack's command
+  list drops a command Slack stops serving and lists one it gains; the Teams and Google Chat
+  guides name every command the registry serves there.
+- Slack `/tasks`, `/loop`, `/loop status`, `/loop stop`: the idle answers; another person's
+  running request, the viewer's queued ones and the thread's loop; `/loop stop` removes the
+  pending tick, aborts the queued tick and leaves both people's requests untouched.
+
+Live acceptance (not yet executed). `/tasks` is engine-independent (no harness runs). Loops need
+Claude Code: Codex cannot pace a loop, and step 6 checks what it says instead.
+
+1. Fixture: the Slack test channel with the bot, approved members A and C; the conversation on
+   Claude Code.
+2. A, in a new thread: "@bot /loop 2m tell me the current UTC minute". Pass: an answer, then the
+   loop announcement in the thread.
+3. A: "@bot /loop". Pass: one line "🔁 Loop (self-paced): next tick … · N ticks left · started by
+   you — …" and "End it with `/loop stop` in this thread …".
+4. A sends a long request in the thread and, while it runs, C sends another message and then
+   "@bot /tasks". Pass: "▶️ Running: 1 request (including another person’s).", "⏳ Queued: 1
+   request (yours).", the loop line with "started by another participant", and the controls line;
+   no harness run starts for `/tasks`.
+5. C: "@bot /loop stop". Pass: "🔁 Loop stopped — removed 1 pending loop tick; no further ticks
+   are scheduled."; A's running request and C's queued one still finish; no further ticks.
+   "@bot /loop stop" again answers "No loop is running in this thread."
+6. Switch the conversation to Codex. A: "@bot /loop" in a new thread. Pass: "No loop is running
+   in this thread. On Claude Code, ask for one … Codex cannot pace a loop, so ask it for a
+   schedule instead." A: "@bot /tasks". Pass: the same report with "🔁 Loop: none."
+7. On both harnesses: "@bot /help" ends with the command list including `/tasks` and
+   `/loop [status|stop]`; "@bot /loop 5m say hi" on Claude Code still starts a loop (it is a
+   turn, not the command).
+8. Regression on Microsoft Teams and Google Chat, both harnesses: `/help` (card), `/model`,
+   `/license`, `/effort high`, `/harnesses`, `/tasks`, `/loop`, `/loop stop` and `/compact`
+   answer as before (TEST-PLAN: Teams and Google Chat in-session loops and controls).
+
 ## Reply buttons for anyone with access, the harness named in an empty result, and who answered a form (0.7.1, 2026-12-05)
 
 Automated:
