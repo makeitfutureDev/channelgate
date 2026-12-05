@@ -130,7 +130,14 @@ test("every runMessage call site in src/ declares an inline origin", async () =>
       idx = at + 1;
     }
   }
-  assert.ok(callSites >= 5, `expected to find the known runMessage call sites, found ${callSites}`);
+  assert.ok(callSites >= 4, `expected to find the known runMessage call sites, found ${callSites}`);
+  // Slack's foreground turn builds its argument object once and hands it to the shared run step
+  // (`runMessage(runArgs)`), so its origin is pinned where that object is built.
+  const pipeline = await readFile(new URL("slack/message-pipeline.js", root), "utf8");
+  const built = pipeline.indexOf("const runArgs = {");
+  assert.ok(built > 0, "the Slack pipeline builds its run arguments in one object");
+  assert.match(pipeline.slice(built, built + 2500), originRe, "the Slack pipeline's run arguments must declare their origin inline");
+  assert.doesNotMatch(pipeline, /runMessage\((?!runArgs\)|resumedTurnRequest\(runArgs, resumed\)\))/, "every Slack runMessage call passes the origin-carrying run arguments");
 });
 
 // ── Admin outranks auto (owner decision, 2026-08-08) ────────────────────────────
