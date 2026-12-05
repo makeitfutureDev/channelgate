@@ -14,6 +14,8 @@ const { normalizeMessage } = await import("../src/platforms/googlechat/events.js
 const { createIngest } = await import("../src/platforms/ingest.js");
 const { setUser, getChannelEntry } = await import("../src/config/store.js");
 const { resolveSession } = await import("../src/gateway/sessions.js");
+// Delivered answers queue the background memory review; these fixtures are not about it.
+(await import("../src/config/settings.js")).saveSettings({ memoryReviewEvery: 0 });
 
 const fakeAuth = () => ({ token: async () => "tok", reset() {} });
 const row = (n, extra = {}) => ({ id: `spaces/AAA/messages/m${n}`, name: `spaces/AAA/messages/m${n}`, thread: "spaces/AAA/threads/T1",

@@ -37,6 +37,14 @@
   `GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED` holding the 23 registered tools that were in neither —
   and the parity test discovers every module under `src/mcp/tools/` instead of a fixed list of 15.
   Which tools Claude Code runs without a prompt is unchanged.
+- Microsoft Teams and Google Chat: answers there are now followed by the same background memory
+  review Slack has. After a delivered answer the reviewer may save what the conversation taught
+  and posts "🧠 Memory updated — …" in the thread the answer landed in (Settings → memory review
+  interval, model and notice apply as on Slack). Turns on both chat systems also appear in the
+  admin Audit feed as `run_start`, `run_done` and `run_error`, which only Slack turns wrote
+  before, and a refused Slack message is now recorded as `unauthorized_message` like a refused
+  Teams or Google Chat message. Expect memory-review usage rows for Teams and Google Chat
+  conversations; set the interval to 0 to turn the review off.
 - Licensing: a signed license can now name the installation and the license key it is for
   (`installationId`, `keyHash`). A gateway that receives one for another installation or key
   ignores it and says so on the License card; an offline payload for another installation is

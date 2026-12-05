@@ -8708,7 +8708,17 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   the save tool, saves what the model did not, and posts "🧠 Memory updated — …" in the thread
   when it did (Settings toggle) so a wrong save is visible and correctable. Memory activity is
   measured: `memory_saved` (with a review flag), `memory_review`, `memory_review_error` audit
-  events and usage rows with `task_kind = memory_review`. Memory saves never
+  events and usage rows with `task_kind = memory_review`. The review and the run audit events
+  (`run_start`, `run_done`, `run_error`, and `unauthorized_message` for a refused message) are
+  queued and written by ONE core module, `src/gateway/turn-hooks.ts`, which Slack's pipeline and
+  the Microsoft Teams and Google Chat turn both call: a delivered answer on any of the three chat
+  systems is reviewed under the same rules (not a `/clean` thread, not a code channel message
+  outside a thread, not a turn the daemon started for someone) and every foreground turn appears
+  in the Audit feed. On Teams and Google Chat the reviewer reads the thread's earlier messages
+  where the connector can (the same bounded excerpt a fresh session gets) plus the exchange just
+  delivered, and its notice is posted through the connector into the thread the answer landed in.
+  Not yet shared: the self-diagnosis thread a failed live run opens is still Slack-only
+  (`src/gateway/diagnosis.js` posts and links through Slack's client). Memory saves never
   require an approval card, including when the channel uses a custom project working folder; signed
   capability/trusted-principal, allowed-root, action/path, and enablement checks still apply.
   The daemon injects its resolved filesystem + workspace roots into both Claude and Codex gateway

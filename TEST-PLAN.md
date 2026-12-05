@@ -21821,3 +21821,44 @@ off; Apps = approved member with a registered SSH key and no grant, Contact = ad
   is: an admin approves the request from the admin UI's pending approvals, or a manager sends
   "grant SSH access to @person", and the grant then appears in "show SSH access".
 - These cases are defined, not claimed as executed.
+## Shared post-turn hooks: memory review and run audit events on every chat system (INTAKE-1, RUN-5, 2026-12-05)
+
+Automated: `node scripts/run-tests.mjs test/turn-hooks.test.ts test/memory-review.test.js`. The
+regression asserts the exact field shape of `run_start` (`files`, `carried` only when non-zero),
+`run_done` (`costUSD`, `durationMs`) and `run_error` (message plus the named outcome facts, never
+process output); that the review is queued with Slack's rules (a `/clean` thread is reviewed as
+memory off, a code channel message outside a thread is not reviewed, the notice thread rides
+along only when it differs from the session key); that a Google Chat turn through the shared
+ingest logs `run_start` and `run_done`, queues one review whose transcript is the earlier thread
+excerpt plus the delivered exchange, reports a turn in which the model saved memory itself, and
+logs `run_error` with no review when the run fails; that a refused Slack message logs
+`unauthorized_message` with `platform: slack`; and that a review of a namespaced Google Chat
+conversation posts its notice through the connector into the answer's thread and tells the
+reviewer which chat system it is reading. Slack's own events are covered unchanged by
+`test/native-compact.test.js`, `test/inherited-file-commands.test.js`,
+`test/invalid-model-handling.test.js` and `test/menu.test.js`.
+
+Live acceptance (run each case once with Claude and once with Codex as the conversation's
+harness; the reviewer itself always runs on a Claude sign-in, so the harness changes only the
+turn being reviewed):
+- [ ] Google Chat memory review. Fixture: a private QA space with the app added, memory on,
+  Settings → memory review interval 5 and notice on. In a thread, send `@<app> from now on answer
+  me in two sentences at most`. Pass: the answer arrives; within about a minute "🧠 Memory
+  updated — …" is posted in the SAME thread; the channel's `MEMORY.md` holds the
+  preference; the Audit feed shows `run_start`, `run_done` and `memory_review` (saved ≥ 1)
+  for that space, and Usage shows a `memory_review` row for it.
+- [ ] Microsoft Teams memory review. Fixture: a private QA team channel and a QA group chat
+  (flat). Send the same message in each. Pass: as above; in the group chat the notice is posted
+  in the chat itself, not as a reply to an unrelated message.
+- [ ] Nothing to learn. In either fixture send `@<app> thanks`. Pass: an answer, `run_start` and
+  `run_done` rows, and no `memory_review` row or notice.
+- [ ] Failed run. In a QA space pin a model the license does not serve (`/model` → an invalid
+  name, this thread only) and send a request. Pass: the error reply arrives and the Audit feed
+  shows `run_start` then `run_error` with the harness named; no self-diagnosis thread is expected
+  on Teams or Google Chat (still Slack-only).
+- [ ] Refused message (engine-independent: nothing runs). From an account that is not approved,
+  message the app in a Slack DM and in a Google Chat space. Pass: both get the refusal text and
+  the Audit feed shows one `unauthorized_message` row each, with `platform` `slack` and
+  `googlechat`.
+- [ ] Slack unchanged. In a private Slack QA channel repeat the first case. Pass: the same notice
+  and the same `run_start` / `run_done` / `memory_review` rows as before this change.
