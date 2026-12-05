@@ -5,8 +5,7 @@ import { createChatApi, isSpaceName, isThreadName, isUserName, isMessageName, is
 import { replyMenuCard } from "./reply-menu.js";
 import { validateChatCard, routeCardActions } from "./cards.js";
 import { finalizeChatCard, optionListText } from "./card-controls.ts";
-import { buildNameDirectory } from "../format/mentions.js";
-import { normalizeName } from "../../slack/directory.js";
+import { buildNameDirectory, normalizeName } from "../format/mentions.js";
 import { createGoogleChatAgentDirectory } from "./agent-directory.js";
 import { createGoogleChatMemberRoster } from "./member-roster.ts";
 

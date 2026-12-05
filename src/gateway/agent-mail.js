@@ -48,7 +48,7 @@ import { footerText } from "./reply-stats.js";
 import { runMessage } from "./run.js";
 import { deliverResult } from "../platforms/deliver.ts";
 import { startProgress, setAssistantStatus } from "../slack/progress.js";
-import { getDirectory } from "../slack/directory.js";
+import { getDirectory } from "../platforms/mention-directory.ts";
 import { getProgressView } from "../config/settings.js";
 import { runQueue } from "./thread-turn-owner.ts";
 import { slackThreadFor } from "../platforms/thread-keys.ts";

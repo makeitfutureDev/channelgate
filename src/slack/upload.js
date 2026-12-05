@@ -13,7 +13,9 @@ import path from "node:path";
 import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 
-export const MAX_FILE_UPLOAD_BYTES = 25 * 1024 * 1024;
+// One limit for every door a channel file leaves or enters through; the core owns the number.
+import { MAX_FILE_UPLOAD_BYTES } from "../gateway/channel-files.ts";
+export { MAX_FILE_UPLOAD_BYTES };
 
 const API = "https://slack.com/api";
 

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import path from "node:path";
-import { resolveVisiblePath } from "../../slack/file-explorer.js";
+import { resolveVisiblePath } from "../../gateway/channel-files.ts";
 import { isAllowedDownloadUrl } from "./activity.js";
 import { isConversationId } from "./api.js";
 

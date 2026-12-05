@@ -6,7 +6,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { z } from "zod";
 import { channelFileRoot } from "../../gateway/channel-file-root.js";
-import { explorerMounts, MOUNT_SEGMENT, resolveVisiblePath } from "../../slack/file-explorer.js";
+import { explorerMounts, MOUNT_SEGMENT, resolveVisiblePath } from "../../gateway/channel-files.ts";
 
 const MAX_READ_BYTES = 64 * 1024;
 const MAX_SCAN_FILES = 500;

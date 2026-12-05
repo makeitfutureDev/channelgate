@@ -55,7 +55,7 @@ import { getEngine, ENGINES, getProgressView } from "../config/settings.js";
 import { recordUsage } from "./usage.js";
 import { logEvent } from "../util/logger.js";
 import { getDb, toJson, fromJson } from "../db/index.js";
-import { getDirectory } from "../slack/directory.js";
+import { getDirectory } from "../platforms/mention-directory.ts";
 import { mdToMrkdwn } from "../slack/format.js";
 import { deliverResult, postNoticeWithMenu } from "../platforms/deliver.ts";
 import { startProgress } from "../slack/progress.js";
