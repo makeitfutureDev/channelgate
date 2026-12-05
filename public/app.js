@@ -1783,6 +1783,9 @@ function initializeMcpBox(box, { connections = [], "codex-channel": channelCodex
 }
 
 function captureMcpSelection(box) {
+  // Before the first paint the box holds no checkboxes: reading them would store [] and erase the
+  // saved selection the box was initialized with. Only a painted box ("both") reports what is ticked.
+  if (box.dataset.engine !== "both") return;
   let state = mcpBoxState(box);
   for (const list of mcpBoxLists(box)) {
     const visible = [...box.querySelectorAll(`input[type="checkbox"][data-mcp-engine="${list}"]:checked`)].map((input) => input.value);
