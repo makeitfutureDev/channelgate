@@ -1,4 +1,5 @@
-// The session controls Teams and Google Chat share (src/platforms/session-controls.ts): /tasks,
+// The session controls Teams and Google Chat share (the registry's commands, src/gateway/commands.ts,
+// reached through src/platforms/conversation-controls.js, and src/platforms/session-controls.ts): /tasks,
 // /context, /compact, /loop [status|stop], loop arming from a delivered turn, loop cleanup on
 // /stop and /clear — any admitted participant may stop the session's loop AND another person's
 // running or queued request (Slack's stopRunsInChannel rule), while an unapproved person is refused
@@ -12,7 +13,12 @@ ensureTestEnv();
 const { makeInbound } = await import("../src/platforms/inbound.js");
 const { createIngest } = await import("../src/platforms/ingest.js");
 const { createConversationControls } = await import("../src/platforms/conversation-controls.js");
-const { sessionControlCommand, SESSION_CONTROL_COMMAND, LOOP_STOP_HINT, enterConversationLane } = await import("../src/platforms/session-controls.ts");
+const { LOOP_STOP_HINT, enterConversationLane } = await import("../src/platforms/session-controls.ts");
+const { COMMANDS } = await import("../src/gateway/commands.ts");
+// The typed session commands as ingest reaches them: through the registry, over the session's lane.
+const sessionControlCommand = ({ lanes = createConversationControls(), ...input }) => lanes.command(input);
+// What the shared ingest answers as /tasks or /loop [status|stop].
+const SESSION_CONTROL_COMMAND = { test: (text) => ["tasks", "loop"].includes(COMMANDS.parse(text, "platform-ingest")?.name) };
 const { recordSessionContext, readSessionContext } = await import("../src/gateway/session-context.ts");
 const { sessionCommandReplyText } = await import("../src/platforms/command-replies.ts");
 const { CONTROL_COMMAND } = await import("../src/gateway/command-names.ts");
@@ -47,7 +53,6 @@ const teamsMessage = (over = {}) => makeInbound({ platform: "msteams", conversat
 
 test("session control routing: bare and stop forms are controls, a loop request is a turn", () => {
   for (const text of ["/tasks", "/context", "/loop", "/loop status", "/LOOP stop", "/loop stop  "]) {
-    // `/context` is a registry command (gateway/commands.ts); the rest are answered by session-controls.ts.
     assert.equal(SESSION_CONTROL_COMMAND.test(text), text !== "/context", text);
     assert.ok(CONTROL_COMMAND.test(text), `Microsoft Teams routes ${text} as a control`);
     assert.ok(GOOGLE_CHAT_CONTROL_COMMAND.test(text), `Google Chat routes ${text} as a control`);

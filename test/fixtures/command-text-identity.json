@@ -1,0 +1,1694 @@
+{
+  "claude-member 0 | /help": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "claude-member 1 | /HELP": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "claude-member 2 | /help me please": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "claude-member 3 | /help\nsecond line": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "claude-member 4 | /model": {
+    "handled": true,
+    "replies": [
+      "Harness: Claude Code; model: engine default. Harnesses: Claude Code (claude), Codex (codex). Models: <models>."
+    ]
+  },
+  "claude-member 5 | /model claude": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: inherited default."
+    ]
+  },
+  "claude-member 6 | /model sonnet": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: sonnet."
+    ]
+  },
+  "claude-member 7 | /Model  Sonnet": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: Sonnet."
+    ]
+  },
+  "claude-member 8 | /model default": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: inherited default."
+    ]
+  },
+  "claude-member 9 | /model codex": {
+    "handled": true,
+    "replies": [
+      "Session harness: Codex; model: inherited default."
+    ]
+  },
+  "claude-member 10 | /model claude sonnet": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: sonnet."
+    ]
+  },
+  "claude-member 11 | /model claude default": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: inherited default."
+    ]
+  },
+  "claude-member 12 | /model no-such-model": {
+    "handled": true,
+    "replies": [
+      "Use /model [harness] [model|default] with a model belonging to that harness."
+    ]
+  },
+  "claude-member 13 | /model one two three": {
+    "handled": true,
+    "replies": [
+      "Use /model [harness] [model|default] with a model belonging to that harness."
+    ]
+  },
+  "claude-member 14 | /model claude one two": {
+    "handled": true,
+    "replies": [
+      "Use /model [harness] [model|default] with a model belonging to that harness."
+    ]
+  },
+  "claude-member 15 | /license": {
+    "handled": true,
+    "replies": [
+      "License selection: Claude Code. Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "claude-member 16 | /license any": {
+    "handled": true,
+    "replies": [
+      "Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "claude-member 17 | /license default": {
+    "handled": true,
+    "replies": [
+      "Session license: inherited default (Claude Code)."
+    ]
+  },
+  "claude-member 18 | /license no-such-license": {
+    "handled": true,
+    "replies": [
+      "Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "claude-member 19 | /License ANY": {
+    "handled": true,
+    "replies": [
+      "Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "claude-member 20 | /effort": {
+    "handled": true,
+    "replies": [
+      "Effort: engine default. Available: low, medium, high, xhigh."
+    ]
+  },
+  "claude-member 21 | /effort high": {
+    "handled": true,
+    "replies": [
+      "Session effort: high."
+    ]
+  },
+  "claude-member 22 | /Effort HIGH": {
+    "handled": true,
+    "replies": [
+      "Session effort: high."
+    ]
+  },
+  "claude-member 23 | /effort default": {
+    "handled": true,
+    "replies": [
+      "Session effort: inherited default."
+    ]
+  },
+  "claude-member 24 | /effort no-such-effort": {
+    "handled": true,
+    "replies": [
+      "Choose an effort from: low, medium, high, xhigh, default."
+    ]
+  },
+  "claude-member 25 | /harnesses": {
+    "handled": true,
+    "replies": [
+      "Approved here: every harness and license (no restriction).\nOnly an organization admin can change this list."
+    ]
+  },
+  "claude-member 26 | /harnesses all": {
+    "handled": true,
+    "replies": [
+      "Only organization admins can change this channel's approved harnesses."
+    ]
+  },
+  "claude-member 27 | /harnesses harness:claude": {
+    "handled": true,
+    "replies": [
+      "Only organization admins can change this channel's approved harnesses."
+    ]
+  },
+  "claude-member 28 | /harnesses nope": {
+    "handled": true,
+    "replies": [
+      "Only organization admins can change this channel's approved harnesses."
+    ]
+  },
+  "claude-member 29 | /compact": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-member 30 | /Compact": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-member 31 | /compact  ": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-member 32 | /compact keep the plan": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-member 33 | /tasks": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: nothing.\n\n🔁 Loop: none.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "claude-member 34 | /TASKS now": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: nothing.\n\n🔁 Loop: none.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "claude-member 35 | /loop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead."
+    ]
+  },
+  "claude-member 36 | /loop status": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead."
+    ]
+  },
+  "claude-member 37 | /LOOP Stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "claude-member 38 | /loop stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "claude-member 39 | /loop stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "claude-member 40 | /loop 5m check the deploy": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-member 41 | /loop stop now": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-member 42 | /helps": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-member 43 | /models": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-member 44 | /tasksx": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-member 45 | /looping": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-member 46 | help": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-member 47 | please /help": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-admin 0 | /help": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "claude-admin 1 | /HELP": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "claude-admin 2 | /help me please": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "claude-admin 3 | /help\nsecond line": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "claude-admin 4 | /model": {
+    "handled": true,
+    "replies": [
+      "Harness: Claude Code; model: engine default. Harnesses: Claude Code (claude), Codex (codex). Models: <models>."
+    ]
+  },
+  "claude-admin 5 | /model claude": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: inherited default."
+    ]
+  },
+  "claude-admin 6 | /model sonnet": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: sonnet."
+    ]
+  },
+  "claude-admin 7 | /Model  Sonnet": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: Sonnet."
+    ]
+  },
+  "claude-admin 8 | /model default": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: inherited default."
+    ]
+  },
+  "claude-admin 9 | /model codex": {
+    "handled": true,
+    "replies": [
+      "Session harness: Codex; model: inherited default."
+    ]
+  },
+  "claude-admin 10 | /model claude sonnet": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: sonnet."
+    ]
+  },
+  "claude-admin 11 | /model claude default": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: inherited default."
+    ]
+  },
+  "claude-admin 12 | /model no-such-model": {
+    "handled": true,
+    "replies": [
+      "Use /model [harness] [model|default] with a model belonging to that harness."
+    ]
+  },
+  "claude-admin 13 | /model one two three": {
+    "handled": true,
+    "replies": [
+      "Use /model [harness] [model|default] with a model belonging to that harness."
+    ]
+  },
+  "claude-admin 14 | /model claude one two": {
+    "handled": true,
+    "replies": [
+      "Use /model [harness] [model|default] with a model belonging to that harness."
+    ]
+  },
+  "claude-admin 15 | /license": {
+    "handled": true,
+    "replies": [
+      "License selection: Claude Code. Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "claude-admin 16 | /license any": {
+    "handled": true,
+    "replies": [
+      "Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "claude-admin 17 | /license default": {
+    "handled": true,
+    "replies": [
+      "Session license: inherited default (Claude Code)."
+    ]
+  },
+  "claude-admin 18 | /license no-such-license": {
+    "handled": true,
+    "replies": [
+      "Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "claude-admin 19 | /License ANY": {
+    "handled": true,
+    "replies": [
+      "Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "claude-admin 20 | /effort": {
+    "handled": true,
+    "replies": [
+      "Effort: engine default. Available: low, medium, high, xhigh."
+    ]
+  },
+  "claude-admin 21 | /effort high": {
+    "handled": true,
+    "replies": [
+      "Session effort: high."
+    ]
+  },
+  "claude-admin 22 | /Effort HIGH": {
+    "handled": true,
+    "replies": [
+      "Session effort: high."
+    ]
+  },
+  "claude-admin 23 | /effort default": {
+    "handled": true,
+    "replies": [
+      "Session effort: inherited default."
+    ]
+  },
+  "claude-admin 24 | /effort no-such-effort": {
+    "handled": true,
+    "replies": [
+      "Choose an effort from: low, medium, high, xhigh, default."
+    ]
+  },
+  "claude-admin 25 | /harnesses": {
+    "handled": true,
+    "replies": [
+      "Approved here: every harness and license (no restriction).\nEntries an admin can approve (pass them to `/harnesses <entry>, <entry>…` or `/harnesses all`):\n- `harness:claude` — Claude Code (any license)\n- `harness:codex` — Codex (any license)\n- `claude` — Claude Code · Default sign-in\n- `codex` — Codex · Default sign-in\n- `codex-channel` — Codex · Codex (channel account)\n- `codex-eu` — Codex · Codex EU\n- `claude-bedrock` — Claude Code · Claude Extra\n- `qwen` — Claude Code · Qwen (Claude Code)\n- `qwen-eu` — Claude Code · Qwen EU (Claude Code)"
+    ]
+  },
+  "claude-admin 26 | /harnesses all": {
+    "handled": true,
+    "replies": [
+      "Channel isn't set up yet — send a normal message first."
+    ]
+  },
+  "claude-admin 27 | /harnesses harness:claude": {
+    "handled": true,
+    "replies": [
+      "Channel isn't set up yet — send a normal message first."
+    ]
+  },
+  "claude-admin 28 | /harnesses nope": {
+    "handled": true,
+    "replies": [
+      "Nothing was changed: \"nope\" is not an entry I can approve (unknown, or a name more than one license carries). Use one of:\n- `harness:claude` — Claude Code (any license)\n- `harness:codex` — Codex (any license)\n- `claude` — Claude Code · Default sign-in\n- `codex` — Codex · Default sign-in\n- `codex-channel` — Codex · Codex (channel account)\n- `codex-eu` — Codex · Codex EU\n- `claude-bedrock` — Claude Code · Claude Extra\n- `qwen` — Claude Code · Qwen (Claude Code)\n- `qwen-eu` — Claude Code · Qwen EU (Claude Code)"
+    ]
+  },
+  "claude-admin 29 | /compact": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-admin 30 | /Compact": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-admin 31 | /compact  ": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-admin 32 | /compact keep the plan": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-admin 33 | /tasks": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: nothing.\n\n🔁 Loop: none.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "claude-admin 34 | /TASKS now": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: nothing.\n\n🔁 Loop: none.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "claude-admin 35 | /loop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead."
+    ]
+  },
+  "claude-admin 36 | /loop status": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead."
+    ]
+  },
+  "claude-admin 37 | /LOOP Stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "claude-admin 38 | /loop stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "claude-admin 39 | /loop stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "claude-admin 40 | /loop 5m check the deploy": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-admin 41 | /loop stop now": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-admin 42 | /helps": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-admin 43 | /models": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-admin 44 | /tasksx": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-admin 45 | /looping": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-admin 46 | help": {
+    "handled": false,
+    "replies": []
+  },
+  "claude-admin 47 | please /help": {
+    "handled": false,
+    "replies": []
+  },
+  "codex-member 0 | /help": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "codex-member 1 | /HELP": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "codex-member 2 | /help me please": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "codex-member 3 | /help\nsecond line": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "codex-member 4 | /model": {
+    "handled": true,
+    "replies": [
+      "Harness: Codex; model: engine default. Harnesses: Claude Code (claude), Codex (codex). Models: <models>."
+    ]
+  },
+  "codex-member 5 | /model claude": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: inherited default."
+    ]
+  },
+  "codex-member 6 | /model sonnet": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: sonnet."
+    ]
+  },
+  "codex-member 7 | /Model  Sonnet": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: Sonnet."
+    ]
+  },
+  "codex-member 8 | /model default": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: inherited default."
+    ]
+  },
+  "codex-member 9 | /model codex": {
+    "handled": true,
+    "replies": [
+      "Session harness: Codex; model: inherited default."
+    ]
+  },
+  "codex-member 10 | /model claude sonnet": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: sonnet."
+    ]
+  },
+  "codex-member 11 | /model claude default": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: inherited default."
+    ]
+  },
+  "codex-member 12 | /model no-such-model": {
+    "handled": true,
+    "replies": [
+      "Use /model [harness] [model|default] with a model belonging to that harness."
+    ]
+  },
+  "codex-member 13 | /model one two three": {
+    "handled": true,
+    "replies": [
+      "Use /model [harness] [model|default] with a model belonging to that harness."
+    ]
+  },
+  "codex-member 14 | /model claude one two": {
+    "handled": true,
+    "replies": [
+      "Use /model [harness] [model|default] with a model belonging to that harness."
+    ]
+  },
+  "codex-member 15 | /license": {
+    "handled": true,
+    "replies": [
+      "License selection: Claude Code. Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "codex-member 16 | /license any": {
+    "handled": true,
+    "replies": [
+      "Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "codex-member 17 | /license default": {
+    "handled": true,
+    "replies": [
+      "Session license: inherited default (Codex)."
+    ]
+  },
+  "codex-member 18 | /license no-such-license": {
+    "handled": true,
+    "replies": [
+      "Codex has a single license here, so there is nothing to choose."
+    ]
+  },
+  "codex-member 19 | /License ANY": {
+    "handled": true,
+    "replies": [
+      "Codex has a single license here, so there is nothing to choose."
+    ]
+  },
+  "codex-member 20 | /effort": {
+    "handled": true,
+    "replies": [
+      "Effort: engine default. Available: none, low, medium, high, xhigh, max, ultra."
+    ]
+  },
+  "codex-member 21 | /effort high": {
+    "handled": true,
+    "replies": [
+      "Session effort: high."
+    ]
+  },
+  "codex-member 22 | /Effort HIGH": {
+    "handled": true,
+    "replies": [
+      "Session effort: high."
+    ]
+  },
+  "codex-member 23 | /effort default": {
+    "handled": true,
+    "replies": [
+      "Session effort: inherited default."
+    ]
+  },
+  "codex-member 24 | /effort no-such-effort": {
+    "handled": true,
+    "replies": [
+      "Choose an effort from: none, low, medium, high, xhigh, max, ultra, default."
+    ]
+  },
+  "codex-member 25 | /harnesses": {
+    "handled": true,
+    "replies": [
+      "Approved here: every harness and license (no restriction).\nOnly an organization admin can change this list."
+    ]
+  },
+  "codex-member 26 | /harnesses all": {
+    "handled": true,
+    "replies": [
+      "Only organization admins can change this channel's approved harnesses."
+    ]
+  },
+  "codex-member 27 | /harnesses harness:claude": {
+    "handled": true,
+    "replies": [
+      "Only organization admins can change this channel's approved harnesses."
+    ]
+  },
+  "codex-member 28 | /harnesses nope": {
+    "handled": true,
+    "replies": [
+      "Only organization admins can change this channel's approved harnesses."
+    ]
+  },
+  "codex-member 29 | /compact": {
+    "handled": true,
+    "replies": [
+      "Codex doesn’t support /compact. Use /clear to start this session fresh."
+    ]
+  },
+  "codex-member 30 | /Compact": {
+    "handled": true,
+    "replies": [
+      "Codex doesn’t support /compact. Use /clear to start this session fresh."
+    ]
+  },
+  "codex-member 31 | /compact  ": {
+    "handled": true,
+    "replies": [
+      "Codex doesn’t support /compact. Use /clear to start this session fresh."
+    ]
+  },
+  "codex-member 32 | /compact keep the plan": {
+    "handled": false,
+    "replies": []
+  },
+  "codex-member 33 | /tasks": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: nothing.\n\n🔁 Loop: none.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "codex-member 34 | /TASKS now": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: nothing.\n\n🔁 Loop: none.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "codex-member 35 | /loop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead."
+    ]
+  },
+  "codex-member 36 | /loop status": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead."
+    ]
+  },
+  "codex-member 37 | /LOOP Stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "codex-member 38 | /loop stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "codex-member 39 | /loop stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "codex-member 40 | /loop 5m check the deploy": {
+    "handled": false,
+    "replies": []
+  },
+  "codex-member 41 | /loop stop now": {
+    "handled": false,
+    "replies": []
+  },
+  "codex-member 42 | /helps": {
+    "handled": false,
+    "replies": []
+  },
+  "codex-member 43 | /models": {
+    "handled": false,
+    "replies": []
+  },
+  "codex-member 44 | /tasksx": {
+    "handled": false,
+    "replies": []
+  },
+  "codex-member 45 | /looping": {
+    "handled": false,
+    "replies": []
+  },
+  "codex-member 46 | help": {
+    "handled": false,
+    "replies": []
+  },
+  "codex-member 47 | please /help": {
+    "handled": false,
+    "replies": []
+  },
+  "default-member 0 | /help": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "default-member 1 | /HELP": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "default-member 2 | /help me please": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "default-member 3 | /help\nsecond line": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "default-member 4 | /model": {
+    "handled": true,
+    "replies": [
+      "Harness: Claude Code; model: engine default. Harnesses: Claude Code (claude), Codex (codex). Models: <models>."
+    ]
+  },
+  "default-member 5 | /model claude": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: inherited default."
+    ]
+  },
+  "default-member 6 | /model sonnet": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: sonnet."
+    ]
+  },
+  "default-member 7 | /Model  Sonnet": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: Sonnet."
+    ]
+  },
+  "default-member 8 | /model default": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: inherited default."
+    ]
+  },
+  "default-member 9 | /model codex": {
+    "handled": true,
+    "replies": [
+      "Session harness: Codex; model: inherited default."
+    ]
+  },
+  "default-member 10 | /model claude sonnet": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: sonnet."
+    ]
+  },
+  "default-member 11 | /model claude default": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: inherited default."
+    ]
+  },
+  "default-member 12 | /model no-such-model": {
+    "handled": true,
+    "replies": [
+      "Use /model [harness] [model|default] with a model belonging to that harness."
+    ]
+  },
+  "default-member 13 | /model one two three": {
+    "handled": true,
+    "replies": [
+      "Use /model [harness] [model|default] with a model belonging to that harness."
+    ]
+  },
+  "default-member 14 | /model claude one two": {
+    "handled": true,
+    "replies": [
+      "Use /model [harness] [model|default] with a model belonging to that harness."
+    ]
+  },
+  "default-member 15 | /license": {
+    "handled": true,
+    "replies": [
+      "License selection: Claude Code. Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "default-member 16 | /license any": {
+    "handled": true,
+    "replies": [
+      "Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "default-member 17 | /license default": {
+    "handled": true,
+    "replies": [
+      "Session license: inherited default (Claude Code)."
+    ]
+  },
+  "default-member 18 | /license no-such-license": {
+    "handled": true,
+    "replies": [
+      "Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "default-member 19 | /License ANY": {
+    "handled": true,
+    "replies": [
+      "Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "default-member 20 | /effort": {
+    "handled": true,
+    "replies": [
+      "Effort: engine default. Available: low, medium, high, xhigh."
+    ]
+  },
+  "default-member 21 | /effort high": {
+    "handled": true,
+    "replies": [
+      "Session effort: high."
+    ]
+  },
+  "default-member 22 | /Effort HIGH": {
+    "handled": true,
+    "replies": [
+      "Session effort: high."
+    ]
+  },
+  "default-member 23 | /effort default": {
+    "handled": true,
+    "replies": [
+      "Session effort: inherited default."
+    ]
+  },
+  "default-member 24 | /effort no-such-effort": {
+    "handled": true,
+    "replies": [
+      "Choose an effort from: low, medium, high, xhigh, default."
+    ]
+  },
+  "default-member 25 | /harnesses": {
+    "handled": true,
+    "replies": [
+      "Approved here: every harness and license (no restriction).\nOnly an organization admin can change this list."
+    ]
+  },
+  "default-member 26 | /harnesses all": {
+    "handled": true,
+    "replies": [
+      "Only organization admins can change this channel's approved harnesses."
+    ]
+  },
+  "default-member 27 | /harnesses harness:claude": {
+    "handled": true,
+    "replies": [
+      "Only organization admins can change this channel's approved harnesses."
+    ]
+  },
+  "default-member 28 | /harnesses nope": {
+    "handled": true,
+    "replies": [
+      "Only organization admins can change this channel's approved harnesses."
+    ]
+  },
+  "default-member 29 | /compact": {
+    "handled": false,
+    "replies": []
+  },
+  "default-member 30 | /Compact": {
+    "handled": false,
+    "replies": []
+  },
+  "default-member 31 | /compact  ": {
+    "handled": false,
+    "replies": []
+  },
+  "default-member 32 | /compact keep the plan": {
+    "handled": false,
+    "replies": []
+  },
+  "default-member 33 | /tasks": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: nothing.\n\n🔁 Loop: none.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "default-member 34 | /TASKS now": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: nothing.\n\n🔁 Loop: none.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "default-member 35 | /loop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead."
+    ]
+  },
+  "default-member 36 | /loop status": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead."
+    ]
+  },
+  "default-member 37 | /LOOP Stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "default-member 38 | /loop stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "default-member 39 | /loop stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "default-member 40 | /loop 5m check the deploy": {
+    "handled": false,
+    "replies": []
+  },
+  "default-member 41 | /loop stop now": {
+    "handled": false,
+    "replies": []
+  },
+  "default-member 42 | /helps": {
+    "handled": false,
+    "replies": []
+  },
+  "default-member 43 | /models": {
+    "handled": false,
+    "replies": []
+  },
+  "default-member 44 | /tasksx": {
+    "handled": false,
+    "replies": []
+  },
+  "default-member 45 | /looping": {
+    "handled": false,
+    "replies": []
+  },
+  "default-member 46 | help": {
+    "handled": false,
+    "replies": []
+  },
+  "default-member 47 | please /help": {
+    "handled": false,
+    "replies": []
+  },
+  "pinned-model 0 | /help": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "pinned-model 1 | /HELP": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "pinned-model 2 | /help me please": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "pinned-model 3 | /help\nsecond line": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "pinned-model 4 | /model": {
+    "handled": true,
+    "replies": [
+      "Harness: Claude Code; model: sonnet. Harnesses: Claude Code (claude), Codex (codex). Models: <models>."
+    ]
+  },
+  "pinned-model 5 | /model claude": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: inherited default."
+    ]
+  },
+  "pinned-model 6 | /model sonnet": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: sonnet."
+    ]
+  },
+  "pinned-model 7 | /Model  Sonnet": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: Sonnet."
+    ]
+  },
+  "pinned-model 8 | /model default": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: inherited default."
+    ]
+  },
+  "pinned-model 9 | /model codex": {
+    "handled": true,
+    "replies": [
+      "Session harness: Codex; model: inherited default."
+    ]
+  },
+  "pinned-model 10 | /model claude sonnet": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: sonnet."
+    ]
+  },
+  "pinned-model 11 | /model claude default": {
+    "handled": true,
+    "replies": [
+      "Session harness: Claude Code; model: inherited default."
+    ]
+  },
+  "pinned-model 12 | /model no-such-model": {
+    "handled": true,
+    "replies": [
+      "Use /model [harness] [model|default] with a model belonging to that harness."
+    ]
+  },
+  "pinned-model 13 | /model one two three": {
+    "handled": true,
+    "replies": [
+      "Use /model [harness] [model|default] with a model belonging to that harness."
+    ]
+  },
+  "pinned-model 14 | /model claude one two": {
+    "handled": true,
+    "replies": [
+      "Use /model [harness] [model|default] with a model belonging to that harness."
+    ]
+  },
+  "pinned-model 15 | /license": {
+    "handled": true,
+    "replies": [
+      "License selection: Claude Code. Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "pinned-model 16 | /license any": {
+    "handled": true,
+    "replies": [
+      "Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "pinned-model 17 | /license default": {
+    "handled": true,
+    "replies": [
+      "Session license: inherited default (Claude Code)."
+    ]
+  },
+  "pinned-model 18 | /license no-such-license": {
+    "handled": true,
+    "replies": [
+      "Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "pinned-model 19 | /License ANY": {
+    "handled": true,
+    "replies": [
+      "Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "pinned-model 20 | /effort": {
+    "handled": true,
+    "replies": [
+      "Effort: high. Available: low, medium, high, xhigh."
+    ]
+  },
+  "pinned-model 21 | /effort high": {
+    "handled": true,
+    "replies": [
+      "Session effort: high."
+    ]
+  },
+  "pinned-model 22 | /Effort HIGH": {
+    "handled": true,
+    "replies": [
+      "Session effort: high."
+    ]
+  },
+  "pinned-model 23 | /effort default": {
+    "handled": true,
+    "replies": [
+      "Session effort: inherited default."
+    ]
+  },
+  "pinned-model 24 | /effort no-such-effort": {
+    "handled": true,
+    "replies": [
+      "Choose an effort from: low, medium, high, xhigh, default."
+    ]
+  },
+  "pinned-model 25 | /harnesses": {
+    "handled": true,
+    "replies": [
+      "Approved here: every harness and license (no restriction).\nOnly an organization admin can change this list."
+    ]
+  },
+  "pinned-model 26 | /harnesses all": {
+    "handled": true,
+    "replies": [
+      "Only organization admins can change this channel's approved harnesses."
+    ]
+  },
+  "pinned-model 27 | /harnesses harness:claude": {
+    "handled": true,
+    "replies": [
+      "Only organization admins can change this channel's approved harnesses."
+    ]
+  },
+  "pinned-model 28 | /harnesses nope": {
+    "handled": true,
+    "replies": [
+      "Only organization admins can change this channel's approved harnesses."
+    ]
+  },
+  "pinned-model 29 | /compact": {
+    "handled": false,
+    "replies": []
+  },
+  "pinned-model 30 | /Compact": {
+    "handled": false,
+    "replies": []
+  },
+  "pinned-model 31 | /compact  ": {
+    "handled": false,
+    "replies": []
+  },
+  "pinned-model 32 | /compact keep the plan": {
+    "handled": false,
+    "replies": []
+  },
+  "pinned-model 33 | /tasks": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: nothing.\n\n🔁 Loop: none.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "pinned-model 34 | /TASKS now": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: nothing.\n\n🔁 Loop: none.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "pinned-model 35 | /loop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead."
+    ]
+  },
+  "pinned-model 36 | /loop status": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead."
+    ]
+  },
+  "pinned-model 37 | /LOOP Stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "pinned-model 38 | /loop stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "pinned-model 39 | /loop stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "pinned-model 40 | /loop 5m check the deploy": {
+    "handled": false,
+    "replies": []
+  },
+  "pinned-model 41 | /loop stop now": {
+    "handled": false,
+    "replies": []
+  },
+  "pinned-model 42 | /helps": {
+    "handled": false,
+    "replies": []
+  },
+  "pinned-model 43 | /models": {
+    "handled": false,
+    "replies": []
+  },
+  "pinned-model 44 | /tasksx": {
+    "handled": false,
+    "replies": []
+  },
+  "pinned-model 45 | /looping": {
+    "handled": false,
+    "replies": []
+  },
+  "pinned-model 46 | help": {
+    "handled": false,
+    "replies": []
+  },
+  "pinned-model 47 | please /help": {
+    "handled": false,
+    "replies": []
+  },
+  "busy 0 | /help": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "busy 1 | /HELP": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "busy 2 | /help me please": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "busy 3 | /help\nsecond line": {
+    "handled": true,
+    "replies": [
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+    ]
+  },
+  "busy 4 | /model": {
+    "handled": true,
+    "replies": [
+      "Harness: Claude Code; model: engine default. Harnesses: Claude Code (claude), Codex (codex). Models: <models>."
+    ]
+  },
+  "busy 5 | /model claude": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 6 | /model sonnet": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 7 | /Model  Sonnet": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 8 | /model default": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 9 | /model codex": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 10 | /model claude sonnet": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 11 | /model claude default": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 12 | /model no-such-model": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 13 | /model one two three": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 14 | /model claude one two": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 15 | /license": {
+    "handled": true,
+    "replies": [
+      "License selection: Claude Code. Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "busy 16 | /license any": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 17 | /license default": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 18 | /license no-such-license": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 19 | /License ANY": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 20 | /effort": {
+    "handled": true,
+    "replies": [
+      "Effort: engine default. Available: low, medium, high, xhigh."
+    ]
+  },
+  "busy 21 | /effort high": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 22 | /Effort HIGH": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 23 | /effort default": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 24 | /effort no-such-effort": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy 25 | /harnesses": {
+    "handled": true,
+    "replies": [
+      "Approved here: every harness and license (no restriction).\nOnly an organization admin can change this list."
+    ]
+  },
+  "busy 26 | /harnesses all": {
+    "handled": true,
+    "replies": [
+      "Only organization admins can change this channel's approved harnesses."
+    ]
+  },
+  "busy 27 | /harnesses harness:claude": {
+    "handled": true,
+    "replies": [
+      "Only organization admins can change this channel's approved harnesses."
+    ]
+  },
+  "busy 28 | /harnesses nope": {
+    "handled": true,
+    "replies": [
+      "Only organization admins can change this channel's approved harnesses."
+    ]
+  },
+  "busy 29 | /compact": {
+    "handled": false,
+    "replies": []
+  },
+  "busy 30 | /Compact": {
+    "handled": false,
+    "replies": []
+  },
+  "busy 31 | /compact  ": {
+    "handled": false,
+    "replies": []
+  },
+  "busy 32 | /compact keep the plan": {
+    "handled": false,
+    "replies": []
+  },
+  "busy 33 | /tasks": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: 2 requests (including another person’s).\n\n🔁 Loop: none.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "busy 34 | /TASKS now": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: 2 requests (including another person’s).\n\n🔁 Loop: none.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "busy 35 | /loop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead."
+    ]
+  },
+  "busy 36 | /loop status": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead."
+    ]
+  },
+  "busy 37 | /LOOP Stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "busy 38 | /loop stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "busy 39 | /loop stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  },
+  "busy 40 | /loop 5m check the deploy": {
+    "handled": false,
+    "replies": []
+  },
+  "busy 41 | /loop stop now": {
+    "handled": false,
+    "replies": []
+  },
+  "busy 42 | /helps": {
+    "handled": false,
+    "replies": []
+  },
+  "busy 43 | /models": {
+    "handled": false,
+    "replies": []
+  },
+  "busy 44 | /tasksx": {
+    "handled": false,
+    "replies": []
+  },
+  "busy 45 | /looping": {
+    "handled": false,
+    "replies": []
+  },
+  "busy 46 | help": {
+    "handled": false,
+    "replies": []
+  },
+  "busy 47 | please /help": {
+    "handled": false,
+    "replies": []
+  },
+  "busy-own 0 | /tasks": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: 1 request (yours).\n\n🔁 Loop: none.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "busy-own 1 | /effort high": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy-own 2 | /model sonnet": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy-own 3 | /license any": {
+    "handled": true,
+    "replies": [
+      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+    ]
+  },
+  "busy-own 4 | /model": {
+    "handled": true,
+    "replies": [
+      "Harness: Claude Code; model: engine default. Harnesses: Claude Code (claude), Codex (codex). Models: <models>."
+    ]
+  },
+  "busy-own 5 | /effort": {
+    "handled": true,
+    "replies": [
+      "Effort: engine default. Available: low, medium, high, xhigh."
+    ]
+  },
+  "busy-own 6 | /license": {
+    "handled": true,
+    "replies": [
+      "License selection: Claude Code. Claude Code has a single license here, so there is nothing to choose."
+    ]
+  },
+  "looping 0 | /tasks": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: nothing.\n\n🔁 Loop (self-paced): next tick <when> · 24 ticks left · started by you — “watching the deploy”.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "looping 1 | /loop": {
+    "handled": true,
+    "replies": [
+      "🔁 Loop (self-paced): next tick <when> · 24 ticks left · started by you — “watching the deploy”.\n\nEnd it with `/loop stop` in this session (mention me outside a personal chat); `/stop` also ends it."
+    ]
+  },
+  "looping 2 | /loop status": {
+    "handled": true,
+    "replies": [
+      "🔁 Loop (self-paced): next tick <when> · 24 ticks left · started by you — “watching the deploy”.\n\nEnd it with `/loop stop` in this session (mention me outside a personal chat); `/stop` also ends it."
+    ]
+  },
+  "looping 3 | /loop stop": {
+    "handled": true,
+    "replies": [
+      "🔁 Loop stopped — removed 1 pending loop tick; no further ticks are scheduled."
+    ]
+  },
+  "looping 4 | /loop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead."
+    ]
+  },
+  "looping 5 | /tasks": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: nothing.\n\n🔁 Loop: none.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "looping-other 0 | /tasks": {
+    "handled": true,
+    "replies": [
+      "**Pending tasks in this session**\n\n▶️ Running: nothing.\n\n⏳ Queued: nothing.\n\n🔁 Loop (self-paced): next tick <when> · 24 ticks left · started by another participant — “watching the deploy”.\n\nControls: `/stop` stops this session’s running and queued work and its loop; `/loop stop` ends only the loop; `/jobs` lists background jobs. Anyone who may talk here may stop the session’s work, whoever asked for it."
+    ]
+  },
+  "looping-other 1 | /loop": {
+    "handled": true,
+    "replies": [
+      "🔁 Loop (self-paced): next tick <when> · 24 ticks left · started by another participant — “watching the deploy”.\n\nEnd it with `/loop stop` in this session (mention me outside a personal chat); `/stop` also ends it."
+    ]
+  },
+  "looping-other 2 | /loop stop": {
+    "handled": true,
+    "replies": [
+      "🔁 Loop stopped — removed 1 pending loop tick; no further ticks are scheduled."
+    ]
+  },
+  "looping-other 3 | /loop stop": {
+    "handled": true,
+    "replies": [
+      "No loop is running in this session."
+    ]
+  }
+}

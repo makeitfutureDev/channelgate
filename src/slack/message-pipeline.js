@@ -17,7 +17,7 @@ import { assertEngineSelectable } from "../engines/selection.js";
 // processMessageEvent takes an explicit { botUserId, teamId } context instead of closing over
 // connectAndWire scope, so the whole turn path is reachable by tests. app.js owns the Bolt app
 // and event registrations and delegates here; this module must never import ./app.js.
-import { dispatchChatFeature, dispatchMessageText } from "../gateway/chat-feature.ts";
+import { dispatchMessageText } from "../gateway/chat-feature.ts";
 import { SHARED_PERSONAL_COMMAND } from "../gateway/personal-commands.ts";
 import { privateReplyFor } from "../platforms/private-reply.ts";
 import { asConnector } from "../platforms/notify.js";
@@ -83,7 +83,6 @@ import { getDirectory } from "./directory.js";
 import { listConversationMemberIds } from "./members.js";
 
 import { buildMenuCard } from "./menu.js";
-import { HELP_TEXT } from "./help.js";
 import { formatAppContextProvenance } from "./app-context.js";
 import { isIgnorable, isPendingCommand, isStopCommand, mentionsBot, parseNextCommand, parseSlashCommand, parseSudoCommand, SLACK_MENTION_RE, stripMentions } from "./message-normalize.js";
 export { isIgnorable, isStopCommand, mentionsBot, parseSlashCommand, stripMentions } from "./message-normalize.js";
@@ -190,6 +189,8 @@ function retireQuestionCards(client, records) {
 // the thread's clear-generation, so even a run that unwinds AFTER it cannot re-save over it).
 function threadLane(client, { channelId, slug, threadKey, actor }) {
   const runKey = `${slug}::${threadKey}`;
+  // The first handle holds the thread; the rest wait behind it in the same queue.
+  const view = (handle) => ({ author: handle.authorId || "", kind: handle.loop ? "loop" : "turn" });
   return {
     workCount: async () => runQueue.count(runKey),
     // A thread is cleared without waiting for its work to end, so it has no clearing state, and
@@ -209,7 +210,30 @@ function threadLane(client, { channelId, slug, threadKey, actor }) {
       clearStoppedTurn(slug, threadKey);
       abortPooled(runKey); // evict an IDLE warm session too (no active run)
     },
+    work: () => ({ active: runQueue.handles(runKey).slice(0, 1).map(view), clearing: false }),
+    async waiting() {
+      const queued = runQueue.handles(runKey).slice(1).map(view);
+      return { count: queued.length, authors: queued.map((job) => job.author) };
+    },
+    // `/loop stop`: the pending ticks durably, then a tick running or waiting in the thread's
+    // queue (the scheduler marks it skipped); a person's request keeps running.
+    stopLoopTicks() {
+      const dropped = stopThreadLoops(channelId, threadKey);
+      for (const handle of runQueue.handles(runKey)) {
+        if (!handle.loop) continue;
+        handle.aborted = true;
+        handle.controller?.abort();
+      }
+      return dropped;
+    },
   };
+}
+
+// A typed command of this thread. Text the registry declines for a name it serves (`/loop 5m
+// <task>` asks the harness for its own loop) is an ordinary message, not a command.
+function threadSlashCommand(text) {
+  const command = parseSlashCommand(text);
+  return command && !COMMANDS.declines({ name: command.cmd, arg: command.arg }, "slack-pipeline") ? command : null;
 }
 
 // Abort in-flight runs in a channel/DM. When `threadKey` is given, only the run in that one thread
@@ -856,7 +880,7 @@ const slackMessages = {
     if (!questionSubmissionId && !syntheticFork && !queuedForkHandle) event = await hydrateSlackMessage(event, client, {
       includeThreadFiles: async (message) => {
         const text = stripMentions(message.text, botUserId);
-        const command = parseSlashCommand(text);
+        const command = threadSlashCommand(text);
         // Recognized controls, including native /compact, never recover earlier thread files.
         // Compaction operates on the existing native history, not attachments.
         if (command?.cmd === "sudo") {
@@ -984,32 +1008,33 @@ const slackMessages = {
     }
 
     // In-thread control commands (/clear, /model, /effort, /context, /pending, /help, /compact).
-    const parsedCommand = !syntheticFork && !sudo ? parseSlashCommand(prompt) : null;
+    const parsedCommand = !syntheticFork && !sudo ? threadSlashCommand(prompt) : null;
     // Compaction remains a native history operation even with fresh attachments.
     const sc = files.length === 0 || parsedCommand?.cmd === "compact" ? parsedCommand : null;
-    // /compact is a real command only on engines that declare supports.compact — judged against
-    // the THREAD's effective engine (override → session-born → channel → gateway default), never
-    // the gateway default alone: a Codex thread under a Claude-default gateway must not receive
-    // "/compact" as a raw prompt, and a Claude thread under a Codex default must not have it
-    // swallowed.
-    let compactPassthrough = false;
-    if (sc && sc.cmd === "compact") {
-      compactPassthrough = engineSupports(await resolveThreadEngine(entry.slug, threadKey, meta), "compact");
-      // The slash parser is case-insensitive; the CLI and native-command guard require lowercase.
-      // Normalize before both durable acceptance and dispatch so recovery sees the same command.
-      if (compactPassthrough) prompt = "/compact" + (sc.arg ? " " + sc.arg : "");
-    }
+    // The commands declared once in the registry (gateway/commands.ts): /help, /clear, /context,
+    // /tasks, /loop [status|stop], /harnesses, /model (the registry says "this surface's own
+    // picker" and the wizard below is that picker) and the /compact refusal. This path hands
+    // over the thread's lane and words the answers (command-replies.ts).
+    const reply = (t) => client.chat.postMessage({ channel: event.channel, ...threadOpts, text: t });
+    if (sc && await COMMANDS.dispatch({ name: sc.cmd, arg: sc.arg }, { intake: "slack-pipeline", channelId: event.channel, slug: entry.slug,
+      sessionKey: threadKey, actor: event.user, isAdmin: authorIsAdmin, meta, nativeRuntimePicker: true,
+      lane: threadLane(client, { channelId: event.channel, slug: entry.slug, threadKey, actor: event.user }) },
+    async (described) => {
+      if (described.kind === "model-picker") { await postModelWizard(client, { channel: event.channel, threadTs: threadKey, meta }); return; }
+      const text = slackCommandReplyText(described);
+      if (text) await reply(text);
+    })) return;
+    // /compact is a real command only on engines that declare supports.compact — the registry
+    // judges it against the THREAD's effective engine (override → session-born → channel →
+    // gateway default), never the gateway default alone, and passes it on only then: a Codex
+    // thread under a Claude-default gateway must not receive "/compact" as a raw prompt, and a
+    // Claude thread under a Codex default must not have it swallowed.
+    // The slash parser is case-insensitive; the CLI and native-command guard require lowercase.
+    // Normalize before both durable acceptance and dispatch so recovery sees the same command.
+    const compactPassthrough = sc?.cmd === "compact";
+    if (compactPassthrough) prompt = "/compact" + (sc.arg ? " " + sc.arg : "");
     if (sc && !compactPassthrough) {
-      const reply = (t) => client.chat.postMessage({ channel: event.channel, ...threadOpts, text: t });
-      // The commands declared once in the registry (gateway/commands.ts): here `/clear` and
-      // `/context`. This path hands over the thread's lane and words the answers.
-      if (await COMMANDS.dispatch({ name: sc.cmd, arg: sc.arg }, { intake: "slack-pipeline", channelId: event.channel, slug: entry.slug,
-        sessionKey: threadKey, actor: event.user, isAdmin: authorIsAdmin, meta,
-        lane: threadLane(client, { channelId: event.channel, slug: entry.slug, threadKey, actor: event.user }) },
-      async (described) => { const text = slackCommandReplyText(described); if (text) await reply(text); })) return;
-      if (sc.cmd === "help") {
-        await reply(HELP_TEXT);
-      } else if (sc.cmd === "fork") {
+      if (sc.cmd === "fork") {
         const forkShortcut = parseModelShortcut(sc.arg);
         const task = forkShortcut ? forkShortcut.task : sc.arg.trim();
         if (!task) { await reply("Use `/fork [:model-shortcut] <new message>` inside a thread with a Claude or Codex session."); return; }
@@ -1223,17 +1248,10 @@ const slackMessages = {
         // On-demand version of the twice-daily follow-up digest: the CALLER's own live list of
         // threads the AI is waiting on them for (same formatting, permalinks included).
         await reply(await buildPendingReportForUser(client, event.user, botUserId));
-      } else if (sc.cmd === "model") {
-        await postModelWizard(client, { channel: event.channel, threadTs: threadKey, meta });
-      } else if (sc.cmd === "harnesses") {
-        await dispatchChatFeature({ kind: "harnesses", arg: sc.arg, meta, slug: entry.slug, channelId: event.channel,
-          actor: event.user, source: "slack-command", isAdmin: authorIsAdmin }, reply);
       } else if (sc.cmd === "effort" || sc.cmd === "engine") {
         // Retired — kept in SLASH_COMMANDS so the text answers with a pointer instead of being
         // sent to the model as a prompt.
         await reply(`\`/${sc.cmd}\` was removed — \`/model\` now does it all: scope (channel or just this thread) → harness (Claude/Codex) → model → effort.`);
-      } else if (sc.cmd === "compact") {
-        await reply(`${engineLabel(await resolveThreadEngine(entry.slug, threadKey, meta))} doesn't support \`/compact\` — use \`/clear\` to start fresh, or open a new thread.`);
       } else if (sc.cmd === "update") {
         if (!authorIsAdmin) {
           await reply("Only admins can update the gateway.");

@@ -8,7 +8,6 @@ ensureTestEnv();
 const { COMMANDS, createCommandRegistry, defineCommand, parseCommandText } = await import("../src/gateway/commands.ts");
 const { CONTROL_COMMAND, CONTROL_COMMAND_NAMES, CONTROL_COMMANDS, SESSION_SCOPED_CONTROL_COMMAND, commandPattern, controlCommandPattern } = await import("../src/gateway/command-names.ts");
 const { HOME_COMMAND, PENDING_COMMAND, PERSONAL_COMMAND } = await import("../src/gateway/personal-commands.ts");
-const { SESSION_CONTROL_COMMAND } = await import("../src/platforms/session-controls.ts");
 const { GOOGLE_CHAT_CONTROL_COMMAND, GOOGLE_CHAT_QUEUED_COMMAND } = await import("../src/platforms/googlechat/events.js");
 const { sessionCommandReplyText } = await import("../src/platforms/command-replies.ts");
 const { slackCommandReplyText } = await import("../src/slack/command-replies.ts");
@@ -20,17 +19,32 @@ const context = (over: Partial<CommandContext> = {}): CommandContext => ({ intak
 const collect = () => { const replies: CommandReply[] = []; return { replies, emit: async (reply: CommandReply) => { replies.push(reply); } }; };
 
 test("the registry declares each migrated command once, with where it is served", () => {
+  const both = ["slack-pipeline", "platform-ingest"], ingest = ["platform-ingest"];
   assert.deepEqual(COMMANDS.commands.map((command) => [command.name, command.aliases || [], command.control, command.may, command.intakes]), [
-    ["clear", [], true, "participant", ["slack-pipeline", "platform-ingest"]],
-    ["stop", ["cancel"], true, "participant", ["platform-ingest"]],
-    ["context", [], true, "participant", ["slack-pipeline", "platform-ingest"]],
-    ["status", [], true, "participant", ["platform-ingest"]],
+    ["help", [], true, "participant", both],
+    ["status", [], true, "participant", ingest],
+    ["tasks", [], true, "participant", both],
+    ["context", [], true, "participant", both],
+    ["compact", [], false, "participant", both],
+    ["loop", [], true, "participant", both],
+    ["stop", ["cancel"], true, "participant", ingest],
+    ["clear", [], true, "participant", both],
+    ["model", [], true, "participant", both],
+    ["license", [], true, "participant", ingest],
+    ["effort", [], true, "participant", ingest],
+    ["harnesses", [], true, "participant", both],
   ]);
-  assert.deepEqual(COMMANDS.served("platform-ingest"), ["clear", "stop", "context", "status"]);
-  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["clear", "context"]);
+  assert.deepEqual(COMMANDS.served("platform-ingest"), ["help", "status", "tasks", "context", "compact", "loop", "stop", "clear", "model", "license", "effort", "harnesses"]);
+  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "clear", "model", "harnesses"]);
   assert.equal(COMMANDS.get("CANCEL"), COMMANDS.get("stop"), "an alias is the same declaration");
-  assert.equal(COMMANDS.get("model"), null, "/model is not migrated");
-  for (const command of COMMANDS.commands) assert.ok(command.summary, command.name);
+  for (const name of ["fork", "menu", "delete", "resume", "mode", "update", "sudo", "next", "clean", "engine", "files", "home", "pending", "dashboard", "call", "settings", "secrets", "sendfile", "jobs"]) {
+    assert.equal(COMMANDS.get(name), null, `/${name} is still executed outside the registry`);
+  }
+  for (const command of COMMANDS.commands) {
+    assert.ok(command.summary, command.name);
+    // Every command says how /help lists it wherever it is served, and nowhere else.
+    assert.deepEqual(Object.keys(command.help || {}).sort(), [...command.intakes].sort(), command.name);
+  }
 });
 
 test("parsing is pure: a name in any case, the trimmed rest, and only commands the intake serves", () => {
@@ -43,7 +57,46 @@ test("parsing is pure: a name in any case, the trimmed rest, and only commands t
   assert.equal(COMMANDS.parse("/status", "slack-pipeline"), null);
   assert.deepEqual(COMMANDS.parse("/context", "slack-pipeline"), { name: "context", arg: "" });
   assert.equal(COMMANDS.parse("/contexts", "platform-ingest"), null);
-  assert.equal(COMMANDS.parse("/model sonnet", "platform-ingest"), null);
+  assert.deepEqual(COMMANDS.parse("/Model  claude   sonnet ", "platform-ingest"), { name: "model", arg: "claude   sonnet" });
+  for (const intake of ["slack-pipeline", "platform-ingest"] as const) {
+    assert.equal(COMMANDS.parse("/license any", intake)?.name, intake === "platform-ingest" ? "license" : undefined);
+    assert.equal(COMMANDS.parse("/effort high", intake)?.name, intake === "platform-ingest" ? "effort" : undefined);
+    // `/loop <interval> <task>` asks the harness for its own loop: the tail is bound by the one control list.
+    for (const text of ["/loop", "/loop status", "/LOOP Stop", "/loop  stop  "]) assert.equal(COMMANDS.parse(text, intake)?.name, "loop", text);
+    for (const text of ["/loop 5m check the deploy", "/loop stop now", "/loop stop the server every hour", "/looping"]) {
+      assert.equal(COMMANDS.parse(text, intake), null, text);
+    }
+    assert.equal(COMMANDS.declines({ name: "loop", arg: "5m check" }, intake), true);
+    assert.equal(COMMANDS.declines({ name: "loop", arg: "STOP" }, intake), false);
+    assert.equal(COMMANDS.declines({ name: "fork", arg: "x" }, intake), false, "a name the registry does not serve is not its to decline");
+  }
+  // Slack hands the harness whatever follows /compact; the shared ingest treats a tail as a message.
+  assert.deepEqual(COMMANDS.parse("/compact keep the plan", "slack-pipeline"), { name: "compact", arg: "keep the plan" });
+  assert.equal(COMMANDS.parse("/compact keep the plan", "platform-ingest"), null);
+  assert.deepEqual(COMMANDS.parse("/Compact ", "platform-ingest"), { name: "compact", arg: "" });
+  assert.equal(COMMANDS.declines({ name: "license", arg: "any" }, "slack-pipeline"), false, "not served there at all");
+});
+
+test("a command's own rule and a handler's pass both leave the text to the caller", async () => {
+  const seen: string[] = [];
+  const registry = createCommandRegistry([
+    defineCommand({ name: "echo", summary: "test", control: false, may: "participant", intakes: ["slack-pipeline", "platform-ingest"],
+      accepts: { "platform-ingest": (arg) => arg !== "no" }, parse: (arg) => arg,
+      run: async (_context, arg) => { seen.push(arg); return arg === "later" ? "pass" : undefined; } }),
+    defineCommand({ name: "home", summary: "test", control: true, may: "participant", intakes: ["platform-ingest"], parse: () => null, run: async () => { seen.push("home"); } }),
+  ]);
+  const { emit } = collect();
+  assert.equal(await registry.dispatch({ name: "echo", arg: "yes" }, context(), emit), true);
+  assert.equal(await registry.dispatch({ name: "echo", arg: "later" }, context(), emit), false, "the handler ran and passed the text on");
+  assert.equal(await registry.dispatch({ name: "echo", arg: "no" }, context(), emit), false);
+  assert.equal(await registry.dispatch({ name: "echo", arg: "no" }, context({ intake: "slack-pipeline" }), emit), true, "the rule is per intake");
+  assert.equal(registry.parse("/echo no", "platform-ingest"), null);
+  assert.equal(registry.declines({ name: "echo", arg: "no" }, "platform-ingest"), true);
+  // A control whose entry in the one list takes no tail (`/home sweet home` is a sentence).
+  assert.equal(await registry.dispatch({ name: "home", arg: "sweet home" }, context(), emit), false);
+  assert.equal(await registry.dispatch({ name: "home", arg: "" }, context(), emit), true);
+  assert.deepEqual(seen, ["yes", "later", "no", "home"]);
+  assert.deepEqual(registry.help("slack-pipeline"), [{ name: "echo", summary: "test", line: null }]);
 });
 
 test("dispatch runs the handler only where the command is served, and checks who may run it", async () => {
@@ -92,6 +145,9 @@ function lane(over: Partial<SessionLane> = {}) {
     stopLoops: () => { calls.push("stopLoops"); return 0; },
     abort: () => { calls.push("abort"); return { work: false, questions: false }; },
     reset: async () => { calls.push("reset"); },
+    work: () => { calls.push("work"); return { active: [], clearing: false }; },
+    waiting: async () => { calls.push("waiting"); return { count: 0, authors: [] }; },
+    stopLoopTicks: () => { calls.push("stopLoopTicks"); return 0; },
   };
   return { calls, lane: { ...base, ...over } };
 }
@@ -153,6 +209,8 @@ const OLD = {
   googleChatQueued: /^\/fork(?:\s|$)/i,
   quotedSession: /^\/(?:(stop|cancel|status|clear|tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i,
   sessionControls: /^\/(?:(?:tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i,
+  conversationControls: /^\/(help|model|license|effort|harnesses)(?:\s+(.*))?$/is,
+  compact: /^\/compact\s*$/i,
   home: /^\/home\s*$/i,
   pending: /^\/pending\s*$/i,
   personal: /^\/(?:home|pending|dashboard|call)\s*$/i,
@@ -188,8 +246,15 @@ test("the derived control patterns match exactly what the hand-kept ones matched
     assert.equal(HOME_COMMAND.test(text), OLD.home.test(text), `home ${label}`);
     assert.equal(PENDING_COMMAND.test(text), OLD.pending.test(text), `pending ${label}`);
     assert.equal(PERSONAL_COMMAND.test(text), OLD.personal.test(text), `personal ${label}`);
-    // session-controls.ts answered /tasks, /context and /loop; /context is the registry's now.
-    assert.equal(SESSION_CONTROL_COMMAND.test(text) || /^\/context(?:\s|$)/i.test(text), OLD.sessionControls.test(text), `session controls ${label}`);
+    // session-controls.ts answered /tasks, /context and /loop; all three are the registry's now,
+    // which reads the trimmed text as its callers hand it over.
+    assert.equal(["tasks", "context", "loop"].includes(COMMANDS.parse(text, "platform-ingest")?.name || ""), OLD.sessionControls.test(text.trim()), `session controls ${label}`);
+    // conversation-controls.js recognized these five by its own pattern, and /compact only bare.
+    assert.equal(["help", "model", "license", "effort", "harnesses"].includes(COMMANDS.parse(text, "platform-ingest")?.name || ""), OLD.conversationControls.test(text.trim()), `conversation controls ${label}`);
+    assert.equal(COMMANDS.parse(text, "platform-ingest")?.name === "compact", OLD.compact.test(text.trim()), `compact ${label}`);
+    // Every control the registry answers on the shared ingest is one a transport routes past the queue.
+    const answered = COMMANDS.parse(text, "platform-ingest");
+    if (answered && COMMANDS.get(answered.name)?.control) assert.ok(CONTROL_COMMAND.test(text.trim()), `routed ${label}`);
     matched.control += Number(CONTROL_COMMAND.test(text));
     matched.googleChat += Number(GOOGLE_CHAT_CONTROL_COMMAND.test(text));
     matched.queued += Number(GOOGLE_CHAT_QUEUED_COMMAND.test(text));

@@ -123,8 +123,8 @@ test("Slack /context reports the thread's last turn, and /clear forgets it", asy
   assert.deepEqual(dispatched.mock.calls.map((call) => call.arguments[0].name), ["context", "context", "context", "clear", "context"]);
 });
 
-test("Slack serves only the commands it served before: a typed /stop or /status is not one", () => {
-  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["clear", "context"]);
+test("Slack serves the thread commands it has: a typed /stop, /status, /license or /effort is not one", () => {
+  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "clear", "model", "harnesses"]);
   for (const text of ["/stop", "/cancel", "/status"]) assert.equal(parseSlashCommand(text), null, text);
 });
 
