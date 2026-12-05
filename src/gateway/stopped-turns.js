@@ -46,16 +46,40 @@ export function saveStoppedTurn({ channelId = "", slug = "", threadKey = "", aut
   }
 }
 
-export function takeStoppedTurn(slug, threadKey) {
+// `claimant` names the turn taking the request when a restart may re-run that turn (its durable
+// intake request id). The row then stays, marked as that turn's, until the turn settles
+// (`releaseStoppedTurn`), so the one re-run reads the same request again; to every other turn it
+// is already taken. Without a claimant, taking removes it at once.
+export function takeStoppedTurn(slug, threadKey, claimant = "") {
   if (!slug || !threadKey) return null;
   const db = getDb();
   try {
     const row = db.prepare("SELECT data FROM stopped_turns WHERE slug = ? AND thread_key = ?").get(slug, threadKey);
     if (!row) return null;
+    const rec = fromJson(row.data, null);
+    if (claimant && (!rec?.takenBy || rec.takenBy === claimant)) {
+      if (!rec.takenBy) db.prepare("UPDATE stopped_turns SET data = ? WHERE slug = ? AND thread_key = ?").run(toJson({ ...rec, takenBy: claimant }), slug, threadKey);
+      return rec;
+    }
     db.prepare("DELETE FROM stopped_turns WHERE slug = ? AND thread_key = ?").run(slug, threadKey);
-    return fromJson(row.data, null);
+    // A turn that never settled took it: it is not handed out a second time.
+    return rec?.takenBy ? null : rec;
   } catch {
     return null;
+  }
+}
+
+// The claiming turn settled: the request it took is spent. A request saved since (that turn was
+// itself stopped) is not this turn's and stays.
+export function releaseStoppedTurn(slug, threadKey, claimant) {
+  if (!slug || !threadKey || !claimant) return false;
+  const db = getDb();
+  try {
+    const row = db.prepare("SELECT data FROM stopped_turns WHERE slug = ? AND thread_key = ?").get(slug, threadKey);
+    if (fromJson(row?.data, null)?.takenBy !== claimant) return false;
+    return db.prepare("DELETE FROM stopped_turns WHERE slug = ? AND thread_key = ?").run(slug, threadKey).changes > 0;
+  } catch {
+    return false;
   }
 }
 

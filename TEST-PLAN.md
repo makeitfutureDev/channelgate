@@ -92,7 +92,8 @@ Automated:
 ```sh
 node scripts/run-tests.mjs test/turn-lifecycle-characterization.test.ts test/turn-parity.test.ts \
   test/message-flow.test.ts test/turn-lifecycle.test.ts test/stopped-turns.test.js \
-  test/turn-answer-recovery.test.ts test/watchdog-recovery.test.js test/mid-tool-kill.test.js
+  test/turn-answer-recovery.test.ts test/watchdog-recovery.test.js test/mid-tool-kill.test.js \
+  test/question-forms.test.ts test/durable-delivery.test.js
 ```
 
 - Traces (`test/fixtures/turn-lifecycle-traces.json`): every trace is ONE ordered list of what
@@ -111,6 +112,15 @@ node scripts/run-tests.mjs test/turn-lifecycle-characterization.test.ts test/tur
   error with `run_error` before the reply, one usage row and no memory review; a refused final
   answer reaches the queue owner, posts no "⚠️" and leaves the saved answer `uncertain`; a
   memory review that cannot be queued is logged as `[<chat system>] memory review not queued`.
+  The one re-run of a turn a restart interrupted carries the stopped request again (the store
+  row is set up as a killed process leaves it: taken under the turn's request id, not settled);
+  a turn that ends spends it; an interrupted turn that is never re-run passes it to nobody; a
+  taking turn that is itself stopped leaves its own request. `test/stopped-turns.test.js` holds
+  the store's claim and release rules; `test/question-forms.test.ts` shows on each of the two
+  that stopping a typed reply to an open form saves the reply without the question context.
+- Slack's restart replay (`test/durable-delivery.test.js`): an empty result is announced with
+  the shared hint and saves no answer; a failure after the answer was saved posts no "it
+  failed, send it again", leaves the answer with the outbox and is audited with `answerSaved`.
 - Core (`test/message-flow.test.ts`, `test/turn-lifecycle.test.ts`): a failed send and a failure
   before the send end undelivered and audited on a surface that does not ask for the error; an
   answer that cannot be saved is reported as a failed run; the empty-result rule and its hint
@@ -150,6 +160,15 @@ test space, each case once with the conversation on Claude and once on Codex unl
    and remove the bot from the conversation before it answers (Slack: `/remove`; Teams and
    Google Chat: remove the app). Pass: nothing is posted anywhere as a failed run; the Audit
    feed shows `answer_delivery_abandoned` exactly once for that answer, with a `reason`.
+7. Stopped request across a restart (Teams and Google Chat; Slack as the reference). Repeat 1 up
+   to "Stopped.", then send a slow follow-up, "@bot turn that into a 1,500 word essay", and
+   restart the test gateway while it works. Pass: after "I was interrupted by a gateway
+   restart…" the answer is still about herons; the message after it carries no heron context.
+
+- Not executed in this change: record as pending.
+- QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; deferred to
+  the 0.7.3 programme's landing step for the same reason as the entries above, and required
+  before this entry counts as complete.
 
 ## One restart rule on every chat system (0.7.1, 2026-12-05)
 

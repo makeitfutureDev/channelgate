@@ -16,6 +16,8 @@ const { saveSettings } = await import("../src/config/settings.js");
 const ingestModule = await import("../src/platforms/ingest.js");
 const { saveSession } = await import("../src/gateway/sessions.js");
 const { CONTINUE_PROMPT } = await import("../src/gateway/turn-resume.ts");
+const { inboundRequestId, withInboundAnswerScope } = await import("../src/gateway/turn-answer.ts");
+const { stoppedTurnContext } = await import("../src/gateway/stopped-turn-context.ts");
 const { EMPTY_RESULT_TEXT } = await import("../src/gateway/turn-lifecycle.ts");
 const { platformOr } = await import("../src/platforms/registry.js");
 
@@ -104,6 +106,65 @@ for (const platform of ["googlechat", "msteams"]) {
     assert.equal(stopped(), 0, "a cleared session starts fresh");
     await s.send("something new");
     assert.equal(s.seen[5].text, "something new");
+  });
+
+  test(`${platform}: the one re-run of a turn a restart interrupted carries the stopped request again, and nobody else gets it`, async () => {
+    // Only a message that itself asks for a plan waits to be stopped (a replayed block may name one).
+    const s = await scene(args => /plan$/.test(args.text) ? untilStopped(args) : { content: `answer to ${args.text}`, engine: "claude" });
+    await s.send("hello");
+    const slug = await s.slug();
+    const rows = () => getDb().prepare("SELECT data FROM stopped_turns WHERE slug = ?").all(slug).length;
+    await saveSession(slug, s.threadKey, "11111111-2222-3333-4444-555555555555", "claude");
+    const block = `[Stopped previous turn context — the previous user request in this ${label} thread was stopped before completion. ` +
+      "Treat it as context for what the user may be continuing or revising; the current user message below is authoritative.]\n" +
+      "<previous_stopped_request>\ndraft the migration plan\n</previous_stopped_request>\n[End stopped previous turn context.]\n\n";
+    const stopOne = async () => {
+      const turn = s.send("draft the migration plan");
+      const before = s.seen.length;
+      await until(() => s.seen.length === before + 1, "the run to stop");
+      await s.send("/stop");
+      await turn;
+      assert.equal(rows(), 1, "the stop saved what it interrupted");
+    };
+    // The durable intake request a turn runs under (platforms/durable-inbox.js).
+    const namespace = `parity-${platform}`, owner = "test";
+    const under = <T>(eventId: string, rerun: boolean, handle: () => T) => withInboundAnswerScope({ namespace, eventId, owner, rerun, trackTurn: true }, handle);
+
+    // A turn that ends in this process spends the request it took.
+    await stopOne();
+    await under("ended", false, () => s.send("make that shorter"));
+    assert.equal(s.seen.at(-1)!.text, `${block}make that shorter`);
+    assert.equal(rows(), 0, "taken exactly once");
+
+    // A daemon that died mid-turn left the request with the turn that took it (the state a killed
+    // process leaves behind: taken under its request id, never settled).
+    await stopOne();
+    assert.equal(stoppedTurnContext(slug, s.threadKey, platform, inboundRequestId(namespace, "interrupted")), block);
+    assert.equal(rows(), 1, "the request stays with the interrupted turn");
+    // Its one re-run prepares the prompt again and carries the same block.
+    await under("interrupted", true, () => s.send("make that shorter"));
+    assert.equal(s.seen.at(-1)!.text, `${block}make that shorter`);
+    assert.ok(s.finish().some(step => /interrupted by a gateway restart/.test(step)), "it ran as the re-run");
+    assert.equal(rows(), 0, "and it is spent when the re-run ends");
+    await under("after", false, () => s.send("and again"));
+    assert.equal(s.seen.at(-1)!.text, "and again");
+
+    // An interrupted turn that is never re-run does not hand its request to a later message.
+    await stopOne();
+    assert.equal(stoppedTurnContext(slug, s.threadKey, platform, inboundRequestId(namespace, "lost")), block);
+    await under("later", false, () => s.send("something else"));
+    assert.equal(s.seen.at(-1)!.text, "something else");
+    assert.equal(rows(), 0);
+
+    // Stopping the turn that took a request leaves that turn's own request for the next message.
+    await stopOne();
+    const taker = under("taker", false, () => s.send("draft the rollback plan"));
+    const before = s.seen.length;
+    await until(() => s.seen.length === before + 1, "the taking run");
+    await s.send("/stop");
+    await taker;
+    await under("last", false, () => s.send("go on"));
+    assert.equal(s.seen.at(-1)!.text, `${block.replace("migration", "rollback")}go on`);
   });
 
   test(`${platform}: a stopped turn of a session that did not exist before it is not replayed`, async () => {

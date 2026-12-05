@@ -6,7 +6,7 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 
-const { clearStoppedTurn, formatStoppedTurnContext, saveStoppedTurn, takeStoppedTurn } = await import("../src/gateway/stopped-turns.js");
+const { clearStoppedTurn, formatStoppedTurnContext, releaseStoppedTurn, saveStoppedTurn, takeStoppedTurn } = await import("../src/gateway/stopped-turns.js");
 
 test("stopped turn markers are one-shot per Slack thread", () => {
   clearStoppedTurn("chan", "111.1");
@@ -22,6 +22,32 @@ test("stopped turn markers are one-shot per Slack thread", () => {
 
   const other = takeStoppedTurn("chan", "222.2");
   assert.equal(other.text, "different thread");
+});
+
+test("a claimed stopped request stays with the claiming turn until it settles, and is handed to nobody else", () => {
+  const save = (text) => saveStoppedTurn({ channelId: "C1", slug: "chan", threadKey: "claim", authorId: "U1", text });
+  save("first request");
+  assert.equal(takeStoppedTurn("chan", "claim", "turn-a").text, "first request");
+  assert.equal(takeStoppedTurn("chan", "claim", "turn-a").text, "first request", "the same turn, re-run, reads it again");
+  assert.equal(releaseStoppedTurn("chan", "claim", "turn-b"), false, "another turn settling does not spend it");
+  assert.equal(releaseStoppedTurn("chan", "claim", "turn-a"), true);
+  assert.equal(takeStoppedTurn("chan", "claim", "turn-a"), null);
+
+  // A turn that never settled does not pass its request on: not to a claiming turn, not to a plain take.
+  save("second request");
+  takeStoppedTurn("chan", "claim", "turn-a");
+  assert.equal(takeStoppedTurn("chan", "claim", "turn-b"), null);
+  assert.equal(takeStoppedTurn("chan", "claim", "turn-a"), null, "and it is gone");
+  save("third request");
+  takeStoppedTurn("chan", "claim", "turn-a");
+  assert.equal(takeStoppedTurn("chan", "claim"), null);
+
+  // The claiming turn was itself stopped: its own request replaces the claim and survives its settle.
+  save("fourth request");
+  takeStoppedTurn("chan", "claim", "turn-a");
+  save("the claiming turn's own request");
+  assert.equal(releaseStoppedTurn("chan", "claim", "turn-a"), false);
+  assert.equal(takeStoppedTurn("chan", "claim").text, "the claiming turn's own request");
 });
 
 test("empty stopped prompts are ignored", () => {

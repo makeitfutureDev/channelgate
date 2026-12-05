@@ -34,6 +34,7 @@ const { platformSupports } = await load("../src/platforms/registry.js");
 const { createIngest } = await load("../src/platforms/ingest.js");
 const { makeInbound } = await load("../src/platforms/inbound.js");
 const { getDb } = await load("../src/db/index.js");
+const { saveSession } = await load("../src/gateway/sessions.js");
 const { setUser, upsertChannelEntry, saveChannelMeta, getChannelEntry } = await load("../src/config/store.js");
 const { register } = await load("../src/mcp/tools/questions.js");
 
@@ -544,6 +545,43 @@ test("Teams: the largest form the tool allows can be submitted", async (t) => {
   const refused = await h.controls.onInvoke({ type: "invoke", name: "adaptiveCard/action", id: randomUUID(), replyToId: "c1", from: { id: AUTHOR }, recipient: { id: h.connector.botId },
     conversation: { id: h.native, conversationType: "personal" }, serviceUrl: SERVICE, value: { action: { type: "Action.Execute", verb: "menu.open", data: { cgAction: "menu.open", note: "x".repeat(7000), more: "x".repeat(7000), rest: "x".repeat(7000) } } } });
   assert.equal(refused.body.statusCode, 400);
+});
+
+// A stop saves the request as the person made it (gateway/stopped-turn-context.ts). The question
+// context a typed reply travels with is the gateway's, so it is never part of what is saved.
+const untilStopped = (args: any) => new Promise((_resolve, reject) => {
+  if (args.signal.aborted) { reject(new Error("stopped")); return; }
+  args.signal.addEventListener("abort", () => reject(new Error("stopped")), { once: true });
+});
+const stoppedRequest = (slug: string) => (getDb().prepare("SELECT data FROM stopped_turns WHERE slug = ?").all(slug) as { data: string }[]).map(row => JSON.parse(row.data).text);
+
+test("Teams: stopping a typed reply to an open form saves the person's words, not the question context", async (t) => {
+  const h = await teams(t, { run: untilStopped });
+  // The thread has been answered before: its session exists, so a stop is carried forward.
+  await saveSession(h.entry.slug, h.channelId, randomUUID(), "claude");
+  const typed = (text: string) => makeInbound({ platform: "msteams", conversationId: h.native, conversationName: "x", kind: "dm", threadKey: "", messageId: randomUUID(),
+    userId: AUTHOR, userName: "Author", text, mentionsBot: true });
+  await h.connector.askQuestions(h.context, QUESTIONS);
+  const reply = h.ingest(typed("production, and ship on Friday"));
+  await until(() => h.seen.length === 1, "the reply's turn");
+  assert.match(h.seen[0].text, REPLY_CONTEXT);
+  assert.match(h.seen[0].text, /User's reply:\nproduction, and ship on Friday$/);
+  await h.ingest(typed("/stop"));
+  await reply;
+  assert.deepEqual(stoppedRequest(h.entry.slug), ["production, and ship on Friday"]);
+});
+
+test("Google Chat: stopping a typed reply to an open form saves the person's words, not the question context", async (t) => {
+  const h = await googleChat(t, { run: (args: any) => /Friday/.test(args.text) ? untilStopped(args) : Promise.resolve({ content: "ok", engine: "claude" }) });
+  await saveSession(h.context.slug, h.context.threadKey, randomUUID(), "claude");
+  await h.connector.askQuestions(h.context, QUESTIONS);
+  await h.say("production, ship on Friday");
+  await until(() => h.seen.length === 2, "the reply's turn");
+  assert.match(h.seen[1].text, REPLY_CONTEXT);
+  assert.match(h.seen[1].text, /User's reply:\nproduction, ship on Friday$/);
+  await h.say("/stop");
+  await until(() => stoppedRequest(h.context.slug).length === 1, "the saved request");
+  assert.deepEqual(stoppedRequest(h.context.slug), ["production, ship on Friday"]);
 });
 
 test("Google Chat: the requester's typed reply retires their pending form, another member's does not, and /stop replaces the card", async (t) => {

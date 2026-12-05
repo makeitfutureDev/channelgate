@@ -8,7 +8,7 @@
 // (`stoppedTurnContext`). A cleared session forgets it (`forgetStoppedTurn`). The rules are the
 // store's (gateway/stopped-turns.js): one request per session, bounded, taken exactly once.
 import { platformOr } from "../platforms/registry.js";
-import { clearStoppedTurn, formatStoppedTurnContext, saveStoppedTurn, takeStoppedTurn } from "./stopped-turns.js";
+import { clearStoppedTurn, formatStoppedTurnContext, releaseStoppedTurn, saveStoppedTurn, takeStoppedTurn } from "./stopped-turns.js";
 
 // What a queue handle carries so that stopping it can save the request it was working on.
 export interface StoppableWork {
@@ -23,6 +23,8 @@ export interface StoppableWork {
 type Saved = { text?: string } | null;
 const save = saveStoppedTurn as (record: { channelId: string; slug: string; threadKey: string; authorId: string; text: string; attachments: string[] }) => boolean;
 const format = formatStoppedTurnContext as (record: Saved, options?: { label?: string }) => string;
+const take = takeStoppedTurn as (slug: string, threadKey: string, claimant?: string) => Saved;
+const release = releaseStoppedTurn as (slug: string, threadKey: string, claimant: string) => boolean;
 const label = (platform?: string) => (platformOr(platform) as { label: string }).label;
 
 // The RUNNING work a stop just aborted. Queued work never started, so nothing is saved for it.
@@ -34,8 +36,17 @@ export function rememberStoppedWork(work: StoppableWork | null | undefined,
 }
 
 // The block to put ahead of the next message's prompt, or "". Taking it removes it.
-export function stoppedTurnContext(slug: string, sessionKey: string, platform?: string): string {
-  return format(takeStoppedTurn(slug, sessionKey) as Saved, { label: label(platform) });
+//
+// `requestId`: the taking turn's durable intake request, where a restart re-runs an interrupted
+// turn from its original message (platforms/durable-inbox.js). That re-run prepares the prompt
+// again, so the request stays with the turn until it settles (`settleStoppedTurnContext`) and the
+// re-run carries the same block. A turn whose prompt is itself saved durably takes it outright.
+export function stoppedTurnContext(slug: string, sessionKey: string, platform?: string, requestId = ""): string {
+  return format(take(slug, sessionKey, requestId), { label: label(platform) });
+}
+// The turn that took a request under `requestId` ended in this process, however it ended.
+export function settleStoppedTurnContext(slug: string, sessionKey: string, requestId: string | undefined): boolean {
+  return release(slug, sessionKey, requestId || "");
 }
 
 export function forgetStoppedTurn(slug: string, sessionKey: string): boolean {

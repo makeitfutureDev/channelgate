@@ -193,6 +193,57 @@ test("a replay that DID report its failure is terminal and drops its row", async
   assert.equal(durableRun(id), null, "the thread was told, so the row is retired");
 });
 
+test("a replay that failed beside its saved answer is not announced as failed: the outbox owns the answer", async () => {
+  const id = "durable-saved::message";
+  const rec = { id, channelId: "C_SAVED", slug: "durable-saved", authorId: "U_SAVED", threadKey: "1700000000.000270",
+    text: "answer, then fail beside it", attachments: [] };
+  recordActiveRun(id, rec);
+  const posts = [];
+  let delivered = 0;
+
+  await recoverRuns([{ ...rec }], {
+    slack: { snapshot: () => ({ connected: true }), getClient: () => ({
+      chatStream() {}, apiCall: async () => ({}),
+      chat: { postMessage: async (p) => { posts.push(p); return { ok: true }; } } }) },
+    runner: async () => ({ content: "the saved answer", engine: "claude", usage: { output_tokens: 7 } }),
+    deliver: async () => { delivered += 1; },
+    usageRecorder: async () => {},
+    directoryResolver: async () => null,
+    // The progress card cannot be closed: that throws after the answer was saved, before it is sent.
+    progressFactory: () => ({ onEvent() {}, onDelta() {}, stop() { throw new Error("slack rejected the progress update"); } }),
+  });
+
+  assert.equal(delivered, 0, "nothing was sent in this pass");
+  assert.ok(!posts.some(post => /but it failed|send it again/i.test(post.text)), "no failed-replay notice beside an answer that still arrives");
+  const saved = getDb().prepare("SELECT state, payload FROM turn_answers WHERE id=?").get(id);
+  assert.equal(saved.state, "pending", "the outbox still owns the answer");
+  assert.equal(JSON.parse(saved.payload).text, "the saved answer");
+  assert.equal(durableRun(id), null, "the replay is over: the turn is not run a second time");
+  const audited = getDb().prepare("SELECT data FROM events WHERE event = 'run_recover_error' AND slug = ? ORDER BY id DESC").get("durable-saved");
+  assert.equal(fromJson(audited.data, {}).answerSaved, true, "an owner can still see it");
+});
+
+test("a replay that returns an empty result is the same failure, with the same hint, as any other turn", async () => {
+  const id = "durable-empty::message";
+  const rec = { id, channelId: "C_EMPTY", slug: "durable-empty", authorId: "U_EMPTY", threadKey: "1700000000.000280",
+    text: "resume into a broken session", attachments: [] };
+  recordActiveRun(id, rec);
+  const posts = [];
+
+  await recoverRuns([{ ...rec }], {
+    slack: { snapshot: () => ({ connected: true }), getClient: () => ({ chat: { postMessage: async (p) => { posts.push(p); return { ok: true }; } } }) },
+    runner: async () => ({ content: "", engine: "claude", usage: { input_tokens: 0, output_tokens: 0 } }),
+    deliver: async () => assert.fail("an empty result is never delivered"),
+    usageRecorder: async () => {},
+  });
+
+  const notice = posts.find(post => /but it failed/.test(post.text));
+  assert.ok(notice, "the thread is told");
+  assert.match(notice.text, /but it failed: Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state\. Try again, or `\/clear` to start fresh\. Send it again and I'll retry\.$/);
+  assert.equal(getDb().prepare("SELECT 1 FROM turn_answers WHERE id=?").get(id), undefined, "no answer reading (no output) was saved");
+  assert.equal(durableRun(id), null);
+});
+
 // ── H3: background jobs ──────────────────────────────────────────────────────────
 
 function jobRecord(id, threadKey = "1700000000.000300") {

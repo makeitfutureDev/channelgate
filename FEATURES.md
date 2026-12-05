@@ -89,7 +89,12 @@ built once in the shared turn lifecycle (`src/gateway/turn-lifecycle.ts`, driven
   was accepted, at most 20,000 characters, one request per session, taken exactly once, and
   forgotten by `/clear`. Never for a turn the daemon started for someone (a meeting-transcript
   summary). The frame names the chat system from its adapter ("in this Google Chat thread").
-  The store is unchanged (`src/gateway/stopped-turns.js`). Recorded difference: Slack's separate
+  A restart does not lose it: Slack's replay re-sends the prompt it saved, block included; on
+  Teams and Google Chat the taken request stays in the store, marked with the taking turn's
+  intake request, until that turn ends, so the one re-run after a restart carries the same block
+  and no other message gets it. What is saved is the person's own words: the question context a
+  typed reply to an open form travels with is the gateway's and is sent beside them, never saved
+  with them, as on Slack. Recorded difference: Slack's separate
   "stop active" command (`src/gateway/stop-active-turn.ts`) saves nothing on any chat system,
   as before.
 - **One automatic resume after a harness process death.** A recoverable death (the stall
@@ -128,6 +133,12 @@ built once in the shared turn lifecycle (`src/gateway/turn-lifecycle.ts`, driven
   `expired` when it could not be routed for seven days), so a delivery that can never succeed
   is visible to an owner in the Audit feed. A recovered answer starts no post-delivery hooks, as
   before.
+- **Slack's replay after a restart follows the same two rules.** The replay of an interrupted
+  Slack turn (`src/gateway/active-runs.js`) is its own code path. An empty result there is the
+  same failure with the same hint, inside its "I tried to resume your last message after a
+  restart, but it failed: …" notice. A failure beside an answer the replay already saved posts
+  no such notice and runs nothing twice: the outbox owns the answer, and the failure is audited
+  as `run_recover_error` with `answerSaved`.
 
 Two orders are now identical on all three chat systems: `run_error` is written before the error
 reply is posted (Teams and Google Chat did this before the lifecycles were merged; Slack wrote it
