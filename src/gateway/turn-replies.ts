@@ -1,8 +1,10 @@
 // Presentation callbacks for one admitted conversation turn. Transports own the rendering
 // and the final delivery. A late engine callback cannot revive a stopped thread.
+import type { TurnEventHandler } from "../engines/events.ts";
+
 export interface TurnReplySink {
   onDelta?: (text: string) => unknown;
-  onEvent?: (event: { kind: string; [field: string]: unknown }) => unknown;
+  onEvent?: TurnEventHandler;
   onRuntimeResolved?: (runtime: { engine?: string; model?: string; [field: string]: unknown }) => unknown;
 }
 

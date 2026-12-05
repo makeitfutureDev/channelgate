@@ -30,12 +30,13 @@ import { isCodeChannelMeta } from "../gateway/code-channels.js";
 import { getThreadClean } from "../gateway/thread-engine.js";
 import { requireForegroundOrigin } from "../gateway/origins.ts";
 import { harnessSwitchAsk, harnessSwitchChoices, offerHarnessSwitch, type HarnessSwitchAsk } from "./harness-switch-choice.ts";
+import type { TurnEvent } from "../engines/events.ts";
 
 type Message = ReturnType<typeof makeInbound>;
 type Posted = { messageId: string; threadKey?: string; conversationId?: string };
 type Answer = { content?: string; engine?: string; cwd?: string; engineError?: unknown; isError?: boolean; error?: unknown; loopWakeup?: unknown; costUSD?: unknown; durationMs?: unknown };
 type VoicePrompt = Awaited<ReturnType<typeof prepareVoiceAttachments>>;
-type Prepared = { voicePrompt: VoicePrompt; skipped: string[]; threadContext: string; savedMemory: () => boolean; noteEvent: (event: { kind: string; name?: unknown }) => void };
+type Prepared = { voicePrompt: VoicePrompt; skipped: string[]; threadContext: string; savedMemory: () => boolean; noteEvent: (event: TurnEvent) => void };
 type Outcome = { result: Answer } | { skipped: string } | { error: unknown };
 type Lane = { signal: AbortSignal; progress: ReturnType<typeof createConversationProgress>; placeholder: Posted | null };
 type Turn = MessageTurn<undefined, Lane, Prepared, Answer, Outcome>;
@@ -257,7 +258,7 @@ export function conversationTurn({
       await logRunStart(identity, { files: saved.paths.length });
       // A turn in which the model saved memory itself needs no reviewer pass.
       let memorySaves = 0;
-      const noteEvent = (event: { kind: string; name?: unknown }) => {
+      const noteEvent = (event: TurnEvent) => {
         if (event?.kind === "tool_use" && isMemorySaveTool(event.name)) memorySaves += 1;
       };
       return { voicePrompt, skipped: saved.skipped, threadContext, savedMemory: () => memorySaves > 0, noteEvent };
