@@ -9,7 +9,7 @@
 // The records traded here (a runner's result, a runtime target, an adapter) are still untyped
 // JavaScript objects, typed loosely on purpose, like in run-stages/types.ts.
 import type { AttemptTurnFacts } from "../attempt-context.ts";
-import type { ClaudeRelay, RunContext, RunTarget } from "../run-stages/types.ts";
+import type { RunContext, RunTarget } from "../run-stages/types.ts";
 import type { TurnEvent } from "../turn-request.ts";
 import type { FailoverPlan } from "./failover.ts";
 
@@ -94,11 +94,6 @@ export interface AttemptSeams {
   coolingDown(engine: string, slug: string): boolean;
   /** Start this license's usage-limit cooldown in this channel. */
   noteUsageLimit(engine: string, slug: string): void;
-  /**
-   * The Claude token and its fingerprint a takeover by `engine` presents: the relay resolved for
-   * it, or the turn's own (`own`). The rule names a license id, so it stays with the orchestrator.
-   */
-  takeoverClaudeToken(engine: string, relay: ClaudeRelay, own: { token: string; fingerprint: string }): { token: string; fingerprint: string };
   /** The original Claude-to-Codex-only result flag, still emitted so existing consumers keep working. */
   fellBackToCodex(engine: string): boolean;
   /** How long bringing the runtime up may stay silent before it announces itself. */

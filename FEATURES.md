@@ -3120,6 +3120,24 @@ unchanged.
   harnesses also goes license by license: the other harness's own sign-in first, then each of its
   other licenses usable in the conversation, a license known to be limited tried last. A turn that
   fails after trying several licenses names them.
+- **A takeover is an attempt like the turn's own.** The license that takes a turn over — the next
+  one of the selection or the other harness — goes through the same last checks, the same prompt
+  chain and the same spawn contract (`src/gateway/run-attempts/attempt.ts`, `takeover.ts`). Its
+  credential is resolved for the license that RUNS, by the resolver the turn's own attempt uses:
+  the license that uses the gateway's own Claude login is handed its relay (the channel's
+  placeholder behind the egress proxy), and every other license is handed none and signs in at
+  its own spawn from the runtime target re-pointed at it — a Claude license with its own relay
+  placeholder, a Codex license with the sign-in of its own directory. The login of the license
+  that failed is never handed on, no credential file is read, and a license with no usable
+  sign-in refuses the takeover before anything spawns, with the remedy. What is inherently a
+  takeover's: its session is its own, beside the thread's, until it answers; a fresh one is
+  told whose conversation it continues and why, in front of the thread's history; `/compact`
+  never moves; and it never forks natively, because a session of one license cannot be opened
+  by another. A **fork turn that is taken over** therefore starts a fresh session on the other
+  license, led by the memory catalog and the copy of the source thread's history kept for a
+  refused fork, then the fork's own thread. A takeover whose stored session is gone starts
+  fresh with the thread, like the turn's own session heal. Works the same on Slack, Microsoft
+  Teams and Google Chat and for both harnesses. → TEST-PLAN: Takeover parity.
 - **A channel is locked to licenses or to whole harnesses.** The Enterprise *Approved harnesses*
   policy (`meta.approvedEngines`, `src/gateway/channel-engines.js`) accepts a license id or
   `harness:claude` / `harness:codex`. A whole-harness entry admits every license of that harness,

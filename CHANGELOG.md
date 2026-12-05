@@ -17,6 +17,20 @@
 - Internal: one reply-button predicate (`replyButtonAccess`), one empty-result sentence
   (`emptyResultText`) and one answered-by line (`questionOutcomeLine`) in the core; each chat
   system's handler and card call them.
+- A license or harness that takes a turn over (the next license of the selection, or the other
+  harness) now behaves like the turn's own attempt in three places where it did not:
+  - It is handed the credential of the license that runs. A takeover was handed the gateway's
+    relayed Claude login whenever the license that failed used it, also when the license taking
+    over was a second Claude license or Codex. Those licenses sign in on their own and did not
+    use it, but it had no place in their run. A license that cannot sign in still refuses the
+    takeover before anything starts, with what to fix.
+  - A forked thread whose first turn is taken over no longer loses the thread it was forked
+    from: the new session cannot fork the other license's session, so it starts fresh with the
+    copy of the source thread's history in front of the request.
+  - A takeover whose own saved session no longer exists starts a fresh one with the thread's
+    history, as a turn's own lost session always did. It used to start with the request alone.
+  Internal: one prompt chain for every attempt, and the plan of a takeover names what is
+  inherently its own (the hand-over note, never `/compact`, never a native fork).
 - Stopping a request: on Microsoft Teams and Google Chat the request you stopped is now carried
   into your next message in that session, once, as it already was on Slack. "Make that shorter"
   after a stop works without repeating the request. `/clear` forgets it. A message re-run after
@@ -280,7 +294,7 @@
 - Internal (no behavior change): the rest of the run orchestrator is typed modules in
   `src/gateway/run-attempts/`. One function, `runAttempt`, runs the turn's own attempt, each
   license of the pool and a takeover by the other harness; what differs between them is a typed
-  plan, and the differences that are open owner decisions are kept and marked `KNOWN DIFFERENCE`.
+  plan (the differences left open at the time are settled in the takeover entry above).
   What a turn does after a failed attempt (retry on the same license, the next license, ask, take
   over, fail) is decided by pure functions in `failover.ts` (`test/run-failover-ladder.test.ts`),
   and what a turn leaves and returns is `post-run.ts`. `runMessageImpl` in `src/gateway/run.js`

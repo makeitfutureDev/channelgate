@@ -15,10 +15,12 @@ import { assertChannelEngineApproved } from "../channel-engines.js";
 import { mcpConfigUrls, noteChannelMcpHosts } from "../egress/service.js";
 import { engineRuntimeTarget } from "../engine-target.js";
 import { buildEngineMcpRuntime } from "../run-engine-mcp.js";
+import { claudeCredentialFacts } from "../run-stages/session.ts";
 import type { RunTarget, Untyped } from "../run-stages/types.ts";
 import { recordSelectionMove } from "../selection-session.ts";
 import { getSession, promoteFallbackSession } from "../sessions.js";
 import { runAttempt } from "./attempt.ts";
+import type { HandOver } from "./attempt.ts";
 import { decideWalkStep, labelList, walkOrder } from "./failover.ts";
 import { assembleTakeoverResult } from "./post-run.ts";
 import { transientRetryNote, withTransientRetry } from "./transient-retry.ts";
@@ -60,7 +62,7 @@ export async function walkFallbackQueue(turn: AttemptLoopTurn, noteFor: (label: 
 
 async function takeOver(turn: AttemptLoopTurn, fallbackEngine: string, note: string, failureContext: string, attempt: { spawned: boolean }): Promise<AttemptResult> {
   const { ctx, state, io, seams, failover } = turn;
-  const { engine, entry, channelMeta, meta, mcpRuntimeInput, grantArtifacts, isolatedRuntime, threadKey, turnText, getFallbackContext, effortForModel, onRuntimeResolved, runtimeSignal, codexWritable, claudeCredentialFor, claudeOauthToken, claudeTokenFp, channelId, authorId, origin, sessionGen, runtimeStampFor, pinnedSelection } = ctx;
+  const { engine, entry, channelMeta, meta, mcpRuntimeInput, grantArtifacts, isolatedRuntime, threadKey, turnText, getFallbackContext, getForkFallbackContext, effortForModel, onRuntimeResolved, runtimeSignal, codexWritable, claudeCredentialFor, channelId, authorId, origin, sessionGen, runtimeStampFor, pinnedSelection } = ctx;
   const { model } = state;
   // The runtime target a license other than the turn's own runs in: the SAME machine boundary,
   // with the credential facts re-pointed at that license — which login its container run is
@@ -90,24 +92,24 @@ async function takeOver(turn: AttemptLoopTurn, fallbackEngine: string, note: str
   const fbKey = `${threadKey}::${fallbackEngine}-fallback`;
   const prior: string | null = await getSession(entry.slug, fbKey);
   // A FRESH fallback session can't resume the failed engine's conversation, so without help it
-  // starts blind. Inject the thread transcript (lazily fetched by the caller) so it can read
-  // the thread and continue the SAME conversation. Skipped when a prior fallback session already
-  // exists (the fallback kept the context across turns) or no fetcher was provided.
-  // KNOWN DIFFERENCE (open owner decision, kept as it is): unlike the turn's own attempt, a
-  // takeover has no heal prompt. When its stored session turns out to be gone, the fresh retry
-  // below runs on this same request, which carries no transcript because a prior session existed.
-  let fbPrompt = turnText;
-  if (!prior && getFallbackContext) {
-    const context = await getFallbackContext().catch(() => "");
-    if (context) {
-      fbPrompt =
-        context +
-        `[The previous engine (${engineLabel(engine)}) could not finish this turn — ${failureContext}. ` +
-        "You are continuing the SAME conversation shown above; use it as full context, then handle " +
-        "the latest request below.]\n\n" +
-        turnText;
-    }
-  }
+  // starts blind. Hand it the thread transcript (lazily fetched by the caller) so it can read
+  // the thread and continue the SAME conversation. A prior fallback session kept the context
+  // across turns and gets none; without a fetcher, or with an empty thread, there is none to hand.
+  // Read once, on the first FRESH attempt: now when there is no prior session, or later when the
+  // prior one turns out to be gone. That heal starts fresh with the thread like the turn's own
+  // session heal does, and is told the same thing a first takeover is, because that is what it
+  // is: a session new to this conversation, continuing it after another license.
+  // A FORK turn: the source session belongs to the license that failed, so this one cannot fork
+  // it natively. The copy of the source thread's history the caller kept for a refused fork
+  // stands in for it, ahead of the fork's own thread.
+  let handOverOnce: Promise<HandOver | null> | null = null;
+  const handOver = () => (handOverOnce ||= (async () => {
+    const forkHistory = getForkFallbackContext ? await getForkFallbackContext().catch(() => "") : "";
+    const transcript = getFallbackContext ? await getFallbackContext().catch(() => "") : "";
+    const context = `${forkHistory || ""}${transcript || ""}`;
+    return context ? { context, from: engineLabel(engine), reason: failureContext } : null;
+  })());
+  if (!prior) await handOver();
   // This turn runs on the FALLBACK engine. Another license of the same harness keeps the turn's
   // model and effort when it can serve them. Another harness cannot use the resolved `model`
   // (picked for the engine that just failed) — it gets the channel's own override only if that
@@ -127,13 +129,15 @@ async function takeOver(turn: AttemptLoopTurn, fallbackEngine: string, note: str
   try { onRuntimeResolved?.({ engine: fallbackEngine, model: fallbackModel, effort: effortFor(fallbackModel), ...runtimeSignal }); } catch { /* non-fatal */ }
   const fallbackConfinement: Record<string, any> = fallbackAdapter.compileConfinement({ allowNetwork: Boolean(meta.allowNetwork), writable: codexWritable });
   if (!fallbackConfinement.supported) throw new Error(`${fallbackConfinement.reason}. ${fallbackAdapter.label} fallback was refused.`);
-  // Failing over TO Claude needs Claude's credential, which the turn never resolved when its own
-  // license was the other harness. Same memoized resolver, same container fail-closed.
-  // KNOWN DIFFERENCE (open owner decision, kept as it is): which token the takeover presents is
-  // chosen by the literal license id `claude`, not by the harness: any other license keeps the
-  // token the turn's own license resolved (`takeoverClaudeToken` in gateway/run.js).
-  const fallbackRelay = await claudeCredentialFor(fallbackEngine);
-  const { token: fallbackClaudeToken, fingerprint: fallbackClaudeTokenFp } = seams.takeoverClaudeToken(fallbackEngine, fallbackRelay, { token: claudeOauthToken, fingerprint: claudeTokenFp });
+  // The credential of the license that RUNS, resolved exactly as for a turn of its own (the
+  // credential stage, run-stages/session.ts): the same memoized resolver, the same container
+  // fail-closed with the remedy named, the same relay placeholder behind the egress proxy. The
+  // license that uses the gateway's own Claude login gets its relay, which the turn never resolved
+  // when its own license was another one. Every other license gets none here: it resolves its own
+  // sign-in at its own spawn, from `target` above (a Claude license its own relay placeholder, a
+  // Codex license the login of the directory the target was re-pointed at). The login of the
+  // license that just failed is never handed on.
+  const { claudeOauthToken: fallbackClaudeToken, claudeTokenFp: fallbackClaudeTokenFp } = claudeCredentialFacts(await claudeCredentialFor(fallbackEngine));
   // The fallback harness gets its OWN config file, from the payload reminted for it above. Same
   // lazy placement as the turn's own: past every fail-closed check, immediately before the spawn,
   // so a token file never lands on disk for a fallback that was refused. A file-transport engine
@@ -148,17 +152,22 @@ async function takeOver(turn: AttemptLoopTurn, fallbackEngine: string, note: str
   if (fbMcpDropNote) io.announceAnswerNote(fbMcpDropNote);
   // What a takeover owns (./attempt.ts runs it): the SAME machine boundary with the credential
   // facts re-pointed, the config file, payload and capability reminted for it above, always
-  // cold, on its own session key.
+  // cold, on its own session key. Its prompt is the one chain every attempt has; what is
+  // inherently a takeover's is named here:
+  //   - `handOver`: a session that starts on another license is told whose conversation it
+  //     continues and why;
+  //   - `compact` is never set: the harness's own `/compact` works on the thread's own session,
+  //     which no other license can open, so such a turn has no candidates at all (./candidates.ts);
+  //   - `forkSourceSessionId` is always "": a session of one license cannot be forked by another.
+  //     A fresh takeover session therefore continues no source session, and leads with the
+  //     memory catalog by the same rule as any fresh session that does not fork.
   const exec = async (fbSid: string, fbFresh: boolean, modelOverride: string = fallbackModel) => runAttempt(turn, {
     kind: "takeover", walk: attempt,
     engine: fallbackEngine, adapter: fallbackAdapter, target, confinement: fallbackConfinement,
     session: { id: fbSid, fresh: fbFresh }, sessionKey: fbKey,
     model: modelOverride, effort: effortFor(modelOverride),
-    request: fbPrompt,
-    // KNOWN DIFFERENCE (open owner decision, kept as it is): every fresh takeover session leads
-    // with the memory catalog, also when the turn it takes over is a fork (whose own attempt
-    // leaves the catalog out).
-    memoryCatalog: fbFresh,
+    request: turnText, handOver: fbFresh ? await handOver() : null,
+    compact: false, forkSourceSessionId: "",
     claudeOauthToken: fallbackClaudeToken, claudeTokenFingerprint: fallbackClaudeTokenFp,
     preferCold: true, keepAliveMs: 0,
     mcp: {

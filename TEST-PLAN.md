@@ -12023,6 +12023,46 @@ changes and is never collected (1,807 directories, ~14 GB on Xavier). Proposed: 
 Private QA registry: append these as new failover cases; the automated pass does not close the
 unchecked live gate above.
 
+## Takeover parity
+
+- [x] `test/run-takeover-parity.test.ts` drives the real orchestrator against the stub CLIs and
+      reads the context each attempt hands its harness. A second Claude license that takes over
+      from the gateway's own Claude login carries no Claude token and no fingerprint, on a target
+      re-pointed at itself; Codex taking over from Claude carries none either; Claude taking over
+      from Codex carries the relay resolved for it; a Codex license of the pool runs on its own
+      target (`meta.engine`, `codexHarness`); with no Claude login the takeover is refused before a
+      spawn with "This channel runs in a container, but …"; a fork turn taken over has
+      `forkSourceSessionId: ""`, a fresh session, the memory catalog, the fork history copy ahead
+      of the thread and the hand-over note (also when the fork's own thread is still empty); a
+      takeover whose stored session is gone retries fresh with the thread and the hand-over note.
+      Red before the change in four of the six cases (the two credential cases, the fork case and
+      the lost-session case). Engine-independent for the orchestrator's part; both directions and
+      both harnesses are in the matrix.
+- [x] `test/run-failover-paths.test.ts` and `test/run-attempt-context.test.ts` re-recorded: only
+      takeover rows changed (`forkSourceSessionId` is `""` instead of absent; a takeover by a
+      license other than the gateway's own Claude login no longer carries that login's token and
+      fingerprint; the fork-turn takeover's prompt gains the fork history). Every own-attempt row,
+      event, audit row and outcome is unchanged.
+- [ ] Live, not yet executed (run once starting on Claude and once starting on Codex). Fixture:
+      a private non-Lean channel with the gateway's own Claude login, one added Claude sign-in
+      license `B` and Codex all switched on and approved, the egress proxy as the container's
+      network, cross-harness failover on and automatic. (1) Selection Claude · default sign-in,
+      *If it fails, also use* `B`; exhaust or simulate the default login's usage limit; send "which
+      account answered? list your `mcp__gateway__*` tools". Require the note "… using B", the
+      footer naming `B`, a `run_config`/usage row for `B`, and in the egress audit only `B`'s relay
+      placeholder swapped on `api.anthropic.com` for that attempt — never the default login's.
+      (2) Limit `B` too: require the walk to reach Codex, answered under Codex's own sign-in, and
+      the answer to show it read the thread so far. (3) Sign `B` out on the host and repeat (1):
+      require `B` to be stepped over with its remedy named when nothing else answers. (4) Fork a
+      thread with several earlier turns while the first license is limited: require the fork's
+      first answer, given by the license that took over, to use a fact only the source thread
+      holds. (5) Repeat (1)–(2) with the channel's selection on Codex and a second Codex license,
+      crossing to Claude last. Pass: every step as stated, no pinned thread moved to the other
+      harness, and no credential value in a reply, a log line or the audit feed.
+
+Private QA registry: add these as takeover cases for Claude and Codex; the automated pass does not
+close the unchecked live gate above.
+
 ## Per-model dashboard stacking and usage outside the gateway
 
 - [x] `test/claude-session-cost.test.js`: a Claude session resumed for a second turn is charged its

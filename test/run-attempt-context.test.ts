@@ -191,7 +191,8 @@ for (const [index, scenario] of SCENARIOS.entries()) {
 
       // The differences the two attempts keep on purpose, by name.
       const a = primary.runtime, b = fallback.runtime;
-      assert.deepEqual(Object.keys(a).filter((key) => !(key in b)), ["forkSourceSessionId"], "a takeover never forks: it carries no fork source at all");
+      assert.deepEqual(Object.keys(a).filter((key) => !(key in b)), [], "the turn's own attempt carries no fact a takeover lacks");
+      assert.equal(b.forkSourceSessionId, "", "a takeover never forks natively: the source session belongs to the license that failed");
       assert.deepEqual(Object.keys(b).filter((key) => !(key in a)), [], "a takeover carries no fact the turn's own attempt lacks");
       assert.deepEqual(Object.keys(primary).sort(), Object.keys(fallback).sort());
       assert.equal(a.preferCold, Boolean(scenario.preferCold));
