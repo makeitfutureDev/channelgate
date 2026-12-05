@@ -1,126 +1,119 @@
 // The typed runtime commands of one session: `/model [harness] [model|default]`,
 // `/license [any|name[, name…]|default]` and `/effort [level|default]`, declared in the command
-// registry (commands.ts). Each reads what the session runs on the way a turn reads it
-// (session-selection.ts), refuses while the session has work, and saves the session's own pin.
-// The answers are data: each chat surface words them (src/platforms/command-replies.ts).
-import { getDefaultModel, getEngine } from "../config/settings.js";
+// registry (commands.ts). Without an argument each reads what the session runs on the way a turn
+// reads it (session-selection.ts). With one it is a DOOR of the settings layer
+// (src/gateway/settings/): this file reads the typed text, hands the change to `changeSettings`
+// and turns the result into the same answers as before the layer. Whether the session is busy,
+// which license a harness word means, what the session keeps of its model and effort, and the
+// write itself are the layer's. The answers are data: each chat surface words them
+// (src/platforms/command-replies.ts).
 import { harnessLabel, isHarnessId } from "../engines/license-state.js";
-import { effortBelongsToModel, effortsForModel, harnessOf, isEngineId, modelBelongsToEngine, modelsForEngine } from "../engines/registry.js";
-import { assertEngineSelectable } from "../engines/selection.js";
-import { readLicenseChoice } from "../platforms/license-choice.js";
-import type { CommandContext, CommandEmit, SessionLane } from "./commands.ts";
-import { describeLicenseSelection, harnessSelection, licensePicker, resolveLicensePick, selectableHarnesses, selectableLicenses } from "./license-pool.js";
-import { getSessionEngine } from "./sessions.js";
+import { effortsForModel, harnessOf, isEngineId, modelsForEngine } from "../engines/registry.js";
+import type { CommandContext, CommandEmit, CommandReply, SessionLane } from "./commands.ts";
+import { licensePicker, selectableHarnesses } from "./license-pool.js";
 import { sessionSelection } from "./session-selection.ts";
-import { setThreadEffort, setThreadRuntimeOverrides } from "./thread-engine.js";
+import { RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } from "./settings/runtime.ts";
+import { changeSettings } from "./settings/service.ts";
+import type { DoorContext, DoorPreserve, LicenseOption, SettingChange, SettingRefusal } from "./settings/types.ts";
 
-export type LicenseOption = { id: string; label: string };
+export type { LicenseOption };
 /** The license step of a native picker: "any" or the license to run on, and the ones to move to. */
 export type PickedLicense = { license: string; also: string[] };
-type Selected = { engine: string; licensePool: string };
 type Picker = { show: boolean; licenses: LicenseOption[] };
-type Choice = { error?: string; license?: string; also?: string[] };
+type RuntimeCommand = "model" | "license" | "effort";
 
-const message = (error: unknown): string => (error as Error).message;
-// The selection modules are untyped JavaScript: these are the shapes this file calls them with.
-type Loose = Record<string, unknown>;
-const selectable = assertEngineSelectable as (engine: string, where: Loose) => Promise<unknown>;
-const pickerFor = licensePicker as (input: Loose) => Picker;
-const pick = resolveLicensePick as (input: Loose) => Selected;
+// What the typed commands did before the layer where the other doors did something else. Each
+// field is deleted by the owner decision DoorPreserve names for it.
+const KEPT: Record<RuntimeCommand, DoorPreserve> = {
+  // A typed /model keeps the session's effort only when its license did not change.
+  model: { whenBusy: "refuse", modelCheck: "belongs", staleModelList: true, effortKeep: "model-if-same-licence" },
+  license: { whenBusy: "refuse", modelCheck: "belongs", staleModelList: true, effortKeep: "model" },
+  effort: { whenBusy: "refuse", modelCheck: "belongs", staleModelList: true, effortKeep: "model" },
+};
 
-export async function runRuntimeCommand(command: "model" | "license" | "effort", context: CommandContext, lane: SessionLane, arg: string, emit: CommandEmit): Promise<void> {
+/**
+ * The intake that dispatched the command already admitted this message's author to the
+ * conversation (authorization, then the conversation's access policy) before any command runs,
+ * and a control command is answered at once: there is nothing left for this door to prove.
+ */
+const admittedByIntake = async (): Promise<void> => {};
+
+/** A refusal of the layer, as the answer the typed commands always gave for it. */
+function refused(refusal: SettingRefusal): CommandReply {
+  const detail = refusal.detail;
+  switch (detail?.kind) {
+    case "busy": return { kind: "runtime-busy" };
+    case "model-usage": return { kind: "model-usage" };
+    case "harness-unlicensed": return { kind: "harness-unlicensed", harness: detail.harness };
+    case "license-single": return { kind: "license-single", harness: detail.harness };
+    case "license-unknown": return { kind: "license-unknown", problem: detail.problem, harness: detail.harness, licenses: detail.licenses };
+    case "effort-unknown": return { kind: "effort-unknown", available: detail.available };
+    // A stale write is answered with the store's own text; everything else in the layer's words.
+    case "stale": case "worded": case undefined: return { kind: "said", text: refusal.text };
+    default: { const unknown: never = detail; return unknown; }
+  }
+}
+
+export async function runRuntimeCommand(command: RuntimeCommand, context: CommandContext, lane: SessionLane, arg: string, emit: CommandEmit): Promise<void> {
   const { slug, sessionKey, meta } = context;
-  const { rawEngine, rawModel, rawEffort, rawPool, engine, inheritedPool, pool, model, effort, compatibleModel, described } = await sessionSelection(slug, sessionKey, meta);
-  const expected = { engine: rawEngine, model: rawModel, effort: rawEffort };
-  const harness = harnessOf(engine) as string;
-  const admit = async (selectedEngine: string) => selectable(selectedEngine, { channelId: meta.channelId || context.channelId, meta });
-  // The session's work is read at once after the wait for what is queued outside the lane, so a
-  // caller that then saves with no await in between cannot race a request that is just starting.
-  const idle = async (): Promise<boolean> => {
-    const waiting = await lane.waiting();
-    const work = lane.work();
-    return !(work.active.length || work.clearing || waiting.count);
-  };
-  // The license step exists only when this harness has several licenses usable here.
-  const picker = pickerFor({ harness, meta, engine, pool });
-  const harnessName = harnessLabel(harness) as string;
+  const shown = await sessionSelection(slug, sessionKey, meta);
   if (!arg) {
+    const { engine, pool, model, effort, described } = shown;
+    const harness = harnessOf(engine) as string;
+    // The license step exists only when this harness has several licenses usable here.
+    const picker = (licensePicker as (input: Record<string, unknown>) => Picker)({ harness, meta, engine, pool });
     if (command === "model") {
       await emit({ kind: "model", selection: described(), model, harnesses: (selectableHarnesses(meta) as string[]).map((id) => ({ id, label: harnessLabel(id) as string })),
         models: (modelsForEngine(engine) as { value: string }[]).map((item) => item.value), licenseStep: picker.show });
-    } else if (command === "license") await emit({ kind: "license", selection: described(), harness: harnessName, licenses: picker.show ? picker.licenses : null });
+    } else if (command === "license") await emit({ kind: "license", selection: described(), harness: harnessLabel(harness) as string, licenses: picker.show ? picker.licenses : null });
     else await emit({ kind: "effort", effort, available: effortsForModel(engine, model) as string[] });
     return;
   }
-  if (!await idle()) { await emit({ kind: "runtime-busy" }); return; }
+
+  // The typed text, as the changes it asks for.
+  const changes: SettingChange[] = [];
+  let saved: (after: Awaited<ReturnType<typeof sessionSelection>>) => CommandReply;
   if (command === "effort") {
-    const selected = arg === "default" ? "" : arg.toLowerCase();
-    if (!effortBelongsToModel(selected, engine, model)) { await emit({ kind: "effort-unknown", available: effortsForModel(engine, model) as string[] }); return; }
-    await setThreadEffort(slug, sessionKey, selected);
-    await emit({ kind: "effort-saved", effort: selected });
-    return;
-  }
-  if (command === "license") {
+    const level = arg === "default" ? "" : arg.toLowerCase();
+    changes.push({ key: RUNTIME_EFFORT, value: arg });
+    saved = () => ({ kind: "effort-saved", effort: level });
+  } else if (command === "license") {
     // `default` drops the session's pin: it follows the conversation again. Anything else
     // names licenses of the harness the session is on.
     const clearing = arg.toLowerCase() === "default";
-    let next: Selected = { engine: "", licensePool: "" };
-    if (!clearing) {
-      if (!picker.show) { await emit({ kind: "license-single", harness: harnessName }); return; }
-      const choice = readLicenseChoice(arg, picker.licenses) as Choice;
-      if (choice.error) { await emit({ kind: "license-unknown", problem: choice.error, harness: harnessName, licenses: picker.licenses }); return; }
-      try { next = pick({ harness, meta, license: choice.license, also: choice.also }); } catch (error) { await emit({ kind: "said", text: message(error) }); return; }
-      try { await admit(next.engine); } catch (error) { await emit({ kind: "said", text: message(error) }); return; }
-    }
-    // Without a pin the session keeps the engine its live session was born under, else the
-    // conversation's (resolveThreadEngine's order below the pin).
-    const minted = clearing ? await (getSessionEngine(slug, sessionKey) as Promise<string>).catch(() => "") : "";
-    const runs = next.engine || (isEngineId(minted) ? minted : isEngineId(meta.engine) ? meta.engine as string : getEngine() as string);
-    if (!await idle()) { await emit({ kind: "runtime-busy" }); return; }
-    // Model and effort stay only while they still belong to the license that will run.
-    const keptModel = rawModel && modelBelongsToEngine(rawModel, runs) ? rawModel : "";
-    const actualModel = compatibleModel([keptModel, meta.model, getDefaultModel(runs)], runs);
-    const keptEffort = rawEffort && effortBelongsToModel(rawEffort, runs, actualModel) ? rawEffort : "";
-    try { setThreadRuntimeOverrides(slug, sessionKey, { engine: next.engine, model: keptModel, effort: keptEffort, licensePool: next.licensePool }, { expected }); }
-    catch (error) { await emit({ kind: "said", text: message(error) }); return; }
-    await emit(clearing ? { kind: "license-saved", selection: described(runs, inheritedPool), inherited: true }
-      : { kind: "license-saved", selection: described(next.engine, next.licensePool), inherited: false });
-    return;
+    changes.push({ key: RUNTIME_LICENSE, value: arg });
+    // An unpinned session is described with the conversation's own selection; where the
+    // conversation names no license, with the selection the session held when it was asked.
+    saved = (after) => (clearing ? { kind: "license-saved", selection: shown.described(after.engine, shown.inheritedPool), inherited: true }
+      : { kind: "license-saved", selection: after.described(), inherited: false });
+  } else {
+    const parts = arg.split(/\s+/);
+    // No harness word: the session stays on its selection and only the model changes. A harness
+    // word is a bare harness pick, and a license id pins that one license. The license step a
+    // native picker already ran travels beside the harness word; typed text has none.
+    if (isHarnessId(parts[0])) {
+      changes.push({ key: RUNTIME_HARNESS, value: parts.shift() });
+      if (context.picked) changes.push({ key: RUNTIME_LICENSE, value: [context.picked.license, ...context.picked.also] });
+    } else if (isEngineId(parts[0])) changes.push({ key: RUNTIME_HARNESS, value: parts.shift() });
+    const model = parts.join(" ") === "default" ? "" : parts.join(" ");
+    changes.push({ key: RUNTIME_MODEL, value: parts.join(" ") });
+    saved = (after) => ({ kind: "model-saved", selection: after.described(), model });
   }
-  const parts = arg.split(/\s+/);
-  // No harness word: the session stays on its selection and only the model changes. A harness
-  // word is a bare harness pick: the conversation's own licenses for it, or — where the
-  // conversation runs on the other harness — the harness's own license with its other
-  // sign-ins to move to, because a typed word is never asked which license. A license id
-  // pins that one license.
-  let selected: Selected = { engine, licensePool: (describeLicenseSelection({ engine, pool }) as { pool: string }).pool };
-  if (isHarnessId(parts[0])) {
-    const wanted = parts.shift() as string;
-    if (!(selectableLicenses(wanted, meta) as string[]).length) {
-      // No license of that harness can run here. Its own sign-in says why when it is the reason.
-      try { await admit(wanted); } catch (error) { await emit({ kind: "said", text: message(error) }); return; }
-      await emit({ kind: "harness-unlicensed", harness: harnessLabel(wanted) as string });
-      return;
-    }
-    // A session somebody already pinned to a usable license of that harness keeps it: the
-    // harness word names where it already is, not a request to trade its license for the
-    // conversation's default one.
-    const picked = context.picked || null;
-    const keepsPin = !picked && rawEngine && harnessOf(rawEngine) === wanted && (selectableLicenses(wanted, meta) as string[]).includes(rawEngine);
-    try {
-      selected = (picked ? pick({ harness: wanted, meta, license: picked.license, also: picked.also })
-        : keepsPin ? { engine: rawEngine, licensePool: (describeLicenseSelection({ engine: rawEngine, pool: rawPool }) as { pool: string }).pool }
-          : harnessSelection(wanted, meta, { noLicenseStep: true })) as Selected;
-    } catch (error) { await emit({ kind: "said", text: message(error) }); return; }
-  } else if (isEngineId(parts[0])) selected = { engine: parts.shift() as string, licensePool: "" };
-  const selectedEngine = selected.engine;
-  const selectedModel = parts.join(" ") === "default" ? "" : parts.join(" ");
-  if (parts.length > 1 || !modelBelongsToEngine(selectedModel, selectedEngine)) { await emit({ kind: "model-usage" }); return; }
-  try { await admit(selectedEngine); } catch (error) { await emit({ kind: "said", text: message(error) }); return; }
-  if (!await idle()) { await emit({ kind: "runtime-busy" }); return; }
-  const actualModel = compatibleModel([selectedModel, meta.model, getDefaultModel(selectedEngine)], selectedEngine);
-  const selectedEffort = selectedEngine === engine && effortBelongsToModel(rawEffort, selectedEngine, actualModel) ? rawEffort : "";
-  try { setThreadRuntimeOverrides(slug, sessionKey, { engine: selectedEngine, model: selectedModel, effort: selectedEffort, licensePool: selected.licensePool }, { expected }); }
-  catch (error) { await emit({ kind: "said", text: message(error) }); return; }
-  await emit({ kind: "model-saved", selection: described(selectedEngine, selected.licensePool), model: selectedModel });
+
+  const door: DoorContext = {
+    door: "command", source: "chat-command", surface: "shared",
+    actor: { accountId: context.actor, principal: "person", trusted: true },
+    admission: admittedByIntake,
+    lane,
+    preserve: KEPT[command],
+  };
+  const result = await changeSettings({
+    scope: "thread",
+    target: { channelId: context.channelId, slug, sessionKey, meta },
+    changes,
+    // /model and /license replace the selection the session was read with: a write that finds
+    // other rows is refused. /effort writes its one row whatever the others hold.
+    ...(command === "effort" ? {} : { expected: { engine: shown.rawEngine, model: shown.rawModel, effort: shown.rawEffort } }),
+  }, door);
+  await emit(result.ok ? saved(await sessionSelection(slug, sessionKey, meta)) : refused(result.refusal));
 }
