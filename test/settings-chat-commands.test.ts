@@ -23,6 +23,7 @@ const { licenseLoginHome } = await import("../src/engines/license-state.js");
 const { effortsForModel } = await import("../src/engines/registry.js");
 const { COMMANDS } = await import("../src/gateway/commands.ts");
 const { readRuntimeScope } = await import("../src/gateway/runtime-commands.ts");
+const { saveSession } = await import("../src/gateway/sessions.js");
 const { setThreadRuntimeOverrides, setThreadSudo } = await import("../src/gateway/thread-engine.js");
 const { createConversationControls } = await import("../src/platforms/conversation-controls.js");
 const { sessionCommandReplyText } = await import("../src/platforms/command-replies.ts");
@@ -142,9 +143,11 @@ for (const intake of ["platform-ingest", "slack-pipeline"] as const) {
     assert.equal(await kind("/license channel", fresh), "license-default");
     assert.deepEqual(await type(intake, at, "/license 3", fresh), { kind: "license-saved", selection: "Codex · channel", inherited: false });
     assert.equal(threadRows(at.slug, "another").engine, labelledChannel.id);
-    // (The session asked from is pinned to that one license: the answer says its pin still applies.)
+    // (The session asked from was pinned to that one license: the new default applies to it too,
+    // so its own pin is dropped and the answer says so.)
     assert.deepEqual(await type(intake, at, `/license channel ${labelledChannel.id}, Work`, fresh), { kind: "license-default-saved", selection: "Codex · channel, then Work", inherited: false,
-      keeps: [{ setting: "harness", value: "Codex · channel", why: "pin" }] });
+      keeps: [], session: { kind: "follows" } });
+    assert.deepEqual(threadRows(at.slug, "another"), {}, "the session the default was typed in follows it");
     assert.deepEqual(await type(intake, at, "/license channel channel", fresh), { kind: "license-default-saved", selection: "Codex · channel", inherited: false, keeps: [] });
     assert.equal((await stored(at.slug)).engine, labelledChannel.id);
 
@@ -168,36 +171,52 @@ for (const intake of ["platform-ingest", "slack-pipeline"] as const) {
   });
 }
 
-test("a conversation default changed from inside a session names what that session keeps, and resets none of it", async () => {
+test("a conversation default changed from inside a session applies to that session too, and the answer says what happened to it", async () => {
   const at = await fx.channel({ engine: "claude" });
-  (setThreadRuntimeOverrides as unknown as (slug: string, key: string, values: Loose) => void)(at.slug, "root", { engine: "claude", model: "opus", effort: "high" });
-  const pinned = { engine: "claude", model: "opus", effort: "high" };
+  const pin = (values: Loose) => (setThreadRuntimeOverrides as unknown as (slug: string, key: string, values: Loose) => void)(at.slug, "root", values);
+  pin({ engine: "claude", model: "opus", effort: "high" });
 
-  // A harness word alone picks the harness, with every license of it that is usable here.
+  // A harness word alone picks the harness, with every license of it that is usable here. The
+  // session it was typed in held its own harness, model and effort: all dropped, so it follows.
   const model = await type("platform-ingest", at, "/model channel codex gpt-6-sol");
-  assert.deepEqual(model, { kind: "model-default-saved", selection: "Codex · Default sign-in, then Work, channel", model: "gpt-6-sol",
-    keeps: [{ setting: "harness", value: "Claude Code", why: "pin" }, { setting: "model", value: "opus", why: "pin" }] });
-  assert.equal(sessionCommandReplyText(model!), "Conversation default harness: Codex · Default sign-in, then Work, channel; model: gpt-6-sol. This session still runs on harness Claude Code (its own pin) and model opus (its own pin): "
-    + "send the command again without `channel` to change this session too.");
-  assert.equal(slackCommandReplyText(model!), "Conversation default harness: Codex · Default sign-in, then Work, channel; model: gpt-6-sol. This thread still runs on harness Claude Code (its own pin) and model opus (its own pin): "
-    + "send the command again without `channel` to change this thread too.");
+  assert.deepEqual(model, { kind: "model-default-saved", selection: "Codex · Default sign-in, then Work, channel", model: "gpt-6-sol", keeps: [], session: { kind: "follows" } });
+  assert.equal(sessionCommandReplyText(model!), "Conversation default harness: Codex · Default sign-in, then Work, channel; model: gpt-6-sol. "
+    + "This session’s own harness, license, model and effort were cleared: it follows the conversation’s default now.");
+  assert.equal(slackCommandReplyText(model!), "Conversation default harness: Codex · Default sign-in, then Work, channel; model: gpt-6-sol. "
+    + "This thread’s own harness, license, model and effort were cleared: it follows the conversation’s default now.");
   // The card and the dialog that replay `/model …` tell a session's change by this prefix: a
   // conversation's answer never starts with it.
   assert.doesNotMatch(sessionCommandReplyText(model!) || "", /^Session harness:/);
+  assert.deepEqual(threadRows(at.slug, "root"), {});
 
+  // A session that holds nothing of its own has nothing to drop: the answer names nothing.
   const license = await type("platform-ingest", at, "/license channel Work");
-  assert.deepEqual(license, { kind: "license-default-saved", selection: "Codex · Work", inherited: false, keeps: [{ setting: "harness", value: "Claude Code", why: "pin" }] });
-  // The effort the conversation gains is one of its own model; the session's pinned effort stays.
-  const effort = await type("platform-ingest", at, "/effort channel low");
-  assert.deepEqual(effort, { kind: "effort-default-saved", effort: "low", keeps: [{ setting: "effort", value: "high", why: "pin" }] });
-  assert.equal(sessionCommandReplyText(effort!), "Conversation default effort: low. This session still runs on effort high (its own pin): send the command again without `channel` to change this session too.");
+  assert.deepEqual(license, { kind: "license-default-saved", selection: "Codex · Work", inherited: false, keeps: [] });
 
-  assert.deepEqual(threadRows(at.slug, "root"), pinned, "no pin was reset");
+  // A model or an effort alone drops only the session's own model and effort: the license it is
+  // set to itself stays, and the answer names it.
+  pin({ engine: "claude", model: "opus", effort: "high" });
+  const effort = await type("platform-ingest", at, "/effort channel low");
+  assert.deepEqual(effort, { kind: "effort-default-saved", effort: "low", keeps: [], session: { kind: "values" } });
+  assert.equal(sessionCommandReplyText(effort!), "Conversation default effort: low. This session’s own model and effort were cleared: it follows the conversation’s default for them now.");
+  assert.deepEqual(threadRows(at.slug, "root"), { engine: "claude" });
+  const named = await type("platform-ingest", at, "/model channel gpt-6-sol");
+  assert.deepEqual(named, { kind: "model-default-saved", selection: "Codex · Work", model: "gpt-6-sol", keeps: [{ setting: "harness", value: "Claude Code", why: "pin" }] });
+
+  // A session whose live engine session was started on another license than the default now
+  // names is set to the new selection itself: unpinned it would stay where it started.
+  await saveSession(at.slug, "live", "live-session", "claude");
+  const moved = await type("platform-ingest", at, "/license channel Work", { sessionKey: "live" });
+  assert.deepEqual(moved, { kind: "license-default-saved", selection: "Codex · Work", inherited: false, keeps: [], session: { kind: "moved", selection: "Codex · Work" } });
+  assert.equal(slackCommandReplyText(moved!), "Conversation default license: Codex · Work. This thread was started on another license, so it is now set to Codex · Work itself and starts a fresh session there with its next message.");
+  assert.deepEqual(threadRows(at.slug, "live"), { engine: work.id });
+
   assert.deepEqual(await stored(at.slug), { engine: work.id, licensePool: "", model: "gpt-6-sol", effort: "low" });
   // A session of the same conversation without pins follows the new default: nothing to name.
   assert.deepEqual(await type("platform-ingest", at, "/effort channel medium", { sessionKey: "unpinned" }), { kind: "effort-default-saved", effort: "medium", keeps: [] });
   assert.equal(sessionCommandReplyText({ kind: "effort-default-saved", effort: "medium", keeps: [] }), "Conversation default effort: medium.");
-  assert.deepEqual(pinAudits(at.slug), [], "a conversation's default writes no session row");
+  // One row for each session change the default made, by the person and the door that made it.
+  assert.deepEqual(pinAudits(at.slug), Array(3).fill([PEOPLE.member, "chat-command"]));
 });
 
 test("while the session works: its own pin and the conversation's default are both saved, and a pin's answer says when it applies", async () => {
@@ -224,7 +243,7 @@ test("while the session works: its own pin and the conversation's default are bo
   // Reading is never refused, and the conversation's default takes effect for later requests.
   assert.equal((await type("platform-ingest", at, "/effort", busy))?.kind, "effort");
   assert.equal((await type("platform-ingest", at, "/effort channel no-such-level", busy))?.kind, "effort-unknown");
-  assert.deepEqual(await type("platform-ingest", at, "/effort channel xhigh", busy), { kind: "effort-default-saved", effort: "xhigh", keeps: [{ setting: "effort", value: "high", why: "pin" }] });
+  assert.deepEqual(await type("platform-ingest", at, "/effort channel xhigh", busy), { kind: "effort-default-saved", effort: "xhigh", keeps: [], session: { kind: "values" } });
   assert.equal((await stored(at.slug)).effort, "xhigh");
   // A conversation that was never stored has no default to change: a settings change creates no record.
   const replies: CommandReply[] = [];
@@ -387,18 +406,19 @@ test("Slack `@agent /license any`, `/effort` and `/model` with text in a thread 
   assert.equal(wizard.length, 1);
   assert.deepEqual([wizard[0].blocks, /pick scope, then harness/.test(wizard[0].text)], [true, true]);
 
-  // The conversation's default, from inside the thread: stored by the audited write, and the
-  // answer names what this thread keeps of its own.
-  assert.deepEqual(await said("/effort channel low"), [{ text: "Conversation default effort: low. This thread still runs on effort high (its own pin): send the command again without `channel` to change this thread too.", thread, blocks: false }]);
+  // The conversation's default, from inside the thread: stored by the audited write, applied to
+  // this thread too, and the answer says so.
+  assert.deepEqual(await said("/effort channel low"), [{ text: "Conversation default effort: low. This thread’s own model and effort were cleared: it follows the conversation’s default for them now.", thread, blocks: false }]);
   assert.equal((await stored(at.slug)).effort, "low");
   assert.deepEqual(defaultAudits(at.slug), [[PEOPLE.member, "chat-command"]]);
-  assert.equal(threadRows(at.slug, thread).effort, "high");
+  assert.equal(threadRows(at.slug, thread).effort, undefined, "the thread's own effort was dropped: it follows the default");
   // A thread without pins has nothing to name.
   const other = nextTs();
   assert.deepEqual(await said("/model channel codex gpt-6-sol", other), [{ text: "Conversation default harness: Codex · Default sign-in; model: gpt-6-sol.", thread: other, blocks: false }]);
 
   // A refusal reads as on every chat system; the retired /engine keeps its pointer.
-  assert.deepEqual(await said("/effort no-such-level"), [{ text: `Choose an effort from: ${(effortsForModel("codex", "gpt-6.2-sol") as string[]).join(", ")}, default.`, thread, blocks: false }]);
+  // (The thread's own model was dropped with its effort above: the list is the one of the model it follows now.)
+  assert.deepEqual(await said("/effort no-such-level"), [{ text: `Choose an effort from: ${(effortsForModel("codex") as string[]).join(", ")}, default.`, thread, blocks: false }]);
   assert.deepEqual(await said("/engine codex"), [{ text: "`/engine` was removed — `/model` now does it all: scope (channel or just this thread) → harness (Claude/Codex) → model → effort.", thread, blocks: false }]);
 
   // While the thread works, a wrong value is refused for what it is and a valid change is saved:
@@ -406,7 +426,8 @@ test("Slack `@agent /license any`, `/effort` and `/model` with text in a thread 
   const key = `${at.slug}::${thread}`, running = { aborted: false, controller: new AbortController(), authorId: PEOPLE.admin };
   await runQueue.acquire(key, running);
   try {
-    assert.deepEqual(await said("/effort no-such-level"), [{ text: `Choose an effort from: ${(effortsForModel("codex", "gpt-6.2-sol") as string[]).join(", ")}, default.`, thread, blocks: false }]);
+    // (The thread's own model was dropped with its effort above: the list is the one of the model it follows now.)
+  assert.deepEqual(await said("/effort no-such-level"), [{ text: `Choose an effort from: ${(effortsForModel("codex") as string[]).join(", ")}, default.`, thread, blocks: false }]);
     assert.deepEqual(await said("/effort low"), [{ text: "Thread effort: low. This thread is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting.", thread, blocks: false }]);
     assert.deepEqual(await said("/effort high"), [{ text: "Thread effort: high. This thread is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting.", thread, blocks: false }]);
   } finally { runQueue.release(key, running); }
@@ -422,8 +443,8 @@ test("Slack delivers `&`, `<` and `>` as entities: a typed argument is read as t
     // After a mention in a thread: found by its name, and the answer sends the label as text again.
     assert.deepEqual(await slackSay(at, thread, "/license R&amp;D"), [{ text: "Thread license: Codex · R&amp;D.", thread, blocks: false }]);
     assert.equal(threadRows(at.slug, thread).engine, work.id);
-    assert.deepEqual(await slackSay(at, thread, "/license channel R&amp;D, 1"), [{ text: "Conversation default license: Codex · R&amp;D, then Default sign-in. This thread still runs on harness Codex · R&amp;D (its own pin): "
-      + "send the command again without `channel` to change this thread too.", thread, blocks: false }]);
+    assert.deepEqual(await slackSay(at, thread, "/license channel R&amp;D, 1"), [{ text: "Conversation default license: Codex · R&amp;D, then Default sign-in. "
+      + "This thread’s own harness, license, model and effort were cleared: it follows the conversation’s default now.", thread, blocks: false }]);
     assert.deepEqual(await stored(at.slug), { engine: work.id, licensePool: ["codex"], model: "", effort: "" });
     // A name nobody has is quoted once, not escaped twice.
     assert.match((await slackSay(at, thread, "/license Q&amp;A"))[0].text, /^No license here is called “Q&amp;A”\. /);
@@ -496,16 +517,17 @@ test("native /effort, /license and /model inside a thread are about that thread"
   assert.match((await slash("effort", at, "", { thread })).text, /^Effort: high\. Available: /);
   // A bare /model in a thread is the wizard with both scopes.
   assert.deepEqual(buttons((await slash("model", at, "", { thread })).blocks), ["This channel", "Just this thread"]);
-  // The conversation's default from inside the thread names the thread's pin.
+  // The conversation's default from inside the thread applies to the thread too.
   assert.deepEqual(await slash("effort", at, "channel low", { thread }), { blocks: null,
-    text: "Conversation default effort: low. This thread still runs on effort high (its own pin): send the command again without `channel` to change this thread too." });
+    text: "Conversation default effort: low. This thread’s own model and effort were cleared: it follows the conversation’s default for them now." });
 
   // While the thread works its own pin is saved, as by the typed form, and the answer says when it applies.
   const key = `${at.slug}::${thread}`, running = { aborted: false, controller: new AbortController(), authorId: PEOPLE.admin };
   await runQueue.acquire(key, running);
   try {
     assert.deepEqual(await slash("effort", at, "medium", { thread }), { blocks: null, text: "Thread effort: medium. This thread is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting." });
-    assert.deepEqual(await slash("effort", at, "no-such-level", { thread }), { blocks: null, text: `Choose an effort from: ${(effortsForModel("codex", "gpt-6.2-sol") as string[]).join(", ")}, default.` });
+    // (The thread's own model was dropped with its effort: the list is the one of the model it follows now.)
+    assert.match((await slash("effort", at, "no-such-level", { thread })).text, /^Choose an effort from: .*\bmedium\b.*, default\.$/);
   } finally { runQueue.release(key, running); }
 });
 

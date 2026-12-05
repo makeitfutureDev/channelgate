@@ -573,6 +573,59 @@ test("who may change a conversation's default is one rule on every door: whoever
   assert.equal(((await getChannelMeta(at.slug)) as Loose).effort ?? "", "");
 });
 
+test("a conversation's default changed from inside a session applies to that session, on every door that names the session", async () => {
+  const { work } = severalLicenses();
+  const { saveSession } = await import("../src/gateway/sessions.js");
+  const events = (slug: string) => fx.events("thread_setting_changed").filter((row) => row.slug === slug).map((row) => [row.author, row.data.door, (row.data.changed as { key: string }[]).map((item) => item.key)]);
+  const pin = (slug: string, key: string, values: Loose) => (setThreadRuntimeOverrides as unknown as (slug: string, key: string, values: Loose) => void)(slug, key, values);
+  for (const name of ["command", "menu", "activity", "voice"] as const) {
+    const at = await fx.channel({ engine: "claude" });
+    const from = (key: string) => ({ ...at, sessionKey: key });
+    const door = doorOf(name, person(PEOPLE.member));
+    const say = (changes: SettingChange[], key = "root") => changeSettings({ scope: "channel", target: from(key), changes }, door);
+
+    // The harness or the license: the session's own harness, license, model and effort are dropped.
+    pin(at.slug, "root", { engine: "claude", model: "opus", effort: "high" });
+    const followed = await say([{ key: RUNTIME_HARNESS, value: "codex" }]);
+    assert.deepEqual(followed.ok && [followed.session, followed.notes], [{ kind: "follows" }, ["This session’s own harness, license, model and effort were cleared: it follows the conversation’s default now."]], name);
+    assert.deepEqual(threadRows(at.slug, "root"), {}, name);
+
+    // A model or an effort alone: only the session's own model and effort; its license stays.
+    pin(at.slug, "root", { engine: "claude", model: "opus", effort: "high" });
+    const values = await say([{ key: RUNTIME_EFFORT, value: "low" }]);
+    assert.deepEqual(values.ok && values.session, { kind: "values" }, name);
+    assert.deepEqual(threadRows(at.slug, "root"), { engine: "claude" }, name);
+
+    // A session that was started on another license than the default now names — the same
+    // harness included — is set to the new selection itself.
+    await saveSession(at.slug, "live", "live-session", "codex");
+    const moved = await say([{ key: RUNTIME_LICENSE, value: [work.id] }], "live");
+    assert.deepEqual(moved.ok && moved.session, { kind: "moved", selection: "Codex · Work" }, name);
+    assert.deepEqual(threadRows(at.slug, "live"), { engine: work.id }, name);
+    // One that was started where the default now is, and one with no live session, hold nothing.
+    await saveSession(at.slug, "same", "same-session", work.id);
+    pin(at.slug, "same", { engine: "codex", model: "gpt-6-sol" });
+    assert.deepEqual(((await say([{ key: RUNTIME_LICENSE, value: [work.id] }], "same")) as Loose).session, { kind: "follows" }, `${name}: asked for again from another session, the default it already has`);
+    assert.deepEqual(threadRows(at.slug, "same"), {}, name);
+
+    // A session that holds nothing of its own: nothing happened to it, and nothing is said or recorded.
+    const nothing = await say([{ key: RUNTIME_EFFORT, value: "medium" }], "plain");
+    assert.deepEqual(nothing.ok && [nothing.session, nothing.notes], [undefined, []], name);
+    // Without a session named (the top of a conversation, the admin page) no session is touched.
+    pin(at.slug, "other", { engine: "claude", effort: "high" });
+    assert.equal((await changeSettings({ scope: "channel", target: at, changes: [{ key: RUNTIME_HARNESS, value: "claude" }] }, door)).ok, true, name);
+    assert.deepEqual(threadRows(at.slug, "other"), { engine: "claude", effort: "high" }, name);
+    // Each session change is one row, by the person and the door of the change that made it.
+    assert.deepEqual(events(at.slug), [[PEOPLE.member, name, [RUNTIME_MODEL, RUNTIME_EFFORT]], [PEOPLE.member, name, [RUNTIME_MODEL, RUNTIME_EFFORT]],
+      [PEOPLE.member, name, [RUNTIME_HARNESS, RUNTIME_LICENSE]], [PEOPLE.member, name, [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL]]].map((row, index) => (index === 0 ? [row[0], row[1], [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT]] : row)), name);
+  }
+  // A refused change touches no session.
+  const at = await fx.channel({ engine: "claude" });
+  pin(at.slug, "root", { engine: "claude", effort: "high" });
+  refusalOf(await changeSettings({ scope: "channel", target: { ...at, sessionKey: "root" }, changes: [{ key: RUNTIME_EFFORT, value: "no-such-level" }] }, doorOf("activity", person(PEOPLE.member))));
+  assert.deepEqual(threadRows(at.slug, "root"), { engine: "claude", effort: "high" });
+});
+
 test("clearing a conversation's default judges the model and effort sent with it on the license it is handed to", async () => {
   // The gateway runs Claude Code; the conversation named Codex. One form clears that and names a
   // Claude model and effort: they belong to the license the conversation follows from then on.

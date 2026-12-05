@@ -23,6 +23,7 @@ import { dispatchChatFeature } from "./chat-feature.ts";
 import { runRuntimeCommand, type LicenseOption, type PickedLicense, type RuntimeCommand } from "./runtime-commands.ts";
 import { forgetSessionContext, readSessionContext, type SessionContext } from "./session-context.ts";
 import { sessionSelection } from "./session-selection.ts";
+import type { SessionFollowed } from "./settings/types.ts";
 import { runCompactCommand, runLoopCommand, runTasksCommand, type LoopRow } from "./session-work-commands.ts";
 
 export type CommandIntake = "slack-pipeline" | "platform-ingest";
@@ -66,14 +67,14 @@ export type CommandReply =
   // `keeps`: what the session it was asked in still runs on of its own (empty outside a session).
   | { kind: "model-default"; selection: string; model: string; harnesses: readonly { id: string; label: string }[]; models: readonly string[]; licenseStep: boolean }
   | { kind: "model-default-usage" }
-  | { kind: "model-default-saved"; selection: string; model: string; keeps: readonly SessionKeeps[] }
+  | { kind: "model-default-saved"; selection: string; model: string; keeps: readonly SessionKeeps[]; session?: SessionFollowed }
   | { kind: "license-default"; selection: string; harness: string; licenses: readonly LicenseOption[] | null }
   /** `inherited`: the conversation names no license of its own any more; `selection` is what it follows. */
-  | { kind: "license-default-saved"; selection: string; inherited: boolean; keeps: readonly SessionKeeps[] }
+  | { kind: "license-default-saved"; selection: string; inherited: boolean; keeps: readonly SessionKeeps[]; session?: SessionFollowed }
   /** The text after `/license`, scope word included, is the whole name of this license: nothing was changed. */
   | { kind: "license-scope-word"; license: LicenseOption }
   | { kind: "effort-default"; effort: string; available: readonly string[] }
-  | { kind: "effort-default-saved"; effort: string; keeps: readonly SessionKeeps[] }
+  | { kind: "effort-default-saved"; effort: string; keeps: readonly SessionKeeps[]; session?: SessionFollowed }
   /** A value typed outside any session without the word `channel`: nothing was changed. */
   | { kind: "runtime-needs-session"; command: RuntimeCommand };
 /**

@@ -16,7 +16,7 @@ import { assertEngineSelectable } from "../engines/selection.js";
 // re-running /model. Channel scope writes meta.engine/model/effort (what the old pickers did); thread scope
 // writes the per-thread overrides (thread-engine.js), which beat the channel at run time. The
 // license step writes `licensePool` beside the engine at the same level (license-pool.js). A channel
-// pick made from inside a thread applies to THAT thread as well — see applyChannelRuntimeToThread;
+// pick made from inside a thread applies to THAT thread as well — the settings layer's rule (settings/runtime.ts);
 // "this channel" is not "every thread except the one you are standing in". Wizard
 // state ({s: scope, t: threadTs}) rides inside every button/option value as compact JSON, because
 // the registered-slash-command variant is an ephemeral message with no body.message to read a
@@ -33,7 +33,7 @@ import { effectiveMeta } from "../gateway/run.js";
 import { isAuthorized } from "../gateway/modes.js";
 import { getThreadEngine, getThreadLicensePool, getThreadModel, getThreadEffort } from "../gateway/thread-engine.js";
 // Which harness MINTED the thread's live session. A channel-scope pick made inside a thread has
-// to know that before it can move the thread — see applyChannelRuntimeToThread below.
+// to know that before it can move the thread — see the done card below.
 import { getSessionEngine } from "../gateway/sessions.js";
 import { ENGINE_IDS, adapterFor, harnessOf, requireAdapter, isLicenseListedModel, modelBelongsToEngine, effortBelongsToModel, effortsForModel, modelsForEngine, refreshEngineModels } from "../engines/registry.js";
 import { HARNESS_IDS, LICENSE_POOL_ANY, harnessLabel, isHarnessId } from "../engines/license-state.js";
@@ -430,32 +430,15 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
     };
     const NO_PIN = { engine: "", licensePool: "" };
     const clearThreadOverrides = () => store("thread", { selection: NO_PIN, model: "", effort: "" });
-    // Model/effort half of the above. The harness pin (when there is one) has to survive a later
-    // step: steps 3 and 4 re-clear the values they are about to let the channel supply, they do
-    // not undo the thread move step 2 made.
-    const clearThreadModelEffort = () => store("thread", { model: "", effort: "" });
     // "This channel" clicked from INSIDE a thread means this thread too — not only the threads
-    // opened after it. Two halves:
-    //   • drop the thread's own engine/model/effort overrides, so nothing shadows the channel
-    //     values just written (an earlier "claude"/"codex" directive, an earlier thread-scope run);
-    //   • move a live session the OTHER harness minted. run.js deliberately keeps such a thread on
-    //     its own engine when a channel/global DEFAULT changes (decideThreadEngine): a session id
-    //     cannot resume cross-engine, so a flipped default must never reset live conversations.
-    //     Clicking the wizard inside the thread is not a default though — it is an explicit ask for
-    //     HERE, so the thread is pinned to the chosen harness exactly as an in-thread
-    //     "claude"/"codex" directive pins it, and run.js starts a fresh session while the pipeline
-    //     replays the thread's earlier messages into it. Without the pin the chosen model is lost
-    //     too: run.js drops a model that doesn't belong to the engine the turn actually runs on,
-    //     so the thread would answer on its old harness's default model.
-    //     The pin is written ONLY when the session really is on the other harness — a thread whose
-    //     session already matches (or has none yet) stays unpinned, so it keeps following the
-    //     channel and keeps its cross-engine failover.
-    //     The pin carries the channel selection's other licenses with it, so the moved thread can
-    //     still move between them.
-    const applyChannelRuntimeToThread = async (engine, licensePool = "") => {
-      const minted = await getSessionEngine(entry.slug, threadTs).catch(() => "");
-      await store("thread", { selection: minted && minted !== engine ? { engine, licensePool } : NO_PIN, model: "", effort: "" });
-    };
+    // opened after it. That is the settings layer's rule for every door that knows the thread a
+    // default was changed from (settings/runtime.ts sessionFollowsDefault), applied by the same
+    // write: `store("channel", …)` names the thread, and the layer drops the thread's own
+    // harness, license, model and effort — or, when the thread's live session was started on
+    // another license than the one picked, sets the thread to the picked selection itself, so the
+    // next message starts a fresh session there (run.js keeps a live session where it started
+    // when only a default changes). A model or an effort picked for the channel drops only the
+    // thread's own model and effort. This wizard makes no second write of its own.
 
     // ── The license selection of this wizard's scope ──────────────────────────────────────────
     // effectiveMeta: what this conversation can run on (its approved harnesses, its own Codex
@@ -478,9 +461,9 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
       }
       // The store keeps a pool beside whatever engine is saved, so the pool is always written
       // with the license it belongs to — "" when there is none.
+      // The channel choice governs the thread it was made in, not just threads opened later:
+      // the layer's own rule, in this same write.
       const next = await storeChannelRuntime({ selection: { engine, licensePool } });
-      // The channel choice governs the thread it was made in, not just threads opened later.
-      if (threadTs) await applyChannelRuntimeToThread(engine, licensePool);
       return next.model || "";
     };
     const paintHarnessStep = async (chosen = scope) => {
@@ -535,10 +518,9 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
       if (scope === "thread") {
         await clearThreadOverrides();
       } else {
-        await storeChannelRuntime({ selection: NO_PIN, model: "", effort: "" });
         // A channel-wide reset asked for from inside a thread also drops that thread's own
-        // overrides, so the reset visibly applies right where it was requested.
-        if (threadTs) await clearThreadOverrides();
+        // overrides (the layer's rule), so the reset visibly applies right where it was requested.
+        await storeChannelRuntime({ selection: NO_PIN, model: "", effort: "" });
       }
       await updateRuntimePickerMessage({ client, respond, channel, ts, text: "Runtime overrides cleared.", blocks: modelWizardDoneBlocks({ scope, threadTs, isDM, reset: true }) });
       return;
@@ -622,10 +604,9 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
       if (scope === "thread") {
         await store("thread", { model: val, effort: effortCurrent });
       } else {
+        // Also for the thread this was clicked in (the layer drops its own model and effort): the
+        // step is reachable on its own (← Back, or a pre-wizard dropdown still in Slack history).
         effortCurrent = (await storeChannelRuntime({ model: val, effort: effortCurrent })).effort || "";
-        // Also for the thread this was clicked in: step 2 already cleared these, but the step is
-        // reachable on its own (← Back, or a pre-wizard dropdown still sitting in Slack history).
-        if (threadTs) await clearThreadModelEffort();
       }
       await repaint(modelWizardEffortBlocks({ scope, threadTs, engine, model: val, current: effortCurrent, isDM }));
       return;
@@ -646,10 +627,9 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
         model = await getThreadModel(entry.slug, threadTs);
       } else {
         model = (await storeChannelRuntime({ effort: val })).model || "";
-        if (threadTs) await clearThreadModelEffort();
       }
       // A harness pin on a channel-scope pick only exists because step 2 MOVED this thread onto
-      // the chosen harness (applyChannelRuntimeToThread) — report that, since the move costs the
+      // the chosen harness (the settings layer's rule for a default picked in a thread) — report that, since the move costs the
       // thread its current engine session. A session belongs to the license that started it, so
       // a move between two licenses of one harness costs the same and is named as what it is.
       const pinnedHere = scope === "channel" && threadTs ? await getThreadEngine(entry.slug, threadTs) : "";

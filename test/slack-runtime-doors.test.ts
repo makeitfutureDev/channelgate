@@ -211,7 +211,7 @@ test("someone whose access ended after the Settings page opened is refused at th
   assert.equal(await pins.getThreadEngine(entry.slug, thread), "codex");
 });
 
-test("the wizard's door asks again at the write: a card painted for someone who has since lost access stores nothing", async () => {
+test("the wizard's door asks again at the write: a card painted for someone who has since lost access stores nothing, and a default picked in a thread is one admitted change", async () => {
   const thread = "1910000000.000200";
   const entry = await conversation("C_RD_WIZ", "rd-wiz");
   const meta = await store.getChannelMeta(entry.slug);
@@ -228,11 +228,12 @@ test("the wizard's door asks again at the write: a card painted for someone who 
   assert.equal(await pins.getThreadEngine(entry.slug, thread), "");
   assert.deepEqual(auditSince(from), []);
 
-  // A pick that got past the handler's first look: the member is approved when the click
-  // arrives and loses the approval while it is being handled. "This channel" picked inside a
-  // thread writes twice — the conversation's default, then that thread's own pin — and the
-  // approval goes right after the first write. The wizard's own admission, asked again by the
-  // layer before the second write, refuses it in the wizard's words.
+  // "This channel" picked inside a thread is ONE change: the conversation's default and what it
+  // does to that thread are admitted together, once, right before the write. A member who is
+  // approved when the click is admitted and loses the approval right after the conversation's
+  // write made an admitted change: the thread follows the default it was picked in, as part of
+  // the same change, with its own row. (The wizard once made a second write here, which asked
+  // again and left the conversation changed and the thread not.)
   await store.setUser(MEMBER, { name: "Member", approved: true, isAdmin: false });
   await pins.setThreadEngine(entry.slug, thread, "claude");
   await pins.setThreadModel(entry.slug, thread, "haiku");
@@ -247,11 +248,11 @@ test("the wizard's door asks again at the write: a card painted for someone who 
       action: { action_id: "cg_mw_engine_codex", value: JSON.stringify({ s: "c", t: thread }) }, client, respond: async () => {},
     });
   } finally { stop(); }
-  assert.equal((await store.getChannelMeta(entry.slug)).engine, "codex", "the first write was made while the member was still approved");
+  assert.equal((await store.getChannelMeta(entry.slug)).engine, "codex");
   assert.deepEqual(auditSince(second, "channel_meta_changed").map((row: any) => row.author), [MEMBER]);
-  assert.deepEqual(ephemerals, ["You're not approved to change runtime settings here."]);
-  assert.deepEqual(await pinOf(entry.slug, thread), ["claude", "haiku", ""], "the thread's pin was not touched");
-  assert.deepEqual(auditSince(second), []);
+  assert.deepEqual(ephemerals, []);
+  assert.deepEqual(await pinOf(entry.slug, thread), ["", "", ""], "the thread follows the default picked in it");
+  assert.deepEqual(auditSince(second).map((row: any) => [row.author, row.door, row.source]), [[MEMBER, "menu", "slack-runtime-picker"]]);
   await store.setUser(MEMBER, { name: "Member", approved: true, isAdmin: false });
 });
 

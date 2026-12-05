@@ -18,7 +18,7 @@ import { licensePicker, selectableHarnesses } from "./license-pool.js";
 import { conversationSelection, sessionSelection } from "./session-selection.ts";
 import { RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } from "./settings/runtime.ts";
 import { changeSettings } from "./settings/service.ts";
-import type { DoorContext, DoorPreserve, LicenseOption, SettingChange, SettingRefusal } from "./settings/types.ts";
+import type { DoorContext, DoorPreserve, LicenseOption, SessionFollowed, SettingChange, SettingRefusal } from "./settings/types.ts";
 
 export type { LicenseOption };
 /** The license step of a native picker: "any" or the license to run on, and the ones to move to. */
@@ -138,12 +138,12 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
   // the session), `savedDefault` the conversation's (`after` is its default now).
   const changes: SettingChange[] = [];
   let saved: (after: Selection, working: { working?: true }) => CommandReply;
-  let savedDefault: (after: Selection, keeps: SessionKeeps[]) => CommandReply;
+  let savedDefault: (after: Selection, keeps: SessionKeeps[], followed: { session?: SessionFollowed }) => CommandReply;
   if (command === "effort") {
     const level = arg === "default" ? "" : arg.toLowerCase();
     changes.push({ key: RUNTIME_EFFORT, value: arg });
     saved = (_after, working) => ({ kind: "effort-saved", effort: level, ...working });
-    savedDefault = (_after, keeps) => ({ kind: "effort-default-saved", effort: level, keeps });
+    savedDefault = (_after, keeps, followed) => ({ kind: "effort-default-saved", effort: level, keeps, ...followed });
   } else if (command === "license") {
     // `default` drops the pin: the session follows the conversation again, the conversation the
     // level above it. Anything else names licenses of the harness the level is on.
@@ -153,7 +153,7 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
     // conversation names no license, with the selection the session held when it was asked.
     saved = (after, working) => (clearing ? { kind: "license-saved", selection: shown.described(after.engine, shown.inheritedPool), inherited: true, ...working }
       : { kind: "license-saved", selection: after.described(), inherited: false, ...working });
-    savedDefault = (after, keeps) => ({ kind: "license-default-saved", selection: after.described(), inherited: clearing, keeps });
+    savedDefault = (after, keeps, followed) => ({ kind: "license-default-saved", selection: after.described(), inherited: clearing, keeps, ...followed });
   } else {
     const parts = arg.split(/\s+/);
     // No harness word: the level stays on its selection and only the model changes. A harness
@@ -166,7 +166,7 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
     const model = parts.join(" ") === "default" ? "" : parts.join(" ");
     changes.push({ key: RUNTIME_MODEL, value: parts.join(" ") });
     saved = (after, working) => ({ kind: "model-saved", selection: after.described(), model, ...working });
-    savedDefault = (after, keeps) => ({ kind: "model-default-saved", selection: after.described(), model, keeps });
+    savedDefault = (after, keeps, followed) => ({ kind: "model-default-saved", selection: after.described(), model, keeps, ...followed });
   }
 
   const door: DoorContext = {
@@ -179,14 +179,15 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
   if (!inSession) {
     // Every participant may change the conversation's default (the settings' own rule); the
     // write is the layer's one audited write, refused as stale when the default it was planned
-    // on is no longer the stored one.
-    const result = await changeSettings({ scope: "channel", target: { channelId: context.channelId, slug, meta }, changes }, door);
+    // on is no longer the stored one. Typed inside a session, the change names that session: the
+    // layer applies the new default to it too (settings/runtime.ts sessionFollowsDefault).
+    const result = await changeSettings({ scope: "channel", target: { channelId: context.channelId, slug, meta, ...(sessionKey ? { sessionKey } : {}) }, changes }, door);
     if (!result.ok) { await emit(refused(result.refusal, scope)); return; }
     const stored = ((await getChannelMeta(slug)) as CommandContext["meta"] | null) || meta;
     const now = conversationSelection(stored);
-    // Asked from inside a session, the answer names what that session keeps of its own: this
-    // command never resets a session's pins.
-    await emit(savedDefault(now, sessionKey ? sessionKeeps(command, await sessionSelection(slug, sessionKey, stored), await sessionSelection(slug, "", stored)) : []));
+    // Asked from inside a session, the answer names what the change did to that session and what
+    // the session still holds of its own (a license it stays on when only a model was changed).
+    await emit(savedDefault(now, sessionKey ? sessionKeeps(command, await sessionSelection(slug, sessionKey, stored), await sessionSelection(slug, "", stored)) : [], result.session ? { session: result.session } : {}));
     return;
   }
   // No baseline of this door's own: `shown` reads a pin whose license was since removed as no pin

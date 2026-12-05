@@ -4,7 +4,7 @@
 // the doors that have none (a typed command, the voice agent, a tool's answer).
 //
 // A secret is never worded from its value: all that is ever said is whether one is set.
-import type { SecretState, SettingOutcome, SettingScope, SettingValue, SettingView } from "./types.ts";
+import type { SecretState, SessionFollowed, SettingOutcome, SettingScope, SettingValue, SettingView } from "./types.ts";
 
 const isSecretState = (value: unknown): value is SecretState =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value) && typeof (value as SecretState).configured === "boolean";
@@ -53,6 +53,19 @@ export function changedNotice(outcomes: readonly SettingOutcome[], scope: Settin
  * any door.
  */
 export const WHILE_WORKING = "This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting.";
+
+/**
+ * What a changed conversation default did to the session it was made from, as one sentence.
+ * `session` is the surface's word for a session (Slack: thread).
+ */
+export function sessionFollowedText(followed: SessionFollowed, session = "session"): string {
+  switch (followed.kind) {
+    case "follows": return `This ${session}’s own harness, license, model and effort were cleared: it follows the conversation’s default now.`;
+    case "values": return `This ${session}’s own model and effort were cleared: it follows the conversation’s default for them now.`;
+    case "moved": return `This ${session} was started on another license, so it is now set to ${followed.selection} itself and starts a fresh session there with its next message.`;
+    default: { const unknown: never = followed; return unknown; }
+  }
+}
 
 /** A change made on values that are no longer the stored ones, where the store has no wording of its own. */
 export function staleText(scope: SettingScope): string {

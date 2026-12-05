@@ -17,6 +17,7 @@
 // its own rules hands those values over as resolved (`resolvedByDoor`), and they are stored as
 // they are — see "What a door resolved itself" below.
 import type { ChannelSettings } from "../../config/channel-settings.ts";
+import { getChannelMeta } from "../../config/store.js";
 import { getDefaultModel, getEnabledEngines, getEngine } from "../../config/settings.js";
 import { harnessLabel, isHarnessId, readLicensePool, storeLicensePool } from "../../engines/license-state.js";
 import { isValidModel } from "../../engines/model-shape.ts";
@@ -27,10 +28,12 @@ import { conversationEngine, effectiveMeta } from "../effective-meta.js";
 import { LICENSE_POOL_ANY, describeLicenseSelection, harnessSelection, impliedLicensePool, licensePicker, primaryLicenseOf, resolveLicensePick, selectableHarnesses, selectableLicenses } from "../license-pool.js";
 import { sessionSelection } from "../session-selection.ts";
 import { getSessionEngine } from "../sessions.js";
-import { threadRuntimeRows, threadRuntimeRowsAfter } from "../thread-engine.js";
+import { changeThreadRuntime, threadRuntimeRows, threadRuntimeRowsAfter } from "../thread-engine.js";
+import { logThreadSettingChange } from "./audit.ts";
 import { invalid } from "./refusal.ts";
 import type { OutcomeDiff, SettingWriter, ThreadRuntimeRows, ThreadRuntimeWrite, WriterInput, WriterPlan } from "./service.ts";
-import type { AuthorityRule, DoorEntry, DoorPreserve, LicenseOption, ReadContext, SettingDefinition, SettingOption, SettingValue } from "./types.ts";
+import type { AuthorityRule, DoorPreserve, LicenseOption, ReadContext, SessionFollowed, SettingDefinition, SettingOption, SettingValue } from "./types.ts";
+import { sessionFollowedText } from "./wording.ts";
 
 type Meta = ChannelSettings;
 type Pool = "" | "any" | string[];
@@ -620,6 +623,47 @@ async function planChannelResolved(input: WriterInput, asked: NonNullable<Return
     comparesStored: false,
     preview: channelOutcomes(meta, { ...meta, ...patch(meta) }),
     channel: { patch, outcomes: channelOutcomes },
+    effects: sessionFollowsDefault(input, { selection: asked.selection !== undefined }),
+  };
+}
+
+/**
+ * A conversation's default changed from inside a session applies to that session too (owner
+ * decision 7): the rule the chat wizard had by a second write of its own, here once for every
+ * door that names the session the change was made from (SettingTarget.sessionKey).
+ *   - The harness or the license was submitted: the session's own harness, license, model and
+ *     effort are dropped, so nothing shadows the default just stored. A session whose live
+ *     engine session was started on another license than the default now names (the same harness
+ *     included) is set to the new selection itself instead: left unpinned it would stay where it
+ *     started, because a changed default never moves a live session by itself.
+ *   - Only a model or an effort was submitted: the session's own model and effort are dropped.
+ *     Its own license stays, as it did through the wizard's later steps.
+ * Decided on what was SUBMITTED, whether or not it changed the default (a person who picks, from
+ * inside a thread, the default the conversation already has still asks for it here), and on the
+ * record as it is stored after the conversation's write. One `thread_setting_changed` row names
+ * what the session lost.
+ */
+function sessionFollowsDefault(input: WriterInput, submitted: { selection: boolean }): WriterPlan["effects"] {
+  const slug = str(input.target.slug), sessionKey = str(input.target.sessionKey);
+  if (!slug || !sessionKey) return undefined;
+  return async () => {
+    const record = (await getChannelMeta(slug) as ChannelSettings | null) || {};
+    const now = ownOf(record);
+    const names = engineId(now.engine);
+    const minted = submitted.selection && names ? await (getSessionEngine as (slug: string, key: string) => Promise<string>)(slug, sessionKey).catch(() => "") : "";
+    const moves = Boolean(minted) && minted !== now.engine;
+    const write: ThreadRuntimeWrite = !submitted.selection ? { model: "", effort: "" }
+      : moves ? { engine: now.engine, licensePool: now.licensePool, model: "", effort: "" }
+        : { engine: "", licensePool: "", model: "", effort: "" };
+    const rows = (changeThreadRuntime as (slug: string, key: string, plan: (rows: ThreadRuntimeRows) => ThreadRuntimeWrite | null) => { before: ThreadRuntimeRows; after: ThreadRuntimeRows })(slug, sessionKey, () => write);
+    const changed = threadOutcomes(rows.before, rows.after);
+    if (!changed.length) return;
+    await logThreadSettingChange({ channelId: str(input.target.channelId) || str(record.channelId), slug, sessionKey, actor: input.door.actor.accountId, door: input.door.door, source: input.door.source,
+      changed: changed.map(({ key, from, to }) => ({ key, from: from as SettingValue, to: to as SettingValue })) });
+    const followed: SessionFollowed = !submitted.selection ? { kind: "values" }
+      : moves ? { kind: "moved", selection: (await sessionSelection(slug, sessionKey, record)).described() }
+        : { kind: "follows" };
+    return { notes: [sessionFollowedText(followed)], session: followed };
   };
 }
 
@@ -687,6 +731,7 @@ async function planChannel(input: WriterInput): Promise<WriterPlan> {
     storedIn: (current) => own(current as ChannelSettings),
     preview: outcomes(meta, { ...meta, ...stored }),
     channel: { patch: () => stored, outcomes },
+    effects: sessionFollowsDefault(input, { selection: "engine" in planned && (given(input).harness !== undefined || given(input).license !== undefined) }),
   };
 }
 

@@ -58,7 +58,7 @@ import { SETTINGS, type SettingsRegistry } from "./registry.ts";
 import { runtimeWriter } from "./runtime.ts";
 import { sessionBusy } from "./session-busy.ts";
 import type {
-  AuthorityRule, DoorContext, DoorRule, PlainValue, PreparedChange, ReadContext, SecretState, SettingChange, SettingDefinition, SettingOption, SettingOutcome,
+  AuthorityRule, DoorContext, DoorRule, PlainValue, PreparedChange, ReadContext, SecretState, SessionFollowed, SettingChange, SettingDefinition, SettingOption, SettingOutcome,
   SettingRefusal, SettingScope, SettingTarget, SettingValue, SettingView, SettingsChangeRequest, SettingsChangeResult,
 } from "./types.ts";
 import { WHILE_WORKING, changedNotice, readBack, secretState, settingSaid, staleText } from "./wording.ts";
@@ -127,8 +127,12 @@ export interface WriterPlan {
     /** The user events this change writes; the service adds `via`, the door. Never a secret's value. */
     events?(before: UserRecord, after: UserRecord): { event: string; fields: Record<string, unknown> }[];
   };
-  /** The declared side effects, after the write and its audit row. */
-  effects?(): Promise<void>;
+  /**
+   * The declared side effects, after the write and its audit row. What they answer joins the
+   * result: sentences for `notes`, and what a conversation's change did to the session it was
+   * made from.
+   */
+  effects?(): Promise<void | { notes?: string[]; session?: SessionFollowed }>;
 }
 
 /** Plans the changes of its group. Throws a SettingProblem (./refusal.ts) to refuse. */
@@ -539,6 +543,12 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       return patch;
     };
 
+    // What the side effects answered (WriterPlan.effects), for the result of this change.
+    const effectNotes: string[] = [];
+    let followed: SessionFollowed | undefined;
+    type Stored = Extract<SettingsChangeResult, { ok: true }>;
+    const withEffects = (result: Stored): Stored => ({ ...result, notes: [...result.notes, ...effectNotes], ...(followed ? { session: followed } : {}) });
+
     /** After a write: outcomes with what now applies, the side effects, the notice line. */
     const finish = async (diffs: OutcomeDiff[]): Promise<SettingOutcome[]> => {
       const fresh = contextOf(scope, at.meta && scope === "channel" ? { ...at, meta: (await getChannelMeta(slug) as ChannelSettings | null) ?? at.meta } : at, door);
@@ -548,12 +558,16 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
         try { now = await moved.definition.read(fresh); } catch { /* the change is stored; an outcome without the inherited value is still true */ }
         changed.push(outcomeOf(moved, now));
       }
-      for (const plan of plans) await plan.effects?.();
+      for (const plan of plans) {
+        const done = await plan.effects?.();
+        if (done?.notes?.length) effectNotes.push(...done.notes);
+        if (done?.session) followed = done.session;
+      }
       if (door.announce && changed.length && channelId) {
         // A notice that cannot be posted does not undo a stored change.
         // In the thread the change was made from, where the door knows it: a conversation's
         // default changed from inside a thread is said there, like the typed command's answer.
-        try { await post({ channelId, sessionKey: scope === "thread" || scope === "channel" ? sessionKey : "", text: changedNotice(changed, scope) }); } catch (error) { console.warn(`[settings] change notice not posted: ${messageOf(error)}`); }
+        try { await post({ channelId, sessionKey: scope === "thread" || scope === "channel" ? sessionKey : "", text: [changedNotice(changed, scope), ...effectNotes].join(" ") }); } catch (error) { console.warn(`[settings] change notice not posted: ${messageOf(error)}`); }
       }
       return changed;
     };
@@ -595,7 +609,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       const audited = outcomesOf(diffs);
       await logThreadSettingChange({ channelId, slug, sessionKey, actor: door.actor.accountId, door: door.door, source: door.source, changed: audited.map(({ key, from, to }) => ({ key, from, to })) });
       const changed = await finish(diffs);
-      return working && changed.length ? { ok: true, changed, notes: [...notes, WHILE_WORKING], working: true } : { ok: true, changed, notes };
+      return withEffects(working && changed.length ? { ok: true, changed, notes: [...notes, WHILE_WORKING], working: true } : { ok: true, changed, notes });
     }
 
     async function commitChannel(): Promise<SettingsChangeResult> {
@@ -614,8 +628,10 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       }
       // A settings change never creates a conversation's record.
       if (!found) return fail({ code: "not-applicable", key: firstKey, text: "This conversation has no settings to change yet." });
-      if (!after || !replaced) return { ok: true, changed: [], notes };
-      return { ok: true, changed: await finish(diffsOfChannel(replaced, after)), notes };
+      // Nothing to store still runs the declared effects: a default asked for from inside a
+      // session applies to that session whether or not the default itself moved.
+      const changed = await finish(after && replaced ? diffsOfChannel(replaced, after) : []);
+      return withEffects({ ok: true, changed, notes });
     }
 
     async function commitPerson(): Promise<SettingsChangeResult> {
@@ -659,6 +675,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       },
       async settled(after) {
         if (replaced) await finish(diffsOfChannel(replaced, after));
+        return { notes: [...effectNotes], ...(followed ? { session: followed } : {}) };
       },
       async commit() {
         // The door's admission again, and the actor's standing again: the conversation's record

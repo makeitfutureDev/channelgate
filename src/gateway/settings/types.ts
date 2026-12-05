@@ -199,13 +199,27 @@ export interface SettingRefusal {
 }
 
 /**
+ * What a change to a conversation's default did to the session it was made from (owner decision
+ * 7: such a change applies to that session too, on every door that knows the session).
+ *   - "follows": the session's own harness, license, model and effort were dropped;
+ *   - "moved": the session was started on another license than the default now names, so it was
+ *     set to the new selection itself (`selection`: that selection in words) and starts a fresh
+ *     engine session there;
+ *   - "values": only a model or an effort was changed, and the session's own model and effort
+ *     were dropped.
+ * Absent when the session held nothing the change touched.
+ */
+export type SessionFollowed = { kind: "follows" } | { kind: "values" } | { kind: "moved"; selection: string };
+
+/**
  * `working`: the session the change is about had work when the change was stored. A change is
  * never refused for that, on any door: the request that is running finishes on what it started
  * with, and requests already queued for the session, and every later message, use the new
  * setting. `notes` then says so (./wording.ts WHILE_WORKING).
+ * `session`: see SessionFollowed; `notes` says it in the layer's words (sessionFollowedText).
  */
 export type SettingsChangeResult =
-  | { ok: true; changed: SettingOutcome[]; notes: string[]; working?: true }
+  | { ok: true; changed: SettingOutcome[]; notes: string[]; working?: true; session?: SessionFollowed }
   | { ok: false; refusal: SettingRefusal };
 
 export interface PreparedChange {
@@ -225,8 +239,8 @@ export interface PreparedChange {
    * on that record, and throws when it fails or when `current` is not what the change was made on.
    */
   channelPatch(current: ChannelSettings): Partial<ChannelSettings> | null;
-  /** After such a write: the declared side effects and the notice line. */
-  settled(after: ChannelSettings): Promise<void>;
+  /** After such a write: the declared side effects and the notice line. Answers what the effects did. */
+  settled(after: ChannelSettings): Promise<{ notes: string[]; session?: SessionFollowed }>;
   commit(): Promise<SettingsChangeResult>;
 }
 

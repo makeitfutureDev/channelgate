@@ -83,7 +83,10 @@ export async function storeSlackRuntime(door: DoorContext, at: Where, picked: Ru
     // A thread is read against what its conversation runs on, the way its turns read it (a
     // template-managed direct message takes its default from the template). The conversation's
     // own default is read from its stored record by the layer.
-    target: { channelId: at.channelId, slug: at.slug, ...(thread ? { sessionKey: String(at.threadKey || ""), meta: (effectiveMeta as (meta: unknown) => Record<string, unknown>)(at.meta) } : {}) },
+    // A conversation's default picked from inside a thread names that thread, so the layer
+    // applies the default to it too (settings/runtime.ts sessionFollowsDefault).
+    target: { channelId: at.channelId, slug: at.slug, ...(thread ? { sessionKey: String(at.threadKey || ""), meta: (effectiveMeta as (meta: unknown) => Record<string, unknown>)(at.meta) }
+      : at.threadKey ? { sessionKey: String(at.threadKey) } : {}) },
     changes: resolvedChanges(picked),
   }, door);
 }

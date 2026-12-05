@@ -5,6 +5,7 @@ import { harnessLabel } from "../engines/license-state.js";
 import { harnessOf } from "../engines/registry.js";
 import type { CommandHelp, CommandReply, SessionKeeps } from "../gateway/commands.ts";
 import { loopStopNotice } from "../gateway/loops.js";
+import { sessionFollowedText } from "../gateway/settings/wording.ts";
 import type { LoopRow } from "../gateway/session-work-commands.ts";
 import { nextCronRun } from "../util/cron.js";
 import { zonedStamp } from "../util/timezone.js";
@@ -82,7 +83,9 @@ export function whileWorkingText(working: boolean | undefined, session = "sessio
 type DefaultSaved = Extract<CommandReply, { kind: "model-default-saved" | "license-default-saved" | "effort-default-saved" }>;
 /** A saved conversation default, in the words every chat system uses for it. */
 export function conversationDefaultSavedText(reply: DefaultSaved, session = "session"): string {
-  const keeps = sessionKeepsText(reply.keeps, session);
+  // What the change did to the session it was typed in (the layer's words), then what that
+  // session still holds of its own.
+  const keeps = `${reply.session ? ` ${sessionFollowedText(reply.session, session)}` : ""}${sessionKeepsText(reply.keeps, session)}`;
   if (reply.kind === "model-default-saved") return `Conversation default harness: ${reply.selection}; model: ${reply.model || "inherited default"}.${keeps}`;
   if (reply.kind === "license-default-saved") return `${reply.inherited ? `Conversation default license: inherited default (${reply.selection}).` : `Conversation default license: ${reply.selection}.`}${keeps}`;
   return `Conversation default effort: ${reply.effort || "inherited default"}.${keeps}`;
