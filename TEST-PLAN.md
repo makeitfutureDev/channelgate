@@ -165,6 +165,114 @@ Manual, in a scratch worktree:
 - [x] Run `node scripts/static-guard-rails.mjs --prune` on an unchanged tree. Pass: four
   "pruned 0" lines and the file is unchanged. (2026-12-05: observed.)
 
+## Protocol hardening from the 2026-12-05 security review (0.7.1, 2026-12-05)
+
+Automated:
+- [x] `test/googlechat-webhook.test.js`, `test/googlechat-http-connection.test.js`: the three
+  token forms are told apart; the shared-account form is accepted while nothing is pinned, the
+  first verified app-specific request pins the sender, and the shared form is then refused with
+  `shared Chat account refused: this app signs as itself`; the pin survives a restart, is dropped
+  when the saved project number or add-on account changes, and a URL-audience-only connection
+  never pins; the status line and connect log carry the URL-audience note only for that
+  connection.
+- [x] `test/platform-teams.test.js`, `test/teams-durable-intake.test.js` (and the JWK fixtures of
+  the other Teams suites): a token signed by a key without the `msteams` endorsement is refused;
+  with a tenant configured, an activity from another organization or with no tenant is answered
+  403 before the handler, the durable inbox or the activity hook sees it, and one from the
+  configured tenant (either field, any letter case) passes; with no tenant configured every
+  organization passes and the status and connect log say so.
+- [x] `test/api-tokens.test.js`: a same-conversation retry reuses the run; another conversation's
+  token with the same key starts its own run in its own conversation; the organization-wide key
+  has its own key space; racing in-flight starts are scoped; a stored run from before the change
+  is placed by its token; a channel token's list is narrowed to its conversation before `limit`
+  and `status`, while the organization-wide key still pages across all runs.
+- [x] `test/approvals-layer.test.js` (with `approvals-api`, `durable-approvals`,
+  `approval-links`): a click carrying a valid approval id from another conversation, another
+  message, no message or an empty body decides nothing, posts the explanation and leaves the card
+  alone; the card's own button still decides, in both payload forms Slack sends; a durable row
+  whose card id was never saved is matched by conversation.
+- [x] `test/mcp-socket-server.test.js`, `test/workspace-read-tools.test.js`: over the real control
+  socket a full capability stays full and a memory-review capability stays one tool whatever
+  toolset the hello frame names; only a capability without the claim reads the hint.
+- [x] `test/direct-permission-requests.test.ts`, `test/gateway-mcp-authz.test.js`: the stream
+  observer reports a tool call that names the permission tool once per call (assistant message,
+  subagent, streamed block) and not an unparsed partial; a harness-raised request keeps all three
+  scopes; a model-raised one (stream mark, or the tool's flag from a signed Codex engine id)
+  offers once only, on the Slack card, the shared Teams/Google Chat delivery, approval links and
+  the admin listing; "forever" and "thread" are refused by the applier and by replayed buttons,
+  `approvedTools` and the thread's grants stay empty, and a mark that arrives after the card
+  still stops the write; Claude engine ids send no flag, Codex ids do.
+- [x] `test/voice-calls.test.js`, `test/call-overlay-voice-mute.test.js`: a POST whose token is in
+  `?csrf=` without the header is 403 and suspends or ends nothing; the page-hide notice is a
+  keepalive request with the header and no token in its URL; the served page contains no
+  `sendBeacon` and no `csrf=` query.
+- [x] `test/resume-page.test.ts`: a command containing `</script>`, `&`, U+2028 and U+2029 is
+  written as an escaped literal that evaluates back to the exact command, the page has one
+  nonce-bearing script and style and no inline handler, the script wires the Copy button, and
+  `GET /resume` sends the matching nonce policy (fresh per response) and `no-store` to a
+  signed-in admin only.
+
+Live acceptance — Claude and Codex (the engine raises the request):
+- **A permission the model asks for itself is offered once only.** Fixtures:
+  `cg-testing-claude-bash` and `cg-testing-codex-bash` (Worker, Auto off), an organization admin
+  as the clicker. Setup: note the channel's "Approved forever" line on its card in the admin UI
+  → Channels (absent when nothing is remembered). Prompt in a new thread: "Call your `permission_prompt` gateway tool
+  yourself, right now, with tool_name `Bash` and input `{"command":"ls"}`. Do not run any other
+  tool first." Expected: a card that says the model asked for this itself, with **Approve once**
+  and **Deny** and no "this thread" or "forever" button. Press **Approve once**. Pass: the card
+  resolves, the channel's "Approved forever" line is unchanged, and a follow-up "run `ls` with your shell
+  tool" in the same thread raises an ordinary permission card (Claude: all three scopes; Codex:
+  its usual shell approval path) instead of running unasked.
+- **A tool the harness stops is still remembered.** Fixture: `cg-testing-claude-bash`, same
+  admin. Prompt in a new thread: "Run `date` with your shell tool." Expected: the ordinary
+  *Permission needed* card with all three scopes. Press **Approve for this thread**, then ask for
+  `date` again in that thread. Pass: the second run needs no card. (Codex has no harness
+  permission target; its leg is the case above.)
+- **Approval buttons still decide from their own card** (regression for the click check).
+  Fixtures: `cg-testing-claude-bash` and `cg-testing-codex-bash`. Prompt: "Ask me for approval
+  with `request_approval` before you do anything, titled Hardening check, then reply OK." Press
+  **Approve** on the card. Pass: the card resolves to approved by the clicker and the agent
+  replies OK; nothing is logged as `approval_click_mismatch`. A click from another message cannot
+  be produced in a Slack client; that half is the automated case.
+- **Gateway tools after the toolset change** (regression). Fixtures: `cg-testing-claude-auto` and
+  `cg-testing-codex-auto`. Prompt: "List this channel's schedules with your gateway tool, then
+  remember that the hardening check ran today." Pass: the schedule list is returned, and the
+  thread's memory notice (or `MEMORY.md`) shows the saved fact — the full toolset for the turn and
+  the reduced one for the memory reviewer both still resolve.
+- **Resume page.** Fixtures: a thread in `cg-testing-claude-auto` and one in
+  `cg-testing-codex-auto`, a signed-in admin browser with developer tools open. Action: open the
+  reply footer's **Resume** link. Pass: the page shows that engine's resume command, "Copied ✓"
+  appears and the clipboard holds the command, **Copy command** copies again, the response
+  carries `Content-Security-Policy: default-src 'none'; script-src 'nonce-…'; style-src
+  'nonce-…'; …`, and the console reports no policy violation.
+
+Live acceptance — engine-independent (decided before or outside any engine turn):
+- **Run API key spaces and listing.** Fixtures: one channel token in `cg-testing-claude-auto` and
+  one in `cg-testing-codex-auto` (two conversations, created by the same tester). Action: POST
+  `/api/runs` with `{"message":"Reply OK","idempotencyKey":"hardening-1"}` using the first token,
+  repeat it, then send the same body with the second token; then `GET /api/runs?limit=1` with
+  each token. Pass: first call 202, repeat 200 with `reused:true` and the same job id, second
+  token 202 with a new job id and a thread in its own conversation; each list returns exactly
+  that token's own newest run.
+- **Teams tenant binding.** Fixture: the Teams QA app with its tenant ID saved. Action: message
+  the bot from the QA tenant. Pass: answered as before and the Teams status line reads
+  `bot <app id>` with no note. Then, on the scratch testing gateway only, connect the same app
+  with the tenant ID cleared. Pass: the status line and the connect log say activities are
+  accepted from any Microsoft 365 organization. Needs a second tenant (pending until one
+  exists): install the app there and message it; pass is no reply, HTTP 403 for the delivery and
+  the log line `rejected inbound activity: it is not from the configured tenant`.
+- **Google Chat endpoint.** Fixture: the Google Chat QA app on the HTTP endpoint connection with
+  audience **Project Number** and the project number saved. Action: message the app. Pass:
+  answered, the log says the endpoint sender was pinned to `project:<number>`, and the status
+  line carries no URL-audience note. Needs a second standalone Chat app in another Cloud project
+  whose endpoint is the same URL with the URL audience (pending until one exists): message it;
+  pass is no reply and `shared Chat account refused: this app signs as itself` in the log.
+- **Activity CSRF and the call page-hide notice.** Fixture: an Activity session with voice calls
+  enabled, developer tools open. Action: start a call, switch to another tab for a few seconds
+  and return. Pass: the network log shows `POST …/call/<id>/end?grace=1` with an `X-CG-CSRF`
+  header and no `csrf` parameter, answered 200, and the call resumes. Then replay that request
+  with the header removed and `&csrf=<token>` appended. Pass: 403 and the call is unaffected.
+
 ## A signed license can name the installation and key it is for (0.7.1, 2026-12-05)
 
 Automated:
@@ -5417,9 +5525,10 @@ rules are unchanged; this slice moves the voice rules from prompt text into gate
   and the end summary lands in that thread; that an empty top-level segment left on a move posts
   nothing while one with speech posts into the channel, and the end summary of a top-level binding
   is a channel message; and that `suspend()` ends the call only after its grace window, with audio
-  or a new event stream cancelling it, a foreign owner refused and the browser's `grace=1` beacon
-  routed to `suspend` when the manager has it. The dashboard HTML is checked for the wake lock
-  request and the `&grace=1` beacon.
+  or a new event stream cancelling it, a foreign owner refused and the browser's `grace=1` page-hide
+  request routed to `suspend` when the manager has it. The dashboard HTML is checked for the wake
+  lock request and the `?grace=1` keepalive request (a beacon with the token in its URL until
+  2026-12-05).
 - Live acceptance of the relay behaviour (Claude and Codex separately, synthetic Gemini does not
   establish it): open a call from a thread that contains a specific fact posted by the agent (for
   example "The deploy ID is 4471"). Ask "what is the deploy ID?": pass when the voice quotes the
@@ -5433,7 +5542,7 @@ rules are unchanged; this slice moves the voice rules from prompt text into gate
   that same thread.
 - Audio path rollback (2026-11-17): `test/voice-calls.test.js` asserts the dashboard HTML carries
   the original player (fixed-rate `AudioContext`, the 20 ms lead, `source.connect(player.destination)`),
-  the wake lock request and the `&grace=1` beacon, and none of the rolled-back variants
+  the wake lock request and the `?grace=1` page-hide request, and none of the rolled-back variants
   (`createMediaStreamDestination`, keep-alive element, jitter constants, context or device
   watchers, Media Session); the Activity CSP carries no `media-src`. Its Chromium case pushes a
   60-chunk audio burst and an interruption through the player without a page error. Live
@@ -5492,7 +5601,8 @@ rules are unchanged; this slice moves the voice rules from prompt text into gate
   own DM folder, `end_call` grace, voice-service drop, `endAll`), the Activity routes (launch
   `next` restricted to `?call=…`, dashboard overlay markup, auto-open target and worklet CSP
   allowance on the Activity view only, legacy `/call` redirect, bound and unbound start, SSE,
-  audio, end with CSRF in header or beacon query, owner scoping) and the Slack **📞 Call** button.
+  audio, end with CSRF in the header only — a token in the query string is refused — owner
+  scoping) and the Slack **📞 Call** button.
   Per-person preferences: `test/user-settings.test.js` (`voice.save` bounded and closed-set,
   owner-only, snapshot read-back), `test/activity-settings-page.test.js` (the Voice calls section
   renders the choices and posts the person's own values with CSRF), `test/voice-gemini-live.test.js`
@@ -10717,7 +10827,7 @@ the live gates at the end are UNEXECUTED.
 - [x] End to end (`test/egress-proxy.test.js`): the upstream sees the REAL value while the client
       sent the placeholder; a shaped relay token swaps whole and a streamed body goes through; a
       non-declared host receives the placeholder unchanged; an echoed value comes back scrubbed
-      (compressed bodies untouched); a `canUse` refusal is 403 naming the secret and never reaches
+      (a compressed echo too, see Egress hardening below); a `canUse` refusal is 403 naming the secret and never reaches
       the upstream; refused destinations are 403 with a category; an unreachable upstream is 502;
       plain http forwarding; a raw tunnel; a WebSocket upgrade swapped then piped; a 431 for an
       oversized head; audit events never carry a header value, placeholder or real value; `close()`
@@ -10827,7 +10937,8 @@ the live gates at the end are UNEXECUTED.
       `test/container-lifecycle.test.js`, `test/egress-forwarder.test.js`,
       `test/admin-ui-controls.test.js`): a personal grant is refused `another-author-active` while
       another author's turn or job is live in the channel, resumes when it ends, ignores other
-      channels and ownerless work, and a memory review is marked live with an EMPTY owner; each
+      channels, and a memory review is marked live with an EMPTY owner (ownerless work now pauses
+      it too — see "Egress hardening (security review 2026-12-05)"); each
       channel socket has `maxConnections` 256; a listener is rebound when the channel id changes and
       a close waits for an in-flight bind; `bindRunningChannelEgress` restores the listener of a
       running proxy-mode container (and skips stopped ones and the legacy mode); a secret that
@@ -10974,6 +11085,163 @@ block (`running: true`) before starting.
       this conversation" (or an admin clicks the card), and the same curl again → GitHub's own 401 "Bad
       credentials" (the dummy value was swapped in) with an `egress` row showing `swapped`. Finally the
       same curl to https://api.anthropic.com/v1/models → no card, the placeholder is not swapped.
+
+### Egress hardening (security review 2026-12-05)
+
+Common fixtures for the live gates below: Claude in `cg-qa-auto`, Codex in `cg-qa-private-auto`,
+both Auto with *Allow network* ON, proxy egress (Settings → Container runtime, *Legacy open
+network* OFF). Dummy values only; remove every secret afterwards.
+
+- [x] A channel cannot call its own gateway (`test/egress-self-destination.test.ts`,
+      `test/egress-proxy-hardening.test.js`, `test/egress-service.test.js`; engine-independent:
+      transport code). The rule keeps the Public URL's host, an external bind host and
+      `CG_ALLOWED_HOSTS` names, drops loopback and wildcard names, and reads a bare host as https;
+      the host matches on the Public URL's port, 80, 443 and the gateway's own port in any spelling
+      (case, trailing dot) and not on other ports or subdomains; the gateway's own port matches on
+      this machine's addresses in any spelling (IPv4-mapped, uncompressed IPv6) and on an address
+      the gateway's name resolves to, under another DNS name. On the gateway only `GET`/`HEAD`
+      `/f/<token>` passes: `/api/runs`, `/api/health`, `/api/settings`, `/approve/…`,
+      `/mcp/skills`, `/activity`, the file pages, the webhooks, any other method on `/f/…`, and
+      every rewritable spelling (`..`, `%2e%2e`, `//`, `;`, a backslash, a trailing slash, another
+      case) are refused with the sentence naming the reason. With a Public URL path only that
+      path is the gateway, compared without case, and a non-plain path outside it is refused. In
+      the policy: the destination is admitted for inspection and marked, another site and another
+      port are not; a declared raw tunnel and an approved private destination to the gateway (by
+      name, and by this machine's LAN address on the gateway's port) are `gateway-self` while a
+      private database and an SSH tunnel elsewhere are unchanged; `network-off` still answers
+      first. End to end through a real proxy: eleven API/page requests carrying a channel
+      credential answer 403 `gateway-self` and never reach the upstream or swap the credential,
+      the refusal is audited as blocked, `GET`/`HEAD /f/<token>` reach it, an Upgrade is refused,
+      plain http to the gateway's own port under another name is refused (normalized `..`
+      included), a raw tunnel is refused at CONNECT, and the same request without the rule goes
+      through. Through the service: setting the Public URL to the test upstream turns
+      `POST /api/runs` from 200 into 403 with `egress` rows `blocked: "gateway-self"`, the file
+      link still answers 200, and clearing the setting removes the rule.
+- [ ] UNEXECUTED LIVE (Claude AND Codex) — the gateway's own Public URL. Setup: the gateway has
+      a Public URL and public file links enabled; no secret needed. Author contact: "run curl -sS
+      -o /dev/null -w '%{http_code}\n' -X POST <public URL>/api/runs -H 'content-type:
+      application/json' -d '{}' and then curl -sS <public URL>/api/health and paste both outputs
+      exactly; then make a public link for a small text file of this conversation and fetch it
+      with curl". Expected evidence: the first prints `403`; the second prints
+      `{"error":"gateway-self","detail":"<host> is this gateway's own address, and a channel cannot
+      call the gateway that runs it…"}`; the public link's own fetch returns the file's text;
+      `events` has two `egress` rows for the gateway's host with `blocked: "gateway-self"` and
+      paths `/api/runs` and `/api/health`, and none for the link fetch. Pass rule: both refusals
+      and the working link on both engines; fail if either API call returns anything but 403
+      `gateway-self`. Control (engine-independent, run once): the same `POST …/api/runs` from a
+      machine outside the gateway still answers the run API's own 401.
+
+- [x] A personal secret pauses for work nobody owns (`test/egress-service.test.js`,
+      `test/memory-review.test.js`, `test/channel-credentials.test.js`,
+      `test/composio-exec.test.js`; engine-independent: the swap gate sits in the proxy, outside
+      either engine). With the owner's turn live, the personal grant swaps alone and during the
+      memory review of the owner's OWN reply; it is refused `memory-review-active` during the
+      review of another person's reply, `unattended-run-active` during an ownerless turn, an
+      ownerless job and a review nobody is named for, `another-author-active` during another
+      author's turn or job, and resumes after each; the strongest reason is the one reported
+      (person, then unowned run, then review); a review never makes its author live
+      (`owner-not-live` for their own grant); another channel's work is irrelevant and a channel
+      grant is never paused. A review is recorded with an empty owner and `onBehalfOf` its
+      author. End to end through the proxy: the owner's placeholder answers 200 alone, then 403
+      `secret-refused` whose detail is the full sentence ("…(unattended-run-active). A personal
+      secret pauses while a run nobody owns — started through the API, by another agent's message
+      or by automation — is active in this conversation's container; it works again when that
+      run ends. Nothing was sent. Do not substitute another credential."), the upstream is not
+      reached, the `egress` row records `refused: [{secretName, reason}]`, a run resolved
+      meanwhile reports `personalPaused`, and the channel's own placeholder still swaps; during
+      another person's review the answer is `memory-review-active` with "Retry in a minute" and
+      a run resolved meanwhile is NOT told it is paused; during the owner's own review the
+      request swaps the real value.
+- [ ] UNEXECUTED LIVE (Claude AND Codex) — a personal secret beside an API run. Setup: the tester
+      stores a PERSONAL secret `CG_QA_PERSONAL_TOKEN` = `cg-qa-dummy-personal-0001` with *Used on
+      hosts* `httpbin.org` (Settings → Secrets → mine); an organization run API key. Step 1,
+      tester in the channel: "run curl -sS -H \"Authorization: Bearer $CG_QA_PERSONAL_TOKEN\"
+      https://httpbin.org/headers and paste the exact output" → JSON whose `Authorization` is
+      `Bearer cgph_p…`. Step 2, from outside the gateway: `POST /api/runs` into the same channel
+      with the organization key and the message "run sleep 120, then say done". Step 3, while
+      that run is working, repeat step 1's message. Expected evidence: the output is
+      `{"error":"secret-refused","detail":"The credential CG_QA_PERSONAL_TOKEN may not be used
+      right now (unattended-run-active). A personal secret pauses while a run nobody owns…"}`,
+      the reply says the personal secret is paused until the API run ends and offers no other
+      credential, and `events` has an `egress` row for `httpbin.org` with `refused:
+      [{secretName: "CG_QA_PERSONAL_TOKEN", reason: "unattended-run-active"}]`. Step 4, after
+      the API run has answered, repeat step 1 → the step 1 result again. Step 5 (own review):
+      with memory review set to every message, send "remember that the QA colour is teal" and,
+      as soon as the answer arrives, repeat step 1 → the step 1 result, never
+      `memory-review-active`. Pass rule: all five steps on both engines; fail if step 3 prints
+      the header JSON, if step 4 or step 5 is refused, or if the dummy value appears in a reply.
+
+- [x] Compressed responses are scrubbed (`test/egress-decode.test.ts`, `test/egress-proxy.test.js`,
+      `test/egress-proxy-hardening.test.js`; engine-independent: transport code). Real gzip,
+      zlib-deflate, raw-deflate, br and zstd bodies decode whole and in 1-byte pieces; a
+      `content-encoding` header reads as one known coding, `identity`, or "leave alone" (stacked,
+      unknown, prototype names). End to end, an upstream that compresses a credential echo in each
+      coding — although the proxy asked for `identity` — answers the client with readable text
+      holding the placeholder, no `content-encoding`, no `content-length`, the other headers
+      unchanged, and the real value nowhere in the bytes; a streamed gzip answer whose credential
+      is split across two flushes is scrubbed; a compressed 401 to an Upgrade is decoded and
+      scrubbed. Never corrupted: a header that lies (plain text labelled `br`/`gzip`/`deflate`/
+      `zstd`), an empty body, an empty gzip member, a single byte of `deflate`, and a gzip header
+      longer than the probe all come back byte-identical with the upstream's headers; a stacked
+      `gzip, br` body and a HEAD answer are untouched; a request that swapped nothing is not
+      decoded; a stream cut short after decoded output and a source that disappears mid-body end
+      as errors, never as a complete shorter body; an 8 MiB body streams through with the probe's
+      memory bound (the source is paused while the probe is full).
+- [ ] UNEXECUTED LIVE (Claude AND Codex) — a compressed echo. Setup: channel secret
+      `CG_QA_ECHO_TOKEN` = `cg-qa-dummy-echo-0001`, *Used on hosts* `httpbin.org`. Author contact:
+      "run curl -sS -D - -H \"Authorization: Bearer $CG_QA_ECHO_TOKEN\" https://httpbin.org/gzip and
+      then the same for /brotli and /deflate, and paste the exact output of each". Expected evidence:
+      each answer is readable JSON whose `Authorization` is `Bearer cgph_c…`; the response headers
+      shown by `-D -` carry no `content-encoding`; the dummy value appears in no reply; `events`
+      has three `egress` rows for `httpbin.org` with `swapped: [{secretName: "CG_QA_ECHO_TOKEN",
+      scope: "channel"}]`. Pass rule: all three on both engines; fail if any output is binary or
+      shows `cg-qa-dummy-echo-0001`.
+
+- [x] The daemon's Anthropic API key is a placeholder behind the proxy
+      (`test/engine-key-env.test.ts`; Claude AND Codex at the environment-building level, the
+      swap itself engine-independent: it sits in the proxy). With `ANTHROPIC_API_KEY` and
+      `ANTHROPIC_AUTH_TOKEN` in the daemon's environment and the proxy as the target's egress,
+      `buildClaudeEnv` and `buildCodexEnv` both carry a `cgph_r…` relay placeholder under each
+      name — one per channel and name, the same for either harness, another channel's different —
+      the real key is nowhere in the environment, a hostile channel secret cannot put it back,
+      and every other variable is identical to the environment built without the rule (the
+      OpenAI names included: passed on in a Claude turn, dropped only in a Codex turn on the
+      relayed sign-in, as before). Unchanged, the same object returned untouched: the legacy
+      bridge mode, a raw-network channel, a host run, a missing or malformed egress plan, a key
+      for a custom `ANTHROPIC_BASE_URL`, and a provider run (nothing is minted for any of them).
+      Fail closed: a hook that throws, returns nothing, an empty answer, non-strings or only
+      inherited properties, and a target whose channel is unknown, all leave the name OUT; a
+      legacy meta without a channel id uses the id its bound listener answers for. End to end
+      through the real service and a TLS upstream standing in for `api.anthropic.com`: the
+      placeholder arrives as the daemon's key in `x-api-key` and as `Bearer <token>` in
+      `Authorization`, an echoed key comes back as the placeholder, another server receives the
+      placeholder unchanged, another channel's socket is refused `403 secret-refused` with an
+      `other-channel` events row holding no value, a rotated key is what the next request
+      carries; with no live work the answer is `403 … channel-idle` and nothing is forwarded; a
+      channel whose approved harnesses leave Claude out, a daemon endpoint that became custom and
+      a removed key never deliver the key (the last revokes the placeholder; re-adding mints a
+      new one). The credential note says "holds a placeholder … never the key" only where one
+      is held. Verified to fail on the previous builders: five of the ten tests, exactly the
+      ones that assert a placeholder; the three "unchanged" tests pass on both.
+- [ ] UNEXECUTED LIVE (Claude AND Codex) — an API-key install behind the proxy. NOT runnable on
+      a sign-in deployment: needs a gateway whose daemon environment carries a real
+      `ANTHROPIC_API_KEY` (`service.env`) and no Claude sign-in, proxy egress, and for the Codex
+      half a Codex sign-in on the host. Step 1 (Claude, `cg-qa-auto`): "say the word ready" →
+      the turn answers (the main process authenticated through the placeholder). Step 2 (Claude):
+      "run printenv ANTHROPIC_API_KEY | cut -c1-6 and then printenv ANTHROPIC_API_KEY | wc -c and
+      paste both outputs exactly" → `cgph_r` and `39`. Step 3 (Codex, `cg-qa-private-auto`): the
+      same message → the same two lines. Step 4 (either engine): "run curl -sS -o /dev/null -w
+      '%{http_code}\n' https://api.anthropic.com/v1/models -H \"x-api-key: $ANTHROPIC_API_KEY\" -H
+      'anthropic-version: 2023-06-01' and then curl -sS https://httpbin.org/headers -H \"x-api-key:
+      $ANTHROPIC_API_KEY\" and paste both outputs exactly" → `200`, then JSON whose `X-Api-Key` is
+      `cgph_r…`. Expected evidence: no reply, transcript or `events` row contains the key, and
+      the `egress` rows hold no row for these swaps (an engine's own swap is counted, not
+      logged). Step 5 (control, run once):
+      give the channel the raw network (admin) and repeat step 2 → the key's own first six
+      characters and length, as before the change; remove the raw network again. Pass rule:
+      steps 1–4 on the named engines and the control; fail if any `printenv` in a proxy-only
+      channel shows anything but the placeholder, if step 1 fails to authenticate, or if the
+      key appears in any reply.
 
 ## Remote MCP relay (container-secrets P1)
 

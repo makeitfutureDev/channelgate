@@ -184,8 +184,9 @@ test("a Google Chat conversation is reviewed and told through its connector, in 
 });
 
 // Egress liveness: a review is live work in its channel (the relay placeholder may swap while it
-// runs) but carries NO personal environment, so it is marked ownerless — it must neither wake the
-// author's personal grants nor pause another author's.
+// runs) but carries NO personal environment, so it is marked ownerless — it never wakes the
+// author's personal grants. It is recorded as following from that author, so it does not pause
+// their own; another author's personal grants pause while it runs (security review 2026-12-05).
 test("a review marks the channel live WITHOUT an owner, and releases it after", async () => {
   review.resetMemoryReviewState();
   saveSettings({ agentMemory: true, memoryReviewEvery: 1, memoryReviewNotify: false });
@@ -205,6 +206,9 @@ test("a review marks the channel live WITHOUT an owner, and releases it after", 
   assert.equal(during.length, 1);
   assert.equal(during[0].kind, "review");
   assert.equal(during[0].ownerId, "", "a review is not the author's personal work");
+  // …but it names the author it follows from, so it does not pause THEIR personal secrets in the
+  // next message they send, while it does pause everybody else's (liveness.foreignWorkIn).
+  assert.equal(during[0].onBehalfOf, "U_MEM_REVIEW");
   assert.equal(liveSnapshot().some((e) => e.channelId === "C_MEM_REVIEW_LIVE"), false);
 });
 

@@ -178,7 +178,7 @@ export function renderSessionNote({ slug, userId, envFile, egress = null, runtim
       "Personal secrets (this developer's own) are swapped only while their owner is working here and NO other person has an SSH session open in this channel; while one is, they are paused and the proxy answers 403 `another-person-ssh-session`. Do not retry or substitute another credential — say so.",
       `Outbound SSH has no route either: \`git\` over SSH already goes through \`${EGRESS_CONNECT_HELPER}\` (GIT_SSH_COMMAND; github.com:22, and only with Allow network on); for another \`ssh\` pass \`-o ProxyCommand='${EGRESS_CONNECT_HELPER} %h %p'\`. The proxy cannot add an SSH key.`,
     );
-    if (egress.personalPaused) lines.push("Right now another person has an SSH session open in this channel, so this developer's personal secrets are PAUSED.");
+    if (egress.personalPaused) lines.push("Right now someone else's work is active in this channel (another person's SSH session, turn or background job, or a run nobody owns), so this developer's personal secrets are PAUSED.");
     if (egress.unprotected?.length) lines.push(`Unprotected (the RAW value is in the environment — no egress rule declares where it may be used): ${JSON.stringify(egress.unprotected)}.`);
     if (egress.withheld?.length) lines.push(`Withheld by the gateway's strict egress setting (not in the environment at all): ${JSON.stringify(egress.withheld)}.`);
   }

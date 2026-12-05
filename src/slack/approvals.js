@@ -4,7 +4,7 @@
 // module registers as its card renderer and calls it on a click.
 import { logEvent } from "../util/logger.js";
 import { isApiPrincipal, isAgentPrincipal, agentPrincipalSlug } from "../gateway/modes.js";
-import { applyApprovalDecision, canResolveApproval, lookupApproval, setApprovalCardRenderer } from "../gateway/approvals.ts";
+import { MODEL_REQUESTED_NOTE, MODEL_REQUESTED_REFUSAL, applyApprovalDecision, approvalClickMatchesCard, canResolveApproval, lookupApproval, setApprovalCardRenderer } from "../gateway/approvals.ts";
 import { isSlackTs } from "../platforms/thread-keys.ts";
 
 // The live Slack client of the currently-connected app (set from connectAndWire); the approval
@@ -56,7 +56,7 @@ function tierNotice(requiredTier = "") {
   return "";
 }
 
-function approvalBlocks(id, toolName, target, authorId, { approvalType = "permission", approveText = "Approve", denyText = "Deny", durable = false, requiredTier = "" } = {}) {
+function approvalBlocks(id, toolName, target, authorId, { approvalType = "permission", approveText = "Approve", denyText = "Deny", durable = false, requiredTier = "", modelRequested = false } = {}) {
   const preview = fencedPreview(target);
   if (approvalType === "agent") {
     return [
@@ -71,8 +71,23 @@ function approvalBlocks(id, toolName, target, authorId, { approvalType = "permis
       },
     ];
   }
+  const requester = isApiPrincipal(authorId) || isAgentPrincipal(authorId) ? requesterLabel(authorId) : `<@${authorId}>'s request`;
+  // A request the model made itself gates nothing and offers no remembered scope; the card says
+  // so, because it otherwise looks exactly like a tool the harness stopped.
+  if (modelRequested) {
+    return [
+      { type: "section", text: { type: "mrkdwn", text: `🔒 *Permission asked for by the model* — \`${toolName}\`${preview}\n${requester}: ${MODEL_REQUESTED_NOTE}` } },
+      {
+        type: "actions",
+        elements: [
+          { type: "button", style: "primary", text: { type: "plain_text", text: "Approve once" }, action_id: "cg_approve_once", value: id },
+          { type: "button", style: "danger", text: { type: "plain_text", text: "Deny" }, action_id: "cg_deny", value: id },
+        ],
+      },
+    ];
+  }
   return [
-    { type: "section", text: { type: "mrkdwn", text: `🔒 *Permission needed* — \`${toolName}\`${preview}\n${isApiPrincipal(authorId) || isAgentPrincipal(authorId) ? requesterLabel(authorId) : `<@${authorId}>'s request`} wants to do this. Approve?` } },
+    { type: "section", text: { type: "mrkdwn", text: `🔒 *Permission needed* — \`${toolName}\`${preview}\n${requester} wants to do this. Approve?` } },
     {
       type: "actions",
       elements: [
@@ -152,13 +167,24 @@ export async function handleApprovalClick({ ack, body, action, client }) {
   const id = action?.value;
   const { entry, durable } = lookupApproval(id);
   const clicker = body?.user?.id;
-  const channel = body?.channel?.id;
-  const ts = body?.message?.ts;
+  const channel = body?.channel?.id || body?.container?.channel_id;
+  const ts = body?.message?.ts || body?.container?.message_ts;
   if (!entry) {
     try {
       await client.chat.update({ channel, ts, text: "Approval handled", blocks: [{ type: "section", text: { type: "mrkdwn", text: durable ? "✅ _This durable approval was already handled and cannot be used twice._" : "⏱ _This approval expired or was already handled._" } }] });
     } catch {
       /* message gone */
+    }
+    return;
+  }
+  // The binding rule is the engine's (approvalClickMatchesCard, shared with the other chat systems'
+  // path); this handler supplies the click's own conversation and message and the refusal.
+  if (!approvalClickMatchesCard(entry, { channelId: channel, messageTs: ts })) {
+    await logEvent("approval_click_mismatch", { channel: String(channel || ""), approvalId: String(id || ""), user: String(clicker || "") }).catch(() => {});
+    try {
+      await client.chat.postEphemeral({ channel, user: clicker, thread_ts: ts, text: "This button is not on the card this approval was posted as, so it decides nothing. Use the approval card in the conversation where it was requested." });
+    } catch {
+      /* no ephemeral scope, or not a conversation the bot can post in — ignore */
     }
     return;
   }
@@ -241,6 +267,13 @@ export async function handleApprovalClick({ ack, body, action, client }) {
   if (!result.ok && result.code === 503) {
     try {
       await client.chat.postEphemeral({ channel, user: clicker, thread_ts: ts, text: "The gateway cannot start durable approvals right now. This request remains pending; try the button again after restart." });
+    } catch { /* no ephemeral scope */ }
+  }
+  // A card posted before the run's stream showed that the model asked for this itself still
+  // carries the two remembered buttons: say why they do nothing; the request stays pending.
+  if (!result.ok && result.code === 400 && result.error === MODEL_REQUESTED_REFUSAL) {
+    try {
+      await client.chat.postEphemeral({ channel, user: clicker, thread_ts: ts, text: `${MODEL_REQUESTED_REFUSAL} Use *Approve once* or *Deny*.` });
     } catch { /* no ephemeral scope */ }
   }
 }

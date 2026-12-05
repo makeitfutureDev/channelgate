@@ -13,7 +13,7 @@ const { createTeamsApi, DEFAULT_SERVICE_URL } = await import('../src/platforms/m
 const { upsertChannelEntry, saveChannelMeta, setUser } = await import('../src/config/store.js');
 const APP = '11111111-2222-3333-4444-555555555555';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'dialog-key', use: 'sig', alg: 'RS256' };
+const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'dialog-key', use: 'sig', alg: 'RS256', endorsements: ['msteams'] };
 function bearer() {
   const head = Buffer.from(JSON.stringify({ alg: 'RS256', kid: jwk.kid })).toString('base64url');
   const claims = Buffer.from(JSON.stringify({ iss: 'https://api.botframework.com', aud: APP,

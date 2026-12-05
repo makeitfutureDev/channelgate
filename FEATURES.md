@@ -112,6 +112,77 @@ everywhere: the turn is re-run.
 - Engine-independent in the intake; live acceptance covers both harnesses because the re-run
   resumes an engine session. → TEST-PLAN: One restart rule on every chat system.
 
+## Protocol hardening from the 2026-12-05 security review (0.7.1, 2026-12-05)
+
+Nine places where the gateway accepted a request on less than it could have checked. Each now
+checks the stronger fact; none changes a working, correctly configured deployment except where a
+line below says so.
+
+- **Google Chat endpoint: the shared-account token is accepted only until the app has signed as
+  itself.** Google signs endpoint requests three ways (`docs/PLATFORMS.md`, Google Chat step 9).
+  Two name this deployment's app (an add-on's own service account; a standalone app whose
+  authentication audience is the project number). The third — Google's shared Chat account with
+  the endpoint URL as audience — is what ANY standalone Chat app pointed at the URL produces. The
+  endpoint keeps accepting it for a deployment configured that way, and refuses it (`401`,
+  `shared Chat account refused: this app signs as itself`) from the first verified request that
+  used one of the app-specific forms (`src/platforms/googlechat/sender-pin.ts`, kept across
+  restarts under `_meta`, lifted when the saved project number or add-on account changes). A
+  connection that can verify by URL audience only says so on its status line and in the connect
+  log. The project-number audience is now the documented recommendation.
+- **Teams webhook: Teams keys only, and the configured tenant only.** A Bot Framework token must
+  be signed by a published key endorsed for `msteams` (`401` otherwise), and when a tenant ID is
+  saved the activity's tenant (`channelData.tenant.id` or `conversation.tenantId`) must equal it
+  (`403` before anything is queued; an activity that names no tenant is refused too). With no
+  tenant ID saved every organization is accepted, as before, and the status line and connect log
+  say so (`src/platforms/msteams/verify.js`, `webhook.js`, `transport.js`).
+- **Run API: an `idempotencyKey` is matched only within the caller's own key space.** One space
+  per conversation for channel tokens, one for the organization-wide key
+  (`idempotencyScopeOf` in `src/gateway/api-runs.js`). Another conversation's token that sends a
+  key someone else used starts its own run; it no longer receives the other conversation's job.
+- **Run API: a channel token's run list is narrowed before `limit`.** `GET /api/runs?limit=N`
+  with a channel token returns that conversation's N newest runs; busier conversations no longer
+  push them out of the page (`listApiJobs`).
+- **Slack approval cards: a click decides only from the card the approval was posted as.** The
+  click's conversation and message must be the stored ones (`approvalClickMatchesCard` in
+  `src/gateway/approvals.ts`, asked by the click handler in `src/slack/approvals.js` before any
+  authority check); anything else decides nothing, is logged as
+  `approval_click_mismatch` and tells the clicker so. Teams and Google Chat decisions were already
+  bound to their card.
+- **Control socket: the signed toolset is final.** A run capability that carries a toolset claim —
+  every capability the daemon mints — decides the tool surface; the connecting client's own
+  `toolset` (the hello frame, or `CG_TOOLSET` on the stdio entry) is read only for a capability
+  without the claim (`signedToolset` in `src/mcp/gateway-server.js`).
+- **A permission the model asked for itself is never remembered.** `permission_prompt` is Claude
+  Code's permission target and also an ordinary gateway tool, so the model can call it directly
+  with any tool name. Such a request gates nothing, but approving it "forever" or "for this
+  thread" used to add that name to the channel's approved tools (or the thread's), where later
+  real requests pass without a card. The daemon now recognises a direct request two ways — the
+  run's signed harness is not Claude Code (Codex never calls the tool as a harness), or the Claude
+  stream shows a tool call that names the permission tool
+  (`src/gateway/direct-permission-requests.ts`, `src/engines/stream.js`) — and such a card says
+  the model asked for it itself (Slack: *Permission asked for by the model*; Teams and Google
+  Chat: the first line of the card's details) and offers **Approve once** and **Deny** only, as do
+  browser approval links and the admin Approvals page. The two functions that write a remembered
+  approval refuse a marked request whatever asked, including a button replayed from a card posted
+  before the mark arrived. Harness-raised requests are unchanged.
+- **Activity dashboard: the CSRF token is read from the `X-CG-CSRF` header only.** The one caller
+  that put it in the URL — the call overlay's page-hide notice — is now a keepalive request with
+  the header (`src/web/activity.js`, `src/web/call-overlay.js`). An Activity tab opened before the
+  update keeps the old script until reloaded; its page-hide notice is refused and the call then
+  ends by the server's own timeout instead of suspending.
+- **Resume page: the command is data, and the page has its own policy.** `/resume` writes the
+  command into its script with `<`, `>`, `&`, U+2028 and U+2029 escaped, wires the Copy button
+  from that script, and sends a per-response nonce `Content-Security-Policy`
+  (`default-src 'none'`, no framing, no form target) with `Cache-Control: no-store`
+  (`src/web/resume-page.ts`).
+
+Platform scope: the permission, toolset and run API changes are in the shared core and apply on
+every chat system; the Slack click check is the Slack counterpart of what Teams and Google Chat
+already did; the Google Chat and Teams items are each that platform's own endpoint. Harness scope:
+the model-requested permission rule covers Claude Code (including licenses that run on it) and
+Codex; everything else is independent of the harness.
+→ TEST-PLAN: Protocol hardening from the 2026-12-05 security review.
+
 ## Self-service tokens: only in a person's own foreground turn, announced in the thread (0.7.1, 2026-12-05)
 
 `create_api_token` (the conversation's HTTP run API token) and `create_my_skill_token` (the
@@ -3738,7 +3809,8 @@ restarts end calls without a summary.
 
 On a phone (`src/web/call-overlay.js`, 2026-11-17) the overlay holds a Screen Wake Lock while a
 call is up (re-acquired whenever the page becomes visible again), and leaving the page
-(`pagehide`, which a locking phone fires like a closing tab) no longer hangs up: the beacon calls
+(`pagehide`, which a locking phone fires like a closing tab) no longer hangs up: a keepalive
+request (CSRF token in its header, since 2026-12-05) calls
 `…/end?grace=1`, which **suspends** the call (`suspend()`, event `suspended`) for 45 seconds; the
 next audio chunk or a reconnecting event stream cancels it (`resumed`), otherwise the call ends
 with "the caller's device went away" and the usual summary. The audio path is the original
@@ -9712,7 +9784,9 @@ are retired, bullet by bullet; everything else stands.
   (`src/gateway/claude-login.js`), injected as `CLAUDE_CODE_OAUTH_TOKEN` at exec. No credential mount
   at all, and no forked refresh chain: an access token cannot rotate anything, whereas a copy that
   refreshes would log the gateway out (it did, live, on 2026-09-02). The daemon's own
-  `ANTHROPIC_API_KEY` is the third mode, for service installs with no login. With none of them the
+  `ANTHROPIC_API_KEY` is the third mode, for service installs with no login; behind the egress
+  proxy the container holds a placeholder for it, never the key (see the container-secrets entry
+  below). With none of them the
   mode is **missing** and a Claude turn fails closed. Codex rewrites `auth.json` IN PLACE, so a copy
   would fork the refresh chain and one side would eventually lose the race; behind the egress proxy
   it is therefore RELAYED like Claude (an access-only file with a placeholder token, written by the
@@ -9855,12 +9929,44 @@ are retired, bullet by bullet; everything else stands.
   for `accept-encoding: identity`, and its response is scrubbed (`scrub.js`) of every swapped value
   in the header values and in any body that is text-like or declares no type — including a non-101
   answer to an Upgrade, now sent through Node's HTTP client — even across chunks; declared binary
-  bodies pass through. Deadlines and caps: DNS 5 s (504 `dns-timeout`), 16 destination decisions in
+  bodies pass through. A body the upstream compresses anyway (gzip, deflate in either framing, br,
+  zstd) is decoded as it streams (`decode.ts`), scrubbed and sent on without `content-encoding`,
+  so a compressed echo no longer returns the real value (security review 2026-12-05,
+  recommendation 17). A response is never altered on a guess: the first raw bytes (at most 1 MiB)
+  are held until the decoder produces output, and a body whose header lies, that fails before
+  that, or that is empty goes out byte for byte with the upstream's own headers; a failure after
+  decoded bytes were sent drops the response instead of ending it short. Stacked codings and
+  codings Node cannot decode still pass through unscrubbed, as does everything on a request that
+  swapped nothing. Deadlines and caps: DNS 5 s (504 `dns-timeout`), 16 destination decisions in
   flight per channel (503 `too-many-lookups`), connect 15 s, response headers 60 s after the request
   was sent (504). Upstream TLS is verified (`rejectUnauthorized`) against Node's roots plus the
   host's CA bundle. Audit events carry names, counts and reasons only. HTTP/1.1 only (ALPN), request
   bodies are never swapped, trailers are dropped. → TEST-PLAN: Egress proxy, placeholders and
   `--network none`.
+- **A channel cannot call the gateway that runs it (security review 2026-12-05, recommendation
+  9).** The gateway's Public URL is a public destination, so until this rule a container with the
+  network on could call back into its own gateway: the run API with a key it was handed or minted,
+  the admin API, an approval link, an upload or editor page, the skills endpoint. The egress proxy
+  now recognizes the gateway itself (`src/gateway/egress/self-destination.ts`, fed by
+  `gatewaySelf()` in `service.js` on every decision, so a changed Public URL applies at once): by
+  NAME — the Public URL's host and every other non-loopback host the web server answers its API
+  for (an external bind host, `CG_ALLOWED_HOSTS`) on the Public URL's port, 80, 443 and the
+  gateway's own listening port — and by ADDRESS — the gateway's own listening port on one of this
+  machine's interface addresses or on an address one of those names resolves to, whatever DNS name
+  led there. Such a connection is always TLS-inspected, and every request on it is checked before
+  anything is sent or swapped: only a public file link passes (`GET`/`HEAD` on exactly
+  `/f/<token>`, matched as sent — no escapes, dot segments, doubled slashes or path parameters);
+  everything else, WebSocket upgrades included, is `403 gateway-self` with a sentence that says
+  why and is audited as blocked. A raw tunnel to the gateway (declared pass-through or an
+  admin-approved private destination) is refused at CONNECT, because no path can be checked in it.
+  The channel's network switch still answers first (`network-off`). When the Public URL has a
+  path (`https://example.com/gateway`), only that path is the gateway: the rest of that site stays
+  reachable, but only for plainly written paths. Other services on the same host or name, on
+  other ports, are untouched, and so is another gateway's address. Nothing in a channel needs
+  the gateway's HTTP surface: gateway state is read and changed through the control MCP. Not
+  covered: a channel with the admin-set `rawNetwork` or the legacy `bridge` egress mode has a
+  network of its own and never passes this proxy; an authorized `/sudo` host thread is outside
+  the container by design. → TEST-PLAN: Egress hardening.
 - **Channel containers run with `--network none` behind the egress proxy (container-secrets P2).**
   The gateway setting `containerEgressMode` (Settings → Container runtime) is `"proxy"` by default:
   every channel container is created with no network of its own, its channel's egress socket
@@ -9999,13 +10105,37 @@ are retired, bullet by bullet; everything else stands.
   value per request from the store that owns it (rotation is live; the relay cached 60 s), and only
   while `canUse` passes: the placeholder's own channel (the organization's from any), live work in
   that channel (a turn, a job, a review or an SSH session — `liveness.js`), and for a personal
-  secret its OWNER live there with NO other person's turn, job or SSH session live there (403
-  `another-author-active` / `another-person-ssh-session`; a memory review is ownerless and pauses
-  nothing). Removing a secret revokes its placeholder (the config-change listener, every run's own
+  secret its OWNER live there with NO work that is not the owner's live there
+  (`liveness.foreignWorkIn`): another person's turn, job or SSH session (403
+  `another-author-active` / `another-person-ssh-session`), a run nobody owns — an organization-key
+  run API run, an agent message, a meeting-transcript automation — (403 `unattended-run-active`),
+  or the memory review of another person's reply (403 `memory-review-active`, "retry in a
+  minute"). Every such process shares the container and the channel's egress socket, so it could
+  present a placeholder it read from the owner's process. The one exception is the review that
+  follows the owner's OWN reply: a review is ownerless (it wakes nobody's personal secrets) but
+  records whose reply it follows, so the owner's next message is not refused because of it. Each
+  pause reason is answered with a sentence saying what the secret is waiting for and that nothing
+  was sent; a run that starts while a person's or an unowned run's work is live is told its
+  personal secrets are paused. The Composio script relay pauses personal identities by the same
+  rule. Removing a secret revokes its placeholder (the config-change listener, every run's own
   reconcile — keyed by the STORED names, so a secret that briefly resolves empty keeps its
-  placeholder — and the resolver itself); re-adding mints a new one. Limits: a Qwen provider key and
-  a daemon `CODEX_API_KEY` still reach a proxy-mode container raw (Codex's own sign-in is the shared
-  `auth.json`, a later phase), a self-hosted Qwen endpoint on a private address is refused by the
+  placeholder — and the resolver itself); re-adding mints a new one. **The daemon's own Anthropic
+  API key is a placeholder too** (security review 2026-12-05, recommendation 4;
+  `src/runtimes/container/engine-key-env.ts`): on an install that authenticates Claude with
+  `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` in the daemon's environment, a container whose only
+  way out is the proxy receives the channel's relay placeholder under that name — in a Claude
+  turn, where it is what the main process authenticates with, and in a Codex turn, where the name
+  only rides along — and the proxy swaps it for the daemon's current key on `api.anthropic.com`
+  only, in `x-api-key` or `Authorization`, while the channel has live work and approves the
+  gateway's Claude. A rotated key is used from the next request; a removed key revokes the
+  placeholder; when no placeholder can be issued the name is left out rather than filled with the
+  key. Unchanged, on purpose: the legacy bridge mode, a channel with the admin-set raw network,
+  a `/sudo` host thread, a key that belongs to a custom `ANTHROPIC_BASE_URL` (it is never sent to
+  Anthropic) and a run on a provider's own credential. Limits: a Qwen provider key and
+  the daemon's `OPENAI_API_KEY` / `CODEX_API_KEY` still reach a proxy-mode container raw — the
+  proxy has no relay for a key held under those names in the daemon's environment (Codex's own
+  container sign-in is the relayed `auth.json`, and a Codex turn on that sign-in already drops
+  both names) — a self-hosted Qwen endpoint on a private address is refused by the
   proxy, and an admin should never declare a multi-tenant suffix such as `*.vercel.app` as "Used
   on hosts" (the editor and `set_secret` say so). The relayed Claude login becomes the channel's relay placeholder in
   the `sk-ant-oat01-` shape (`containerClaudeCredential`), swapped on `api.anthropic.com` only.

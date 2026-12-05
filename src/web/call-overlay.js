@@ -404,7 +404,12 @@ export function callOverlayBrowser(config, env) {
   // Leaving the page (a closing tab, but also a phone locking or switching apps) only SUSPENDS
   // the call on the server for a grace window; audio resuming or the event stream reconnecting
   // cancels it, otherwise it ends by itself.
-  env.addEventListener?.("pagehide", () => { if (callId) navigator.sendBeacon?.(base + "/call/" + callId + "/end?csrf=" + encodeURIComponent(csrf) + "&grace=1"); });
+  // A keepalive fetch outlives the page like a beacon does, and unlike a beacon it carries the
+  // CSRF token in its header: the gateway reads the token from nowhere else, never from the URL.
+  env.addEventListener?.("pagehide", () => {
+    if (!callId) return;
+    try { void fetch(base + "/call/" + callId + "/end?grace=1", { method: "POST", credentials: "same-origin", keepalive: true, headers: { ...headers, "Content-Type": "application/json" }, body: "{}" }).catch(() => {}); } catch (e) { /* the server times the call out */ }
+  });
   document.addEventListener?.("visibilitychange", () => {
     if (!callId || document.visibilityState === "hidden") return;
     void holdWakeLock();

@@ -27,6 +27,11 @@ export const HARNESSES = Object.freeze([
 export const HARNESS_IDS = Object.freeze(HARNESSES.map((harness) => harness.id));
 export const isHarnessId = (value) => HARNESS_IDS.includes(value);
 export const harnessLabel = (id) => HARNESSES.find((harness) => harness.id === id)?.label || String(id || "");
+// The harnesses whose CLI calls the gateway's permission tool on its own, for a tool it stopped
+// (Claude Code's `--permission-prompt-tool`). On every other CLI a call to that tool can only be
+// the model's (src/gateway/direct-permission-requests.ts).
+const PERMISSION_PROMPT_HARNESSES = Object.freeze(["claude"]);
+export const harnessCallsPermissionPrompt = (cli) => PERMISSION_PROMPT_HARNESSES.includes(cli);
 
 // What a license IS, commercially. Declared by the admin and checked against what the sign-in
 // itself reports wherever the provider says (see licenseTypeFromPlan); an API key reports no plan.

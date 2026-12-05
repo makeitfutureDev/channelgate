@@ -53,6 +53,65 @@
   session. This happens once per request: if a restart interrupts it again, the thread is told and
   nothing more runs on its own (Teams still offers Run again). A request you stopped is never
   picked up again.
+- Security: on an install that authenticates Claude with an API key in the daemon's environment
+  (`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` in `service.env`), a channel container behind the
+  egress proxy no longer holds that key. It holds a placeholder under the same name, which the
+  proxy swaps for the current key on `api.anthropic.com` only, while the conversation has work
+  running; `printenv` in a channel shows `cgph_r…` instead of the key. Claude turns work as
+  before. What changes: a script in a channel that sent `$ANTHROPIC_API_KEY` to a server other
+  than `api.anthropic.com` now sends a useless string, and in a conversation whose approved
+  harnesses leave Claude out the variable no longer works at all. Nothing changes with the legacy
+  open network, in a channel with the raw network, on a `/sudo` host thread, for a key that
+  belongs to a custom `ANTHROPIC_BASE_URL`, or for sign-in (subscription) installs.
+  `OPENAI_API_KEY` and `CODEX_API_KEY` in the daemon's environment are still passed to containers
+  as before.
+
+- Security: a personal secret now also pauses while a run nobody owns is working in the same
+  conversation — a run started through the run API with the organization key, by another
+  agent's message or by a meeting-transcript automation — and, for the moment it takes, during
+  the memory review that follows another person's reply. Until now only another person's turn,
+  background job or SSH session paused it. The refusal says what the secret is waiting for
+  (`403 unattended-run-active` or `memory-review-active`) and it works again when that run
+  ends; the memory review after your own reply does not pause your secrets. If a conversation
+  receives long API runs while people use personal secrets there, give the automation its own
+  conversation or store the credential as a conversation secret.
+
+- Security: a channel can no longer call the gateway that runs it. Requests from a channel
+  container to the gateway's own Public URL — the run API, the admin API, approval links, upload
+  and editor pages, the skills endpoint — are now refused with `403 gateway-self`; only a public
+  file link (`/f/<token>`) can still be fetched there. If a channel of yours started runs by
+  calling `POST /api/runs` on its own gateway, start them from outside the channel or use a
+  schedule or background task instead. Other gateways and other sites are unaffected.
+
+- Security: a secret the egress proxy swapped in is now also scrubbed out of a compressed
+  response. A server that answered with gzip, deflate, Brotli or zstd although the proxy asked
+  for an uncompressed body used to hand an echoed credential back to the container unread; such
+  a body is now decoded, scrubbed and delivered uncompressed. A body that does not decode as its
+  header says is passed through exactly as it was sent.
+
+- Security: an approval card for a permission the model asked for by calling the permission
+  tool itself (rather than by trying to run a tool) now offers only **Approve once** and
+  **Deny** and is labelled *Permission asked for by the model*. It can no longer be approved
+  "for this thread" or "forever". Requests raised by Claude Code for a tool it tried to run are
+  unchanged.
+- Security, Microsoft Teams: the endpoint now refuses activities from another Microsoft 365
+  organization when a tenant ID is saved, and tokens signed by a key that is not endorsed for
+  Teams. A connection without a tenant ID still accepts every organization and now says so on
+  its status line; save the tenant ID to restrict it.
+- Security, Google Chat: once your app has signed an endpoint request as itself (project-number
+  audience or the add-on's service account), requests signed only by Google's shared Chat
+  account for the URL are refused. Standalone apps should use the *Project Number* audience; a
+  connection that can only verify the URL audience says so on its status line. If you switch a
+  standalone app back to the *HTTP endpoint URL* audience, clear the project number in Settings.
+- Run API: an `idempotencyKey` is matched only against runs started by a token of the same
+  conversation (the organization-wide key has its own key space), and `GET /api/runs?limit=N`
+  with a channel token returns that conversation's N newest runs. Clients that reused one key
+  across two conversations' tokens now get one run per conversation.
+- Security, Slack: an approval button decides only from the card its approval was posted as.
+- Security: the Activity dashboard accepts its CSRF token only in the `X-CG-CSRF` header, never
+  in the URL. Reload an Activity tab that was open during the update; until then a call does not
+  suspend when that tab is hidden. The Resume page now carries a Content-Security-Policy, and a
+  gateway tool connection's tool surface is taken only from its signed run capability.
 - Attachments: an attached video now tells the agent to use the built-in video analyzer (frames
   plus a timestamped transcript) instead of installing its own tools, on Slack, Microsoft Teams,
   Google Chat and the HTTP run API. Files attached in Microsoft Teams and Google Chat are now

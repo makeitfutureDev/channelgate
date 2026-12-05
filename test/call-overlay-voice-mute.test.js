@@ -28,12 +28,12 @@ function harness() {
     getElementById: (id) => id === "call-overlay" ? root : id === "call-agent" ? topButton : null,
     createElement: (name) => new FakeElement(name), documentElement: new FakeElement("html"), addEventListener() {}, visibilityState: "visible", activeElement: null,
   };
-  const requests = [], sources = [], worklets = [], contexts = [];
+  const requests = [], sources = [], worklets = [], contexts = [], beacons = [], pageListeners = {};
   const track = { enabled: true, stop() {} };
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
   let provider = "gemini";
   const fetch = async (url, init = {}) => {
-    requests.push({ url, body: init.body });
+    requests.push({ url, body: init.body, init });
     const json = /\/call\/start$/.test(url) ? { id: "c1", provider, bound: null } : /\/offer$/.test(url) ? { sdp: "answer" } : { ok: true };
     return { ok: true, status: 200, json: async () => json };
   };
@@ -47,12 +47,13 @@ function harness() {
   }
   class AudioWorkletNode { constructor() { this.port = { posted: [], postMessage(message) { this.posted.push(message); } }; this.disconnected = false; worklets.push(this); } disconnect() { this.disconnected = true; } }
   class RTCPeerConnection { addTrack() {} createDataChannel() {} async createOffer() { return { sdp: "offer" }; } async setLocalDescription(d) { this.localDescription = d; } async setRemoteDescription() {} close() {} }
-  const navigator = { mediaDevices: { getUserMedia: async () => stream } };
-  const env = { document, fetch, EventSource, navigator, AudioContext, AudioWorkletNode, atob: (s) => Buffer.from(s, "base64").toString("binary"), RTCPeerConnection, addEventListener() {} };
+  const navigator = { mediaDevices: { getUserMedia: async () => stream }, sendBeacon: (url) => { beacons.push(url); return true; } };
+  const env = { document, fetch, EventSource, navigator, AudioContext, AudioWorkletNode, atob: (s) => Buffer.from(s, "base64").toString("binary"), RTCPeerConnection, addEventListener: (type, fn) => { (pageListeners[type] ||= []).push(fn); } };
   const overlay = callOverlayBrowser(callOverlayConfig({ base: "/activity/s1", csrf: "tok" }), env);
   const emit = (event) => sources.at(-1).onmessage({ data: JSON.stringify(event) });
   const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
-  return { overlay, parts, requests, worklets, contexts, track, emit, settle, topButton, useProvider: (id) => { provider = id; } };
+  const firePage = (type) => { for (const fn of pageListeners[type] || []) fn({}); };
+  return { overlay, parts, requests, worklets, contexts, track, emit, settle, topButton, beacons, firePage, useProvider: (id) => { provider = id; } };
 }
 
 test("a Gemini call shows a voice mute, keeps sending audio to the gateway, and the button lifts it at the gateway", async () => {
@@ -99,5 +100,28 @@ test("a ChatGPT call moves the microphone from OpenAI to the gateway's listener 
   h.parts.mute.click(); await h.settle();
   assert.equal(h.track.enabled, false); assert.equal(h.parts.mute.textContent, "Unmute");
   assert.equal(h.requests.length, before);
+  h.emit({ type: "ended", reason: "test" });
+});
+
+// Security review 2026-12-05 (recommendation 19). The page-hide notice was a sendBeacon, which
+// cannot set a header, so it carried the session's CSRF token in the URL — and the gateway read it
+// from there. It is a keepalive fetch now, and the token travels only in X-CG-CSRF.
+test("leaving the page tells the gateway with a keepalive request whose CSRF token is in the header, never in the URL", async () => {
+  const h = harness();
+  h.firePage("pagehide");
+  assert.equal(h.requests.length, 0, "nothing is sent while no call is up");
+  h.overlay.open(null);
+  h.parts.start.click(); await h.settle();
+  h.emit({ type: "ready" });
+  h.firePage("pagehide"); await h.settle();
+  const notice = h.requests.find((r) => /\/call\/c1\/end/.test(r.url));
+  assert.ok(notice, "the page-hide notice was sent");
+  assert.equal(notice.url, "/activity/s1/call/c1/end?grace=1");
+  assert.doesNotMatch(notice.url, /csrf|tok/);
+  assert.equal(notice.init.method, "POST");
+  assert.equal(notice.init.keepalive, true, "it outlives the page, as the beacon did");
+  assert.equal(notice.init.credentials, "same-origin");
+  assert.equal(notice.init.headers["X-CG-CSRF"], "tok");
+  assert.deepEqual(h.beacons, [], "no beacon: a beacon cannot carry the header");
   h.emit({ type: "ended", reason: "test" });
 });

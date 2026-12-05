@@ -23,6 +23,7 @@ const { setUser, upsertChannelEntry, saveChannelMeta } = await import("../src/co
 const { mintGatewayCapability } = await import("../src/gateway/mcp-capability.js");
 const { startMcpSocketServer, stopMcpSocketServer, mcpSocketStatus, relaySlotStats, MAX_RELAYS_PER_GRANT_SERVER } = await import("../src/mcp/socket-server.js");
 const { markLive } = await import("../src/gateway/egress/liveness.js");
+const { ctxFromClaims, signedToolset } = await import("../src/mcp/gateway-server.js");
 
 const SECRET = "mcp-socket-signing-secret";
 const SLUG = "mcp-socket-test";
@@ -177,6 +178,33 @@ test("the reference bridge carries a full stdio↔socket MCP session, toolset fr
   const withProgress = await withBridgeClient(socketPath, { CG_GATEWAY_CAPABILITY: capability({ progressReport: true }) }, async (client) =>
     (await client.listTools()).tools.map((t) => t.name));
   assert.ok(withProgress.includes("report_progress"));
+});
+
+// Security review 2026-12-05 (recommendation 15). The hello frame is written by the container. Its
+// `toolset` used to be read whenever the signed claim was blank, so a caller holding a full grant
+// could ask for any other toolset — harmless only while each of them is a subset of the full one.
+test("the hello frame's toolset is ignored whenever the capability carries a toolset claim", async (t) => {
+  const socketPath = await serverOn(t);
+  const names = (env) => withBridgeClient(socketPath, env, async (client) => (await client.listTools()).tools.map((tool) => tool.name));
+
+  const full = await names({ CG_GATEWAY_CAPABILITY: capability() });
+  // A blank signed toolset IS the full control plane; the frame cannot trade it for another one.
+  for (const asked of ["memory-review", "ssh", "agent-message", "a-toolset-added-next-year"]) {
+    assert.deepEqual(await names({ CG_GATEWAY_CAPABILITY: capability(), CG_TOOLSET: asked }), full, `a full grant stays full when the frame asks for ${asked}`);
+  }
+  // …and a reduced grant stays exactly as reduced, whatever the frame asks for.
+  for (const asked of ["", "full", "ssh"]) {
+    assert.deepEqual(await names({ CG_GATEWAY_CAPABILITY: capability({ toolset: "memory-review" }), CG_TOOLSET: asked }), ["update_channel_memory"], `a memory-review grant stays reduced when the frame asks for ${JSON.stringify(asked)}`);
+  }
+
+  // The one place the reader's value is still read: a capability with no toolset claim at all.
+  assert.equal(signedToolset({ toolset: "" }, "memory-review"), "");
+  assert.equal(signedToolset({ toolset: "ssh" }, "full"), "ssh");
+  assert.equal(signedToolset({}, "memory-review"), "memory-review");
+  assert.equal(signedToolset({ toolset: 7 }, "memory-review"), "memory-review", "a non-string claim never verifies; it is not a claim");
+  assert.equal(ctxFromClaims({ toolset: "" }, { toolset: "memory-review" }).toolset, "full");
+  assert.equal(ctxFromClaims({ toolset: "memory-review" }, { toolset: "full" }).toolset, "memory-review");
+  assert.equal(ctxFromClaims({}, { toolset: "memory-review" }).toolset, "memory-review");
 });
 
 test("a bridge whose bearer is refused says why on stderr instead of emitting a broken frame", async (t) => {

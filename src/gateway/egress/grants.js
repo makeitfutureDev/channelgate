@@ -34,6 +34,7 @@ import { codexEuLoginHome, dedicatedCodexLogin, isChannelCodex } from "../channe
 import path from "node:path";
 import { egressActive } from "../../runtimes/container/egress-hook.js";
 import { coreFitsShape, corePlaceholder, HEX_SHAPES, mintPlaceholder, PLACEHOLDER_SHAPES, wrapPlaceholder } from "./placeholders.js";
+import { isCanonicalAnthropicEndpoint } from "../../runtimes/container/engine-key-env.ts";
 import { CLAUDE_API_RELAY_NAMES, CLAUDE_EXTRA_RELAY_SECRET_NAME, CODEX_CHANNEL_API_RELAY_SECRET_NAME, CODEX_CHANNEL_RELAY_SECRET_NAME, CODEX_API_RELAY_SECRET_NAME, CODEX_EU_RELAY_SECRET_NAME, CODEX_RELAY_SECRET_NAME, RELAY_SECRET_NAME, relayRuleFor, rulesFor } from "./catalog-rules.js";
 import { engineHostsFor } from "./engine-hosts.js";
 
@@ -48,8 +49,7 @@ export const MATERIAL_CACHE_MS = 5_000;
 // A key configured for a custom Anthropic-compatible gateway must never be repurposed for the
 // real Anthropic API. Its ordinary main-process environment keeps that custom destination.
 function hasCanonicalClaudeApiEndpoint(env) {
-  const base = String(env?.ANTHROPIC_BASE_URL || "").trim().replace(/\/+$/, "");
-  return !base || base === "https://api.anthropic.com";
+  return isCanonicalAnthropicEndpoint(env?.ANTHROPIC_BASE_URL);
 }
 
 function keyFor({ scope, channelId = "", ownerId = "", secretName }) {
@@ -431,7 +431,8 @@ function strictSetting(target) {
 // hidden real value plus, when the proxy is active, every placeholder this run holds (token and
 // core). Readable variables have no placeholder and may appear in replies and job output.
 // `personalPaused` is true when the author holds personal PLACEHOLDERS that the proxy will refuse
-// right now because a DIFFERENT person has an SSH session open in the channel (liveness.js) — the
+// right now because work that is not theirs is live in the channel — another person's SSH session,
+// turn or job, or a run nobody owns (liveness.js) — the
 // per-attempt credential note says so instead of letting the agent chase a 403. A snapshot at
 // resolve time: the proxy re-checks on every request.
 //
@@ -542,12 +543,14 @@ export async function resolveEgressRunEnv({ meta = {}, channelId = "", authorId 
   let personalPaused = false;
   if (channelKey && personalOwner && Object.keys(placeholders).some((name) => scopes[name] === "personal")) {
     // Imported lazily: liveness.js reads the SSH broker, whose import graph reaches back here.
-    // Paused for the same two reasons the proxy refuses (service.js canUseGrant): another person's
-    // SSH session, or another author's live turn or job in this channel.
+    // Paused for the reasons the proxy refuses (service.js canUseGrant): another person's SSH
+    // session, another author's live turn or job in this channel, or a run nobody owns. The memory
+    // review of another person's reply pauses a swap too, but it is over in moments, so it is not
+    // worth telling a run that starts now that its secrets are paused: the proxy's 403 says "retry".
     const liveness = await import("./liveness.js");
     const otherSshOpen = deps.otherSshOpen || liveness.otherSshOpen;
-    const otherOwnerActive = deps.otherOwnerActive || liveness.otherOwnerActive;
-    personalPaused = Boolean(otherSshOpen(channelKey, personalOwner) || otherOwnerActive(channelKey, personalOwner));
+    const foreign = (deps.foreignWorkIn || liveness.foreignWorkIn)(channelKey, personalOwner);
+    personalPaused = Boolean(otherSshOpen(channelKey, personalOwner) || (foreign && foreign !== "review"));
   }
   // Every placeholder this run holds is redacted from its output like the hidden value behind it
   // (owner decision, QA CTR-08): the token as injected AND its core, so a shaped token without the
@@ -620,6 +623,21 @@ export function containerLicenseApiCredential({ target, record, hostValue = "" }
   return { token: placeholderFor({ scope: "relay", channelId, secretName: licenseRelaySecretName(record.id) }), placeholder: true };
 }
 
+// The daemon's own Anthropic API key as a proxy-mode container holds it: per name the daemon's
+// environment carries, the channel's relay placeholder, which the proxy swaps for the CURRENT key
+// on api.anthropic.com only (resolveGrantMaterial above reads it live). {} when there is nothing
+// to stand for: the proxy is not this target's egress, the channel is unknown, or the key belongs
+// to a custom endpoint. One definition for the gateway-managed main engine process
+// (runtimes/container/engine-key-env.ts, through the egress service's hook) and for the login a
+// nested `claude` loads.
+export function engineApiKeyRelayEnv({ target, channelId = "", env = process.env } = {}) {
+  const key = String(channelId || target?.meta?.channelId || "");
+  if (!egressActive(target) || !key || !hasCanonicalClaudeApiEndpoint(env)) return {};
+  return Object.fromEntries(CLAUDE_API_RELAY_NAMES.filter((name) => env[name]).map((name) => [name,
+    placeholderFor({ scope: "relay", channelId: key, secretName: name }),
+  ]));
+}
+
 // The durable nested-CLI login holds only channel-bound placeholders. An API-key installation
 // gets the same protection as OAuth; never persist a daemon key or a raw legacy-bridge token.
 export function nestedClaudeLoginEnv({ target, relay, channelId = "", env = process.env }) {
@@ -628,10 +646,8 @@ export function nestedClaudeLoginEnv({ target, relay, channelId = "", env = proc
   if (relay?.token) {
     return { CLAUDE_CODE_OAUTH_TOKEN: containerClaudeCredential({ target, relay, channelId: key }).token };
   }
-  if (relay?.source !== "api-key" || !hasCanonicalClaudeApiEndpoint(env)) return {};
-  return Object.fromEntries(CLAUDE_API_RELAY_NAMES.filter((name) => env[name]).map((name) => [name,
-    placeholderFor({ scope: "relay", channelId: key, secretName: name }),
-  ]));
+  if (relay?.source !== "api-key") return {};
+  return engineApiKeyRelayEnv({ target, channelId: key, env });
 }
 
 // ── The Codex relay (the twin) ────────────────────────────────────────────────────────────────

@@ -144,6 +144,92 @@ test("job list, status and stop answer only for the token's own conversation", a
   assert.ok((await list(LEGACY)).length >= mineJobs.length);
 });
 
+// Security review 2026-12-05 (recommendation 12). Idempotency keys are invented by the caller (an
+// execution id, an order number), so they are guessable, and the lookup was global: a token of one
+// conversation that reused another conversation's key was handed that job as an "idempotent hit".
+test("an idempotency key is looked up only within the caller's scope", async () => {
+  const seen = [];
+  const driver = async (job) => { seen.push(job); };
+  const mainPrincipal = { channelId: main.channelId, slug: main.slug, createdBy: "U_TOK_MEMBER", tokenId: 11 };
+  const otherPrincipal = { channelId: other.channelId, slug: other.slug, createdBy: "U_TOK_MEMBER", tokenId: 12 };
+  const idempotencyKey = `order-${Date.now()}`;
+
+  const first = await startApiRun({ message: "sync order", idempotencyKey, principal: mainPrincipal, driver, slack: null });
+  assert.equal(first.ok, true, first.error);
+  assert.equal(first.reused, false);
+  // The same conversation's token retrying its own key gets its own job back.
+  const retry = await startApiRun({ message: "sync order", idempotencyKey, principal: { ...mainPrincipal, tokenId: 13 }, driver, slack: null });
+  assert.equal(retry.jobId, first.jobId);
+  assert.equal(retry.reused, true);
+
+  // Another conversation's token sending that key learns nothing about the first job: it starts
+  // its own run in its own conversation.
+  const stranger = await startApiRun({ message: "guessing", idempotencyKey, principal: otherPrincipal, driver, slack: null });
+  assert.equal(stranger.ok, true, stranger.error);
+  assert.notEqual(stranger.jobId, first.jobId);
+  assert.equal(stranger.reused, false);
+  assert.equal(stranger.slug, other.slug);
+  assert.notEqual(stranger.sessionId, first.sessionId);
+  assert.doesNotMatch(JSON.stringify(stranger), new RegExp(first.jobId));
+
+  // The admin key keeps its one shared namespace, separate from every token's.
+  const admin = await startApiRun({ message: "admin flow", idempotencyKey, channel: main.channelId, driver, slack: null });
+  assert.equal(admin.ok, true, admin.error);
+  assert.notEqual(admin.jobId, first.jobId);
+  const adminRetry = await startApiRun({ message: "admin flow", idempotencyKey, channel: other.channelId, driver, slack: null });
+  assert.equal(adminRetry.jobId, admin.jobId, "unkeyed admin semantics are unchanged: the original job, whatever channel the retry names");
+  assert.equal(seen.filter((job) => job.idempotencyKey === idempotencyKey).length, 3);
+  assert.deepEqual(seen.filter((job) => job.idempotencyKey === idempotencyKey).map((job) => job.idempotencyScope), [`channel:${main.channelId}`, `channel:${other.channelId}`, ""]);
+
+  // A start that is still in flight is shared only within the scope as well.
+  const racing = `racing-${Date.now()}`;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const slowDriver = async (job) => { seen.push(job); await gate; };
+  const [mine, theirs] = await Promise.all([
+    startApiRun({ message: "a", idempotencyKey: racing, principal: mainPrincipal, driver: slowDriver, slack: null }),
+    startApiRun({ message: "b", idempotencyKey: racing, principal: otherPrincipal, driver: slowDriver, slack: null }),
+  ]);
+  release();
+  assert.equal(mine.ok && theirs.ok, true);
+  assert.notEqual(mine.jobId, theirs.jobId);
+  assert.equal(theirs.slug, other.slug);
+
+  // A job stored before the scope was recorded is placed by the token it names.
+  const { getDb, toJson, fromJson } = await import("../src/db/index.js");
+  const legacyKey = `legacy-${Date.now()}`;
+  const legacyRun = await startApiRun({ message: "legacy", idempotencyKey: legacyKey, principal: mainPrincipal, driver, slack: null });
+  const { getApiJob } = await import("../src/gateway/api-runs.js");
+  const stored = getApiJob(legacyRun.jobId);
+  delete stored.idempotencyScope;
+  getDb().prepare("UPDATE api_jobs SET data = ? WHERE id = ?").run(toJson(stored), legacyRun.jobId);
+  assert.equal(fromJson(getDb().prepare("SELECT data FROM api_jobs WHERE id = ?").get(legacyRun.jobId).data).idempotencyScope, undefined);
+  assert.equal((await startApiRun({ message: "legacy", idempotencyKey: legacyKey, principal: mainPrincipal, driver, slack: null })).jobId, legacyRun.jobId);
+  assert.notEqual((await startApiRun({ message: "legacy", idempotencyKey: legacyKey, principal: otherPrincipal, driver, slack: null })).jobId, legacyRun.jobId);
+});
+
+// Recommendation 21: the listing cut the newest N rows of EVERY conversation and filtered the
+// token's own afterwards, so a quiet conversation's token listed fewer runs than it had (or none).
+test("a token's run list is narrowed to its conversation before the limit is applied", async () => {
+  const driver = async () => {};
+  const quiet = { ...(await channel("C_TOK_QUIET", "tok-quiet")), channelId: "C_TOK_QUIET" };
+  const quietToken = tokens.createApiToken({ name: "quiet", channelId: quiet.channelId, slug: quiet.slug, createdBy: "U_TOK_MEMBER" });
+  const quietPrincipal = { channelId: quiet.channelId, slug: quiet.slug, createdBy: "U_TOK_MEMBER", tokenId: quietToken.record.id };
+  const old = [];
+  for (let i = 0; i < 2; i++) old.push((await startApiRun({ message: `quiet ${i}`, principal: quietPrincipal, driver, slack: null })).jobId);
+  // Then the busy conversation runs more often than a page holds three times over.
+  for (let i = 0; i < 7; i++) assert.equal((await startApiRun({ message: `busy ${i}`, channel: main.channelId, driver, slack: null })).ok, true);
+
+  const list = async (token, query = "") => (await (await get(`/api/runs${query}`, { "x-api-key": token })).json()).jobs;
+  const mine = await list(quietToken.token, "?limit=2");
+  assert.deepEqual(mine.map((job) => job.jobId).sort(), [...old].sort(), "both of the conversation's runs are listed although seven newer ones exist elsewhere");
+  assert.ok(mine.every((job) => job.slug === quiet.slug));
+  assert.equal((await list(quietToken.token, "?limit=1")).length, 1);
+  assert.equal((await list(LEGACY, "?limit=2")).length, 2, "the admin key still pages over every conversation");
+  // The status filter is applied before the limit too.
+  assert.equal((await list(quietToken.token, "?status=completed&limit=1")).length, 0);
+});
+
 test("MCP tools: a person creates and sees their own tokens; managers/admins see all; the API principal gets none", async () => {
   const toolsFor = (claims) => {
     const map = new Map();
