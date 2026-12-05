@@ -67,7 +67,7 @@ test("effective capabilities fail closed: a throw, a missing key or a non-true v
 });
 
 test("Google Chat's buttons and dialogs follow the RUNNING connection's connector, and nothing when disconnected", () => {
-  assert.deepEqual(googleChatAdapter.liveCapabilityKeys, ["buttons", "modals", "questionForms"]);
+  assert.deepEqual(googleChatAdapter.liveCapabilityKeys, ["buttons", "modals", "questionForms", "scheduledQuestionForms"]);
   assert.equal(platformSupports("googlechat", "buttons"), false);
   const manager = capabilities => ({ snapshot: () => ({ connected: true }), getConnector: () => ({ platform: "googlechat", capabilities }) });
   try {

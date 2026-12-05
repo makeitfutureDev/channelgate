@@ -5,6 +5,8 @@ import { validApprovalPosture } from "./approval-posture.ts";
 const VERSION = 2;
 const DEFAULT_TTL_MS = 6 * 60 * 60 * 1000;
 import { RUN_ORIGINS } from "../engines/contract.js";
+import { platformOfConversation } from "../platforms/ids.js";
+import { platformOr } from "../platforms/registry.js";
 
 const MAX_TTL_MS = 24 * 60 * 60 * 1000;
 const ORIGINS = new Set(RUN_ORIGINS); // single source: engines/contract.js
@@ -105,10 +107,14 @@ function validComposioGrants(claims) {
 }
 
 // A schedule's native reply address is separate from its per-fire engine session. Both are
-// daemon-signed; a tool's input cannot select another thread or assert host execution.
+// daemon-signed; a tool's input cannot select another thread or assert host execution. The address
+// is "" (the conversation itself) or a thread of the capability's OWN conversation, as that chat
+// system's adapter defines one (`questionFormThread`: a Slack ts, a Teams reply chain, a Google
+// Chat thread of that space) — never a synthetic session key.
 function validQuestionRouting(claims) {
-  return (claims.questionThreadKey === undefined || (typeof claims.questionThreadKey === "string" &&
-    (claims.questionThreadKey === "" || /^\d+\.\d+$/.test(claims.questionThreadKey)))) &&
+  const ownThread = (key) => typeof key === "string" && key.length <= 512 &&
+    platformOr(platformOfConversation(claims.channelId)).questionFormThread?.(key, claims.channelId) === true;
+  return (claims.questionThreadKey === undefined || claims.questionThreadKey === "" || ownThread(claims.questionThreadKey)) &&
     (claims.sudoSchedule === undefined || typeof claims.sudoSchedule === "boolean");
 }
 

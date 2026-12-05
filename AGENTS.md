@@ -372,9 +372,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `thread-turn-view.ts`), saved final replies (`src/gateway/turn-answer.ts`),
   the shared admission and turn skeleton (`src/gateway/message-flow.ts`) and the lifecycle it
   drives for every chat system (`src/gateway/turn-lifecycle.ts`: when the run audit events are
-  written, what a failed run becomes — a steer, a stop, a forced exit, the harness-switch card or
-  a reported error — usage banking, the durable delivery and the post-delivery hooks; a chat
-  system supplies typed ports, never the sequence),
+  written, what a failed run becomes — a steer, a stop, a forced exit, a refusal in words
+  (`turn-refusal.ts`), a held message, the harness-switch card or a reported error — usage
+  banking, the durable delivery and the post-delivery hooks; a chat system supplies typed ports,
+  never the sequence),
   the admitted command dispatcher (`src/gateway/chat-feature.ts`), the command registry
   (`src/gateway/commands.ts`: a typed command declared once — names, parser, who may run it, the
   intake paths that serve it, a handler that returns its answer as data each surface words;

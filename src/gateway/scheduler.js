@@ -20,10 +20,9 @@ import { deliverResult, postNoticeWithMenu } from "../platforms/deliver.ts";
 import { runQueue } from "./thread-turn-owner.ts";
 import { asConnector, postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
 import { enterConversationLane } from "../platforms/session-controls.ts";
-import { platformSupports } from "../platforms/registry.js";
+import { platformOr, platformSupports } from "../platforms/registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { nameConversationMentions } from "../platforms/automation-mentions.ts";
-import { isSlackTs } from "../platforms/thread-keys.ts";
 import { ackByCheckmark, newAckId, reminderAckButtons, reminderAckCard, reminderAckChatCard } from "./reminder-acks.ts";
 import { notifyMention, noticeWithMention, plainSlackControls, slackNotifyMarkup } from "../platforms/notify-mentions.ts";
 import { rememberOwnPost } from "../platforms/own-posts.ts";
@@ -475,8 +474,10 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
         admissionThreadKey: threadTs || `schedule-fire-${run.id}`,
         signal: loopHandle?.controller.signal ?? null,
         origin: "schedule",
+        // Where this run's question form would be shown: the delivery thread when it is a real
+        // thread of the chat system (its adapter says so), otherwise "" — the conversation itself.
         ...(platformSupports(platformOfConversation(sched.channelId), "scheduledQuestionForms")
-          ? { questionThreadKey: isSlackTs(threadTs) ? threadTs : "" } : {}),
+          ? { questionThreadKey: threadTs && platformOr(platformOfConversation(sched.channelId)).questionFormThread?.(String(threadTs), sched.channelId) === true ? String(threadTs) : "" } : {}),
         sudoScheduleId: sched.sudo === true ? sched.id : "",
       });
     } catch (err) {

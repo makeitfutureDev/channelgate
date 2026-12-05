@@ -11,6 +11,10 @@ const [{ conversationTurn }, { googleChatAdapter }, { performShutdown, isForceSt
   import("../src/gateway/shutdown.js"), import("../src/platforms/conversation-controls.js"),
   import("../src/platforms/harness-switch-choice.ts"), import("../src/gateway/turn-lifecycle.ts"),
 ]);
+const [{ QuestionAccessLost, QUESTION_ACCESS_LOST_TEXT }, { readEvents }] = await Promise.all([
+  import("../src/platforms/question-forms.ts"), import("../src/util/logger.js"),
+]);
+const runErrors = () => (readEvents({ limit: 500 }) as Array<{ event: string }>).filter(row => row.event === "run_error" || row.event === "run_ask_switch").length;
 
 const quiet = { error() {}, warn() {}, info() {}, log() {} };
 // `asking`: the surface's "ask before switching harness" card is on for this turn.
@@ -61,6 +65,27 @@ test("a failed run answers with its error while the daemon is up", async () => {
   assert.partialDeepStrictEqual(f.diagnosed[0], { err: error, channelId: "googlechat:spaces/F", slug: "space-f", threadKey: "spaces/F/threads/t", authorId: "users/1" });
 });
 
+test("a scheduled form's lost access is answered in words once: not a failure, no card, no diagnosis, no audit", async () => {
+  assert.equal(isForceStopping(), false);
+  // With the harness-switch card on: a refusal is never a question about another harness.
+  for (const asking of [false, true]) {
+    const f = fixture({ asking }), audited = runErrors();
+    const outcome = await f.failed(new QuestionAccessLost(new Error("You no longer have access to answer these questions.")), new AbortController().signal);
+    assert.deepEqual(outcome, { skipped: "question-access" });
+    assert.deepEqual(f.said(), [QUESTION_ACCESS_LOST_TEXT], "the sentence, once, in place of the working line — never the raw cause or a ⚠️ line");
+    assert.equal(f.stops(), 1, "its progress updates stop");
+    assert.equal(f.cards.length, 0);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.diagnosed.length, 0, "an authorization answer is not a failure to diagnose");
+    assert.equal(runErrors(), audited, "and is audited neither as a run error nor as an ask");
+  }
+  // A stop that arrived first still wins: the person asked for that.
+  const stopped = fixture(), stop = new AbortController();
+  stop.abort();
+  await stopped.failed(new QuestionAccessLost(), stop.signal);
+  assert.deepEqual(stopped.said(), ["Stopped."]);
+});
+
 test("in the exit's final sweep a failed run rethrows and answers nothing; a stopped or steered one still answers", async () => {
   // The real exit sequence with nothing to drain or sweep, up to (not including) process.exit.
   await performShutdown({ reason: "test exit", drainTimeoutMs: 0, killAfterMs: 0, disconnectTimeoutMs: 0,
@@ -83,6 +108,11 @@ test("in the exit's final sweep a failed run rethrows and answers nothing; a sto
   assert.equal(harnessSwitchChoices.size(), waiting, "and no waiting record");
   assert.deepEqual(asked.said(), [], "nor a shutdown error");
   assert.equal(asked.stops(), 1);
+
+  // Nor is a refusal in words said during the sweep: the row stays and the next start decides.
+  const refused = fixture(), lost = new QuestionAccessLost();
+  await assert.rejects(async () => refused.failed(lost, new AbortController().signal), lost);
+  assert.deepEqual(refused.said(), []);
 
   const stopped = fixture(), stop = new AbortController();
   stop.abort();

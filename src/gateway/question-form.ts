@@ -31,9 +31,14 @@ export interface QuestionRecord {
   slug: string;
   isDM?: boolean;
   messageTs?: string;
+  /** A scheduled run's form: the run's own engine session, which the answers resume. */
   sessionThreadKey?: string;
   /** Closed by the requester's typed reply instead of a click. */
   answeredInThread?: boolean;
+  /** An organization admin who submitted or cancelled the form for the requester, and both names as shown. */
+  answeredBy?: string;
+  answeredByName?: string;
+  requesterName?: string;
 }
 
 export const QUESTION_FORM_SUBMIT = "submit";
@@ -95,10 +100,19 @@ export function questionAnswersFromSubmission(record: QuestionRecord, submission
   return patch;
 }
 
+// A stored display name as one short line of plain text.
+export const questionPersonName = (name: unknown, fallback = "") => String(name ?? "").replace(/\s+/g, " ").trim().slice(0, 80) || fallback;
+
+// " by <admin> (organization admin) on behalf of <requester>" when someone else settled the form.
+export function questionOnBehalfSuffix(record: QuestionRecord): string {
+  if (!record.answeredBy || record.answeredBy === record.authorId) return "";
+  return ` by ${questionPersonName(record.answeredByName, "an organization admin")} (organization admin) on behalf of ${questionPersonName(record.requesterName, "the requester")}`;
+}
+
 // What a settled form is replaced with: its outcome and, once submitted, what was answered.
 export function questionFormNotice(record: QuestionRecord): UiNotice {
-  if (record.status !== "submitted") return { title: record.title, text: record.answeredInThread ? "Continued with your reply in the thread" : "Questions cancelled" };
-  return { title: record.title, text: ["Answers submitted", ...record.questions.map((question, index) => {
+  if (record.status !== "submitted") return { title: record.title, text: record.answeredInThread ? "Continued with your reply in the thread" : `Questions cancelled${questionOnBehalfSuffix(record)}` };
+  return { title: record.title, text: [`Answers submitted${questionOnBehalfSuffix(record)}`, ...record.questions.map((question, index) => {
     const answer = answerOf(record, question);
     const labels = question.options.filter((item) => answer.values.includes(item.value)).map((item) => item.label);
     if (answer.custom) labels.push(answer.custom);

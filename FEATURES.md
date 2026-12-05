@@ -6187,7 +6187,7 @@ Submit. Creator access is checked again after queue waits and on restart recover
 helper agents, and memory reviews cannot create forms.
 
 Custom text replaces a single choice or supplements multiple choices. Choices remain drafts until
-final submission. Only the requester can answer; stale forms and
+final submission. Only the requester (or an organization admin on their behalf) can answer; stale forms and
 duplicate submissions cannot replace a completed answer. Requests and saved drafts persist through
 daemon restarts, while stop/clear cancels pending requests. Submission queues the answers into the
 same author's thread for continuation. The tool itself returns promptly with the pending request,
@@ -6218,7 +6218,8 @@ same capability, in each chat system's own words.
 - **The same store and rules as Slack.** Requests, drafts and outcomes are the same
   `question_requests` rows. Every click is re-checked from the chat system's verified envelope:
   the request is pending, belongs to the clicked conversation (on Google Chat also to the clicked
-  card message), the clicker is the person asked, and that person is still admitted by the gateway
+  card message), the clicker is the person asked or an organization admin answering on their
+  behalf (below), and that person is still admitted by the gateway
   and a current member (`src/gateway/question-access.js`, the roster read through the adapter's
   `workspaceAccess`; a roster that cannot be read is a refusal). The submission is read against
   the rendered form (undeclared inputs dropped, unknown or duplicate options and oversized text
@@ -6261,22 +6262,100 @@ same capability, in each chat system's own words.
   for every card except the two question actions, whose bound covers the largest form the tool
   allows (20 written answers of 2,000 characters; `src/platforms/msteams/interactions.js`).
 
+- **An organization admin can answer on the requester's behalf (0.7.3).** The rule is Slack's and
+  is one core function for all three chat systems (`mayAnswerQuestion` and
+  `assertQuestionResponderAccess` in `src/gateway/question-access.js`; Slack's cards and modals
+  call the same function): a form accepts Submit and Cancel from the person asked, or from a
+  person who is an organization admin **at the moment of the click** — read from the user store,
+  never from the card. On every click both people are checked again: the requester must still be
+  admitted and a current member (the answers continue as their turn), and the admin must be
+  admitted by the conversation's access policy and be a current member of it themselves. Anyone
+  else gets Slack's refusal, privately — "Only the person who requested these questions or an
+  organization admin can answer them." — and the shared card stays as it was; an admin who is
+  not in the conversation gets "Only current conversation members can answer these questions."
+  The continuation is still the **requester's** message: it runs with the requester's rank,
+  personal connections and runtime lane, never the admin's. The record keeps who answered
+  (`answeredBy`), the settled card reads "Answers submitted by <admin> (organization admin) on
+  behalf of <requester>" (or "Questions cancelled by … on behalf of …"), and the answers handed
+  to the turn end with "Note: these answers were submitted by <admin> (organization admin) on
+  behalf of <requester>." Each admin step (`save`, `submit`, `cancel`) is recorded as the
+  `question_admin_action` event Slack already writes, with the chat system named. On Google Chat
+  an admin cannot submit for a guest the gateway knows only by a synthetic id (no e-mail, no
+  recorded resource name): Google would not name that person as the sender of the answers, so
+  the admin's Submit is refused before anything is saved or audited — "Only the person who
+  requested these questions can submit this form here. An organization admin can still cancel
+  it." — and the form stays open for that person (the surface's `canContinueAs`). **Deliberate
+  difference, Slack unchanged:** the "by <admin> (organization admin) on behalf of <requester>"
+  label on the settled card and the note in the turn's text exist on Teams and Google Chat only.
+  Slack had no wording for it, and this slice was scoped to leave Slack's cards and prompts as
+  they were: there an admin's submission is recorded in the same `question_admin_action` events
+  but the card and the turn do not name the admin. Adding the label to Slack is an open
+  follow-up that needs its own approval.
+- **Scheduled runs ask with a form on Teams and Google Chat too (0.7.3).** `scheduledQuestionForms`
+  is now declared by all three adapters, and everything behind it is the path Slack's schedules
+  already used: the tool registers for origin `schedule` with a daemon-signed display address,
+  the form is addressed to the schedule's creator, the record names the fire's own engine session
+  (`sessionThreadKey`), and Submit — or a typed reply — runs as the creator and **resumes that
+  fire's session** (`runMessage` in `src/gateway/run.js`, serialized with the source run, access
+  re-checked once the run holds the session, the display thread's history not replayed into it).
+  Where the card goes is the chat system's own answer, asked through the adapter's
+  `questionFormThread` (the scheduler no longer tests for a Slack timestamp): the schedule's
+  delivery thread when it is a real thread there (a Teams channel reply chain, a Google Chat
+  thread); otherwise the conversation itself — in a direct message the form belongs to the
+  conversation's one session, and in a Teams channel or a Google Chat space the card is a new
+  top-level message whose own thread becomes the answer thread, as on Slack. A Teams group chat
+  has no threads and no single session (every message there starts one, and a quoted message
+  points back to its root): the card is registered as the root of its own session (the adapter's
+  `questionFormCardSession`, `group:<card message>`), so Submit and a reply **quoting the card**
+  continue the run, while a plain unquoted message starts an ordinary new session and leaves the
+  form up. A Google Chat group chat or space without threads gives every top-level message its
+  own thread, so a typed message never lands in the card's thread there: the card's Submit is
+  the way to answer. The signed display address is validated by the same adapter function
+  (`src/gateway/mcp-capability.js`), so it can only be "" or a thread of that conversation,
+  never a synthetic session key. A single pending scheduled form accepts a typed reply; with
+  another card up in the same session the reply is refused with Slack's sentence ("There are
+  multiple question cards in this thread. Please use Submit on the card you want to answer so the
+  correct task continues.") and nothing is retired. A schedule's form is never sent as a direct
+  message to its creator on any chat system: it appears where the schedule delivers. When the
+  creator lost access between the answer and the run (the re-check above), the thread gets
+  Slack's sentence — "The submitted answers were not run because the requester no longer has
+  access or access could not be verified." — and the refusal is not recorded as a run error and
+  opens no self-diagnosis. It is a **refusal in words** of the shared turn lifecycle
+  (`QuestionAccessLost` is a `TurnRefusal`, `src/gateway/turn-refusal.ts`): after a stop, a steer
+  and the daemon's exit, and before a held message, the harness-switch card and a reported
+  failure, `settleRunError` (`src/gateway/turn-lifecycle.ts`) stops progress, closes the durable
+  record and has the surface's `refused` port say the sentence once in place of the working
+  line; the thread's Activity row ends idle, and no `run_error`, harness-switch card, root-cause
+  thread or memory review follows. Every chat system supplies that port. Slack re-checks the
+  requester itself before the run and answers there with the same sentence
+  (`src/slack/message-pipeline.js`), so its behaviour is unchanged and nothing is said twice.
+- **A restart does not close a form nobody answered (0.7.3).** When the gateway restarted between
+  a turn asking a form and that turn ending, the one re-run of the person's message used to treat
+  itself as a typed reply and closed the new form as "Continued with your reply in the thread".
+  A re-run (`currentInboundRerun`) now retires nothing: only a message whose engine turn had
+  started is re-run, so its first pass already closed every form that was up when the person
+  wrote, and a form still pending was asked afterwards. The re-run is still told about the forms
+  its first pass closed, and the form the interrupted run asked stays open for its card or for a
+  new reply.
+
 Recorded limits, each a missing capability rather than missing work:
 
-- **Google Chat over Pub/Sub has no question form.** Google delivers button clicks only to the
-  HTTP endpoint connection, so `questionForms` follows the running connection: off over Pub/Sub
-  (no tool, no manual page, and a form shown before the connection changed refuses its clicks).
-- **Only the requester can answer on Teams and Google Chat.** Slack lets an organization admin
-  answer on someone's behalf through its modal; the one-card form has no such path.
-- **Scheduled runs ask only on Slack** (`scheduledQuestionForms`). A schedule's form needs a
-  delivery thread separate from its per-fire session, which only Slack's delivery has.
+- **Google Chat over Pub/Sub has no question form — the one capability limit against Slack.**
+  Google delivers a card's button clicks only to an app's HTTP endpoint; a Pub/Sub subscription
+  receives messages and reactions but never a click, so a Submit could not reach the gateway.
+  `questionForms` and `scheduledQuestionForms` therefore follow the running connection: off over
+  Pub/Sub (no tool for a person's turn or a schedule, no manual page, the agent asks in plain
+  text, and a form shown before the connection changed refuses its clicks and is not retired by
+  a reply). Switching the Google Chat connection to the HTTP endpoint turns both on.
 - **`presentation` changes nothing on Teams and Google Chat:** the form is always one card. A
   form too large for one card is refused by the chat system; the tool says so and the request is
   withdrawn.
 
 Regression: `test/question-forms.test.ts`, `test/guide-dropped-pages.test.ts`,
-`test/googlechat-http-connection.test.js`; Slack's `test/questions.test.js`,
-`test/question-*.test.js` and `test/scheduled-questions.test.js` pass unchanged.
+`test/googlechat-http-connection.test.js`, `test/scheduled-questions.test.js` (the fire's session
+on each chat system), `test/own-post-replies.test.js` (the scheduler's display address),
+`test/mcp-capability.test.js`; Slack's `test/questions.test.js` and `test/question-*.test.js`
+pass unchanged.
 → TEST-PLAN: Question forms on Teams and Google Chat.
 
 ## Explicit sudo schedules

@@ -71,6 +71,8 @@ export const googleChatAdapter = validatePlatformAdapter({
     // `ask_questions`: one Cards v2 card with the form's inputs (googlechat/question-controls.ts).
     // A ceiling like the two above: Submit is a click, and Pub/Sub delivers none.
     questionForms: true,
+    // A scheduled run asks its creator with the same card: the same ceiling, for the same reason.
+    scheduledQuestionForms: true,
     nativeTables: false,
     nativeCharts: false,
     lists: false,
@@ -121,10 +123,11 @@ export const googleChatAdapter = validatePlatformAdapter({
   guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
   // Clicks, dialogs and question forms exist only while the transport runs on the HTTP endpoint
   // connection. The running connector carries its connection's capability set; no connector = none.
-  liveCapabilityKeys: ["buttons", "modals", "questionForms"],
+  liveCapabilityKeys: ["buttons", "modals", "questionForms", "scheduledQuestionForms"],
   liveCapabilities: () => {
     const live = liveConnector("googlechat")?.capabilities;
-    return { buttons: live?.buttons === true, modals: live?.modals === true, questionForms: live?.questionForms === true };
+    return { buttons: live?.buttons === true, modals: live?.modals === true, questionForms: live?.questionForms === true,
+      scheduledQuestionForms: live?.scheduledQuestionForms === true };
   },
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities, requester = null } = {}) {
     return formatChatOutbound(markdown, { capabilities: capabilities || googleChatAdapter.capabilities, directory, normalizeName, requester });

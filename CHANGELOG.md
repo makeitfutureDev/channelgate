@@ -23,9 +23,22 @@
   Replying in the thread instead of using the card also counts as the answer, as on Slack: the
   card closes with "Continued with your reply in the thread", and `/stop` or `/clear` closes it
   too and says "Pending questions were cancelled".
-  Limits: on Google Chat this needs the HTTP endpoint connection (over Pub/Sub the agent keeps
-  asking in plain text), an admin cannot answer for someone else there, and scheduled tasks ask
-  with a form only on Slack. Slack's cards and forms are unchanged.
+  Limit: on Google Chat this needs the HTTP endpoint connection (over Pub/Sub Google delivers no
+  button clicks, so the agent keeps asking in plain text). Slack's cards and forms are unchanged.
+- Questions: on Microsoft Teams and Google Chat an organization admin who is in the conversation
+  can now answer or cancel someone else's question form, as on Slack. The agent still continues
+  as the person who was asked; the card and the agent are told who answered ("Answers submitted
+  by <admin> (organization admin) on behalf of <name>"). Everyone else is told privately that
+  only the requester or an organization admin can answer.
+- Questions: a scheduled task can now ask its creator with a form on Microsoft Teams and Google
+  Chat (HTTP endpoint connection) too. The card appears where the schedule delivers (its thread,
+  or the conversation), and the answers continue that scheduled run. In a Teams group chat a
+  typed answer continues it when it is a reply quoting the card; in a Google Chat group chat or
+  space without threads use the card's Submit. If the creator lost access before the answers
+  ran, the thread says so in one sentence instead of showing a run error.
+- Questions: after a gateway restart, a question form the interrupted request had just asked is
+  no longer closed as "Continued with your reply in the thread" on Microsoft Teams and Google
+  Chat. It stays open until someone answers it.
 
 - Self-diagnosis: with a diagnosis channel set in Settings, a failed request on Microsoft Teams
   or Google Chat now opens the same 🩺 root-cause thread there as a failed Slack request does,

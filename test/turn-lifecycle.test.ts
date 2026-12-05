@@ -7,6 +7,7 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const { settleRunError, deliverTurn, createTurnUsageBank, auditTurnStart } = await import("../src/gateway/turn-lifecycle.ts");
+const { TurnRefusal } = await import("../src/gateway/turn-refusal.ts");
 const { readEvents } = await import("../src/util/logger.js");
 const { getDb } = await import("../src/db/index.js");
 const { readSessionContext } = await import("../src/gateway/session-context.ts");
@@ -38,6 +39,7 @@ function fixture(over: Row = {}, deliveryOver: Row = {}) {
     interruption: (): "steered" | "stopped" | null => null,
     interrupted: (kind: string) => { steps.push(kind); return kind; },
     forcedExit: () => "exit",
+    refused: (refusal: Error & { kind: string }) => { steps.push(`said "${refusal.message}"`); return `refused ${refusal.kind}`; },
     failed: () => { steps.push("failure noted"); },
     reportFailure: () => { steps.push("failure reported"); },
     end: (end: string) => { steps.push(`end ${end}`); return end; },
@@ -67,6 +69,35 @@ test("a held message ends the turn before anything is reported", async () => {
   assert.equal(await settleRunError(new Error("membership"), f.facts, f.surface), "held");
   assert.deepEqual(f.steps, ["progress stopped", "record held", "end held"]);
   assert.deepEqual(f.events(), []);
+});
+
+test("a refusal in words is said once and is not a failure: no audit, no diagnosis, no hold, no card", async () => {
+  const refusal = () => new TurnRefusal("question-access", "The answers were not run.", { cause: new Error("raw cause") });
+  const f = fixture({
+    hold: async () => { f.steps.push("hold asked"); return true; },
+    askHarnessSwitch: async () => { f.steps.push("card posted"); return true; },
+  });
+  assert.equal(await settleRunError(refusal(), f.facts, f.surface), "refused question-access");
+  await tick();
+  assert.deepEqual(f.steps, ["progress stopped", "record refused", 'said "The answers were not run."']);
+  assert.deepEqual(f.events(), [], "neither run_error nor run_ask_switch");
+  // A subclass a feature raises is the same case (platforms/question-forms.ts QuestionAccessLost).
+  class Lost extends TurnRefusal { constructor() { super("lost", "Access was lost."); } }
+  const g = fixture();
+  assert.equal(await settleRunError(new Lost(), g.facts, g.surface), "refused lost");
+  await tick();
+  assert.deepEqual(g.steps, ["progress stopped", "record refused", 'said "Access was lost."']);
+  assert.deepEqual(g.events(), []);
+});
+
+test("a stop or a steer comes before a refusal in words", async () => {
+  // The daemon's exit comes before it too: test/conversation-turn-forced-exit.test.ts.
+  const refusal = new TurnRefusal("question-access", "The answers were not run.");
+  for (const kind of ["steered", "stopped"] as const) {
+    const f = fixture({ interruption: () => kind });
+    assert.equal(await settleRunError(refusal, f.facts, f.surface), kind);
+    assert.deepEqual(f.steps, ["progress stopped", "record interrupted", kind]);
+  }
 });
 
 test("a failure left to the person posts the card, closes the record, then audits the ask", async () => {

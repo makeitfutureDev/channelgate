@@ -75,10 +75,12 @@ export function updateQuestion(id, revision, patch) {
 }
 
 // Attaching delivery metadata does not change the answers/version embedded in the posted card.
-export function bindQuestionMessage(id, messageTs) {
+// A schedule's form asked without a thread takes its display session here: the card's own message
+// (Slack: the card roots a new thread), or the `threadKey` the chat system resolved for it.
+export function bindQuestionMessage(id, messageTs, threadKey = "") {
   const record = getQuestion(id);
   if (!record) throw new Error("These questions are no longer available.");
-  const next = { ...record, messageTs, threadKey: record.threadKey || messageTs };
+  const next = { ...record, messageTs, threadKey: record.threadKey || threadKey || messageTs };
   getDb().prepare("UPDATE question_requests SET data=?,thread_key=? WHERE id=? AND revision=?")
     .run(toJson(next), next.threadKey, id, record.revision);
   return getQuestion(id);
@@ -134,8 +136,9 @@ export function acceptQuestionSubmission(id, revision, runId, rec) {
 // The same guarantee for a chat system whose accepted turns live in its transport's durable
 // intake (Teams, Google Chat): `accept` is that intake, called inside the transaction that makes
 // the submission terminal, so the answers are queued exactly when the form closes and never one
-// without the other. It must be synchronous and open no transaction of its own.
-export function acceptQuestionAnswers(id, revision, accept) {
+// without the other. It must be synchronous and open no transaction of its own. `patch`: facts
+// about the submission saved with it (who answered on the requester's behalf).
+export function acceptQuestionAnswers(id, revision, accept, patch = {}) {
   const db = getDb();
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -144,7 +147,7 @@ export function acceptQuestionAnswers(id, revision, accept) {
       db.exec("ROLLBACK");
       return null;
     }
-    const submitted = updateQuestion(id, revision, { status: "submitted", submittedAt: Date.now() });
+    const submitted = updateQuestion(id, revision, { ...patch, status: "submitted", submittedAt: Date.now() });
     if (accept(submitted)?.accepted !== true) throw new Error("The answers could not be queued.");
     db.exec("COMMIT");
     return submitted;

@@ -65,7 +65,9 @@ test("Teams, and Google Chat over a connection that delivers clicks, get the pag
         const page = readFileSync(path.join(guide.dir, "references", "questions.md"), "utf8");
         assert.match(page, new RegExp(`It renders real ${name} controls`));
         assert.match(page, /One card in the thread holds the whole form/);
-        assert.match(page, /A scheduled task or a\s+background agent does not have it/);
+        assert.match(page, /and in a scheduled task, where it\s+asks the task's creator/);
+        assert.match(page, /A\s+background agent does not have it/);
+        assert.match(page, /organization admin in the (conversation|space) may submit a\s+form on the requester's behalf/);
         assert.doesNotMatch(page, /Slack List|Block Kit|paged modal|Scheduled Slack tasks|<!--platform:|<!--endplatform-->/, platform);
       } finally { await guide.cleanup(); }
     }

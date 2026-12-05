@@ -2088,6 +2088,12 @@ const slackMessages = {
       // The final process sweep interrupted this turn. Its active_runs row stays so the next boot
       // replays it instead of surfacing a transient shutdown error.
       forcedExit() {},
+      // The run refused the turn in words (gateway/turn-refusal.ts). Slack re-checks a question
+      // form's requester itself before the run and answers there (prepareRun), so nothing raises
+      // one here today; a refusal that does is said once in the thread like that one.
+      async refused(refusal) {
+        await client.chat.postMessage({ channel: event.channel, ...threadOpts, text: refusal.message }).catch(() => {});
+      },
       // The membership gate closed between intake and the run (a reconnect in between).
       // Nothing ran; the message is held and replayed as a fresh turn once it is settled.
       hold: (err) => holdForMembership(err, event, client, turn.options).catch(() => false),
