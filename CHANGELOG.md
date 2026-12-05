@@ -37,6 +37,12 @@
   `GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED` holding the 23 registered tools that were in neither —
   and the parity test discovers every module under `src/mcp/tools/` instead of a fixed list of 15.
   Which tools Claude Code runs without a prompt is unchanged.
+- Internal (types and derivation only, no behavior change): every fact the gateway decides from
+  a run's origin is declared in one typed table, `src/gateway/origins.ts`, and the run origins,
+  principal kinds and the interactive, escalatable, automated and delegated lists are views of
+  it; a chat system's foreground origin is read from the table instead of built from its name.
+  `src/gateway/principal.ts` adds a `Principal` that carries identity only and reads the current
+  role from the store at every call. The product license's exemption list is unchanged.
 - Microsoft Teams and Google Chat: answers there are now followed by the same background memory
   review Slack has. After a delivered answer the reviewer may save what the conversation taught
   and posts "🧠 Memory updated — …" in the thread the answer landed in (Settings → memory review

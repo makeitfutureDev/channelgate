@@ -482,7 +482,8 @@ function keepAliveMs() {
 // of an interactive turn — never the unbounded background backlog. Each of those is granted (and
 // leaves the queue) as a slot frees, so an interactive turn's position strictly decreases and it
 // always eventually runs.
-export const INTERACTIVE_RUN_ORIGINS = new Set(["slack_foreground", "googlechat_foreground", "msteams_foreground", "api_foreground", "voice_call", "dm_request"]);
+// A view of the origin table (gateway/origins.ts): the origins whose `interactive` fact is set.
+export const INTERACTIVE_RUN_ORIGINS = new Set(INTERACTIVE_ORIGINS);
 let runSemaphore = null;
 let backgroundRunSemaphore = null;
 
@@ -646,6 +647,7 @@ export function applyRunOverrides(meta, overrides) {
 // in ONE place (contract.js, frozen) — a divergent copy here once meant an origin admitted by
 // this gate could still throw mid-turn at validateRunContext, after side effects.
 import { RUN_ORIGINS, PRINCIPAL_KIND_BY_ORIGIN } from "../engines/contract.js";
+import { INTERACTIVE_ORIGINS, ESCALATABLE_ORIGINS as ESCALATABLE_ORIGIN_LIST, runTaskKindOf } from "./origins.ts";
 export { RUN_ORIGINS };
 
 // The origins that may escalate: a live Slack turn, authored by a Slack-authenticated human who is
@@ -658,7 +660,8 @@ export { RUN_ORIGINS };
 // neither surface has one wired yet (src/platforms/ingest.js). An admin-mode channel on those
 // surfaces therefore runs at the folder's allowlist like everyone else, which fails closed. This
 // set gains a platform when that platform gains an approval UI — never before.
-export const ESCALATABLE_ORIGINS = new Set(["slack_foreground", "api_foreground"]);
+// The set itself is a view of the origin table (gateway/origins.ts, the `escalatable` fact).
+export const ESCALATABLE_ORIGINS = new Set(ESCALATABLE_ORIGIN_LIST);
 
 // Escalation (--dangerously-skip-permissions + the bypass-allowing settings variant) requires a
 // foreground origin (or separately validated explicit sudo schedule), adminMode and an admin
@@ -2641,7 +2644,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       // whole turn, as the two ledger rows do.
       const swapAttemptCostUSD = claudeTurnCostUSD({ ...result, engine });
       try {
-        const taskKind = origin === "schedule" ? "scheduled" : origin === "background_agent" ? "background-agent" : origin === "agent_message" ? "agent-message" : "interactive";
+        const taskKind = runTaskKindOf(origin);
         await recordUsage({ channelId, slug: entry.slug, authorId, engine, model: fromModel, taskKind, result: { ...result, engine, model: fromModel } });
       } catch { /* accounting must never block the swap */ }
       if (mintsOwnSessionId(engine) && result.sessionId && result.sessionId !== sid) {
@@ -2858,7 +2861,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       const details = error.details;
       const failedEngine = details.engine || engine;
       const failedResult = details.result || { usage: details.usage, costUSD: details.costUSD, durationMs: details.durationMs, engine: failedEngine };
-      const taskKind = origin === "schedule" ? "scheduled" : origin === "background_agent" ? "background-agent" : origin === "agent_message" ? "agent-message" : "interactive";
+      const taskKind = runTaskKindOf(origin);
       await recordUsage({ channelId, slug: entry.slug, authorId, engine: failedEngine, model: failedResult.model || (failedEngine === engine ? model : getDefaultModel(failedEngine)), taskKind, result: failedResult });
       details.usageRecorded = true;
     }

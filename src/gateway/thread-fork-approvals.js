@@ -8,7 +8,7 @@ import { engineSupports } from "../engines/registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { capabilitiesFor, platformOr, platformSupports } from "../platforms/registry.js";
 import { liveConnector } from "../platforms/live.js";
-import { RUN_ORIGINS } from "../engines/contract.js";
+import { originForForeground } from "./origins.ts";
 import { isCodeChannelMeta } from "./code-channels.js";
 
 export const THREAD_FORK_ACTION = "thread_forks";
@@ -16,8 +16,7 @@ export const THREAD_FORK_ACTION = "thread_forks";
 // foreground turn (`slack_foreground`, `googlechat_foreground`). Schedules, background agents,
 // API runs, continuations and recovery never propose forks.
 export function threadForkOrigin(platform) {
-  const origin = `${platform}_foreground`;
-  return RUN_ORIGINS.includes(origin) ? origin : "";
+  return originForForeground(platform) || "";
 }
 export function describeThreadForks(forks) {
   return `Create ${forks.length} separate threads in this conversation, inheriting the source context. Start one response in each.\n\n` +

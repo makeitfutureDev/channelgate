@@ -434,9 +434,10 @@ test("a request from a direct message is a delegated, interactive user turn that
   assert.equal(delegatedKind("slack_foreground"), null);
   assert.equal(delegatedKind("__proto__"), null);
   const source = (file: string) => fs.readFileSync(path.resolve(import.meta.dirname, "..", file), "utf8");
-  const run = source("src/gateway/run.js");
-  assert.match(run, /INTERACTIVE_RUN_ORIGINS = new Set\(\[[^\]]*"dm_request"/);
-  assert.doesNotMatch(run.match(/ESCALATABLE_ORIGINS = new Set\(\[[^\]]*\]/)![0], /dm_request/, "a delegated request never reaches the host");
+  // The run slots and escalation read these facts from the one origin table (gateway/origins.ts).
+  const { isInteractiveOrigin, isEscalatableOrigin } = await import("../src/gateway/origins.ts");
+  assert.equal(isInteractiveOrigin(DM_REQUEST_ORIGIN), true);
+  assert.equal(isEscalatableOrigin(DM_REQUEST_ORIGIN), false, "a delegated request never reaches the host");
   assert.match(source("src/gateway/active-runs.js"), /delegated \? rec\.origin : "recovery"/, "a recovered request keeps its origin");
   // The tool's status list is the service's; the tool module itself stays free of gateway code.
   assert.deepEqual([...CONVERSATION_STATUSES], [...CONVERSATION_STATUS_FILTERS]);
