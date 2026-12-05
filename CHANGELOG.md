@@ -2,6 +2,16 @@
 
 ## 0.7.1 — in development
 
+- Voice calls (Gemini voice): ask "which model is this thread on?" or say "switch this thread to
+  Codex", "use Opus here", "set the effort to high". The voice reads back what would change
+  and the gateway makes the change only after it heard **you** say yes after that read-back in
+  its own transcript of your microphone; the voice deciding on its own, a "yes" it reads out
+  of a message, or one you said earlier changes nothing. It covers harness, license, model and
+  effort of the one thread the call is in, on Slack, Microsoft Teams and Google Chat; not the
+  conversation's default, mode, Auto or network. A change applies from the next message, posts
+  one line in the thread and writes `thread_setting_changed` with door `voice` and your
+  account on that chat system. With the GPT-Live voice, which has no tools, the same request
+  goes to the agent as a task and the agent changes the thread with its `change_setting` tool.
 - Activity: every thread row has a **Settings** action that shows and changes what that thread
   runs on (harness, license when there are several, model, effort), for threads on Slack,
   Microsoft Teams and Google Chat. A value the thread does not choose itself is shown with

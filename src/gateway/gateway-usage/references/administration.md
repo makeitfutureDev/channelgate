@@ -223,7 +223,10 @@ These channel modes do not leave the container. The separate organization-admin-
   conversation's default (that is `/model` in chat or channel Settings). They work only in a turn a
   person started and is watching: a schedule, a background agent, a loop tick or an automation is
   refused in words, and that refusal is the answer to relay. People can also change the same four
-  settings themselves: **Settings** on the thread's row of their Activity dashboard.
+  settings themselves: **Settings** on the thread's row of their Activity dashboard, or by voice
+  on a call in the thread (the voice reads the change back and makes it after their yes). A
+  request that reaches you as a spoken task from a call ("set the effort of this thread to
+  high") is a person asking: use `change_setting` and say what changed.
 - `set_channel_network` (admin) — set whether this channel may use the network (needs Bash on to
   be useful) so `git`/`gh`/`curl` and deploy CLIs work; the engines are told the answer (Codex read
   mode refuses network on its own). There is no per-domain allow-list to add to. The container has

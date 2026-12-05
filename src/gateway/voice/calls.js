@@ -48,6 +48,7 @@ import { startChatgptLiveCall } from "./chatgpt-live.ts";
 import { CHATGPT_VOICE_ENGINE, GEMINI_VOICE_ENGINE, VOICE_PROVIDER_LABELS, chooseVoiceProvider } from "./providers.ts";
 import { channelNameFrom, routeDelegation } from "./delegation-router.ts";
 import { checkSpokenRequest, isConfirmation } from "./request-check.ts";
+import { VOICE_SETTINGS_RULE, createVoiceSettings, voiceSettingsTools } from "./settings-tools.ts";
 import { VOICE_TASK_EFFORT, buildVoiceTaskText, describeActivity } from "./voice-task.ts";
 import { callUsedMs, chatgptVoiceMeter, describeVoiceMeter, recordChatgptCallUsage, recordChatgptLimit, setLiveChatgptUsageSource } from "./voice-minutes.ts";
 import { saveCallHistory } from "./history.js";
@@ -167,6 +168,8 @@ export const TOOL_DECLARATIONS = Object.freeze([
       id: { type: "string", description: "Exact current conversation id, channel:thread timestamp. Must match the thread the call is in." },
     }, required: ["id"] },
   },
+  // What the thread the call is in runs on, through the settings layer (./settings-tools.ts).
+  ...voiceSettingsTools(),
   {
     name: "end_call",
     description: "Hang up. Call this only after the caller said goodbye or asked to end the call, after you said a short goodbye.",
@@ -246,6 +249,7 @@ export function buildSystemInstruction({ callerName, channelName = "", title = "
     LIST_ROWS_RULE,
     "When the caller explicitly asks to close this thread or mark a conversation Done, use mark_thread_done directly, not run_task. Resolve an ambiguous reference first; for another thread switch to it first. Use the exact current conversation id and mention its readable title/channel in your spoken acknowledgement. Only say it is Done if the tool returns done:true; if markerPending:true, explain that completion was saved and the Slack checkmark will retry. A denial is not completion: explain that only the starter can close it and participants can use Hide in Activity. Never infer completion from an agent saying its task finished. Marking Done does not cancel running work or hang up; continue the call unless asked to end it.",
     conversationId ? `Current conversation id for mark_thread_done: ${conversationId} (routing key only, never read aloud).` : "",
+    VOICE_SETTINGS_RULE,
     "When the caller says goodbye or asks to hang up, say a short goodbye and call end_call.",
     prefs.voiceCommands === false ? "" : VOICE_MUTE_RULE,
     own,
@@ -333,6 +337,8 @@ export function createCallManager({
   startChatgpt = startChatgptLiveCall, providerState = null, offerTimeoutMs = OFFER_TIMEOUT_MS,
   meter = chatgptVoiceMeter, recordMinutes = recordChatgptCallUsage, recordLimit = recordChatgptLimit,
   listenerAvailable = unmuteListenerAvailable, createListener = createUnmuteListener, muteUtteranceMs = MUTE_UTTERANCE_MS,
+  // The settings service read_settings and change_setting are served by (a test hands over its own), and how long a spoken yes is waited for.
+  settings = /** @type {any} */ (undefined), settingsWaitMs = /** @type {number | undefined} */ (undefined),
 } = {}) {
   const calls = new Map();
   // Everything a call does with the caller's conversations — list, read, admit, post a request,
@@ -343,6 +349,10 @@ export function createCallManager({
   // The caller. A conversation on another chat system is worked with through the account the
   // caller holds there (`bound.actor`, chosen by the service when the conversation is admitted).
   const person = (call) => ({ client: call.client, userId: call.ownerId, name: call.callerName, workspaceId: call.teamId || "", botUserId: call.botUserId });
+  // The thread's settings by voice. The door's admission is the call's own: the caller admitted
+  // again, from nothing, to the conversation the call is in (./settings-tools.ts).
+  const voiceSettings = createVoiceSettings({ settings, now, waitMs: settingsWaitMs,
+    admit: (call, bound) => service.admit(person(call), bound.channelId, bound.threadTs, "You are no longer in that conversation.", { channelWide: true }) });
   const config = () => {
     const c = getConfig() || {};
     const chatgpt = c.chatgpt && typeof c.chatgpt === "object" ? c.chatgpt : {};
@@ -740,6 +750,10 @@ export function createCallManager({
   async function handleTool(call, { id, name, args }) {
     const respond = (response, scheduling = "") => { try { call.session.sendToolResponse({ id, name, response, scheduling }); } catch { /* session gone */ } };
     try {
+      // A settings change waits for the caller's yes only until the voice does anything else.
+      if (name !== "change_setting") voiceSettings.forget(call);
+      if (name === "read_settings") return respond(await voiceSettings.read(call));
+      if (name === "change_setting") return respond(await voiceSettings.change(call, id, args));
       if (name === "run_task") {
         if (typeof id !== "string" || !id) return respond({ error: "A task needs its tool call id." });
         const muting = muteCommand(call, args?.request);

@@ -1,5 +1,52 @@
 # ChannelGate — Features
 
+## A voice call shows and changes what the thread it is in runs on, after the caller's own yes (0.7.1, 2026-12-05)
+
+- **Two tools for the Gemini voice: `read_settings` and `change_setting`.** On a call, "which
+  model is this thread on?", "switch this thread to Codex", "use Opus here" or "set the effort
+  to high" is answered and done by the gateway itself through the settings layer
+  (`src/gateway/voice/settings-tools.ts`), with no task for the channel agent and no engine
+  started. It covers what the ONE thread the call is in runs on: harness, license (when the
+  harness has several here), model and effort; "the default" gives the thread back to the
+  conversation's choice. It works for a thread on Slack, Microsoft Teams and Google Chat and
+  whichever harness the thread runs on.
+- **A spoken change is never made on the voice model's word alone.** The tool has no "confirmed"
+  argument. Its first call changes nothing: the layer says what would change ("Change Effort
+  from default to high."), the plan is held on the call and the voice reads the sentence to the
+  caller. The second call with the same setting and value makes the change only when all of
+  this holds: the call is still in the very conversation the plan was prepared in; the plan is
+  less than two minutes old; the voice called no other tool in between; and the newest thing
+  the gateway's own transcript holds from the CALLER'S microphone, heard after the voice spoke
+  again, is a yes ("yes", "go ahead", "correct", "da" …). A second call that comes before the
+  caller answered waits up to 1.5 seconds for the answer to be recognised and otherwise says
+  "I did not hear the caller say yes" and keeps waiting; anything but a yes drops the plan.
+  Not a yes: one said before the read-back (also the end of the request recognised late), a
+  "yes" the voice says or reads out of a message, a thread message containing it. The plan is
+  used once, and a tool call the voice service delivers twice is answered once.
+- **Who acts is the caller, checked again at the write.** The door hands the layer the account
+  the caller holds on that conversation's chat system (the one the conversation service
+  admitted when the call moved there) as a trusted person on a shared surface, and as its
+  admission that same check asked again from nothing; the layer asks it directly before it
+  writes, so a caller who lost access after the read-back changes nothing. A thread whose
+  selection somebody else changed in between is refused as stale. The audit event is
+  `thread_setting_changed` with door `voice`, source `voice` and that account.
+- **Accepted while the thread works, announced in the thread.** A change is not refused because
+  a request is running there: it finishes on what it started with and the next message uses the
+  new setting, which the voice says. One line is posted in the thread ("Settings changed for
+  this session: …"), because its people did not hear the call. A harness chosen by voice is the
+  thread's own choice like one chosen anywhere else: no cross-harness failover for that thread.
+- **Scope: only these settings, only one thread.** The setting the voice may name is a closed
+  list computed from the layer: every thread setting whose voice door is open (today the four
+  above). Mode, Auto and network are no settings of this door; the conversation's default is
+  not changed by voice; at a channel's top level, and in a call that is in no conversation,
+  both tools answer in words that a thread is needed.
+- **Approved limit: GPT-Live has no settings tools.** OpenAI's GPT-Live voice has no tools of
+  its own and the gateway's phrase router gets no settings step. There the same request reaches
+  the channel agent as a spoken task, and the agent changes the thread with its own
+  `change_setting` tool (same four settings, same thread, a turn the caller started), so the
+  result is the same without the gateway-side spoken confirmation.
+  → TEST-PLAN: A voice call shows and changes what its thread runs on.
+
 ## The Activity page changes what one thread runs on: a Settings panel on every thread row (0.7.1, 2026-12-05)
 
 - **A Settings action on each thread of the Activity page.** Beside Open, Call, Done, Later, Pin

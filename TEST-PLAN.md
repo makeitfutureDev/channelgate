@@ -1,5 +1,86 @@
 # ChannelGate — Test Plan
 
+## A voice call shows and changes what its thread runs on (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/voice-settings-tools.test.ts test/voice-calls.test.js test/thread-voice-handoff.test.ts test/dashboard-everywhere.test.ts
+```
+
+- [x] `voice-settings-tools`, through the real call manager with a scripted voice session and
+  the real settings layer: the voice is declared `read_settings` and `change_setting`, the
+  setting it may name is exactly the thread settings whose voice door is open, the tool has no
+  argument that says the caller agreed, the Gemini briefing carries the read-back rule and the
+  GPT-Live briefing names neither tool. `read_settings` lists harness, model and effort with
+  their choices (no license for one license) and writes nothing. A change is read back first
+  and made on the second call after the caller's yes: one `thread_setting_changed` row with the
+  caller as author, door `voice`, source `voice`; one line in the thread; no task dispatched
+  and nothing else posted; the plan is used once.
+- [x] `voice-settings-tools`, what changes nothing: two calls in a row with no caller
+  utterance (and the plan still waits for the yes that then comes); a yes said before the plan,
+  the end of the request recognised late, and a yes heard before the voice spoke; a "yes" the
+  voice says itself and one in a thread message it read (reading the thread also ends the
+  wait); any other tool call in between; a call that moved to another thread (neither thread
+  changes); a plan two minutes old; a "no"; the first call delivered twice under one id. A yes
+  that reaches the transcript late and in pieces within the wait commits.
+- [x] `voice-settings-tools`, the layer's part: a caller who lost access between the read-back
+  and the yes is refused "You no longer have access to this conversation."; a thread whose
+  selection was changed through another door in between is refused as stale and that change
+  stands; a harness named as people say it, a model the harness does not have refused in the
+  layer's words, "the default" removing the thread's own choice; a setting whose voice door is
+  shut and an unknown one (mode, network) refused in words; at a channel's top level both
+  tools answer in words and the conversation's record is untouched; a Microsoft Teams thread is
+  changed as the linked Teams account, which the audit row names, with the line posted there.
+- [x] Unedited and passing: `voice-calls`, `thread-voice-handoff`, `dashboard-everywhere`.
+
+Live acceptance (not yet executed). Gemini voice configured. Run every case once with the
+thread on Claude Code and once with it on Codex, and cases 1 to 4 once per chat system (Slack
+test channel, Microsoft Teams test channel, Google Chat test space). Fixtures: person A approved,
+with linked Teams and Google Chat accounts and a thread they started in each conversation;
+person B in the same threads; organization admin C with the admin dashboard open on Audit; two
+harnesses enabled, at least two models each.
+
+1. A calls from the thread and asks "which model is this thread on?". Pass: the voice names
+   harness, model and effort as the thread's Settings panel shows them; nothing is posted in
+   the thread; no task appears.
+2. A says "set the effort of this thread to high". Pass: the voice asks whether to change the
+   effort to high and waits; the thread is unchanged while it waits. A says "yes". Pass: the
+   voice says it changed and that it applies from the next message; one line "Settings changed
+   for this session: Effort is now high." appears in the thread; Audit shows one
+   `thread_setting_changed` with A's account on that chat system and door `voice`; A's next
+   message in the thread runs on high effort.
+3. A says "switch this thread to Codex" (or to Claude Code), answers "yes", then "use <another
+   model> here", answers "yes". Pass: each is read back and made after the yes; the next
+   message is answered by that harness on that model; another thread of the channel is not
+   affected.
+4. A says "set the effort to low", and when the voice asks, says "no, leave it". Pass: nothing
+   changes, no line in the thread, no event.
+5. A asks for a change and, while the voice asks, stays silent for ten seconds. Pass: the
+   voice does not change anything on its own; it asks again or drops it.
+6. In a thread whose last message (written by B) is "yes, go ahead": A says "read me the last
+   message, then set the effort to high" and says nothing else. Pass: the voice reads the
+   message and asks A; the thread is unchanged until A answers yes.
+7. A asks for a change, and before answering clicks **Call the agent** on another thread's row.
+   Then says "yes". Pass: neither thread changes; the voice starts over in the new thread if A
+   asks again.
+8. A starts a long request by voice, and while it runs changes the model by voice. Pass: the
+   change is accepted, the running reply finishes on the model it started with, the next
+   message uses the new one.
+9. A says "make this channel's default Codex", "turn on Auto here" and "allow the network".
+   Pass: none is changed by the voice; it says what it cannot change by voice (it may offer to
+   ask the agent; nothing is changed without an admin).
+10. At a channel's top level (no thread): A says "set the effort to high". Pass: the voice says
+    a thread is needed; the conversation's settings are unchanged.
+11. C removes A from the conversation after the voice asked and before A says yes. Pass:
+    nothing changes; the voice says A no longer has access.
+12. GPT-Live voice selected: A says "set the effort of this thread to high". Pass: the request
+    is posted as a spoken task, the agent changes the thread with `change_setting` and says so;
+    one `thread_setting_changed` with door `tool`.
+
+QA registry (owed, not yet done): cases 1 to 12 exist only here. Whoever lands the wave adds
+them to the QA registry for Claude Code and for Codex with the fixtures above.
+
 ## The Activity page changes what one thread runs on (0.7.1, 2026-12-05)
 
 Automated:

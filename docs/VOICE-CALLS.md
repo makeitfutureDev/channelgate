@@ -63,7 +63,22 @@ conversation or channel, and keep talking.
    work or ending the call. If Slack cannot add the checkmark immediately, Done stays saved and
    the marker retries. “The agent finished” alone does not request completion. Participants can
    use personal Hide in Activity instead. A new spoken task in the thread reopens it. New threads started by a spoken task belong to the caller.
-6. Say goodbye or press **Hang up**. The call's record in your direct message receives the
+6. Ask **“which model is this thread on?”** or say **“switch this thread to Codex”**, **“use
+   Opus here”**, **“set the effort to high”**. With the Gemini voice this is answered and done by
+   the gateway itself, without a task for the agent. It covers what the one thread the call is in
+   runs on, and nothing else: the harness (Claude Code or Codex), the license when the harness
+   has several, the model and the effort; “the default” gives the thread back to the
+   conversation's own choice. The voice first reads back what would change and waits. The change
+   is made only after **you** said yes: the gateway checks its own transcript of your microphone
+   for a yes spoken after the read-back, so neither the voice deciding on its own, nor a “yes”
+   it reads out of a message, nor one you said earlier changes anything. Say anything else and
+   nothing happens. A change applies from the next message in the thread (a request that is
+   running finishes on what it started with), a harness chosen this way is that thread's own
+   choice (it is no longer answered by the other harness on failure), and the thread gets one
+   line, “Settings changed for this session: …”, because the people there did not hear the call.
+   By voice you cannot change the conversation's default, its mode, Auto or the network switch,
+   and at a channel's top level there is no thread to change yet: the voice says so.
+7. Say goodbye or press **Hang up**. The call's record in your direct message receives the
    summary — duration, the tasks you dispatched with links to their threads, the estimated voice
    cost, each channel's hub — and the full transcript; each hub gets a closing line. One line
    about the call (date, duration, conversations, tasks) is saved to your DM memory, so your
@@ -161,6 +176,10 @@ What differs:
   "switch to the sales channel" or "open the pipeline review" moves the call (several matches come
   back as a numbered choice); "is it done?" / "how is it going?" reports the tasks; "what did the
   agent say?" reads the thread; "mark this thread done" completes it; "goodbye" hangs up.
+  There is no settings step among them: "switch this thread to Codex" or "set the effort to high"
+  reaches the agent as a task like any other request, and the agent changes the thread with its
+  own `change_setting` tool (the same four settings of that one thread, in a turn you started),
+  then says what it changed.
   Everything else — and anything that mixes moving with work ("switch to sales and run the
   report") — is a task for the agent in the current conversation. Say one navigation step at a
   time. These phrasings are English; in other languages your request reaches the agent as a task,
@@ -205,6 +224,11 @@ somebody else's threads. Thread contents are read only for the conversation the 
 anything beyond that — "search #sales for what Alex said about pricing" — the voice offers to
 hand the search to the channel agent as a task, which then runs with that agent's own reach
 (channel memory, files, agent mail). The voice never guesses what is happening elsewhere.
+
+A setting changed by voice (step 6 above) is changed **as the caller**: the account you hold on
+that conversation's chat system, with exactly the authority it has there, admitted again directly
+before the write. The audit row (`thread_setting_changed`) names that account and the door
+`voice`. Only settings whose rule opens the voice door can be named at all.
 
 Tasks dispatched by voice are turns **authored by the caller** with origin `voice_call`. They are
 interactive (progress, queue position) but never get the admin permission bypass, even for an
@@ -299,13 +323,25 @@ requests for call history continue to use the caller’s Activity session.
   thread id, a channel name, or "direct messages" for the caller's own DM at its top level),
   `run_task` as a `runMessage` turn with `origin: "voice_call"` behind the thread's run queue with
   live progress, `check_tasks`, `read_thread` (the current thread, or one of the caller's own
-  conversations by title or id without moving the call), `end_call`), hang-up summary,
+  conversations by title or id without moving the call), `read_settings` and `change_setting`,
+  `end_call`), hang-up summary,
   accounting and the DM memory line. Before a `run_task` is admitted, a question about the
   caller's own conversations ("what's in my direct messages?", "read me …") is answered from the
   list or the thread, and `src/gateway/voice/request-check.ts` holds a remark or a cut-off request
   (`sent: false`) until the caller confirms (`confirmed: true`; a ChatGPT caller's "yes").
   List results carry a `summary` (the true total, and that only a page was read) and a
   ready-to-say line per row with that row's own channel.
+- `src/gateway/voice/settings-tools.ts` — the voice door of the settings layer
+  (`src/gateway/settings/`): `read_settings` and `change_setting` for the thread the call is in,
+  acting as the account the conversation service admitted. It decides nothing about a setting;
+  what it does decide is the confirmation. The tool has no `confirmed` argument: the first call
+  prepares a plan (`prepareSettingsChange`) and returns its read-back, the plan is held on the
+  call, and a second call with the same setting and value commits it only when the call is still
+  bound to the same conversation, the plan is under two minutes old, no other tool was called in
+  between, and the newest caller line of the transcript (`input_transcript`, the microphone
+  only) that follows something the voice said after the plan passes `isConfirmation`. A line
+  that is still being recognised is waited for briefly (1.5 s). The plan is used once, and the
+  layer's own commit asks the admission again and refuses a stale selection.
 - `src/web/activity.js` — the routes under the caller's Activity session: the dashboard with
   `?call=<conversation>[&thread=<key>]` for a conversation of any chat system (validated by
   `callTarget` in `src/web/activity-launch.ts`), `POST /:id/call/start` (bound or not),
