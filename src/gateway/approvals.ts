@@ -39,6 +39,7 @@ import { platformOfConversation } from "../platforms/ids.js";
 import { platformOr } from "../platforms/registry.js";
 import { postPrivately } from "../platforms/notify.js";
 import { slackThreadFor } from "../platforms/thread-keys.ts";
+import { postsWithoutThread } from "../platforms/conversation-threads.ts";
 import { INSTRUCTION_ACTION } from "./instruction-approvals.js";
 import { CHANNEL_ACCESS_ACTION } from "./channel-access-approvals.js";
 import { USER_APPROVAL_ACTION } from "./user-approval-requests.ts";
@@ -284,6 +285,8 @@ function rememberResolved(id: string | undefined, info: { decision?: string; sco
 // saved and announced with this note, and the admin dashboard's Approvals page decides it, rather
 // than refused for want of links it could never have had.
 const DECIDED_ELSEWHERE_KINDS: unknown[] = [USER_APPROVAL_ACTION, CHANNEL_ACCESS_ACTION];
+// The cards about a person's access to the agent: posted for the person, not for a thread's work.
+const ACCESS_CARD_KINDS: unknown[] = [USER_APPROVAL_ACTION, CHANNEL_ACCESS_ACTION];
 const NO_BUTTONS_NOTE = "This chat connection shows no approval buttons: an organization admin decides this on the admin dashboard's Approvals page.";
 const decidedElsewhereNote = (action: { kind?: unknown } | null | undefined) => DECIDED_ELSEWHERE_KINDS.includes(action?.kind) ? NO_BUTTONS_NOTE : "";
 
@@ -402,8 +405,16 @@ export async function requestApproval(
     durableAction = split.action;
     heldSecrets = split.secrets;
   }
-  if (!channelId || !threadKey) return { allow: false, reason: `gateway can't reach ${adapter.label} to ask for approval` };
-  const runKey = `${slug}::${threadKey}`;
+  // An approval belongs to the thread that asked for it, and one that names none cannot be
+  // addressed. The two cards about a PERSON's access are the exception: they are about the
+  // person, not a piece of work, and the message that caused them may have no thread to carry (a
+  // Teams group chat has no reply chains). They are posted at the conversation's top level where
+  // the surface has thread-less conversations (platforms/conversation-threads.ts); every other
+  // kind, and every surface whose conversations are all threaded, is refused as before.
+  const topLevel = !threadKey && Boolean(channelId) && ACCESS_CARD_KINDS.includes(durableAction?.kind) && postsWithoutThread(channelId);
+  if (!channelId || (!threadKey && !topLevel)) return { allow: false, reason: `gateway can't reach ${adapter.label} to ask for approval` };
+  // The card's own stable key where there is no thread: per person, never a session's key.
+  const runKey = `${slug}::${threadKey || `access-request:${authorId || ""}`}`;
   // Auto mode → approve without asking; tools "approved forever" here → likewise. Still sandboxed.
   if (approvalType === "permission") {
     let reuseRemembered = runPosture === undefined || runPosture === null;
@@ -519,7 +530,9 @@ export async function requestApproval(
       deleteApprovalRequest(id);
       return { allow: false, reason: `couldn't post the approval prompt: ${(error as Error).message}` };
     }
-    const deliveredLinks = await deliverApprovalLinks(client, { channelId, slug, authorId, toolName, approvalType, requiredTier }, {
+    // `action` is what the link rule reads to keep the user card an admin's decision
+    // (canResolveApproval): without it a requester the conversation admits would be minted a link.
+    const deliveredLinks = await deliverApprovalLinks(client, { channelId, slug, authorId, toolName, approvalType, requiredTier, action: durableAction || undefined }, {
       id,
       threadKey,
       durable: true,

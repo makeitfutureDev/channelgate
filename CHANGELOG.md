@@ -45,6 +45,10 @@
   interrupted; each says so once in the thread. **After upgrading, expect schedules created by
   former guests to pause at their next fire**; `docs/OPERATIONS.md` has the query that lists
   paused ones. Work owned by the run API or by another channel's agent is unaffected.
+- The card that asks an admin to approve a person, and the channel's own access card, are now
+  also posted in conversations that have no threads (a Microsoft Teams group chat, a Google
+  Chat conversation whose message carries no thread): they appear in the conversation itself.
+  Before, the person was refused there and no card was posted.
 - Approving or un-approving a person on the dashboard's Users page is now in the Audit feed
   (`user_approved` / `user_unapproved`, with who decided), the same event the card writes.
 - The channel's own card ("Allow <name> to use the agent in this channel?") is now for approved

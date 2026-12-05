@@ -70,11 +70,23 @@ both intake paths call).
 - The card is posted only where approval is what the person lacks: never in a direct message
   (the refusal there is unchanged), never in an archived conversation, and not in an admins-only
   or locked conversation that does not name them, or one that excludes them.
+- **A conversation without threads gets the card at its top level.** A Microsoft Teams group
+  chat has no reply chains and a Google Chat event can arrive without a thread, so the refused
+  message names no thread. This card and the channel's own card below are about a person, not a
+  thread's work, and are posted in the conversation itself there. Where that is allowed is
+  decided from the chat system's declared threading and its connector
+  (`postsWithoutThread()` in `src/platforms/conversation-threads.ts`), never from a chat
+  system's name: a surface with thread-less conversations (`mixedThreading`, or no threads at
+  all), or a connector that says the conversation has none. Every other approval kind still
+  needs the thread it belongs to, and a chat system whose every conversation is threaded
+  (Slack) still refuses a card that names none.
 - The executor trusts only its saved record: a payload naming another person, another
   conversation or another kind of action applies nothing.
 - Delivery is the neutral approval path on every chat system. On a chat connection without card
   clicks (Google Chat over Pub/Sub) there are no buttons, and no private decision link either (a
-  link is minted for the requester, who cannot decide this card). The request is saved all the
+  link is minted for the requester, who cannot decide this card; the link rule reads the card's
+  saved action, so no Decline link is minted for a requester either, whatever the conversation
+  admits them to). The request is saved all the
   same and the conversation gets ONE notice with the card's full text and "This chat connection
   shows no approval buttons: an organization admin decides this on the admin dashboard's
   Approvals page."; further messages say it is still waiting. The channel's own card below

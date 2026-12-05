@@ -87,6 +87,15 @@ Automated:
   `test/slack-recovery-characterization.test.ts` records the same replay end to end (trace
   `author-lost-access`, re-recorded: the audit event and the one notice, no run, no usage row).
   `test/api-tokens.test.js` already covers a channel token whose owner is no longer a user.
+- [x] `test/access-card-top-level.test.ts`: in a Microsoft Teams group chat and in a Google Chat
+  space whose message carries no thread, through the shared intake: the user card is posted at
+  the conversation's top level, saved once, a second message says it is waiting, a member and
+  the person cannot decide it, an admin's click approves and the person's next message runs;
+  the channel's own card is posted the same way and an admin's click names the person; a
+  permission request, an agent approval and a durable background-shell approval without a
+  thread are still refused there with nothing posted or saved; Slack refuses a user card
+  without a thread; no private decision link is minted for a user card's requester (with a
+  control showing the same requester does get one for a card they may decline).
 - [x] Named members on each settings door: `test/access-settings.test.js` (Slack save refuses a
   current member who is not approved), `test/channel-members-admin.test.js` and
   `test/channel-members-platforms.test.js` (the dashboard's save answers 400 for one on Slack,
@@ -167,6 +176,12 @@ conversations who has no ChannelGate user record (N).
 - [ ] ONE-USER-10 (admin dashboard): on the Users page approve a person, save their form again
   unchanged, then un-approve them. Pass: the Audit feed has exactly one `user_approved` and one
   `user_unapproved` for them, each naming the admin UI.
+- [ ] ONE-USER-16 (Microsoft Teams group chat, and a Google Chat group conversation;
+  engine-independent. Not yet executed): add the agent to a group chat with A and N; N mentions
+  it. Pass: N is refused in words and one card "Approve N as a ChannelGate user?" appears in the
+  chat itself; A presses **Approve as a user**; N's next message is answered. Then set the chat
+  to *Admins only* and have approved member M mention the agent. Pass: the card "Allow M to use
+  the agent in this channel?" appears in the chat and A can decide it.
 - [ ] ONE-USER-11 (each chat system; Claude, then Codex as the conversation's engine. Not yet
   executed): approved member S creates a recurring schedule in `one-user` ("every 5 minutes say
   the time") and lets it fire once. Pass: it runs. A un-approves S on the Users page. Pass at
