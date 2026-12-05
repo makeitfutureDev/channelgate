@@ -1,0 +1,168 @@
+// Characterization of the channel record as it stood BEFORE the typed field table
+// (src/config/channel-settings.ts) existed: the exact defaults a new conversation gets, the exact
+// audited key list and its reporting order, and the exact listing mask. The table derives all three,
+// so these pins are what "derived, with no behaviour change" means. A deliberate change to a
+// default, to the audit list or to the mask edits the pin in the same commit.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ensureTestEnv } from "./helpers.js";
+
+ensureTestEnv();
+const load = (name: string) => import(name);
+const { defaultChannelMeta } = await load("../src/config/store.js");
+const { POLICY_KEYS } = await load("../src/config/channel-audit.js");
+const { maskChannelMeta } = await load("../src/web/routes/channels.js");
+const { stripDeadFields } = await load("../src/config/dead-fields.js");
+const { listChannelEnv } = await load("../src/config/channel-env.js");
+const { channelCodexHome } = await load("../src/gateway/channel-codex-auth.js");
+const { listCustomMcps } = await load("../src/gateway/custom-mcps.js");
+const { listEmailAccounts } = await load("../src/gateway/email-accounts.js");
+
+const CHANNEL_DEFAULTS = {
+  channelId: "C0CHAR",
+  name: "char",
+  type: "channel",
+  isDM: false,
+  platform: "slack",
+  monthlySpendingLimitUSD: null,
+  access: "approved",
+  manageAccess: "members",
+  managers: [],
+  profile: "read",
+  allowedUsers: [],
+  allowedMcps: [],
+  allowedChannelCodexMcps: [],
+  allowedCodexMcps: [],
+  skills: [],
+  skillTemplate: "",
+  adminMode: false,
+  allowBash: false,
+  allowNetwork: false,
+  autoMode: false,
+  cleanMode: false,
+  skillRuntimeSwap: false,
+  memory: undefined,
+  engine: "",
+  licensePool: "",
+  codexAuthSource: "gateway",
+  approvedTools: [],
+  workDir: "",
+  extraFolders: [],
+  syncDriveFolder: "",
+  composioToken: "",
+  makeToolboxUrl: "",
+  makeToolboxKey: "",
+  model: "",
+  effort: "",
+  template: "",
+  dmUserId: "",
+};
+
+test("a new channel's defaults are exactly these fields, values and order", () => {
+  const meta = defaultChannelMeta({ channelId: "C0CHAR", name: "char", type: "channel", isDM: false, platform: "slack" });
+  assert.deepStrictEqual(meta, CHANNEL_DEFAULTS);
+  assert.deepStrictEqual(Object.keys(meta), Object.keys(CHANNEL_DEFAULTS));
+  assert.equal(Object.keys(meta).length, 37);
+  // What the store writes: undefined-valued keys do not reach the row.
+  assert.equal(JSON.stringify(meta), JSON.stringify(CHANNEL_DEFAULTS));
+});
+
+test("a new direct message differs only in isDM, profile and template", () => {
+  const meta = defaultChannelMeta({ channelId: "D0CHAR", name: "peer", type: "im", isDM: true, platform: "msteams" });
+  const expected = { ...CHANNEL_DEFAULTS, channelId: "D0CHAR", name: "peer", type: "im", isDM: true, platform: "msteams", profile: undefined, template: "user" };
+  assert.deepStrictEqual(meta, expected);
+  assert.deepStrictEqual(Object.keys(meta), Object.keys(CHANNEL_DEFAULTS));
+});
+
+test("missing identity falls back as before: name to the id, type to channel, platform to Slack", () => {
+  const meta = defaultChannelMeta({ channelId: "C0BARE" });
+  assert.deepStrictEqual(meta, { ...CHANNEL_DEFAULTS, channelId: "C0BARE", name: "C0BARE" });
+  assert.equal(defaultChannelMeta({ channelId: "C1", platform: "not-a-platform" }).platform, "slack");
+  assert.equal(defaultChannelMeta({ channelId: "C1", isDM: 1 }).isDM, true);
+  assert.equal(defaultChannelMeta({ channelId: "C1", isDM: 1 }).template, "user");
+});
+
+test("every call returns fresh lists, never a shared default", () => {
+  const a = defaultChannelMeta({ channelId: "C1" });
+  const b = defaultChannelMeta({ channelId: "C2" });
+  for (const key of Object.keys(a)) {
+    if (Array.isArray(a[key])) assert.notEqual(a[key], b[key], `${key} must not be shared between records`);
+  }
+  a.allowedUsers.push("U1");
+  assert.deepStrictEqual(defaultChannelMeta({ channelId: "C3" }).allowedUsers, []);
+});
+
+test("the audited policy keys and their reporting order are exactly these", () => {
+  assert.deepStrictEqual([...POLICY_KEYS], [
+    "profile", "adminMode", "autoMode", "allowBash", "allowNetwork", "rawNetwork", "egressRawHosts",
+    "egressPrivateHosts", "cleanMode", "skillRuntimeSwap", "approvedEngines", "monthlySpendingLimitUSD",
+    "engine", "licensePool", "codexAuthSource", "model", "effort", "runtime", "workDir", "extraFolders",
+    "syncDriveFolder", "access", "manageAccess", "managers", "allowedUsers", "excludedUsers", "sshUsers",
+    "allowedMcps", "allowedCodexMcps", "template", "skillTemplate", "skills",
+  ]);
+  assert.ok(Object.isFrozen(POLICY_KEYS));
+});
+
+// The listing mask as it was written by hand in src/web/routes/channels.js, kept here verbatim as
+// the oracle the table-derived mask is compared with.
+function handWrittenMask(meta: Record<string, any> = {}) {
+  const mask = (v: unknown) => ({ has: Boolean(v), last4: v ? String(v).slice(-4) : "" });
+  const tok = mask(meta.composioToken);
+  const mk = mask(meta.makeToolboxKey);
+  return {
+    ...stripDeadFields(meta),
+    nudges: undefined,
+    env: undefined,
+    envVars: listChannelEnv(meta),
+    codexAuthHome: channelCodexHome(meta.channelId),
+    composioToken: undefined,
+    hasComposioToken: tok.has,
+    composioTokenLast4: tok.last4,
+    makeToolboxKey: undefined,
+    hasMakeToolboxKey: mk.has,
+    makeToolboxKeyLast4: mk.last4,
+    customMcps: listCustomMcps(meta.customMcps, "channel"),
+    emailAccounts: listEmailAccounts(meta.emailAccounts, "channel"),
+  };
+}
+
+const RECORDS: Record<string, any>[] = [
+  {},
+  { ...CHANNEL_DEFAULTS },
+  { ...CHANNEL_DEFAULTS, composioToken: "comp_secret_1111", makeToolboxUrl: "https://eu1.make.com/mcp/x", makeToolboxKey: "mk_secret_2222" },
+  // Stored order differs from the default order, with fields the table does not declare, a retired
+  // field, the retired nudges flag and an env bag: the mask keeps what it kept and drops what it dropped.
+  {
+    makeToolboxKey: "k9", somethingNobodyDeclared: { nested: [1, 2] }, channelId: "C0MASK", nudges: true,
+    skillsToken: "retired_token_3333", env: { PLAIN: { value: "v", provider: "local" } }, composioToken: "abc",
+    composioTokenLabel: "ops@example.test", customMcps: [], emailAccounts: [], approvedEngines: ["harness:codex"],
+  },
+];
+
+test("the listing mask is byte-identical to the hand-written one for today's records", () => {
+  for (const record of RECORDS) {
+    const before = JSON.stringify(record);
+    const masked = maskChannelMeta(record);
+    const oracle = handWrittenMask(record);
+    assert.equal(JSON.stringify(masked), JSON.stringify(oracle));
+    assert.deepStrictEqual(masked, oracle);
+    assert.deepStrictEqual(Object.keys(masked), Object.keys(oracle));
+    assert.equal(JSON.stringify(record), before, "the stored record is never modified by masking");
+  }
+  assert.equal(JSON.stringify(maskChannelMeta()), JSON.stringify(handWrittenMask()));
+});
+
+test("a masked record carries tails and flags, never a token; an undeclared field still rides along", () => {
+  const masked = maskChannelMeta(RECORDS[3]);
+  assert.equal(masked.composioToken, undefined);
+  assert.equal(masked.hasComposioToken, true);
+  assert.equal(masked.composioTokenLast4, "abc");
+  assert.equal(masked.makeToolboxKey, undefined);
+  assert.equal(masked.makeToolboxKeyLast4, "k9");
+  assert.equal(masked.env, undefined);
+  assert.equal(masked.nudges, undefined);
+  assert.ok(!Object.hasOwn(masked, "skillsToken"));
+  // A field no table declares still rides the listing today (CFG-2); pinned so a later move to an
+  // allow-list is a visible, deliberate change.
+  assert.deepStrictEqual(masked.somethingNobodyDeclared, { nested: [1, 2] });
+});

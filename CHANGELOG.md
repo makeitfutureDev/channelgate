@@ -123,6 +123,16 @@
   lookup and the personal commands are derived from it instead of typed out by hand. The context
   figure `/context` reports is kept in one store for every chat system
   (`src/gateway/session-context.ts`, the 2,000 most recent sessions).
+- Internal (no behavior change): a conversation's settings record has one field table,
+  `src/config/channel-settings.ts` — each field's name, type, starting value, whether a change
+  to it is audited and whether it may appear in a listing. The defaults of a new conversation,
+  the audited key list and the mask over `/api/channels` responses are derived from it (a field
+  flagged as a secret there is masked with no edit to the route), and a stored field the table
+  does not declare still round-trips untouched. The "patch, then write the audit row" step the
+  Slack settings views, the Teams / Google Chat / browser settings engine, the admin REST
+  handlers and the agent's channel tools each wrote out is one function, `changeChannelSettings`
+  in `src/config/channel-settings-service.ts`; every door keeps its own authority check where it
+  was, and the store's write gate is unchanged.
 - Microsoft Teams and Google Chat: answers there are now followed by the same background memory
   review Slack has. After a delivered answer the reviewer may save what the conversation taught
   and posts "🧠 Memory updated — …" in the thread the answer landed in (Settings → memory review
