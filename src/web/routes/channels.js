@@ -60,7 +60,7 @@ import {
   listMakeToolboxTools,
   resolveMakeToolboxUpdate,
 } from "../../gateway/make-toolbox.js";
-import { withChannelMembershipLock } from "../../slack/members.js";
+import { withChannelMembershipLock } from "../../platforms/membership-lock.ts";
 // The live people of a conversation, on every chat system, through its connector (the named-members
 // picker and its validation). Never the organization-wide user list.
 import { conversationGuestIds, conversationMemberRoster } from "../../platforms/member-roster.ts";

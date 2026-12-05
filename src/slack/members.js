@@ -1,6 +1,7 @@
 // Live Slack conversation membership boundary shared by the Socket Mode lifecycle and Admin API.
 // `allowedUsers` is the channel's named-members list, so every write of that list must be
 // constrained to people who are still members of the conversation.
+import { withChannelMembershipLock } from "../platforms/membership-lock.ts";
 import {
   getChannelEntry,
   patchChannelMeta,
@@ -95,7 +96,6 @@ export async function cachedConversationMemberIds(client, channelId, { now = Dat
 
 const MEMBER_PAGE_SIZE = 200;
 const USER_LOOKUP_BATCH = 8;
-const membershipMutationTails = new Map();
 
 export async function listConversationMemberIds(client, channelId) {
   const ids = [];
@@ -202,22 +202,8 @@ export async function filterConversationHumanMemberIds(
   return sortedRoster(candidates, users, teamId).map((member) => member.id);
 }
 
-export async function withChannelMembershipLock(channelId, work) {
-  const key = String(channelId || "");
-  const previous = membershipMutationTails.get(key) || Promise.resolve();
-  let release;
-  const current = new Promise((resolve) => {
-    release = resolve;
-  });
-  membershipMutationTails.set(key, current);
-  await previous.catch(() => {});
-  try {
-    return await work();
-  } finally {
-    release();
-    if (membershipMutationTails.get(key) === current) membershipMutationTails.delete(key);
-  }
-}
+// The lock lives with the chat-system-neutral platform layer; re-exported for the Slack callers.
+export { withChannelMembershipLock };
 
 const cleanupDeps = {
   getChannelEntry,

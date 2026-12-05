@@ -96,9 +96,6 @@
       "src/slack/busy-thread-choice.js",
       "src/slack/message-pipeline.js"
     ],
-    "src/web/routes/channels.js": [
-      "src/slack/members.js"
-    ],
     "src/web/routes/settings.js": [
       "src/platforms/googlechat/auth.js",
       "src/platforms/googlechat/pubsub.js",
