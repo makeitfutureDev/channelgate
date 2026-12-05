@@ -23,7 +23,10 @@ test("runMessage defaults progress report off and threads the opt-in through bot
   assert.match(run, /progressReport: progressReportEnabled,/);
   assert.ok((run.match(/progressReport: progressReportEnabled/g) || []).length >= 2);
   assert.match(adapters, /progressReport: r\.progressReport/);
-  assert.ok((run.match(/onEvent: scopedOnEvent/g) || []).length >= 2);
+  // The scoped handler is one of the turn's facts, and both attempts (the turn's own and a
+  // takeover's) build their context from those facts (gateway/attempt-context.ts).
+  assert.match(run, /const attemptTurnFacts = \(\) => \(\{[\s\S]*?onEvent: scopedOnEvent/);
+  assert.equal((run.match(/validateRunContext\(buildAttemptContext\(attemptTurnFacts\(\), \{/g) || []).length, 2);
 });
 
 test("run event boundary suppresses hidden progress reports without dropping ordinary progress", () => {

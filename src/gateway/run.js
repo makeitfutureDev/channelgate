@@ -33,6 +33,7 @@ import { DEFAULT_SILENCE_WINDOWS } from "../engines/watchdog.js";
 import { adapterFor, mintsOwnSessionId, usesMcpConfigFile, engineSupports, requireAdapter, fallbackTargets, engineLabel, engineCredentialState, engineTransientKinds, modelsForEngine, sameHarness, harnessOf } from "../engines/registry.js";
 import { harnessLabel, isLicenseShapedId } from "../engines/license-state.js";
 import { validateRunContext } from "../engines/contract.js";
+import { buildAttemptContext } from "./attempt-context.ts";
 import { getRunConcurrency, getEngine, getEnginePool, getDefaultModel, getDefaultEffort, getEngineFallback, isEngineEnabled, getEnabledEngines, ENGINES, getOrgAccessGrants } from "../config/settings.js";
 import { claudeTokenFingerprint, resolveContainerClaudeToken } from "./claude-token-relay.js";
 import { installNestedClaudeLogin } from "./nested-claude-login.js";
@@ -646,7 +647,7 @@ export function applyRunOverrides(meta, overrides) {
 // watching. Origin is mandatory: runMessage refuses to run without a known one. The list lives
 // in ONE place (contract.js, frozen) — a divergent copy here once meant an origin admitted by
 // this gate could still throw mid-turn at validateRunContext, after side effects.
-import { RUN_ORIGINS, PRINCIPAL_KIND_BY_ORIGIN } from "../engines/contract.js";
+import { RUN_ORIGINS } from "../engines/contract.js";
 import { INTERACTIVE_ORIGINS, ESCALATABLE_ORIGINS as ESCALATABLE_ORIGIN_LIST, runTaskKindOf } from "./origins.ts";
 export { RUN_ORIGINS };
 
@@ -1745,6 +1746,18 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     }
     return composioScript.prefix;
   };
+  // What every attempt of this turn hands its harness, whichever harness or license executes it
+  // (gateway/attempt-context.ts). Read at each attempt; the attempt adds what is its own.
+  const attemptTurnFacts = () => ({
+    origin, authorId, untrustedPrincipal, cwd, meta, clean,
+    strictMcp, dangerouslySkip, settingsFile: runSettingsFile, permissionPromptTool,
+    timeoutMs, maxSilenceMs, signal, onDelta: scopedOnDelta, onEvent: scopedOnEvent,
+    channelEnv, channelEnvFingerprint: channelEnvFp, browserNamespace,
+    writable: codexWritable, autoApprove: codexAutoApprove,
+    composioUserEndpoint, composioEndpoint, composioUserToken, composioToken,
+    makeToolboxUrl, makeToolboxKey, customMcps, gatewayFsRoot, gatewayWorkspaceRoot, progressReport: progressReportEnabled,
+    grantArtifacts, grantFingerprint, attachments,
+  });
   const runOnce = async (sid, fresh, promptOverride = null, modelOverride = model) => {
     const effort = effortForModel(modelOverride);
     assertRuntimeCanStart();
@@ -1767,38 +1780,15 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     // A death the container's process limit caused says so (process-limit.js): from outside, a
     // thread that could not be started is only "crashed after aborting itself".
     nativeCompacted = false;
-    let attemptResult = await adapter.run(validateRunContext({
-      principal: { kind: untrustedPrincipal ? "daemon" : PRINCIPAL_KIND_BY_ORIGIN[origin] || "daemon", id: authorId },
-      origin, cwd, prompt, session: { id: sid, fresh }, policy: confinement,
-      // WHERE the runner spawns: it calls target.runtime.spawn/probe/signal instead of
-      // child_process + kill(pid), and reads that runtime's credential/artifact facts beside it.
-      // Mirrored into the runtime bag below so an adapter can read either shape.
-      target, claudeOauthToken, artifactDir: target.artifactDir,
-      runtime: {
-        target, claudeOauthToken, claudeTokenFingerprint: claudeTokenFp, artifactDir: target.artifactDir,
-        preferCold: preferCold || Boolean(forkSourceSessionId), keepAliveMs: keepAliveMs(), poolKey: `${entry.slug}::${threadKey}`,
-        mcpConfigFile, mcpConfigJson, mcpConfigFingerprint, strictMcp, dangerouslySkip, settingsFile: runSettingsFile,
-        model: modelOverride, effort, permissionPromptTool, timeoutMs, maxSilenceMs, signal, onDelta: scopedOnDelta, onEvent: scopedOnEvent,
-        onSessionResolved: sessionResolved(threadKey, engine),
-        forkSourceSessionId: fresh ? forkSourceSessionId : "",
-        channelEnv, channelEnvFingerprint: channelEnvFp, browserNamespace,
-        writable: codexWritable, autoApprove: codexAutoApprove, clean,
-        composioUserEndpoint, composioEndpoint, composioUserToken, composioToken,
-        makeToolboxUrl, makeToolboxKey, customMcps, gatewayCapability, gatewayFsRoot, gatewayWorkspaceRoot, progressReport: progressReportEnabled,
-        allowedMcps: clean ? [] : (meta[adapter.mcpMetaKey] || []),
-        claudePluginDirs: grantArtifacts.claudePluginDirs,
-        claudePluginEphemeral: grantArtifacts.claudePluginEphemeral,
-        instructionFile: path.join(cwd, requireAdapter(engine).instructionFile),
-        claudeHome: grantArtifacts.claudeHome,
-        claudeConfigDir: grantArtifacts.claudeConfigDir,
-        codexStateDir: grantArtifacts.codexStateDir,
-        personalSkillCatalog: grantArtifacts.personalSkillCatalog,
-        pluginRuntime: grantArtifacts.pluginRuntime,
-        pluginMcpServers, managedMcpServers,
-        grantFingerprint,
-        attachments,
-      },
-    })).catch(async (error) => { throw await annotateProcessLimit(error, target); });
+    let attemptResult = await adapter.run(validateRunContext(buildAttemptContext(attemptTurnFacts(), {
+      adapter, target, prompt, session: { id: sid, fresh }, policy: confinement,
+      claudeOauthToken, claudeTokenFingerprint: claudeTokenFp,
+      preferCold: preferCold || Boolean(forkSourceSessionId), keepAliveMs: keepAliveMs(), poolKey: `${entry.slug}::${threadKey}`,
+      mcpConfigFile, mcpConfigJson, mcpConfigFingerprint, gatewayCapability, pluginMcpServers, managedMcpServers,
+      model: modelOverride, effort,
+      onSessionResolved: sessionResolved(threadKey, engine),
+      forkSourceSessionId: fresh ? forkSourceSessionId : "",
+    }))).catch(async (error) => { throw await annotateProcessLimit(error, target); });
     if (nativeCompact && nativeCompacted && !attemptResult.engineError && attemptResult.completed !== false && !attemptResult.content?.trim()) {
       // Only the native boundary proves compaction; a blank successful result alone does not.
       const content = "Conversation compacted.";
@@ -2102,43 +2092,26 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       await assertChannelBudget(channelId, entry.slug);
       engineStarted = true;
       attempt.spawned = true;
-      const attemptResult = await fallbackAdapter.run(validateRunContext({
-        principal: { kind: untrustedPrincipal ? "daemon" : PRINCIPAL_KIND_BY_ORIGIN[origin] || "daemon", id: authorId }, origin, cwd,
-        prompt: (fbFresh ? memoryPrefix : "") + composioIdentityPrefix + (clean ? "" : await composioScriptPrefix()) + channelCredentialsPrefix + linkedGuidePrefix
-          + threadLoopPreamble(channelId, threadKey)
-          + runtimeIdentityPreamble({ engine: fallbackEngine, model: modelOverride, effort, fresh: fbFresh })
-          + runtimeAccessPreamble(target, { clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip }) + perplexityResearchPreamble(target, { clean }) + codeChannelPreamble(meta) + fbPrompt,
-        session: { id: fbSid, fresh: fbFresh }, policy: fallbackConfinement,
-        // The SAME machine boundary: failing over changes which CLI or which license runs, not
-        // what the channel runs behind (targetForEngine re-points only the credential facts).
-        target, claudeOauthToken: fallbackClaudeToken, artifactDir: target.artifactDir,
-        runtime: { target, claudeOauthToken: fallbackClaudeToken, claudeTokenFingerprint: fallbackClaudeTokenFp, artifactDir: target.artifactDir,
-          preferCold: true, keepAliveMs: 0, poolKey: `${entry.slug}::${fbKey}`, dangerouslySkip,
-          // The same spawn contract the primary engine gets (see the primary runtime bag above).
-          // Omitting these left the fallback harness with no MCP payload, no channel lockdown and
-          // no approval route — it answered tool-less and silently denied everything it asked for.
-          mcpConfigFile: fallbackMcpConfigFile, mcpConfigJson: fallbackMcpRuntime.mcpConfigJson,
-          mcpConfigFingerprint: fallbackMcpRuntime.mcpConfigFingerprint, strictMcp,
-          settingsFile: runSettingsFile, permissionPromptTool,
-          writable: codexWritable, autoApprove: codexAutoApprove, clean, composioUserEndpoint, composioEndpoint,
-          composioUserToken, composioToken, makeToolboxUrl, makeToolboxKey, customMcps,
-          gatewayCapability: fallbackMcpRuntime.gatewayCapability, gatewayFsRoot, gatewayWorkspaceRoot, progressReport: progressReportEnabled, model: modelOverride, effort,
-          attachments, signal, timeoutMs, maxSilenceMs, onDelta: scopedOnDelta, onEvent: scopedOnEvent,
-          onSessionResolved: sessionResolved(fbKey, fallbackEngine),
-          channelEnv, channelEnvFingerprint: channelEnvFp, browserNamespace,
-          allowedMcps: clean ? [] : (meta[fallbackAdapter.mcpMetaKey] || []),
-          claudePluginDirs: grantArtifacts.claudePluginDirs,
-          claudePluginEphemeral: grantArtifacts.claudePluginEphemeral,
-          instructionFile: path.join(cwd, fallbackAdapter.instructionFile),
-          claudeHome: grantArtifacts.claudeHome,
-          claudeConfigDir: grantArtifacts.claudeConfigDir,
-          codexStateDir: grantArtifacts.codexStateDir,
-          personalSkillCatalog: grantArtifacts.personalSkillCatalog,
-          pluginRuntime: grantArtifacts.pluginRuntime,
-          pluginMcpServers: fallbackMcpRuntime.pluginServers || [],
-          managedMcpServers: fallbackMcpRuntime.managedServers || [],
-          grantFingerprint },
-      })).catch(async (error) => { throw await annotateProcessLimit(error, target); });
+      const prompt = (fbFresh ? memoryPrefix : "") + composioIdentityPrefix + (clean ? "" : await composioScriptPrefix()) + channelCredentialsPrefix + linkedGuidePrefix
+        + threadLoopPreamble(channelId, threadKey)
+        + runtimeIdentityPreamble({ engine: fallbackEngine, model: modelOverride, effort, fresh: fbFresh })
+        + runtimeAccessPreamble(target, { clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip }) + perplexityResearchPreamble(target, { clean }) + codeChannelPreamble(meta) + fbPrompt;
+      // The same spawn contract as the turn's own attempt (gateway/attempt-context.ts): the turn's
+      // facts are shared, and what follows is what a takeover owns. It runs behind the SAME machine
+      // boundary (targetForEngine re-points only the credential facts), with the config file,
+      // payload and capability reminted for it above, always cold, on its own session key, and it
+      // names no fork source.
+      const attemptResult = await fallbackAdapter.run(validateRunContext(buildAttemptContext(attemptTurnFacts(), {
+        adapter: fallbackAdapter, target, prompt, session: { id: fbSid, fresh: fbFresh }, policy: fallbackConfinement,
+        claudeOauthToken: fallbackClaudeToken, claudeTokenFingerprint: fallbackClaudeTokenFp,
+        preferCold: true, keepAliveMs: 0, poolKey: `${entry.slug}::${fbKey}`,
+        mcpConfigFile: fallbackMcpConfigFile, mcpConfigJson: fallbackMcpRuntime.mcpConfigJson,
+        mcpConfigFingerprint: fallbackMcpRuntime.mcpConfigFingerprint, gatewayCapability: fallbackMcpRuntime.gatewayCapability,
+        pluginMcpServers: fallbackMcpRuntime.pluginServers || [],
+        managedMcpServers: fallbackMcpRuntime.managedServers || [],
+        model: modelOverride, effort,
+        onSessionResolved: sessionResolved(fbKey, fallbackEngine),
+      }))).catch(async (error) => { throw await annotateProcessLimit(error, target); });
       return { ...attemptResult, effort, answerContent: attemptResult.content };
     };
     const execWithSessionHeal = async (modelOverride) => {
