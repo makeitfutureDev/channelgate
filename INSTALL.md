@@ -297,14 +297,14 @@ npm run backup     # AES-256 encrypts config → ~/.channelgate/backups/config.t
 **Restore on another machine** (the daemon running as your own user):
 ```bash
 git clone https://github.com/makeitfutureDev/channelgate.git && cd channelgate
-npm run setup
+npm run setup -- --no-service    # dependencies, the channel image and Whisper, in your own home
 # copy your backup blob over — default location, or point CG_BACKUP_FILE at it:
 #   mkdir -p ~/.channelgate/backups && cp /path/to/config.tar.gz.enc ~/.channelgate/backups/
 # provide the SAME key you backed up with — either:
 #   cp /path/to/.backup-key ~/.channelgate/.backup-key      (the generated key), or
 #   export CG_BACKUP_PASSPHRASE='…'                            (your passphrase)
 npm run restore    # decrypts into ~/.channelgate
-sudo systemctl restart channelgate   # restart (or npm start)
+npm start          # or: systemctl --user restart channelgate (the user-scope unit)
 ```
 
 With the system service (`scripts/install-systemd.sh`) the daemon runs as the `channelgate`
