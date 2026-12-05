@@ -4,7 +4,7 @@
 // a class of bug that otherwise only shows up as an MCP server silently failing to start.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -17,7 +17,8 @@ const { IMAGE_HELPERS, CONTAINER_BIN_DIR, CONTAINER_BUNDLE_ROOT, CONTAINER_PATH,
   CONTAINER_BROWSERS_DIR, CONTAINER_CHROMIUM } =
   await import("../src/runtimes/container/image-paths.js");
 
-const buildScript = read("scripts/build-image.mjs");
+// The build: the script, and the side-effect-free module that holds its `build` argument list.
+const buildScript = `${read("scripts/build-image.mjs")}\n${read("scripts/image-build-args.mjs")}`;
 const containerfile = read("containers/Containerfile");
 const versions = JSON.parse(read("containers/versions.json"));
 const pkg = JSON.parse(read("package.json"));
@@ -602,7 +603,7 @@ test("a build refreshes the base image: podman pulls a newer one, docker always 
   // Without a pull policy a rebuild reuses the node:24 base pulled at first install, so a Node
   // security release never reaches the channel image. Podman's `newer` keeps building on the local
   // copy when the registry is unreachable.
-  const { imageBuildArgs, pullPolicyArgs } = await import("../scripts/build-image.mjs");
+  const { imageBuildArgs, pullPolicyArgs } = await import("../scripts/image-build-args.mjs");
   const common = { containerfile: "/ctx/Containerfile", tag: "channelgate/runtime", specVersion: versions.imageSpecVersion, uid: 1000, gid: 1000, versions, desired: { digest: "d", bundleDigest: "b" } };
   const podman = imageBuildArgs({ ...common, bin: "podman" });
   assert.deepEqual(podman.slice(0, 2), ["build", "--pull=newer"]);
@@ -612,6 +613,22 @@ test("a build refreshes the base image: podman pulls a newer one, docker always 
   assert.equal(docker.at(-1), "--no-cache");
   assert.deepEqual(pullPolicyArgs("podman"), ["--pull=newer"]);
   assert.ok(podman.includes(`IMAGE_SPEC_VERSION=${versions.imageSpecVersion}`));
+});
+
+test("build-image.mjs runs when started through a symlinked checkout path", () => {
+  // install-systemd.sh starts it as "$APP_DIR/scripts/build-image.mjs" with APP_DIR from `pwd`,
+  // the logical path. A main-module guard comparing that path with import.meta.url (the real
+  // path) skipped the build and exited 0, leaving every channel turn failing on a missing image.
+  const dir = mkdtempSync(path.join(os.tmpdir(), "cg-build-image-link-"));
+  try {
+    const link = path.join(dir, "checkout");
+    symlinkSync(repoRoot, link, "dir");
+    const result = spawnSync(process.execPath, [path.join(link, "scripts", "build-image.mjs"), "--help"], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Usage: npm run build:image/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("docs/COMPATIBILITY.md names the Claude Code and Codex versions containers/versions.json pins", () => {
