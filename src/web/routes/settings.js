@@ -95,13 +95,6 @@ import { QWEN_PROVIDERS } from "../../engines/qwen.js";
 import { gatewayCodexLoginStatus, startGatewayCodexLogin, cancelGatewayCodexLogin } from "../../gateway/channel-codex-login.js";
 import { normalizeLicensePool } from "../../gateway/license-pool.js";
 
-// The month the license ledger is keyed on — UTC, never the daemon's local zone (a deployment in
-// UTC+13 would otherwise roll its allowance a day early).
-function utcMonthNow(at = Date.now()) {
-  const d = new Date(at);
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-}
-
 // Caller-supplied labels that go into an audit row (a rejected reveal's scope/field/id). Names,
 // never values — and bounded, so a padded request body cannot inflate the events table.
 const clipLabel = (v) => String(v ?? "").slice(0, 120);
@@ -933,10 +926,13 @@ export function createSettingsRouter({
   // through /api/secrets/reveal, and this returns hasLicenseKey + last4 like every listing.
   router.get("/license", async (_req, res, next) => {
     try {
-      const { getLicenseStatus } = await import("../../ee/license.js");
-      const { conversationUsage, usageReportStatus, usageTotals } = await import("../../ee/limits.js");
+      const { getLicenseStatus, utcMonth } = await import("../../ee/license.js");
+      const { conversationUsage, licenseNow, usageReportStatus, usageTotals } = await import("../../ee/limits.js");
       const status = getLicenseStatus();
-      res.json({ ...status, usageReport: usageReportStatus(), usage: { ...usageTotals({ month: utcMonthNow() }), conversations: conversationUsage({ limit: 20 }) } });
+      // One month for the totals and the rows: the ledger's own (UTC, on the license clock, so a
+      // clock set back shows the month the runs actually went into).
+      const month = utcMonth(licenseNow());
+      res.json({ ...status, usageReport: usageReportStatus(), usage: { ...usageTotals({ month }), conversations: conversationUsage({ month, limit: 20 }) } });
     } catch (e) {
       next(e);
     }
