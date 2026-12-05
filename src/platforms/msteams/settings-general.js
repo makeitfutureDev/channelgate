@@ -16,9 +16,10 @@ import { LICENSE_POOL_ANY, describeSelectionText, harnessSelection, licensePicke
 import { licenseListText, readLicenseChoice } from '../license-choice.js';
 import { effectiveMeta } from '../../gateway/run.js';
 import { channelMode, modeSettingsPatch, canManage, isAuthorized, networkLabel } from '../../gateway/modes.js';
-import { getThreadEngine, getThreadModel, getThreadEffort, getThreadLicensePool, resolveThreadEngine, setThreadEngine, setThreadModel, setThreadEffort, setThreadRuntimeOverrides } from '../../gateway/thread-engine.js';
+import { getThreadEngine, getThreadModel, getThreadEffort, getThreadLicensePool, resolveThreadEngine } from '../../gateway/thread-engine.js';
 import { getSessionEngine } from '../../gateway/sessions.js';
-import { RUNTIME_DEFAULT_VALUE, RUNTIME_FIELDS, nextRuntimeTriple, runtimeSettingsPatch } from '../../gateway/runtime-settings.js';
+import { RUNTIME_DEFAULT_VALUE, RUNTIME_FIELDS, nextRuntimeTriple, runtimeSettingsPatch } from '../../gateway/settings/runtime.ts';
+import { assertCurrentAuthorized, channelRuntimePatch, prepareChannelRuntime, runtimeChanges, storeThreadRuntime } from './settings-door.ts';
 import { channelCodexLoginStatus } from '../../gateway/channel-codex-login.js';
 import { unconfiguredChannelVpnStatus, getChannelVpnStatus, setChannelVpnEnabled } from '../../gateway/channel-vpn-control.js';
 import { toConversationId } from './connector.js';
@@ -412,9 +413,6 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
   return { body, actions: [], ...(save ? { save } : {}) };
 }
 
-function assertCurrentAuthorized(ctx, meta = ctx.meta) {
-  if (!isAuthorized(meta, ctx.ownerId, Boolean(meta.isDM), actor(ctx))) throw new Error('You are no longer authorized to use this conversation.');
-}
 function assertManager(ctx, meta) {
   assertCurrentAuthorized(ctx, meta);
   if (meta.isDM || !canManage(meta, actor(ctx))) throw new Error('Only admins and current channel managers can change access settings.');
@@ -470,15 +468,9 @@ export function submittedSelection(input, { meta, own, above }) {
   if (own.engine && harnessOf(own.engine) === harness && usableHere(meta, own.engine)) return { engine: own.engine, licensePool: readLicensePool(own.licensePool) };
   return harnessSelection(harness, above);
 }
-// Channel writes resolve the selection twice: before the write, to ask the license whether it is
-// ready (that check is async), and inside it against the record actually being replaced.
-const SETTINGS_MOVED = 'These settings changed. Reopen General before applying your changes.';
+// Asks the license whether it is ready (that check is async, so it runs before a write).
 async function admitSelection(selection, meta, channelId) {
   if (selection?.engine) await assertEngineSelectable(selection.engine, { meta, channelId });
-  return selection;
-}
-function sameSelection(planned, selection) {
-  if (planned.engine !== selection.engine) throw new Error(SETTINGS_MOVED);
   return selection;
 }
 // A typed license choice (`/settings license …`): names, ids or list numbers of the licenses of
@@ -545,18 +537,21 @@ async function stageRuntimeDraft(ctx, scope, data, notice) {
   return true;
 }
 
-// The channel half of a runtime Apply: admission (async) before the write, then the patch against
-// the record being replaced.
-async function planChannelRuntime(ctx, input) {
+// The channel half of a runtime Apply. Before the write: the submitted form is resolved and
+// checked on the record this action just read, and handed to the settings layer as a planned
+// change. Inside the write: the card's baseline again, then the layer's keys for the record being
+// replaced — a record whose runtime is no longer the one planned on is refused as moved.
+async function planChannelRuntime(ctx, data, input) {
   await admitSubmittedHarness(input.harness, ctx.meta, ctx.channelId);
-  return admitSelection(submittedSelection(input, { meta: ctx.meta, own: ownChannel(ctx.meta), above: aboveChannel(ctx.meta) }), ctx.meta, ctx.channelId);
-}
-function channelRuntimePatch(ctx, data, input, planned, current) {
-  const own = ownChannel(current);
+  const own = ownChannel(ctx.meta);
+  const selection = await admitSelection(submittedSelection(input, { meta: ctx.meta, own, above: aboveChannel(ctx.meta) }), ctx.meta, ctx.channelId);
   assertRuntimeBaseline(ctx, 'channel', own, false);
-  const selection = sameSelection(planned, submittedSelection(input, { meta: current, own, above: aboveChannel(current) }));
-  const next = combinedRuntimeSelection(data, 'channel', current, parentEngine(current), selection.engine);
-  return { ...next, licensePool: selection.licensePool };
+  const next = combinedRuntimeSelection(data, 'channel', ctx.meta, parentEngine(ctx.meta), selection.engine);
+  return prepareChannelRuntime(ctx, runtimeChanges({ ...next, licensePool: selection.licensePool }));
+}
+function plannedChannelPatch(ctx, prepared, current) {
+  assertRuntimeBaseline(ctx, 'channel', ownChannel(current), false);
+  return channelRuntimePatch(prepared, current);
 }
 async function applyThreadRuntime(ctx, data, input) {
   const session = requireSession(ctx), release = await acquireKeyedLock('teams-settings-runtime', `${ctx.entry.slug}:${session}`);
@@ -575,7 +570,8 @@ async function applyThreadRuntime(ctx, data, input) {
     const selection = submittedSelection(input, { meta: latest.meta, own, above: aboveThread(latest.meta) });
     const next = combinedRuntimeSelection(data, 'thread', latest.meta, inheritedEngine, selection.engine);
     await admitSelection(next, latest.meta, ctx.channelId);
-    setThreadRuntimeOverrides(ctx.entry.slug, session, { ...next, licensePool: selection.licensePool }, { expected: { engine, model, effort } });
+    // The settings layer writes the rows; one that finds other rows than the card showed refuses.
+    await storeThreadRuntime(ctx, { meta: effectiveMeta(latest.meta), changes: runtimeChanges({ ...next, licensePool: selection.licensePool }), expected: { engine, model, effort } });
   } finally { release(); }
 }
 
@@ -606,12 +602,13 @@ async function applyGeneralBatch(data, ctx) {
       const fresh = await ctx.authorize(); assertManager(fresh, fresh.meta);
       members = await roster(fresh);
     }
-    const planned = runtime ? await planChannelRuntime(ctx, input) : null;
+    const planned = runtime ? await planChannelRuntime(ctx, data, input) : null;
     ctx.meta = await ctx.patch((current, fresh) => {
       assertCurrentAuthorized(fresh, current);
       const accessPatch = accessBatchPatch(ctx, fresh, current, access, members);
-      return { ...accessPatch, ...(runtime ? channelRuntimePatch(ctx, data, input, planned, current) : {}) };
+      return { ...accessPatch, ...(planned ? plannedChannelPatch(ctx, planned, current) : {}) };
     });
+    if (planned && ctx.meta) await planned.settled(ctx.meta);
   }
   clearGeneralDraft(ctx, scope);
   ctx.state.tab = 'general';
@@ -646,11 +643,12 @@ export async function handleGeneral(action, data, ctx, _ui) {
       return stageRuntimeDraft(ctx, scope, data, () => 'Harness changed, so its licenses and models were loaded. Nothing was saved yet — check the selection, then Apply.');
     }
     if (scope === 'channel') {
-      const planned = await planChannelRuntime(ctx, input);
+      const planned = await planChannelRuntime(ctx, data, input);
       ctx.meta = await ctx.patch((current, fresh) => {
         assertCurrentAuthorized(fresh, current);
-        return channelRuntimePatch(ctx, data, input, planned, current);
+        return plannedChannelPatch(ctx, planned, current);
       });
+      if (ctx.meta) await planned.settled(ctx.meta);
     } else await applyThreadRuntime(ctx, data, input);
     if (ctx.state.runtimeDrafts) delete ctx.state.runtimeDrafts[scope];
     ctx.state.tab = 'general';
@@ -673,14 +671,17 @@ export async function handleGeneral(action, data, ctx, _ui) {
       : field === 'license' ? typedLicenseSelection(value, { meta, own, inheritedEngine }) : null;
     if (field === 'engine') await admitSubmittedHarness(value, ctx.meta, ctx.channelId);
     if (scope === 'channel') {
-      const planned = await admitSelection(selectionFor({ meta: ctx.meta, own: ownChannel(ctx.meta), above: aboveChannel(ctx.meta), inheritedEngine: parentEngine(ctx.meta) }), ctx.meta, ctx.channelId);
+      const own = ownChannel(ctx.meta), inheritedEngine = parentEngine(ctx.meta);
+      const selection = await admitSelection(selectionFor({ meta: ctx.meta, own, above: aboveChannel(ctx.meta), inheritedEngine }), ctx.meta, ctx.channelId);
+      const next = validatedSelection(own, selection ? 'engine' : field, selection ? selection.engine : value, inheritedEngine);
+      const planned = await prepareChannelRuntime(ctx, runtimeChanges({ ...next, licensePool: selection ? selection.licensePool : own.licensePool }));
       ctx.meta = await ctx.patch((current, fresh) => {
         assertCurrentAuthorized(fresh, current);
-        const own = ownChannel(current), inheritedEngine = parentEngine(current);
-        const selection = planned && sameSelection(planned, selectionFor({ meta: current, own, above: aboveChannel(current), inheritedEngine }));
-        const next = validatedSelection(own, selection ? 'engine' : field, selection ? selection.engine : value, inheritedEngine);
-        return selection ? { ...next, licensePool: selection.licensePool } : next;
+        const { licensePool, ...triple } = channelRuntimePatch(planned, current);
+        // A model or an effort alone leaves the licenses as they are stored.
+        return selection ? { ...triple, licensePool } : triple;
       });
+      if (ctx.meta) await planned.settled(ctx.meta);
     } else {
       const session = requireSession(ctx), release = await acquireKeyedLock('teams-settings-runtime', `${ctx.entry.slug}:${session}`);
       try {
@@ -692,9 +693,8 @@ export async function handleGeneral(action, data, ctx, _ui) {
         const selection = selectionFor({ meta: latest.meta, own, above: aboveThread(latest.meta), inheritedEngine });
         const next = validatedSelection({ engine, model, effort }, selection ? 'engine' : field, selection ? selection.engine : value, inheritedEngine);
         if (selection) await admitSelection(next, latest.meta, ctx.channelId);
-        // A model or effort change leaves the pin's licenses as they are; setThreadEngine clears
-        // a pool it is not handed.
-        await Promise.all([setThreadEngine(ctx.entry.slug, session, next.engine, { licensePool: selection ? selection.licensePool : pool }), setThreadModel(ctx.entry.slug, session, next.model), setThreadEffort(ctx.entry.slug, session, next.effort)]);
+        // A model or effort change leaves the pin's licenses as they are.
+        await storeThreadRuntime(ctx, { meta: effectiveMeta(latest.meta), changes: runtimeChanges({ ...next, licensePool: selection ? selection.licensePool : pool }) });
       } finally { release(); }
     }
     if (ctx.state.runtimeDrafts) delete ctx.state.runtimeDrafts[scope];
@@ -705,8 +705,8 @@ export async function handleGeneral(action, data, ctx, _ui) {
   if (action === 'settings.thread.reset') {
     const session = requireSession(ctx), release = await acquireKeyedLock('teams-settings-runtime', `${ctx.entry.slug}:${session}`);
     try {
-      const fresh = await ctx.authorize(); assertCurrentAuthorized(fresh);
-      await Promise.all([setThreadEngine(ctx.entry.slug, session, ''), setThreadModel(ctx.entry.slug, session, ''), setThreadEffort(ctx.entry.slug, session, '')]);
+      // No harness, model or effort of its own; the layer's admission is the roster check.
+      await storeThreadRuntime(ctx, { meta: effectiveMeta(ctx.meta), changes: runtimeChanges({ engine: '', licensePool: '', model: '', effort: '' }) });
     } finally { release(); }
     if (ctx.state.runtimeDrafts) delete ctx.state.runtimeDrafts.thread;
     ctx.state.notice = 'Session overrides cleared. Its model and effort follow channel defaults; an existing session retains its engine until you explicitly switch it.';

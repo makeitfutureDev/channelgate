@@ -310,8 +310,9 @@ const effort: SettingDefinition<string> = {
     const chosen = str(draft[RUNTIME_MODEL]);
     return effortsFor(engine, chosen && modelBelongs(chosen, engine) ? chosen : resolvedModel([current, defaultModel(engine)], engine)).map((value) => ({ value, label: value }));
   },
-  // An effort is matched in lower case; `Default` is therefore an effort nobody offers.
-  parse: (raw) => orDefault(typed(raw)).toLowerCase(),
+  // An effort is matched in lower case; `Default` is therefore an effort nobody offers. One the
+  // door judged itself is stored as it judged it, in the letters it was handed over in.
+  parse: (raw, ctx) => (ctx.door.preserve?.effortCheck === "door" ? orDefault(typed(raw)) : orDefault(typed(raw)).toLowerCase()),
 };
 
 export const RUNTIME_SETTINGS: readonly SettingDefinition[] = Object.freeze([harness, license, model, effort].map((definition) => Object.freeze(definition) as unknown as SettingDefinition));
@@ -362,7 +363,7 @@ function modelAccepted(name: string, engine: string, check: DoorPreserve["modelC
   return modelBelongs(name, engine);
 }
 const effortAccepted = (level: string, engine: string, modelName: string, check: DoorPreserve["effortCheck"] = "per-model"): boolean =>
-  (check === "listed" ? effortFitsHarness(level, engine) : effortFitsModel(level, engine, modelName));
+  check === "door" || (check === "listed" ? effortFitsHarness(level, engine) : effortFitsModel(level, engine, modelName));
 
 type Level = {
   /** The license that runs here now, and the selection it runs under. */
@@ -400,7 +401,13 @@ async function planLevel(input: WriterInput, level: Level): Promise<(Selection &
 
   let next: Selection;
   const picked = Array.isArray(asked.license) && asked.license.length ? asked.license : null;
-  if (asked.harness) {
+  if (preserve.selection === "door" && picked) {
+    // The door resolved the pick itself: the license to run on, then "any" or the ones to move
+    // to. Stored as handed over, never resolved a second time.
+    const [first, ...rest] = picked;
+    if (!engineId(first)) throw invalid("That harness is not one this conversation can run on.");
+    next = { engine: first, licensePool: rest.length === 1 && rest[0] === LICENSE_POOL_ANY ? LICENSE_POOL_ANY : rest.length ? rest : "" };
+  } else if (asked.harness) {
     const wanted = asked.harness;
     if (isHarnessId(wanted)) {
       if (!usableLicenses(wanted, meta).length) {
@@ -503,18 +510,23 @@ async function planThread(input: WriterInput): Promise<WriterPlan> {
 async function planChannel(input: WriterInput): Promise<WriterPlan> {
   const meta = input.ctx.meta || {};
   const conversation = conversationOf(input.ctx);
+  // What clearing the conversation's default hands it to: a template's license, else the gateway's.
+  const follows = async () => (conversationEngine as (meta: Meta) => string)({ ...meta, engine: "", licensePool: "" });
   const planned = await planLevel(input, {
     engine: conversation.effective.engine, pool: conversation.effective.pool, model: conversation.effective.model,
     own: { engine: conversation.own.engine, pool: conversation.own.licensePool, model: conversation.own.model, effort: conversation.own.effort },
     inheritedModels: [],
     modelAloneKeeps: "own",
-    // What clearing the conversation's default hands it to: a template's license, else the gateway's.
-    follows: async () => (conversationEngine as (meta: Meta) => string)({ ...meta, engine: "", licensePool: "" }),
+    follows,
   });
   const next = "engine" in planned ? planned : { engine: conversation.own.engine, licensePool: conversation.own.licensePool, model: conversation.own.model, effort: planned.effort };
-  // The same last check every settings form makes of the triple it is about to store.
-  const { patch } = runtimeSettingsPatch(next, { gatewayEngine: next.engine || conversation.effective.engine });
-  const stored = { ...patch, licensePool: patch.engine ? next.licensePool : "" as Pool };
+  // The same last check every settings form makes of the triple it is about to store, against
+  // the license that will run it: a default that names none is judged on the one it is handed to,
+  // never on the one it is leaving.
+  // An effort the door judged itself is stored as it judged it.
+  const doorsEffort = input.door.preserve?.effortCheck === "door";
+  const { patch } = runtimeSettingsPatch(doorsEffort ? { ...next, effort: "" } : next, { gatewayEngine: next.engine || await follows() });
+  const stored = { ...patch, ...(doorsEffort ? { effort: clean(next.effort) } : {}), licensePool: patch.engine ? next.licensePool : "" as Pool };
   const own = (record: ChannelSettings) => ({ engine: str(record.engine), licensePool: readPool(record.licensePool), model: str(record.model), effort: str(record.effort) });
   const outcomes = (before: ChannelSettings, after: ChannelSettings) => selectionDiff(own(before), own(after));
   // Written as decided here: the service refuses the write as stale when the conversation's four

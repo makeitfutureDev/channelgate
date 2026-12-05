@@ -14,7 +14,7 @@ import { effortsForModel, engineLabel, harnessOf, modelsForEngine } from "../../
 import { harnessLabel } from "../../engines/license-state.js";
 import { describeSelectionText, harnessSelection } from "../../gateway/license-pool.js";
 import { effectiveMeta } from "../../gateway/effective-meta.js";
-import { RUNTIME_DEFAULT_VALUE } from "../../gateway/runtime-settings.js";
+import { RUNTIME_DEFAULT_VALUE } from "../../gateway/settings/runtime.ts";
 import { chatAction, chatButtons, chatCard, chatText, controlError } from "./cards.js";
 import { createGoogleChatSettingsContext } from "./settings.js";
 import type { DialogState, DialogView } from "./dialogs.ts";

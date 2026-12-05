@@ -1,5 +1,100 @@
 # ChannelGate — Test Plan
 
+## The Teams and Google Chat settings card through the settings layer (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/platform-runtime-doors-characterization.test.ts test/platform-runtime-doors.test.ts test/settings-runtime.test.ts test/settings-layer.test.ts test/teams-settings-general.test.js test/teams-settings-batch.test.js test/teams-settings.test.js test/teams-settings-dialog.test.js test/teams-settings-catalog.test.js test/teams-model-command.test.js test/googlechat-settings.test.js test/googlechat-settings-commands.test.js test/googlechat-controls.test.js test/engine-licenses-platforms.test.js test/named-members-narrowing.test.ts test/named-members-upkeep.test.ts
+```
+
+- [x] `platform-runtime-doors-characterization` (written and passing BEFORE the move): for the
+  Teams batch Apply (to the conversation with and without access changes, and to the thread),
+  the combined Apply of a card that saves one scope, the single-field action, the typed Google
+  Chat `/settings` commands, **Follow channel default**, both stale refusals, the Google Chat
+  model dialog, the Teams `/model` card and the license step: the stored conversation fields,
+  the session's `thread_overrides` rows, the audit events and the notice or refusal. After the
+  move the only edit is the added `thread_setting_changed` row (door `menu`, the surface as
+  source, each setting with its value before and after) on every change to a session, reset
+  included. An edit to any other expected value in that file is a behaviour change. Three
+  groups of cases were added after the move and checked against the previous implementation
+  (the same file run on the tree before the move, less the new row): a harness named with no
+  license step takes the selection of the level above as that level stores it (the gateway's
+  added license with *Any license*, a direct message template's, *Any license* beside the only
+  license of a harness; single field, batch Apply and the Google Chat model dialog); a
+  selection the card did not change is written back as stored (a removed license in a
+  session's list and its recorded license move stay; a conversation's record drops the removed
+  license at its own write, as it did); an effort sent in capitals is stored as sent.
+- [x] `platform-runtime-doors`: a person whose access was removed after the card opened is
+  refused at every roster check up to the write, the layer's own two included, for a session
+  and for a conversation's default, and nothing is stored or logged; a person who left is
+  refused in the roster check's own words; on Google Chat, at every roster check of a session's
+  and a conversation's change, the error the check threw is the one that arrives, so its own
+  refusal is shown and a failed request (a status, a system error code, a failed fetch) gets the
+  general text; an error that is no refusal and was thrown inside the layer arrives marked and
+  is not shown there; the batch Apply of runtime and access together is
+  one store write and one `channel_meta_changed` row; a direct message that takes its model from
+  a template saves an effort that fits that model; a harness named with no license step takes
+  over the license the level above runs on with *Any license* beside it; a single field that
+  finds other values than it was planned on is refused and overwrites nothing; the door the
+  layer is handed (actor, surface, source, admission texts, `DoorPreserve`).
+- [x] `settings-runtime`: a cleared conversation default is judged on the license it is handed
+  to; a door that declares `effortCheck: "door"` has its effort stored as judged at both levels,
+  in the letters it was handed over in, while the model is still the layer's to refuse; a door
+  that declares `selection: "door"` has its license list stored as handed over at both levels
+  (an added license first with *Any license*, "any" beside a harness's only license, a list
+  with a removed license written back unchanged with the recorded license move kept), while
+  the same values without the declaration are a pick.
+- [x] Unedited and passing: `googlechat-settings`, `googlechat-settings-commands`,
+  `engine-licenses-platforms`, and the Teams settings tests (`teams-settings-general` changed
+  only its import path to the layer).
+
+Live acceptance (not yet executed). Run every case once with the thread on Claude Code and once
+with it on Codex, on Microsoft Teams (test channel) and on Google Chat (test space). Fixtures:
+person A approved and a member; person B a member who may manage access; organization admin C
+with the admin dashboard open on Audit; two harnesses enabled with at least two models each;
+for case 7 a second license of one harness.
+
+1. A sends `/settings` in a thread, picks another harness, a model and an effort under
+   **Thread**, and applies. Pass: the notice is the one shown before this release ("Thread
+   overrides saved. Applies to the next turn."); A's next message in that thread runs on the
+   pick; Audit shows one `thread_setting_changed` for that session with A's account, door
+   `menu`, the surface as source and the settings that moved with their values, and one
+   `thread_runtime_updated`.
+2. A applies the same card again without changing anything. Pass: "No General changes for this
+   thread."; no new event.
+3. A uses **Follow channel default** and confirms. Pass: the same confirmation text as
+   before; the thread follows the conversation's default again on its next message; Audit shows
+   one `thread_setting_changed` with each value that was cleared (none when nothing was set).
+4. B changes the conversation's default harness, model and effort and one access setting in the
+   same Apply (Teams settings window). Pass: "Channel defaults and access saved. Applies to the
+   next turn."; Audit shows exactly one `channel_meta_changed` row carrying the runtime and the
+   access keys, one `channel_runtime_updated`, and no `thread_setting_changed`.
+5. Google Chat: A types `/settings model <model>`, `/settings effort high`, `/settings thread
+   harness <other harness>` and `/settings harness default`. Pass: each answer as before; one
+   `thread_setting_changed` per change with source `googlechat_settings`. Then `/settings
+   channel model <model>`: the conversation's default changes with one `channel_meta_changed`
+   row and no session event.
+6. Google Chat: A opens the model dialog from `/model`, picks a harness, model and effort for
+   the thread and saves; then resets. Pass: the dialog's texts as before; one
+   `thread_setting_changed` each with source `googlechat_settings_dialog`.
+7. With a second license: A picks a license and *Any license* in the card's license step for
+   the thread, then for the conversation. Pass: stored and shown as before; the session event
+   names `runtime.license` with the list before and after.
+8. A opens the card; C removes A's access to the conversation; A applies a thread change. Pass:
+   "Your access to these settings has changed." (or the membership text), nothing stored, no
+   event. Repeat with a conversation default.
+9. A opens the card in two windows, applies a thread change in the first and then a different
+   one in the second. Pass: the second is refused with "… changed. Reopen General before
+   applying your changes." and the first change stands.
+10. A sends a long request and, while it runs, applies a thread change from the card. Pass: it
+    is saved (this door never refused a working session) and applies to the next message; the
+    running request finishes on what it started with.
+
+QA registry (owed, not yet done): cases 1 to 10 exist only here. Whoever lands the wave adds
+them to the QA registry for Claude Code and for Codex, once per chat system (Microsoft Teams
+test channel, Google Chat test space), with the fixtures above.
+
 ## A voice call shows and changes what its thread runs on (0.7.1, 2026-12-05)
 
 Automated:

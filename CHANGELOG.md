@@ -149,6 +149,34 @@
   reduced surface, the schedule, personal-skill, SSH-key and Composio-staging handlers refuse
   such a run themselves. A capability that fails verification keeps its tool list, so every call
   still answers with the reason it was rejected. `test/unvouched-run-standing.test.ts`.
+- Changing what one session runs on from the settings card now writes a `thread_setting_changed`
+  audit event on Microsoft Teams and Google Chat too, with Claude Code and with Codex: the
+  General card's **Apply to thread**, a card that saves one field at a time, the typed Google
+  Chat `/settings harness|license|model|effort …`, the Google Chat model dialog, and **Follow
+  channel default**, which logged nothing until now. The row names the session, the account,
+  the door (`menu`), the surface (`teams_settings`, `googlechat_settings` or
+  `googlechat_settings_dialog`) and each setting that moved with its value before and after. It
+  is written next to `thread_runtime_updated`, which stays as it was; a refusal and an Apply
+  that changes nothing write none. A conversation's default keeps its one `channel_meta_changed`
+  row, and an Apply that saves the default and access settings together is still one write.
+  What is stored, what the card says and every refusal text are unchanged. Two things are
+  refused that used to go through: a person whose access was removed is now also checked
+  directly before a session's rows are written, and a single field or a reset that finds other
+  values than it read is refused ("… changed. Reopen General before applying your changes.")
+  instead of overwriting them. The license a harness named with no license step starts on, a
+  selection the card did not change (a since-removed license in a session's list and the
+  session's recorded license move included) and the error a failed roster check throws (which
+  decides what Google Chat shows) are exactly as before.
+- Internal: the Teams and Google Chat settings engine writes harness, license, model and effort
+  through the settings layer (`src/platforms/msteams/settings-door.ts`). Three additions to the
+  layer for it: a conversation default that is cleared together with a model and an effort is
+  judged on the license it is handed to, no longer on the one it is leaving; a door may declare
+  that it judged the effort itself (`DoorPreserve.effortCheck: "door"`), which this engine does
+  because its form also counts the model a direct message takes from its template, and such an
+  effort is stored as handed over; and a door may declare that it resolved the selection itself
+  (`DoorPreserve.selection: "door"`), whose license list (the license to run on, then `any` or
+  the ones to move to) is stored as handed over instead of being read as a pick, because no
+  pick names "this license first, then any other".
 - A typed `/model`, `/license` or `/effort` that changes what a session runs on now writes one
   `thread_setting_changed` audit event (Microsoft Teams and Google Chat, and the Teams Model
   card's Apply; Claude Code and Codex alike): the session, who typed it, the door (`command`),

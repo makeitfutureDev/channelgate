@@ -187,7 +187,12 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   conversation and thread checks and acts as the account the person holds on the conversation's
   chat system; `src/web/activity-settings-panel.ts` is the browser side) and the Gemini voice's
   `read_settings` / `change_setting` (`src/gateway/voice/settings-tools.ts`, the voice door:
-  the thread the call is in, as the account the conversation service admitted) go through the layer;
+  the thread the call is in, as the account the conversation service admitted) and the Teams and
+  Google Chat settings engine (`src/platforms/msteams/settings-door.ts`, the menu door:
+  `settings-general.js` still reads the card, resolves the selection and words its refusals, a
+  session's rows are written by `changeSettings`, and a conversation's default is planned with
+  `prepareSettingsChange` and written inside the engine's own audited `ctx.patch`, so an Apply
+  with access settings stays one write) go through the layer;
   every other door still writes through its own code until its slice re-points it. The layer never calls `isAuthorized` and imports no chat
   system, nothing from `src/web/` and nothing from `src/mcp/`. A new setting is a definition and
   its writer's plan; a new door is a `DoorContext`, never a second copy of a rule.

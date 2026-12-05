@@ -560,6 +560,101 @@ test("a conversation's default through a menu and the admin page; the doors that
   assert.deepEqual(threadRows(at.slug, "root"), {});
 });
 
+test("clearing a conversation's default judges the model and effort sent with it on the license it is handed to", async () => {
+  // The gateway runs Claude Code; the conversation named Codex. One form clears that and names a
+  // Claude model and effort: they belong to the license the conversation follows from then on.
+  reset();
+  const at = await fx.channel();
+  await patchChannelMeta(at.slug, { engine: "codex", model: "gpt-6-sol", effort: "ultra" });
+  const named = { ...at, meta: (await getChannelMeta(at.slug)) as Loose };
+  const cleared = await changeSettings({ scope: "channel", target: named, changes: [{ key: RUNTIME_HARNESS, value: "" }, { key: RUNTIME_MODEL, value: "opus" }, { key: RUNTIME_EFFORT, value: "xhigh" }] }, menu());
+  assert.equal(cleared.ok, true, JSON.stringify(cleared));
+  const after = (await getChannelMeta(at.slug)) as Loose;
+  assert.deepEqual([after.engine, after.licensePool, after.model, after.effort], ["", "", "opus", "xhigh"]);
+  // A model of the license it is leaving is still refused, and nothing is written.
+  await patchChannelMeta(at.slug, { engine: "codex", model: "", effort: "" });
+  const again = { ...at, meta: (await getChannelMeta(at.slug)) as Loose };
+  assert.deepEqual(refusalOf(await changeSettings({ scope: "channel", target: again, changes: [{ key: RUNTIME_HARNESS, value: "" }, { key: RUNTIME_MODEL, value: "gpt-6-sol" }] }, menu())).detail, { kind: "model-usage" });
+  assert.equal(((await getChannelMeta(at.slug)) as Loose).engine, "codex");
+});
+
+test("a door that judged the effort itself has it stored as judged, at both levels; every other check still runs", async () => {
+  // The default Codex model takes no "none"; the door judged it on the model that will run (a
+  // direct message's template names it, which this layer's own check does not read).
+  reset();
+  saveSettings({ defaultCodexModel: "gpt-6.2-sol" });
+  const judged = { effortCheck: "door" as const };
+  const at = await fx.channel();
+  await patchChannelMeta(at.slug, { engine: "codex", model: "", effort: "" });
+  const named = { ...at, meta: (await getChannelMeta(at.slug)) as Loose };
+  const none = [{ key: RUNTIME_MODEL, value: "" }, { key: RUNTIME_EFFORT, value: "none" }];
+  assert.equal(refusalOf(await changeSettings({ scope: "channel", target: named, changes: none }, menu())).detail?.kind, "effort-unknown");
+  assert.equal((await changeSettings({ scope: "channel", target: named, changes: none }, menu(judged))).ok, true);
+  const after = (await getChannelMeta(at.slug)) as Loose;
+  assert.deepEqual([after.engine, after.model, after.effort], ["codex", "", "none"]);
+  // The model is still the layer's to refuse.
+  const stored = { ...at, meta: after };
+  assert.deepEqual(refusalOf(await changeSettings({ scope: "channel", target: stored, changes: [{ key: RUNTIME_MODEL, value: "opus" }, { key: RUNTIME_EFFORT, value: "none" }] }, menu(judged))).detail, { kind: "model-usage" });
+
+  const thread = session({ engine: "codex", licensePool: "" });
+  assert.equal(refusalOf(await changeThread(thread, [{ key: RUNTIME_EFFORT, value: "none" }])).detail?.kind, "effort-unknown");
+  assert.equal((await changeThread(thread, [{ key: RUNTIME_EFFORT, value: "none" }], judged)).ok, true);
+  assert.deepEqual(threadRows(thread.slug, "root"), { effort: "none" });
+  reset();
+});
+
+test("a door that resolved the selection itself has it stored as handed over, at both levels; without it the same values are a pick", async () => {
+  // The gateway runs an added license, then any other of the harness: a selection no pick names,
+  // because "any" alone starts on the harness's own license.
+  reset();
+  const spare = signedInLicense("Spare");
+  const resolved = { selection: "door" as const, engineCheck: "door" as const };
+  const handed = [{ key: RUNTIME_HARNESS, value: "codex" }, { key: RUNTIME_LICENSE, value: [spare.id, "any"] }];
+  const thread = session();
+  // As a pick, "any" is not a license to move to.
+  assert.equal(refusalOf(await changeThread(thread, handed)).code, "invalid");
+  assert.equal((await changeThread(thread, handed, resolved)).ok, true);
+  assert.deepEqual(threadRows(thread.slug, "root"), { engine: spare.id, license_pool: "any" });
+  const at = await fx.channel();
+  const named = { ...at, meta: (await getChannelMeta(at.slug)) as Loose };
+  assert.equal((await changeSettings({ scope: "channel", target: named, changes: handed }, menu(resolved))).ok, true);
+  const after = (await getChannelMeta(at.slug)) as Loose;
+  assert.deepEqual([after.engine, after.licensePool], [spare.id, "any"]);
+
+  // "Any" beside the only license of a harness stays "any": a pick would store none.
+  reset();
+  const one = session();
+  const any = [{ key: RUNTIME_HARNESS, value: "codex" }, { key: RUNTIME_LICENSE, value: ["codex", "any"] }];
+  assert.equal((await changeThread(one, [{ key: RUNTIME_HARNESS, value: "codex" }, { key: RUNTIME_LICENSE, value: ["any"] }])).ok, true);
+  assert.deepEqual(threadRows(one.slug, "root"), { engine: "codex" });
+  assert.equal((await changeThread(one, any, resolved)).ok, true);
+  assert.deepEqual(threadRows(one.slug, "root"), { engine: "codex", license_pool: "any" });
+
+  // A selection the session already holds is written back as stored: a license that was since
+  // removed stays in its list, and the license move recorded under the pin stays with it.
+  const kept = session();
+  seed(kept.slug, "root", { engine: "codex", licensePool: ["codex-lic-deadbeef"] });
+  (getDb() as unknown as { prepare(sql: string): { run(...args: unknown[]): unknown } }).prepare("INSERT INTO thread_overrides(slug, thread_key, kind, value) VALUES(?, ?, 'selection_move', ?)").run(kept.slug, "root", "moved");
+  const same = [{ key: RUNTIME_HARNESS, value: "codex" }, { key: RUNTIME_LICENSE, value: ["codex", "codex-lic-deadbeef"] }, { key: RUNTIME_MODEL, value: "gpt-6.2-sol" }];
+  const moved = await changeThread(kept, same, resolved);
+  assert.deepEqual(moved.ok && moved.changed.map((outcome) => outcome.key), [RUNTIME_MODEL]);
+  assert.deepEqual(threadRows(kept.slug, "root"), { engine: "codex", license_pool: '["codex-lic-deadbeef"]', model: "gpt-6.2-sol", selection_move: "moved" });
+
+  // What is handed over must still be a license; no harness follows the level above, as ever.
+  assert.equal(refusalOf(await changeThread(kept, [{ key: RUNTIME_HARNESS, value: "codex" }, { key: RUNTIME_LICENSE, value: ["nothing-registered"] }], resolved)).code, "invalid");
+  assert.equal((await changeThread(kept, [{ key: RUNTIME_HARNESS, value: "" }, { key: RUNTIME_MODEL, value: "" }], resolved)).ok, true);
+  assert.deepEqual(threadRows(kept.slug, "root"), {});
+});
+
+test("an effort the door judged itself is stored in the letters it was handed over in", async () => {
+  reset();
+  const at = session({ engine: "codex", licensePool: "" });
+  assert.equal((await changeThread(at, [{ key: RUNTIME_EFFORT, value: "HIGH" }])).ok, true);
+  assert.deepEqual(threadRows(at.slug, "root"), { effort: "high" });
+  assert.equal((await changeThread(at, [{ key: RUNTIME_EFFORT, value: "HIGH" }], { effortCheck: "door" })).ok, true);
+  assert.deepEqual(threadRows(at.slug, "root"), { effort: "HIGH" });
+});
+
 // ── The typed commands as a door ──────────────────────────────────────────────────────────────
 test("a typed /model, /license or /effort writes one `thread_setting_changed` row; a read or a refusal writes none", async () => {
   const { work, spare } = severalLicenses();

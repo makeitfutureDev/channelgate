@@ -1,5 +1,67 @@
 # ChannelGate — Features
 
+## The Teams and Google Chat settings card changes harness, license, model and effort through the settings layer (0.7.1, 2026-12-05)
+
+- **What moved.** Everything the Microsoft Teams and Google Chat settings engine writes about
+  what a conversation or one session runs on now goes through the settings layer
+  (`src/gateway/settings/`): the General card's **Apply to thread** and **Apply to channel**, a
+  card that saves one field at a time, the typed Google Chat `/settings [thread|channel]
+  harness|license|model|effort <value>`, the Google Chat model dialog and **Follow channel
+  default**. The engine is one door of the layer (`src/platforms/msteams/settings-door.ts`,
+  door `menu`). It works the same with Claude Code and with Codex: no harness starts for a
+  settings change. Slack's wizard and the admin dashboard move in their own slices.
+- **New: a session's change is audited with its values.** Every such change to one session
+  writes one `thread_setting_changed` event: the conversation, the session (`thread`), the
+  account (the event's author), door `menu`, the surface as source (`teams_settings`,
+  `googlechat_settings`, `googlechat_settings_dialog`) and one entry per setting that moved
+  (`runtime.harness`, `runtime.license`, `runtime.model`, `runtime.effort`) with its value
+  before and after. **Follow channel default** wrote no event at all until now. The engine's
+  own `thread_runtime_updated` row (which names fields, not values) is still written, after the
+  new one. A refusal and an Apply that changes nothing write neither.
+- **A conversation's default is written as before.** One `channel_meta_changed` row with the
+  changed keys and the engine's `channel_runtime_updated` row. An Apply that saves the default
+  together with access settings is still ONE store write and one audit row: the layer plans the
+  change and supplies the runtime keys inside the engine's own audited write.
+- **Unchanged.** The stored fields and session rows, every notice and every refusal text
+  (`test/platform-runtime-doors-characterization.test.ts`, recorded from the previous
+  implementation before the move; the only addition to it is the new event). When one Apply
+  carries both an invalid access change and an invalid model or effort, the card may now name
+  the model or effort first: the runtime half is checked before the write begins. A change is still saved while the session works and applies to its next turn; an
+  effort is kept while it fits the model that will run; who may change what is as it was.
+- **Refused earlier than before.** The layer repeats the engine's admission (the roster check,
+  then the conversation's access as stored) when it plans a change and again directly before a
+  session's rows are written, so a person whose access was removed after the card opened is
+  refused at the write, in the same words. A single field and a reset used to overwrite whatever
+  was stored; they are now refused as changed when the stored values are no longer the ones the
+  change was read on, like the combined Apply always was.
+- **More roster checks per Apply.** Two more for a session's change, one more for a
+  conversation's default. Nothing a person sees; a chat system's member lookup runs that often.
+- **The selection is the engine's own, stored as it resolved it.** The engine still turns a
+  submitted harness and license step into the license to start on and the licenses beside it,
+  and hands that result to the layer, which stores it as handed over (`selection: door`) and
+  never resolves it a second time. So a harness named with no license step still takes over the
+  selection of the level above exactly: the gateway's or a direct message template's added
+  license first with *Any license* beside it, and *Any license* stays "any" where the harness
+  has one license today. A selection the card did not change is written back as stored: a
+  license that was removed since stays in a session's list, and the license move recorded under
+  the session's pin stays with it. An effort a card action carries in capitals is stored as
+  sent.
+- **Errors arrive as they were thrown.** When the roster check fails inside the layer's
+  admission, the engine's caller receives that very error. Google Chat decides by the error what
+  a person may read: the roster check's own refusal ("Google Chat space membership could not be
+  confirmed.") is shown, a failed request to the chat system is answered with the general
+  "Reopen the controls or retry…" text and its message never reaches the conversation. An error
+  that is no refusal and was thrown inside the layer is marked (`code: settings_write_failed`),
+  so Google Chat keeps it to itself; Teams shows the message, as it always did.
+- **Kept differences, named.** The door's `DoorPreserve` lists what this engine does where
+  other doors do something else: `whenBusy: next-turn`, `effortKeep: model`, `modelCheck:
+  belongs`, `staleModelList`, and three things the engine does itself before the layer so each
+  refusal keeps its place and words and what is stored stays what it stored (`engineCheck:
+  door`, `effortCheck: door`, `selection: door`). The owner
+  decisions on who may change a default, on a working session and on one model and effort rule
+  for every door are not applied here.
+  → TEST-PLAN: The Teams and Google Chat settings card through the settings layer.
+
 ## Typed `/model`, `/license` and `/effort` on every chat system, for a session and for the conversation's default (0.7.1, 2026-12-05)
 
 One grammar on Slack, Microsoft Teams and Google Chat, with Claude Code and with Codex (the
@@ -256,7 +318,8 @@ commands start no harness):
 - **Recorded limit of this slice.** Slack answers `/model` with its wizard and has no typed
   `/license` or `/effort`, so no Slack action writes the new row yet (since changed: Slack serves
   the typed grammar, see the section above). Slack's wizard, the Teams
-  General card and the Google Chat model dialog keep their own `thread_runtime_updated` row; the
+  General card and the Google Chat model dialog keep their own `thread_runtime_updated` row
+  (since changed for the Teams and Google Chat card and dialog: they write both rows); the
   `claude` / `codex` directive (which writes no row) and the harness-switch card are unchanged.
   Each moves to the settings layer in its own slice, and then writes this row.
 - **Nothing else changed for the three commands.** Every answer, every refusal text and every
