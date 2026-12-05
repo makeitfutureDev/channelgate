@@ -13,7 +13,7 @@
 import { chatAction, chatButtons, chatCard, chatText } from "./cards.js";
 import { isThreadName } from "./api.js";
 import {
-  answerQuestionForm, isQuestionAction, postQuestionForm, questionCardAction,
+  answerQuestionForm, isQuestionAction, postQuestionForm, questionCardAction, settleQuestionForms,
   type AcceptQuestionContinuation, type QuestionContext, type QuestionSurface,
 } from "../question-forms.ts";
 import type { QuestionRecord } from "../../gateway/question-form.ts";
@@ -29,6 +29,7 @@ type Connector = {
   // The transport's durable intake of a submitted form (googlechat/transport.js).
   continueWithAnswers?: (run: { id: string; event: Json; threadKey: string; sessionKey: string }) => { accepted?: boolean; duplicate?: boolean } | null | undefined;
   askQuestions?: (context: QuestionContext, input: unknown) => Promise<QuestionRecord>;
+  settleQuestions?: (records: QuestionRecord[]) => Promise<void>;
 };
 interface CardEvent {
   conversationId: string; rawConversationId: string; userId: string; messageId: string; threadKey?: string; userResourceName?: string;
@@ -88,6 +89,9 @@ export function createGoogleChatQuestionControls({ connector, log = console }: {
   const post = (context: QuestionContext, input: unknown) => postQuestionForm(context, input, surface);
   // The gateway tool reaches the form through the live connector (src/platforms/googlechat.js).
   connector.askQuestions = post;
+  // Forms closed away from their card (a typed reply, /stop, /clear): the card says so.
+  connector.settleQuestions = (records) => settleQuestionForms(records, surface,
+    (error) => log.warn?.(`[googlechat] question card could not be updated: ${(error as Error)?.message || error}`));
 
   // `event` is the verified, normalized click (controls.onCard has already checked its space,
   // message and thread names); `action` and `data` its parsed card values.

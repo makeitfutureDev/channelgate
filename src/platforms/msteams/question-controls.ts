@@ -8,7 +8,7 @@
 // renders, decodes and delivers. The clicker and the conversation come from the verified invoke
 // (interactions.js), never from the card's data, which names the durable record only.
 import {
-  QUESTION_CANCEL_ACTION, answerQuestionForm, isQuestionAction, postQuestionForm, questionCardAction,
+  QUESTION_CANCEL_ACTION, answerQuestionForm, isQuestionAction, postQuestionForm, questionCardAction, settleQuestionForms,
   type AcceptQuestionContinuation, type QuestionContext, type QuestionSurface,
 } from "../question-forms.ts";
 import type { QuestionRecord } from "../../gateway/question-form.ts";
@@ -28,6 +28,7 @@ type Connector = {
   // The transport's durable intake of a submitted form (msteams/transport.js).
   continueWithAnswers?: (run: { id: string; inbound: unknown; sessionKey: string; serviceUrl?: string }) => { accepted?: boolean; duplicate?: boolean } | null | undefined;
   askQuestions?: (context: QuestionContext, input: unknown) => Promise<QuestionRecord>;
+  settleQuestions?: (records: QuestionRecord[]) => Promise<void>;
 };
 
 const block = (text: string, extra: Record<string, unknown> = {}) => ({ type: "TextBlock", text, wrap: true, ...extra });
@@ -90,6 +91,9 @@ export function createTeamsQuestionControls({ connector, log = console }: { conn
   const post = (context: QuestionContext, input: unknown) => postQuestionForm(context, input, surface);
   // The gateway tool reaches the form through the live connector (src/platforms/msteams.js).
   connector.askQuestions = post;
+  // Forms closed away from their card (a typed reply, /stop, /clear): the card says so.
+  connector.settleQuestions = (records) => settleQuestionForms(records, surface,
+    (error) => log.warn?.(`[msteams] question card could not be updated: ${(error as Error)?.message || error}`));
 
   async function onAction(interaction: Interaction, { respond }: { respond: Respond }) {
     // The continuation is the requester's own message: their name and the conversation's kind are

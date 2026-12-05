@@ -154,6 +154,37 @@ export function acceptQuestionAnswers(id, revision, accept) {
   }
 }
 
+// A typed reply answers pending forms too (Teams, Google Chat; Slack's twin is
+// active-runs.js acceptQuestionReply, which also owns its durable run row). The reply is already
+// in its transport's durable intake, so retiring is the whole step: every still-pending form of
+// `records` closes as answered in the thread, in one transaction, and names the reply that closed
+// it so that reply's one re-run after a restart finds the same forms. A form that was submitted or
+// cancelled meanwhile is left as it is. → the retired records.
+export function retireQuestionsForReply(records, replyId = "") {
+  const db = getDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const retired = [];
+    for (const snapshot of records) {
+      const current = getQuestion(snapshot.id);
+      if (!current || current.status !== "pending") continue;
+      retired.push(updateQuestion(current.id, current.revision, { status: "cancelled", answeredInThread: true, ...(replyId ? { replyMessageId: replyId } : {}) }));
+    }
+    db.exec("COMMIT");
+    return retired;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+export function listQuestionsRetiredByReply({ channelId, threadKey, authorId, replyId }) {
+  if (!replyId) return [];
+  return getDb().prepare("SELECT data FROM question_requests WHERE channel_id = ? AND thread_key = ? AND author_id = ? AND status = 'cancelled' ORDER BY updated_ms")
+    .all(channelId, threadKey, authorId).map((r) => fromJson(r.data, null))
+    .filter((r) => r && r.answeredInThread === true && r.replyMessageId === replyId);
+}
+
 export function cancelPendingQuestions(context) {
   return listPendingQuestions(context).map((r) => updateQuestion(r.id, r.revision, { status: "cancelled" }));
 }

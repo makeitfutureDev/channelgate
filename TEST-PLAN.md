@@ -22053,6 +22053,14 @@ conversation's request named in the card data, a forged id, a different card mes
 Chat), a requester who left the conversation, an unreadable roster, a revoked approval. Closing:
 Cancel, a session stop, a card that could not be posted, and a continuation naming a request that
 was never submitted (`question-mismatch`). An intake that throws leaves the request pending.
+A typed reply, on each transport: the requester's message retires their pending form (`cancelled`
+with `answeredInThread`), the card is replaced with "Continued with your reply in the thread",
+the turn's text starts with the question context and the saved draft, a re-run of that reply gets
+the same context, different questions are then posted instead of refused, and a late Submit on
+the old card queues no `question:<id>` event; another member's message retires nothing; `/stop`
+replaces the pending card with "Questions cancelled". Teams also submits the largest allowed form
+(20 written answers of 2,000 three-byte characters) while a 21 KB payload of another card is
+still refused.
 Registration: the tool appears for Slack, Teams and Google Chat over the HTTP endpoint in a
 person's foreground turn in a real thread, and not for another origin, an untrusted principal, a
 synthetic thread key, a Teams schedule, or Google Chat over Pub/Sub; its
@@ -22086,6 +22094,20 @@ chat; the private Google Chat QA space on the HTTP endpoint connection.
   gateway, then submit. Pass: the continuation runs once. New thread, same request; send `/stop`
   in that thread, then press *Submit answers*. Pass: the card shows "Questions cancelled" and
   nothing runs.
+- [ ] QF-TEAMS-07 (Claude and Codex). New thread, same request. With the card waiting, reply in
+  the thread `@<app> yes to the timeline, invite Sales, the project is Atlas-QA` instead of using
+  the card. Pass: the card is replaced by "Continued with your reply in the thread" with no
+  buttons; one turn runs and drafts from the typed answers. Then send `@<app> ask me with a form
+  which format I want (PDF or Word)`. Pass: a new card is posted (no "already has pending
+  questions" refusal). Press the first card where the client still shows it: nothing runs.
+- [ ] QF-TEAMS-08 (Claude and Codex). New thread, same request; send `/stop` in that thread and
+  do not touch the card. Pass: within a few seconds the card itself shows "Questions cancelled"
+  with no inputs or buttons.
+- [ ] QF-TEAMS-09 (Claude and Codex). Ask `@<app> ask me ten free-text questions about the
+  project in one form`, paste about 1,900 characters into every answer and submit. Pass: "Answers
+  submitted" and one continuation turn; no "Invalid card action" error. If Teams itself refuses
+  the click before it reaches the gateway, record the size at which it does: that is a client
+  limit to add to FEATURES.md.
 - [ ] QF-TEAMS-05 (Claude and Codex). In the QA bot's personal Teams chat send the request of
   QF-TEAMS-01 without a mention. Pass: the card appears in the chat; submitting continues in the
   same session (the draft refers to the earlier request).
@@ -22103,6 +22125,9 @@ chat; the private Google Chat QA space on the HTTP endpoint connection.
 - [ ] QF-GCHAT-03 (Claude and Codex). New thread, same request by Apps; as another member press
   *Submit answers*. Pass: only that member sees "Only the person these questions were asked of
   can answer them."; the card is unchanged; nothing runs.
+- [ ] QF-GCHAT-05 (Claude and Codex). Repeat QF-TEAMS-07 and QF-TEAMS-08 in new threads of the
+  Google Chat QA space. Pass: the same outcomes; the retired or stopped card is replaced for
+  everyone in the thread.
 - [ ] QF-GCHAT-04 (Claude and Codex). Switch the Google Chat connection to Pub/Sub and send the
   request of QF-TEAMS-01 in a new thread. Pass: the agent asks its questions as ordinary text;
   no card; the channel's `gateway-usage` skill has no `references/questions.md`. Switch back to

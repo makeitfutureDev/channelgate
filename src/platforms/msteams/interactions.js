@@ -2,6 +2,11 @@
 import { messageCard, ADAPTIVE_CARD_TYPE } from "./cards.js";
 import { splitConversationId } from "./activity.js";
 import { isConversationId, validateServiceUrl } from "./api.js";
+import { isQuestionAction } from "../question-forms.ts";
+import { CUSTOM_ANSWER_CHARS } from "../../gateway/question-form.ts";
+// The largest form `ask_questions` allows (gateway/questions.js): 20 written answers of
+// CUSTOM_ANSWER_CHARS, at up to three bytes a character, plus the choices and the record's id.
+const QUESTION_FORM_DATA_BYTES = 20 * CUSTOM_ANSWER_CHARS * 3 + 8_192;
 const SCOPES = new Set(["thread", "conversation", "channel", "user", "gateway", "once", "always", "forever"]);
 const RESERVED = new Set(["__proto__", "prototype", "constructor", "actorId", "userId", "senderId", "conversationId", "tenantId", "serviceUrl", "aadObjectId"]);
 const plain = value => value && typeof value === "object" && !Array.isArray(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value));
@@ -36,9 +41,12 @@ export function normalizeTeamsInteraction(activity) {
   const execute = activity.type === "invoke" && activity.name === "adaptiveCard/action";
   if (activity.type === "invoke" && !execute && !["task/fetch", "task/submit", "composeExtension/submitAction"].includes(activity.name)) throw new Error("Unsupported Teams invoke action");
   const supplied = execute ? value.action?.data : value.data && plain(value.data) ? value.data : value;
-  if (!plain(supplied) || Buffer.byteLength(JSON.stringify(supplied)) > 16_384) throw new Error("Invalid card form data");
+  if (!plain(supplied)) throw new Error("Invalid card form data");
   const verb = execute ? value.action?.verb || supplied.cgAction : supplied.cgAction;
   if (typeof verb !== "string" || !/^[a-z][a-z0-9_.-]{0,79}$/.test(verb)) throw new Error("Invalid card action");
+  // A question form is the one card whose inputs are long by design: its largest allowed form must
+  // be submittable. Every other card keeps the small bound.
+  if (Buffer.byteLength(JSON.stringify(supplied)) > (isQuestionAction(verb) ? QUESTION_FORM_DATA_BYTES : 16_384)) throw new Error("Invalid card form data");
   if (execute && value.action.type !== "Action.Execute" && value.action.type !== "Action.Submit") throw new Error("Unsupported card action type");
   const data = {};
   for (const [key, item] of Object.entries(supplied)) {

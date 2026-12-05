@@ -24,8 +24,8 @@
 // `scheduledQuestionForms` capability).
 import { assertQuestionAccess } from "../gateway/question-access.js";
 import {
-  acceptQuestionAnswers, bindQuestionMessage, createQuestion, formatQuestionAnswers, getQuestion, missingQuestionAnswers,
-  saveQuestionAnswers, updateQuestion,
+  acceptQuestionAnswers, bindQuestionMessage, createQuestion, formatQuestionAnswers, getQuestion, listPendingQuestions,
+  listQuestionsRetiredByReply, missingQuestionAnswers, retireQuestionsForReply, saveQuestionAnswers, updateQuestion,
 } from "../gateway/questions.js";
 import {
   QUESTION_FORM_CANCEL, QUESTION_FORM_SUBMIT, questionAnswersFromSubmission, questionFormIntent, questionFormNotice, type QuestionRecord,
@@ -92,6 +92,32 @@ export async function postQuestionForm(context: QuestionContext, input: unknown,
     }
     return record;
   } finally { release(); }
+}
+
+// A settled form's shared card is replaced with its outcome. Best effort: every record here is
+// already terminal, and a card that could not be replaced answers "already submitted or cancelled".
+export async function settleQuestionForms(records: QuestionRecord[] | null | undefined, surface: QuestionSurface, warn: (error: unknown) => void = () => {}): Promise<void> {
+  await Promise.all((records || []).filter((record) => record?.messageTs).map((record) =>
+    Promise.resolve().then(() => surface.settle(record, questionFormNotice(record))).catch(warn)));
+}
+
+// The requester typed a reply while their form was up: that reply is the answer (Slack's rule,
+// src/slack/message-pipeline.js). Their pending forms in this session close as answered in the
+// thread before the turn runs, so the next `ask_questions` is not refused and a late click on the
+// old card continues nothing. → the forms to settle and the context the turn's prompt is given
+// (the same wording as Slack). `rerun`: this reply's one re-run after a restart, whose forms the
+// interrupted run already retired.
+export function retireQuestionFormsForReply({ conversationId, sessionKey, authorId, replyId = "", rerun = false }: {
+  conversationId: string; sessionKey: string; authorId: string; replyId?: string; rerun?: boolean;
+}): { retired: QuestionRecord[]; context: string } {
+  const scope = { channelId: conversationId, threadKey: sessionKey, authorId };
+  const open = (listPendingQuestions as (scope: object) => QuestionRecord[])(scope).filter((record) => !record.sessionThreadKey);
+  const retired = open.length ? retireQuestionsForReply(open, replyId) as QuestionRecord[] : [];
+  const answered = [...(rerun ? listQuestionsRetiredByReply({ ...scope, replyId }) as QuestionRecord[] : []).filter((record) => !retired.some((item) => item.id === record.id)), ...retired];
+  if (!answered.length) return { retired, context: "" };
+  const snapshot = answered.map(({ title, questions, answers }) => ({ title, questions, draftAnswers: answers }));
+  return { retired, context: "The user replied in the thread while these questions were pending. The following JSON is question context; draft answers are not submitted answers. Interpret the user's message below and do not assume unanswered questions are resolved.\n" +
+    JSON.stringify(snapshot) + "\n\nUser's reply:\n" };
 }
 
 export interface QuestionFormAnswer {

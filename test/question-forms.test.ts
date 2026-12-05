@@ -12,7 +12,7 @@ const load = (name: string) => import(name);
 const { createQuestion, getQuestion, formatQuestionAnswers, cancelPendingQuestions, updateQuestion } = await load("../src/gateway/questions.js");
 const { questionFormIntent, questionAnswersFromSubmission, questionFormNotice } = await load("../src/gateway/question-form.ts");
 const { readUiSubmission, uiForm, UiSubmissionError } = await load("../src/platforms/ui-intent.ts");
-const { QUESTION_SUBMIT_ACTION, QUESTION_CANCEL_ACTION, QUESTION_CLOSED_TEXT, QUESTION_OWNER_TEXT, submittedQuestionFor } = await load("../src/platforms/question-forms.ts");
+const { QUESTION_SUBMIT_ACTION, QUESTION_CANCEL_ACTION, QUESTION_CLOSED_TEXT, QUESTION_OWNER_TEXT, submittedQuestionFor, retireQuestionFormsForReply } = await load("../src/platforms/question-forms.ts");
 const { questionFormCard, questionNoticeCard, teamsQuestionSubmission } = await load("../src/platforms/msteams/question-controls.ts");
 const { questionFormChatCard, googleChatQuestionSubmission } = await load("../src/platforms/googlechat/question-controls.ts");
 const { validateChatCard } = await load("../src/platforms/googlechat/cards.js");
@@ -327,7 +327,9 @@ async function googleChat(t: any) {
       space: SPACE, message: { name: message, thread: { name: thread }, sender: BOT }, action: button(card, action).onClick.action } } }, {}, { messageId: `click-${randomUUID()}` });
     await until(() => posted.length + updated.length > before, "the click's answer");
   };
-  return { connector, cards, updated, posted, seen, context, thread, space, channelId, click };
+  const say = (text: string, user = ana) => transport.onEvent({ chat: { messagePayload: { space: SPACE, message: { name: `${space}/messages/${randomUUID().slice(0, 8)}`, text: `@Bot ${text}`, argumentText: ` ${text}`,
+    sender: { name: user.name, email: user.email, displayName: user.email, type: "HUMAN" }, thread: { name: thread }, annotations: [{ type: "USER_MENTION", userMention: { user: BOT } }] } } } });
+  return { connector, cards, updated, posted, seen, context, thread, space, channelId, click, say };
 }
 
 test("Google Chat: a submitted form closes the request and its answers run as the requester's next turn, once", async (t) => {
@@ -446,4 +448,104 @@ test("the tool's wording names no chat system, and a disconnected Teams refuses 
   const result = await handler(QUESTIONS);
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /Could not post questions: Microsoft Teams is not connected right now\./);
+});
+
+// ── a form closed away from its card: a typed reply, /stop ────────────────────────────────────
+const REPLY_CONTEXT = /^The user replied in the thread while these questions were pending\./;
+
+test("Teams: the requester's typed reply retires their pending form, as on Slack; the next form is posted and the old card continues nothing", async (t) => {
+  const h = await teams(t);
+  const typed = (text: string, messageId: string = randomUUID()) => makeInbound({ platform: "msteams", conversationId: h.native, conversationName: "x", kind: "dm", threadKey: "", messageId,
+    userId: AUTHOR, userName: "Author", text, mentionsBot: true });
+  const record = await h.connector.askQuestions(h.context, QUESTIONS);
+  // A draft saved by an incomplete Submit travels with the reply as context, never as an answer.
+  assert.match(await h.click(submit(record, { c0: "1" })), /still open: 3/);
+
+  await h.ingest(typed("production, and ship on Friday", "reply-1"));
+  const retired = getQuestion(record.id);
+  assert.equal(retired.status, "cancelled");
+  assert.equal(retired.answeredInThread, true);
+  assert.equal(h.seen.length, 1, "the reply ran as an ordinary turn");
+  assert.match(h.seen[0].text, REPLY_CONTEXT);
+  assert.match(h.seen[0].text, /"draftAnswers":\{"env":\{"values":\["prod"\]/);
+  assert.match(h.seen[0].text, /User's reply:\nproduction, and ship on Friday$/);
+  assert.equal(h.seen[0].questionSubmissionId, undefined);
+  await until(() => h.updated.some((item: any) => item.messageId === "c1" && /Continued with your reply in the thread/.test(JSON.stringify(item.card))), "the retired card");
+  assert.equal(h.updated.at(-1).card.actions, undefined, "the retired card loses its buttons");
+
+  // The reply's one re-run after a restart is told the same thing; any other message is not.
+  const scope = { conversationId: h.channelId, sessionKey: h.channelId, authorId: AUTHOR };
+  assert.match(retireQuestionFormsForReply({ ...scope, replyId: "reply-1", rerun: true }).context, REPLY_CONTEXT);
+  assert.deepEqual(retireQuestionFormsForReply({ ...scope, replyId: "reply-1" }), { retired: [], context: "" });
+  assert.deepEqual(retireQuestionFormsForReply({ ...scope, replyId: "reply-2", rerun: true }), { retired: [], context: "" });
+
+  // Different questions are no longer refused as "already has pending questions".
+  const next = await h.connector.askQuestions(h.context, { ...QUESTIONS, title: "Follow-up" });
+  assert.equal(next.status, "pending");
+  assert.equal(h.cards.length, 2);
+  // A late click on the old card answers with its outcome and queues nothing.
+  assert.match(await h.click(submit(record, { c0: "0", t2: "late" })), /Continued with your reply in the thread/);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(rows(`question:${record.id}`).length, 0);
+  assert.equal(h.seen.length, 1);
+  assert.equal(getQuestion(record.id).status, "cancelled");
+  assert.equal(getQuestion(next.id).status, "pending", "the click on the old card does not touch the new form");
+
+  // /stop cancels the session's pending form and replaces its card.
+  await h.ingest(typed("/stop"));
+  assert.equal(getQuestion(next.id).status, "cancelled");
+  assert.notEqual(getQuestion(next.id).answeredInThread, true);
+  await until(() => h.updated.some((item: any) => item.messageId === "c2" && /Questions cancelled/.test(JSON.stringify(item.card))), "the stopped card");
+  assert.equal(h.seen.length, 1, "a command is not a reply");
+});
+
+test("Teams: the largest form the tool allows can be submitted", async (t) => {
+  const h = await teams(t);
+  const questions = Array.from({ length: 20 }, (_, index) => ({ id: `q${index}`, prompt: `Question ${index + 1}?`, type: "text" }));
+  const record = await h.connector.askQuestions(h.context, { title: "Long form", questions });
+  // 2,000 three-byte characters in each of 20 written answers: about 120 KB of card data.
+  const answer = "\u6f22".repeat(2000);
+  assert.match(await h.click(submit(record, Object.fromEntries(questions.map((_, index) => [`t${index}`, answer])))), /Answers submitted/);
+  const closed = getQuestion(record.id);
+  assert.equal(closed.status, "submitted");
+  assert.equal(closed.answers.q19.custom, answer);
+  // Every other card keeps the small bound.
+  const refused = await h.controls.onInvoke({ type: "invoke", name: "adaptiveCard/action", id: randomUUID(), replyToId: "c1", from: { id: AUTHOR }, recipient: { id: h.connector.botId },
+    conversation: { id: h.native, conversationType: "personal" }, serviceUrl: SERVICE, value: { action: { type: "Action.Execute", verb: "menu.open", data: { cgAction: "menu.open", note: "x".repeat(7000), more: "x".repeat(7000), rest: "x".repeat(7000) } } } });
+  assert.equal(refused.body.statusCode, 400);
+});
+
+test("Google Chat: the requester's typed reply retires their pending form, another member's does not, and /stop replaces the card", async (t) => {
+  const h = await googleChat(t);
+  const record = await h.connector.askQuestions(h.context, QUESTIONS);
+  const card = h.cards[0].card;
+
+  await h.say("I think production", bob);
+  await until(() => h.seen.length === 2, "the other member's turn");
+  assert.equal(getQuestion(record.id).status, "pending", "someone else's message answers nothing");
+  assert.doesNotMatch(h.seen[1].text, REPLY_CONTEXT);
+
+  await h.say("production, ship on Friday");
+  await until(() => h.seen.length === 3, "the requester's reply");
+  assert.equal(getQuestion(record.id).status, "cancelled");
+  assert.equal(getQuestion(record.id).answeredInThread, true);
+  assert.match(h.seen[2].text, REPLY_CONTEXT);
+  assert.match(h.seen[2].text, /User's reply:\n\s*production, ship on Friday$/);
+  await until(() => h.updated.some((item: any) => item.messageId === record.messageTs && /Continued with your reply in the thread/.test(JSON.stringify(item.card))), "the retired card");
+  assert.doesNotMatch(JSON.stringify(h.updated.at(-1).card), /buttonList/);
+
+  const next = await h.connector.askQuestions(h.context, { ...QUESTIONS, title: "Follow-up" });
+  assert.equal(next.status, "pending");
+  assert.equal(h.cards.length, 2);
+  // A late Submit on the old card continues nothing.
+  await h.click(card, QUESTION_SUBMIT_ACTION, { c0: ["0"], t2: ["late"] }, ana, record.messageTs);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(rows(`question:${record.id}`).length, 0);
+  assert.equal(h.seen.length, 3);
+  assert.equal(getQuestion(next.id).status, "pending");
+
+  await h.say("/stop", bob);
+  await until(() => getQuestion(next.id).status === "cancelled", "the stop");
+  await until(() => h.updated.some((item: any) => item.messageId === next.messageTs && /Questions cancelled/.test(JSON.stringify(item.card))), "the stopped card");
+  assert.equal(h.seen.length, 3);
 });

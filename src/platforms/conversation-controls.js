@@ -63,7 +63,7 @@ export function createConversationControls() {
     },
     // `picked` is the license step a native picker already ran for the harness its /model names
     // ({ license: "any" | id, also: [ids] }); typed text has no such step.
-    async command({ message, sessionKey, slug, meta, authorIsAdmin, reply, pendingForSession = null, cancelPendingForSession = null, picked = null }) {
+    async command({ message, sessionKey, slug, meta, authorIsAdmin, reply, pendingForSession = null, cancelPendingForSession = null, settleQuestions = null, picked = null }) {
       // Reaction target text is content, never a second user's administrative command.
       const reactionStop = message.trigger === 'reaction' && message.reactionAction === 'stop';
       if (message.trigger === 'reaction' && !reactionStop) return false;
@@ -92,8 +92,10 @@ export function createConversationControls() {
           // A message waiting on its harness-switch card is this session's work too: its card
           // answers "already used, stopped, or expired" from here on.
           // So is an unanswered question form: its card answers "already submitted or cancelled".
-          const waiting = harnessSwitchChoices.discardSession(message.conversationId, sessionKey)
-            + cancelPendingQuestions({ channelId: message.conversationId, threadKey: sessionKey }).length;
+          // The cancel is durable first; replacing each card with "Questions cancelled" is best effort.
+          const questions = cancelPendingQuestions({ channelId: message.conversationId, threadKey: sessionKey });
+          if (questions.length) void Promise.resolve().then(() => settleQuestions?.(questions)).catch(() => {});
+          const waiting = harnessSwitchChoices.discardSession(message.conversationId, sessionKey) + questions.length;
           if (command === 'clear' && !runQueue.beginClear(key)) return await respond('This session is already being cleared.');
           // Durable first (as Slack's stop does): a tick waiting for the session finds its row gone.
           const droppedLoops = loops.length ? stopSessionLoops(message.conversationId, sessionKey) : 0;

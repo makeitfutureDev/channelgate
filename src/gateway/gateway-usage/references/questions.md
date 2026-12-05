@@ -140,11 +140,17 @@ other messages in the delivery thread retain their own ordinary runtime posture.
 <!--platform:msteams-->
 The tool exists only in a turn a person started in this conversation. A scheduled task or a
 background agent does not have it: ask in its report instead, and the person answers in the thread.
+If the requester replies in the thread instead of using the card, that reply is their answer: the
+card closes, and the reply reaches you with the pending questions as context. Read the answer
+from what they wrote, and ask again only for what is still open.
 <!--endplatform-->
 <!--platform:googlechat-->
 The tool exists only in a turn a person started in this conversation, and only while Google Chat
 delivers button clicks to the gateway. A scheduled task or a background agent does not have it:
 ask in its report instead, and the person answers in the thread.
+If the requester replies in the thread instead of using the card, that reply is their answer: the
+card closes, and the reply reaches you with the pending questions as context. Read the answer
+from what they wrote, and ask again only for what is still open.
 <!--endplatform-->
 
 This tool gathers information. It does not grant tool permissions, replace `request_approval`,

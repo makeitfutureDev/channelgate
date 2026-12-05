@@ -32,6 +32,8 @@ export interface QuestionRecord {
   isDM?: boolean;
   messageTs?: string;
   sessionThreadKey?: string;
+  /** Closed by the requester's typed reply instead of a click. */
+  answeredInThread?: boolean;
 }
 
 export const QUESTION_FORM_SUBMIT = "submit";
@@ -95,7 +97,7 @@ export function questionAnswersFromSubmission(record: QuestionRecord, submission
 
 // What a settled form is replaced with: its outcome and, once submitted, what was answered.
 export function questionFormNotice(record: QuestionRecord): UiNotice {
-  if (record.status !== "submitted") return { title: record.title, text: "Questions cancelled" };
+  if (record.status !== "submitted") return { title: record.title, text: record.answeredInThread ? "Continued with your reply in the thread" : "Questions cancelled" };
   return { title: record.title, text: ["Answers submitted", ...record.questions.map((question, index) => {
     const answer = answerOf(record, question);
     const labels = question.options.filter((item) => answer.values.includes(item.value)).map((item) => item.label);

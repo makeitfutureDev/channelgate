@@ -6159,9 +6159,22 @@ same capability, in each chat system's own words.
   dropped unrun (`question_continuation_refused`). An intake that refuses leaves the form open
   (`question_submit_refused`). A card that cannot be posted withdraws its request.
 - **Closing.** As on Slack there is no time-based expiry: a pending form survives restarts until
-  it is submitted, cancelled, or the session is stopped or cleared (`/stop`, `/cancel`, `/clear`
-  cancel the session's pending forms on Teams and Google Chat too). A settled card answers every
-  later click with its outcome and continues nothing.
+  it is submitted, cancelled, answered by a typed reply, or the session is stopped or cleared
+  (`/stop`, `/cancel`, `/clear` cancel the session's pending forms on Teams and Google Chat too,
+  whoever sent the command, and replace each card with "Questions cancelled"). A settled card
+  answers every later click with its outcome and continues nothing.
+- **A typed reply is an answer.** As on Slack, when the requester writes in the session while
+  their form is pending, the shared ingest (`retireQuestionFormsForReply`) closes it before the
+  turn runs: the record becomes `cancelled` with `answeredInThread`, the card is replaced with
+  "Continued with your reply in the thread", and the turn's prompt is prefixed with the pending
+  questions and any saved draft (Slack's wording; drafts are context, not answers). The record
+  names the reply that closed it, so that reply's one re-run after a restart is given the same
+  context. The next `ask_questions` is therefore not refused as "already has pending questions",
+  and a late click on the old card queues nothing. Another member's message, a command, a
+  reaction and a daemon-started turn retire nothing.
+- **The largest form can be submitted on Teams.** A Teams card action's data is bounded at 16 KB
+  for every card except the two question actions, whose bound covers the largest form the tool
+  allows (20 written answers of 2,000 characters; `src/platforms/msteams/interactions.js`).
 
 Recorded limits, each a missing capability rather than missing work:
 

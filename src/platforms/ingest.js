@@ -6,7 +6,7 @@ import { describeSelectionText } from "../gateway/license-pool.js";
 import { isStopActiveCommand } from "./stop-active-command.ts";
 import { stopActiveTurn } from "../gateway/stop-active-turn.ts";
 import { conversationTurn } from "./conversation-turn.ts";
-import { submittedQuestionFor } from "./question-forms.ts";
+import { retireQuestionFormsForReply, submittedQuestionFor } from "./question-forms.ts";
 import { AUTOMATED_ORIGINS as AUTOMATED_ORIGIN_LIST } from "../gateway/origins.ts";
 import { eligiblePendingMessage } from "./pending-activity.ts";
 import { dispatchIncomingMessage } from "../gateway/message-flow.ts";
@@ -317,6 +317,8 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       const pendingControls = {
         pendingForSession: connector.pendingForSession ? scope => connector.pendingForSession({ ...scope, isEligible: pendingAdmission }) : null,
         cancelPendingForSession: connector.cancelPendingForSession ? scope => connector.cancelPendingForSession(scope) : null,
+        // Question forms a stop or clear cancelled: their cards are replaced (question-forms.ts).
+        settleQuestions: connector.settleQuestions ? records => connector.settleQuestions(records) : null,
       };
       if (typed && onCommand && await onCommand({ message, sessionKey, entry, meta, authorIsAdmin, reply, replyCard, controls, ...pendingControls })) return { command: true };
       if (typed && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, ...pendingControls })) return { command: true };
@@ -357,6 +359,15 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
           actor: message.userId, threadKey: sessionKey, platform: adapter.id,
           usage: 'Use `ask #space <your question or request>` (quote a name with spaces: `ask #"Sales Team" …`).',
         }, reply, { connector, actorName: message.userName, privately: privateReplyFor(connector, message, { log }) })) return { command: true };
+      }
+      // A typed reply from someone whose question form is still up in this session is their answer
+      // (as on Slack): the form closes before the turn runs, its card says so, and the turn is
+      // told what was being asked.
+      if (typed && message.trigger !== "reaction") {
+        const answered = retireQuestionFormsForReply({ conversationId: message.conversationId, sessionKey, authorId: message.userId,
+          replyId: message.messageId || "", rerun: currentInboundRerun() });
+        if (answered.retired.length) void Promise.resolve(connector.settleQuestions?.(answered.retired)).catch(() => {});
+        if (answered.context) message = { ...message, promptText: answered.context + (message.promptText ?? message.text) };
       }
       // Who decides a switch of harness (Settings → engineFallbackMode). Only a message a person
       // sent can be asked about, and only while this surface can show the card and take its click;
