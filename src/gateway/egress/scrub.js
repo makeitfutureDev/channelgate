@@ -10,8 +10,9 @@
 // everything except the shortest tail that could still be the START of a value (usually nothing),
 // which is how a value split across two chunks is still caught. Matching is byte-exact: values and
 // chunks are compared as latin1 strings (one char per byte), so multi-byte UTF-8 never shifts an
-// offset. Compressed bodies are NOT decompressed (the proxy passes them through untouched) and
-// values shorter than MIN_SCRUB_LENGTH are skipped because scrubbing them would mangle ordinary text.
+// offset. This transform reads plain bytes only: a body the upstream compressed is decoded by the
+// proxy first (decode.ts), and one it cannot decode passes through untouched. Values shorter than
+// MIN_SCRUB_LENGTH are skipped because scrubbing them would mangle ordinary text.
 import { PassThrough, Transform } from "node:stream";
 
 export const MIN_SCRUB_LENGTH = 8;

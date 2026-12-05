@@ -487,7 +487,8 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   is the daemon's egress proxy (`src/gateway/egress/`) over that per-channel socket, whose PATH is
   the channel identity. The per-channel *Allow network* switch (`allowNetwork`) is the proxy's live
   policy — off admits only the engine endpoints and the channel's selected remote MCPs, on admits
-  public destinations, and private/loopback/metadata addresses are always refused — and is also
+  public destinations, private/loopback/metadata addresses are always refused, and the gateway's
+  own address answers a channel for public file links only (`self-destination.ts`) — and is also
   checked against the engine's declared `networkModes` (Codex read mode refuses network on its
   own); there is no per-domain allow-list. A proxy-mode container holds no
   ruled secret and no Claude login: it holds placeholders the proxy swaps for real values only on
@@ -649,7 +650,12 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   license `claude` out, only a line saying so, and the proxy refuses that login's placeholder for
   the channel (`gatewayClaudeApprovedIn`), as an SSH session and the editor attach do. Qwen's main CLI bypasses that launcher; nested
   `claude` clears inherited provider settings before loading the Anthropic relay. API-key child
-  logins also use destination-bound relay grants. A new consumer
+  logins also use destination-bound relay grants, and so does the gateway-managed main process of
+  an install that authenticates with the daemon's own `ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN`:
+  where the proxy is the container's only way out, both harnesses' environments carry the
+  channel's relay placeholder under that name, never the key
+  (`src/runtimes/container/engine-key-env.ts`; the legacy bridge mode, a raw-network channel and
+  a key for a custom `ANTHROPIC_BASE_URL` keep the key). A new consumer
   asks the resolver; it never adds a second notion of "the login". The ONE login file the gateway
   writes is an interactive SSH session's (`src/gateway/ssh-session.js`): an ACCESS-ONLY
   `.credentials.json` in the channel's config dir — the relayed token, its expiry and plan facts,

@@ -175,7 +175,7 @@ These channel modes do not leave the container. The separate organization-admin-
   no network of its own: everything goes through the gateway's **egress proxy**, which applies the
   switch on every request — off: only the engine endpoints and this channel's selected connectors
   (anything else answers HTTP 403 `network-off`); on: public hosts; private and loopback addresses are refused unless an organization admin approved that exact host and port for this channel.
-  Cloud-metadata addresses are always refused. A flip applies to the next request. Raw sockets (`ssh`, `psql`) go
+  Cloud-metadata addresses are always refused, and so is this gateway's own address (HTTP 403 `gateway-self`: only a public file link can be fetched there — use the gateway tools for anything about the gateway itself). A flip applies to the next request. Raw sockets (`ssh`, `psql`) go
   through the same proxy: tunnelled only while the switch is on, only to `github.com:22` and hosts
   in this channel's `egressRawHosts`, plus exact admin-approved private destinations described below (off refuses them too). For a new
   public SSH server, call `allow_channel_ssh_host` with the exact hostname or public IP address and the actual SSH `port` (use 22 if unspecified). It posts a durable
@@ -228,7 +228,11 @@ These channel modes do not leave the container. The separate organization-admin-
   If a hidden secret really needs its real value (it is used outside HTTPS), `set_secret_mode`
   readable posts a durable card the same tier approves. A 403 `secret-refused` from the proxy names the secret and the reason
   (`channel-idle`, `owner-not-live`, `another-author-active`, `another-person-ssh-session`,
-  `approval-required`) — report it; never try to route around the proxy.
+  `unattended-run-active`, `memory-review-active`, `approval-required`) — report it; never try to
+  route around the proxy. The four middle reasons are PAUSES of a personal secret while work that
+  is not its owner's runs in the conversation's container (another person's turn, job or SSH
+  session; a run nobody owns, such as an API run; briefly, the memory review after another
+  person's reply): say so and retry when that work has ended.
 
 ## Admin access, the container, and `/sudo` (read this before diagnosing "file not found")
 

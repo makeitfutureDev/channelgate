@@ -163,7 +163,7 @@ test("every spawn path registers its channel as live before its first tool call"
   const background = read("src/gateway/background.js");
   assert.match(background, /rec\.releaseLive = markLive\(\{ channelId, ownerId: authorId, kind: "job", id: runId, threadKey: settingsKey \}\)/);
   assert.match(background, /rec\.releaseLive = markLive\(\{ channelId: rec\.channelId, ownerId: rec\.authorId, kind: "job"/, "a recovered job re-marks itself");
-  assert.match(read("src/gateway/memory-review.js"), /markLive\(\{ channelId, ownerId: "", kind: "review", id: reviewRunId \}\)/);
+  assert.match(read("src/gateway/memory-review.js"), /markLive\(\{ channelId, ownerId: "", onBehalfOf: authorId, kind: "review", id: reviewRunId \}\)/);
   assert.match(read("src/gateway/update-smoke.js"), /markLive\(\{ channelId: target\.meta\?\.channelId, kind: "turn", id: target\.slug \}\)/);
   assert.match(read("src/gateway/egress/liveness.js"), /import \{ liveSshSessions \} from "\.\.\/ssh-broker\.js"/);
   // Every daemon-originated turn enters through run.js.

@@ -59,8 +59,10 @@ export function gatewayClaudeCredentialsFile() {
 }
 
 // The daemon's own API key. A Linux service install has no login at all — docs/OPERATIONS.md tells
-// the operator to fill ANTHROPIC_API_KEY into service.env — and that key already crosses into every
-// engine child through the reviewed passthrough list in src/engines/child-env.js.
+// the operator to fill ANTHROPIC_API_KEY into service.env — and that name already crosses into every
+// engine child through the reviewed passthrough list in src/engines/child-env.js (as the channel's
+// relay placeholder inside a container whose only way out is the egress proxy:
+// runtimes/container/engine-key-env.ts).
 export function hasClaudeApiKey(env = process.env) {
   return Boolean(String(env?.ANTHROPIC_API_KEY || env?.ANTHROPIC_AUTH_TOKEN || "").trim());
 }

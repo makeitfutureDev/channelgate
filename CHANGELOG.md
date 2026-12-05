@@ -2,6 +2,42 @@
 
 ## 0.7.1 — in development
 
+- Security: on an install that authenticates Claude with an API key in the daemon's environment
+  (`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` in `service.env`), a channel container behind the
+  egress proxy no longer holds that key. It holds a placeholder under the same name, which the
+  proxy swaps for the current key on `api.anthropic.com` only, while the conversation has work
+  running; `printenv` in a channel shows `cgph_r…` instead of the key. Claude turns work as
+  before. What changes: a script in a channel that sent `$ANTHROPIC_API_KEY` to a server other
+  than `api.anthropic.com` now sends a useless string, and in a conversation whose approved
+  harnesses leave Claude out the variable no longer works at all. Nothing changes with the legacy
+  open network, in a channel with the raw network, on a `/sudo` host thread, for a key that
+  belongs to a custom `ANTHROPIC_BASE_URL`, or for sign-in (subscription) installs.
+  `OPENAI_API_KEY` and `CODEX_API_KEY` in the daemon's environment are still passed to containers
+  as before.
+
+- Security: a personal secret now also pauses while a run nobody owns is working in the same
+  conversation — a run started through the run API with the organization key, by another
+  agent's message or by a meeting-transcript automation — and, for the moment it takes, during
+  the memory review that follows another person's reply. Until now only another person's turn,
+  background job or SSH session paused it. The refusal says what the secret is waiting for
+  (`403 unattended-run-active` or `memory-review-active`) and it works again when that run
+  ends; the memory review after your own reply does not pause your secrets. If a conversation
+  receives long API runs while people use personal secrets there, give the automation its own
+  conversation or store the credential as a conversation secret.
+
+- Security: a channel can no longer call the gateway that runs it. Requests from a channel
+  container to the gateway's own Public URL — the run API, the admin API, approval links, upload
+  and editor pages, the skills endpoint — are now refused with `403 gateway-self`; only a public
+  file link (`/f/<token>`) can still be fetched there. If a channel of yours started runs by
+  calling `POST /api/runs` on its own gateway, start them from outside the channel or use a
+  schedule or background task instead. Other gateways and other sites are unaffected.
+
+- Security: a secret the egress proxy swapped in is now also scrubbed out of a compressed
+  response. A server that answered with gzip, deflate, Brotli or zstd although the proxy asked
+  for an uncompressed body used to hand an echoed credential back to the container unread; such
+  a body is now decoded, scrubbed and delivered uncompressed. A body that does not decode as its
+  header says is passed through exactly as it was sent.
+
 - Security: an approval card for a permission the model asked for by calling the permission
   tool itself (rather than by trying to run a tool) now offers only **Approve once** and
   **Deny** and is labelled *Permission asked for by the model*. It can no longer be approved

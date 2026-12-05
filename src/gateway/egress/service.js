@@ -22,13 +22,16 @@
 // channels); those refusals are expected, carry no secret a person set, and are still counted.
 // Everything is counted per channel in memory for egressStatus().
 import { effectiveMeta } from "../effective-meta.js";
-import { privateDestinationsFor } from "./private-hosts.js";
+import { gatewayOwnPorts, privateDestinationsFor } from "./private-hosts.js";
+import { gatewaySelfFrom } from "./self-destination.ts";
 import crypto from "node:crypto";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { configDir, gatewayRoot, runtimeSocketDir } from "../../config/paths.js";
-import { getContainerRuntime, getQwenConfig } from "../../config/settings.js";
+import { getContainerRuntime, getPublicUrl, getQwenConfig } from "../../config/settings.js";
+import { allowedHosts } from "../../web/security.js";
 import { getChannelMeta, getChannelsIndex } from "../../config/store.js";
 import { normalizeChannelEnv } from "../../config/channel-env.js";
 import { getOrgEnv, getUserEnv } from "../../config/scoped-env.js";
@@ -41,8 +44,8 @@ import { platformOr } from "../../platforms/registry.js";
 import { egressActive as hookEgressActive, egressModeOf, setEgressProvider } from "../../runtimes/container/egress-hook.js";
 import { loadOrCreateEgressCa } from "./ca.js";
 import { createEgressProxy } from "./proxy.js";
-import { resolveEgressGrant, revokeMissing } from "./grants.js";
-import { approvalTurnIn, isChannelLive, isOwnerLive, isThreadLive, otherOwnerActive, otherSshOpen, otherThreadActive } from "./liveness.js";
+import { engineApiKeyRelayEnv, resolveEgressGrant, revokeMissing } from "./grants.js";
+import { approvalTurnIn, foreignWorkIn, isChannelLive, isOwnerLive, isThreadLive, otherSshOpen, otherThreadActive } from "./liveness.js";
 import { activeEditorLeases } from "../../runtimes/container/editor-lease.js";
 import { containerName } from "../../runtimes/container/names.js";
 import { engineHostsFor, hostOfUrl } from "./engine-hosts.js";
@@ -155,11 +158,16 @@ function editorAttached(ctx) {
   }
 }
 
+// Why a personal grant is paused, per kind of foreign work (liveness.foreignWorkIn).
+const FOREIGN_WORK_REASONS = Object.freeze({ person: "another-author-active", unattended: "unattended-run-active", review: "memory-review-active" });
+
 // canUse: the swap-time gate. Channel binding first (a placeholder only swaps from the channel it
 // was issued to; the organization's from any channel), then liveness (liveness.js).
 // A THREAD grant (a thread's own variable) swaps only while work of that thread is live and nothing
 // else is: another thread, ownerless work, an SSH session or an attached editor would otherwise be
-// able to drive it from the shared container. An unknown scope never swaps.
+// able to drive it from the shared container. A PERSONAL grant swaps only while its owner is live
+// and no work that is not the owner's is (liveness.foreignWorkIn): each kind of foreign work has
+// its own reason, which the proxy turns into a sentence. An unknown scope never swaps.
 export function canUseGrant(grant, ctx) {
   const channelId = String(ctx?.channelId || "");
   if (!["organization", "channel", "thread", "personal", "relay"].includes(grant?.scope)) return { ok: false, reason: "unknown-scope" };
@@ -173,7 +181,8 @@ export function canUseGrant(grant, ctx) {
   if (grant.scope === "personal") {
     if (!isOwnerLive(channelId, grant.owner)) return { ok: false, reason: "owner-not-live" };
     if (otherSshOpen(channelId, grant.owner)) return { ok: false, reason: "another-person-ssh-session" };
-    if (otherOwnerActive(channelId, grant.owner)) return { ok: false, reason: "another-author-active" };
+    const foreign = foreignWorkIn(channelId, grant.owner);
+    if (foreign) return { ok: false, reason: FOREIGN_WORK_REASONS[foreign] || "another-author-active" };
     return { ok: true };
   }
   if (!isChannelLive(channelId) && !editorAttached(ctx)) return { ok: false, reason: "channel-idle" };
@@ -255,6 +264,14 @@ export async function egressPolicyFor(ctx) {
   return policyForCtx(ctx);
 }
 
+// The gateway's own web surface, as a channel could reach it (self-destination.ts): the names the
+// web server answers its API for, this machine's addresses, and the gateway's own port. Read per
+// decision, so a changed Public URL applies to the next request.
+export function gatewaySelf() {
+  const interfaceAddresses = Object.values(os.networkInterfaces()).flat().map((entry) => entry?.address).filter(Boolean);
+  return gatewaySelfFrom({ publicUrl: getPublicUrl(), hosts: allowedHosts(), ownPorts: gatewayOwnPorts(), interfaceAddresses });
+}
+
 async function policyForCtx(ctx) {
   const meta = effectiveMeta((await getChannelMeta(ctx?.slug)) || {});
   const runHosts = [];
@@ -268,6 +285,7 @@ async function policyForCtx(ctx) {
     engineHosts: [...new Set([...engineHostsFor(), ...qwenHosts(), ...runHosts])],
     rawPassthrough: rawPassthroughFor(meta),
     privateDestinations: privateDestinationsFor(meta),
+    self: gatewaySelf(),
   };
 }
 
@@ -303,7 +321,22 @@ function registerProvider() {
     close: (target) => closeChannelEgress(target),
     error: (target) => egressError(target),
     settings: () => getContainerRuntime(),
+    engineKeyEnv: (target) => engineKeyEnvFor(target),
   });
+}
+
+// What an engine in this target's container holds in place of the daemon's own Anthropic API key
+// (runtimes/container/engine-key-env.ts): the channel's relay placeholders. They are bound to the
+// channel id this target's LISTENER answers for — the meta's, or for a legacy meta without one
+// the id the listener resolved when it was bound (ensureChannelEgress runs before any spawn) — so
+// the placeholder a process holds is always one the proxy will accept from that socket.
+export function engineKeyEnvFor(target, { env = process.env } = {}) {
+  let channelId = String(target?.meta?.channelId || "");
+  if (!channelId && state?.servers && target?.slug) {
+    const bound = state.servers.get(channelEgressHash({ slug: String(target.slug), platform: platformOr(target?.platform).id }));
+    channelId = String(bound?.ctx?.channelId || "");
+  }
+  return engineApiKeyRelayEnv({ target, channelId, env });
 }
 
 export async function startEgressService({

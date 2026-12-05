@@ -32,6 +32,7 @@ import { browserSpawnEnv } from "../gateway/browser-env.js";
 import { appendTail } from "../util/tail.js";
 import { trackEngineChild } from "./process-registry.js";
 import { applyEgressEnv } from "../runtimes/container/egress-env.js";
+import { applyEngineKeyRelay } from "../runtimes/container/engine-key-env.ts";
 import { egressActive } from "../runtimes/container/egress-hook.js";
 import { containerPaths, dropHostLocationEnv, isIsolatedTarget, probeEngineChild, runtimeTargetOr, signalEngineChild, spawnEngineChild } from "./runtime-target.js";
 import { newRunId } from "../runtimes/contract.js";
@@ -974,13 +975,16 @@ export function buildCodexEnv({ extraEnv = {}, browserNamespace = "", target = n
       ...(!provider && !isDedicatedCodex(target?.meta) && !isChannelCodex(target?.meta) && (source.CODEX_API_KEY || source.OPENAI_API_KEY) ? { CODEX_API_KEY: source.CODEX_API_KEY || source.OPENAI_API_KEY } : {}),
     }, source);
     // The egress proxy/CA variables are gateway-owned and applied last (see buildClaudeEnv).
-    const env = applyEgressEnv({
+    // The daemon's own Anthropic API key rides the passthrough list into this environment too;
+    // where the proxy is the container's only way out it becomes the channel's relay placeholder
+    // (engine-key-env.ts), so a Codex turn cannot read the key a Claude turn no longer holds.
+    const env = applyEngineKeyRelay(applyEgressEnv({
       ...dropHostLocationEnv(base),
       HOME: image.home,
       CODEX_HOME: image.codexHome,
       TMPDIR: image.tmpDir,
       PATH: image.path,
-    }, target);
+    }, target), target);
     for (const name of codexLoginEnvStrip(target)) delete env[name];
     // Behind the proxy NODE_USE_ENV_PROXY=1 makes Node 22 print its experimental-EnvHttpProxyAgent
     // warning on every node process's stderr — the Codex npm launcher's and every node child a

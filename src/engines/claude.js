@@ -15,6 +15,7 @@ import { trackEngineChild } from "./process-registry.js";
 import { containerPaths, dropHostLocationEnv, isIsolatedTarget, probeEngineChild, runtimeTargetOr, signalEngineChild, spawnEngineChild } from "./runtime-target.js";
 import { newRunId } from "../runtimes/contract.js";
 import { applyEgressEnv } from "../runtimes/container/egress-env.js";
+import { applyEngineKeyRelay } from "../runtimes/container/engine-key-env.ts";
 import { createStallWatchdog, watchdogFailureDetails, describeSilence, DEFAULT_SILENCE_WINDOWS } from "./watchdog.js";
 import { QWEN_PROVIDERS } from "./qwen.js";
 import { CLI_DEFAULT_BLOCK_CAP } from "../gateway/hooks/stop-subagents.mjs";
@@ -115,7 +116,7 @@ export function buildClaudeEnv({ home = "", configDir = "", extraEnv = {}, brows
     // The egress proxy and CA variables (runtimes/container/egress-env.js) are gateway-owned and in
     // this last group too: with the proxy as the container's only network, a daemon HTTPS_PROXY
     // passed through child-env.js would be a dead route, and ALL_PROXY a bypass attempt.
-    const env = applyEgressEnv({
+    const egressEnv = applyEgressEnv({
       ...dropHostLocationEnv(base),
       HOME: image.home,
       CLAUDE_CONFIG_DIR: image.claudeConfigDir,
@@ -123,6 +124,11 @@ export function buildClaudeEnv({ home = "", configDir = "", extraEnv = {}, brows
       TMPDIR: image.tmpDir,
       ...(oauthToken ? { CLAUDE_CODE_OAUTH_TOKEN: oauthToken } : {}),
     }, target);
+    // The daemon's own Anthropic API key never enters a container whose only way out is the proxy
+    // (engine-key-env.ts): this process holds the channel's relay placeholder under that name —
+    // what authenticates it on an API-key install. A provider run replaces the whole Anthropic
+    // family below, so nothing is minted for it.
+    const env = providerEnv ? egressEnv : applyEngineKeyRelay(egressEnv, target);
     // Behind the proxy, no telemetry: an idle warm process kept posting its event-log batch
     // between turns, and with nothing live in the channel the proxy refused the relay placeholder
     // on every attempt. Gateway-owned and in this last group (DISABLE_TELEMETRY is a reserved
