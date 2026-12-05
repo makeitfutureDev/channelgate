@@ -39,11 +39,12 @@ export async function resolveThreadSession(ctx: AfterFolder): Promise<SessionFac
   const sessionGen = sessionGeneration(entry.slug, threadKey);
   // Adopt successful fallback sessions written by older gateway versions. Those versions kept
   // the answer under a suffixed key and retried the limited engine on the next message. A user's
-  // explicit thread/runtime choice still wins, including a thread-scoped model selection.
+  // explicit thread/runtime choice still wins, including a thread-scoped model selection and a
+  // model named for this run.
   if (!nativeCompact && !presetSessionId && !engineExplicit) {
     const previousEngine = await getSessionEngine(entry.slug, threadKey);
     const legacyFallback = fallbackTargets(previousEngine).find((id: string) => isEngineEnabled(id) && isChannelEngineApproved(channelMeta, id));
-    const pinnedModel = await getThreadModel(entry.slug, threadKey);
+    const pinnedModel = overrides?.model || await getThreadModel(entry.slug, threadKey);
     if (legacyFallback && (!pinnedModel || !modelBelongsToEngine(pinnedModel, previousEngine))) {
       await promoteFallbackSession(entry.slug, threadKey, legacyFallback, "", sessionGen);
     }

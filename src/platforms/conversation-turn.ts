@@ -31,6 +31,7 @@ import type { TurnEvent } from "../engines/events.ts";
 import { settleStoppedTurnContext, stoppedTurnContext, type StoppableWork } from "../gateway/stopped-turn-context.ts";
 import { resumedTurnRequest } from "../gateway/turn-resume.ts";
 import { getSessionMap } from "../gateway/sessions.js";
+import { runtimeSwitchHint } from "../gateway/runtime-switch-hint.ts";
 
 type Message = ReturnType<typeof makeInbound>;
 type Posted = { messageId: string; threadKey?: string; conversationId?: string };
@@ -348,7 +349,12 @@ export function conversationTurn({
           },
         } : {}),
         auditPlatform: adapter.id,
-        reportFailure: err => say(`⚠️ ${detail(err)}`),
+        // The error, and how to move the session by hand when failover could not (a pinned
+        // harness or model, or nothing left to switch to): gateway/runtime-switch-hint.ts.
+        reportFailure: (err) => {
+          const hint = runtimeSwitchHint(err);
+          return say(`⚠️ ${detail(err)}${hint ? `\n\n_${hint}_` : ""}`);
+        },
         async end(end, err) {
           if (end !== "asked") return { error: err };
           // The card is the answer now; the working line must not sit beside it.

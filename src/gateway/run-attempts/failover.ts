@@ -17,7 +17,46 @@
 //   - ask          the failure is handed back with `details.askFallback`: the thread gets a card
 //                  and nothing runs until someone clicks;
 //   - fail         the turn ends on this error.
+//
+// A model a PERSON picked is held by one rule, `mayRunOnModel` below: every step that would run
+// the turn on another model asks it, here and in the modules that act on these decisions.
 import type { TurnError } from "./types.ts";
+
+// ── A model a person picked ──────────────────────────────────────────────────────────────────
+
+/** The model of the turn, and whether a person picked it for this thread or this run. */
+export interface ModelPin {
+  modelPinnedByUser: boolean;
+  model: string;
+}
+
+const modelId = (model: string): string => String(model || "").trim().toLowerCase();
+
+/**
+ * THE RULE for a model a person picked (the thread's model pin, a model named for one run): the
+ * turn runs on that model, or it ends on the harness's own error with the manual-switch hint. No
+ * automatic step runs it on another one: not the retry on the gateway default, not a capacity
+ * continuation, not a skill's preferred model, not a license that takes the turn over or stands
+ * in for a switched-off one, not the other harness. Same reasoning as the pinned harness: the
+ * person asked for this model, and an answer from another one is an answer to a different ask.
+ *
+ * A conversation default and the gateway default are not pins: recovery moves them as it always
+ * has. Another license running the SAME model is not a change of model.
+ *
+ * `to` is the model the step would run the turn on ("" is the CLI's own default).
+ */
+export function mayRunOnModel(pin: ModelPin, to: string): boolean {
+  return !pin.modelPinnedByUser || modelId(to) === modelId(pin.model);
+}
+
+/**
+ * The licenses of `candidates` that may answer instead of the turn's own. With a model a person
+ * picked (`pinnedModel`), only the ones that serve it, in their order: one that cannot is skipped,
+ * and when none can there is nobody to move to. `serves` is the registry's answer.
+ */
+export function licensesKeepingModel(candidates: readonly string[], pinnedModel: string, serves: (license: string, model: string) => boolean): string[] {
+  return pinnedModel ? candidates.filter((id) => serves(id, pinnedModel)) : [...candidates];
+}
 
 // ── Who may answer instead ───────────────────────────────────────────────────────────────────
 
@@ -90,7 +129,10 @@ export interface FailureSituation {
 
 export type FailureDecision =
   | { action: "fail"; markPinned: boolean }
-  /** `continue-session`: a new turn in the session that already holds the completed tools. */
+  /**
+   * `continue-session`: a new turn in the session that already holds the completed tools. Which
+   * model it runs on is `capacityContinuationModel` below.
+   */
   | { action: "retry-same"; how: "continue-session"; markPinned: false }
   | { action: "retry-same"; how: "default-model"; defaultModel: string; markPinned: false }
   /** `fresh-without-fork`: the harness refused the fork before any tool ran. */
@@ -110,8 +152,8 @@ export function decideFailureAction(error: TurnError, situation: FailureSituatio
   if (situation.nativeCompact || error.code === "channel_spending_limit") return { action: "fail", markPinned: false };
   if (classify.capacityContinuation(error) && !situation.aborted) return { action: "retry-same", how: "continue-session", markPinned: false };
   // A thread or per-run model is an explicit choice: its provider error is kept, never substituted.
-  const defaultModel = situation.modelPinnedByUser ? "" : classify.gatewayDefaultModel(error, { engine, model, defaultModel: situation.gatewayDefaultModel });
-  if (defaultModel) return { action: "retry-same", how: "default-model", defaultModel, markPinned: false };
+  const defaultModel = classify.gatewayDefaultModel(error, { engine, model, defaultModel: situation.gatewayDefaultModel });
+  if (defaultModel && mayRunOnModel(situation, defaultModel)) return { action: "retry-same", how: "default-model", defaultModel, markPinned: false };
   if (situation.fresh && situation.forking && classify.forkUnavailable(error) && !(Number(error?.details?.toolUseCount) > 0)) {
     return { action: "retry-same", how: "fresh-without-fork", markPinned: false };
   }
@@ -131,6 +173,15 @@ export function decideFailureAction(error: TurnError, situation: FailureSituatio
   }
   if (!situation.fresh && classify.sessionNotFound(error)) return { action: "retry-same", how: "fresh-session", markPinned };
   return { action: "fail", markPinned };
+}
+
+/**
+ * The model a capacity continuation runs on: the provider said the turn's model is at capacity,
+ * so another catalog model (`alternative`) continues the session, unless a person picked the
+ * turn's model. Then the same session continues on it.
+ */
+export function capacityContinuationModel(pin: ModelPin, alternative: string): string {
+  return alternative && mayRunOnModel(pin, alternative) ? alternative : pin.model;
 }
 
 /** The sentence a takeover's answer leads with, and what the license taking over is told happened. */

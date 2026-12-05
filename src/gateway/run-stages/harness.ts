@@ -11,6 +11,7 @@ import { harnessLabel, isLicenseShapedId } from "../../engines/license-state.js"
 import { getThreadEngine, getThreadLicensePool, getThreadModel } from "../thread-engine.js";
 import { getSession, getSessionEngine, getSessionRuntime } from "../sessions.js";
 import { LICENSE_POOL_ANY, licensePoolCandidates, readLicensePool } from "../license-pool.js";
+import { licensesKeepingModel } from "../run-attempts/failover.ts";
 import { poolAfterSessionMove, selectionSessionLicense } from "../selection-session.ts";
 import { assertChannelEngineApproved, isChannelEngineApproved } from "../channel-engines.js";
 import { logEvent } from "../../util/logger.js";
@@ -134,7 +135,7 @@ export async function resolveCompactSession(ctx: AfterSelection): Promise<Compac
 }
 
 export async function substituteDisabledHarness(ctx: AfterCompact): Promise<SubstituteFacts | Refusal> {
-  const { threadKey, forkSourceSessionId, entry, channelMeta, licensePool, enginePinnedByUser } = ctx;
+  const { threadKey, overrides, forkSourceSessionId, entry, channelMeta, licensePool, enginePinnedByUser } = ctx;
   let { engine, engineExplicit } = ctx;
   // An admin turned this harness OFF in Settings. Every stored pointer to it — the global default,
   // a channel override, a thread's own "/codex" directive — becomes stale the moment that switch
@@ -156,11 +157,25 @@ export async function substituteDisabledHarness(ctx: AfterCompact): Promise<Subs
     // conversation keeps its harness whenever one of its licenses can still run — then anything.
     const usableHere = (id: string) => isChannelEngineApproved(channelMeta, id) && (!requireAdapter(id).channelScoped || channelMeta.codexAuthSource === "channel");
     const enabledEngines = getEnabledEngines();
-    const sameHarnessSubstitute = (licensePoolCandidates as Untyped)({ engine, pool: licensePool, meta: channelMeta })[0]
-      || enabledEngines.find(id => sameHarness(id, engine) && usableHere(id)) || "";
+    // The model a PERSON picked for this thread or run, read as the model stage will read it. The
+    // pinned-model rule (run-attempts/failover.ts) holds here too: only a license that serves it
+    // may stand in, so the turn is never quietly answered by another model.
+    const requestedModel: string = overrides?.model || await getThreadModel(entry.slug, threadKey);
+    const pinnedModel = requestedModel && modelBelongsToEngine(requestedModel, engine) ? requestedModel : "";
+    const sameHarnessSubstitute = licensesKeepingModel([
+      ...(licensePoolCandidates as Untyped)({ engine, pool: licensePool, meta: channelMeta }) as string[],
+      ...enabledEngines.filter((id: string) => sameHarness(id, engine) && usableHere(id)),
+    ], pinnedModel, (license, model) => modelBelongsToEngine(model, license))[0] || "";
     // A harness a PERSON pinned for this thread or run is never traded for the other one: with no
     // license of that harness left to run on, the turn says so instead of being quietly answered
     // by a harness nobody asked for. Channel and gateway defaults are not pins and keep moving.
+    if (!sameHarnessSubstitute && pinnedModel) {
+      return refuse({
+        slug: entry.slug, cwd: "", model: "", engine,
+        content: `${engineLabel(engine)} is disabled in gateway Settings and no other ${harnessLabel(harnessOf(engine))} license can run \`${pinnedModel}\`, the model picked for this ${overrides?.model ? "run" : "thread"}. Enable it, or pick another model or harness.`,
+        sessionId: null, isNew: false, usage: {}, costUSD: 0, durationMs: 0, engineRefused: true,
+      });
+    }
     if (!sameHarnessSubstitute && enginePinnedByUser) {
       return refuse({
         slug: entry.slug, cwd: "", model: "", engine,

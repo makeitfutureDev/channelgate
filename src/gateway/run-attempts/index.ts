@@ -12,7 +12,7 @@
 //   post-run.ts         the session row, the result object, a failed turn's usage
 export { ownAttempt, runAttempt } from "./attempt.ts";
 export { resolveTurnFailover } from "./candidates.ts";
-export { askAfterFailedWalk, decideFailureAction, decideLimitedAnswer, failoverWording, fallbackEndsTurn, labelList } from "./failover.ts";
+export { askAfterFailedWalk, capacityContinuationModel, decideFailureAction, decideLimitedAnswer, failoverWording, fallbackEndsTurn, labelList } from "./failover.ts";
 export { assembleOwnResult, baseResultFacts, recordFailedTurn, settleOwnSession } from "./post-run.ts";
 export { bringRuntimeUp } from "./runtime-up.ts";
 export { walkFallbackQueue } from "./takeover.ts";
