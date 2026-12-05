@@ -64,7 +64,7 @@ function severalLicenses() {
 }
 const anonymous = <T>(value: T): T => JSON.parse(named.reduce((text, [id, name]) => text.replaceAll(id, name), JSON.stringify(value)));
 
-const db = () => getDb() as unknown as { prepare(sql: string): { all(...args: unknown[]): Json[]; get(...args: unknown[]): Json } };
+const db = () => getDb() as unknown as { prepare(sql: string): { all(...args: unknown[]): Json[]; get(...args: unknown[]): Json; run(...args: unknown[]): unknown } };
 const rows = (slug: string, sessionKey = SESSION): Rows => Object.fromEntries(db()
   .prepare("SELECT kind, value FROM thread_overrides WHERE slug = ? AND thread_key = ? ORDER BY kind").all(slug, sessionKey).map((row) => [row.kind, row.value]));
 const lastEvent = (): number => Number(db().prepare("SELECT COALESCE(MAX(id), 0) AS id FROM events").get().id);
@@ -106,8 +106,9 @@ async function conversation(platform: "msteams" | "googlechat", meta: Json = {},
   const n = ++sequence;
   const channelId = platform === "msteams" ? `msteams:19:runtime-doors-${n}@thread.v2` : `gchat:spaces/runtime-doors-${n}`;
   const owner = platform === "msteams" ? `29:runtime-owner-${n}` : `runtime-owner-${n}@example.com`;
-  const entry = await upsertChannelEntry(channelId, { name: `Runtime doors ${n}`, platform, type: "channel", isDM: false });
-  await saveChannelMeta(entry.slug, { channelId, platform, isDM: false, access: "approved", manageAccess: "admins", allowBash: true, allowNetwork: false, engine: "claude", ...meta });
+  const isDM = Boolean(meta.isDM);
+  const entry = await upsertChannelEntry(channelId, { name: `Runtime doors ${n}`, platform, type: isDM ? "dm" : "channel", isDM });
+  await saveChannelMeta(entry.slug, { channelId, platform, isDM: false, access: "approved", manageAccess: "admins", allowBash: true, allowNetwork: false, engine: "claude", ...(isDM ? { dmUserId: owner } : {}), ...meta });
   await setUser(owner, { approved: true, isAdmin: admin, ...(platform === "googlechat" ? { googleChatUserName: `users/runtime-${n}` } : {}) });
   const state: Json = { message: { conversationId: channelId, rawConversationId: channelId.replace(/^[a-z]+:/, ""), userId: owner, threadKey: "thread", raw: { senderName: `users/runtime-${n}` } }, entry, meta: await getChannelMeta(entry.slug), sessionKey: SESSION };
   let calls = 0;
@@ -585,4 +586,99 @@ test("the license step: a pick, a selection kept as stored, and a harness withou
   assert.deepEqual(await f.record(() => chat.act("settings.runtime", { scope: "thread", field: "engine", thread_engine: "codex" })),
     { notice: "Current session engine updated. Applies to the next turn.", channel: { engine: "<work>", licensePool: ["<spare>", "codex"], model: "gpt-6.2-sol", effort: "" }, thread: { engine: "<work>", license_pool: '["<spare>","codex"]' }, events: [sessionChanged("teams_settings", ["harness", "", "codex"], ["license", [], ["<work>", "<spare>", "codex"]]), { event: "thread_runtime_updated", field: "engine" }] });
   reset();
+});
+
+// ── A harness named with no license step ──────────────────────────────────────────────────────
+
+test("a harness named with no license step takes the selection of the level above as that level stores it", async () => {
+  const single = (f: Fixture, scope: string) => f.record(() => teamsDoor(f, { batch: false }).act("settings.runtime", { scope, field: "engine", [`${scope}_engine`]: "codex" }));
+  const batch = async (f: Fixture, scope: string) => { const door = teamsDoor(f); await door.show(); return f.record(() => door.act("settings.runtime.apply", { scope, [`${scope}_engine`]: "codex", [`${scope}_model`]: "__default__", [`${scope}_effort`]: "__default__", ...door.access() })); };
+  const stored = (recorded: Recorded) => ({ channel: recorded.channel, thread: recorded.thread, ...(recorded.error ? { error: recorded.error } : {}) });
+
+  // The gateway runs on a license an administrator added, then on any other license of that
+  // harness. A conversation on the other harness is given the harness by name: it starts on the
+  // gateway's license, never on the harness's own sign-in.
+  reset();
+  const spare = signedInLicense("Spare");
+  named = [[spare.id, "<spare>"]];
+  saveSettings({ engine: spare.id, enginePool: "any" });
+  const taken = { engine: "<spare>", licensePool: "any", model: "", effort: "" };
+  assert.deepEqual(stored(await single(await conversation("msteams", { engine: "claude" }), "channel")), { channel: taken, thread: {} });
+  assert.deepEqual(stored(await batch(await conversation("msteams", { engine: "claude" }), "channel")), { channel: taken, thread: {} });
+  const dialogue = await conversation("googlechat", { engine: "claude" });
+  const view = createGoogleChatModelDialog({ connector, authorize: dialogue.authorize, runtimeScopes: generalRuntimeScopes as never, handleGeneral: handleGeneral as never });
+  const state = { ...dialogue.state, dialog: true } as any;
+  await view.open(state, "dialog");
+  await view.handle("model.harness", { harness: "codex" }, state, "dialog");
+  await view.handle("model.pick", { model: "gpt-6-sol" }, state, "dialog");
+  await view.handle("model.effort", { effort: "" }, state, "dialog");
+  assert.deepEqual(stored(await dialogue.record(async () => { await view.handle("model.apply", { scope: "channel" }, state, "dialog"); })), { channel: { ...taken, model: "gpt-6-sol" }, thread: {} });
+  // A session of a conversation on the other harness: the level above it is that conversation,
+  // which has no selection for the harness, so the harness's own license and nothing beside it.
+  const session = await conversation("msteams", { engine: "claude" });
+  assert.deepEqual(stored(await single(session, "thread")), { channel: { engine: "claude" }, thread: { engine: "codex" } });
+  assert.deepEqual(stored(await batch(await conversation("msteams", { engine: "claude" }), "thread")), { channel: { engine: "claude" }, thread: { engine: "codex" } });
+
+  // The level above a direct message is its template: the template's license first, then any.
+  reset();
+  const work = signedInLicense("Work");
+  named = [[work.id, "<work>"]];
+  saveSettings({ dmTemplates: { user: { engine: work.id, licensePool: "any" } } });
+  for (const engine of ["", "claude"]) {
+    const dm = await conversation("msteams", { isDM: true, template: "user", engine });
+    assert.deepEqual(stored(await single(dm, "channel")), { channel: { engine: "<work>", licensePool: "any", model: "", effort: "" }, thread: {} }, `own default ${JSON.stringify(engine)}`);
+  }
+  saveSettings({ dmTemplates: {} });
+
+  // "Any license" beside the harness's own license stays "any" where that license is the only
+  // one today: a license added later is used without anybody choosing again.
+  reset({ engine: "codex", enginePool: "any" });
+  named = [];
+  const any = { engine: "codex", licensePool: "any", model: "", effort: "" };
+  assert.deepEqual(stored(await single(await conversation("msteams", { engine: "claude" }), "channel")), { channel: any, thread: {} });
+  assert.deepEqual(stored(await batch(await conversation("msteams", { engine: "claude" }), "channel")), { channel: any, thread: {} });
+  assert.deepEqual(stored(await single(await conversation("msteams", { engine: "" }), "thread")), { channel: { engine: "" }, thread: { engine: "codex", license_pool: "any" } });
+  reset();
+});
+
+test("a selection the card did not change is written back as stored: a removed license in its list stays, and so does the session's recorded license move", async () => {
+  reset();
+  const REMOVED = "codex-lic-deadbeef";
+  const moveOf = (slug: string) => db().prepare("SELECT value FROM thread_overrides WHERE slug = ? AND thread_key = ? AND kind = 'selection_move'").all(slug, SESSION).map((row) => row.value);
+  for (const how of ["batch", "single"]) {
+    const f = await conversation("msteams", { engine: "claude" });
+    setThreadRuntimeOverrides(f.slug, SESSION, { engine: "codex", licensePool: [REMOVED] });
+    db().prepare("INSERT INTO thread_overrides(slug, thread_key, kind, value) VALUES(?, ?, 'selection_move', ?)").run(f.slug, SESSION, "moved");
+    const door = teamsDoor(f, { batch: how === "batch" });
+    await door.show();
+    const recorded = await f.record(() => (how === "batch"
+      ? door.act("settings.runtime.apply", { scope: "thread", thread_engine: "codex", thread_model: "gpt-6.2-sol", thread_effort: "__default__", ...door.access() })
+      : door.act("settings.runtime", { scope: "thread", field: "model", thread_model: "gpt-6.2-sol" })));
+    assert.deepEqual([recorded.error, recorded.thread, moveOf(f.slug)], [undefined, { engine: "codex", license_pool: `["${REMOVED}"]`, model: "gpt-6.2-sol", selection_move: "moved" }, ["moved"]], how);
+    assert.deepEqual(recorded.events, [sessionChanged("teams_settings", ["model", "", "gpt-6.2-sol"]),
+      how === "batch" ? { event: "thread_runtime_updated", fields: ["engine", "model", "effort", "licensePool"], via: "teams_settings" } : { event: "thread_runtime_updated", field: "model" }], how);
+  }
+  // A conversation's default that names a license which was removed afterwards: the record's own
+  // write keeps no license that is not one, so the list is stored without it, as it always was.
+  const gone = signedInLicense("Gone");
+  named = [[gone.id, "<gone>"]];
+  const f = await conversation("msteams", { engine: "codex", licensePool: [gone.id] }), door = teamsDoor(f);
+  reset();
+  assert.deepEqual(anonymous(runtimeOf(await getChannelMeta(f.slug))), { engine: "codex", licensePool: ["<gone>"] });
+  await door.show();
+  assert.deepEqual(await f.record(() => door.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "gpt-6.2-sol", channel_effort: "__default__", ...door.access() })), {
+    notice: "Channel defaults saved. Applies to the next turn.", channel: { engine: "codex", licensePool: "", model: "gpt-6.2-sol", effort: "" }, thread: {},
+    events: [metaChanged("teams_settings", { licensePool: { from: ["<gone>"], to: null }, model: { from: null, to: "gpt-6.2-sol" }, effort: { from: null, to: "" } }), { event: "channel_runtime_updated", fields: ["engine", "model", "effort", "licensePool"], via: "teams_settings" }],
+  });
+});
+
+test("an effort a card action carries in capitals is stored as it was sent", async () => {
+  reset();
+  const f = await conversation("msteams", { engine: "codex" }), door = teamsDoor(f);
+  await door.show();
+  assert.deepEqual((await f.record(() => door.act("settings.runtime.apply", { scope: "thread", thread_engine: "__default__", thread_model: "__default__", thread_effort: "HIGH", ...door.access() }))).thread, { effort: "HIGH" });
+  await door.show();
+  assert.deepEqual((await f.record(() => door.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "__default__", channel_effort: "HIGH", ...door.access() }))).channel, { engine: "codex", licensePool: "", model: "", effort: "HIGH" });
+  const one = teamsDoor(f, { batch: false });
+  assert.deepEqual((await f.record(() => one.act("settings.runtime", { scope: "thread", field: "effort", thread_effort: "MAX" }))).thread, { effort: "MAX" });
 });

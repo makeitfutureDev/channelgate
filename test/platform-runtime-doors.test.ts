@@ -11,7 +11,10 @@ import type { SettingsDoorContext } from "../src/platforms/msteams/settings-door
 
 ensureTestEnv();
 const { buildTeamsSettings, createTeamsSettingsContext, handleTeamsSettings } = await import("../src/platforms/msteams/settings.js");
-const { settingsDoor, runtimeChanges, SETTINGS_MOVED } = await import("../src/platforms/msteams/settings-door.ts");
+const { settingsDoor, runtimeChanges, prepareChannelRuntime, SETTINGS_MOVED } = await import("../src/platforms/msteams/settings-door.ts");
+const { buildGoogleChatSettings, handleGoogleChatSettings } = await import("../src/platforms/googlechat/settings.js");
+const { googleChatControlMessage } = await import("../src/platforms/googlechat/controls.js");
+const { GoogleChatControlError } = await import("../src/platforms/googlechat/cards.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const { getChannelMeta, patchChannelMeta, saveChannelMeta, setUser, upsertChannelEntry } = await import("../src/config/store.js");
 const { createLicense } = await import("../src/config/engine-licenses.js");
@@ -127,6 +130,84 @@ test("a person who left the conversation is refused in the roster check's own wo
   assert.deepEqual(events(f.slug), []);
 });
 
+// A Google Chat space an approved member who is not an admin opened Settings in.
+async function chatConversation() {
+  const n = ++sequence, channelId = `gchat:spaces/runtime-layer-${n}`, owner = `runtime-member-${n}@example.com`;
+  const entry = await upsertChannelEntry(channelId, { name: `Runtime layer ${n}`, platform: "googlechat", type: "channel", isDM: false });
+  await saveChannelMeta(entry.slug, { channelId, platform: "googlechat", isDM: false, access: "approved", manageAccess: "admins", allowBash: true, allowNetwork: false, engine: "codex" });
+  await setUser(owner, { approved: true, isAdmin: false, googleChatUserName: `users/runtime-layer-${n}` });
+  const state: Json = { message: { conversationId: channelId, rawConversationId: channelId.slice(6), userId: owner, threadKey: "thread", raw: { senderName: `users/runtime-layer-${n}` } }, entry, meta: await getChannelMeta(entry.slug), sessionKey: SESSION };
+  const f = {
+    slug: entry.slug as string, calls: 0,
+    onAuthorize: null as ((call: number) => Promise<void> | void) | null,
+    options: { connector: { botUserId: "users/bot", api: { listMembers: async () => [] } },
+      authorize: async () => {
+        f.calls += 1;
+        await f.onAuthorize?.(f.calls);
+        return { entry, meta: await getChannelMeta(entry.slug), userIsAdmin: false, userId: owner, members: [{ id: owner, name: "Member" }] };
+      } },
+    async show() { await buildGoogleChatSettings(state, "state", f.options); f.calls = 0; },
+    act: (action: string, data: Json = {}) => handleGoogleChatSettings(action, data, state, "state", f.options),
+  };
+  return f;
+}
+
+test("Google Chat: at every roster check of a change, a refusal is shown in its own words and a failed request to the chat system is kept from the conversation", async () => {
+  reset();
+  // What Google Chat answers when the error is nothing a person should read (googlechat/controls.js).
+  const KEPT = googleChatControlMessage(new TypeError("anything"));
+  const LEFT = "Google Chat space membership could not be confirmed.";
+  const thrown = [
+    // Failed requests and system errors: their text names hosts, paths and response bodies.
+    { name: "a failed token request", make: () => Object.assign(new Error("Google token request failed (503): upstream connect error at /srv/gateway/config"), { status: 503 }), shown: KEPT },
+    { name: "a failed read", make: () => Object.assign(new Error("EIO: i/o error, open '/srv/gateway/gateway.db'"), { code: "EIO" }), shown: KEPT },
+    { name: "a failed fetch", make: () => new TypeError("fetch failed"), shown: KEPT },
+    // The roster check's own refusal (googlechat/workspace-access.js), and the engine's.
+    { name: "the person left the space", make: () => Object.assign(new GoogleChatControlError(LEFT), { code: "access_refused" }), shown: LEFT },
+    { name: "access removed", make: () => new Error(ACCESS_CHANGED), shown: ACCESS_CHANGED },
+  ];
+  // The roster checks up to the write: the action's own, the engine's (two around a session's
+  // fresh read; the audited write's own for a conversation) and the settings layer's admission
+  // (when a session's change is prepared and again before its rows are written; when a
+  // conversation's default is planned).
+  for (const [scope, checksBeforeTheWrite] of [["thread", 5], ["channel", 3]] as const) {
+    for (let at = 1; at <= checksBeforeTheWrite; at += 1) {
+      for (const { name, make, shown } of thrown) {
+        const f = await chatConversation();
+        await f.show();
+        const error = make();
+        f.onAuthorize = (call) => { if (call === at) throw error; };
+        let caught: unknown = null;
+        try { await f.act("settings.runtime", { scope, field: "effort", [`${scope}_effort`]: "high" }); } catch (reason) { caught = reason; }
+        // The very error the roster check threw: its class and its marks decide what is shown.
+        assert.equal(caught, error, `${scope}, check ${at}: ${name}`);
+        assert.equal(googleChatControlMessage(caught), shown, `${scope}, check ${at}: ${name}`);
+        assert.deepEqual([rows(f.slug), (await getChannelMeta(f.slug)).effort, events(f.slug)], [{}, undefined, []], `${scope}, check ${at}: ${name}`);
+      }
+    }
+    // Without a failing check the same action saves.
+    const f = await chatConversation();
+    await f.show();
+    await f.act("settings.runtime", { scope, field: "effort", [`${scope}_effort`]: "high" });
+    assert.equal(scope === "thread" ? rows(f.slug).effort : (await getChannelMeta(f.slug)).effort, "high");
+  }
+});
+
+test("an error that is no refusal reaches the layer's caller marked, so Google Chat keeps its text from the conversation", async () => {
+  // Thrown inside the layer by something that is not a refusal of it, the error arrives as its
+  // message alone: the door marks it instead of passing a system error off as guidance. (The
+  // engine's own check refuses a switched-off harness before the layer, in words a person reads.)
+  reset();
+  const f = await chatConversation();
+  const ctx: Json = { ownerId: "nobody@example.com", channelId: `gchat:spaces/${f.slug}`, entry: { slug: f.slug }, meta: await getChannelMeta(f.slug), userIsAdmin: true, userIsApproved: true, source: "googlechat_settings", publicCredentials: true };
+  ctx.authorize = async () => ctx;
+  saveSettings({ engineEnabled: { claude: false, codex: true } });
+  const refused = await prepareChannelRuntime(ctx as SettingsDoorContext, runtimeChanges({ engine: "claude", licensePool: "", model: "", effort: "" })).then(() => null, (error) => error);
+  reset();
+  assert.deepEqual([refused?.message, refused?.code], ["That engine is no longer enabled.", "settings_write_failed"]);
+  assert.equal(googleChatControlMessage(refused), googleChatControlMessage(new TypeError("anything")));
+});
+
 test("the batch Apply is still one store write: the conversation's runtime and its access together, one audit row", async () => {
   reset();
   const f = await conversation({ manageAccess: "members" });
@@ -201,7 +282,7 @@ test("the door the settings layer is handed: who acts, where the change is seen,
   const ctx = { ...authorized, authorize: async () => ctx } as SettingsDoorContext;
   const door = settingsDoor(ctx);
   assert.deepEqual([door.door, door.source, door.surface, door.actor], ["menu", "teams_settings", "private", { accountId: "29:someone", principal: "person", trusted: true }]);
-  assert.deepEqual(door.preserve, { whenBusy: "next-turn", effortKeep: "model", modelCheck: "belongs", effortCheck: "door", engineCheck: "door", staleModelList: true });
+  assert.deepEqual(door.preserve, { whenBusy: "next-turn", effortKeep: "model", modelCheck: "belongs", effortCheck: "door", engineCheck: "door", selection: "door", staleModelList: true });
   assert.equal(door.announce, undefined);
   await door.admission();
   // A card other people can see is a shared surface, under the surface's own audit label.
@@ -212,11 +293,11 @@ test("the door the settings layer is handed: who acts, where the change is seen,
   const locked = { ...ctx, meta: { access: "admins" } } as SettingsDoorContext;
   await assert.rejects(settingsDoor({ ...locked, authorize: async () => locked }).admission(), /You are no longer authorized to use this conversation\./);
 
-  // What the engine resolved, as the layer's values: no license follows the level above, the
-  // scope's own stored selection is named by neither harness nor license, anything else is a pick.
-  const values = (next: Json, own: Json) => runtimeChanges(next as never, own as never, { engine: "claude" }).map(({ key, value }) => [key.slice(8), value]);
-  assert.deepEqual(values({ engine: "", licensePool: "", model: "", effort: "" }, { engine: "codex", licensePool: "" }), [["harness", ""], ["model", ""], ["effort", ""]]);
-  assert.deepEqual(values({ engine: "codex", licensePool: ["codex-lic-00000001"], model: "gpt-6-sol", effort: "high" }, { engine: "codex", licensePool: '["codex-lic-00000001"]' }), [["model", "gpt-6-sol"], ["effort", "high"]]);
-  assert.deepEqual(values({ engine: "codex", licensePool: "", model: "", effort: "" }, { engine: "claude", licensePool: "" }), [["harness", "codex"], ["license", ["codex"]], ["model", ""], ["effort", ""]]);
-  assert.deepEqual(values({ engine: "codex", licensePool: "any", model: "", effort: "" }, { engine: "", licensePool: "" }), [["harness", "codex"], ["license", ["any"]], ["model", ""], ["effort", ""]]);
+  // What the engine resolved, handed over as it is: no license follows the level above; otherwise
+  // the license to run on, then "any" or the ones to move to (a session row's stored text too).
+  const values = (next: Json) => runtimeChanges(next as never).map(({ key, value }) => [key.slice(8), value]);
+  assert.deepEqual(values({ engine: "", licensePool: "", model: "", effort: "" }), [["harness", ""], ["model", ""], ["effort", ""]]);
+  assert.deepEqual(values({ engine: "codex", licensePool: '["codex-lic-00000001"]', model: "gpt-6-sol", effort: "HIGH" }), [["harness", "codex"], ["license", ["codex", "codex-lic-00000001"]], ["model", "gpt-6-sol"], ["effort", "HIGH"]]);
+  assert.deepEqual(values({ engine: "codex", licensePool: "", model: "", effort: "" }), [["harness", "codex"], ["license", ["codex"]], ["model", ""], ["effort", ""]]);
+  assert.deepEqual(values({ engine: "claude", licensePool: "any", model: "", effort: "" }), [["harness", "claude"], ["license", ["claude", "any"]], ["model", ""], ["effort", ""]]);
 });

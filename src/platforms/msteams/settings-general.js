@@ -547,7 +547,7 @@ async function planChannelRuntime(ctx, data, input) {
   const selection = await admitSelection(submittedSelection(input, { meta: ctx.meta, own, above: aboveChannel(ctx.meta) }), ctx.meta, ctx.channelId);
   assertRuntimeBaseline(ctx, 'channel', own, false);
   const next = combinedRuntimeSelection(data, 'channel', ctx.meta, parentEngine(ctx.meta), selection.engine);
-  return prepareChannelRuntime(ctx, runtimeChanges({ ...next, licensePool: selection.licensePool }, own, ctx.meta));
+  return prepareChannelRuntime(ctx, runtimeChanges({ ...next, licensePool: selection.licensePool }));
 }
 function plannedChannelPatch(ctx, prepared, current) {
   assertRuntimeBaseline(ctx, 'channel', ownChannel(current), false);
@@ -571,8 +571,7 @@ async function applyThreadRuntime(ctx, data, input) {
     const next = combinedRuntimeSelection(data, 'thread', latest.meta, inheritedEngine, selection.engine);
     await admitSelection(next, latest.meta, ctx.channelId);
     // The settings layer writes the rows; one that finds other rows than the card showed refuses.
-    const conversation = effectiveMeta(latest.meta);
-    await storeThreadRuntime(ctx, { meta: conversation, changes: runtimeChanges({ ...next, licensePool: selection.licensePool }, own, conversation), expected: { engine, model, effort } });
+    await storeThreadRuntime(ctx, { meta: effectiveMeta(latest.meta), changes: runtimeChanges({ ...next, licensePool: selection.licensePool }), expected: { engine, model, effort } });
   } finally { release(); }
 }
 
@@ -675,7 +674,7 @@ export async function handleGeneral(action, data, ctx, _ui) {
       const own = ownChannel(ctx.meta), inheritedEngine = parentEngine(ctx.meta);
       const selection = await admitSelection(selectionFor({ meta: ctx.meta, own, above: aboveChannel(ctx.meta), inheritedEngine }), ctx.meta, ctx.channelId);
       const next = validatedSelection(own, selection ? 'engine' : field, selection ? selection.engine : value, inheritedEngine);
-      const planned = await prepareChannelRuntime(ctx, runtimeChanges({ ...next, licensePool: selection ? selection.licensePool : readLicensePool(own.licensePool) }, own, ctx.meta));
+      const planned = await prepareChannelRuntime(ctx, runtimeChanges({ ...next, licensePool: selection ? selection.licensePool : own.licensePool }));
       ctx.meta = await ctx.patch((current, fresh) => {
         assertCurrentAuthorized(fresh, current);
         const { licensePool, ...triple } = channelRuntimePatch(planned, current);
@@ -695,8 +694,7 @@ export async function handleGeneral(action, data, ctx, _ui) {
         const next = validatedSelection({ engine, model, effort }, selection ? 'engine' : field, selection ? selection.engine : value, inheritedEngine);
         if (selection) await admitSelection(next, latest.meta, ctx.channelId);
         // A model or effort change leaves the pin's licenses as they are.
-        const conversation = effectiveMeta(latest.meta);
-        await storeThreadRuntime(ctx, { meta: conversation, changes: runtimeChanges({ ...next, licensePool: selection ? selection.licensePool : pool }, own, conversation) });
+        await storeThreadRuntime(ctx, { meta: effectiveMeta(latest.meta), changes: runtimeChanges({ ...next, licensePool: selection ? selection.licensePool : pool }) });
       } finally { release(); }
     }
     if (ctx.state.runtimeDrafts) delete ctx.state.runtimeDrafts[scope];
@@ -708,8 +706,7 @@ export async function handleGeneral(action, data, ctx, _ui) {
     const session = requireSession(ctx), release = await acquireKeyedLock('teams-settings-runtime', `${ctx.entry.slug}:${session}`);
     try {
       // No harness, model or effort of its own; the layer's admission is the roster check.
-      const conversation = effectiveMeta(ctx.meta);
-      await storeThreadRuntime(ctx, { meta: conversation, changes: runtimeChanges({ engine: '', licensePool: '', model: '', effort: '' }, { engine: '', licensePool: '' }, conversation) });
+      await storeThreadRuntime(ctx, { meta: effectiveMeta(ctx.meta), changes: runtimeChanges({ engine: '', licensePool: '', model: '', effort: '' }) });
     } finally { release(); }
     if (ctx.state.runtimeDrafts) delete ctx.state.runtimeDrafts.thread;
     ctx.state.notice = 'Session overrides cleared. Its model and effort follow channel defaults; an existing session retains its engine until you explicitly switch it.';
