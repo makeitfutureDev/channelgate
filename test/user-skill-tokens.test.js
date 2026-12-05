@@ -89,8 +89,11 @@ test("a person mints, lists and revokes their own token; the API principal and s
   assert.equal(tokens.getAccessToken(id).revoked, false);
   assert.match(textOf(await owner.get("revoke_my_skill_token")({ id })), /revoked/);
   assert.equal(tokens.getAccessToken(id).revoked, true);
-  // The HTTP API principal (untrusted) and an unapproved user mint nothing.
-  assert.match(textOf(await toolsFor("U_TOK_OWNER", { trusted: false }).get("create_my_skill_token")({ name: "api" })), /Only an approved person/);
+  // The HTTP API principal, a run that names the owner without the gateway vouching for it, and
+  // an unapproved user mint nothing.
+  assert.match(textOf(await toolsFor("api", { trusted: false }).get("create_my_skill_token")({ name: "api" })), /Only an approved person/);
+  assert.match(textOf(await toolsFor("U_TOK_OWNER", { trusted: false }).get("create_my_skill_token")({ name: "unvouched" })), /A token can only be created in a turn a person started/);
+  assert.doesNotMatch(textOf(await owner.get("list_my_skill_tokens")({})), /unvouched/);
   await setUser("U_TOK_NOBODY", { name: "Nobody", approved: false });
   assert.match(textOf(await toolsFor("U_TOK_NOBODY").get("create_my_skill_token")({ name: "x" })), /Only an approved person/);
   // Capped per person.

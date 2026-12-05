@@ -7641,6 +7641,11 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   caps and never logs. It then posts a header through the bot and runs one normal agent turn via
   the shared Teams ingest path as the organizer, with run origin `msteams_meeting_transcript`, as an
   untrusted principal (no admin tier, no personal scope, no commands or directives from the text).
+  In the gateway's own tools the turn is nobody, whatever the organizer's role: it reads the
+  conversation's files, memory and history, posts and delivers files natively and asks for tool
+  permissions on a card in the organizer's name, and has no settings, schedules, background work,
+  skill catalog, secrets, email or file links (see *A run the gateway did not vouch for has no
+  standing in the gateway tools*). A reply to the summary is that person's own turn.
   The admin settings show the live per-organizer state. Recording/speech-to-text fallback is not
   implemented. → TEST-PLAN: Teams meeting transcript summaries. Setup: `docs/PLATFORMS.md`.
 
@@ -8235,6 +8240,22 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   or a Read/Worker run on an Auto channel, asks again instead of reusing a wider grant. Ordinary
   turns keep reusing their remembered grants, including explicitly approved tools in Read channels.
   → TEST-PLAN: Automation; A run API mode holds at the permission prompt.
+- **A run the gateway did not vouch for has no standing in the gateway tools.** A run capability
+  says `principalTrusted: false` when nobody typed the turn. Three kinds of run carry it. An HTTP
+  API run under the organization key, and the schedules and background agents it leaves behind,
+  are authored by `api` and act as that principal (next entry). A delivered agent message is
+  authored by `agent:<source>` and has no rank. Every other one — today a Teams meeting-transcript
+  summary, attributed to the organizer — names a person the gateway does not vouch for, and is
+  nobody: never an admin, never a manager, no personal scope, whatever that person's own role
+  (it used to be read as the `api` principal, so text inside a transcript could change the
+  conversation's settings with no card). It keeps the person's id for the audit trail and the
+  permission card, and gets the delivered agent message's tool surface: workspace reads, channel
+  memory, native posts and file delivery, conversation history and the permission card. No
+  settings, schedules, background work, skill catalog, secrets, email, file links or agent mail:
+  each either changes lasting state or leaves work behind that would later run with the named
+  person's rank and personal scope. The conversation's own tools follow the named person's live
+  access. Applies to every chat system and both harnesses; the rule is in `ctxFromClaims`
+  (`src/mcp/gateway-server.js`). → TEST-PLAN: A run nobody vouched for has no standing.
 - **An API run behaves like an admin's message in its channel.** The run API key (like an admin
   session on `/api/runs`) is an admin credential. Every run acts as one fixed principal, `api`
   (`src/config/api-principal.js`): an admin of the target channel with no person behind it. The
@@ -8246,7 +8267,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   personal scope: Composio is the channel's shared `composio-agent` identity only, with no
   `composio-user` and nobody's personal secrets, skills or SSH keys. The `author` a
   request names is attribution only. An untrusted capability naming a real admin never borrows that
-  admin's rank. Background work and schedules the run starts are owned by `api`, and their later
+  admin's rank, nor the `api` principal's: only a run whose own author is `api` has this standing
+  (previous entry). Background work and schedules the run starts are owned by `api`, and their later
   runs rank the same way. `ask_questions` stays off because no person could answer it. A per-run
   `mode` override narrows tools only. The container, its mounts and the operator-home grant follow
   the channel's own mode, so an override never recreates the container. API runs join their
