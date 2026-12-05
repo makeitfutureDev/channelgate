@@ -31,7 +31,7 @@ import { parseConversationId } from '../ids.js';
 import { teamsRequest } from './request.js';
 import { recordTeamsFileLauncher, inspectTeamsFileLauncher, forgetTeamsFileLauncher } from './file-launchers.js';
 import { verifyMenuAction, LAUNCH_KINDS } from './reply-menu.js';
-import { activityLaunch } from '../../gateway/dashboard-launch.ts';
+import { replyButtonLaunch } from '../../gateway/dashboard-launch.ts';
 import { getChannelEntry, getChannelMeta, isAdmin } from '../../config/store.js';
 import { createTeamsMessageActions, isTeamsMessageActionInvoke, messageActionVerb } from './message-actions.ts';
 
@@ -43,7 +43,7 @@ const response = value => ({ status: 200, body: { statusCode: 200, type: 'applic
 // The listing page a detail/upload page returns to. Only a display hint: the listing clamps it.
 const listingPage = value => Math.min(Math.max(0, Math.floor(Number(value)) || 0), 100_000);
 
-export function createTeamsControls({ connector, conversation = createConversationControls(), now = Date.now, authorize = teamsWorkspaceContext, approval = handlePlatformApproval, publicUrl = getPublicUrl, fileInvokeTimeoutMs = 3500, launch: launchFor = activityLaunch, log = console } = {}) {
+export function createTeamsControls({ connector, conversation = createConversationControls(), now = Date.now, authorize = teamsWorkspaceContext, approval = handlePlatformApproval, publicUrl = getPublicUrl, fileInvokeTimeoutMs = 3500, launch: launchFor = replyButtonLaunch, log = console } = {}) {
   const states = new Map();
   const queue = createTeamsQueueControls({ connector, conversation, log });
   const harnessSwitch = createTeamsHarnessSwitchControls({ connector, log });
@@ -207,15 +207,15 @@ export function createTeamsControls({ connector, conversation = createConversati
       return teamsCardErrorResponse(fetch, 403, 'Forbidden', 'This button belongs to a different conversation. Use the buttons under a reply in this conversation.');
     }
     const launching = LAUNCH_KINDS.includes(sealed.kind);
-    if (sealed.authorId && sealed.authorId !== interaction.actorId) {
-      return teamsCardErrorResponse(fetch, 403, 'Forbidden', launching
-        ? 'These buttons belong to the person who asked. Send /dashboard or /call here to get your own private link.'
-        : 'These buttons belong to the person who asked. Send /files, /secrets or /settings here to open your own.');
+    if (!launching && sealed.authorId && sealed.authorId !== interaction.actorId) {
+      return teamsCardErrorResponse(fetch, 403, 'Forbidden', 'These buttons belong to the person who asked. Send /files, /secrets or /settings here to open your own.');
     }
     const conversationId = `teams:${sealed.conversationId}`;
-    // Dashboard and Call: a sign-in link minted for the person Teams says clicked, shown in a
-    // window only they see. The shared rule decides (gateway/dashboard-launch.ts); a refusal is
-    // its plain sentence, and nothing is ever posted into the conversation.
+    // Dashboard and Call work for anyone with access, whoever asked: a sign-in link minted for the
+    // person Teams says clicked (never the requester the button names), shown in a window only
+    // they see. The shared rule decides whether that account may (gateway/dashboard-launch.ts,
+    // replyButtonLaunch); a refusal is its plain sentence, and nothing is ever posted into the
+    // conversation.
     if (launching) {
       const launch = await launchFor({ kind: sealed.kind, platform: connector.platform, userId: interaction.actorId,
         conversationId, threadKey: sealed.sessionKey || '', connector });

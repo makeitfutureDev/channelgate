@@ -211,18 +211,28 @@ test("an answer that could not even be saved cannot arrive later, so it is repor
 });
 
 test("an empty result is a failed run with the hint, not an answer: nothing is sent and no delivery hook starts", async () => {
-  const { EMPTY_RESULT_TEXT } = await import("../src/gateway/turn-lifecycle.ts");
+  const { emptyResultText } = await import("../src/gateway/turn-lifecycle.ts");
   const { COMMANDS } = await import("../src/gateway/commands.ts");
   // The hint names /clear: a command every intake path serves.
-  assert.match(EMPTY_RESULT_TEXT, /`\/clear`/);
+  assert.match(emptyResultText("claude"), /`\/clear`/);
   for (const intake of ["slack-pipeline", "platform-ingest"] as const) assert.ok(COMMANDS.served(intake).includes("clear"));
-  for (const empty of [{ content: "" }, { content: "  ", usage: { input_tokens: 0, output_tokens: 0 } }]) {
+  // The sentence names the harness that produced the result: the one that answered, whichever
+  // license of it ran, and whichever harness the turn started on.
+  const rest = " returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh.";
+  assert.equal(emptyResultText("claude"), `Claude${rest}`);
+  assert.equal(emptyResultText("codex"), `Codex${rest}`);
+  assert.equal(emptyResultText("codex-lic-0a1b2c3d"), `Codex${rest}`, "a license names its harness");
+  assert.equal(emptyResultText("claude-lic-0a1b2c3d"), `Claude${rest}`);
+  for (const unknown of [undefined, "", "no-such-harness"]) assert.equal(emptyResultText(unknown), `The harness${rest}`);
+  for (const empty of [{ content: "", engine: "claude" }, { content: "  ", engine: "codex", usage: { input_tokens: 0, output_tokens: 0 } },
+    // A takeover: the turn started on one harness and the other one answered (with nothing).
+    { content: "", engine: "codex", fallbackFrom: "claude" }, { content: "" }]) {
     const order: string[] = [];
     const result = await turnOn("C_FLOW_EMPTY", order, () => empty as Answer, async () => { order.push("send"); });
     assert.equal(result, "failed");
-    assert.deepEqual(order, [`run`, `reported ${EMPTY_RESULT_TEXT}`, "record failed", "release"]);
+    assert.deepEqual(order, [`run`, `reported ${emptyResultText((empty as { engine?: string }).engine)}`, "record failed", "release"]);
   }
-  assert.deepEqual(eventsIn("C_FLOW_EMPTY").map(row => row.event), ["run_error", "run_error"]);
+  assert.deepEqual(eventsIn("C_FLOW_EMPTY").map(row => row.event), ["run_error", "run_error", "run_error", "run_error"]);
   // No output but tokens spent is a real (answerless) turn, delivered as before.
   const order: string[] = [];
   assert.equal(await turnOn("C_FLOW_TOKENS", order, () => ({ content: "", usage: { output_tokens: 3 } }) as Answer, async () => { order.push("send"); }), "delivered");

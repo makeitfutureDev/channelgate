@@ -8,8 +8,11 @@
 // keep working on old replies and across restarts. Each button carries its conversation, session,
 // requester and (for a file) workspace-relative path, sealed with an HMAC under a per-deployment
 // key kept in the database. A click is honoured only in the conversation Teams itself reports for
-// the invoke, only by the requester when the reply had one (an automation post is unbound, as in
-// Slack), and every window it opens re-applies the clicker's own live workspace authorization.
+// the invoke; Files, Variables, Settings and a file button only by the requester when the reply
+// had one (an automation post is unbound, as in Slack), while Dashboard and Call answer whoever
+// clicked with a link for their OWN account when that account may talk in the conversation
+// (gateway/dashboard-launch.ts, replyButtonAccess). Every window re-applies the clicker's own
+// live authorization.
 // The seal stops a crafted invoke from naming another conversation, session or requester; a file
 // path never widens access because it is confined to the workspace and the clicker can browse it.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';

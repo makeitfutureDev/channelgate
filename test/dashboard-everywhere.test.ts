@@ -21,7 +21,7 @@ const { registerTransport, resetTransports } = await load("../src/platforms/live
 const { forgetListMemberships } = await import("../src/gateway/dashboard-viewers.ts");
 const { createActivityRouter, createActivityGrantUrl, createAccountActivityUrl, resetActivityStateForTests, ACTIVITY_GRANT_TTL_MS } = await load("../src/web/activity.js");
 const { accountBinding, bindingPlatform, callTarget, activityCallPath, validActivityNext } = await import("../src/web/activity-launch.ts");
-const { activityLaunch, LAUNCH_CALL_DENIED, LAUNCH_NOT_APPROVED, LAUNCH_NO_CALLS, LAUNCH_NO_ACTIVITY } = await import("../src/gateway/dashboard-launch.ts");
+const { activityLaunch, replyButtonAccess, replyButtonLaunch, LAUNCH_CALL_DENIED, LAUNCH_DASHBOARD_DENIED, LAUNCH_NOT_APPROVED, LAUNCH_NO_CALLS, LAUNCH_NO_ACTIVITY } = await import("../src/gateway/dashboard-launch.ts");
 const { dispatchPersonalCommand } = await import("../src/gateway/chat-home.ts");
 const { PERSONAL_COMMAND } = await import("../src/gateway/personal-commands.ts");
 const { CONTROL_COMMAND } = await import("../src/gateway/command-names.ts");
@@ -408,65 +408,197 @@ test("Teams and Google Chat replies offer Dashboard and Call only when the turn 
   assert.equal(chatMenu.verifyMenuAction("menu.call", sealed), null);
 });
 
-test("a Teams reply's Dashboard and Call click opens a window only the clicker sees; nothing is posted and another person's button is refused", async () => {
-  await people();
-  const posted: unknown[] = [], asked: any[] = [];
-  const connector = { ...teamsConnector, botId: "28:bot", api: { ...teamsConnector.api, sendActivity: async (message: unknown) => { posted.push(message); return { messageId: "x" }; } }, post: async (message: unknown) => { posted.push(message); return {}; }, postCard: async (message: unknown) => { posted.push(message); return {}; } };
-  const controls = createTeamsControls({ connector, log: { warn() {} }, authorize: async () => { throw new Error("no workspace is opened for a link"); },
-    launch: async (request: any) => { asked.push(request); return request.userId === TEAMS ? { ok: true, kind: request.kind, url: "https://gw.example.com/activity/open#" + "b".repeat(43), text: "" } : { ok: false, kind: request.kind, text: "You are not authorized to call the agent from this conversation." }; } });
-  const click = (kind: string, actor: string, authorId = actor) => {
-    const data = teamsMenu.menuActionData({ kind, conversationId: TEAMS_RAW, sessionKey: THREAD, authorId });
-    return controls.onInvoke({ type: "invoke", name: "task/fetch", id: "invoke-1", replyToId: "reply-1", from: { id: actor },
-      conversation: { id: `${TEAMS_RAW};messageid=${THREAD}`, conversationType: "channel" }, channelData: { tenant: { id: "tenant-1" } },
-      serviceUrl: "https://smba.trafficmanager.net/teams/", value: { data } });
-  };
-  for (const kind of ["dashboard", "call"]) {
-    const answer: any = await click(kind, TEAMS);
-    assert.equal(answer.status, 200, kind);
-    const card = answer.body.task.value.card.content;
-    assert.equal(answer.body.task.type, "continue");
-    assert.match(card.actions[0].url, GRANT);
-    assert.equal(card.actions[0].type, "Action.OpenUrl");
+// ── a reply's Dashboard and Call buttons: for anyone who has access ─────────────────────────
+// One rule for every chat system (replyButtonAccess): the link is for whoever the chat system
+// says clicked, when that account may talk in the conversation right now. Each test below runs
+// the real rule against a scripted roster; only the mint is recorded instead of performed.
+function minting() {
+  const minted: Array<{ platform: string; userId: string; next?: string }> = [];
+  const grantUrl = async (args: any) => { minted.push(args); return `https://gw.example.com/activity/open#${String(minted.length).padStart(43, "m")}`; };
+  return { minted, launch: (request: any) => replyButtonLaunch(request, { grantUrl, voiceAvailable: () => true }) };
+}
+
+test("the reply-button rule: the clicker's own account, admitted like a message it would type; a linked account never stands in", async () => {
+  const entries = await people({ link: true });
+  connectTeams();
+  const click = { kind: "dashboard" as const, platform: "msteams", conversationId: TEAMS_CHANNEL, threadKey: THREAD, connector: teamsConnector };
+  assert.deepEqual(await replyButtonAccess({ ...click, userId: TEAMS }), { ok: true });
+  assert.deepEqual(await replyButtonAccess({ ...click, userId: TEAMS_OTHER }), { ok: true }, "a member who did not ask");
+  assert.deepEqual(await replyButtonAccess({ ...click, kind: "call", userId: TEAMS_OTHER }), { ok: true });
+  // Not on the roster, not approved, unknown, no conversation: each a plain sentence.
+  await setUser("29:stranger", { approved: true, platform: "msteams" });
+  await setUser("29:guest", { approved: false, platform: "msteams" });
+  teamsRoster = [TEAMS, TEAMS_OTHER, "29:guest"];
+  for (const userId of ["29:stranger", "29:guest", "29:unknown", ""]) {
+    assert.deepEqual(await replyButtonAccess({ ...click, userId }), { ok: false, text: LAUNCH_DASHBOARD_DENIED }, userId);
+    assert.deepEqual(await replyButtonAccess({ ...click, kind: "call", userId }), { ok: false, text: LAUNCH_CALL_DENIED }, userId);
   }
-  assert.deepEqual(asked.map((request) => [request.kind, request.platform, request.userId, request.conversationId, request.threadKey]),
-    [["dashboard", "msteams", TEAMS, TEAMS_CHANNEL, THREAD], ["call", "msteams", TEAMS, TEAMS_CHANNEL, THREAD]]);
-  // A refusal is a sentence in the same private window.
-  const refused: any = await click("call", TEAMS_OTHER);
-  assert.doesNotMatch(JSON.stringify(refused), GRANT);
-  assert.match(JSON.stringify(refused), /not authorized/);
-  // Somebody else's reply: refused before anything is asked.
-  const count = asked.length;
-  const foreign: any = await click("dashboard", TEAMS_OTHER, TEAMS);
-  assert.equal(asked.length, count);
-  assert.doesNotMatch(JSON.stringify(foreign), GRANT);
-  assert.match(JSON.stringify(foreign), /\/dashboard or \/call/);
-  assert.deepEqual(posted, [], "a sign-in link is never posted into the conversation");
+  assert.deepEqual(await replyButtonAccess({ ...click, userId: TEAMS, conversationId: "teams:19:gone@thread.tacv2" }), { ok: false, text: LAUNCH_DASHBOARD_DENIED });
+  // The channel's access policy counts at the click, not when the reply was posted.
+  await saveChannelMeta(entries.teams.slug, { access: "admins" });
+  assert.equal((await replyButtonAccess({ ...click, userId: TEAMS })).ok, false);
+  await setUser(TEAMS, { isAdmin: true });
+  assert.equal((await replyButtonAccess({ ...click, userId: TEAMS })).ok, true);
+  await setUser(TEAMS, { isAdmin: false });
+  await saveChannelMeta(entries.teams.slug, { access: "approved" });
+  // A person's linked account may open the conversation; the account that clicked may not use it.
+  assert.deepEqual(await replyButtonAccess({ ...click, userId: SLACK }, { admit: async () => ({ actor: { userId: TEAMS }, entry: entries.teams, isDM: false }) as any }), { ok: false, text: LAUNCH_DASHBOARD_DENIED });
+  // A message that account typed in this thread would be turned away (an admin-only thread).
+  assert.equal((await replyButtonAccess({ ...click, userId: TEAMS }, { talkDenial: async () => "sudo-admin-only" })).ok, false);
+  // A roster that could not be read is not a refusal of the person.
+  const unsure = await replyButtonAccess({ ...click, userId: TEAMS }, { admit: async () => { throw Object.assign(new Error("offline"), { status: 503 }); } });
+  assert.equal(unsure.ok, false);
+  assert.match((unsure as { text: string }).text, /could not be confirmed right now/);
+  // A refused click mints nothing.
+  const m = minting();
+  const refused = await m.launch({ ...click, userId: "29:stranger" });
+  assert.deepEqual([refused.ok, refused.text, m.minted.length], [false, LAUNCH_DASHBOARD_DENIED, 0]);
 });
 
-test("a Google Chat reply's Dashboard and Call click posts a card only the clicker can see, for the clicker's own account", async () => {
+test("a Slack reply's Dashboard and Call click is for whoever clicked: their own link, privately; a person without access is refused and nothing is public", async (t) => {
+  const { handleReplyDashboardAction } = await load("../src/slack/reply-dashboard.js");
+  const { handleReplyCallAction } = await load("../src/slack/call-button.js");
+  await people();
+  await setUser("U_MEMBER", { approved: true, isAdmin: false, name: "Member" });
+  await setUser("U_GUEST", { approved: false, name: "Guest" });
+  await setUser("U_OUTSIDE", { approved: true, name: "Outside" });
+  await upsertChannelEntry("GPRIVATE1", { name: "private", type: "private" });
+  await saveChannelMeta((await getChannelEntry("GPRIVATE1")).slug, { access: "approved" });
+  const w = await web(t);
+  const sent: any[] = [];
+  const client = { ...w.slack.client, conversations: { members: async () => ({ members: [SLACK, "U_MEMBER", "U_GUEST"] }) },
+    chat: { postEphemeral: async (payload: any) => { sent.push(payload); }, postMessage: async () => assert.fail("a sign-in link or a refusal is never posted into the conversation") } };
+  // The button is the asker's (`u`); a forged value naming another person changes nothing.
+  const click = (handler: any, user: string, channel = SLACK_CHANNEL, value: Record<string, unknown> = {}) => handler({ ack: async () => {}, client,
+    body: { user: { id: user }, channel: { id: channel }, team: { id: "T_WORK" } }, action: { value: JSON.stringify({ o: "open", c: channel, t: "100.000001", u: SLACK, ...value }) } },
+    { teamId: "T_WORK", baseUrl: w.base, available: () => true });
+  const owner = async () => { const session = await w.signIn(sent.at(-1).blocks[1].elements[0].url); await rows(session); return [sent.at(-1).user, w.asked.at(-1), session.url]; };
+  for (const handler of [handleReplyDashboardAction, handleReplyCallAction]) {
+    const calling = handler === handleReplyCallAction;
+    for (const [user, channel] of [[SLACK, SLACK_CHANNEL], ["U_MEMBER", SLACK_CHANNEL], ["U_MEMBER", "GPRIVATE1"]]) {
+      await click(handler, user, channel);
+      const [viewer, account, url] = await owner();
+      assert.deepEqual([viewer, account], [user, user], "the link is the clicker's own, shown to the clicker only");
+      assert.equal(/\?call=/.test(String(url)), calling);
+    }
+    await click(handler, "U_MEMBER", SLACK_CHANNEL, { u: SLACK, userId: SLACK, user: SLACK });
+    assert.deepEqual((await owner()).slice(0, 2), ["U_MEMBER", "U_MEMBER"], "what the card names is ignored");
+    // Unapproved, unknown, and approved but not a member of the private conversation.
+    for (const [user, channel] of [["U_GUEST", SLACK_CHANNEL], ["U_NOBODY", SLACK_CHANNEL], ["U_OUTSIDE", "GPRIVATE1"], ["U_GUEST", "GPRIVATE1"]]) {
+      await click(handler, user, channel);
+      const post = sent.at(-1);
+      assert.deepEqual([post.user, post.text, post.blocks], [user, calling ? LAUNCH_CALL_DENIED : LAUNCH_DASHBOARD_DENIED, undefined], `${user} in ${channel}`);
+      assert.doesNotMatch(JSON.stringify(post), GRANT);
+    }
+  }
+});
+
+test("a Teams reply's Dashboard and Call click is for whoever clicked: their own link in a window only they see; a person without access is refused and nothing is posted", async () => {
+  await people();
+  connectTeams();
+  await setUser("29:stranger", { approved: true, platform: "msteams" });
+  await setUser("29:guest", { approved: false, platform: "msteams" });
+  teamsRoster = [TEAMS, TEAMS_OTHER, "29:guest"];
+  const posted: unknown[] = [], m = minting();
+  const connector = { ...teamsConnector, botId: "28:bot", api: { ...teamsConnector.api, sendActivity: async (message: unknown) => { posted.push(message); return { messageId: "x" }; } }, post: async (message: unknown) => { posted.push(message); return {}; }, postCard: async (message: unknown) => { posted.push(message); return {}; } };
+  const controls = createTeamsControls({ connector, log: { warn() {} }, authorize: async () => { throw new Error("no workspace is opened for a link"); }, launch: m.launch });
+  const invoke = (actor: string, data: unknown) => controls.onInvoke({ type: "invoke", name: "task/fetch", id: "invoke-1", replyToId: "reply-1", from: { id: actor },
+    conversation: { id: `${TEAMS_RAW};messageid=${THREAD}`, conversationType: "channel" }, channelData: { tenant: { id: "tenant-1" } },
+    serviceUrl: "https://smba.trafficmanager.net/teams/", value: { data } });
+  // Every button below is on the ASKER's reply unless said otherwise.
+  const click = (kind: string, actor: string, authorId = TEAMS) => invoke(actor, teamsMenu.menuActionData({ kind, conversationId: TEAMS_RAW, sessionKey: THREAD, authorId }));
+  for (const actor of [TEAMS, TEAMS_OTHER]) {
+    for (const kind of ["dashboard", "call"]) {
+      const count = m.minted.length;
+      const answer: any = await click(kind, actor);
+      assert.equal(answer.status, 200, `${kind} ${actor}`);
+      assert.equal(answer.body.task.type, "continue");
+      const card = answer.body.task.value.card.content;
+      assert.equal(card.actions[0].type, "Action.OpenUrl");
+      assert.match(card.actions[0].url, GRANT);
+      // Their OWN link: minted for the account Teams says clicked, never for the asker.
+      assert.equal(m.minted.length, count + 1);
+      assert.deepEqual([m.minted.at(-1)!.platform, m.minted.at(-1)!.userId], ["msteams", actor]);
+      assert.equal(Boolean(m.minted.at(-1)!.next?.startsWith(`?call=${encodeURIComponent(TEAMS_CHANNEL)}`)), kind === "call");
+    }
+  }
+  // An automation's reply names no requester: the same rule.
+  assert.match(JSON.stringify(await click("dashboard", TEAMS_OTHER, "")), GRANT);
+  assert.equal(m.minted.at(-1)!.userId, TEAMS_OTHER);
+  const count = m.minted.length;
+  // Not on the roster, not approved, unknown: a plain sentence in the private window, no link.
+  for (const actor of ["29:stranger", "29:guest", "29:unknown"]) {
+    for (const [kind, text] of [["dashboard", LAUNCH_DASHBOARD_DENIED], ["call", LAUNCH_CALL_DENIED]]) {
+      const refused: any = await click(kind, actor);
+      assert.equal(refused.body.task.value.card.content.body.some((item: any) => item.text === text), true, `${kind} ${actor}`);
+      assert.doesNotMatch(JSON.stringify(refused), GRANT);
+    }
+  }
+  // Forged card data: a button re-labelled to name another requester, and one that was never sealed.
+  const sealed = teamsMenu.menuActionData({ kind: "dashboard", conversationId: TEAMS_RAW, sessionKey: THREAD, authorId: "29:stranger" });
+  for (const data of [{ ...sealed, u: TEAMS }, { cgAction: "menu.dashboard", k: "dashboard", c: TEAMS_RAW, t: THREAD, u: TEAMS, s: "forged" }]) {
+    const forged: any = await invoke("29:stranger", data);
+    assert.match(JSON.stringify(forged), /belongs to a different conversation/);
+    assert.doesNotMatch(JSON.stringify(forged), GRANT);
+  }
+  assert.equal(m.minted.length, count, "no refused click minted a link");
+  // Files, Variables and Settings stay the requester's.
+  assert.match(JSON.stringify(await click("files", TEAMS_OTHER)), /belong to the person who asked/);
+  assert.deepEqual(posted, [], "neither a sign-in link nor a refusal is posted into the conversation");
+});
+
+test("a Google Chat reply's Dashboard and Call click is for whoever clicked: their own link in a card only they see; a person without access is refused privately", async () => {
   const { createGoogleChatControls } = await load("../src/platforms/googlechat/controls.js");
   await people();
-  const posts: any[] = [], asked: any[] = [];
+  connectChat();
+  const MEMBER = "bob@example.com", MEMBER_NAME = "users/5678";
+  await setUser(MEMBER, { approved: true, isAdmin: false, name: "Bob", platform: "googlechat", googleChatUserName: MEMBER_NAME });
+  await setUser("eve@example.com", { approved: true, name: "Eve", platform: "googlechat", googleChatUserName: "users/eve" });
+  await setUser("guest@example.com", { approved: false, name: "Guest", platform: "googlechat", googleChatUserName: "users/guest" });
+  spaceMembers = [{ id: GCHAT_NAME }, { id: MEMBER_NAME }, { id: "users/guest" }];
+  const posts: any[] = [], m = minting();
   const connector = { platform: "googlechat", botUserId: "users/bot", capabilities: { buttons: true, modals: false }, api: { listMembers: async () => spaceMembers },
-    postCard: async (payload: any) => { posts.push(payload); return { ...payload, messageId: "spaces/AAA/messages/p" }; }, updateCard: async () => {} };
-  const controls = createGoogleChatControls({ connector, log: { warn() {} }, authorize: async () => { throw new Error("no workspace is opened for a link"); },
-    launch: async (request: any) => { asked.push(request); return request.userId === GCHAT ? { ok: true, kind: request.kind, url: "https://gw.example.com/activity/open#" + "c".repeat(43), text: "" } : { ok: false, kind: request.kind, text: "Only approved users can open the Activity dashboard." }; } });
+    post: async () => assert.fail("nothing is posted into the conversation"), postCard: async (payload: any) => { posts.push(payload); return { ...payload, messageId: "spaces/AAA/messages/p" }; }, updateCard: async () => {} };
+  const controls = createGoogleChatControls({ connector, log: { warn() {} }, authorize: async () => { throw new Error("no workspace is opened for a link"); }, launch: m.launch });
+  // The reply is the asker's: its buttons name GCHAT as the requester.
   const menu = chatMenu.replyMenuCard({ menu: { conversationId: "spaces/AAA", sessionKey: SPACE_THREAD, authorId: GCHAT, dashboard: true, call: true }, capabilities: { buttons: true, modals: false } });
   const button = (name: string) => menu.sections.flatMap((section: any) => section.widgets).flatMap((widget: any) => widget.buttonList?.buttons || []).find((item: any) => item.onClick?.action?.function === name);
-  const click = (name: string, userId: string, senderName: string) => controls.onCard({ conversationId: SPACE, rawConversationId: "spaces/AAA", userId, threadKey: SPACE_THREAD,
-    raw: { senderName }, messageId: "spaces/AAA/messages/answer", action: button(name).onClick.action, formInputs: {} });
-  await click("menu.dashboard", GCHAT, GCHAT_NAME);
-  await click("menu.call", GCHAT, GCHAT_NAME);
-  assert.deepEqual(asked.map((request) => [request.kind, request.platform, request.userId, request.conversationId]), [["dashboard", "googlechat", GCHAT, SPACE], ["call", "googlechat", GCHAT, SPACE]]);
-  const linked = posts.filter((post) => GRANT.test(JSON.stringify(post)));
-  assert.equal(linked.length, 2);
-  assert.ok(posts.every((post) => post.privateTo), "every card of this flow names its one viewer");
-  assert.ok(linked.every((post) => post.privateTo === GCHAT_NAME && !GRANT.test(String(post.text))), "the link is only ever in a card its clicker alone can see");
-  // The buttons belong to the person who asked: another clicker is refused before anything is minted.
-  const before = posts.length, count = asked.length;
-  await click("menu.dashboard", "eve@example.com", "users/eve");
-  assert.equal(asked.length, count);
+  const click = (name: string, userId: string, senderName: string, action = button(name).onClick.action) => controls.onCard({ conversationId: SPACE, rawConversationId: "spaces/AAA", userId, threadKey: SPACE_THREAD,
+    raw: { senderName }, messageId: "spaces/AAA/messages/answer", action, formInputs: {} });
+  for (const [userId, name] of [[GCHAT, GCHAT_NAME], [MEMBER, MEMBER_NAME]]) {
+    for (const kind of ["dashboard", "call"]) {
+      const count = m.minted.length, before = posts.length;
+      await click(`menu.${kind}`, userId, name);
+      assert.equal(m.minted.length, count + 1, `${kind} ${userId}`);
+      assert.deepEqual([m.minted.at(-1)!.platform, m.minted.at(-1)!.userId], ["googlechat", userId], "their own link, not the asker's");
+      assert.equal(Boolean(m.minted.at(-1)!.next?.startsWith(`?call=${encodeURIComponent(SPACE)}`)), kind === "call");
+      assert.equal(posts.length, before + 1);
+      assert.equal(posts.at(-1).privateTo, name, "a card only the clicker can see");
+      assert.match(JSON.stringify(posts.at(-1).card), GRANT);
+      assert.doesNotMatch(String(posts.at(-1).text), GRANT);
+    }
+  }
+  const count = m.minted.length;
+  // Approved but not in the space, in the space but not approved, unknown.
+  for (const [userId, name] of [["eve@example.com", "users/eve"], ["guest@example.com", "users/guest"], ["nobody@example.com", "users/nobody"]]) {
+    for (const [kind, text] of [["dashboard", LAUNCH_DASHBOARD_DENIED], ["call", LAUNCH_CALL_DENIED]]) {
+      const before = posts.length;
+      await click(`menu.${kind}`, userId, name);
+      assert.equal(posts.length, before + 1);
+      assert.equal(posts.at(-1).privateTo, name);
+      assert.match(JSON.stringify(posts.at(-1).card), new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+      assert.doesNotMatch(JSON.stringify(posts.at(-1)), GRANT);
+    }
+  }
+  // Forged card data naming another requester breaks the seal: refused privately, nothing minted.
+  const real = button("menu.dashboard").onClick.action;
+  const forged = { ...real, parameters: real.parameters.map((item: any) => item.key === "u" ? { ...item, value: "eve@example.com" } : item) };
+  assert.notDeepEqual(forged, real, "the button's requester was rewritten");
+  const before = posts.length;
+  await click("menu.dashboard", "eve@example.com", "users/eve", forged);
   for (const post of posts.slice(before)) { assert.equal(post.privateTo, "users/eve"); assert.doesNotMatch(JSON.stringify(post), GRANT); }
+  assert.equal(m.minted.length, count, "no refused click minted a link");
+  assert.ok(posts.every((post) => post.privateTo), "every card of this flow names its one viewer");
 });
 
 // ── voice calls bound to another chat system's thread ────────────────────────────────────────

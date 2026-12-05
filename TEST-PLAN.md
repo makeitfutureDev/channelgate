@@ -1,5 +1,88 @@
 # ChannelGate — Test Plan
 
+## Reply buttons for anyone with access, the harness named in an empty result, and who answered a form (0.7.1, 2026-12-05)
+
+Automated:
+- [x] `test/dashboard-everywhere.test.ts`, the reply-button rule against the real Teams
+  conversation surface with a scripted roster: the asker and another member pass for Dashboard
+  and Call; an approved non-member, an unapproved member, an unknown account, an empty account
+  and an unknown conversation are refused with the kind's sentence; the channel's access policy
+  is read at the click; a linked account that could open the conversation does not stand in; a
+  thread whose typed message would be refused refuses the click; an unreadable roster answers
+  "could not be confirmed"; a refused click mints nothing.
+- [x] Same file, per chat system, with the real rule and a recorded mint. Slack: the asker, a
+  member of a public channel and a member of a private one each redeem the link they were shown
+  into a session of their OWN account (Dashboard and Call, the call link bound to the thread);
+  a button value naming another person changes nothing; an unapproved, an unknown and an
+  approved non-member get the refusal in a message only they see, without a link, and nothing
+  is posted to the channel. Teams: the asker and another member each get a window with a link
+  minted for their own account, on the asker's reply and on an automation's; a non-member, an
+  unapproved member and an unknown account get the sentence in the window; a button re-labelled
+  to name another requester and an unsealed one are refused; nothing is minted for any refusal
+  and nothing is posted; a Files button still belongs to the requester. Google Chat: the same
+  for a card with one viewer, including a button whose requester was rewritten.
+- [x] `test/activity.test.js` and `test/voice-calls.test.js`: Slack's existing Dashboard and
+  Call button cases pass unchanged over the shared rule.
+- [x] `test/message-flow.test.ts`: `emptyResultText` names Claude for the Claude Code harness
+  and each of its licenses, Codex for Codex and its licenses, "The harness" for an unknown one,
+  with the rest of the sentence unchanged; the shared flow reports a Claude result, a Codex
+  result, a takeover result (the harness that answered) and a result naming no harness.
+- [x] `test/turn-parity.test.ts`, on Teams and Google Chat: an empty Claude result, an empty
+  Codex result and an empty result after a takeover each show the sentence naming the harness
+  that answered, after `run_error`, with the run banked and no post-delivery hook.
+- [x] `test/durable-delivery.test.js`: Slack's replay after a restart uses the same sentence for
+  a Claude and for a Codex result.
+- [x] `test/question-forms.test.ts`: for the requester's own answer, an admin's answer (with
+  and without stored names), a cancel by each, and a reply in the thread, the core's line is
+  the first line of the Teams card, is in the Google Chat card and is Slack's context line, and
+  the text handed to the turn ends with the "Note: …" line only for an answer on someone's
+  behalf. The Teams and Google Chat on-behalf cases assert the turn's text equals
+  `formatQuestionAnswers` of the closed record.
+- [x] `test/question-admin-access.test.js` (Slack): the requester's own Submit leaves "Answers
+  submitted" and a turn text without the note; an admin's Submit from the card and from the
+  paged form records `answeredBy` and both names, shows "Answers submitted by Cara
+  (organization admin) on behalf of Ana Pop" and ends the requester's turn text with the note;
+  an admin's Cancel shows "Questions cancelled by … on behalf of …", the requester's own
+  "Questions cancelled".
+
+Live acceptance (not yet executed; A is an approved member who asks, B another approved member
+of the same conversation, C an approved person who is not a member, D an organization admin
+who is a member). Run each case once per chat system (Slack, Microsoft Teams, Google Chat over
+the HTTP endpoint connection):
+- [ ] **Reply buttons, another member** (engine-independent: the buttons are rendered and
+  answered by the gateway; the harness only produced the reply). A sends "@bot Reply with
+  BUTTON_CHECK." B presses **📊 Dashboard** under the answer, then **📞 Call** (voice calls on).
+  Pass: B alone sees a link (Slack: "Only visible to you"; Teams: a window; Google Chat: a
+  private card); it opens B's own Activity page, listing B's conversations and not A's; the
+  Call link opens the call panel bound to that thread as B; nothing new appears in the
+  conversation for A. A presses the same buttons and gets A's own page.
+- [ ] **Reply buttons, no access** (engine-independent, same reason). C opens the conversation
+  by link where the chat system allows it without joining (a public Slack channel after C's
+  approval is revoked; on Teams and Google Chat a person removed from the conversation whose
+  client still shows the reply) and presses both buttons. Pass: C alone sees "You are not
+  authorized to open Activity from this conversation." / "… to call the agent from this
+  conversation."; no link; nothing posted; the Audit feed shows no sign-in for C.
+- [ ] **Empty result names the harness** (Claude and Codex). With the fixture session that
+  returns an empty result (a harness stub that exits 0 with no text and zero tokens), A sends
+  "@bot hello" in a conversation whose harness is Claude Code, then in one whose harness is
+  Codex. Pass: the error reads "Claude returned an empty result — 0 tokens, no output; …" in the
+  first and "Codex returned an empty result — …" in the second, each ending "Try again, or
+  `/clear` to start fresh."; never "(no output)". On Slack repeat the Codex case across a
+  gateway restart mid-turn: the resume notice carries the same Codex sentence.
+- [ ] **Empty result after a takeover** (Claude and Codex, both directions). In a conversation
+  on the default harness with automatic switching on, make the first harness fail with a
+  replay-safe error and the second return the empty result (fixture stubs). Pass: the sentence
+  names the harness that took over, not the one the turn started on.
+- [ ] **Admin answers on someone's behalf** (Claude and Codex). A sends "@bot Ask me two
+  questions with the questions tool before drafting a rollout note: which scope (Team /
+  Everyone) and a one-line reason." D fills in the form and submits it. Pass: the card is
+  replaced by "Answers submitted by <D's name> (organization admin) on behalf of <A's name>"
+  with the answers, the same words on all three chat systems; exactly one turn runs, authored
+  by A; asked "Who supplied those answers?", the agent names D answering for A. Repeat with A
+  submitting: the card reads "Answers submitted" and the agent says A answered. Repeat with D
+  pressing Cancel: "Questions cancelled by <D> (organization admin) on behalf of <A>", nothing
+  runs.
+
 ## The Activity dashboard opens from every chat system (0.7.1, 2026-12-05)
 
 Automated:
@@ -24,8 +107,8 @@ Automated:
   an unknown conversation, a conversation only a linked account may open and a member no longer
   on the roster, each without minting. The Teams and Google Chat reply cards add Dashboard and
   Call only when asked, sealed per kind, with no link in the card; a Teams click answers in a
-  private window and a Google Chat click in a card with one viewer, another person's button is
-  refused before anything is minted, and nothing is posted to the conversation. The call manager
+  private window and a Google Chat click in a card with one viewer, for whoever clicked and may
+  talk there (the section above), and nothing is posted to the conversation. The call manager
   binds a Teams thread for a member and refuses a non-member and another chat system's
   conversation; over HTTP a `?call=` link opens bound to the Teams thread, `call/start` works
   for a member's session, is 403 for a non-member and 400 for a malformed or unindexed target.
@@ -240,7 +323,7 @@ test space, each case once with the conversation on Claude and once on Codex unl
    no second resume.
 4. Empty result. With a fixture session that returns an empty result (a harness stub that exits
    0 with no text and zero tokens), A sends "@bot hello". Pass on each chat system: the thread
-   shows the error with "Claude returned an empty result — 0 tokens, no output; … Try again, or
+   shows the error with "<harness that ran> returned an empty result — 0 tokens, no output; … Try again, or
    `/clear` to start fresh.", never "(no output)"; the Audit feed shows `run_error`; no "Memory
    updated" notice follows. `/clear` then starts a working session.
 5. Final answer not posted (engine-independent: the harness has already answered; run once per

@@ -109,10 +109,23 @@ export function questionOnBehalfSuffix(record: QuestionRecord): string {
   return ` by ${questionPersonName(record.answeredByName, "an organization admin")} (organization admin) on behalf of ${questionPersonName(record.requesterName, "the requester")}`;
 }
 
+// The answered-by line of a settled form, written once for every chat system's card: how the form
+// ended and, when it was not the requester who ended it, who did and on whose behalf.
+export function questionOutcomeLine(record: QuestionRecord): string {
+  if (record.status === "submitted") return `Answers submitted${questionOnBehalfSuffix(record)}`;
+  return record.answeredInThread ? "Continued with your reply in the thread" : `Questions cancelled${questionOnBehalfSuffix(record)}`;
+}
+
+// What the harness is told beside answers somebody else supplied; "" for the requester's own.
+export function questionOnBehalfNote(record: QuestionRecord): string {
+  const suffix = questionOnBehalfSuffix(record);
+  return suffix ? `Note: these answers were submitted${suffix}.` : "";
+}
+
 // What a settled form is replaced with: its outcome and, once submitted, what was answered.
 export function questionFormNotice(record: QuestionRecord): UiNotice {
-  if (record.status !== "submitted") return { title: record.title, text: record.answeredInThread ? "Continued with your reply in the thread" : `Questions cancelled${questionOnBehalfSuffix(record)}` };
-  return { title: record.title, text: [`Answers submitted${questionOnBehalfSuffix(record)}`, ...record.questions.map((question, index) => {
+  if (record.status !== "submitted") return { title: record.title, text: questionOutcomeLine(record) };
+  return { title: record.title, text: [questionOutcomeLine(record), ...record.questions.map((question, index) => {
     const answer = answerOf(record, question);
     const labels = question.options.filter((item) => answer.values.includes(item.value)).map((item) => item.label);
     if (answer.custom) labels.push(answer.custom);

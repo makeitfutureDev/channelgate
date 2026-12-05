@@ -1,5 +1,68 @@
 # ChannelGate — Features
 
+## Reply buttons for anyone with access, the harness named in an empty result, and who answered a form (0.7.1, 2026-12-05)
+
+Three owner decisions of 2026-12-05, each written once in the core and identical on Slack,
+Microsoft Teams and Google Chat, with Claude Code and with Codex.
+
+**A reply's Dashboard and Call buttons work for anyone who has access.** On Teams and Google
+Chat the two buttons were bound to the person who asked, and anyone else was told to type the
+command; Slack answered whoever clicked, by its own check. There is now one predicate,
+`replyButtonAccess` (`src/gateway/dashboard-launch.ts`), and all three click handlers ask it:
+
+- who clicked is the account the chat system's verified click names. The requester a button
+  stores decides nothing for these two buttons, and a button whose stored data was changed fails
+  its seal as before;
+- the click is honoured if and only if that account itself may talk in that conversation right
+  now: the conversation service admits it (approved or an administrator, the channel's access
+  policy, live membership), and the message admission (`checkMessageAdmission`) would admit a
+  message it typed in that thread, so an admin-only direct-host thread stays admin-only. A
+  linked account never stands in for the one that clicked;
+- Dashboard: the ten-minute sign-in link is minted for the clicker's own account and shown only
+  to the clicker (Slack: a message only they see; Teams: a window only they see; Google Chat: a
+  card only they see). Call: the same, and the call is admitted for the clicker by the call
+  manager's own rule when it starts;
+- anyone else gets one plain sentence, privately ("You are not authorized to open Activity from
+  this conversation." / "You are not authorized to call the agent from this conversation."; when
+  the roster could not be read, "Your access to this conversation could not be confirmed right
+  now. Try again in a moment."). No link is minted and nothing is posted to the conversation.
+
+Files, Variables, Settings and the file buttons are unchanged: on Teams and Google Chat they
+still open for the requester only. An approved account is still required: a guest admitted to
+one channel by a guest grant can talk there but cannot sign in to Activity, so the buttons
+refuse them (the Activity rule, unchanged).
+
+**The empty-result message names the harness that really ran.** The sentence said "Claude
+returned an empty result" whatever ran. It is now `emptyResultText(engine)`
+(`src/gateway/turn-lifecycle.ts`): the harness of the result's own license, by its adapter's
+name from the engine registry, so a Codex run reads "Codex returned an empty result — 0 tokens,
+no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh.",
+and after a takeover the harness that answered is the one named. The rest of the sentence and
+the hint are unchanged. Slack's replay after a restart (`src/gateway/active-runs.js`) calls the
+same function, so the product has one sentence. A license is named by its harness (a Qwen
+license runs on the Claude Code harness and reads "Claude"); a result naming no known harness
+reads "The harness returned an empty result …".
+
+**An admin's answer on someone's behalf shows who answered, the same everywhere.** Teams and
+Google Chat recorded and showed who answered a question form for the requester; Slack accepted
+the admin's answer but its settled card read only "Answers submitted" and the turn was not told.
+Now, on all three:
+
+- the record keeps who answered (`answeredBy`, both names; `questionBehalfFacts` in
+  `src/gateway/question-access.js`), saved in the same transaction that closes the form;
+- the settled card shows the core's one line (`questionOutcomeLine`,
+  `src/gateway/question-form.ts`): "Answers submitted" for the requester's own answer, "Answers
+  submitted by <admin> (organization admin) on behalf of <requester>" otherwise, and "Questions
+  cancelled by <admin> (organization admin) on behalf of <requester>" for an admin's Cancel;
+- the answers handed to the requester's turn (`formatQuestionAnswers`,
+  `src/gateway/questions.js`) end with "Note: these answers were submitted by <admin>
+  (organization admin) on behalf of <requester>." when it was not the requester, and carry no
+  such line when it was. The turn is still the requester's, with their rank and connections.
+
+A name the user store does not hold reads "an organization admin" / "the requester". Slack's
+notification text for a settled card stays the short "Answers submitted" / "Questions
+cancelled".
+
 ## The Activity dashboard opens from every chat system (0.7.1, 2026-12-05)
 
 The Activity dashboard and its voice calls could only be reached by a Slack person, and the
@@ -27,12 +90,13 @@ serves every entry point:
 | --- | --- | --- | --- |
 | `/dashboard`, `/home` | a message only you see | a private message in place | your personal chat with the app |
 | `/call` | a message only you see | a private message in place | your personal chat with the app |
-| **📊 Dashboard** / **📞 Call** under a reply | Home tab and the reply's Call button, as before | a card only you see (HTTP endpoint connection) | a window only you see |
+| **📊 Dashboard** / **📞 Call** under a reply | a message only you see | a card only you see (HTTP endpoint connection) | a window only you see |
 
 The link is never posted where anyone else can read it: a command is answered only through the
 private reply path (which never falls back to the conversation), and where no private path
-exists the answer is a sentence without a link. On Teams and Google Chat the reply buttons are
-sealed for the person who asked; anyone else is told to type the command. A call link is minted
+exists the answer is a sentence without a link. A reply's Dashboard and Call buttons answer
+whoever clicked, with a link for their own account, when that account may talk in the
+conversation (see the section above). A call link is minted
 only when the conversation service admits the asking account itself to that conversation
 (approval, access policy, live membership); it opens the dashboard with the call bound to the
 thread, or to the conversation when the gateway does not index that thread.
@@ -184,8 +248,9 @@ built once in the shared turn lifecycle (`src/gateway/turn-lifecycle.ts`, driven
 - **An empty result is a failed run.** A turn that ends with no output and zero tokens did no
   work. Slack reported it as an error; Teams and Google Chat delivered "(no output)" and ran the
   post-delivery hooks. Slack's rule now applies everywhere (`refuseEmptyResult`): usage is
-  banked, the person is told "Claude returned an empty result — 0 tokens, no output; the
-  thread's session may be in a bad state. Try again, or `/clear` to start fresh." (`/clear` is
+  banked, the person is told "<harness> returned an empty result — 0 tokens, no output; the
+  thread's session may be in a bad state. Try again, or `/clear` to start fresh." (naming the
+  harness that ran, `emptyResultText`; `/clear` is
   served on every chat system), `run_error` is written, the self-diagnosis may open, and no
   memory review, nudge or loop follows. A turn that produced no text but did spend tokens is
   still delivered as before.

@@ -18,7 +18,7 @@ const { saveSession } = await import("../src/gateway/sessions.js");
 const { CONTINUE_PROMPT } = await import("../src/gateway/turn-resume.ts");
 const { inboundRequestId, withInboundAnswerScope } = await import("../src/gateway/turn-answer.ts");
 const { stoppedTurnContext } = await import("../src/gateway/stopped-turn-context.ts");
-const { EMPTY_RESULT_TEXT } = await import("../src/gateway/turn-lifecycle.ts");
+const { emptyResultText } = await import("../src/gateway/turn-lifecycle.ts");
 const { platformOr } = await import("../src/platforms/registry.js");
 
 type Row = Record<string, any>;
@@ -204,15 +204,21 @@ for (const platform of ["googlechat", "msteams"]) {
     assert.deepEqual(stopped.finish().filter(step => step.startsWith("audit")), ["audit run_start"]);
   });
 
-  test(`${platform}: an empty result is reported as a failed run with the hint; the audit event comes before the reply`, async () => {
-    const s = await scene(() => ({ content: "", engine: "claude", usage: { input_tokens: 0, output_tokens: 0 } }));
-    const outcome = await s.send("summarize the thread");
-    assert.equal(outcome.error?.message, EMPTY_RESULT_TEXT);
-    assert.deepEqual(s.finish().filter(step => !/Working|working/.test(step)), ["audit run_start", "audit run_error", `edit: ⚠️ ${EMPTY_RESULT_TEXT}`]);
-    assert.equal(s.steps.some(step => /no output/.test(step) && !step.includes(EMPTY_RESULT_TEXT)), false, "never delivered as (no output)");
-    assert.equal(s.reviews.length, 0, "no post-delivery hook ran");
-    assert.equal(getDb().prepare("SELECT COUNT(*) AS n FROM usage WHERE channel_id = ?").get(s.conversationId)?.n, 1, "the run is still banked");
-  });
+  // The sentence names the harness that really produced the empty result: a Claude Code run, a
+  // Codex run, and a takeover (the turn started on one harness, the other answered with nothing).
+  for (const [ran, name, extra] of [["claude", "Claude", {}], ["codex", "Codex", {}], ["codex", "Codex", { fallbackFrom: "claude" }]] as const) {
+    test(`${platform}: an empty ${name} result${"fallbackFrom" in extra ? " after a takeover" : ""} is reported as a failed run naming ${name}, with the hint; the audit event comes before the reply`, async () => {
+      const text = emptyResultText(ran);
+      assert.ok(text.startsWith(`${name} returned an empty result — 0 tokens, no output;`) && text.endsWith("Try again, or `/clear` to start fresh."));
+      const s = await scene(() => ({ content: "", engine: ran, ...extra, usage: { input_tokens: 0, output_tokens: 0 } }));
+      const outcome = await s.send("summarize the thread");
+      assert.equal(outcome.error?.message, text);
+      assert.deepEqual(s.finish().filter(step => !/Working|working/.test(step)), ["audit run_start", "audit run_error", `edit: ⚠️ ${text}`]);
+      assert.equal(s.steps.some(step => /no output/.test(step) && !step.includes(text)), false, "never delivered as (no output)");
+      assert.equal(s.reviews.length, 0, "no post-delivery hook ran");
+      assert.equal(getDb().prepare("SELECT COUNT(*) AS n FROM usage WHERE channel_id = ?").get(s.conversationId)?.n, 1, "the run is still banked");
+    });
+  }
 
   test(`${platform}: a final answer that could not be posted is left to the outbox: no failed-run notice, no run_error`, async () => {
     const s = await scene(() => ({ content: "THE_ANSWER", engine: "claude" }));

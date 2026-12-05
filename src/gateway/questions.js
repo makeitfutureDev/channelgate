@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getDb, toJson, fromJson } from "../db/index.js";
+import { questionOnBehalfNote } from "./question-form.ts";
 
 const identifier = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/);
 const option = z.object({ label: z.string().trim().min(1).max(60), value: z.string().trim().min(1).max(60) }).strict();
@@ -113,7 +114,8 @@ export function missingQuestionAnswers(record, questions = record.questions) {
   return questions.filter((q) => q.required && !(record.answers[q.id]?.values?.length || record.answers[q.id]?.custom?.trim()));
 }
 
-export function acceptQuestionSubmission(id, revision, runId, rec) {
+// `patch`: facts about the submission saved with it (who answered on the requester's behalf).
+export function acceptQuestionSubmission(id, revision, runId, rec, patch = {}) {
   const db = getDb();
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -123,7 +125,7 @@ export function acceptQuestionSubmission(id, revision, runId, rec) {
       return false;
     }
     if (rec.authorId !== current.authorId || rec.channelId !== current.channelId || rec.threadKey !== current.threadKey || rec.slug !== current.slug) throw new Error("Question continuation identity mismatch.");
-    updateQuestion(id, revision, { status: "submitted", submittedAt: Date.now(), runId });
+    updateQuestion(id, revision, { ...patch, status: "submitted", submittedAt: Date.now(), runId });
     db.prepare("INSERT INTO active_runs(id,data) VALUES(?,?)").run(runId, toJson({ ...rec, id: runId, questionSubmissionId: id }));
     db.exec("COMMIT");
     return true;
@@ -192,11 +194,15 @@ export function cancelPendingQuestions(context) {
   return listPendingQuestions(context).map((r) => updateQuestion(r.id, r.revision, { status: "cancelled" }));
 }
 
+// The answers as the requester's next message: what the harness is told, on every chat system.
+// When an organization admin supplied them (`answeredBy` on the record), the last line says who
+// did and on whose behalf.
 export function formatQuestionAnswers(record) {
+  const note = questionOnBehalfNote(record);
   return `Answers submitted to the agent's questions (${record.title}):\n${record.questions.map((q, i) => {
     const answer = record.answers[q.id] || {};
     const labels = (answer.values || []).map((v) => q.options.find((o) => o.value === v)?.label || v);
     if (answer.custom) labels.push(answer.custom);
     return `${i + 1}. ${q.prompt}\nAnswer: ${labels.join("; ") || "Skipped (optional)"}`;
-  }).join("\n\n")}\n\nContinue the task using these user-provided answers.`;
+  }).join("\n\n")}\n\nContinue the task using these user-provided answers.${note ? `\n\n${note}` : ""}`;
 }

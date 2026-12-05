@@ -22,6 +22,7 @@ import { TurnRefusal } from "./turn-refusal.ts";
 import { noteBotReply } from "./nudges.js";
 import { createUsageBank } from "./usage.js";
 import { isEmptyResult } from "./run.js";
+import { engineLabel, harnessOf } from "../engines/registry.js";
 import type { TurnResume } from "./turn-resume.ts";
 import type { Handled } from "./message-flow.ts";
 
@@ -205,12 +206,20 @@ const identityOf = ({ channelId, authorId, slug }: TurnFacts): TurnIdentity => (
 // failed run the person is told about, with what to do next, never an answer reading "(no
 // output)" followed by the post-delivery hooks. `/clear` is a command every chat system serves
 // (gateway/commands.ts). Usage is banked first: an empty result may still carry a cost.
-export const EMPTY_RESULT_TEXT = "Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh.";
+//
+// The one sentence the product has for it names the harness that really produced the result (the
+// one that answered, after a takeover): its adapter's own name from the engine registry, whatever
+// license of it ran. A result that names no harness this build knows says "The harness".
+export function emptyResultText(engine: unknown): string {
+  const harness = (harnessOf as (engine: unknown) => string)(engine);
+  const name = harness ? (engineLabel as (engine: string) => string)(harness) : "";
+  return `${name || "The harness"} returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or \`/clear\` to start fresh.`;
+}
 const emptyResult = isEmptyResult as (answer: unknown) => boolean;
 export async function refuseEmptyResult<Answer extends TurnAnswer>(answer: Answer, bankUsage: TurnUsageBank<Answer>): Promise<void> {
   if (!emptyResult(answer)) return;
   await bankUsage(answer);
-  throw new Error(EMPTY_RESULT_TEXT);
+  throw new Error(emptyResultText(answer.engine));
 }
 
 // Save the answer, bank the run's usage, send, then start what a delivered answer starts.

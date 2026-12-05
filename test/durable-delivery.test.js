@@ -223,25 +223,30 @@ test("a replay that failed beside its saved answer is not announced as failed: t
   assert.equal(fromJson(audited.data, {}).answerSaved, true, "an owner can still see it");
 });
 
-test("a replay that returns an empty result is the same failure, with the same hint, as any other turn", async () => {
-  const id = "durable-empty::message";
-  const rec = { id, channelId: "C_EMPTY", slug: "durable-empty", authorId: "U_EMPTY", threadKey: "1700000000.000280",
-    text: "resume into a broken session", attachments: [] };
-  recordActiveRun(id, rec);
-  const posts = [];
+test("a replay that returns an empty result is the same failure, with the same hint, as any other turn, and names the harness that ran", async () => {
+  const { emptyResultText } = await import("../src/gateway/turn-lifecycle.ts");
+  for (const [engine, name] of [["claude", "Claude"], ["codex", "Codex"]]) {
+    const id = `durable-empty-${engine}::message`;
+    const rec = { id, channelId: "C_EMPTY", slug: "durable-empty", authorId: "U_EMPTY", threadKey: "1700000000.000280",
+      text: "resume into a broken session", attachments: [] };
+    recordActiveRun(id, rec);
+    const posts = [];
 
-  await recoverRuns([{ ...rec }], {
-    slack: { snapshot: () => ({ connected: true }), getClient: () => ({ chat: { postMessage: async (p) => { posts.push(p); return { ok: true }; } } }) },
-    runner: async () => ({ content: "", engine: "claude", usage: { input_tokens: 0, output_tokens: 0 } }),
-    deliver: async () => assert.fail("an empty result is never delivered"),
-    usageRecorder: async () => {},
-  });
+    await recoverRuns([{ ...rec }], {
+      slack: { snapshot: () => ({ connected: true }), getClient: () => ({ chat: { postMessage: async (p) => { posts.push(p); return { ok: true }; } } }) },
+      runner: async () => ({ content: "", engine, usage: { input_tokens: 0, output_tokens: 0 } }),
+      deliver: async () => assert.fail("an empty result is never delivered"),
+      usageRecorder: async () => {},
+    });
 
-  const notice = posts.find(post => /but it failed/.test(post.text));
-  assert.ok(notice, "the thread is told");
-  assert.match(notice.text, /but it failed: Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state\. Try again, or `\/clear` to start fresh\. Send it again and I'll retry\.$/);
-  assert.equal(getDb().prepare("SELECT 1 FROM turn_answers WHERE id=?").get(id), undefined, "no answer reading (no output) was saved");
-  assert.equal(durableRun(id), null);
+    const notice = posts.find(post => /but it failed/.test(post.text));
+    assert.ok(notice, "the thread is told");
+    // One sentence in the product: the shared lifecycle's own (turn-lifecycle.ts).
+    assert.ok(notice.text.endsWith(`but it failed: ${emptyResultText(engine)} Send it again and I'll retry.`), notice.text);
+    assert.match(notice.text, new RegExp(`but it failed: ${name} returned an empty result — 0 tokens, no output; the thread's session may be in a bad state\\. Try again, or \`\\/clear\` to start fresh\\.`));
+    assert.equal(getDb().prepare("SELECT 1 FROM turn_answers WHERE id=?").get(id), undefined, "no answer reading (no output) was saved");
+    assert.equal(durableRun(id), null);
+  }
 });
 
 // ── H3: background jobs ──────────────────────────────────────────────────────────
