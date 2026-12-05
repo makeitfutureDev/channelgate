@@ -613,6 +613,13 @@ test("a conversation's default changed from inside a session applies to that ses
     // One that was started where the default now is, and one with no live session, hold nothing.
     await saveSession(at.slug, "same", "same-session", work.id);
     pin(at.slug, "same", { engine: "codex", model: "gpt-6-sol" });
+    // The default it already has: nothing of it would move, the session still would, and a door
+    // that asks first (prepare) is told so by the same rule that then makes it.
+    const asked = await prepareSettingsChange({ scope: "channel", target: from("same"), changes: [{ key: RUNTIME_LICENSE, value: [work.id] }] }, door);
+    if ("refusal" in asked) assert.fail(`${name}: ${JSON.stringify(asked.refusal)}`);
+    assert.deepEqual([asked.outcomes, asked.session, asked.readBack], [[], { kind: "follows" },
+      "The conversation’s default already is that. This session’s own harness, license, model and effort would be cleared, so it follows the conversation’s default."], name);
+    assert.deepEqual(threadRows(at.slug, "same"), { engine: "codex", model: "gpt-6-sol" }, `${name}: a read-back writes nothing`);
     assert.deepEqual(((await say([{ key: RUNTIME_LICENSE, value: [work.id] }], "same")) as Loose).session, { kind: "follows" }, `${name}: asked for again from another session, the default it already has`);
     assert.deepEqual(threadRows(at.slug, "same"), {}, name);
 
