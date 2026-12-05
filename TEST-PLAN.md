@@ -1,5 +1,55 @@
 # ChannelGate — Test Plan
 
+## Mode, Auto, Lean, network, access and the approved-harness lock through the settings layer (0.7.3, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/posture-access-characterization.test.ts test/settings-posture-access.test.ts test/guest-list-cleanup.test.ts test/access-settings.test.js test/named-members-narrowing.test.ts test/teams-settings-general.test.js test/teams-settings-batch.test.js test/googlechat-settings.test.js test/channel-settings-modal.test.js test/mcp-control-plane-approval.test.js test/channel-policy-audit.test.js test/unvouched-run-standing.test.ts test/approved-harness-tool.test.js test/command-registry.test.ts test/command-text-identity.test.ts test/shared-commands.test.ts test/settings-layer.test.ts test/skill-runtime.test.js
+npm run check:types
+npm run check:static
+```
+
+- [x] `posture-access-characterization` (written before the writers moved): the mode function over
+  every flag combination, the tools' outcomes, Slack's form rules and the Teams field. Its Teams
+  manager-into-Admin case was changed by the rule commit, on purpose.
+- [x] `settings-posture-access`: the door matrix and authority table of the ten settings; the
+  coherent mode writer; a manager refused every posture change in a channel and keeping skill
+  swap; the tool's admin card; a schedule-origin refusal; a template direct message made custom;
+  the access writer's members check and narrowing note; the harness lock; the generated
+  `/mode`, `/auto`, `/lean`, `/network` on both intakes.
+- [x] `guest-list-cleanup`: only non-users removed from `allowedUsers`/`managers`; requests,
+  policies and exclusions untouched; a clean record byte-identical; a corrupt one skipped and
+  logged; one audit row; flagged and idempotent.
+- [ ] Live, Claude Code AND Codex, on Slack, Microsoft Teams and Google Chat — **not yet executed**:
+  1. In a private test channel where a non-admin is a named manager, the manager opens Settings
+     (Slack: Agent page; Teams/Google Chat: General card). Expected: the mode, Auto, Lean and
+     Internet/network show read-only with "Organization admins change the mode and its options";
+     skill model swap and the Access controls stay editable. Pass: no posture control is offered.
+  2. The same manager types `@agent /auto on`. Expected: "Nothing was changed: Only an
+     organization admin, or the owner of this direct message, can change that." Pass: the record
+     is unchanged and no turn starts.
+  3. An organization admin types `@agent /mode read`, then `@agent /mode`. Expected: "✅ Mode is
+     now Read-only for this conversation…", then "Mode: Read-only. Change it with /mode …". Pass:
+     the next turn runs Read-only on both harnesses.
+  4. In a thread, the manager asks the agent "turn on auto mode for this channel". Expected: the
+     tool refuses in words, no approval card. Pass: `autoMode` stays off.
+  5. An admin asks the agent "switch this channel to admin mode". Expected: an admin approval card;
+     after Approve the mode is Admin. Pass: one `channel_meta_changed` row naming the admin.
+  6. A schedule in the test channel whose prompt asks the agent to turn the network on. Expected:
+     refused ("Settings can be changed only from a turn a person started…"), no card. Pass: the
+     switch is unchanged.
+  7. In a direct message, its non-admin owner types `/lean on`. Expected: saved, and a templated
+     direct message becomes custom. Pass: `/lean` reads on.
+  8. A manager narrows "who may use" to admins while non-admins are named. Expected: the notice
+     names how many named members were removed. Pass: the Access list shows only admins.
+  9. Upgrade fixture: a conversation whose named members include an id of a person who is not a
+     ChannelGate user. Restart the gateway once. Expected: the id is gone, one audit row, pending
+     access requests intact. Pass: a second restart writes nothing.
+  10. A voice call in the test channel: "turn on lean mode here". Expected: refused in words.
+- QA registry (owed, not yet done): cases 1 to 10 exist only here. Whoever lands the wave adds
+  them to the QA registry for Claude Code and for Codex, once per chat system.
+
 ## One rule on every door for what a conversation or a thread runs on (0.7.1, 2026-12-05)
 
 Automated:

@@ -1,5 +1,49 @@
 # ChannelGate — Features
 
+## Mode, Auto, Lean, network, access and the approved-harness lock: one rule on every door (0.7.3, 2026-12-05)
+
+A conversation's posture (mode, Auto, Lean, the network switch, skill model swap), its access
+settings (who may use it, who may manage it, the named members and managers, the exclusions)
+and its approved-harness lock are declared once in the settings layer
+(`src/gateway/settings/posture.ts`, `access.ts`, `policy.ts`) and every door writes them through
+it: Slack's Settings page, its typed commands and its member rows, the Microsoft Teams and Google
+Chat General card and `/settings`, the agent's tools and the admin dashboard's harness lock. The
+same on Slack, Microsoft Teams and Google Chat, with Claude Code and with Codex (no harness starts
+for a settings change).
+
+- **A shared conversation's mode, Auto, Lean and network are an organization admin's.** On every
+  door of every chat system. A channel manager no longer changes them (Slack's Agent page and the
+  Teams/Google Chat card show them read-only to anyone else, and the typed command and the tools
+  refuse in words); on Teams and Google Chat a manager can no longer switch a channel into Admin
+  mode. The owner of a direct message keeps their own conversation's; entering Admin mode is an
+  organization admin's everywhere. Skill model swap stays with the owner or a channel manager.
+- **Access settings stay a manager's** (`canManage()`), and the people a manager names must be
+  current human members of the conversation, checked by each chat system's own roster at the
+  write. Tightening who may use a conversation narrows its named members by the shared rule and
+  says so ("… were removed from the named members …").
+- **The approved-harness lock is an organization admin's** (Enterprise), with the same refusals on
+  every door, the one that keeps the license the conversation runs on included.
+- **One mode function.** Every door stores one coherent set of flags: Read-only clears Auto, Auto
+  selects Worker, a direct message following a template becomes custom when its posture is
+  changed. A run's tools write through it too, with the caller's real authority and the existing
+  approval card for entering or leaving Admin mode.
+- **Runs nobody started never change a setting.** A schedule, a background agent, a loop tick, a
+  memory review, automation, agent mail and an unvouched run are refused before any card is
+  posted. The voice agent changes none of these settings and says so.
+- **Typed commands, generated from the settings:** `/mode [read|worker|admin]`, `/auto [on|off]`,
+  `/lean [on|off]` and `/network [on|off]` on Slack, Microsoft Teams and Google Chat (an optional
+  `channel` word is accepted; `default` is refused in words, these settings have no level above
+  the conversation). With no value they show the setting; with one they change it. `/help` lists
+  them on every chat system.
+- **Names of people who are no ChannelGate user leave the named lists once.** At the first boot of
+  this version, the ids on a conversation's named members and named managers of people who are
+  neither an organization admin nor an approved user (leftovers of the retired guest grant, which
+  admit nobody) are removed, with one audit row per conversation that changed. Pending access
+  requests, the policies and the exclusion list are untouched; a record with nothing to remove is
+  not written; an unreadable record is skipped and logged.
+- **Approved limits:** none. `/clean` stays Slack's own command for now (see the final report).
+  → TEST-PLAN: Mode, Auto, Lean, network, access and the approved-harness lock through the settings layer.
+
 ## One rule on every door for what a conversation or a thread runs on (0.7.1, 2026-12-05)
 
 Harness, license, model and effort can be changed from many places: the typed `/model`,

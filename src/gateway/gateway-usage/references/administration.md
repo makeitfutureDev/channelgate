@@ -165,8 +165,18 @@ connectors; in Admin mode it applies to non-admins while admins keep full contex
 Worker/Admin preserves these options. Choosing Read-only clears Auto; enabling Auto selects Worker.
 These channel modes do not leave the container. The separate organization-admin-only Slack
 `/sudo` thread control described below deliberately does.
-- `set_channel_bash` (managers) — Bash + file-edit tools in the working folder.
-- `set_channel_auto_mode` (managers) — autonomous: permission prompts auto-approved, folder
+**Who changes them:** a shared conversation's mode, Auto, Lean and network switch are an
+organization admin's, on every door (Settings, the typed `/mode`, `/auto`, `/lean` and
+`/network`, the tools below); a channel manager no longer changes them. The owner of a direct
+message changes their own, except that only an organization admin switches any conversation into
+Admin mode. Skill model swap stays with the owner or a channel manager. A run nobody started (a
+schedule, a background agent, a loop tick, a memory review) never changes any of them, and a
+voice call refuses in words. A refusal ("Nothing was changed: …") is the answer: relay it, do not
+retry another way.
+- `/mode [read|worker|admin]`, `/auto [on|off]`, `/lean [on|off]`, `/network [on|off]` — typed by
+  a person on Slack, Microsoft Teams or Google Chat: with no value, show it; with one, change it.
+- `set_channel_bash` (organization admins; a direct message's owner) — Bash + file-edit tools in the working folder.
+- `set_channel_auto_mode` (organization admins; a direct message's owner) — autonomous: permission prompts auto-approved, folder
   writable. Needed for `run_in_background`.
 - `set_channel_skill_swap` (managers) — **Allow skill engine and model swapping**: a skill that
   declares `model:` in its SKILL.md may take the turn over when it is USED. Its materialized copy
@@ -528,9 +538,10 @@ that thread's own engine/model/effort pins (the same per-thread overrides `/mode
 thread* and a `claude`/`codex` directive write). Each dropdown saves on pick and applies to the
 next turn; an unset field shows what it inherits, and a pinned thread has a **Follow channel
 default** button. Cloud MCP is visible and editable only by current admins.
-A separate **Access** tab is visible only to admins and current channel managers. It edits mode,
-Admin/full access, Auto, Lean, network, who may use/manage the channel, and named members/managers. Manager
-policy applies to this entire page; changing Full access still leaves run-time bypass admin-author-only.
+A separate **Access** tab is visible only to admins and current channel managers. It edits who may
+use/manage the channel and the named members/managers. The mode, Admin/full access, Auto, Lean and
+network controls on the Agent page are an organization admin's; a manager sees them read-only.
+Changing Full access still leaves run-time bypass admin-author-only.
 Every interaction re-checks agent access and channel membership. This console does not grant
 admin rights or change the permissions required by separate gateway control tools.
 

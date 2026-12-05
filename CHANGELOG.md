@@ -2,6 +2,19 @@
 
 ## 0.7.1 — in development
 
+- Changed: a shared conversation's mode, Auto, Lean and network switch are an organization
+  admin's on every door of Slack, Microsoft Teams and Google Chat; a channel manager no longer
+  changes them (the Settings pages show them read-only), and on Teams and Google Chat a manager
+  can no longer switch a channel into Admin mode. A direct message's owner keeps their own; skill
+  model swap stays a manager's. Access settings stay a manager's; the approved-harness lock an
+  admin's. Every door, the agent's tools included, writes them through the settings layer; a run
+  nobody started (a schedule, a background agent, a loop) changes none of them, and the voice
+  agent refuses in words.
+- Added: `/mode`, `/auto`, `/lean` and `/network` typed commands on Slack, Microsoft Teams and
+  Google Chat: show the setting, or change it (`/auto on`).
+- Fixed: at the first boot of this version, ids of people who are no ChannelGate user are removed
+  once from conversations' named members and managers (leftovers of the retired guest grant),
+  with one audit row per conversation changed.
 - Changed: one rule on every door for what a conversation or a thread runs on (harness,
   license, model, effort), on Slack, Microsoft Teams and Google Chat, with Claude Code and with
   Codex. What changes for people:

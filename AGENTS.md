@@ -161,7 +161,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   else: who is acting (a verified account, its principal kind and, for a run, its signed origin),
   its own proof that the account is in the conversation right now (`admission`), and whether its
   surface is private or shared. Authority is the layer's: `authority.ts` judges the rules
-  (`participant`, `owner-or-manager`, `manager`, `admin`, `self`, `operator`) on the account's
+  (`participant`, `owner-or-manager`, `manager`, `owner-or-admin`, `admin`, `self`, `operator`) on the account's
   LIVE user record and the conversation's STORED record, refuses the tool door for every origin
   that is not a turn a person is watching, and gives a delegated origin the stricter of the tool
   and the voice entry. `registry.ts` holds the definitions: a setting exists for a door only when
@@ -172,6 +172,13 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   transaction what was planned on and the rule each moved setting's direction has then), and
   the rule that only `{ configured }` ever leaves it of a secret. A session that is working
   refuses nothing: the change is stored and the result says when it applies (`working`).
+  `posture.ts` (mode, Auto, Lean, network, skill model swap: a shared conversation's first four
+  are an organization admin's, a direct message's its owner's, entering Admin mode always an
+  admin's; one coherent mode function writes them), `access.ts` (who may use and manage a
+  conversation, its named members and managers: a manager's, checked against the current human
+  members) and `policy.ts` (the approved-harness lock: an admin's) declare the rest of a
+  conversation's settings with their writers; a definition's `command` becomes a typed command
+  on every chat system (`setting-commands.ts`: `/mode`, `/auto`, `/lean`, `/network`).
   `runtime.ts` declares harness, license, model and effort for a session and for a
   conversation, with their writer (`resolveSelection`, `keepWhatStillFits`, the form helpers).
   The writer holds the ONE rule every door gets, never a branch on the door and no per-door
@@ -905,8 +912,9 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   24-hour cooling-off period. An approved user a narrowed channel leaves out gets the channel's
   own card for its managers instead (`channel-access-approvals.js`;
   `src/gateway/access-requests.ts` picks). Who may change a channel's
-  access settings is `canManage()` (`meta.manageAccess`: admins, members, or a named list). This
-  is authorization only; dangerous permissions still require an admin author **and** an admin-mode
+  access settings is `canManage()` (`meta.manageAccess`: admins, members, or a named list); a
+  shared conversation's mode, Auto, Lean and network switch are an organization admin's alone
+  (`src/gateway/settings/posture.ts`). This is authorization only; dangerous permissions still require an admin author **and** an admin-mode
   channel, and the run-API caller's `author` is never trusted for either (the run API KEY is: its
   runs act as the admin `api` principal, never as the named author, and get no personal scope).
 - **Attachments:** image/file attachments are downloaded into the channel folder's `uploads/`
