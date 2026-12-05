@@ -75,6 +75,9 @@ test("the conversation's settings reads answer only a signed-in admin session", 
   assert.ok((shown.body.settings as Json[]).every((view) => view.scope === "channel" && view.editable === true));
   // The admin dashboard changes what a conversation runs on, never one session.
   assert.deepEqual((await request(`/api/channels/${channel.id}/settings?scope=thread`, { Cookie: cookie })).body, { settings: [] });
+  // A person's own settings are the user editor's, never listed for a conversation.
+  assert.equal((await request(`/api/channels/${channel.id}/settings?scope=person`, { Cookie: cookie })).status, 400);
+  assert.equal(((await request(`/api/channels/${channel.id}/settings`, { Cookie: cookie })).body.settings as Json[]).some((view) => view.scope === "person"), false);
 
   assert.equal((await request("/api/channels/C_NOBODY_HAS/settings?scope=channel", { Cookie: cookie })).status, 404);
   // A direct message is a conversation too.
