@@ -84,6 +84,17 @@
   Both outputs are unchanged for stored configuration. One correction for direct callers: a custom
   MCP record that fails the store's validation is no longer named in Codex's arguments (the daemon
   had never registered it, so it could only fail to start).
+- Internal (no behavior change): the first typed commands are declared once in a command
+  registry, `src/gateway/commands.ts` — names and aliases, a pure parser, who may run the command,
+  which intake paths serve it, whether it is a control, and a handler that returns its answer as
+  data. `/clear`, `/stop` (and `/cancel`), `/context` and `/status` moved there; Slack's message
+  pipeline and the ingest Microsoft Teams and Google Chat share both call it and only word the
+  answer, so every reply reads as before and no command became available anywhere new. The
+  control commands a transport routes past a busy queue are one list,
+  `src/gateway/command-names.ts`, and the routing patterns of both transports, the quoted-control
+  lookup and the personal commands are derived from it instead of typed out by hand. The context
+  figure `/context` reports is kept in one store for every chat system
+  (`src/gateway/session-context.ts`, the 2,000 most recent sessions).
 - Microsoft Teams and Google Chat: answers there are now followed by the same background memory
   review Slack has. After a delivered answer the reviewer may save what the conversation taught
   and posts "🧠 Memory updated — …" in the thread the answer landed in (Settings → memory review

@@ -309,8 +309,8 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       };
       if (typed && onCommand && await onCommand({ message, sessionKey, entry, meta, authorIsAdmin, reply, replyCard, controls, ...pendingControls })) return { command: true };
       if (typed && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, ...pendingControls })) return { command: true };
-      // Session controls shared by every non-Slack surface: /tasks, /context, /loop [status|stop]
-      // and the /compact refusal on engines that cannot compact (session-controls.ts).
+      // Session controls shared by every non-Slack surface: /tasks, /loop [status|stop] and the
+      // /compact refusal on engines that cannot compact (session-controls.ts).
       if (typed && await sessionControlCommand({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, lanes: controls, ...pendingControls })) return { command: true };
       if (typed && message.trigger !== "reaction") {
         let directive;

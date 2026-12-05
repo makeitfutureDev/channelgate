@@ -6,6 +6,7 @@
 // installation that hits the one we didn't handle just looks silently deaf — so all three are
 // accepted, and anything unrecognized is ACKed and dropped rather than redelivered forever.
 import { makeInbound } from "../inbound.js";
+import { CONTROL_COMMANDS, commandPattern } from "../../gateway/command-names.ts";
 import { isSpaceName, isMessageName, isThreadName } from "./api.js";
 
 // A Chat app is added to a space, removed, a message arrives, a card button is clicked. We act on
@@ -143,7 +144,9 @@ export function resolveThreadKey({ kind, threadName, seen }) {
   return known ? threadName : "";
 }
 
-export const GOOGLE_CHAT_CONTROL_COMMAND = /^\/(?:(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs|fork|tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$|(?:home|pending)\s*$)/i;
+// The commands the app answers directly: the gateway's control commands (the one list,
+// gateway/command-names.ts) and `/fork`.
+export const GOOGLE_CHAT_CONTROL_COMMAND = commandPattern([...CONTROL_COMMANDS, { name: "fork", args: "any" }]);
 // Commands the app answers directly (registered ones bypass the mention gate like the rest) that
 // still wait their turn in the session queue: `/fork` copies the session only after the work ahead
 // of it has finished, as Slack's queued fork does, so it is never routed past a running turn.
