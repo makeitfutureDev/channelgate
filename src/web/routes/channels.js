@@ -3,9 +3,7 @@ import { channelBudgetStatus } from "../../gateway/channel-budget.js";
 import { requireEnterpriseFeature } from "../../ee/feature-entitlements.js";
 import { assertApprovedEnginesUpdate, assertChannelEngineApproved, isChannelEngineApproved } from "../../gateway/channel-engines.js";
 import { conversationEngine } from "../../gateway/effective-meta.js";
-import { normalizeLicensePool } from "../../gateway/license-pool.js";
 import { assertSpendingLimitUpdate } from "../../ee/channel-spending.js";
-import { assertEngineSelectable } from "../../engines/selection.js";
 import { assertNewMcpSelections } from "../../gateway/mcp-selection.js";
 // Channel + DM admin routes: per-DM config, the channel list/members/meta, Make-toolbox and
 // Drive-sync probes, the org-wide access/runtime resets, channel memory, and channel
@@ -46,7 +44,6 @@ import { listEmailAccounts } from "../../gateway/email-accounts.js";
 import { removeChannelEmailAccount, saveChannelEmailAccount } from "../../gateway/email-account-store.js";
 import { memoryEnabled, countMemoryFacts, MEM_FILE, MEM_DIR } from "../../gateway/channel-memory.js";
 import {
-  ENGINES,
   CHANNEL_ACCESS_MODES,
   getDefaultChannelAccess,
   getEngine,
@@ -71,8 +68,10 @@ import { liveConnector } from "../../platforms/live.js";
 import { platformOfConversation } from "../../platforms/ids.js";
 import { platformLabel } from "../../platforms/registry.js";
 import { invalidModelOrEffort, sanitizeMcps, sanitizeCodexMcps } from "./helpers.js";
+// What a conversation runs on (engine, licensePool, model, effort) is the settings layer's: the
+// two saves below hand those keys to the admin door and fold what it prepares into their own write.
+import { prepareAdminRuntimeSave } from "../admin-runtime-door.ts";
 import { channelCodexHome } from "../../gateway/channel-codex-auth.js";
-import { engineLabel, modelBelongsToEngine } from "../../engines/registry.js";
 // Per-channel environment secrets. WRITE-ONLY: listChannelEnv is the only shape that may leave the
 // process, and there is deliberately no reveal route (see config/channel-env.js and web/secrets.js).
 import { listChannelEnv, normalizeEnvName, parseExposureChange, patchChannelEnv, patchEnvEntry, swapRuleFieldsFrom } from "../../config/channel-env.js";
@@ -106,18 +105,6 @@ const WEB_ADMIN_ACTOR = "admin UI";
 // retired integration's token must not survive as a listing field nobody thought to mask.
 // The flat email-account form fields a PUT body may carry (gateway/email-accounts.js validates).
 export const EMAIL_ACCOUNT_BODY_FIELDS = Object.freeze(["address", "displayName", "imapHost", "imapPort", "imapUser", "imapPassword", "imapSecurity", "smtpHost", "smtpPort", "smtpUser", "smtpPassword", "smtpSecurity"]);
-// A model rides beside the license it was picked for. A NEW model the conversation's resulting
-// license cannot serve is refused; a stored one left behind by a license change in the same
-// request is dropped — a run would ignore it, and every picker would keep showing a stale value.
-function reconcileModelWithEngine(next, current, body) {
-  const runs = effectiveMeta(next).engine || getEngine();
-  if (!next.model || !ENGINES.includes(runs) || modelBelongsToEngine(next.model, runs)) return;
-  if (typeof body.model === "string" && body.model.trim() !== (current.model || "")) {
-    throw Object.assign(new Error(`model "${next.model}" is not a ${engineLabel(runs)} model`), { status: 400, statusCode: 400 });
-  }
-  if ((next.engine || "") !== (current.engine || "")) next.model = "";
-}
-
 export function emailAccountBody(req) {
   const body = req.body && typeof req.body === "object" ? req.body : {};
   const out = { name: req.params.name };
@@ -276,10 +263,9 @@ export function createChannelsRouter({
       const body = req.body ?? {};
       const badModel = invalidModelOrEffort(body);
       if (badModel) return res.status(400).json({ error: badModel });
-      if (body.engine && body.engine !== current.engine) {
-        try { await assertEngineSelectable(body.engine, { channelId: req.params.channelId, meta: current }); }
-        catch (error) { return res.status(400).json({ error: error.message }); }
-      }
+      // The license it names is checked here; the rest of the four when they are written below.
+      const runtime = await prepareAdminRuntimeSave({ body, channelId: req.params.channelId, slug: entry.slug, meta: current, checksLock: false });
+      if (runtime?.refusal) return res.status(400).json({ error: runtime.refusal.text });
       if (Array.isArray(body.allowedMcps)) {
         try { await assertNewMcpSelections("claude", sanitizeMcps(body.allowedMcps), current.allowedMcps); }
         catch (error) { return res.status(400).json({ error: error.message }); }
@@ -302,20 +288,15 @@ export function createChannelsRouter({
       if (Array.isArray(body.allowedMcps)) next_.allowedMcps = sanitizeMcps(body.allowedMcps);
       if (Array.isArray(body.allowedCodexMcps)) next_.allowedCodexMcps = sanitizeCodexMcps(body.allowedCodexMcps);
       if (Array.isArray(body.allowedChannelCodexMcps)) next_.allowedChannelCodexMcps = sanitizeCodexMcps(body.allowedChannelCodexMcps);
-      if (typeof body.model === "string") next_.model = body.model.trim();
-      if (typeof body.effort === "string") next_.effort = body.effort.trim();
       if (typeof body.adminMode === "boolean") next_.adminMode = body.adminMode;
       if (typeof body.allowBash === "boolean") next_.allowBash = body.allowBash;
       if (typeof body.allowNetwork === "boolean") next_.allowNetwork = body.allowNetwork;
       if (typeof body.autoMode === "boolean") next_.autoMode = body.autoMode;
       if (typeof body.cleanMode === "boolean") next_.cleanMode = body.cleanMode;
       if (typeof body.skillRuntimeSwap === "boolean") next_.skillRuntimeSwap = body.skillRuntimeSwap;
-      if (typeof body.engine === "string" && (body.engine === "" || ENGINES.includes(body.engine))) next_.engine = body.engine;
-      // A pool is chosen WITH its license: sent → validated beside it; a new license with no pool
-      // sent → the old license's pool does not carry over.
-      if (Object.hasOwn(body, "licensePool")) next_.licensePool = normalizeLicensePool(body.licensePool, next_.engine);
-      else if ((next_.engine || "") !== (current.engine || "")) next_.licensePool = "";
-      reconcileModelWithEngine(next_, current, body);
+      // The license, the licenses to move to, the model and the effort, on the record as this
+      // save has it so far (../admin-runtime-door.ts holds the rules).
+      if (runtime) Object.assign(next_, runtime.channelPatch(next_) ?? {});
       // The legacy channel Codex account is retired: a channel's own account is an engine license
       // limited to the channel (Settings → Licenses). A save may only leave it, never enter it.
       if (body.codexAuthSource === "gateway") next_.codexAuthSource = "gateway";
@@ -342,6 +323,7 @@ export function createChannelsRouter({
       // Same posture change, same audit row as a channel: a DM's template/admin-mode/network flags
       // decide what its runs can reach. Nothing is written when only unaudited fields moved.
       await committed.audit();
+      await runtime?.settled(next_);
       res.json({ ok: true });
     } catch (e) {
       if (e.statusCode) return res.status(e.statusCode).json({ error: e.message });
@@ -416,13 +398,9 @@ export function createChannelsRouter({
         const foreign = newForeignPersonalSkillGrants(body.skills, (await getChannelMeta(entry.slug))?.skills, { lookupSkill: getSkill });
         if (foreign.length) return res.status(400).json({ error: foreignPersonalSkillError(foreign, { tier: "shared" }) });
       }
-      if (body.engine) {
-        const current = await getChannelMeta(entry.slug);
-        if (body.engine !== current?.engine) {
-          try { await assertEngineSelectable(body.engine, { channelId: req.params.channelId, meta: current }); }
-          catch (error) { return res.status(400).json({ error: error.message }); }
-        }
-      }
+      // The license it names is checked here; the rest of the four inside the write below.
+      const runtime = await prepareAdminRuntimeSave({ body, channelId, slug: entry.slug, checksLock: true });
+      if (runtime?.refusal) return res.status(400).json({ error: runtime.refusal.text });
       if (Array.isArray(body.allowedMcps)) {
         const current = await getChannelMeta(entry.slug);
         try { await assertNewMcpSelections("claude", sanitizeMcps(body.allowedMcps), current?.allowedMcps); }
@@ -543,7 +521,6 @@ export function createChannelsRouter({
             cleanMode: typeof body.cleanMode === "boolean" ? body.cleanMode : current.cleanMode,
             skillRuntimeSwap: typeof body.skillRuntimeSwap === "boolean" ? body.skillRuntimeSwap : Boolean(current.skillRuntimeSwap),
             memory: typeof body.memory === "boolean" ? body.memory : current.memory,
-            engine: typeof body.engine === "string" && (body.engine === "" || ENGINES.includes(body.engine)) ? body.engine : current.engine,
             codexAuthSource: body.codexAuthSource === "gateway" ? "gateway" : current.codexAuthSource || "gateway",
             approvedTools: Array.isArray(body.approvedTools) ? body.approvedTools.map(String) : current.approvedTools,
             workDir: workDirPatch !== undefined ? workDirPatch : current.workDir,
@@ -551,19 +528,18 @@ export function createChannelsRouter({
             // Google Drive sync folder link — a plain string (no filesystem validation like workDir);
             // an empty string turns the sync off. The scheduled bisync engine consumes it later.
             syncDriveFolder: typeof body.syncDriveFolder === "string" ? body.syncDriveFolder.trim() : current.syncDriveFolder,
-            model: typeof body.model === "string" ? body.model.trim() : current.model,
-            effort: typeof body.effort === "string" ? body.effort.trim() : current.effort,
           };
           if (Object.hasOwn(body, "approvedEngines")) out.approvedEngines = assertApprovedEnginesUpdate(current, body.approvedEngines);
-          // A license named for this conversation is checked by name (see the DM route above).
-          if (Object.hasOwn(body, "engine") && out.engine) assertChannelEngineApproved(out, out.engine);
-          if (Object.hasOwn(body, "approvedEngines") || Object.hasOwn(body, "engine") || Object.hasOwn(body, "codexAuthSource")) {
+          // A save that changes the lock or the account without naming a license: what the
+          // conversation already runs on is checked against the lock this save writes. One that
+          // names a license has both checked by the admin door, between the license and the rest.
+          if (!Object.hasOwn(body, "engine") && (Object.hasOwn(body, "approvedEngines") || Object.hasOwn(body, "codexAuthSource"))) {
             assertChannelEngineApproved(out, effectiveMeta(out).engine || getEngine());
           }
-          // A pool is chosen WITH its license (see the DM route above).
-          if (Object.hasOwn(body, "licensePool")) out.licensePool = normalizeLicensePool(body.licensePool, out.engine);
-          else if ((out.engine || "") !== (current.engine || "")) out.licensePool = "";
-          reconcileModelWithEngine(out, current, body);
+          // The license, the licenses to move to, the model and the effort, on the record as this
+          // save has it so far: the lock and the template it changes are what they are checked
+          // against (../admin-runtime-door.ts holds the rules).
+          if (runtime) Object.assign(out, runtime.channelPatch(out) ?? {});
           // Egress escapes (src/gateway/egress/): raw sockets on the open bridge beside the proxy,
           // and the hosts whose SSH/Postgres ports get a raw tunnel through it. Admin API only, and
           // written only when sent, so an unrelated save records no change to them.
@@ -606,6 +582,7 @@ export function createChannelsRouter({
       // value — see the allowlist in config/channel-audit.js). A save that changes nothing on that
       // list — a memory toggle, a token rotation, a re-submitted form — writes no event at all.
       await committed.audit();
+      await runtime?.settled(next_);
       // What tightening the access did to the named members, from the same write and in the same
       // sentence every chat door shows (config/named-members.ts).
       res.json({ ok: true, meta: maskChannelMeta(next_), workspaceSync, namedMembers: { evicted: committed.evicted, note: namedMembersNote(committed).trim() } });

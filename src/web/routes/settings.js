@@ -76,7 +76,7 @@ import { isTopicName } from "../../platforms/googlechat/workspace-events.js";
 import { parseTextTriggers } from "../../platforms/text-triggers.js";
 import { logEvent } from "../../util/logger.js";
 import { checkForUpdate, startUpdate } from "../../gateway/updater.js";
-import { isValidModel } from "../../slack/util.js";
+import { isValidModel } from "../../engines/model-shape.ts";
 import { MODEL_SHORTCUT_NAME_RE, MAX_MODEL_SHORTCUTS, effortShortcut } from "../../config/model-shortcuts.js";
 // Organization-wide environment secrets. WRITE-ONLY, exactly like the per-channel ones:
 // listOrgEnv is the only shape that may leave the process (config/scoped-env.js).
