@@ -2094,6 +2094,60 @@ Live acceptance — engine-independent (decided before or outside any engine tur
   header and no `csrf` parameter, answered 200, and the call resumes. Then replay that request
   with the header removed and `&csrf=<token>` appended. Pass: 403 and the call is unaffected.
 
+## The monthly AI-run cap meters engine use in the container, refunds turns that never started, and the usage report covers every month (0.7.1, 2026-12-05)
+
+Automated:
+- [x] `test/license-metering.test.js`: a run settled as not started is given back with the thread
+  slot it opened, once per admission id and never below zero; a started run counts and an
+  existing thread is never released; two turns racing into a new thread keep the slot when the
+  opener fails; a stage after the license that refuses or throws gives the run back, one before
+  it never touches the ledger; a database still locked after `busy_timeout` admits the turn,
+  writes one `license_ledger_failopen` event when the run is counted and counts it once the lock
+  is gone (also by the next admission); a write error inside the transaction writes the event at
+  once and a refunded deferred run is never counted; an SSH session counts one run, a failed
+  attach gives it back, and at the cap it is refused with the cap notice; at the cap the engine
+  relay is refused unless a turn or the memory review is live, never under the cap or without a
+  cap, and only relay grants are affected (beside a shell job, an SSH session, a turn, a review);
+  a tick reports the previous month once after it ended and then the current month, a failed
+  report is retried and not marked final, the report's fields are unchanged; the report status
+  warns after three days without a report (or a never-successful one) and not without a key;
+  `get_license_status` names the last report and the warning; reporting sends a report shortly
+  after boot; a clock set back does not move the ledger to an earlier month.
+- [x] `test/license-run-gate.test.js`: a turn whose container runtime cannot start leaves no run
+  and no thread slot; the next turn whose engine runs counts one.
+- [x] `test/ssh-broker.test.js`: an attached session counts one run and stays counted after the
+  hang-up; at the cap the attach is refused with the cap notice, with no exec, no lease and a
+  `license_run_refused` event with origin `ssh_session`.
+- [x] `test/egress-proxy.test.js`: an engine login refused with `monthly-cap-reached` answers 403
+  with the cap sentence and sends nothing upstream.
+- [x] `test/license-admin-api.test.js`: `GET /api/license` carries `usageReport` (no report line
+  for an offline-payload install).
+
+Live acceptance — not yet executed. The private QA registry cases for these behaviours are owed
+(not added by this change). Special fixture: the scratch testing gateway with a staging license
+key pair and a Free payload whose `messagesPerConversationPerMonth` is small (for example 3), a
+Worker-mode test channel (not a `/sudo` thread) with SSH access set up for the tester.
+- Claude: in the test channel, send three messages so the channel reaches 3/3, then a fourth.
+  Pass: the fourth gets the cap notice. Then open an SSH session to the channel. Pass: the attach
+  is refused with the same notice. With the cap raised to 4 instead, attach by SSH, then send a
+  message. Pass: the message gets the cap notice (the session used the fourth run); inside the
+  still-open SSH session run `claude -p "say hi"`. Pass: it fails with an API error whose text
+  says the conversation has used all of its AI messages for this month.
+- Codex: the same with the channel on Codex and `codex exec "say hi"` in the SSH session. Pass:
+  the same refusal text in Codex's error.
+- Claude and Codex: at 2/3, in a turn ask the agent to start a background shell job that runs
+  `sleep 60; claude -p hi` (Codex: `codex exec hi`), then send one more message (3/3) and wait for
+  the job. Pass: the job's nested engine fails with the cap sentence; under the cap the same job
+  answers.
+- Engine-independent (the admission runs before any engine): stop the container CLI (or point
+  the channel at a missing image) and send a message. Pass: the turn fails with the runtime
+  error and Settings → License shows no new run for the channel.
+- Needs the licensing platform (staging): with an online-verified key, restart the gateway.
+  Pass: within a minute Settings → License shows "Last usage report" with the current time and
+  month. Block the platform host for the test and backdate the stored report time by four days.
+  Pass: the card and `get_license_status` show the stale-report warning. Record as pending while
+  the staging platform is unavailable, not as a pass.
+
 ## A signed license can name the installation and key it is for (0.7.1, 2026-12-05)
 
 Automated:

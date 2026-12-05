@@ -45,7 +45,8 @@ import { egressActive as hookEgressActive, egressModeOf, setEgressProvider } fro
 import { loadOrCreateEgressCa } from "./ca.js";
 import { createEgressProxy } from "./proxy.js";
 import { engineApiKeyRelayEnv, resolveEgressGrant, revokeMissing } from "./grants.js";
-import { approvalTurnIn, foreignWorkIn, isChannelLive, isOwnerLive, isThreadLive, otherSshOpen, otherThreadActive } from "./liveness.js";
+import { approvalTurnIn, foreignWorkIn, isChannelLive, isOwnerLive, isThreadLive, liveSnapshot, otherSshOpen, otherThreadActive } from "./liveness.js";
+import { engineRelayRefusal } from "../../ee/limits.js";
 import { activeEditorLeases } from "../../runtimes/container/editor-lease.js";
 import { containerName } from "../../runtimes/container/names.js";
 import { engineHostsFor, hostOfUrl } from "./engine-hosts.js";
@@ -186,7 +187,20 @@ export function canUseGrant(grant, ctx) {
     return { ok: true };
   }
   if (!isChannelLive(channelId) && !editorAttached(ctx)) return { ok: false, reason: "channel-idle" };
+  // An engine login (every relay grant is one) in a conversation that has used its monthly AI
+  // allowance swaps only while a turn the product license admitted, or the exempt memory review,
+  // is live there: a nested `claude`/`codex` in an SSH session, a background shell job or an
+  // editor window would otherwise run engines past the cap (src/ee/limits.js engineRelayRefusal).
+  if (grant.scope === "relay") {
+    const refusal = engineRelayRefusal(channelId, { meteredWorkLive: meteredWorkLive(channelId) });
+    if (refusal) return { ok: false, reason: refusal };
+  }
   return { ok: true };
+}
+
+// Is a gateway turn (admitted by the product license) or a memory review live in the channel?
+function meteredWorkLive(channelId) {
+  return liveSnapshot().some((entry) => entry.channelId === channelId && (entry.kind === "turn" || entry.kind === "review"));
 }
 
 // Where a "may this hidden secret go to this server?" card for a refused request is posted

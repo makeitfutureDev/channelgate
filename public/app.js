@@ -4598,6 +4598,12 @@ function paintLicense(l) {
   // verified online can be running next to a broken CHANNELGATE_LICENSE_PAYLOAD.
   if (l.offlinePayloadRejected) facts.push(["Offline payload", `rejected — ${escapeHtml(l.offlinePayloadRejected)}`]);
   if (l.placeholderPublicKey) facts.push(["Signing key", "PLACEHOLDER — this build cannot verify a production key"]);
+  // When the monthly usage counts last reached the licensing platform (src/ee/limits.js).
+  const report = l.usageReport;
+  if (report?.applies) {
+    const last = report.lastSentAt ? `${fmtLicenseTime(report.lastSentAt)} (${escapeHtml(report.lastSentMonth || "")})` : "none yet";
+    facts.push(["Last usage report", report.warning ? `${last} — ⚠️ ${escapeHtml(report.warning)}` : last]);
+  }
   document.getElementById("license-facts").innerHTML = facts
     .map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${v}</dd>`)
     .join("");
@@ -4661,7 +4667,8 @@ function bindSettings() {
       verifyMsg.textContent = result.outcome === "verified"
         ? "Verified."
         : `Check finished: ${result.outcome}${result.detail ? ` (${result.detail})` : ""}`;
-      paintLicense({ ...result, usage: (await api("/api/license")).usage });
+      const fresh = await api("/api/license");
+      paintLicense({ ...result, usage: fresh.usage, usageReport: fresh.usageReport });
     } catch (error) {
       verifyMsg.textContent = `Couldn't verify: ${error.message}`;
     } finally {

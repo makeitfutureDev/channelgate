@@ -1628,6 +1628,53 @@ Codex alike:
   pending approvals.
 → TEST-PLAN: A non-manager's own SSH access waits for a manager (2026-12-05).
 
+## The monthly AI-run cap meters engine use in the container, refunds turns that never started, and the usage report covers every month (0.7.1, 2026-12-05)
+
+The product license's monthly AI-run cap (`src/ee/limits.js`) counted only turns the gateway
+started, counted turns that failed before any engine ran, could fail a turn on a busy database,
+and never reported the last hours of a month. Owner-approved licensing fixes, all stricter:
+- **SSH sessions are admitted like a turn.** Attaching to a channel's container passes the
+  product license for that conversation and counts as one AI run, in the developer's own thread
+  slot (`admitSshSession` in `src/gateway/ssh-session.js`, called by `ssh-broker.js`); at the cap
+  the attach is refused with the turn's own cap notice and a `license_run_refused` event (origin
+  `ssh_session`). A session that never attaches gives the run back.
+- **Engine logins pause at the cap.** While a conversation has used its monthly allowance, the
+  egress proxy refuses to swap any engine relay placeholder (the Claude and Codex logins and the
+  provider API-key relays) for that channel's container unless a turn the license admitted, or
+  the exempt memory review, is live there (`canUseGrant` in `src/gateway/egress/service.js` →
+  `engineRelayRefusal`). A nested `claude`/`codex` in an SSH session, a turn's shell, a
+  background shell job or an editor window then gets a 403 whose text the engine prints: "This
+  conversation has used all of its AI messages for this month on this ChannelGate install, so
+  the AI engine sign-ins (claude, codex) are not available in its container until the next UTC
+  month…". Individual nested engine calls are **not** counted: the proxy cannot tell where one
+  starts. Under the cap nothing changes; other secrets are not affected.
+- **A turn that never started its engine is not counted.** A turn that ends after admission but
+  before its engine process starts (a later stage refuses or throws: runtime target, folder,
+  credential, environment; the runtime cannot come up; the channel budget refuses; a stop) gives
+  its run back in the same ledger — one decrement per admission id, never below zero — and
+  releases a thread slot it opened unless another admission of that thread is pending or started
+  (`settleLicenseAdmission`; settled from `run-stages/pipeline.ts` and `run.js`'s `finally`).
+- **A ledger failure fails open, recorded and counted later.** `BEGIN IMMEDIATE` now sits inside
+  the fail-open path, so a database still busy after `busy_timeout` admits the turn instead of
+  failing it. Every fail-open writes a `license_ledger_failopen` event (at once, or — when the
+  database is busy — in the transaction that later counts the run) and the run is counted when
+  the database can be written again (the next admission, or a retry every 30 s). The late count
+  is held in memory: a restart before the database recovers loses it.
+- **The usage report covers every month and says when it last arrived.** A report goes out
+  shortly after boot and then daily; each tick first sends the previous month's final counts if
+  they were not sent after that month ended, then the current month. A failed report is retried
+  on the next tick. The report's content is unchanged. The last successful report time and
+  month are kept in `_meta` and shown on Settings → License and by `get_license_status`, with a
+  warning when the last report reached the platform more than three days ago (offline-payload
+  installs send none and show none).
+- **The ledger's clock does not go backwards.** The month a run is counted in uses the license
+  plane's effective time (`licenseNow()`), never earlier than the newest time the ledger recorded.
+
+Platform scope: the cap and its notice are the same on Slack, Microsoft Teams and Google Chat (the
+SSH and egress paths name no chat system). Harness scope: the same for Claude Code and Codex — both
+logins and every provider API-key relay are refused at the cap.
+→ TEST-PLAN: The monthly AI-run cap meters engine use in the container, refunds turns that never started, and the usage report covers every month.
+
 ## A signed license can name the installation and key it is for (0.7.1, 2026-12-05)
 
 A license answer is signed, but until now nothing in it said which deployment it was for: an

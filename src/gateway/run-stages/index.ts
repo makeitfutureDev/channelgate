@@ -12,7 +12,7 @@ export { originGate, resolvePrincipal } from "./origin.ts";
 export { resolveEffectiveSettings, recheckSudoAuthority } from "./settings.ts";
 export { selectLicense, refuseUnauthorizedSudo, resolveCompactSession, substituteDisabledHarness, admitChannelHarness } from "./harness.ts";
 export { checkChannelBudget } from "./budget.ts";
-export { admitProductLicense, requireProductLicenseAdmission } from "./product-license.ts";
+export { admitProductLicense, requireProductLicenseAdmission, settleProductLicenseAdmission } from "./product-license.ts";
 export { resolveRuntimeTarget, provisionChannelFolder } from "./runtime.ts";
 export { resolveThreadSession, resolveModel, resolveClaudeCredential, carryThreadHistory, dropMintedTurnSession } from "./session.ts";
 export { resolveRunEnvironment, resolveIntegrations } from "./environment.ts";

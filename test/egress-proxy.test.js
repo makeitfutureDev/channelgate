@@ -40,6 +40,7 @@ const COOKIE_PH = mintPlaceholder({ scope: "relay" });
 const APPROVAL_REAL = `real-approval-${crypto.randomBytes(16).toString("hex")}`;
 const APPROVAL_PH = mintPlaceholder({ scope: "org" });
 const PERSONAL_OTHER_PH = mintPlaceholder({ scope: "personal" });
+const CAPPED_RELAY_PH = mintPlaceholder({ scope: "relay" });
 const approvalAsks = [];
 // What the service's approvalUnavailable hook answers ("" = a card will be posted).
 let cardUnavailable = "";
@@ -139,6 +140,8 @@ const grants = new Map([
   [APPROVAL_PH, { placeholder: APPROVAL_PH, value: APPROVAL_REAL, secretName: "PAY_API_TOKEN", scope: "organization", owner: null, hosts: ["upstream.test"], headers: ["~credential"], query: ["~credential"], format: ["bearer", "raw", "basic-user", "basic-password"], approval: true, neverHosts: ["api.anthropic.com"] }],
   // A personal secret declared for other.test: refused there while its owner is not working here.
   [PERSONAL_OTHER_PH, { placeholder: PERSONAL_OTHER_PH, value: `real-personal-other-${crypto.randomBytes(8).toString("hex")}`, secretName: "MY_OTHER_TOKEN", scope: "personal", owner: "U_OWNER", hosts: ["other.test"], headers: ["x-api-key"], format: "raw" }],
+  // An engine login in a conversation at its monthly AI cap (service.js canUseGrant).
+  [CAPPED_RELAY_PH, { placeholder: CAPPED_RELAY_PH, value: `real-capped-${crypto.randomBytes(8).toString("hex")}`, secretName: "CODEX_ACCESS_TOKEN", scope: "relay", owner: null, hosts: ["upstream.test"], headers: ["x-capped"], format: "raw" }],
   [corePlaceholder(RELAY_TOKEN), { placeholder: corePlaceholder(RELAY_TOKEN), value: RELAY_REAL, secretName: "CLAUDE_CODE_OAUTH_TOKEN", scope: "relay", owner: null, hosts: ["upstream.test"], headers: ["authorization"], format: "bearer" }],
 ]);
 
@@ -151,7 +154,8 @@ const proxy = createEgressProxy({
     return { mode: "on", allowHosts: null, rawPassthrough: [{ host: "echo.test", port: echoPort }], engineHosts: [] };
   },
   resolveGrant: async (placeholder, ctx) => { assert.equal(ctx, CTX); return grants.get(placeholder) || null; },
-  canUse: (grant) => (grant.scope === "personal" ? { ok: false, reason: "owner-not-live" } : { ok: true }),
+  canUse: (grant) => (grant.scope === "personal" ? { ok: false, reason: "owner-not-live" }
+    : grant.placeholder === CAPPED_RELAY_PH ? { ok: false, reason: "monthly-cap-reached" } : { ok: true }),
   audit: (event) => audits.push(event),
   onApprovalNeeded: (refusals, { ctx, hostname, unavailable }) => { approvalAsks.push({ refusals, ctx, hostname, unavailable }); },
   approvalUnavailable: (ctx) => { assert.equal(ctx, CTX); return typeof cardUnavailable === "function" ? cardUnavailable() : cardUnavailable; },
@@ -357,6 +361,17 @@ test("a canUse refusal answers 403 naming the secret and never reaches the upstr
   assert.equal(seen.length, before);
   await waitFor(() => auditFor((e) => e.path === "/personal"), "the refusal audit");
   assert.equal(auditFor((e) => e.path === "/personal").status, 403);
+});
+
+test("an engine login refused at the monthly AI cap says why in words the engine prints, and sends nothing", async () => {
+  const before = seen.length;
+  const res = await fetchVia({ host: "upstream.test", port: portA, path: "/capped", headers: { "x-capped": CAPPED_RELAY_PH } });
+  assert.equal(res.status, 403);
+  const { error, detail } = JSON.parse(res.body);
+  assert.equal(error, "secret-refused");
+  assert.match(detail, /^The credential CODEX_ACCESS_TOKEN may not be used right now \(monthly-cap-reached\)\. This conversation has used all of its AI messages for this month/);
+  assert.match(detail, /until the next UTC month/);
+  assert.equal(seen.length, before);
 });
 
 test("a hidden secret swaps in any header on its approved server; any other server gets 403 and an approval request", async () => {

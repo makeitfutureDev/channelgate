@@ -36,7 +36,8 @@ The response is a signed license object (tier, limits, organization display name
 and expiry dates). Its Ed25519 signature is verified locally against the public key compiled into
 `src/ee/license-public-key.js`, so a response the deployment cannot authenticate changes nothing.
 
-**2. Usage reporting** — about once every 24 hours and once during shutdown,
+**2. Usage reporting** — shortly after start-up, then about once every 24 hours and once during
+shutdown; after a UTC month ends, one more report carries that month's final counts,
 `POST {base}/v1/usage/report`:
 
 ```json

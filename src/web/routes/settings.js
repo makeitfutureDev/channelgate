@@ -934,9 +934,9 @@ export function createSettingsRouter({
   router.get("/license", async (_req, res, next) => {
     try {
       const { getLicenseStatus } = await import("../../ee/license.js");
-      const { conversationUsage, usageTotals } = await import("../../ee/limits.js");
+      const { conversationUsage, usageReportStatus, usageTotals } = await import("../../ee/limits.js");
       const status = getLicenseStatus();
-      res.json({ ...status, usage: { ...usageTotals({ month: utcMonthNow() }), conversations: conversationUsage({ limit: 20 }) } });
+      res.json({ ...status, usageReport: usageReportStatus(), usage: { ...usageTotals({ month: utcMonthNow() }), conversations: conversationUsage({ limit: 20 }) } });
     } catch (e) {
       next(e);
     }

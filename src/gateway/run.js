@@ -29,7 +29,7 @@ import {
   resolveCompactSession, substituteDisabledHarness, admitChannelHarness, checkChannelBudget, admitProductLicense,
   resolveRuntimeTarget, provisionChannelFolder, resolveThreadSession, resolveModel, resolveClaudeCredential,
   carryThreadHistory, resolveRunEnvironment, resolveIntegrations, resolvePosture, recordRunConfig,
-  prepareGrantArtifacts, resolvePreambles,
+  prepareGrantArtifacts, resolvePreambles, settleProductLicenseAdmission,
 } from "./run-stages/index.ts";
 import {
   ownAttempt, runAttempt, resolveTurnFailover, askAfterFailedWalk, decideFailureAction, decideLimitedAnswer, failoverWording,
@@ -1575,6 +1575,9 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     try { state.runtimeLease?.release(); } catch { /* a lease that cannot be released must not mask the turn's outcome */ }
     try { unregisterSkillSwap?.(); } catch { /* registry bookkeeping must not mask the turn's outcome */ }
     try { releaseEgressLive?.(); } catch { /* liveness bookkeeping must not mask the turn's outcome */ }
+    // The product license counts a turn whose engine process started; one that ended before that
+    // (lease, warm-up, credential gate, budget, a stop) gets its run and new thread slot back.
+    settleProductLicenseAdmission(ctx, { engineStarted: state.engineStarted });
     state.releaseRunSlot?.();
     // Best-effort: the config file only matters at spawn time. A leftover from a daemon crash
     // sits 0600 under the (read-denied) gateway root until the next boot sweeps it. A turn that

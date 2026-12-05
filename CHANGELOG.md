@@ -2,6 +2,19 @@
 
 ## 0.7.1 — in development
 
+- Changed (licensing, owner-approved): the monthly AI-run cap now also meters engine use inside a
+  channel's container. An SSH session into a channel counts as one AI run and is refused with the
+  cap notice once the channel has used its monthly allowance. While a channel is at its cap, a
+  `claude` or `codex` started inside its container (in an SSH session, a shell or a background
+  shell job) is refused by the egress proxy with a message saying the monthly allowance is used;
+  only the turn that reached the cap and the memory review keep their engine login. A turn that
+  fails before its engine starts (the container runtime, the sign-in or the environment could
+  not be made ready) is no longer counted and no longer takes a thread slot. A database too busy
+  to record a run no longer fails the turn: it runs, a `license_ledger_failopen` event is
+  written, and the run is counted once the database is free. Usage reports now go out shortly
+  after start-up, send each month's final counts after the month ends, and Settings → License and
+  `get_license_status` show when the last report reached the platform, with a warning after three
+  days without one. Setting the system clock back no longer starts a fresh monthly allowance.
 - Changed: one rule on every door for what a conversation or a thread runs on (harness,
   license, model, effort), on Slack, Microsoft Teams and Google Chat, with Claude Code and with
   Codex. What changes for people:

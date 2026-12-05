@@ -35,9 +35,18 @@ are fixed for its agreed term.
 - Threads already admitted before a stricter limit or Enterprise downgrade remain usable for
   that UTC month. New threads are refused once their channel's allowance is reached. The set
   resets at the next UTC month boundary; admitted threads still obey the AI-run allowance.
-- An **AI run** is one engine run started for a channel. User turns, follow-ups, schedules and
-  background jobs share the existing 500-run allowance per channel per UTC month. Memory-review
-  runs are excluded. The 100-thread allowance does not grant 500 runs to each thread.
+- An **AI run** is one engine run started for a channel. User turns, follow-ups, schedules,
+  background agents and SSH sessions into the channel's container share the existing 500-run
+  allowance per channel per UTC month (an SSH session counts once, in its developer's own thread
+  slot). Memory-review runs are excluded. The 100-thread allowance does not grant 500 runs to each
+  thread.
+- Engines started *inside* the container — a nested `claude` or `codex` in an SSH session, in a
+  turn's shell or in a background shell job — are not counted one by one: the egress proxy cannot
+  tell where such a run starts. Instead, once a channel has used its monthly allowance, the proxy
+  refuses to swap the engine sign-ins (the Claude and Codex logins and provider API-key relays)
+  for that channel's container unless a turn the license admitted, or the memory review, is
+  running there; the refused engine prints the reason. No engine work of any other kind runs in
+  the channel until the next UTC month.
 - Thread tracking begins with post-upgrade activity. The upgrade does not fabricate past thread
   history: an old thread counts when it is next used, and existing channel AI-run counts remain.
 - At a monthly limit the assistant answers with a short notice instead of starting a run. The
@@ -54,7 +63,10 @@ manager. Keys are never shared, pooled, or transferred across organizations.
 
 ## What the deployment sends to the platform
 
-Key verification runs at start-up and about once a day; usage is reported as counts. The payload
+Key verification runs at start-up and about once a day; usage is reported as counts, shortly
+after start-up and then about once a day. After a UTC month ends, the next report also sends that
+month's final counts once, so the runs after its last daily report are not lost; a report that
+fails is retried on the next one. The payload
 for verification contains the raw license key, installation id and software version. Usage
 reports contain a key hash and per-conversation **hashed** ids with message counts. Licensing
 payloads never contain message content, user identities, channel names, provider credentials or
@@ -192,6 +204,19 @@ exactly what `no_key` (or a never-verified key) grants; it exists only so the re
 - Admission and counting happen before engine spawn, atomically, so a refused turn does not
   count and concurrent first messages cannot exceed a cap. A run without a thread identity uses
   the gateway's stable unthreaded identity in that channel; it cannot create unlimited slots.
+- A turn that ends after admission but before its engine process starts (the container runtime,
+  the folder, the engine sign-in or the environment could not be made ready, the channel budget
+  refused, or it was stopped) gives its run back, and a thread slot it opened, in the same ledger:
+  one decrement per admitted turn, never below zero. Once the engine process has started the run
+  counts. An SSH session that never attaches gives its run back the same way.
+- When the ledger cannot be written (the database still busy after its five-second wait, or a
+  write error), the turn is admitted rather than lost, a `license_ledger_failopen` event is
+  recorded, and the run is counted as soon as the database can be written again. That late count
+  is held in the daemon's memory: a restart before the database recovers loses it, and the event
+  row (or the log line, when the event itself could not be written) is the record.
+- The month a run is counted in is judged on the license plane's effective time, never earlier
+  than the newest time the ledger has recorded, so setting the system clock back does not open a
+  fresh monthly allowance.
 - Memory-review runs are excluded, by origin (`memory_review`) and by toolset
   (`CG_TOOLSET=memory-review`).
 - The 80% AI-run warning is posted once per channel per month, prefixed to the answer the user is
@@ -200,8 +225,11 @@ exactly what `no_key` (or a never-verified key) grants; it exists only so the re
 ## Seeing the state
 
 - Admin UI: **Settings → License** — tier, key last four, when it was last verified, when the next
-  check is due, the state banner, and this month's per-channel AI-run and active-thread usage with their limit lines.
-- Chat: the `get_license_status` gateway tool.
+  check is due, the state banner, when the usage counts last reached the platform (with a warning
+  when that is more than three days ago), and this month's per-channel AI-run and active-thread
+  usage with their limit lines. An install on a signed offline payload sends no report and shows
+  no report line.
+- Chat: the `get_license_status` gateway tool (the same last-report line and warning).
 - API: `GET /api/license` (admin session), and `POST /api/license/verify` to check now.
 
 ## Enterprise integrations and support status

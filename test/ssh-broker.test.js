@@ -12,7 +12,7 @@ import { EventEmitter, once } from "node:events";
 import { PassThrough } from "node:stream";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { ensureTestEnv, trackTempDir } from "./helpers.js";
+import { ensureTestEnv, testLicenseEnv, trackTempDir } from "./helpers.js";
 
 ensureTestEnv();
 // Unix socket paths are short-lived and short (the 108-byte limit), so the attach dir is a
@@ -794,5 +794,38 @@ test("source SSH revocation disconnects an attached linked follower without the 
     await patchChannelMeta(source.slug, { workDir: "" });
     if (previousRoot === undefined) delete process.env.CG_FS_ROOT;
     else process.env.CG_FS_ROOT = previousRoot;
+  }
+});
+
+test("an SSH session counts as one AI run of its conversation and is refused with the cap notice once the allowance is used", async () => {
+  const { licenseAdmission, resetLicenseUsage, conversationUsage } = await import("../src/ee/limits.js");
+  const runs = () => conversationUsage({ limit: 500 }).find((r) => r.conversationId === CHANNEL_ID)?.runs ?? 0;
+  resetLicenseUsage();
+  testLicenseEnv({ tier: "free", limits: { conversations: null, messagesPerConversationPerMonth: 2 } });
+  await broker.stopSshBroker();
+  await broker.startSshBroker({ dir: SSH_DIR, log: silent, retryMs: 0, deps, authorizeOptions });
+  try {
+    const first = await attach({ v: 1, key: ED25519, channel: entry.slug, client: "metered" });
+    assert.equal(first.line.ok, true, JSON.stringify(first.line));
+    assert.equal(runs(), 1, "the attached session is one run");
+    first.socket.end();
+    await settle();
+    assert.equal(runs(), 1, "and stays counted after the hang-up");
+
+    assert.equal(licenseAdmission({ conversationId: CHANNEL_ID, threadKey: "turn" }).allowed, true);
+    const before = children.length;
+    const refused = await attach({ v: 1, key: ED25519, channel: entry.slug, client: "metered" });
+    assert.equal(refused.line.ok, false);
+    assert.match(refused.line.error, /used all 2 AI messages/);
+    refused.socket.destroy();
+    await settle();
+    assert.equal(children.length, before, "no exec for a refused session");
+    assert.equal(reaper.leaseCount(`cg-${entry.slug}`), 0, "and no lease");
+    assert.equal(runs(), 2);
+    assert.ok(readEvents({ limit: 20 }).some((e) => e.event === "license_run_refused" && e.origin === "ssh_session" && e.reason === "monthly_cap"));
+  } finally {
+    await broker.stopSshBroker();
+    resetLicenseUsage();
+    testLicenseEnv();
   }
 });

@@ -89,6 +89,10 @@ test("GET /api/license carries the state, the limits and this month's usage — 
   assert.equal(status.usage.conversations[0].conversationId, "C_ADMIN_ONE");
   assert.equal(status.usage.conversations[0].runs, 2);
   assert.ok(!JSON.stringify(status).includes(SECRET_KEY), "the key never rides the license endpoint either");
+  // When the usage counts last reached the platform: an offline (signed payload) install sends
+  // none, so the card shows no report row and no warning.
+  assert.equal(status.usageReport.applies, false);
+  assert.equal(status.usageReport.warning, "");
   resetLicenseUsage();
 });
 
