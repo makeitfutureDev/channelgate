@@ -27,7 +27,13 @@ node scripts/run-tests.mjs test/settings-chat-commands.test.ts test/settings-run
   thread (`/effort high` pins the thread, the wizard offers both scopes, a busy thread refuses);
   a native command from an account without standing, in a conversation only admins may talk in,
   and in a sudo thread answering its own refusal and changing nothing; `/help` listing the three
-  forms on each chat system.
+  forms on each chat system; a model alone (and `default`) on a conversation that follows a
+  gateway set to "any license", and on a direct message that follows a template, storing only
+  the model (audit keys `model`) and still following when the gateway's default moves; a license
+  labelled `Channel sales` typed whole after `/license` changing nothing on either intake, with
+  the worded answer for Slack and for the other chat systems; the conversation form of the
+  model usage line; Slack's entities (`R&amp;D`) read as typed after a mention and in a
+  registered slash command, and the answer escaped once.
 - [x] `settings-runtime-characterization`: one test changed on purpose. On Slack's intake a bare
   `/model` is still the surface's own picker; `/model` with text, `/license` and `/effort` now
   run the shared grammar there (before: the picker for any `/model`, and `/license` and
@@ -86,8 +92,22 @@ Every chat system, both harnesses:
    with C as the event's author. A person who may not talk in the conversation gets the chat
    system's usual refusal and no event.
 
+9a. With the gateway's default set to a harness with "Any license" (Settings → Engines) and a
+   conversation that names no harness of its own: A: "@bot /model channel". Pass: "… · any
+   license". "@bot /model channel <a model of that harness>". Pass: the same selection with the
+   new model; Audit shows one `channel_meta_changed` event whose changed keys are `model` only;
+   Settings shows the conversation still following the gateway's harness. Then an administrator
+   changes the gateway's default harness. Pass: "@bot /model channel" names the new harness.
+9b. With a license an administrator labelled "Channel sales": A: "@bot /license Channel sales".
+   Pass: "“Channel sales” is the name of a license here, … Name that license by its id: …",
+   no event, nothing changed. "@bot /license <that id>". Pass: the session is pinned to it.
+9c. A: "@bot /model channel <harness> <a model of the other harness>". Pass: "Use /model channel
+   [harness] [model|default] with a model belonging to that harness."
+
 Slack only, both harnesses:
 
+9d. With a license an administrator labelled "R&D": A, in a thread: "@bot /license R&D". Pass:
+    "Thread license: … · R&D." (shown once, not as "R&amp;D").
 10. A, in a thread: "@bot /license any" and "@bot /effort high". Pass: "Thread license: …" and
     "Thread effort: high.", one `thread_setting_changed` event each (door `command`, source
     `chat-command`), and no harness run starts (no progress card, no usage row).
@@ -116,10 +136,10 @@ Microsoft Teams and Google Chat only, both harnesses:
 16. `/help`: the card or message lists `/model [channel] [harness] [model|default]`,
     `/license [channel] [any|name[, name…]|default]` and `/effort [channel] [level|default]`.
 
-QA registry (owed, not yet done): cases 1 to 16 exist only here. Before this slice is called
-complete, whoever lands the wave adds them to the QA registry for Claude Code and for Codex
-with the Slack, Teams and Google Chat fixtures above (10 to 14 Slack only, 15 and 16 Teams and
-Google Chat only), with the plain-language tester guide for each.
+QA registry (owed, not yet done): cases 1 to 16 (with 9a to 9d) exist only here. Before this
+slice is called complete, whoever lands the wave adds them to the QA registry for Claude Code
+and for Codex with the Slack, Teams and Google Chat fixtures above (9d and 10 to 14 Slack only,
+15 and 16 Teams and Google Chat only), with the plain-language tester guide for each.
 
 ## A session's runtime change by typed command is audited; the settings layer, first slice (0.7.1, 2026-12-05)
 

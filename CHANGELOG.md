@@ -24,7 +24,13 @@
   commands exist only once the Slack app lists them. Re-import `slack-app-manifest.json` or add
   `/license` and `/effort` under Slash Commands; until then only the typed form after a mention
   works. A license an administrator named `channel`, `default` or `any` is chosen by its number
-  or id. Not changed here: a session's own pin is still refused while that session works.
+  or id, and so is one whose name begins with the word `channel` (`/license Channel sales`
+  changes nothing and answers with the id to use, instead of making that license everybody's
+  default). `/model channel <model>` on a conversation that follows the gateway's default (or a
+  direct message's template) stores only the model: the conversation keeps following, with
+  every license a turn there may move to. On Slack a license with `&`, `<` or `>` in its name
+  is found by that name. Not changed here: a session's own pin is still refused while that
+  session works.
 
 - The agent is offered only the gateway tools the person it is working for can use, on Slack,
   Microsoft Teams and Google Chat and with Claude Code and Codex. The 27 tools only an

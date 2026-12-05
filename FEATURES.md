@@ -18,7 +18,22 @@ commands start no harness):
   `/license channel any`, and `/model channel` alone shows the default and the choices. `channel`
   first is always the scope and `default` always means "follow the level above" (the session
   follows the conversation, the conversation the gateway or its template), so a license an
-  administrator labelled `channel`, `default` or `any` is chosen by its number or its id.
+  administrator labelled `channel`, `default` or `any` is chosen by its number or its id. The
+  same holds for a license whose label begins with the word (`Channel sales`): `/license Channel
+  sales` would be the scope word followed by a part of that same name, so it changes nothing and
+  answers "“Channel sales” is the name of a license here, and the word `channel` first means the
+  conversation’s default, so nothing was changed.", followed by the two forms that name the
+  license by its id (for this session, and after `channel` for the conversation's default).
+- **A model alone keeps the conversation where it is.** `/model channel <model>` and `/model
+  channel default` on a conversation that names no license of its own (it follows the gateway's
+  default, or in a direct message its template) store only the model: the conversation keeps
+  following, with the licenses a turn there may move to (`any license` on a gateway set that
+  way), and moves when the gateway's default moves. The model is checked against the license
+  that runs. Naming a harness (`/model channel codex <model>`) or a license (`/license channel
+  …`) is what gives the conversation a selection of its own.
+- **A refusal names the form that was typed.** A model that does not belong to the harness is
+  answered "Use /model channel [harness] [model|default] with a model belonging to that
+  harness." at conversation scope and with the session form otherwise.
 - **Who may.** Anyone who may talk in the conversation, for the session and for the default: the
   runtime settings' own rule in the settings layer (`participant`), proved by the chat system's
   admission of the message. Mode, Auto and Allow network are not runtime settings and are
@@ -43,7 +58,9 @@ commands start no harness):
   commands and write the same `thread_setting_changed` row; a typed `/license` used to reach the
   model as a prompt and a typed `/effort` answered "was removed". A bare `/model` still posts
   the wizard. The retired `/engine` keeps its pointer. Slack's answers say "thread" where the
-  other chat systems say "session".
+  other chat systems say "session". Slack delivers `&`, `<` and `>` as entities; a command's
+  argument is read as the characters that were typed (also for the registered slash commands),
+  so a license labelled `R&D` is chosen by its name as on the other chat systems.
 - **Slack, the registered slash commands.** `/model`, and now `/license` and `/effort`
   (`slack-app-manifest.json`), answer with an ephemeral response only the asker sees
   (`src/slack/runtime-slash.ts`). The command is admitted like a message first (may this person
