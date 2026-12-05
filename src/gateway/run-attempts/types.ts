@@ -1,0 +1,153 @@
+// What the attempt loop of a turn works with (see ./index.ts and gateway/run.js).
+//
+// The pre-attempt stages (gateway/run-stages/) hand over a context of facts that no longer change.
+// From there on a turn makes one or more ATTEMPTS: its own, the same again after a pause or with
+// another model or a fresh session, the next license of the selection, the other harness. They
+// share a little state that does change (the model the turn settled on, the run slot it holds),
+// and it is all in `AttemptLoopState`: there is no variable two modules share.
+//
+// The records traded here (a runner's result, a runtime target, an adapter) are still untyped
+// JavaScript objects, typed loosely on purpose, like in run-stages/types.ts.
+import type { AttemptTurnFacts } from "../attempt-context.ts";
+import type { ClaudeRelay, RunContext, RunTarget } from "../run-stages/types.ts";
+import type { TurnEvent } from "../turn-request.ts";
+import type { FailoverPlan } from "./failover.ts";
+
+/** What a harness runner returned for one attempt, with the orchestrator's own additions. */
+export type AttemptResult = Record<string, any>;
+
+/** An error a runner or the orchestrator threw: classification lives in `details`. */
+export type TurnError = Error & {
+  code?: string;
+  details?: Record<string, any>;
+  /** Every candidate a failed walk tried, in order. */
+  fallbackTried?: TriedCandidate[];
+  engineStarted?: boolean;
+  engine?: string;
+};
+
+export interface TriedCandidate { engine: string; label: string; message?: string }
+
+/**
+ * The facts of the turn that are final once the stages ran. The three a later attempt may still
+ * change (the model, the notes the answer leads with, the fork source) are left out, so they can
+ * only be read from the state.
+ */
+export type TurnFacts = Omit<RunContext, "model" | "runWarning" | "forkSourceSessionId">;
+
+/** The MCP payload minted for the turn's own license, once the run slot is held. */
+export interface OwnMcpPayload {
+  configFile: string;
+  configJson: string;
+  configFingerprint: string;
+  gatewayCapability: string;
+  pluginServers: unknown;
+  managedServers: unknown;
+}
+
+/** Everything the attempts of one turn change. */
+export interface AttemptLoopState {
+  /** The model the turn runs on now: a retry on the gateway default or a skill swap moves it. */
+  model: string;
+  /** The gateway's notes the answer leads with; bringing the runtime up may add one. */
+  runWarning: string;
+  /** The session this turn forks from; cleared when the harness refused the fork. */
+  forkSourceSessionId: string;
+  /** An engine process was spawned (or was about to be): the session row is the engine's now. */
+  engineStarted: boolean;
+  /** The harness reported a manual compaction during the current attempt (`/compact`). */
+  nativeCompacted: boolean;
+  /** The model's last native loop decision, handed to the caller on the result. */
+  loopWakeup: unknown;
+  ownMcp: OwnMcpPayload;
+  /** The global run slot and the runtime lease; a retry pause hands both back for its length. */
+  releaseRunSlot: (() => void) | null;
+  runtimeLease: { release(): void } | null;
+  runtimeBroughtUp: boolean;
+  /** The kinds of container process notice this turn already gave. */
+  processNoticesGiven: Set<string>;
+}
+
+/**
+ * The orchestrator's own helpers (gateway/run.js). Handed in instead of imported, so no file here
+ * imports the module that imports it; the classifiers are the exported, unit-tested ones.
+ */
+export interface AttemptSeams {
+  assertRuntimeCanStart(): void;
+  /** Throws the runtime's own sentence when this license cannot authenticate in it. */
+  assertRuntimeCredentials(target: RunTarget, engine: string): void;
+  keepAliveMs(): number;
+  acquireRunSlotWithStatus(input: { signal: AbortSignal | null; onEvent: ((event: TurnEvent) => unknown) | undefined; origin: string }): Promise<() => void>;
+  sleepUnlessAborted(ms: number, signal: AbortSignal | null): Promise<void>;
+  transientRetryAttempts(): number;
+  transientRetryDelayMs(): number;
+  transientProviderFailure(error: unknown, engine: string): string;
+  replaySafeFallbackKind(error: unknown, engine: string): string;
+  replaySafeGatewayDefaultModel(error: unknown, input: { engine: string; model: string; defaultModel: string }): string;
+  gatewayDefaultModelNote(rejectedModel: string, defaultModel: string): string;
+  isSessionNotFound(error: unknown): boolean;
+  isEmptyResult(result: unknown): boolean;
+  assertCompletedTurn(result: AttemptResult, engine: string, sessionId: string): unknown;
+  /** The gateway-wide cooldown of a license whose credential failed. */
+  rememberAuthFailure(engine: string): Promise<void>;
+  /** This license is known to be limited in this channel, or its credential failed, right now. */
+  coolingDown(engine: string, slug: string): boolean;
+  /** Start this license's usage-limit cooldown in this channel. */
+  noteUsageLimit(engine: string, slug: string): void;
+  /**
+   * The Claude token and its fingerprint a takeover by `engine` presents: the relay resolved for
+   * it, or the turn's own (`own`). The rule names a license id, so it stays with the orchestrator.
+   */
+  takeoverClaudeToken(engine: string, relay: ClaudeRelay, own: { token: string; fingerprint: string }): { token: string; fingerprint: string };
+  /** The original Claude-to-Codex-only result flag, still emitted so existing consumers keep working. */
+  fellBackToCodex(engine: string): boolean;
+  /** How long bringing the runtime up may stay silent before it announces itself. */
+  warmupNoticeMs: number;
+}
+
+/** What the turn does to the outside, built once by the orchestrator. */
+export interface TurnIo {
+  /** The caller's `onDelta` behind the secret redactor, or undefined when the caller gave none. */
+  onDelta: ((text: string) => unknown) | undefined;
+  /** The gateway's own line at the head of the answer, for a surface that writes from the stream. */
+  announceAnswerNote(text: string, options?: { replace?: boolean }): void;
+  /** A provider's failure text, decoded and with every secret of the turn removed. */
+  providerFailureSummary(message: unknown): string;
+  /** What every attempt hands its harness (gateway/attempt-context.ts), read at each attempt. */
+  attemptTurnFacts(): AttemptTurnFacts;
+  /** The SDK-mode Composio script preamble; writes the turn's grant file on first use. */
+  composioScriptPrefix(): Promise<string>;
+  /** Saves the session id a self-minting harness announces under `key`, owned by `owner`. */
+  sessionResolved(key: string, owner: string): (sessionId: string) => void;
+  /** A sudo schedule or question whose authority was revoked while the turn waited throws here. */
+  assertScheduledSudoAuthority(): Promise<void>;
+  /** Writes a file-transport harness's MCP config (0600, swept when the turn settles); "" otherwise. */
+  materializeMcpConfig(engine: string, json: string): Promise<string>;
+  /** Logs the connections a harness's resolver dropped and returns the note for the answer. */
+  reportRejectedMcps(rejected: unknown, engine: string): Promise<string>;
+  /** The relay registrations this turn's capabilities took, released when it settles. */
+  relayJtis: string[];
+}
+
+/** The pin facts and the failover plan of the turn (see ./failover.ts and ./candidates.ts). */
+export interface TurnFailover extends FailoverPlan {
+  /** A person picked this model for the thread or the run, and it belongs to the turn's harness. */
+  modelPinnedByUser: boolean;
+  /** The harness or model was picked by hand (or the turn is `/compact`): never traded away. */
+  runtimePinned: boolean;
+  /** The model somebody picked (thread, run or channel) that a pool license must be able to serve. */
+  pickedModel: string;
+  poolEngines: string[];
+  crossEngines: string[];
+}
+
+/** One turn, as its attempts see it. */
+export interface AttemptLoopTurn {
+  ctx: TurnFacts;
+  state: AttemptLoopState;
+  io: TurnIo;
+  seams: AttemptSeams;
+  failover: TurnFailover;
+  /** The facts every result of this turn carries, whichever license answered. */
+  baseResult: Record<string, unknown>;
+}

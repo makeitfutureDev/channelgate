@@ -221,6 +221,17 @@
   ends before its first attempt (result or error, events, whether anything was resolved or
   started) with a copy recorded before the split; its header names the six endings a test cannot
   drive. The run slot, the attempt, recovery and failover are still one function.
+- Internal (no behavior change): the rest of the run orchestrator is typed modules in
+  `src/gateway/run-attempts/`. One function, `runAttempt`, runs the turn's own attempt, each
+  license of the pool and a takeover by the other harness; what differs between them is a typed
+  plan, and the differences that are open owner decisions are kept and marked `KNOWN DIFFERENCE`.
+  What a turn does after a failed attempt (retry on the same license, the next license, ask, take
+  over, fail) is decided by pure functions in `failover.ts` (`test/run-failover-ladder.test.ts`),
+  and what a turn leaves and returns is `post-run.ts`. `runMessageImpl` in `src/gateway/run.js`
+  keeps the order of the run slot, the credential gate, the lease, the liveness mark, the mint and
+  the attempts, and went from 1,338 lines to 782. `test/run-failover-paths.test.ts` compares 24
+  turns through failover (attempts, events, results, session rows, audit events) with a copy
+  recorded before the split. The typed event union also names `permission_prompt_direct`.
 - Internal (no behavior change): the first typed commands are declared once in a command
   registry, `src/gateway/commands.ts` — names and aliases, a pure parser, who may run the command,
   which intake paths serve it, whether it is a control, and a handler that returns its answer as

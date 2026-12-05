@@ -1,0 +1,19 @@
+// The attempt loop of a turn: everything between the pre-attempt stages (../run-stages/) and the
+// result. The orchestrator (gateway/run.js) keeps the ORDER of a turn's steps (the run slot, the
+// credential gate, the lease, the liveness mark, bringing the runtime up, the cooldown reroute,
+// minting the capability, the turn's own attempt and its recoveries); the steps themselves are
+// here:
+//   candidates.ts       who may answer instead of the turn's own license, and the pin facts
+//   failover.ts         the decision ladder, as pure functions
+//   attempt.ts          one attempt: the turn's own, or a takeover's
+//   transient-retry.ts  retrying an attempt in place, and the pause that hands the slot back
+//   takeover.ts         the walk over the candidates and one candidate's attempt
+//   runtime-up.ts       bringing the run environment up
+//   post-run.ts         the session row, the result object, a failed turn's usage
+export { ownAttempt, runAttempt } from "./attempt.ts";
+export { resolveTurnFailover } from "./candidates.ts";
+export { askAfterFailedWalk, decideFailureAction, decideLimitedAnswer, failoverWording, fallbackEndsTurn, labelList } from "./failover.ts";
+export { assembleOwnResult, baseResultFacts, recordFailedTurn, settleOwnSession } from "./post-run.ts";
+export { bringRuntimeUp } from "./runtime-up.ts";
+export { walkFallbackQueue } from "./takeover.ts";
+export { parkForRetry, resumeFromRetry, transientRetryNote, withTransientRetry } from "./transient-retry.ts";

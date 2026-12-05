@@ -2,9 +2,10 @@
 // reading the code ("this is announced before that is awaited").
 //
 // The part of a turn before its first attempt is the ordered stages of src/gateway/run-stages/,
-// listed in src/gateway/run.js; the rest is still one function there. `orchestratorSource()`
-// returns each listed stage's function text in list order, followed by `runMessageImpl`, so a
-// position in the returned text is a position in the turn.
+// listed in src/gateway/run.js; the order of everything after it (the run slot, the liveness mark,
+// the mint, the attempts) is `runMessageImpl` there, whose steps call src/gateway/run-attempts/.
+// `orchestratorSource()` returns each listed stage's function text in list order, followed by
+// `runMessageImpl`, so a position in the returned text is a position in the turn.
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

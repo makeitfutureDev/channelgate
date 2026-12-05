@@ -180,9 +180,11 @@ test("the warm-pool fingerprint changes with the posture, and the minted token c
 });
 
 test("run.js signs the RESOLVED posture into both the primary and the fallback MCP mint", () => {
-  const source = readFileSync(new URL("../src/gateway/run.js", import.meta.url), "utf8");
-  const mints = source.split("\n").filter((line) => line.includes("buildEngineMcpRuntime({ ...mcpRuntimeInput"));
+  // The turn's own mint is the orchestrator's; a takeover mints its own (run-attempts/takeover.ts).
+  const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8").split("\n").filter((line) => line.includes("buildEngineMcpRuntime") && line.includes("({ ...mcpRuntimeInput"));
+  const mints = [...read("src/gateway/run.js"), ...read("src/gateway/run-attempts/takeover.ts")];
   assert.equal(mints.length, 2, "the primary mint and the cross-harness fallback mint");
+  assert.equal(read("src/gateway/run.js").length, 1);
   for (const call of mints) assert.match(call, /approvalPosture: approvalPostureFor\(meta\)/);
   // Minted lazily, after the admin unattended tier set autoMode on the run's meta. That line is in
   // the posture stage, so the position is read in the turn's execution order.

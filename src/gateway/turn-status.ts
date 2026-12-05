@@ -83,8 +83,8 @@ export function statusFor(input: TurnStatusInput | null | undefined, previous: T
       return unchanged({ kind: "notice", text: input.text });
     case "reply_blocks":
       return unchanged(Array.isArray(input.blocks) ? { kind: "reply_composed", summary: input.summary, blocks: input.blocks.length } : null);
-    // Not a status: plan and progress rows, the answer's own bookkeeping, runtime facts and the
-    // loop intent are rendered (or consumed) by their own handlers.
+    // Not a status: plan and progress rows, the answer's own bookkeeping, runtime facts, the
+    // loop intent and a direct permission ask are rendered (or consumed) by their own handlers.
     case "todos":
     case "report_progress":
     case "answer_note":
@@ -92,6 +92,7 @@ export function statusFor(input: TurnStatusInput | null | undefined, previous: T
     case "runtime_model":
     case "compaction":
     case "loop_wakeup":
+    case "permission_prompt_direct":
     case undefined:
       return unchanged(null);
     default: {
