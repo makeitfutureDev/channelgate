@@ -28,7 +28,8 @@ import { diagnoseTurnRunError, logRunDone, logRunError, logRunStart, queueTurnMe
 import { isMemorySaveTool } from "../gateway/channel-memory.js";
 import { isCodeChannelMeta } from "../gateway/code-channels.js";
 import { getThreadClean } from "../gateway/thread-engine.js";
-import { requireForegroundOrigin } from "../gateway/origins.ts";
+import { requireForegroundOrigin, type AutomatedOrigin } from "../gateway/origins.ts";
+import type { TurnRequest } from "../gateway/turn-request.ts";
 import { harnessSwitchAsk, harnessSwitchChoices, offerHarnessSwitch, type HarnessSwitchAsk } from "./harness-switch-choice.ts";
 import type { TurnEvent } from "../engines/events.ts";
 
@@ -59,13 +60,13 @@ type TurnOptions = {
   sessionKey: string;
   controls: Pick<ReturnType<typeof createConversationControls>, "execute">;
   log: Console;
-  run: (args: Record<string, unknown>) => Promise<Answer>;
+  run: (args: TurnRequest) => Promise<Answer>;
   voice: typeof prepareVoiceAttachments;
   // A native fork copies `sourceSessionId`; a fork onto another license or harness has none and
   // starts a fresh session from `replayContext`, the framed source-thread history.
   fork?: { sourceSessionId: string; onSourceForked?: () => void; fallbackContext?: (() => Promise<string>) | null; replayContext?: string };
   // A turn the daemon started for a known person from a provider event (ingest.js validates the origin).
-  automation?: { origin: string } | null;
+  automation?: { origin: AutomatedOrigin } | null;
   onWorking?: (posted: Posted) => void;
   // The working message of the run a restart interrupted, where the transport remembered it.
   interruptedWorking?: { messageId?: string; conversationId?: string } | null;

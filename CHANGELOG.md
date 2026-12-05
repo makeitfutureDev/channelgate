@@ -112,6 +112,14 @@
   Both outputs are unchanged for stored configuration. One correction for direct callers: a custom
   MCP record that fails the store's validation is no longer named in Codex's arguments (the daemon
   had never registered it, so it could only fail to start).
+- Internal (no behavior change): what `runMessage` accepts is declared as the `TurnRequest`
+  interface in `src/gateway/turn-request.ts` (every key, its type, whether it is required and what
+  it does), and the TypeScript callers are checked against it. The context one attempt hands its
+  harness is built by one function, `buildAttemptContext` in `src/gateway/attempt-context.ts`,
+  for the turn's own attempt and for a harness or license that takes the turn over; the two
+  hand-copied objects it replaces are gone. `test/turn-request.test.ts` fails when the orchestrator
+  and the interface disagree on a key, and `test/run-attempt-context.test.ts` compares the context
+  of both attempts with a recorded one for ten kinds of turn.
 - Internal (no behavior change): the first typed commands are declared once in a command
   registry, `src/gateway/commands.ts` — names and aliases, a pure parser, who may run the command,
   which intake paths serve it, whether it is a control, and a handler that returns its answer as
