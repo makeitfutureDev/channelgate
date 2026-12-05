@@ -172,10 +172,15 @@ export async function seedNamedMembers(slug: string, ids: readonly unknown[]): P
   return meta && added.length ? { added, meta } : null;
 }
 
-export interface NamingConversation { channelId: string; slug: string; name: string }
-interface ListedChannel { channelId?: string; slug?: string; name?: string; isDM?: boolean; meta?: (ChannelSettings & { archived?: boolean; disabled?: boolean }) | null }
+export interface NamingConversation {
+  channelId: string; slug: string; name: string;
+  /** Set when this conversation's access is another conversation's (a shared work folder): that one's slug. Its list is edited there. */
+  linkedTo?: string;
+}
+interface ListedChannel { channelId?: string; slug?: string; name?: string; isDM?: boolean; meta?: (ChannelSettings & { archived?: boolean; disabled?: boolean; workspaceLink?: { slug?: string } | null }) | null }
 
-const naming = ({ channelId, slug, name }: ListedChannel): NamingConversation => ({ channelId: String(channelId || ""), slug: String(slug || ""), name: String(name || slug || channelId || "") });
+const naming = ({ channelId, slug, name, meta }: ListedChannel): NamingConversation => ({ channelId: String(channelId || ""), slug: String(slug || ""), name: String(name || slug || channelId || ""),
+  ...(meta?.workspaceLink?.slug ? { linkedTo: String(meta.workspaceLink.slug) } : {}) });
 
 /** Every conversation (direct messages aside) whose named members include this person. */
 export async function conversationsNaming(userId: string): Promise<NamingConversation[]> {

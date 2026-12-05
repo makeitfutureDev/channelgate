@@ -76,22 +76,33 @@ async function pauseForArchivedChannel(sched) {
 // the row is PAUSED: disabled, so it does not come due again every minute, with a status an
 // operator can search for. Nothing resumes it on its own, not even re-approving the creator: a
 // current user re-creates it, or it is resumed by hand once its creator is allowed again.
+// A ONE-TIME schedule has no later fire to resume for: its only run was refused, so its row is
+// retired like any one-time row whose run is over (it would otherwise stay, disabled, for ever).
+// The run ledger and the audit row keep what happened.
 export const CREATOR_PAUSED_STATUS = "paused: its creator is no longer allowed to use the agent here";
 
 async function pauseForCreatorAccess(client, sched, run, threadTs) {
   const title = (sched.description || sched.prompt || "scheduled task").trim().slice(0, 200);
   const loop = isLoopRow(sched);
+  const once = isOneTime(sched);
   sched.enabled = false;
   updateSchedule(sched.id, { enabled: false, lastStatus: CREATOR_PAUSED_STATUS, executionState: "paused", executionThread: null, activeRunId: null });
   updateScheduleRun(run.id, { status: "skipped", outcomeSource: "gateway", errorKind: "creator_access", deliveryStatus: "suppressed", completedAt: new Date().toISOString(),
-    summary: "Paused: its creator is no longer allowed to use the agent in this conversation." });
+    summary: `${once ? "Cancelled" : "Paused"}: its creator is no longer allowed to use the agent in this conversation.` });
   appendScheduleRunEvent(run.id, { kind: "creator_not_allowed" });
-  await logEvent("schedule_paused", { id: sched.id, channel: sched.channelId, slug: sched.slug, author: sched.createdBy, reason: "creator_not_allowed" });
+  await logEvent("schedule_paused", { id: sched.id, channel: sched.channelId, slug: sched.slug, author: sched.createdBy, reason: "creator_not_allowed", ...(once ? { retired: true } : {}) });
+  retireOneTime(sched);
+  // A schedule whose failures are silenced (`failureNotify: false`) or that only ever speaks in a
+  // direct message on a match is not announced in the conversation, as for every other failure of
+  // such a schedule; the pause, the ledger and the audit row stand either way.
+  if (sched.failureNotify === false || sched.delivery === "dm-on-match") return;
   // One plain notice where the schedule delivers: its own thread when it has one, else the conversation.
   const what = loop ? "This loop" : sched.kind === "reminder" ? `The reminder *${title}*` : `The scheduled task *${title}*`;
+  const then = once ? "was cancelled and did not run" : "was paused and did not run";
+  const remedy = once ? "A current user can create it again." : "A current user can create it again, or an admin can approve its creator again and resume it.";
   try {
     await postNotice(client, { conversationId: sched.channelId, threadKey: threadTs || "",
-      text: `⏸️ ${what} was paused and did not run: the person who created it is no longer allowed to use the agent in this conversation. A current user can create it again, or an admin can approve its creator again and resume it.` });
+      text: `⏸️ ${what} ${then}: the person who created it is no longer allowed to use the agent in this conversation. ${remedy}` });
   } catch {
     /* the pause and its audit rows stand; the notice is best-effort */
   }

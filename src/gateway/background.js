@@ -353,6 +353,12 @@ export class BackgroundJobs {
     // Background work runs as its stored author, later and unattended: an approval card can be
     // clicked days after the request was saved. Ask again whether that person may talk here (the
     // typed door's own rule, stored-author.ts) before anything is persisted or spawned.
+    // No origin is exempt, the diagnosis turn included (gateway/diagnosis.js): the daemon places
+    // that turn in the diagnosis conversation as the person whose run failed, whether or not that
+    // conversation admits them, but work that OUTLIVES the turn (a job and its continuation, with
+    // the diagnosis conversation's container and secrets) is not the daemon's to hand them. The
+    // conversation's own tools refuse such a turn by the same rule (mcp/gateway-server.js
+    // requireChannelAccess), so this is one answer, not a second one.
     if (await storedAuthorRefused({ channelId, authorId, origin: isAgent ? "background_agent" : "background_job" })) {
       return { ok: false, error: `Background work was not started: the person it would run as is no longer allowed to use the agent in this conversation.` };
     }

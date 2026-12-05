@@ -3635,7 +3635,10 @@ function userApprovalOutcomeNote(result) {
   const parts = [];
   const removed = result?.removedNamedMembers || [], named = result?.namedIn || [], failed = result?.namedMemberRemovalErrors || [];
   if (removed.length) parts.push(`No longer a user, so removed from the named members of ${count(removed)}: ${names(removed)}.`);
-  if (failed.length) parts.push(`Could not remove them from the named members of ${count(failed)} (${failed.map((row) => row.channelId).join(", ")}); remove them in that conversation's Access settings.`);
+  // A failure with no conversation is the lookup itself: nothing is known about any list.
+  const unwritten = failed.filter((row) => row.channelId), unread = failed.filter((row) => !row.channelId);
+  if (unwritten.length) parts.push(`Could not remove them from the named members of ${count(unwritten)} (${unwritten.map((row) => row.channelId).join(", ")}); remove them in that conversation's Access settings.`);
+  if (unread.length) parts.push(`${unread[0].error} Their approval was saved; check the named members of restricted conversations in their Access settings.`);
   if (named.length) parts.push(`${named.length === 1 ? "1 restricted conversation already named them and admits" : `${named.length} restricted conversations already named them and admit`} them from now on: ${names(named)}.`);
   return parts.join(" ");
 }

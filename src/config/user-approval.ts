@@ -29,7 +29,7 @@ interface UserRecord { approved?: boolean; isAdmin?: boolean; [key: string]: unk
 export type ManualUserApprovalResult = UserRecord & {
   /** The conversations whose named members this save took the person off (they stopped being a user). */
   removedNamedMembers: NamingConversation[];
-  /** A removal that could not be written (a linked conversation's setting, say), for the caller to show. */
+  /** A removal that could not be written, or the list of conversations could not be read (channelId ""), for the caller to show. */
   namedMemberRemovalErrors: { channelId: string; error: string }[];
   /** On an approval: the restricted conversations that already named the person and admit them now. */
   namedIn: NamingConversation[];
@@ -40,11 +40,30 @@ const isUser = (record: UserRecord | null | undefined): boolean => Boolean(recor
 // A person who is no longer a user is taken off every conversation's named members, so approving
 // them again later is a fresh start and not a way back into each restricted conversation that once
 // named them. One audited write per conversation (`channel_meta_changed`, the changed key only).
-// A conversation whose write is refused is reported and the rest still go.
-async function removeFromNamedMembers(userId: string, actor: string) {
+// A conversation whose write is refused is reported and the rest still go; so is a failure to
+// read the conversations at all, because the person's approval is already saved by then and the
+// caller still has an event to write and an answer to give.
+//
+// A conversation that shares another's work folder has that conversation's list (a linked
+// setting, config/workspace-links.js) and refuses a write of its own. So the conversations that
+// own their list go first, and a linked one follows its owner: taken off with it, or covered by
+// the owner's reported failure, never reported as a failure of its own.
+type FindNaming = (userId: string) => Promise<NamingConversation[]>;
+
+async function removeFromNamedMembers(userId: string, actor: string, find: FindNaming) {
   const removed: NamingConversation[] = [];
   const errors: { channelId: string; error: string }[] = [];
-  for (const conversation of await conversationsNaming(userId)) {
+  let listed: NamingConversation[] = [];
+  try {
+    listed = await find(userId);
+  } catch (error) {
+    errors.push({ channelId: "", error: `The conversations naming this person could not be read: ${(error as Error).message}` });
+  }
+  const done = new Map<string, boolean>();
+  for (const conversation of [...listed.filter((row) => !row.linkedTo), ...listed.filter((row) => row.linkedTo)]) {
+    const owner = conversation.linkedTo ? done.get(conversation.linkedTo) : undefined;
+    if (owner === true) removed.push(conversation);
+    if (owner !== undefined) continue;
     try {
       const after = await changeChannelSettings({
         channelId: conversation.channelId, slug: conversation.slug, actor, source: "user_unapproved",
@@ -54,8 +73,10 @@ async function removeFromNamedMembers(userId: string, actor: string) {
         },
       });
       if (after) removed.push(conversation);
+      done.set(conversation.slug, true);
     } catch (error) {
       errors.push({ channelId: conversation.channelId, error: (error as Error).message });
+      done.set(conversation.slug, false);
     }
   }
   return { removed, errors };
@@ -68,7 +89,8 @@ async function removeFromNamedMembers(userId: string, actor: string) {
 //   - a person who becomes approved is reported with the restricted conversations that already
 //     name them and so admit them from this moment (state an earlier release could leave behind).
 // Both lists are in the audit event, by conversation id.
-export async function setManualUserApproval(userId: string, { approved, decidedBy, source, patch = {}, channel = "", slug = "" }: ManualUserApproval): Promise<ManualUserApprovalResult> {
+// (`find` is how the conversations naming a person are listed; tests replace it to make it fail.)
+export async function setManualUserApproval(userId: string, { approved, decidedBy, source, patch = {}, channel = "", slug = "" }: ManualUserApproval, find: FindNaming = conversationsNaming): Promise<ManualUserApprovalResult> {
   let changed = false;
   let wasUser = false;
   const saved: UserRecord = await setUser(userId, (existing: UserRecord | null) => {
@@ -76,7 +98,7 @@ export async function setManualUserApproval(userId: string, { approved, decidedB
     wasUser = isUser(existing);
     return { ...patch, ...manualApprovalPatch(approved) };
   });
-  const left = wasUser && !isUser(saved) ? await removeFromNamedMembers(userId, decidedBy) : { removed: [], errors: [] };
+  const left = wasUser && !isUser(saved) ? await removeFromNamedMembers(userId, decidedBy, find) : { removed: [], errors: [] };
   const namedIn = changed && approved && !saved.isAdmin ? await restrictedConversationsNaming(userId).catch(() => []) : [];
   if (changed) {
     await logEvent(approved ? "user_approved" : "user_unapproved", {
