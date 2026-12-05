@@ -8101,7 +8101,18 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   the card stays. The waiting message is one durable record (`active_runs`, kind
   `harness_switch`) that the first accepted click consumes and that expires after 15 minutes; a
   later click is told to send the message again. The thread shows as waiting in Activity
-  meanwhile. The decision — wording, record, authority, the pin — is one module both chat systems
+  meanwhile, until the card is answered, stopped or expired (an expired record no longer counts
+  even before it is swept; records are swept at their expiry and when a chat system connects).
+  The record holds no copy of the message: it holds the transport's own durable-inbox payload of
+  it, and an accepted click re-accepts that payload into the same durable inbox as a new event
+  (`harness:<choice id>`), in the same step that consumes the record. So the re-run is the
+  original delivery again: attachments and voice notes are downloaded again, it waits its turn
+  behind other work in the session, `/stop` can cancel it while queued, and if the gateway
+  restarts while it runs the thread gets the ordinary "interrupted" notice (with *Run again* on
+  Teams, which keeps the chosen harness) instead of a card stuck on "Switching…". If the inbox
+  cannot accept it (full, or the connection is stopping) the clicker is told to press again and
+  the card keeps its buttons. `/stop`, `/cancel` and `/clear` in the session drop its waiting
+  card with the rest of its work. The decision — wording, record, authority, the pin — is one module both chat systems
   share (`src/platforms/harness-switch-choice.ts`); each renders only its card. The re-run passes
   every ordinary message gate again and its text is not read as a command or directive a second
   time. Audit: `run_ask_switch` when the card is posted, `run_choice_switch` when it is answered.
@@ -8111,8 +8122,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   (meeting transcripts), as for schedules and API runs. With the setting on `auto`, Teams and
   Google Chat are unchanged, including when both harnesses fail (the error line, no card: the
   "try either again" card of that case remains Slack-only). A thread pinned by hand is never
-  asked about and never traded, as before. `/stop` does not discard a waiting card on these
-  chat systems; it expires. → TEST-PLAN: Ask before switching harness on Teams and Google Chat.
+  asked about and never traded, as before. On Google Chat a turn started by a reaction (not a
+  message) is not asked about either and fails over automatically: its re-run would have to
+  resolve the reaction again. → TEST-PLAN: Ask before switching harness on Teams and Google Chat.
 - **A runtime the user PINNED is never traded away.** Failover exists so a DEFAULT never strands a
   thread; a thread someone pinned by hand — the `/model` wizard's "just this thread" scope, a
   `claude`/`codex` directive, or a per-run API engine/model override — is the opposite case, so it

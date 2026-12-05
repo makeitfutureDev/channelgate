@@ -173,8 +173,9 @@ test("queued Teams activities recover raw attachments and resolver closures afte
   assert.equal(delivered.length, 1);
   assert.equal(delivered[0].message.attachments.length, 2);
   for (const file of delivered[0].message.attachments) assert.equal(typeof file.download, "function");
-  const { onWorking, ...context } = delivered[0].context;
+  const { onWorking, replay, ...context } = delivered[0].context;
   assert.deepEqual(context, { serviceUrl: SERVICE });
+  assert.deepEqual(replay, { lane: "bot", payload: { activity: body, serviceUrl: SERVICE } }, "the turn carries its own durable payload for a harness-switch re-run");
   assert.equal(typeof onWorking, "function", "the turn can record its visible working message on its own row");
 });
 

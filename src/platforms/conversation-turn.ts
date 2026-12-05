@@ -71,6 +71,8 @@ type TurnOptions = {
   // the admin setting says to ask and this surface can take the click. With it the run is told to
   // hand a switch of harness back instead of making it; without it failover stays automatic.
   askHarnessSwitch?: ((card: { message: Message; choiceId: string; ask: HarnessSwitchAsk; text: string; buttons: { action: string; label: string }[] }) => Promise<unknown>) | null;
+  // The transport's replay of this message, kept with the waiting card (ingest.js `replay`).
+  harnessReplay?: unknown;
 };
 const earlierMessages = threadExcerpt as (options: { connector: Connector; message: Message; log: Console }) => Promise<string>;
 const STEERED_TEXT = "↪️ Interrupted to answer your newer message, which runs next in this session.";
@@ -89,7 +91,7 @@ export function turnTaskKind(automation: { origin: string } | null | undefined, 
 // Teams and Google Chat share queue controls, attachment preparation and editable final replies.
 export function conversationTurn({
   connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
-  onWorking, rememberReply, replyMenu, reply, queueMemoryReview, askHarnessSwitch = null,
+  onWorking, rememberReply, replyMenu, reply, queueMemoryReview, askHarnessSwitch = null, harnessReplay = null,
 }: TurnOptions): Turn {
   const bankUsage = createUsageBank();
   const origin = automation ? automation.origin : `${adapter.id}_foreground`;
@@ -264,7 +266,7 @@ export function conversationTurn({
       const ask = signal.aborted ? null : harnessSwitchAsk(err);
       if (ask && askHarnessSwitch) {
         try {
-          await offerHarnessSwitch({ platform: adapter.id, message, sessionKey, slug: entry.slug, ask, error: err,
+          await offerHarnessSwitch({ platform: adapter.id, message, sessionKey, slug: entry.slug, ask, replay: harnessReplay, error: err,
             notice: card => askHarnessSwitch({ message, ...card }) });
           // The card is the answer now; the working line must not sit beside it.
           if (placeholder?.messageId) {

@@ -10,6 +10,7 @@ import { licenseListText, readLicenseChoice } from './license-choice.js';
 import { dispatchChatFeature } from '../gateway/chat-feature.ts';
 import { loopStopNotice } from '../gateway/loops.js';
 import { forgetSessionContext, sessionLoopRows, stopSessionLoops } from './session-controls.ts';
+import { harnessSwitchChoices } from './harness-switch-choice.ts';
 
 // How a saved /model reply starts. The native pickers that drive /model and then /effort read it
 // to tell a saved selection from a refusal, so the wording lives in one place.
@@ -87,13 +88,16 @@ export function createConversationControls() {
           const loops = sessionLoopRows(message.conversationId, sessionKey);
           if (runQueue.isClearing(key)) return await respond('This session is already being cleared.');
           const cancelled = await cancelPendingForSession?.({ conversationId: message.conversationId, sessionKey });
+          // A message waiting on its harness-switch card is this session's work too: its card
+          // answers "already used, stopped, or expired" from here on.
+          const waiting = harnessSwitchChoices.discardSession(message.conversationId, sessionKey);
           if (command === 'clear' && !runQueue.beginClear(key)) return await respond('This session is already being cleared.');
           // Durable first (as Slack's stop does): a tick waiting for the session finds its row gone.
           const droppedLoops = loops.length ? stopSessionLoops(message.conversationId, sessionKey) : 0;
           const loopNote = droppedLoops ? ` ${loopStopNotice(droppedLoops)}` : '';
           const stopped = runQueue.abort(key);
           stopped?.active.controller?.abort();
-          if (command !== 'clear') return await respond(stopped || cancelled?.cancelled ? `Stop requested for this session’s active and queued work.${loopNote}` : droppedLoops ? loopStopNotice(droppedLoops) : 'No active work in this session.');
+          if (command !== 'clear') return await respond(stopped || cancelled?.cancelled || waiting ? `Stop requested for this session’s active and queued work.${loopNote}` : droppedLoops ? loopStopNotice(droppedLoops) : 'No active work in this session.');
           try {
             await reply('Clearing this session; waiting for its active work to stop…');
             // Bump before waiting as well as after: a late engine result must not resurrect it.

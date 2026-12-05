@@ -21864,7 +21864,21 @@ turn being reviewed):
   and the same `run_start` / `run_done` / `memory_review` rows as before this change.
 ## Ask before switching harness on Teams and Google Chat (INTAKE-1, RUN-5, 2026-12-05)
 
-Automated: `node scripts/run-tests.mjs test/harness-switch-choice.test.js`. The regression asserts
+Automated: `node scripts/run-tests.mjs test/harness-switch-choice.test.js
+test/harness-switch-transport.test.js`. The second file drives the real Teams and Google Chat
+transports (durable inbox, shared ingest, the surface's controls), and for Teams the real
+orchestrator against the stub CLIs: with `ask`, an unpinned personal-chat message with a file
+attachment gets the card, *Switch* re-accepts the original activity as the durable event
+`harness:<choice id>`, the file is downloaded again and handed to the run, the other harness
+answers and the thread stays on it; a thread pinned by hand passes the policy, gets no card and
+shows its own failure; a re-run row left running by a previous process becomes the interrupted
+notice, and *Run again* delivers it with the chosen harness and its replay; on Google Chat *Try
+again* re-accepts the original event (not a stored message), a row left running is announced as
+interrupted and not run again, a choice is accepted once, and a reaction or fork payload is
+refused. The first file also asserts that a choice is consumed only after the transport's intake
+accepted it (a refused intake keeps the card, a used id answers "already used"), that a message
+without a transport replay is never asked about, and that `/stop` drops the session's waiting
+card while Activity stops counting an expired one. The first file's regression asserts
 that the card's sentence and button order equal Slack's for a single failure and for both
 harnesses failing; that with the setting on `ask` a Teams turn passes `fallbackPolicy: "ask"`,
 posts one card naming only the waiting record, removes the working line and runs nothing more;
@@ -21912,6 +21926,21 @@ with Codex (the card offers Claude).
   card waits, then press *Switch* within 15 minutes. Pass: it runs. Repeat and wait 16 minutes
   before pressing. Pass: "This choice has already been used, stopped, or expired. Send the
   message again if it still needs attention.", and sending the message again works.
+- [ ] HSA-TEAMS-06 (Claude and Codex). Fixture: the QA bot's personal Teams chat. Same failure,
+  message `read the attached file and tell me its first line` with a small text file attached.
+  Press *Switch to <Other>*. Pass: the answer quotes the file's first line and carries no
+  "Couldn't read 1 attachment(s)" note. Repeat with *Try <Harness> again* once the limit lifted.
+- [ ] HSA-TEAMS-07 (Claude and Codex). New thread, same failure, a request that takes a minute
+  on the other harness. Press *Switch to <Other>* and restart the gateway while it runs. Pass:
+  after the restart the thread shows the "interrupted before its outcome could be confirmed"
+  notice with *Run again* (not a card left on "Switching…"); *Run again* answers on <Other>.
+- [ ] HSA-TEAMS-08 (Claude and Codex). New thread, same failure; while the card waits send
+  `/stop` in the thread. Pass: "Stop requested…"; Activity no longer shows the thread waiting;
+  pressing the card answers that the choice was already used, stopped, or expired. Separately,
+  leave a card unanswered for 16 minutes. Pass: Activity no longer shows that thread waiting.
+- [ ] HSA-GCHAT-03 (Claude and Codex). In the HTTP-endpoint Google Chat space repeat
+  HSA-TEAMS-06 (file attached in a direct message) and HSA-TEAMS-07. Pass: the file is read on
+  the re-run; after a restart the thread gets the plain "interrupted" notice.
 - [ ] HSA-GCHAT-01 (Claude and Codex). Fixture: the Google Chat test space connected over the
   HTTP endpoint. Repeat HSA-TEAMS-01, -02 and -04. Pass: the same, with a Cards v2 card; a
   settled card becomes its outcome line; a refusal is a private message to the clicker.

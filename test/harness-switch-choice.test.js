@@ -1,7 +1,8 @@
 // "Ask before switching harness" on Teams and Google Chat: the shared decision
 // (src/platforms/harness-switch-choice.ts), the turn that asks instead of failing over, and the two
 // surfaces' cards. The engine is a fake that fails the way run.js hands a switch back
-// (`details.askFallback`); every chat write is a recording fake.
+// (`details.askFallback`); every chat write is a recording fake, and `fakeTransport` stands in for
+// a transport's durable intake (the real ones are driven in harness-switch-transport.test.js).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -17,7 +18,7 @@ const { googleChatAdapter } = await import("../src/platforms/googlechat.js");
 const { createTeamsHarnessSwitchControls } = await import("../src/platforms/msteams/harness-switch-controls.ts");
 const { createGoogleChatHarnessSwitchControls } = await import("../src/platforms/googlechat/harness-switch-controls.ts");
 const {
-  HARNESS_SWITCH_ACTION, HARNESS_RETRY_ACTION, HARNESS_CHOICE_GONE_TEXT, harnessSwitchChoices, createHarnessSwitchChoices,
+  HARNESS_SWITCH_ACTION, HARNESS_RETRY_ACTION, HARNESS_CHOICE_GONE_TEXT, HARNESS_RERUN_REFUSED_TEXT, harnessSwitchChoices, createHarnessSwitchChoices,
   harnessSwitchAsk, harnessSwitchText, harnessSwitchButtons, answerHarnessSwitchChoice,
 } = await import("../src/platforms/harness-switch-choice.ts");
 const { engineSwitchChoiceText } = await import("../src/slack/engine-switch-choice.js");
@@ -35,6 +36,24 @@ async function until(predicate, what) {
     await new Promise(resolve => setTimeout(resolve, 5));
   }
   assert.fail(`never reached: ${what}`);
+}
+
+// A transport, as far as the card is concerned: every message it delivers carries a JSON `replay`
+// naming it, and `rerunTurn` accepts an answered choice once and delivers that message again.
+function fakeTransport(connector, ingest) {
+  const delivered = new Map(), accepted = new Set();
+  connector.rerunTurn = ({ choiceId, replay, choice }) => {
+    if (accepted.has(choiceId)) return { duplicate: true };
+    accepted.add(choiceId);
+    const message = delivered.get(replay.id);
+    void ingest(message, { replay, harnessChoice: choice });
+    return { accepted: true };
+  };
+  return (message, options = {}) => {
+    const replay = JSON.parse(JSON.stringify({ id: message.messageId }));
+    delivered.set(replay.id, message);
+    return ingest(message, { replay, ...options });
+  };
 }
 
 // What run.js throws when the caller's policy is "ask" and the other harness could answer.
@@ -68,8 +87,7 @@ function teams({ mode = "ask" } = {}) {
   const harnessSwitch = createTeamsHarnessSwitchControls({ connector, log });
   // The fake engine reads the thread's pin the way the orchestrator would.
   const run = async args => engine.run({ ...args, slug: (await getChannelEntry(args.channelId)).slug });
-  const ingest = createIngest({ connector, run, log, harnessSwitch, queueMemoryReview: () => {} });
-  connector.rerunTurn = (message, options) => ingest(message, options);
+  const ingest = fakeTransport(connector, createIngest({ connector, run, log, harnessSwitch, queueMemoryReview: () => {} }));
   const message = (over = {}) => makeInbound({ platform: "msteams", conversationId: conversation, conversationName: "Harness tests", kind: "channel",
     threadKey: "1700000000001", messageId: randomUUID(), userId: "hs-ana", userName: "Ana", text: "summarise the plan", mentionsBot: true, ...over });
   const click = (button, actorId = "hs-ana", conversationId = `teams:${conversation}`) => {
@@ -174,7 +192,7 @@ test("only the sender, or an admin the conversation admits, may answer", async (
 
 test("a forged or foreign choice id answers that the choice is gone", async () => {
   for (const h of ["", "not-an-id", randomUUID(), null]) {
-    const result = await answerHarnessSwitchChoice({ action: HARNESS_SWITCH_ACTION, data: { h }, conversationId: "teams:x", actorId: "hs-ana", platform: "msteams" });
+    const result = await answerHarnessSwitchChoice({ action: HARNESS_SWITCH_ACTION, data: { h }, conversationId: "teams:x", actorId: "hs-ana", platform: "msteams", accept: () => assert.fail("nothing to accept") });
     assert.deepEqual(result, { text: HARNESS_CHOICE_GONE_TEXT, final: true });
   }
   await assert.rejects(answerHarnessSwitchChoice({ action: "queue.steer", data: {}, conversationId: "teams:x", actorId: "hs-ana", platform: "msteams" }), /Invalid harness choice/);
@@ -185,12 +203,14 @@ test("a waiting choice expires, and belongs to the chat system that asked", asyn
   const choices = createHarnessSwitchChoices({ ttlMs: 1000, now: () => at });
   const ask = harnessSwitchAsk(limitError());
   const message = { conversationId: "teams:19:exp@thread.tacv2", userId: "hs-ana" };
-  const id = choices.create({ platform: "msteams", message, sessionKey: "t", ask });
-  const other = await answerHarnessSwitchChoice({ action: HARNESS_RETRY_ACTION, data: { h: id }, conversationId: message.conversationId, actorId: "hs-ana", platform: "googlechat", choices });
+  const accept = () => assert.fail("nothing may be accepted");
+  const id = choices.create({ platform: "msteams", message, sessionKey: "t", ask, replay: { id: "m" } });
+  assert.equal(choices.get(id).expiresAt, at + 1000, "Activity reads when the card stops waiting");
+  const other = await answerHarnessSwitchChoice({ action: HARNESS_RETRY_ACTION, data: { h: id }, conversationId: message.conversationId, actorId: "hs-ana", platform: "googlechat", choices, accept });
   assert.equal(other.text, HARNESS_CHOICE_GONE_TEXT);
   assert.ok(choices.get(id), "another chat system's click does not consume it");
   at += 1001;
-  const late = await answerHarnessSwitchChoice({ action: HARNESS_RETRY_ACTION, data: { h: id }, conversationId: message.conversationId, actorId: "hs-ana", platform: "msteams", choices });
+  const late = await answerHarnessSwitchChoice({ action: HARNESS_RETRY_ACTION, data: { h: id }, conversationId: message.conversationId, actorId: "hs-ana", platform: "msteams", choices, accept });
   assert.deepEqual(late, { text: HARNESS_CHOICE_GONE_TEXT, final: true });
   assert.equal(choices.get(id), null);
 });
@@ -199,7 +219,7 @@ test("with the setting on auto, a Teams turn is unchanged: no policy, no card, t
   const h = teams({ mode: "auto" });
   const ingest = createIngest({ connector: h.connector, log, harnessSwitch: h.harnessSwitch, queueMemoryReview: () => {},
     run: async args => { h.engine.seen.push(args); throw limitError(); } });
-  const result = await ingest(h.message());
+  const result = await ingest(h.message(), { replay: { id: "x" } });
   assert.ok(result.error);
   assert.equal(Object.hasOwn(h.engine.seen[0], "fallbackPolicy"), false, "automatic failover stays the run's own decision");
   assert.equal(h.cards.length, 0);
@@ -210,7 +230,7 @@ test("a pinned thread's failure carries no choice, so it is shown as it always w
   const h = teams();
   const pinned = Object.assign(new Error("Claude usage limit reached"), { details: { engine: "claude", providerError: true, runtimePinned: true, pinnedEngine: "claude" } });
   const ingest = createIngest({ connector: h.connector, log, harnessSwitch: h.harnessSwitch, queueMemoryReview: () => {}, run: async () => { throw pinned; } });
-  const result = await ingest(h.message());
+  const result = await ingest(h.message(), { replay: { id: "x" } });
   assert.equal(result.error, pinned);
   assert.equal(h.cards.length, 0);
   assert.ok(h.edited.some(payload => /Claude usage limit reached/.test(payload.text || "")));
@@ -249,8 +269,7 @@ function googleChat({ buttons }) {
   const engine = limitedClaude();
   const harnessSwitch = createGoogleChatHarnessSwitchControls({ connector, log });
   const run = async args => engine.run({ ...args, slug: (await getChannelEntry(args.channelId)).slug });
-  const ingest = createIngest({ connector, run, log, harnessSwitch, queueMemoryReview: () => {} });
-  connector.rerunTurn = (message, options) => ingest(message, options);
+  const ingest = fakeTransport(connector, createIngest({ connector, run, log, harnessSwitch, queueMemoryReview: () => {} }));
   const thread = `${space}/threads/work`;
   const message = () => makeInbound({ platform: "googlechat", conversationId: space, conversationName: "Harness tests", kind: "channel",
     threadKey: thread, messageId: `${space}/messages/${randomUUID().slice(0, 8)}`, userId: "ana@hs.example", userName: "Ana", text: "summarise the plan", mentionsBot: true });
@@ -285,4 +304,57 @@ test("Google Chat over Pub/Sub cannot take a click, so failover stays automatic 
   assert.match(result.result.content, /answer to summarise the plan/);
   assert.equal(Object.hasOwn(h.engine.seen[0], "fallbackPolicy"), false, "the turn is never told to ask");
   assert.equal(h.cards.length, 0);
+});
+
+test("a choice is consumed only once its message is in the transport's durable intake", async () => {
+  const choices = createHarnessSwitchChoices();
+  const ask = harnessSwitchAsk(limitError());
+  const message = { conversationId: "teams:19:intake@thread.tacv2", userId: "hs-ana" };
+  const id = choices.create({ platform: "msteams", message, sessionKey: "t", ask, replay: { lane: "bot", payload: { n: 1 } } });
+  const click = accept => answerHarnessSwitchChoice({ action: HARNESS_SWITCH_ACTION, data: { h: id }, conversationId: message.conversationId, actorId: "hs-ana", platform: "msteams", choices, accept });
+  // A full or stopped intake: the card keeps its buttons and its record.
+  assert.deepEqual(await click(() => { throw new Error("Inbound queue is full"); }), { text: HARNESS_RERUN_REFUSED_TEXT, final: false });
+  assert.deepEqual(await click(null), { text: HARNESS_RERUN_REFUSED_TEXT, final: false });
+  assert.ok(choices.get(id), "nothing was consumed");
+  const runs = [];
+  const answer = await click(run => { runs.push(run); assert.ok(choices.get(id), "the intake accepts before the record goes"); return { accepted: true }; });
+  assert.deepEqual(runs, [{ choiceId: id, replay: { lane: "bot", payload: { n: 1 } }, choice: { engine: "codex", switch: true } }]);
+  assert.deepEqual(answer.accepted, { engine: "codex", switch: true });
+  assert.equal(choices.get(id), null);
+  // The process died between the intake and the consume: the stale card's click finds the id used.
+  const stale = choices.create({ platform: "msteams", message, sessionKey: "t", ask, replay: {} });
+  const again = await answerHarnessSwitchChoice({ action: HARNESS_RETRY_ACTION, data: { h: stale }, conversationId: message.conversationId, actorId: "hs-ana", platform: "msteams", choices, accept: () => ({ duplicate: true }) });
+  assert.deepEqual(again, { text: HARNESS_CHOICE_GONE_TEXT, final: true });
+  assert.equal(choices.get(stale), null);
+});
+
+test("a message that arrived without a transport replay is never asked about", async () => {
+  const h = teams();
+  const seen = [];
+  const ingest = createIngest({ connector: h.connector, log, harnessSwitch: h.harnessSwitch, queueMemoryReview: () => {},
+    run: async args => { seen.push(args); return { content: "done", engine: "claude" }; } });
+  await ingest(h.message());
+  assert.equal(Object.hasOwn(seen[0], "fallbackPolicy"), false);
+  delete h.connector.rerunTurn;
+  assert.equal(h.harnessSwitch.available(), false, "nor on a connection with no durable intake for the answer");
+});
+
+test("/stop drops the session's waiting card, and Activity stops waiting on an expired one", async () => {
+  const { getPlatformThread } = await import("../src/gateway/platform-threads.js");
+  const { getDb } = await import("../src/db/index.js");
+  const h = teams();
+  await h.ingest(h.message());
+  const status = () => getPlatformThread(`teams:${h.conversation}`, "1700000000001")?.status;
+  assert.equal(status(), "waiting");
+  const id = h.cards[0].card.actions[0].data.h;
+  const row = JSON.parse(getDb().prepare("SELECT data FROM active_runs WHERE id = ?").get(id).data);
+  getDb().prepare("UPDATE active_runs SET data = ? WHERE id = ?").run(JSON.stringify({ ...row, expiresAt: Date.now() - 1 }), id);
+  assert.notEqual(status(), "waiting", "an expired card no longer holds the thread, swept or not");
+  getDb().prepare("UPDATE active_runs SET data = ? WHERE id = ?").run(JSON.stringify(row), id);
+  assert.equal(status(), "waiting");
+  await h.ingest(h.message({ text: "/stop" }));
+  assert.match(h.posted.at(-1).text, /Stop requested/);
+  assert.notEqual(status(), "waiting");
+  assert.match(textOf(await h.click(h.cards[0].card.actions[0])), /already been used, stopped, or expired/);
+  assert.equal(h.engine.seen.length, 1, "a stopped card runs nothing");
 });

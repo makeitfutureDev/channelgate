@@ -173,8 +173,24 @@ export async function startTeams({
     data.working = { conversationId: String(placeholder.conversationId || ""), messageId: String(placeholder.messageId) };
     db.prepare("UPDATE inbound_events SET data = ? WHERE namespace = ? AND event_id = ? AND status = 'running'").run(toJson(data), namespace, eventId);
   };
-  const withWorking = (namespace, eventId) => (message, context = {}) =>
-    onMessage(message, { ...context, onWorking: placeholder => recordWorking(namespace, eventId, placeholder) });
+  // `turn` (harnessTurn below) adds what the harness-switch card needs to a turn a person sent.
+  const withWorking = (namespace, eventId, turn = null) => (message, context = {}) =>
+    onMessage(message, { ...context, ...turn, onWorking: placeholder => recordWorking(namespace, eventId, placeholder) });
+  // ── "Ask before switching harness" (../harness-switch-choice.ts) ─────────────────────────────
+  // Every turn a person sent carries its own durable payload as `replay`. A waiting card keeps it,
+  // and an accepted click re-accepts it here as a NEW durable event (`harness:<choice id>`) with
+  // the chosen harness beside it — so the re-run rebuilds its attachment downloads from the
+  // original activity, takes its place in the session queue, and is announced as interrupted (with
+  // Run again) like any turn if the daemon restarts under it. Only daemon code writes `harnessRun`.
+  const harnessTurn = (lane, { working: _working, retryId: _retryId, harnessRun = null, ...payload }) =>
+    ({ replay: { lane, payload }, ...(harnessRun?.choice ? { harnessChoice: harnessRun.choice } : {}) });
+  connector.rerunTurn = ({ choiceId, replay, choice }) => {
+    const payload = replay?.payload;
+    const target = replay?.lane === "graph" ? dispatchInbox : replay?.lane === "bot" ? botInbox : null;
+    const inbound = replay?.lane === "graph" || payload?.inbound ? payload?.inbound : normalizeActivity(payload?.activity, { botId, activationReactions: getActivationReactions() });
+    if (!target || !inbound || !choiceId) throw new Error("The waiting Teams message can no longer be run again.");
+    return target.accept({ id: `harness:${choiceId}`, conversationId: queueKey(inbound), payload: { ...payload, harnessRun: { id: choiceId, choice } } });
+  };
   async function noticeInterrupted({ lane, payload, inbound, text }) {
     const { working = null, ...original } = payload || {};
     const sessionKey = sessionKeyForMessage(inbound);
@@ -239,7 +255,8 @@ export async function startTeams({
       current.conversationId === row.conversationId && current.startedAt === row.startedAt);
     const graphDispatchOptions = {
       conversationKey: ({ inbound }) => queueKey(inbound),
-      handle: async ({ inbound, serviceUrl: sourceUrl, subscription, retryId = "" }) => {
+      handle: async payload => {
+        const { inbound, serviceUrl: sourceUrl, subscription, retryId = "", harnessRun = null } = payload;
         connector.queuedEventStarted?.({ kind: "graph", eventId: inbound?.raw?.eventId || "" });
         if (!await activeSubscription(subscription)) return;
         if (inbound.reactionAction === 'engage') {
@@ -252,7 +269,7 @@ export async function startTeams({
             || current?.activationReactionsStartedAt !== subscription.activationReactionsStartedAt) return;
         }
         if (resolveFile) inbound.attachments = (inbound.attachments || []).map(file => ({ ...file, download: file.reference ? resolveFile(file.reference) : null }));
-        await withWorking(graphNamespace, retryId ? `retry:${retryId}` : inbound?.raw?.eventId || "")(inbound, { serviceUrl: sourceUrl });
+        await withWorking(graphNamespace, retryId ? `retry:${retryId}` : harnessRun ? `harness:${harnessRun.id}` : inbound?.raw?.eventId || "", harnessTurn("graph", payload))(inbound, { serviceUrl: sourceUrl });
       },
       interrupted: async payload => {
         const { inbound, serviceUrl: sourceUrl } = payload;
@@ -421,12 +438,14 @@ export async function startTeams({
         const eventId = payload.retryId ? `retry:${payload.retryId}` : `fork:${payload.fork.id}`;
         return withWorking(namespace, eventId)(payload.inbound, { fork: payload.fork });
       }
-      const eventId = payload.retryId ? `retry:${payload.retryId}` : payload.inbound ? payload.eventId : activityFingerprint(payload.activity);
+      const eventId = payload.retryId ? `retry:${payload.retryId}` : payload.harnessRun ? `harness:${payload.harnessRun.id}`
+        : payload.inbound ? payload.eventId : activityFingerprint(payload.activity);
       connector.queuedEventStarted?.({ kind: "bot", eventId });
+      const turn = harnessTurn("bot", payload);
       // A message action's request (message-actions.ts) is accepted already normalized: its
       // verified invoke is not a message activity, and it never carries attachments.
-      if (payload.inbound) return withWorking(namespace, eventId)(payload.inbound, { serviceUrl: payload.serviceUrl });
-      return createTeamsActivityDispatcher({ botId, onMessage: withWorking(namespace, eventId), resolveFile, onActivity, graphEventsEnabled, getActivationReactions })(payload);
+      if (payload.inbound) return withWorking(namespace, eventId, turn)(payload.inbound, { serviceUrl: payload.serviceUrl });
+      return createTeamsActivityDispatcher({ botId, onMessage: withWorking(namespace, eventId, turn), resolveFile, onActivity, graphEventsEnabled, getActivationReactions })(payload);
     },
     interrupted: async payload => {
       const message = payload.inbound || normalizeActivity(payload.activity, { botId, activationReactions: getActivationReactions() });

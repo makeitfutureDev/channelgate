@@ -112,9 +112,12 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
   // fresh session given the replayed source thread.
   // `automation` is set only by daemon-side producers (Teams meeting transcripts): { origin }.
   // `harnessChoice` is set only by an accepted click on the harness-switch card: { engine, switch }
-  // beside the stored message that failed. It was a turn already, so its text is never read as a
+  // beside the replayed message that failed. It was a turn already, so its text is never read as a
   // command or a directive again; it passes every other gate like a new message.
-  return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, fork = null, automation = null, harnessChoice = null } = {}) {
+  // `replay` is the transport's own JSON description of this message (the payload of its durable
+  // inbox row). A waiting harness-switch card keeps it, and an accepted click hands it back to the
+  // transport's `connector.rerunTurn`; a message that arrived without one is never asked about.
+  return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, fork = null, automation = null, harnessChoice = null, replay = null } = {}) {
     if (message.platform !== adapter.id) throw new Error(`${adapter.id} ingest received a ${message.platform} message`);
     if (automation && !AUTOMATED_ORIGINS.has(automation.origin)) throw new Error(`${adapter.id} ingest received an unknown automated origin`);
     const automated = Boolean(automation);
@@ -342,11 +345,11 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       // Who decides a switch of harness (Settings → engineFallbackMode). Only a message a person
       // sent can be asked about, and only while this surface can show the card and take its click;
       // a fork's opening request and a daemon-started turn fail over on their own.
-      const askHarnessSwitch = !fork && !automated && getEngineFallbackMode() === "ask" && harnessSwitch?.available?.() === true
+      const askHarnessSwitch = !fork && !automated && replay && getEngineFallbackMode() === "ask" && harnessSwitch?.available?.() === true
         ? harnessSwitch.notice : null;
       return processTurn(conversationTurn({
         connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation, onWorking,
-        rememberReply, replyMenu, reply, queueMemoryReview, askHarnessSwitch,
+        rememberReply, replyMenu, reply, queueMemoryReview, askHarnessSwitch, harnessReplay: replay,
       }));
     }
   };

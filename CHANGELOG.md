@@ -45,6 +45,8 @@
   harness. Expect these cards if you had set Ask; set it to Auto to keep the old behaviour.
   Google Chat connected over Pub/Sub cannot receive button presses, so it keeps switching
   automatically, as do turns nobody typed. A thread pinned to a harness is never switched.
+  The message runs again as it was delivered, files included, and survives a gateway restart
+  like any turn (the usual "interrupted" notice); `/stop` drops a waiting card.
 - Microsoft Teams and Google Chat: answers there are now followed by the same background memory
   review Slack has. After a delivered answer the reviewer may save what the conversation taught
   and posts "🧠 Memory updated — …" in the thread the answer landed in (Settings → memory review

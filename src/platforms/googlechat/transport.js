@@ -170,7 +170,7 @@ export async function startGoogleChat({
         if (card) await onCard?.(card);
       } else if (payload.event.type === 'reaction') await handleReaction(payload);
       else if (payload.event.fork) await onMessage(inboundFor(payload), { fork: payload.event.fork });
-      else await onMessage(inboundFor(payload));
+      else await onMessage(inboundFor(payload), harnessTurn(payload));
     },
     interrupted: async payload => {
       // A reaction control interrupted by a restart is not re-announced: the reactor can react again.
@@ -187,6 +187,21 @@ export async function startGoogleChat({
           : "This request was interrupted before its outcome could be confirmed. External actions may already have happened. Inspect the task before retrying; it was not run again automatically." });
     },
     log,
+  };
+  // ── "Ask before switching harness" (../harness-switch-choice.ts) ─────────────────────────────
+  // Every message turn carries its own durable payload as `replay`. A waiting card keeps it, and
+  // an accepted click re-accepts it here as a NEW durable event (`harness:<choice id>`) with the
+  // chosen harness beside it — so the re-run rebuilds the message (and its attachment downloads)
+  // from the original event, takes its place in the session queue, and is announced as interrupted
+  // like any turn if the daemon restarts under it. Only daemon code writes `harnessRun`: it sits
+  // beside the event, which parseChatEvent builds from named fields. A reaction-triggered turn
+  // carries no replay, so it is never asked about and fails over on its own.
+  const harnessTurn = ({ harnessRun = null, ...payload }) =>
+    ({ replay: { payload }, ...(harnessRun?.choice ? { harnessChoice: harnessRun.choice } : {}) });
+  connector.rerunTurn = ({ choiceId, replay, choice }) => {
+    const payload = replay?.payload;
+    if (!choiceId || payload?.event?.type !== 'message' || payload.event.fork) throw new Error('The waiting Google Chat message can no longer be run again.');
+    return inbox.accept({ id: `harness:${choiceId}`, conversationId: queueKey(payload), payload: { ...payload, harnessRun: { id: choiceId, choice } } });
   };
   // Sessions a thread fork is copying (src/platforms/googlechat/thread-forks.js): their queued
   // messages wait in SQLite, holding no run slot, until the copy is taken. Control commands

@@ -9,10 +9,13 @@
 // choice replaces the shared card with its outcome line; a refusal goes only to the clicker.
 import { chatAction, chatButtons, chatCard, chatText } from "./cards.js";
 import {
-  answerHarnessSwitchChoice, isHarnessSwitchAction, rerunHarnessChoice, type HarnessSwitchAsk,
+  answerHarnessSwitchChoice, isHarnessSwitchAction, type AcceptHarnessRerun, type HarnessSwitchAsk,
 } from "../harness-switch-choice.ts";
 
-type Connector = Parameters<typeof rerunHarnessChoice>[0] & {
+type Connector = {
+  platform: string;
+  // The transport's durable intake of an accepted choice (googlechat/transport.js).
+  rerunTurn?: AcceptHarnessRerun;
   capabilities?: Record<string, unknown>;
   post: (payload: Record<string, unknown>) => Promise<unknown>;
   postCard?: (payload: Record<string, unknown>) => Promise<unknown>;
@@ -30,7 +33,8 @@ export function harnessSwitchChatCard({ choiceId, text, buttons }: Pick<Notice, 
 
 export function createGoogleChatHarnessSwitchControls({ connector, log = console }: { connector: Connector; log?: Pick<Console, "warn"> }) {
   // Without click delivery (the Pub/Sub connection) the buttons could never answer.
-  const available = () => connector.capabilities?.buttons === true && typeof connector.postCard === "function";
+  // Nor could an accepted one run anything without the transport's durable intake.
+  const available = () => connector.capabilities?.buttons === true && typeof connector.postCard === "function" && typeof connector.rerunTurn === "function";
   async function notice({ message, choiceId, text, buttons }: Notice) {
     if (!available()) throw new Error("Google Chat buttons are unavailable on this connection.");
     return connector.postCard!({ conversationId: message.rawConversationId, threadKey: message.threadKey,
@@ -39,7 +43,8 @@ export function createGoogleChatHarnessSwitchControls({ connector, log = console
   // `event` is the verified, normalized click (controls.onCard has already checked its space,
   // message and thread names); `data` its parsed card values.
   async function onAction(event: CardEvent, { action, data }: { action: string; data: Record<string, unknown> }) {
-    const result = await answerHarnessSwitchChoice({ action, data, conversationId: event.conversationId, actorId: event.userId, platform: connector.platform });
+    const result = await answerHarnessSwitchChoice({ action, data, conversationId: event.conversationId, actorId: event.userId, platform: connector.platform,
+      accept: connector.rerunTurn && (run => connector.rerunTurn!(run)) });
     const viewer = event.userResourceName || event.raw?.senderName || event.userId;
     const privately = () => connector.post({ conversationId: event.rawConversationId, threadKey: event.threadKey || "", ephemeralTo: viewer, text: result.text });
     if (!result.final) return privately();
@@ -51,7 +56,6 @@ export function createGoogleChatHarnessSwitchControls({ connector, log = console
       log.warn?.(`[googlechat] harness choice card could not be updated: ${(error as Error)?.message || error}`);
       await privately().catch(() => {});
     }
-    if (result.rerun) rerunHarnessChoice(connector, result.rerun, log);
   }
   return { available, notice, onAction, isAction: isHarnessSwitchAction };
 }
