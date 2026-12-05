@@ -503,17 +503,20 @@ async function planThread(input: WriterInput): Promise<WriterPlan> {
 async function planChannel(input: WriterInput): Promise<WriterPlan> {
   const meta = input.ctx.meta || {};
   const conversation = conversationOf(input.ctx);
+  // What clearing the conversation's default hands it to: a template's license, else the gateway's.
+  const follows = async () => (conversationEngine as (meta: Meta) => string)({ ...meta, engine: "", licensePool: "" });
   const planned = await planLevel(input, {
     engine: conversation.effective.engine, pool: conversation.effective.pool, model: conversation.effective.model,
     own: { engine: conversation.own.engine, pool: conversation.own.licensePool, model: conversation.own.model, effort: conversation.own.effort },
     inheritedModels: [],
     modelAloneKeeps: "own",
-    // What clearing the conversation's default hands it to: a template's license, else the gateway's.
-    follows: async () => (conversationEngine as (meta: Meta) => string)({ ...meta, engine: "", licensePool: "" }),
+    follows,
   });
   const next = "engine" in planned ? planned : { engine: conversation.own.engine, licensePool: conversation.own.licensePool, model: conversation.own.model, effort: planned.effort };
-  // The same last check every settings form makes of the triple it is about to store.
-  const { patch } = runtimeSettingsPatch(next, { gatewayEngine: next.engine || conversation.effective.engine });
+  // The same last check every settings form makes of the triple it is about to store, against
+  // the license that will run it: a default that names none is judged on the one it is handed to,
+  // never on the one it is leaving.
+  const { patch } = runtimeSettingsPatch(next, { gatewayEngine: next.engine || await follows() });
   const stored = { ...patch, licensePool: patch.engine ? next.licensePool : "" as Pool };
   const own = (record: ChannelSettings) => ({ engine: str(record.engine), licensePool: readPool(record.licensePool), model: str(record.model), effort: str(record.effort) });
   const outcomes = (before: ChannelSettings, after: ChannelSettings) => selectionDiff(own(before), own(after));
