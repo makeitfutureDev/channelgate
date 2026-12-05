@@ -157,12 +157,12 @@ test("Teams: a thread pinned by hand is not asked about — its own failure is s
 // The real transport over the real ingest with a scripted engine; restartable under one app id.
 const limitReached = () => Object.assign(new Error("Claude usage limit reached"), {
   details: { engine: "claude", providerError: true, providerKind: "usage_limit", replaySafe: true, toolUseCount: 0, askFallback: { to: "codex", kind: "usage_limit" } } });
-async function teamsOverIngest(appId, surface, run) {
+async function teamsOverIngest(appId, surface, run, held = null) {
   surface.connector.botId = `28:${appId}`;
   const controls = createTeamsControls({ connector: surface.connector, authorize: async () => assert.fail("no workspace access"), log });
   const ingest = createIngest({ connector: surface.connector, log, run, queueMemoryReview: () => {}, onCommand: controls.onCommand,
     controls: controls.conversation, queueNotice: controls.queueNotice, harnessSwitch: controls.harnessSwitch });
-  const transport = await startTeams({ appId, onMessage: (message, context) => ingest(message, context), onInvoke: controls.onInvoke, log,
+  const transport = await startTeams({ appId, onMessage: async (message, context) => { await held; return ingest(message, context); }, onInvoke: controls.onInvoke, log,
     deps: { auth: { token: async () => "test-token" }, api: {}, jwks: { get: async () => ({}) }, connector: surface.connector } });
   return { controls, transport };
 }
@@ -301,6 +301,43 @@ test("Teams: a daemon killed while the choice card was being posted re-runs the 
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(seen.length, 2, "the stale card cannot run the message a second time");
   assert.equal(rows(namespace).length, 1);
+});
+
+test("Teams: a click on that card before the restart re-run reaches its turn is refused, and the message runs once", async t => {
+  ask();
+  const appId = randomUUID(), { native, entry } = await teamsChat();
+  const body = teamsActivity(appId, native, "summarise the plan"), eventId = activityFingerprint(body), namespace = `msteams-bot:${appId}`;
+  const seen = [];
+  let limited = true;
+  const run = async args => { seen.push(args); if (limited) throw limitReached(); return { content: `answer ${seen.length}`, engine: "claude" }; };
+  const first = teamsSurface();
+  seedTeams(appId, native, eventId, "queued", { activity: body, serviceUrl: SERVICE });
+  const one = await teamsOverIngest(appId, first, run);
+  await until(() => first.cards.length === 1 && rows(namespace)[0].status === "done", "the choice card");
+  await one.transport.stop();
+  getDb().prepare("UPDATE inbound_events SET status = 'running', owner = 'previous-process', data = ? WHERE namespace = ? AND event_id = ?")
+    .run(toJson({ activity: body, serviceUrl: SERVICE, inboxTurn: 1 }), namespace, eventId);
+  getDb().prepare("UPDATE thread_turn_receipts SET state = 'interrupted' WHERE request_id = ?").run(JSON.stringify(["inbox", namespace, eventId]));
+
+  // The re-run is claimed but held before its turn — intake gates, a held source session, or the
+  // inbox's slots taken by other interrupted turns — while the person clicks the card.
+  limited = false;
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const second = teamsSurface();
+  const two = await teamsOverIngest(appId, second, run, held);
+  t.after(() => two.transport.stop());
+  const data = first.cards[0].card.actions.find(action => action.verb === HARNESS_SWITCH_ACTION).data;
+  assert.match(cardText(await two.controls.onInvoke(teamsClick(appId, native, data))), /already been used, stopped, or expired/);
+  assert.equal(rows(namespace).length, 1, "the click queued no second run of the message");
+  assert.match(cardText(await two.controls.onInvoke(teamsClick(appId, native, data))), /already been used, stopped, or expired/, "the card is retired, not waiting");
+  release();
+  await until(() => seen.length === 2 && rows(namespace)[0].status === "done", "the restart re-run");
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(seen.length, 2, "the message ran once after the restart");
+  assert.equal(rows(namespace).length, 1);
+  const engine = await getThreadEngine(entry.slug, `teams:${native}`);
+  assert.ok(!engine || harnessOf(engine) === "claude", "the refused Switch pinned nothing");
 });
 
 test("Teams: a harness-choice re-run cut short before its turn started is announced, and Run again keeps the chosen harness", async t => {

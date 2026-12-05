@@ -38,7 +38,7 @@ import { impliedLicensePool } from "../gateway/license-pool.js";
 import { effortBelongsToEngine, engineLabel, modelBelongsToEngine } from "../engines/registry.js";
 import { plainFailureText } from "../util/process-outcome.js";
 import { logEvent } from "../util/logger.js";
-import { currentInboundRequestId } from "../gateway/turn-answer.ts";
+import { currentInboundRequestId, inboundRequestOpen } from "../gateway/turn-answer.ts";
 
 export const HARNESS_SWITCH_ACTION = "harness.switch";
 export const HARNESS_RETRY_ACTION = "harness.retry";
@@ -246,6 +246,14 @@ export async function answerHarnessSwitchChoice({ action, data, conversationId, 
   }
   // The authority check awaited; whoever still finds the record is the one answer.
   if (!choices.get(record.id)) return { text: HARNESS_CHOICE_GONE_TEXT, final: true };
+  // The request this card was asked for never closed: the process died after the card went out and
+  // before its row was settled, so the restart rule runs that message (conversation-turn.ts drops
+  // the card when the re-run starts its turn). A click that gets here first must not run it too.
+  if (inboundRequestOpen(record.requestId)) {
+    choices.discard(record.id);
+    await logEvent("run_choice_switch_superseded", { channel: record.channelId, author: actorId, platform, choiceId: record.id });
+    return { text: HARNESS_CHOICE_GONE_TEXT, final: true };
+  }
   const change = action === HARNESS_SWITCH_ACTION;
   const engine = change ? record.ask.otherEngine : record.ask.failedEngine;
   const choice = { engine, switch: change };

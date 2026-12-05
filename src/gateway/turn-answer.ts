@@ -35,6 +35,16 @@ export function settleInboundTurn() {
   getDb().prepare("UPDATE inbound_events SET status='done', data='{}' WHERE namespace=? AND event_id=? AND owner=? AND status='running'")
     .run(scope.namespace, scope.eventId, scope.owner);
 }
+// True while an intake request's row is still open (queued, running or interrupted): the inbox — or
+// its one re-run after a restart — still owns that message. A closed or pruned row, and an id that
+// names no intake row, are not open.
+export function inboundRequestOpen(requestId: string | undefined) {
+  let key: unknown;
+  try { key = JSON.parse(requestId || "null"); } catch { return false; }
+  if (!Array.isArray(key) || key.length !== 3 || key[0] !== "inbox") return false;
+  const row = getDb().prepare("SELECT status FROM inbound_events WHERE namespace=? AND event_id=?").get(String(key[1]), String(key[2])) as { status?: string } | undefined;
+  return Boolean(row) && row?.status !== "done";
+}
 type Posted = { messageId: string; conversationId?: string; threadKey?: string };
 export type SavedAnswer = {
   platform: string; channelId: string; rawChannelId: string; threadKey: string; sessionKey: string;

@@ -21940,7 +21940,9 @@ re-run that fails on the provider again posts a new card and runs nothing more; 
 ended on the card has its row `done` and empty before the working line is cleared, a restart
 then runs nothing and posts nothing, and the old card's *Switch* is answered by the new process;
 a row left running with a card on record (a daemon killed while posting it) is re-run once and
-the old card answers "already used". `test/conversation-turn-forced-exit.test.ts`: with the
+the old card answers "already used", and with that re-run held before its turn a *Switch* click
+answers "already used", queues no second inbox row, pins nothing, and the message runs once
+after the restart. `test/conversation-turn-forced-exit.test.ts`: with the
 daemon up a failure left to the person posts the card; in the exit's final sweep the same
 failure rethrows with no card, no waiting record and no error line. The first file also asserts that a choice is consumed only after the transport's intake
 accepted it (a refused intake keeps the card, a used id answers "already used"), that a message

@@ -8161,7 +8161,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   the card still answers (within its 15 minutes). The final sweep of a daemon exit never posts
   the card: that turn's row stays running and the next start re-runs it. A daemon killed in the
   instant the card was being posted re-runs the message once, and that re-run retires the card
-  it may have left, so the message cannot run twice. If the inbox
+  it may have left; a click on that card before the re-run starts its turn is answered "already
+  used" and runs nothing, because the request the card was asked for is still open in the inbox
+  — so the message cannot run twice in either order. If the inbox
   cannot accept it (full, or the connection is stopping) the clicker is told to press again and
   the card keeps its buttons. `/stop`, `/cancel` and `/clear` in the session drop its waiting
   card with the rest of its work. The decision — wording, record, authority, the pin — is one module both chat systems
