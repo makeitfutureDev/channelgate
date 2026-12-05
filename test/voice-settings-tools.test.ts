@@ -547,6 +547,36 @@ test("in a thread the conversation's default is changed only when the scope says
   assert.deepEqual(f.notices, [{ channelId: CHANNEL, sessionKey: THREAD, text: "Settings changed for this conversation: Effort is now high." }]);
 });
 
+test("the default a conversation already has, asked for from a thread with its own choice, still makes that thread follow it: read back, then made after the yes", async (t) => {
+  const f = await call(t);
+  const { patchChannelMeta } = await load("../src/config/store.js");
+  const { setThreadRuntimeOverrides } = await load("../src/gateway/thread-engine.js");
+  // A record that holds its four runtime fields, as a stored conversation's does.
+  await patchChannelMeta(f.entry.slug, () => ({ engine: "", licensePool: "", model: "", effort: "high" }));
+  setThreadRuntimeOverrides(f.entry.slug, THREAD, { engine: "", model: "", effort: "low" });
+  const recorded = defaultAudits().length;
+  const WOULD = "The conversation’s default already is that. This session’s own model and effort would be cleared, so it follows the conversation’s default for them.";
+  f.caller("Make high effort the default for this channel.");
+  // The same rule as every other door (the layer's): nothing of the default would move, the
+  // thread's own effort would go. It is read back like any change and nothing is written yet.
+  const first = await f.changeDefault(RUNTIME_EFFORT, "high");
+  assert.deepEqual([first.changed, first.awaitingYes, first.say], [false, true, WOULD]);
+  assert.deepEqual([f.rows(), audits().length], [{ effort: "low" }, 0]);
+  f.voice(WOULD);
+  f.caller("Yes.");
+  const done = await f.changeDefault(RUNTIME_EFFORT, "high");
+  assert.deepEqual([done.changed, done.say], [true, "The conversation’s default stays as it was. This session’s own model and effort were cleared: it follows the conversation’s default for them now. "
+    + "It applies from the next message; a request that is running finishes on what it started with. Another thread with a choice of its own keeps it."]);
+  // The thread follows the default; one row for the thread by the voice door, none for the conversation, no notice line for a default that did not move.
+  assert.deepEqual([f.rows(), (await defaultOf(f.entry.slug)).effort, defaultAudits().length - recorded, f.notices.length], [{}, "high", 0, 0]);
+  assert.deepEqual(audits().map((row) => [row.author, row.data.door, row.data.changed]), [[CALLER, "voice", [{ key: RUNTIME_EFFORT, from: "low", to: "" }]]]);
+
+  // Asked again now that the thread holds nothing of its own, and at the top level: nothing would change.
+  f.caller("Make high effort the default for this channel.");
+  const again = await f.changeDefault(RUNTIME_EFFORT, "high");
+  assert.deepEqual([again.changed, again.awaitingYes, again.say], [false, undefined, "Nothing would change: this conversation already uses that as its default."]);
+});
+
 test("a caller who lost access between the read-back of a conversation default and the yes changes nothing", async (t) => {
   const f = await call(t);
   f.caller("Make high effort the default for this channel.");

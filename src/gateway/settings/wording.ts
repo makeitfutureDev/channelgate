@@ -30,10 +30,15 @@ export function settingSaid(setting: Pick<SettingView, "label" | "value" | "effe
   return `${setting.label}: ${valueText(setting.effective)} (from ${SOURCES[setting.inheritedFrom]})`;
 }
 
-/** What a prepared change would do, as one sentence a door reads back before it commits. */
-export function readBack(outcomes: readonly SettingOutcome[]): string {
-  if (!outcomes.length) return "Nothing would change.";
-  return `Change ${outcomes.map((outcome) => `${outcome.label} from ${valueText(outcome.from)} to ${valueText(outcome.to)}`).join("; ")}.`;
+/**
+ * What a prepared change would do, as one sentence a door reads back before it commits.
+ * `session`: what a conversation's change would do to the session it is made from, which is
+ * said also when the conversation's default itself would stay as it is.
+ */
+export function readBack(outcomes: readonly SettingOutcome[], session?: SessionFollowed): string {
+  const would = session ? sessionWouldFollowText(session) : "";
+  if (!outcomes.length) return would ? `The conversation’s default already is that. ${would}` : "Nothing would change.";
+  return [`Change ${outcomes.map((outcome) => `${outcome.label} from ${valueText(outcome.from)} to ${valueText(outcome.to)}`).join("; ")}.`, would].filter(Boolean).join(" ");
 }
 
 /** The settings of one scope, one per line. */
@@ -66,6 +71,25 @@ export function sessionFollowedText(followed: SessionFollowed, session = "sessio
     default: { const unknown: never = followed; return unknown; }
   }
 }
+
+/** The same three, before the change is made: what a read-back says the session would lose. */
+export function sessionWouldFollowText(followed: SessionFollowed, session = "session"): string {
+  switch (followed.kind) {
+    case "follows": return `This ${session}’s own harness, license, model and effort would be cleared, so it follows the conversation’s default.`;
+    case "values": return `This ${session}’s own model and effort would be cleared, so it follows the conversation’s default for them.`;
+    case "moved": return `This ${session} was started on another license, so it would be set to ${followed.selection} itself and start a fresh session there with its next message.`;
+    default: { const unknown: never = followed; return unknown; }
+  }
+}
+
+/**
+ * Said in place of the above when the conversation's default was stored and the session's own
+ * rows could not be written after it: the answer is the stored change, never a failure.
+ */
+export const SESSION_NOT_FOLLOWED = "This session could not be set to follow the new default: it keeps its own choice for now. Change it for this session to make it follow.";
+
+/** The same for a side effect whose writer has no words of its own. */
+export const EFFECT_FAILED = "The change is stored, but a step that follows it failed.";
 
 /** A change made on values that are no longer the stored ones, where the store has no wording of its own. */
 export function staleText(scope: SettingScope): string {

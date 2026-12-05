@@ -17,7 +17,12 @@
     for them now.", or the whole selection, or "was started on another license, so it is now
     set to … itself"). The typed command used to leave the thread on its pin and name it; only
     Slack's wizard reset it. Slack's Settings page and the Teams and Google Chat settings card,
-    which show the thread's controls beside the conversation's, are unchanged.
+    which show the thread's controls beside the conversation's, are unchanged. The reset also
+    happens when the default named is the one the conversation already has; in a voice call it
+    is read back first ("… This session’s own model and effort would be cleared, so it follows
+    the conversation’s default for them.") instead of "Nothing would change". When that thread
+    is working, the answer ends with the same "the request that is running finishes on what it
+    started with" sentence as a change made to the thread itself.
   - The conversation's default can be changed on the **Activity page** (the thread Settings
     panel's new **Change** choice) and in a **voice call** ("make Codex this conversation's
     default"; at a channel's top level the default is what the voice reads and changes), by

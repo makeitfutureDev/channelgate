@@ -9,6 +9,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ensureTestEnv } from "./helpers.js";
 import type { CommandContext, CommandReply } from "../src/gateway/commands.ts";
+import type { SettingWriter } from "../src/gateway/settings/service.ts";
 import type { SettingChange, SettingLane, SettingRefusal, SettingsChangeResult } from "../src/gateway/settings/types.ts";
 
 ensureTestEnv();
@@ -613,6 +614,104 @@ test("a conversation's default changed from inside a session applies to that ses
   pin(at.slug, "root", { engine: "claude", effort: "high" });
   refusalOf(await changeSettings({ scope: "channel", target: { ...at, sessionKey: "root" }, changes: [{ key: RUNTIME_EFFORT, value: "no-such-level" }] }, doorOf("activity", person(PEOPLE.member))));
   assert.deepEqual(threadRows(at.slug, "root"), { engine: "claude", effort: "high" });
+});
+
+test("a read-back says what a conversation's change would do to the session it is made from, also when the default itself stays as it is", async () => {
+  reset();
+  const { saveSession } = await import("../src/gateway/sessions.js");
+  const pin = (slug: string, key: string, values: Loose) => (setThreadRuntimeOverrides as unknown as (slug: string, key: string, values: Loose) => void)(slug, key, values);
+  const at = await fx.channel({ engine: "claude", model: "opus" });
+  const from = (key: string) => ({ ...at, sessionKey: key });
+  // The door that reads a change back before it makes it; the rule is the layer's on every door.
+  const door = doorOf("voice", person(PEOPLE.member));
+  const prepare = async (changes: SettingChange[], key = "root") => {
+    const prepared = await prepareSettingsChange({ scope: "channel", target: key ? from(key) : at, changes }, door);
+    if ("refusal" in prepared) assert.fail(JSON.stringify(prepared.refusal));
+    return prepared;
+  };
+
+  // The default the conversation already has, asked for from a session with a model and an
+  // effort of its own: the default would not move, the session would follow it — and that is
+  // what the read-back says and what the commit then does.
+  pin(at.slug, "root", { engine: "claude", model: "sonnet", effort: "high" });
+  const same = await prepare([{ key: RUNTIME_MODEL, value: "opus" }]);
+  assert.deepEqual([same.outcomes, same.session, same.readBack], [[], { kind: "values" },
+    "The conversation’s default already is that. This session’s own model and effort would be cleared, so it follows the conversation’s default for them."]);
+  assert.deepEqual(threadRows(at.slug, "root"), { engine: "claude", model: "sonnet", effort: "high" }, "a read-back writes nothing");
+  const done = await same.commit();
+  assert.deepEqual(done.ok && [done.changed, done.session], [[], { kind: "values" }]);
+  assert.deepEqual(threadRows(at.slug, "root"), { engine: "claude" });
+
+  // A default that moves, from a session with a selection of its own.
+  pin(at.slug, "root", { engine: "claude", model: "sonnet" });
+  const moving = await prepare([{ key: RUNTIME_HARNESS, value: "codex" }]);
+  assert.deepEqual(moving.session, { kind: "follows" });
+  assert.equal(moving.readBack, "Change Harness from claude to codex; License from claude to codex; Model from opus to default. This session’s own harness, license, model and effort would be cleared, so it follows the conversation’s default.");
+  // A session whose live session was started on another license would be set to the selection itself.
+  await saveSession(at.slug, "live", "live-session", "claude");
+  assert.deepEqual((await prepare([{ key: RUNTIME_HARNESS, value: "codex" }], "live")).session, { kind: "moved", selection: "Codex" });
+
+  // A session that holds nothing the change touches, and no session named: nothing is said of one.
+  const plain = await prepare([{ key: RUNTIME_MODEL, value: "opus" }], "plain");
+  assert.deepEqual([plain.outcomes, plain.session, plain.readBack], [[], undefined, "Nothing would change."]);
+  const top = await prepare([{ key: RUNTIME_EFFORT, value: "low" }], "");
+  assert.deepEqual([top.session, top.readBack], [undefined, "Change Effort from default to low."]);
+  // At session scope there is no such thing.
+  const own = await prepareSettingsChange({ scope: "thread", target: from("root"), changes: [{ key: RUNTIME_EFFORT, value: "low" }] }, door);
+  assert.equal("refusal" in own ? "refused" : own.session, undefined);
+});
+
+test("a conversation's default changed from a working session says the running request finishes on what it started with", async () => {
+  reset();
+  const pin = (slug: string, key: string, values: Loose) => (setThreadRuntimeOverrides as unknown as (slug: string, key: string, values: Loose) => void)(slug, key, values);
+  const VALUES = "This session’s own model and effort were cleared: it follows the conversation’s default for them now.";
+  const at = await fx.channel({ engine: "claude" });
+  const low = (key: string, working: SettingLane | null, value = "low") => changeSettings({ scope: "channel", target: { ...at, sessionKey: key }, changes: [{ key: RUNTIME_EFFORT, value }] },
+    doorOf("command", person(PEOPLE.member), working ? { lane: working } : {}));
+
+  // The session was reset while it had work: what the change did to it, then when that applies.
+  pin(at.slug, "root", { effort: "high" });
+  const busy = lane({ active: true });
+  const reset_ = await low("root", busy);
+  assert.deepEqual(reset_.ok && [reset_.working, reset_.session, reset_.notes], [true, { kind: "values" }, [VALUES, WHILE_WORKING]]);
+  assert.equal(busy.asked, 1, "the lane is asked once, to word the answer");
+  // The same session, idle: no sentence about work.
+  pin(at.slug, "root", { effort: "high" });
+  const idle = await low("root", lane(), "medium");
+  assert.deepEqual(idle.ok && [idle.working, idle.notes], [undefined, [VALUES]]);
+  // A working session that holds nothing of its own was not changed: nothing is said of it.
+  const untouched = await low("plain", lane({ active: true }), "high");
+  assert.deepEqual(untouched.ok && [untouched.working, untouched.session, untouched.notes], [undefined, undefined, []]);
+  // No session named: no lane is asked at all.
+  const unasked = lane({ active: true });
+  const top = await changeSettings({ scope: "channel", target: at, changes: [{ key: RUNTIME_EFFORT, value: "low" }] }, doorOf("command", person(PEOPLE.member), { lane: unasked }));
+  assert.deepEqual([top.ok && top.working, unasked.asked], [undefined, 0]);
+});
+
+test("a side effect that fails after the write does not turn a stored change into a failure", async () => {
+  reset();
+  const posted: string[] = [];
+  const failing = (effectsFailed?: string): SettingWriter => ({
+    async plan(input) {
+      const plan = await fx.channelFields({ [fx.MEMORY]: "memory" }).plan(input);
+      return { ...plan, effects: async () => { throw new Error("database is locked"); }, ...(effectsFailed ? { effectsFailed } : {}) };
+    },
+  });
+  const warn = console.warn, warned: string[] = [];
+  console.warn = (...args: unknown[]) => { warned.push(args.join(" ")); };
+  try {
+    for (const [said, expected] of [[undefined, "The change is stored, but a step that follows it failed."], ["The follow-up was not made.", "The follow-up was not made."]] as const) {
+      const service = fx.testService({ writers: { policy: failing(said) }, post: async ({ text }) => { posted.push(text); } });
+      const at = await fx.channel();
+      const result = await service.changeSettings({ scope: "channel", target: at, changes: [{ key: fx.MEMORY, value: true }] }, doorOf("menu", person(PEOPLE.manager), { announce: true }));
+      // The answer is the stored change, with what did not follow it said in words.
+      assert.deepEqual(result.ok && [result.changed.map((outcome) => [outcome.key, outcome.to]), result.notes], [[[fx.MEMORY, true]], [expected]]);
+      assert.equal(((await getChannelMeta(at.slug)) as Loose).memory, true);
+      // The notice is still posted, and says it too.
+      assert.equal(posted.at(-1), `Settings changed for this conversation: Memory is now on. ${expected}`);
+    }
+  } finally { console.warn = warn; }
+  assert.equal(warned.filter((line) => line.includes("a stored change's side effect failed: database is locked")).length, 2);
 });
 
 test("clearing a conversation's default judges the model and effort sent with it on the license it is handed to", async () => {

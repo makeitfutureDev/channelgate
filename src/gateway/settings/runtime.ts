@@ -25,7 +25,7 @@ import { effortBelongsToModel, effortsForModel, harnessOf, isEngineId, isLicense
 import { assertEngineSelectable } from "../../engines/selection.js";
 import { readLicenseChoice } from "../../platforms/license-choice.js";
 import { conversationEngine, effectiveMeta } from "../effective-meta.js";
-import { LICENSE_POOL_ANY, describeLicenseSelection, harnessSelection, impliedLicensePool, licensePicker, primaryLicenseOf, resolveLicensePick, selectableHarnesses, selectableLicenses } from "../license-pool.js";
+import { LICENSE_POOL_ANY, describeLicenseSelection, describeSelectionText, harnessSelection, impliedLicensePool, licensePicker, primaryLicenseOf, resolveLicensePick, selectableHarnesses, selectableLicenses } from "../license-pool.js";
 import { sessionSelection } from "../session-selection.ts";
 import { getSessionEngine } from "../sessions.js";
 import { changeThreadRuntime, threadRuntimeRows, threadRuntimeRowsAfter } from "../thread-engine.js";
@@ -33,7 +33,7 @@ import { logThreadSettingChange } from "./audit.ts";
 import { invalid } from "./refusal.ts";
 import type { OutcomeDiff, SettingWriter, ThreadRuntimeRows, ThreadRuntimeWrite, WriterInput, WriterPlan } from "./service.ts";
 import type { AuthorityRule, LicenseOption, ReadContext, SessionFollowed, SettingDefinition, SettingOption, SettingValue } from "./types.ts";
-import { sessionFollowedText } from "./wording.ts";
+import { SESSION_NOT_FOLLOWED, sessionFollowedText } from "./wording.ts";
 
 type Meta = ChannelSettings;
 type Pool = "" | "any" | string[];
@@ -612,13 +612,14 @@ async function planChannelResolved(input: WriterInput, asked: NonNullable<Return
   const runs = asked.selection ? asked.selection.engine || conversationFollows(meta) : (conversationEngine as (meta: Meta) => string)(meta);
   if (asked.model && !modelAccepted(asked.model, runs)) throw modelUsage();
   const patch = (current: ChannelSettings): Partial<ChannelSettings> => resolvedWrite(asked, { model: str(current.model), effort: str(current.effort) }, { runs, modelChain: [defaultModel(runs)] });
+  const planned = { ...meta, ...patch(meta) };
   return {
     stored: storedFields(ownOf(meta)),
     storedIn: (current) => ownOf(current as ChannelSettings),
     comparesStored: false,
-    preview: channelOutcomes(meta, { ...meta, ...patch(meta) }),
+    preview: channelOutcomes(meta, planned),
     channel: { patch, outcomes: channelOutcomes },
-    effects: sessionFollowsDefault(input, { selection: asked.selection !== undefined }),
+    ...sessionFollowsDefault(input, { selection: asked.selection !== undefined }, planned),
   };
 }
 
@@ -637,12 +638,17 @@ async function planChannelResolved(input: WriterInput, asked: NonNullable<Return
  * inside a thread, the default the conversation already has still asks for it here), and on the
  * record as it is stored after the conversation's write. One `thread_setting_changed` row names
  * what the session lost.
+ *
+ * `planned` is the conversation's record as the change would leave it: what a read-back says the
+ * session would lose before anything is written (`sessionPreview`). The effect itself decides
+ * again on what is stored then. A reset that fails leaves the stored default as it is; the
+ * answer then says the session kept its own choice (`effectsFailed`).
  */
-function sessionFollowsDefault(input: WriterInput, submitted: { selection: boolean }): WriterPlan["effects"] {
+function sessionFollowsDefault(input: WriterInput, submitted: { selection: boolean }, planned: ChannelSettings): Pick<WriterPlan, "effects" | "sessionPreview" | "effectsFailed"> {
   const slug = str(input.target.slug), sessionKey = str(input.target.sessionKey);
-  if (!slug || !sessionKey) return undefined;
-  return async () => {
-    const record = (await getChannelMeta(slug) as ChannelSettings | null) || {};
+  if (!slug || !sessionKey) return {};
+  /** The rows the rule writes for a default stored as `record`, and whether the session is set to the selection itself. */
+  const decide = async (record: ChannelSettings): Promise<{ now: ReturnType<typeof ownOf>; moves: boolean; write: ThreadRuntimeWrite }> => {
     const now = ownOf(record);
     const names = engineId(now.engine);
     const minted = submitted.selection && names ? await (getSessionEngine as (slug: string, key: string) => Promise<string>)(slug, sessionKey).catch(() => "") : "";
@@ -650,15 +656,28 @@ function sessionFollowsDefault(input: WriterInput, submitted: { selection: boole
     const write: ThreadRuntimeWrite = !submitted.selection ? { model: "", effort: "" }
       : moves ? { engine: now.engine, licensePool: now.licensePool, model: "", effort: "" }
         : { engine: "", licensePool: "", model: "", effort: "" };
-    const rows = (changeThreadRuntime as (slug: string, key: string, plan: (rows: ThreadRuntimeRows) => ThreadRuntimeWrite | null) => { before: ThreadRuntimeRows; after: ThreadRuntimeRows })(slug, sessionKey, () => write);
-    const changed = threadOutcomes(rows.before, rows.after);
-    if (!changed.length) return;
-    await logThreadSettingChange({ channelId: str(input.target.channelId) || str(record.channelId), slug, sessionKey, actor: input.door.actor.accountId, door: input.door.door, source: input.door.source,
-      changed: changed.map(({ key, from, to }) => ({ key, from: from as SettingValue, to: to as SettingValue })) });
-    const followed: SessionFollowed = !submitted.selection ? { kind: "values" }
-      : moves ? { kind: "moved", selection: (await sessionSelection(slug, sessionKey, record)).described() }
-        : { kind: "follows" };
-    return { notes: [sessionFollowedText(followed)], session: followed };
+    return { now, moves, write };
+  };
+  const followedOf = (moves: boolean, selection: string): SessionFollowed => (!submitted.selection ? { kind: "values" } : moves ? { kind: "moved", selection } : { kind: "follows" });
+  return {
+    effectsFailed: SESSION_NOT_FOLLOWED,
+    async sessionPreview() {
+      const { now, moves, write } = await decide(planned);
+      const rows = (threadRuntimeRows as (slug: string, key: string) => ThreadRuntimeRows)(slug, sessionKey);
+      if (!threadOutcomes(rows, (threadRuntimeRowsAfter as (before: ThreadRuntimeRows, write: ThreadRuntimeWrite) => ThreadRuntimeRows)(rows, write)).length) return undefined;
+      return followedOf(moves, (describeSelectionText as (selection: Loose) => string)({ engine: now.engine, pool: now.licensePool, meta: planned }) || now.engine);
+    },
+    async effects() {
+      const record = (await getChannelMeta(slug) as ChannelSettings | null) || {};
+      const { moves, write } = await decide(record);
+      const rows = (changeThreadRuntime as (slug: string, key: string, plan: (rows: ThreadRuntimeRows) => ThreadRuntimeWrite | null) => { before: ThreadRuntimeRows; after: ThreadRuntimeRows })(slug, sessionKey, () => write);
+      const changed = threadOutcomes(rows.before, rows.after);
+      if (!changed.length) return;
+      await logThreadSettingChange({ channelId: str(input.target.channelId) || str(record.channelId), slug, sessionKey, actor: input.door.actor.accountId, door: input.door.door, source: input.door.source,
+        changed: changed.map(({ key, from, to }) => ({ key, from: from as SettingValue, to: to as SettingValue })) });
+      const followed = followedOf(moves, moves ? (await sessionSelection(slug, sessionKey, record)).described() : "");
+      return { notes: [sessionFollowedText(followed)], session: followed };
+    },
   };
 }
 
@@ -726,7 +745,7 @@ async function planChannel(input: WriterInput): Promise<WriterPlan> {
     storedIn: (current) => own(current as ChannelSettings),
     preview: outcomes(meta, { ...meta, ...stored }),
     channel: { patch: () => stored, outcomes },
-    effects: sessionFollowsDefault(input, { selection: "engine" in planned && (given(input).harness !== undefined || given(input).license !== undefined) }),
+    ...sessionFollowsDefault(input, { selection: "engine" in planned && (given(input).harness !== undefined || given(input).license !== undefined) }, { ...meta, ...stored }),
   };
 }
 

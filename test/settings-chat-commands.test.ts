@@ -243,8 +243,15 @@ test("while the session works: its own pin and the conversation's default are bo
   // Reading is never refused, and the conversation's default takes effect for later requests.
   assert.equal((await type("platform-ingest", at, "/effort", busy))?.kind, "effort");
   assert.equal((await type("platform-ingest", at, "/effort channel no-such-level", busy))?.kind, "effort-unknown");
-  assert.deepEqual(await type("platform-ingest", at, "/effort channel xhigh", busy), { kind: "effort-default-saved", effort: "xhigh", keeps: [], session: { kind: "values" } });
+  // Typed in the working session, the default also resets that session (it held an effort of
+  // its own): the answer says what happened to it and, last, when that applies.
+  const reset = await type("platform-ingest", at, "/effort channel xhigh", busy);
+  assert.deepEqual(reset, { kind: "effort-default-saved", effort: "xhigh", keeps: [], session: { kind: "values" }, working: true });
+  assert.equal(sessionCommandReplyText(reset!), `Conversation default effort: xhigh. This session’s own model and effort were cleared: it follows the conversation’s default for them now. This session is working: ${applies}`);
+  assert.equal(slackCommandReplyText(reset!), `Conversation default effort: xhigh. This thread’s own model and effort were cleared: it follows the conversation’s default for them now. This thread is working: ${applies}`);
   assert.equal((await stored(at.slug)).effort, "xhigh");
+  // The session holds nothing of its own any more, so the next default changes nothing in it: no sentence about work.
+  assert.deepEqual(await type("platform-ingest", at, "/effort channel high", busy), { kind: "effort-default-saved", effort: "high", keeps: [] });
   // A conversation that was never stored has no default to change: a settings change creates no record.
   const replies: CommandReply[] = [];
   await COMMANDS.dispatch({ name: "effort", arg: "channel high" }, { intake: "platform-ingest", channelId: "teams:19:never-stored@thread.v2", slug: "chat-commands-never-stored", sessionKey: "root",

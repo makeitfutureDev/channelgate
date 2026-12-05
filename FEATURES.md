@@ -45,6 +45,18 @@ Code and with Codex (no harness starts for a settings change).
     (the same harness included): the thread is set to the new selection itself ("This session
     was started on another license, so it is now set to <selection> itself and starts a fresh
     session there with its next message.").
+  The rule is decided on what was asked for, whether or not the default itself moved: the
+  default a conversation already has, asked for again from inside a thread that holds a choice
+  of its own, still resets that thread, on every one of these doors. A door that asks before
+  it changes says so first: the layer's read-back names what the thread would lose ("The
+  conversation’s default already is that. This session’s own model and effort would be
+  cleared, so it follows the conversation’s default for them."), and a voice call holds that
+  plan for the caller's yes instead of answering "Nothing would change". When the thread was
+  working, the answer ends with the same sentence as a change made to the thread itself ("This
+  session is working: the request that is running finishes on what it started with. …"). If
+  the thread's rows cannot be written after the default was stored, the answer is still the
+  stored change, with "This session could not be set to follow the new default: it keeps its
+  own choice for now. Change it for this session to make it follow." (the error is logged).
   The thread's reset writes its own `thread_setting_changed` row beside the conversation's
   `channel_meta_changed` row. **Not applied** on Slack's Settings page and the Teams and Google
   Chat settings card: they show the thread's own controls beside the conversation's and one

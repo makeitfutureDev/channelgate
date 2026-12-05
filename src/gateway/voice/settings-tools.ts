@@ -233,9 +233,12 @@ export function createVoiceSettings(options: VoiceSettingsOptions) {
     let prepared = await settings.prepareSettingsChange(request, door);
     // The plan that is held is one made on everything the thread (or the conversation) holds
     // now: whatever moves before the caller's yes makes the layer refuse it as stale.
-    if (!("refusal" in prepared) && prepared.outcomes.length) prepared = await settings.prepareSettingsChange({ ...request, expected: prepared.expected }, door);
+    // A conversation's default asked for from inside a thread applies to that thread too (the
+    // layer's rule): the plan is held also when only the thread's own choice would go.
+    const moves = (plan: PreparedChange): boolean => Boolean(plan.outcomes.length || plan.session);
+    if (!("refusal" in prepared) && moves(prepared)) prepared = await settings.prepareSettingsChange({ ...request, expected: prepared.expected }, door);
     if ("refusal" in prepared) return { changed: false, say: prepared.refusal.text };
-    if (!prepared.outcomes.length) return { changed: false, say: `Nothing would change: ${WHAT[scope].same}.` };
+    if (!moves(prepared)) return { changed: false, say: `Nothing would change: ${WHAT[scope].same}.` };
     if (call.ending || call.bound !== bound) return { changed: false, say: EXPIRED };
     const last = call.transcript.at(-1) || null;
     call.heldSetting = { plan: prepared, bound, scope, asked, ms: now(), after: last, afterLength: String(last?.text || "").length };
@@ -260,9 +263,10 @@ export function createVoiceSettings(options: VoiceSettingsOptions) {
     const result = await held.plan.commit();
     if (!result.ok) return { changed: false, say: `${result.refusal.text} Nothing was changed.` };
     const what = WHAT[held.scope];
-    if (!result.changed.length) return { changed: false, say: `Nothing changed: ${what.same}.` };
-    // When the thread was working the layer says so itself, in `notes`.
-    return { changed: true, say: [`${what.changed}: ${result.changed.map((outcome) => outcome.said).join("; ")}.`, ...result.notes,
+    if (!result.changed.length && !result.session) return { changed: false, say: [`Nothing changed: ${what.same}.`, ...result.notes].join(" ") };
+    // When the thread was working the layer says so itself, in `notes`; so it does what the
+    // change did to the thread it was made from, also when the default itself stayed as it was.
+    return { changed: true, say: [result.changed.length ? `${what.changed}: ${result.changed.map((outcome) => outcome.said).join("; ")}.` : `The conversation’s default stays as it was.`, ...result.notes,
       ...(result.working ? [] : [what.applies])].join(" ") };
   }
 

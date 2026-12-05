@@ -73,7 +73,10 @@ conversation or channel, and keep talking.
    read or changed as the conversation's default, which every thread without a choice of its own
    follows; anyone the conversation admits may change it, as with the typed `/model channel`.
    At a channel's top level, where no thread is open, the conversation's default is what the
-   voice reads and changes. The voice first reads back what would change and waits. The change
+   voice reads and changes. Asked for from inside a thread, a conversation's default also makes
+   that thread follow it: the thread's own choice is cleared, also when the default already was
+   what you named, and the read-back says so before you answer. The voice first reads back what
+   would change and waits. The change
    is made only after **you** said yes: the gateway checks its own transcript of your microphone
    for a yes spoken after the read-back, so neither the voice deciding on its own, nor a “yes”
    it reads out of a message, nor one you said earlier changes anything. Answer with a plain

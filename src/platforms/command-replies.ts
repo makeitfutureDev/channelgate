@@ -85,7 +85,8 @@ type DefaultSaved = Extract<CommandReply, { kind: "model-default-saved" | "licen
 export function conversationDefaultSavedText(reply: DefaultSaved, session = "session"): string {
   // What the change did to the session it was typed in (the layer's words), then what that
   // session still holds of its own.
-  const keeps = `${reply.session ? ` ${sessionFollowedText(reply.session, session)}` : ""}${sessionKeepsText(reply.keeps, session)}`;
+  // Last, when that session was working: the request that is running finishes on what it started with.
+  const keeps = `${reply.session ? ` ${sessionFollowedText(reply.session, session)}` : ""}${sessionKeepsText(reply.keeps, session)}${whileWorkingText(reply.working, session)}`;
   if (reply.kind === "model-default-saved") return `Conversation default harness: ${reply.selection}; model: ${reply.model || "inherited default"}.${keeps}`;
   if (reply.kind === "license-default-saved") return `${reply.inherited ? `Conversation default license: inherited default (${reply.selection}).` : `Conversation default license: ${reply.selection}.`}${keeps}`;
   return `Conversation default effort: ${reply.effort || "inherited default"}.${keeps}`;

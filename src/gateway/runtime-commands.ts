@@ -129,7 +129,7 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
   // the session), `savedDefault` the conversation's (`after` is its default now).
   const changes: SettingChange[] = [];
   let saved: (after: Selection, working: { working?: true }) => CommandReply;
-  let savedDefault: (after: Selection, keeps: SessionKeeps[], followed: { session?: SessionFollowed }) => CommandReply;
+  let savedDefault: (after: Selection, keeps: SessionKeeps[], followed: { session?: SessionFollowed; working?: true }) => CommandReply;
   if (command === "effort") {
     const level = arg === "default" ? "" : arg.toLowerCase();
     changes.push({ key: RUNTIME_EFFORT, value: arg });
@@ -164,7 +164,9 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
     door: "command", source: "chat-command", surface: "shared",
     actor: { accountId: context.actor, principal: "person", trusted: true },
     admission: context.admission || admittedByIntake,
-    lane: inSession ? lane : null,
+    // Also for the conversation's default typed inside a session: the layer reads the lane only
+    // to say whether that session, which the change then resets, was working.
+    lane: sessionKey ? lane : null,
   };
   if (!inSession) {
     // Every participant may change the conversation's default (the settings' own rule); the
@@ -177,7 +179,7 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
     const now = conversationSelection(stored);
     // Asked from inside a session, the answer names what the change did to that session and what
     // the session still holds of its own (a license it stays on when only a model was changed).
-    await emit(savedDefault(now, sessionKey ? sessionKeeps(command, await sessionSelection(slug, sessionKey, stored), await sessionSelection(slug, "", stored)) : [], result.session ? { session: result.session } : {}));
+    await emit(savedDefault(now, sessionKey ? sessionKeeps(command, await sessionSelection(slug, sessionKey, stored), await sessionSelection(slug, "", stored)) : [], { ...(result.session ? { session: result.session } : {}), ...(result.working ? { working: true as const } : {}) }));
     return;
   }
   // No baseline of this door's own: `shown` reads a pin whose license was since removed as no pin

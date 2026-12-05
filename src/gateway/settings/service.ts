@@ -61,7 +61,7 @@ import type {
   AuthorityRule, DoorContext, DoorRule, PlainValue, PreparedChange, ReadContext, SecretState, SessionFollowed, SettingChange, SettingDefinition, SettingOption, SettingOutcome,
   SettingRefusal, SettingScope, SettingTarget, SettingValue, SettingView, SettingsChangeRequest, SettingsChangeResult,
 } from "./types.ts";
-import { WHILE_WORKING, changedNotice, readBack, secretState, settingSaid, staleText } from "./wording.ts";
+import { EFFECT_FAILED, WHILE_WORKING, changedNotice, readBack, secretState, settingSaid, staleText } from "./wording.ts";
 
 // ── What a writer is ──────────────────────────────────────────────────────────────────────────
 // A writer plans and stores the settings of one group. It is handed the changes the service
@@ -130,9 +130,17 @@ export interface WriterPlan {
   /**
    * The declared side effects, after the write and its audit row. What they answer joins the
    * result: sentences for `notes`, and what a conversation's change did to the session it was
-   * made from.
+   * made from. Effects that throw do not undo the stored change and never turn its answer into
+   * a failure: the service logs the error and says `effectsFailed` in `notes` instead.
    */
   effects?(): Promise<void | { notes?: string[]; session?: SessionFollowed }>;
+  /** What is said when `effects` fail (default: ./wording.ts EFFECT_FAILED). */
+  effectsFailed?: string;
+  /**
+   * What `effects` would do to the session a conversation's change is made from, on what is
+   * stored now: for the read-back of a door that asks before it commits. Decides nothing.
+   */
+  sessionPreview?(): Promise<SessionFollowed | undefined>;
 }
 
 /** Plans the changes of its group. Throws a SettingProblem (./refusal.ts) to refuse. */
@@ -559,7 +567,14 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
         changed.push(outcomeOf(moved, now));
       }
       for (const plan of plans) {
-        const done = await plan.effects?.();
+        let done: Awaited<ReturnType<NonNullable<WriterPlan["effects"]>>>;
+        try { done = await plan.effects?.(); } catch (error) {
+          // The change is stored. What should have followed it and did not is said in the
+          // answer, which stays the answer of a stored change (and the notice is still posted).
+          console.warn(`[settings] a stored change's side effect failed: ${messageOf(error)}`);
+          effectNotes.push(plan.effectsFailed || EFFECT_FAILED);
+          continue;
+        }
         if (done?.notes?.length) effectNotes.push(...done.notes);
         if (done?.session) followed = done.session;
       }
@@ -614,6 +629,9 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
 
     async function commitChannel(): Promise<SettingsChangeResult> {
       if (!plans.some((plan) => plan.channel)) return { ok: true, changed: [], notes };
+      // Whether the session the change is made from has work, read before the write and only to
+      // say when a reset of that session applies (see commitThread).
+      const working = sessionKey ? await sessionBusy(channelId, sessionKey, door.lane).catch(() => false) : false;
       let after: ChannelSettings | null;
       let found = false;
       try {
@@ -631,7 +649,10 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       // Nothing to store still runs the declared effects: a default asked for from inside a
       // session applies to that session whether or not the default itself moved.
       const changed = await finish(after && replaced ? diffsOfChannel(replaced, after) : []);
-      return withEffects({ ok: true, changed, notes });
+      const stored = withEffects({ ok: true, changed, notes });
+      // The session's own rows were changed while it had work: the same sentence as for a change
+      // made to the session itself, after what the change did to it.
+      return working && followed ? { ...stored, notes: [...stored.notes, WHILE_WORKING], working: true } : stored;
     }
 
     async function commitPerson(): Promise<SettingsChangeResult> {
@@ -663,9 +684,17 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       return { ok: true, changed: await finish(plan.person.outcomes(before, after)), notes };
     }
 
+    // What the change would do to the session it is made from, for the read-back only: a
+    // preview that cannot be made says nothing, and the change is decided again when it is made.
+    let wouldFollow: SessionFollowed | undefined;
+    for (const plan of plans) {
+      try { wouldFollow = (await plan.sessionPreview?.()) || wouldFollow; } catch { /* nothing to read back */ }
+    }
+
     return {
       outcomes,
-      readBack: readBack(outcomes),
+      readBack: readBack(outcomes, wouldFollow),
+      ...(wouldFollow ? { session: wouldFollow } : {}),
       expected,
       channelPatch(current) {
         if (scope !== "channel") throw new TypeError("channelPatch folds a conversation's settings into a door's own write: this change is not at conversation scope.");

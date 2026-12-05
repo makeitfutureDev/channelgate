@@ -197,6 +197,13 @@ export interface PreparedChange {
   /** One sentence a door reads back before it commits. */
   readBack: string;
   /**
+   * What a conversation's change would do to the session it is made from (SettingTarget.sessionKey),
+   * as planned on what was stored at prepare time: see SessionFollowed. Present also when
+   * `outcomes` is empty, because a default that is asked for from inside a session applies to
+   * that session whether or not the default itself moves. `readBack` says it.
+   */
+  session?: SessionFollowed;
+  /**
    * What was stored at prepare time, keyed by stored field. A secret appears as { configured }.
    * The plan holds only on these: see SettingsChangeRequest.expected.
    */

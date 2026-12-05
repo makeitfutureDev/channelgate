@@ -22,11 +22,17 @@ npm run check:static
   "Any license" keeping the stored first license of the same harness; an effort handed over
   stored as the door judged it; a conversation default changed with a session named resets
   that session in the same admitted change (follows / values / moved), with its own
-  `thread_setting_changed` row and the result's `session`; the stale compare on stored rows.
+  `thread_setting_changed` row and the result's `session`; the stale compare on stored rows;
+  a prepared change's `session` and read-back say what the session would lose, also when the
+  default itself stays (and write nothing); a default changed from a working session that it
+  reset carries `working` and the sentence, a working session it did not change carries none;
+  side effects that throw after the write leave the answer a stored change with the writer's
+  (or the layer's) sentence in `notes`, the notice still posted and the error logged.
 - [x] `settings-chat-commands`, `settings-runtime-characterization`, `command-text-identity`:
   the typed commands' answers and rows under the rules: saved while working with the note (the
   23 rows of the two "busy" scenarios recorded again); `channel` typed in a thread resets that
-  thread and says so instead of naming its pin; an effort kept across a license change while
+  thread and says so instead of naming its pin, with the working sentence last when that
+  thread was working; an effort kept across a license change while
   the model that will run takes it, dropped when it does not; `/license any` keeping the stored
   license first; a session pinned to a removed license changed by `/model` and `/license`.
 - [x] `slack-runtime-doors`, `slack-runtime-doors-characterization`, `model-wizard-*`: the
@@ -45,7 +51,9 @@ npm run check:static
   `voice-calls`: the Change choice and the conversation scope on the Activity panel (read,
   choices, save with the conversation's own stored fields sent back, stale refused); the voice
   tools' `scope` (thread, conversation, the top level of a conversation), a yes to one scope
-  never confirming the other, the notice posted in the thread the change was made from.
+  never confirming the other, the notice posted in the thread the change was made from; the
+  default a conversation already has, asked for by voice from a thread with its own effort, is
+  read back as the thread's reset and made after the yes (one `thread_setting_changed` row).
 - [x] `admin-runtime-reads`, `admin-runtime-characterization`: with no model chosen, an effort
   the model that will run does not take is refused and one it takes is saved; the layer's
   effort choices for a draft that clears the model; audit rows naming `admin:<account>` with
@@ -146,6 +154,19 @@ archived Airtable base is not written to); none has been written.
     `/settings` (Teams, Google Chat); repeat the first open more than six hours later. Pass:
     the modal or card opens at once on the first try each time, offering that license's
     stored model list, and the gateway log has no `expired_trigger_id`.
+19. **The default it already has, by voice (Gemini voice).** A thread has its own effort
+    (`/effort low`); the conversation's default effort is high. In a call in that thread A says
+    "make high the default effort for this conversation". Pass: the voice does not say nothing
+    would change; it reads back that the default already is that and that the thread's own
+    model and effort would be cleared, changes nothing before A's yes, then says they were
+    cleared; `/status` in the thread shows high; Audit shows one `thread_setting_changed` and
+    no new `channel_meta_changed`. The same typed ("@bot /effort channel high") gives the same
+    result without the read-back.
+20. **A default changed from a working thread.** A sends a long request in a thread that has
+    its own effort and, while it runs, "@bot /effort channel medium". Pass: the answer names
+    the new default, says the thread's own model and effort were cleared, and ends "This
+    session is working: the request that is running finishes on what it started with. …"
+    ("thread" on Slack); the running request finishes on the old effort (footer).
 
 ## The admin dashboard changes what a conversation runs on through the settings layer (0.7.1, 2026-12-05)
 
