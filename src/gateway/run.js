@@ -782,8 +782,9 @@ function claudeCredentialResolver({ target, isolatedRuntime, channelId }) {
 
 // The orchestrator's own helpers the stages call. Handed over instead of imported there, so no
 // stage file imports this module.
+// `resolveRuntime` is read when the runtime stage calls it, not when the turn starts.
 const runSeams = () => ({
-  assertRuntimeCanStart, resolveRuntime: runtimeResolver, applyRunOverrides, decideThreadEngine,
+  assertRuntimeCanStart, resolveRuntime: (...args) => runtimeResolver(...args), applyRunOverrides, decideThreadEngine,
   mayEscalate, adminUnattendedTier, homeGuardRequired, egressLabel, parseTimeoutMs, progressReportIsVisible,
   claudeCredentialResolver, warmupNoticeMs: RUNTIME_WARMUP_NOTICE_MS,
 });

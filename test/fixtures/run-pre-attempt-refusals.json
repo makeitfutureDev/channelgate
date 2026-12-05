@@ -222,6 +222,90 @@
     "runtimeResolved": 0,
     "spawned": 0
   },
+  "/compact on a session whose license was switched off": {
+    "result": {
+      "content": "Claude is disabled. Enable this session's license before using /compact.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "claude",
+      "engineRefused": true,
+      "isNew": false,
+      "model": "",
+      "sessionId": "<uuid>",
+      "slug": "refusal-15",
+      "usage": {}
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "/compact on a session of another runtime": {
+    "thrown": {
+      "code": "<undefined>",
+      "details": "<undefined>",
+      "message": "This thread has no session in the current runtime. Send a normal message first, then use /compact.",
+      "name": "Error"
+    },
+    "events": [],
+    "runtimeResolved": 1,
+    "spawned": 0
+  },
+  "a channel-account license whose harness was switched off": {
+    "result": {
+      "content": "Codex (channel account) is disabled in gateway Settings. Enable it or select another harness for this thread.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "codex-channel",
+      "engineRefused": true,
+      "isNew": false,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-17",
+      "usage": {}
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "an added license, switched off, nothing else approved here": {
+    "result": {
+      "content": "Only seat is disabled in gateway Settings and nothing else is approved to run here. Enable it, or select another harness for this conversation.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "<license>",
+      "engineRefused": true,
+      "isNew": false,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-18",
+      "usage": {}
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "a thread whose session's harness the channel no longer approves": {
+    "result": {
+      "channelEngineRefused": true,
+      "content": "Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "codex",
+      "engineRefused": true,
+      "isNew": false,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-19",
+      "usage": {}
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
   "the channel's spending limit is reached": {
     "result": {
       "budget": {
@@ -245,7 +329,7 @@
       "isNew": false,
       "model": "",
       "sessionId": null,
-      "slug": "refusal-15",
+      "slug": "refusal-20",
       "spendingRefused": true,
       "usage": {}
     },

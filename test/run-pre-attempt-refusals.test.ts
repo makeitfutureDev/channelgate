@@ -13,6 +13,20 @@
 // that moved in front of or behind another check shows as a different result, a different event
 // list or a runtime resolved for a turn that used to be refused without one.
 //
+// NOT recorded here, because the real orchestrator cannot be driven into them from a test without
+// replacing a module or ending the process:
+//   - the forced-shutdown AbortError ("Gateway is completing a forced shutdown"): the flag is
+//     process-wide and one-way (src/gateway/shutdown.js);
+//   - "Compaction cannot switch this thread to a different session": the `/compact` stage already
+//     refuses every thread whose session belongs to another license, so the later guard is a
+//     backstop no stored state reaches;
+//   - the unsupported network policy and the per-user skill overlay refusals: every shipped
+//     harness declares both capabilities; their rules are pinned in test/network-policy.test.js
+//     and test/run-grant-isolation.test.js;
+//   - "no home-guard settings were generated" and a failed environment-secret resolve: both need
+//     a collaborator (the artifact writer, the secret store) to fail.
+// Their texts and positions were compared line by line when the stages were split.
+//
 // A deliberate change is recorded with
 //   UPDATE_PRE_ATTEMPT_REFUSALS=1 node scripts/run-tests.mjs test/run-pre-attempt-refusals.test.ts
 // and the diff of test/fixtures/run-pre-attempt-refusals.json is reviewed like code.
@@ -36,6 +50,8 @@ const { saveSettings } = await import("../src/config/settings.js");
 const { getDb } = await import("../src/db/index.js");
 const { runMessage, resetEngineCooldowns, setRuntimeResolver } = await import("../src/gateway/run.js");
 const { setThreadSudo, setThreadEngine } = await import("../src/gateway/thread-engine.js");
+const { saveSession } = await import("../src/gateway/sessions.js");
+const { createLicense } = await import("../src/config/engine-licenses.js");
 const { resetLicenseUsage } = await import("../src/ee/limits.js");
 const { resetLicenseAnnouncements } = await import("../src/ee/license.js");
 
@@ -48,6 +64,8 @@ const inContainer = () => resolveThrough((slug, meta, options) => { resolved += 
 // ── The shape of an ending ───────────────────────────────────────────────────────────────────
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const MONTH = /\b20\d\d-(0[1-9]|1[0-2])\b/g;
+// An administrator-added license's id is minted at random.
+const LICENSE = /\b(?:codex|claude)-(?:lic|api|aws|gcp|azure)-[0-9a-f]{8}\b/g;
 
 function plain(value: any): unknown {
   const roots = [process.env.CHANNELGATE_DIR, process.env.CG_WORKSPACE_DIR, process.env.HOME, process.env.TMPDIR]
@@ -56,7 +74,7 @@ function plain(value: any): unknown {
     let out = input;
     for (const root of roots) out = out.split(root).join("<scratch>");
     // The operator account a missing-login remedy names is the one running the suite.
-    return out.split(` as ${os.userInfo().username} `).join(" as <operator> ").replace(UUID, "<uuid>").replace(MONTH, "<month>");
+    return out.split(` as ${os.userInfo().username} `).join(" as <operator> ").replace(UUID, "<uuid>").replace(MONTH, "<month>").replace(LICENSE, "<license>");
   };
   const walk = (item: any): unknown => {
     if (typeof item === "function") return "<function>";
@@ -93,6 +111,7 @@ function licensed(settings: Record<string, unknown> = {}) {
   resetEngineCooldowns();
   inContainer();
 }
+const SESSION = "22222222-3333-4444-8555-666666666666";
 let counter = 0;
 async function dm(meta: Record<string, unknown> = {}, { admin = false } = {}) {
   counter += 1;
@@ -147,6 +166,33 @@ const CASES: Case[] = [
     licensed(); const f = await dm({ approvedEngines: ["claude"] });
     return ending({ ...f.base, overrides: { engine: "codex" } });
   } },
+  { name: "/compact on a session whose license was switched off", run: async () => {
+    licensed(); const f = await dm();
+    await saveSession(f.entry.slug, f.base.threadKey, SESSION, "claude");
+    saveSettings({ engineEnabled: { claude: false, codex: true } });
+    return ending({ ...f.base, text: "/compact" });
+  } },
+  { name: "/compact on a session of another runtime", run: async () => {
+    licensed(); const f = await dm();
+    await saveSession(f.entry.slug, f.base.threadKey, SESSION, "claude");
+    return ending({ ...f.base, text: "/compact" });
+  } },
+  { name: "a channel-account license whose harness was switched off", run: async () => {
+    licensed({ engineEnabled: { claude: true, codex: false } }); const f = await dm({ engine: "codex-channel", codexAuthSource: "channel" });
+    return ending(f.base);
+  } },
+  { name: "an added license, switched off, nothing else approved here", run: async () => {
+    licensed();
+    const only = (createLicense as unknown as (input: unknown) => { id: string })({ kind: "codex-login", label: "Only seat", type: "business" });
+    const f = await dm({ engine: only.id, approvedEngines: [only.id] });
+    saveSettings({ engineEnabled: { ...ALL_ON, [only.id]: false } });
+    return ending(f.base);
+  } },
+  { name: "a thread whose session's harness the channel no longer approves", run: async () => {
+    licensed(); const f = await dm({ approvedEngines: ["claude"] });
+    await saveSession(f.entry.slug, f.base.threadKey, SESSION, "codex");
+    return ending(f.base);
+  } },
   { name: "the channel's spending limit is reached", run: async () => {
     licensed(); const f = await dm({ monthlySpendingLimitUSD: 1 });
     getDb().prepare("INSERT INTO usage(ts, channel_id, author_id, slug, cost_usd) VALUES (?, ?, ?, ?, ?)").run(new Date().toISOString(), f.channelId, f.user, f.entry.slug, 5);
@@ -200,4 +246,20 @@ test("the recorded endings are complete", () => {
     return;
   }
   assert.deepEqual(Object.keys(golden).sort(), CASES.map((scenario) => scenario.name).sort());
+});
+
+// The runtime resolver is a module-level seam of run.js. A turn reads it when it resolves its
+// runtime, not when it starts, so one installed while an earlier stage runs is the one used.
+test("a runtime resolver installed while an earlier stage runs is the one the turn resolves through", async () => {
+  licensed(); const f = await dm();
+  const used: string[] = [];
+  resolveThrough(() => { used.push("installed at entry"); throw new Error("resolver installed at entry"); });
+  const overrides = { get engine() {
+    resolveThrough(() => { used.push("installed later"); throw new Error("resolver installed later"); });
+    return "";
+  } };
+  try {
+    await assert.rejects((runMessage as (args: unknown) => Promise<unknown>)({ ...f.base, overrides }), /resolver installed later/);
+    assert.deepEqual(used, ["installed later"]);
+  } finally { inContainer(); }
 });
