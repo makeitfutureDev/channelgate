@@ -595,9 +595,9 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
         rows = (changeThreadRuntime as (slug: string, key: string, plan: (rows: ThreadRuntimeRows) => ThreadRuntimeWrite | null, options: { expected?: Record<string, unknown> }) => typeof rows)(
           slug, sessionKey, write, held ? { expected: held } : {});
       } catch (error) {
-        // A door that showed the rows is answered with the store's own text; a plan that was
-        // held while they changed, in the layer's words.
-        if (error instanceof StaleThreadSettings) return fail({ code: "stale", key: firstKey, text: request.expected ? error.message : staleText(scope), detail: { kind: "stale" } });
+        // In the layer's own words, whichever baseline it was: a door with a card of its own to
+        // reopen words the stale case itself, from the refusal's detail.
+        if (error instanceof StaleThreadSettings) return fail({ code: "stale", key: firstKey, text: staleText(scope), detail: { kind: "stale" } });
         return fail(refusalOf(error, firstKey));
       }
       const diffs = plan.thread.outcomes(rows.before, rows.after);

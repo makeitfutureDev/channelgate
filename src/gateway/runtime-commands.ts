@@ -101,7 +101,7 @@ function refused(refusal: SettingRefusal, scope: RuntimeScope): CommandReply {
     case "license-single": return { kind: "license-single", harness: detail.harness };
     case "license-unknown": return { kind: "license-unknown", problem: detail.problem, harness: detail.harness, licenses: detail.licenses };
     case "effort-unknown": return { kind: "effort-unknown", available: detail.available };
-    // A stale write is answered with the store's own text; everything else in the layer's words.
+    // In the layer's words.
     case "stale": case "worded": case undefined: return { kind: "said", text: refusal.text };
     default: { const unknown: never = detail; return unknown; }
   }
@@ -190,13 +190,10 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
     await emit(savedDefault(now, sessionKey ? sessionKeeps(command, await sessionSelection(slug, sessionKey, stored), await sessionSelection(slug, "", stored)) : []));
     return;
   }
-  const result = await changeSettings({
-    scope: "thread",
-    target: { channelId: context.channelId, slug, sessionKey, meta },
-    changes,
-    // /model and /license replace the selection the session was read with: a write that finds
-    // other rows is refused. /effort writes its one row whatever the others hold.
-    ...(command === "effort" ? {} : { expected: { engine: shown.rawEngine, model: shown.rawModel, effort: shown.rawEffort } }),
-  }, door);
+  // No baseline of this door's own: `shown` reads a pin whose license was since removed as no pin
+  // at all, so a write compared with it would always be stale there. The layer compares the rows
+  // as they are stored with the ones it planned the change on (/model and /license replace the
+  // selection; /effort writes its one row whatever the others hold).
+  const result = await changeSettings({ scope: "thread", target: { channelId: context.channelId, slug, sessionKey, meta }, changes }, door);
   await emit(result.ok ? saved(await sessionSelection(slug, sessionKey, meta)) : refused(result.refusal, scope));
 }

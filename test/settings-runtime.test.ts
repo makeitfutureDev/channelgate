@@ -367,7 +367,8 @@ test("a session through a menu: a license step, what is kept, and the stale form
   const shown = { engine: work.id, licensePool: [spare.id], model: "gpt-6-sol", effort: "none" };
   seed(at.slug, "root", { engine: work.id, model: "gpt-6-sol", effort: "none", licensePool: "any" });
   const stale = refusalOf(await changeThread(at, [{ key: RUNTIME_MODEL, value: "gpt-6.2-sol" }], {}, { expected: shown }));
-  assert.deepEqual([stale.code, stale.text, stale.detail], ["stale", STALE, { kind: "stale" }]);
+  // Said in the layer's own words: a door with a card of its own to reopen words it from the detail.
+  assert.deepEqual([stale.code, stale.text, stale.detail], ["stale", "The settings of this session changed while you were choosing. Look at them again before applying your changes.", { kind: "stale" }]);
   assert.equal(threadRows(at.slug, "root").model, "gpt-6-sol");
   // The model alone, by the three rules a door may keep the effort by.
   const next = async (effortKeep: DoorPreserve["effortKeep"]) => {

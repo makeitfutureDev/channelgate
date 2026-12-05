@@ -35,7 +35,6 @@ import { doorRuleOf } from "../settings/authority.ts";
 import { SETTINGS, type SettingsRegistry } from "../settings/registry.ts";
 import * as settingsService from "../settings/service.ts";
 import type { DoorContext, PreparedChange, SettingOption, SettingTarget, SettingView } from "../settings/types.ts";
-import { staleText } from "../settings/wording.ts";
 import { SPOKEN_YES_EXAMPLES, isSpokenYes } from "./request-check.ts";
 
 type Answer = Record<string, unknown>;
@@ -225,8 +224,7 @@ export function createVoiceSettings(options: VoiceSettingsOptions) {
     call.heldSetting = null;
     if (heard !== "yes") return { changed: false, say: heard === "lost" ? EXPIRED : NOT_A_YES };
     const result = await held.plan.commit();
-    // A stale plan is said in the layer's words for a door without a card: the store's own text names a chat menu.
-    if (!result.ok) return { changed: false, say: `${result.refusal.code === "stale" ? staleText("thread") : result.refusal.text} Nothing was changed.` };
+    if (!result.ok) return { changed: false, say: `${result.refusal.text} Nothing was changed.` };
     if (!result.changed.length) return { changed: false, say: "Nothing changed: this thread already uses that." };
     return { changed: true, say: [`Changed for this thread: ${result.changed.map((outcome) => outcome.said).join("; ")}.`, ...result.notes,
       "It applies from the next message in this thread; a request that is running finishes on what it started with."].join(" ") };

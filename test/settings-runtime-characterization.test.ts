@@ -33,7 +33,9 @@ type Options = { intake?: "platform-ingest" | "slack-pipeline"; nativeRuntimePic
 
 const ACTOR = "teams:runtime-nobody";
 const BUSY = "Wait for this session’s work to finish, or stop it, before changing its runtime.";
-const STALE = "Thread settings changed. Reopen General before applying your changes.";
+// The settings layer's own sentence for a write that found other rows than it was planned on (a
+// typed command has no General card to reopen).
+const STALE = "The settings of this session changed while you were choosing. Look at them again before applying your changes.";
 const USAGE = "Use /model [harness] [model|default] with a model belonging to that harness.";
 
 // A Codex sign-in license an administrator added and signed in (test/engine-licenses.test.js).
@@ -268,7 +270,7 @@ test("a busy session refuses every change, and answers busy before it looks at t
     `Choose an effort from: ${(effortsForModel(work.id, "gpt-6-sol") as string[]).join(", ")}, default.`, stored));
 });
 
-test("a session whose rows changed between the command's read and its save is refused with the store's text", async () => {
+test("a session whose rows changed between the command's read and its save is refused as stale, in the layer's words", async () => {
   const { work, spare } = severalLicenses();
   const meta = { engine: "codex" };
   // The session's waiting work is asked twice per saved change: at the start, and directly before
@@ -288,25 +290,43 @@ test("a session whose rows changed between the command's read and its save is re
   const first = () => { if (++asked === 1) setThreadRuntimeOverrides(slug, "root", { engine: "claude", model: "sonnet", effort: "" }); return { count: 0, authors: [] }; };
   assert.deepEqual(await run(slug, "/effort high", meta, { waiting: first }),
     one({ kind: "effort-saved", effort: "high" }, "Session effort: high.", { engine: "claude", model: "sonnet", effort: "high" }));
-  // The license pool is not compared: a pool changed underneath is replaced.
+  // The further licenses are compared too: a pool changed underneath is not replaced.
   const pooled = nextSlug();
   setThreadRuntimeOverrides(pooled, "root", { engine: work.id, model: "", effort: "" });
   assert.deepEqual(await run(pooled, "/model gpt-6-sol", meta, { waiting: raced(() => setThreadRuntimeOverrides(pooled, "root", { engine: work.id, licensePool: "any", model: "", effort: "" })) }),
-    one({ kind: "model-saved", selection: "Codex · Work", model: "gpt-6-sol" }, "Session harness: Codex · Work; model: gpt-6-sol.", { engine: work.id, model: "gpt-6-sol" }));
+    one({ kind: "said", text: STALE }, STALE, { engine: work.id, license_pool: "any" }));
 });
 
-test("a session pinned to a license that was since removed: /model and /license answer with the store's stale text, /effort works", async () => {
+test("a session pinned to a license that was since removed: /model and /license replace the pin, /effort works", async () => {
   const { work } = severalLicenses();
   const gone = signedInLicense("Gone");
   const slug = nextSlug(), meta = { engine: "codex" };
   setThreadRuntimeOverrides(slug, "root", { engine: gone.id, model: "gpt-6-sol", effort: "" });
   await deleteLicense(gone.id);
   const stored = { engine: gone.id, model: "gpt-6-sol" };
-  const stale = one({ kind: "said", text: STALE }, STALE, stored);
-  for (const text of ["/model codex", "/model gpt-6-sol", "/model claude", `/model ${work.id}`, "/model default", "/license any", `/license ${work.id}`, "/license default"]) {
-    assert.deepEqual(await run(slug, text, meta), stale, text);
+  // The pin as it is left behind by a removed license: its rows still name it.
+  const pinToGone = () => {
+    setThreadRuntimeOverrides(slug, "root", { engine: "", model: "", effort: "" });
+    getDb().prepare("INSERT INTO thread_overrides(slug, thread_key, kind, value) VALUES(?, 'root', 'engine', ?), (?, 'root', 'model', 'gpt-6-sol')").run(slug, gone.id, slug);
+  };
+  assert.deepEqual(rows(slug), stored);
+  // The session reads as following the conversation, and a change is planned on that reading and
+  // compared with the rows as they are stored: the removed license's pin is replaced.
+  const saved: [string, Reply, string, Rows][] = [
+    ["/model codex", { kind: "model-saved", selection: "Codex · Default sign-in", model: "" }, "Session harness: Codex · Default sign-in; model: inherited default.", { engine: "codex" }],
+    ["/model gpt-6-sol", { kind: "model-saved", selection: "Codex · Default sign-in", model: "gpt-6-sol" }, "Session harness: Codex · Default sign-in; model: gpt-6-sol.", { engine: "codex", model: "gpt-6-sol" }],
+    ["/model claude", { kind: "model-saved", selection: "Claude Code", model: "" }, "Session harness: Claude Code; model: inherited default.", { engine: "claude" }],
+    [`/model ${work.id}`, { kind: "model-saved", selection: "Codex · Work", model: "" }, "Session harness: Codex · Work; model: inherited default.", { engine: work.id }],
+    ["/model default", { kind: "model-saved", selection: "Codex · Default sign-in", model: "" }, "Session harness: Codex · Default sign-in; model: inherited default.", { engine: "codex" }],
+    ["/license any", { kind: "license-saved", selection: "Codex · any license", inherited: false }, "Session license: Codex · any license.", { engine: "codex", license_pool: "any", model: "gpt-6-sol" }],
+    [`/license ${work.id}`, { kind: "license-saved", selection: "Codex · Work", inherited: false }, "Session license: Codex · Work.", { engine: work.id, model: "gpt-6-sol" }],
+    ["/license default", { kind: "license-saved", selection: "Codex · Default sign-in", inherited: true }, "Session license: inherited default (Codex · Default sign-in).", { model: "gpt-6-sol" }],
+  ];
+  for (const [text, reply, said, after] of saved) {
+    pinToGone();
+    assert.deepEqual(await run(slug, text, meta), one(reply, said, after), text);
   }
-  // The session reads as following the conversation.
+  pinToGone();
   assert.equal((await run(slug, "/license", meta)).replies[0].selection, "Codex · Default sign-in");
   assert.deepEqual(await run(slug, "/effort high", meta), one({ kind: "effort-saved", effort: "high" }, "Session effort: high.", { ...stored, effort: "high" }));
 });

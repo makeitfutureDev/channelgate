@@ -16,7 +16,7 @@ import { LICENSE_POOL_ANY, describeSelectionText, harnessSelection, licensePicke
 import { licenseListText, readLicenseChoice } from '../license-choice.js';
 import { effectiveMeta } from '../../gateway/run.js';
 import { channelMode, modeSettingsPatch, canManage, isAuthorized, networkLabel } from '../../gateway/modes.js';
-import { getThreadEngine, getThreadModel, getThreadEffort, getThreadLicensePool, resolveThreadEngine } from '../../gateway/thread-engine.js';
+import { getThreadEngine, getThreadModel, getThreadEffort, getThreadLicensePool, resolveThreadEngine, threadRuntimeRows } from '../../gateway/thread-engine.js';
 import { getSessionEngine } from '../../gateway/sessions.js';
 import { RUNTIME_DEFAULT_VALUE, RUNTIME_FIELDS, nextRuntimeTriple, runtimeSettingsPatch } from '../../gateway/settings/runtime.ts';
 import { assertCurrentAuthorized, channelRuntimePatch, prepareChannelRuntime, runtimeChanges, storeThreadRuntime } from './settings-door.ts';
@@ -560,6 +560,9 @@ async function applyThreadRuntime(ctx, data, input) {
     const [engine, model, effort, pool] = await Promise.all([
       getThreadEngine(ctx.entry.slug, session), getThreadModel(ctx.entry.slug, session), getThreadEffort(ctx.entry.slug, session), getThreadLicensePool(ctx.entry.slug, session),
     ]);
+    // The same rows as they are stored, further licenses included: a pin whose license was since
+    // removed reads as no pin above, and is still the row the write below replaces.
+    const stored = threadRuntimeRows(ctx.entry.slug, session);
     const latest = await ctx.authorize(); assertCurrentAuthorized(latest);
     const locked = false, own = ownThread(engine, model, effort, pool);
     assertRuntimeBaseline(ctx, 'thread', own, locked);
@@ -571,7 +574,7 @@ async function applyThreadRuntime(ctx, data, input) {
     const next = combinedRuntimeSelection(data, 'thread', latest.meta, inheritedEngine, selection.engine);
     await admitSelection(next, latest.meta, ctx.channelId);
     // The settings layer writes the rows; one that finds other rows than the card showed refuses.
-    await storeThreadRuntime(ctx, { meta: effectiveMeta(latest.meta), changes: runtimeChanges({ ...next, licensePool: selection.licensePool }), expected: { engine, model, effort } });
+    await storeThreadRuntime(ctx, { meta: effectiveMeta(latest.meta), changes: runtimeChanges({ ...next, licensePool: selection.licensePool }), expected: stored });
   } finally { release(); }
 }
 

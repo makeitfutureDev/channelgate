@@ -132,10 +132,11 @@ function refusalError(refusal: SettingRefusal, scope: SettingScope, refused: { e
 
 /**
  * Store one session's runtime. `meta` is the conversation as the engine resolved it for this
- * write; `expected` the rows the card showed, when it showed them: a write that finds others is
- * refused in the store's own words. Throws the refusal.
+ * write; `expected` the session's four rows as stored when the engine read them for this Apply
+ * (the further licenses included): a write that finds others is refused, in this card's words.
+ * Throws the refusal.
  */
-export async function storeThreadRuntime(ctx: SettingsDoorContext, change: { meta: ChannelSettings; changes: SettingChange[]; expected?: { engine: string; model: string; effort: string } }): Promise<void> {
+export async function storeThreadRuntime(ctx: SettingsDoorContext, change: { meta: ChannelSettings; changes: SettingChange[]; expected?: { engine: string; licensePool: string; model: string; effort: string } }): Promise<void> {
   const { door, refused } = admittedDoor(ctx);
   const result = await changeSettings({
     scope: "thread",
