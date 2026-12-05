@@ -136,16 +136,16 @@ archived Airtable base is not written to); none has been written.
 16. **Removed license.** Pin a thread to *Work*, remove that license in the admin dashboard,
     then A: "@bot /model <a model>" and "@bot /license default" in that thread. Pass: both are
     saved (before: "Thread settings changed. Reopen General …").
-18. **Settings opens while a provider is slow (engine-independent: no turn runs; once per chat
-    system).** On the testing gateway add a license whose model listing cannot answer (an
-    OpenAI-compatible provider with an unreachable base URL), make it a test conversation's
-    default, restart the gateway, then open **Settings** from a reply (Slack) and send
-    `/settings` (Teams, Google Chat). Pass: the modal or card opens at once on the first try,
-    offering that license's stored model list; the gateway log has one
-    `[models] … discovery failed` line and no `expired_trigger_id`.
 17. **Audit.** After cases 1 to 7: Audit shows only `thread_setting_changed` and
     `channel_meta_changed` rows for these changes, and no `thread_runtime_updated` or
     `channel_runtime_updated` row dated after the update.
+18. **Settings opens while a provider is slow (engine-independent: no turn runs; once per chat
+    system).** On the testing gateway add a license whose model listing cannot answer (an
+    OpenAI-compatible provider with an unreachable base URL), make it a test conversation's
+    default without restarting, then open **Settings** from a reply (Slack) and send
+    `/settings` (Teams, Google Chat); repeat the first open more than six hours later. Pass:
+    the modal or card opens at once on the first try each time, offering that license's
+    stored model list, and the gateway log has no `expired_trigger_id`.
 
 ## The admin dashboard changes what a conversation runs on through the settings layer (0.7.1, 2026-12-05)
 
