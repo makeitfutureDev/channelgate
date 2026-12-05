@@ -39,7 +39,7 @@ export interface RunSeams {
   resolveRuntime(slug: string, meta: Meta, options: { isAdminAuthor: boolean }): RunTarget;
   applyRunOverrides(meta: Meta, overrides: RunOverrides | null): Meta;
   decideThreadEngine(input: { requested: string; sessionEngine: string; isNew: boolean; explicit: boolean }): { engine: string; switch: boolean };
-  mayEscalate(input: { meta: Meta; isAdminAuthor: boolean; untrustedPrincipal: boolean; origin: string; sudoSchedule: boolean }): boolean;
+  mayEscalate(input: { meta: Meta; isAdminAuthor: boolean; untrustedPrincipal: boolean; origin: string; sudoSchedule: boolean; channelId: string }): boolean;
   adminUnattendedTier(input: { meta: Meta; isAdminAuthor: boolean; untrustedPrincipal: boolean; dangerouslySkip: boolean }): boolean;
   homeGuardRequired(input: { target: RunTarget; dangerouslySkip: boolean; adminUnattended: boolean }): boolean;
   egressLabel(target: RunTarget, isolated: boolean): string;

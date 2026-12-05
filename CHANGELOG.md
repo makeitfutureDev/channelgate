@@ -2,6 +2,14 @@
 
 ## 0.7.1 — in development
 
+- Changed (security): which turns may run with the permission bypass is decided once in the core
+  from the run's origin and a new platform capability, `authorProof` (`src/gateway/author-proof.ts`):
+  only a chat system whose events arrive over a connection the daemon dialled (Slack Socket Mode)
+  declares one. Behaviour is unchanged on every chat system: on Microsoft Teams and Google Chat an
+  organization admin's own turn in an Admin-mode conversation still runs without tool-permission
+  cards at the admin tier and without the bypass flag, a recorded limit because neither proves who
+  typed a message as strongly as Slack does (see FEATURES). New: a Slack turn aimed at a Teams or
+  Google Chat conversation can no longer escalate.
 - Changed (admin dashboard): the conversation editor refuses an effort the chosen model does not
   take (`effort "none" is not supported by the selected Codex model`); such a pairing used to be
   stored and ignored when the conversation ran. With a model chosen the editor already offers

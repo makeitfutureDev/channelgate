@@ -8,9 +8,12 @@ import { logEvent } from "../../util/logger.js";
 import type { AfterIntegrations, AfterPosture, Meta, PostureFacts } from "./types.ts";
 
 export async function resolvePosture(ctx: AfterIntegrations): Promise<PostureFacts> {
-  const { origin, overrides, engine, target, authorIsAdmin, rankUntrusted, sudoSchedule, clean, userSkills, settingsFile, adminSettingsFile, seams } = ctx;
+  const { origin, channelId, overrides, engine, target, authorIsAdmin, rankUntrusted, sudoSchedule, clean, userSkills, settingsFile, adminSettingsFile, seams } = ctx;
   let meta: Meta = ctx.meta;
-  const dangerouslySkip = seams.mayEscalate({ meta, isAdminAuthor: authorIsAdmin, untrustedPrincipal: rankUntrusted, origin, sudoSchedule });
+  // `authorIsAdmin` is this author id's own store record, read for this spawn (the integrations
+  // stage). The origin, the conversation's chat system and that chat system's declared proof of who
+  // typed a message decide whether the run may escalate at all (gateway/author-proof.ts).
+  const dangerouslySkip = seams.mayEscalate({ meta, isAdminAuthor: authorIsAdmin, untrustedPrincipal: rankUntrusted, origin, sudoSchedule, channelId });
   // Admin outranks auto: a non-escalated run whose STORED author is an admin in an adminMode
   // channel runs at the AUTO tier (writable work folder, auto-approved permission prompts)
   // instead of the read floor. This covers every daemon origin — background agents, their

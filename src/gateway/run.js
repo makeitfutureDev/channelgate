@@ -623,32 +623,41 @@ export function applyRunOverrides(meta, overrides) {
 // this gate could still throw mid-turn at validateRunContext, after side effects.
 import { RUN_ORIGINS } from "../engines/contract.js";
 import { INTERACTIVE_ORIGINS, ESCALATABLE_ORIGINS as ESCALATABLE_ORIGIN_LIST, runTaskKindOf } from "./origins.ts";
+import { originMayEscalate } from "./author-proof.ts";
 export { RUN_ORIGINS };
 
-// The origins that may escalate: a live Slack turn, authored by a Slack-authenticated human who is
+// The origins that may escalate: a chat system's own foreground turn, authored by a person who is
 // watching it run, and a live HTTP run API turn, whose key is an admin credential (it escalates only
 // as the API principal — never as an author the request names; see runMessage). Everything
 // daemon-triggered (schedule/background/continuation/recovery/diagnosis) fires a prompt persisted
 // earlier — injected content during an admin's turn must not become a silent full-machine run later.
-// Google Chat and Teams turns are deliberately NOT here. Both are authored by an authenticated
-// human, but escalation's other half is an interactive permission prompt the author can answer, and
-// neither surface has one wired yet (src/platforms/ingest.js). An admin-mode channel on those
-// surfaces therefore runs at the folder's allowlist like everyone else, which fails closed. This
-// set gains a platform when that platform gains an approval UI — never before.
+// A delegated or voice-dispatched turn and a provider-started one are not here either.
+// Being in this set is necessary, not sufficient: a chat system's foreground turn escalates only
+// where that chat system declares a proof of WHO typed a message strong enough to stand behind the
+// bypass (author-proof.ts; contract.js `authorProof`). Slack's Socket Mode connection is that
+// proof. Teams and Google Chat declare none (their adapters say why), so an Admin-mode conversation
+// there runs an admin's own turn at the admin tier below — prompts answered without a card — and
+// everyone else's at the folder's allowlist with approval cards.
 // The set itself is a view of the origin table (gateway/origins.ts, the `escalatable` fact).
 export const ESCALATABLE_ORIGINS = new Set(ESCALATABLE_ORIGIN_LIST);
 
-// Escalation (--dangerously-skip-permissions + the bypass-allowing settings variant) requires a
-// foreground origin (or separately validated explicit sudo schedule), adminMode and an admin
-// author. An ordinary unattended run never gains bypass from a stored sudoMode field. Refused for
-// untrustedPrincipal: we never authenticated the author's rank. Slack does that for us; the HTTP
-// run API authenticates its admin KEY, which ranks as the API principal, never as the `author` the
-// request body names.
+// Escalation (--dangerously-skip-permissions + the bypass-allowing settings variant) requires an
+// origin that may escalate (originMayEscalate, or a separately validated explicit sudo schedule),
+// adminMode and an admin author. An ordinary unattended run never gains bypass from a stored
+// sudoMode field. Refused for untrustedPrincipal: we never authenticated the author's rank. A chat
+// system's declared author proof does that for us; the HTTP run API authenticates its admin KEY,
+// which ranks as the API principal, never as the `author` the request body names.
+//
+// `channelId` binds a foreground origin to a conversation of its own chat system. The caller reads
+// `isAdminAuthor` from the store for THIS turn's author id at THIS spawn: an account linked to an
+// admin's on another chat system has its own record and its own rank. `authorProofOf` replaces the
+// declaration reader in tests only.
 //
 // Refused runs still work — they use the folder's permission allowlist like every other run.
 // Unknown/missing origin fails closed here as a second layer even though runMessage already threw.
-export function mayEscalate({ meta = {}, isAdminAuthor = false, untrustedPrincipal = false, origin = "", sudoSchedule = false } = {}) {
-  const eligibleOrigin = ESCALATABLE_ORIGINS.has(origin) || (origin === "schedule" && sudoSchedule && hasSudoRuntimeAuthority(meta));
+export function mayEscalate({ meta = {}, isAdminAuthor = false, untrustedPrincipal = false, origin = "", sudoSchedule = false, channelId = "", authorProofOf = undefined } = {}) {
+  const eligibleOrigin = originMayEscalate({ origin, channelId, ...(authorProofOf ? { authorProofOf } : {}) })
+    || (origin === "schedule" && sudoSchedule && hasSudoRuntimeAuthority(meta));
   return eligibleOrigin && Boolean(meta.adminMode) && Boolean(isAdminAuthor) && !untrustedPrincipal;
 }
 

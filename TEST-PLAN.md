@@ -1,5 +1,80 @@
 # ChannelGate — Test Plan
 
+## Admin turns on every chat system (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/author-proof.test.ts test/admin-turn-spawn-flags.test.ts test/admin-turn-approval-cards.test.ts test/origin-tables.test.ts test/run-escalation.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `author-proof`: `authorProof` is a closed, static capability (`"none"` | `"connection"`,
+  undeclared = `"none"`, never a live capability; any other value refuses to register the
+  adapter); only Slack declares `"connection"`. Every chat system's foreground origin is
+  escalatable in the origin table and no schedule, background agent, agent mail, continuation,
+  recovery, diagnosis, memory review, SSH session, delegated (`dm_request`), voice-dispatched or
+  meeting-transcript origin is. The full matrix origin x chat system's conversation x admin x
+  Admin mode x unvouched: only a Slack admin's own turn in a Slack conversation and the run API
+  key escalate. Under every possible declaration only `"connection"` escalates; a reader that
+  throws declares nothing; a foreground origin counts only in its own chat system's
+  conversations; the sudo schedule exception is unchanged. Teams and Google Chat admins get the
+  admin tier, members and unvouched runs do not.
+- [x] `admin-turn-spawn-flags` (real turns through `runMessage`, a fake container backend and
+  the fake `claude` / `codex` CLIs, argv and `run_config` read back): in an Admin-mode
+  conversation a Slack admin's Claude turn gets `--dangerously-skip-permissions` and no
+  `--permission-prompt-tool`, a Codex turn `--dangerously-bypass-approvals-and-sandbox` with
+  `approval_policy="never"`; a Teams or Google Chat admin's turn gets no bypass flag, Claude routes
+  prompts to `mcp__gateway__permission_prompt`, Codex gets `approval_policy="on-request"`,
+  `approvals_reviewer="auto_review"` and `--sandbox danger-full-access`, `run_config` says
+  `adminUnattended: true, autoMode: true`; a member on every chat system gets neither. Outside
+  Admin mode nobody does. A demoted author's next turn and its restart replay (`recovery`) do
+  not escalate, and a replay never does even for a current admin. A Teams or Google Chat account
+  linked to a Slack admin, and a Slack account linked to a Teams admin, have only their own
+  rank. An unvouched run naming an admin and a meeting-transcript summary get neither. Slack's
+  origin aimed at a Teams or Google Chat conversation does not escalate.
+- [x] `admin-turn-approval-cards`: on Teams and Google Chat, the admin's own permission prompt in
+  an Admin-mode conversation is answered without a card; a demoted admin's next prompt posts a
+  card; a member's prompt posts a card (also when the member's run claims the admin tier's
+  posture), a stranger's or forged click decides nothing, two concurrent clicks decide once and a
+  later click is refused.
+- [x] Unchanged and passing: `origin-tables` (the escalatable view now lists the two foreground
+  origins; which origins actually escalate is unchanged), `run-escalation`,
+  `runtime-integration-run`, `unvouched-run-standing`, `platform-approvals`, `platforms` and every
+  other test that imports a changed module.
+
+Live acceptance (not yet executed). Run every case once with the conversation on Claude Code and
+once on Codex. Fixtures: a Slack test channel, a Microsoft Teams test channel and a Google Chat
+test space, each with the bot added, set to **Admin** mode with Auto off, network on, and no
+remembered tool approvals; organization admin A signed in on all three chat systems with an
+account that is itself an admin on each; approved member B on all three; the admin dashboard
+open on Audit (`run_config`). The request below uses a web fetch, which Admin mode does not
+pre-allow; if Claude does not ask about it, name another tool the conversation does not pre-allow
+(a request Claude never asks about proves nothing). Codex has no permission card: on Codex each
+case is judged on `run_config` and on the command line facts it records.
+
+1. Slack, A: "@bot fetch https://example.com and tell me its page title." Pass: the title comes
+   back, no permission card appears, `run_config` for the turn shows `dangerouslySkip: true`.
+2. Teams, A: the same request. Pass: the title comes back and no permission card appears in the
+   thread; `run_config` shows `dangerouslySkip: false`, `adminUnattended: true`, `autoMode: true`
+   (Codex: `codexAutoApprove: true`).
+3. Google Chat, A: the same request, once on the HTTP endpoint connection and once on the Pub/Sub
+   connection. Pass: as case 2.
+4. Teams and Google Chat (HTTP endpoint), B in the same conversation: the same request. Pass with
+   Claude Code: a permission card appears in the thread; B approves it once and the title comes
+   back; a second click on the same card says it was already handled. With Codex: no card,
+   `run_config` shows `adminUnattended: false`, `autoMode: false`.
+5. Teams: an organization admin removes the admin role from A's Teams account only (Users page),
+   then A repeats case 2. Pass: as case 4 for B. Restore the role afterwards.
+6. Teams: link B's Teams account to A's Slack account (Users page, Activity identities); B
+   repeats case 4. Pass: as case 4: a link lends no rank.
+7. Slack, A: start a long request, then restart the test gateway while it runs. Pass: the
+   recovered turn's `run_config` has origin `recovery` and `dangerouslySkip: false`.
+
+Pass rule: every case passes on Claude Code and on Codex, on every chat system it names.
+
+QA registry: owed (cases 1 to 7, for Claude Code and Codex, on each chat system named).
+
 ## The admin dashboard changes what a conversation runs on through the settings layer (0.7.1, 2026-12-05)
 
 Automated:
