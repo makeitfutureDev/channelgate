@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
@@ -27,6 +27,8 @@ test("a running Slack turn survives active dashboard and UI release publication,
     cpSync(path.join(here, file), target, { recursive: true });
   }
   symlinkSync(path.dirname(path.dirname(require.resolve("typescript/package.json"))), path.join(repo, "node_modules"));
+  // The boot commit has no versioned release: the checkout's own (empty) one is left out.
+  rmSync(path.join(repo, "public/ui"), { recursive: true, force: true });
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   git("init", "-qb", "deployment");
   git("config", "user.email", "test@example.invalid"); git("config", "user.name", "Fixture");

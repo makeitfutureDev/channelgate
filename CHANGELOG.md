@@ -51,6 +51,11 @@
   sources, page declarations and their browser tests, refuses a lower security epoch, and
   verifies every published file by fetching it back; `scripts/check-ui-only.mjs <base>` tells
   whether a commit qualifies. No pages ship yet.
+- Contributors: dashboard pages are built with `npm run build:ui` from TypeScript under `ui/` into
+  `public/ui` with a generated `release.json`; `npm run check:types` fails on a stale build and
+  `npm run check:static` validates the release and enforces the dashboard boundary
+  (CONTRIBUTING.md, "Dashboard pages"). The checkout ships an empty release, so health's
+  `uiView.revision` is set; no pages change.
 - Changed: a conversation keeps one list of selected catalog connections ("Cloud MCP") for every
   harness, instead of one for Claude Code and another for Codex. A record that still has both
   lists reads as their union and is stored as one list on its next write, whichever writer it

@@ -3170,6 +3170,15 @@ would lower the security epoch, and after publishing fetches every file back fro
 and rolls back unless their revision matches. `node scripts/check-ui-only.mjs <base>` tells
 whether a commit qualifies. No pages ship yet; Activity and the admin dashboard are unchanged.
 
+The release is built, never hand-written: `npm run build:ui` compiles the TypeScript under `ui/`
+into `public/ui` and generates `release.json` from each page's `<view>.page.json` and
+`ui/security.json`, listing each page's stylesheets from its static imports. `npm run
+check:types` fails when the committed release is stale, and `npm run check:static` checks the
+release with the gateway's own validator and enforces the dashboard boundary: the server never
+imports the dashboard, release modules load only each other, and they use no HTML string sink,
+worker, browser storage or chat-system name (CONTRIBUTING.md lists the rules). The gateway's own
+checkout now carries an empty release, so `uiView.revision` is set while no pages ship.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.
