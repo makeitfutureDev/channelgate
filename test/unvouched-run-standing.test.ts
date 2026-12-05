@@ -246,7 +246,10 @@ test("a rejected capability keeps its tool list, and every call names why it was
   await client.connect(clientSide);
   try {
     const names: string[] = (await client.listTools()).tools.map((tool: { name: string }) => tool.name);
-    assert.ok(names.length > 100 && names.includes("create_schedule") && names.includes("set_channel_network"), `the full list, not a reduced one (${names.length})`);
+    // The full surface as a caller with no standing is offered it (manager and admin tools are
+    // listed only for managers and admins), not the delivered agent message's reduced one.
+    assert.ok(names.length > 60 && names.includes("create_schedule") && names.includes("update_channel_memory"), `the full surface, not the reduced one (${names.length})`);
+    assert.ok(!names.includes("set_channel_network"), "a manager tool is not listed for a caller with no standing; called by name it still answers below");
     for (const [name, args] of [["create_schedule", { cron: "0 9 * * *", prompt: "x" }], ["set_channel_network", { enabled: true }], ["update_channel_memory", { action: "add", text: "x" }]] as const) {
       const result = await client.callTool({ name, arguments: args });
       assert.match(textOf(result), /Gateway capability rejected \(.+\)\. Start a fresh run and try again\./, name);
@@ -376,8 +379,13 @@ for (const engine of ENGINES) {
   // The second layer: were the surface ever restored, the gate and the handlers still see nobody.
   test(`${engine}: with the full surface forced back, every admin-, manager- and worker-gated tool still refuses an unvouched run`, async () => {
     const run = await connect(await transcriptClaims(ADMIN_ORGANIZER, engine), { ctxOverride: { toolset: "full" } });
+    // The list a caller is offered hides admin and manager tools from a run with no standing, so
+    // the tools to call BY NAME come from an admin's list: hiding must never be the only refusal.
+    const admin = await connect({ channelId, slug, authorId: ADMIN, threadKey: "group:hdr", origin: "msteams_foreground", engine, principalTrusted: true, toolset: "" });
     try {
-      const tools = new Map<string, { name: string; inputSchema?: Record<string, any> }>((await run.tools()).map((tool: { name: string }) => [tool.name, tool]));
+      const tools = new Map<string, { name: string; inputSchema?: Record<string, any> }>((await admin.tools()).map((tool: { name: string }) => [tool.name, tool]));
+      const offered = new Set<string>((await run.tools()).map((tool: { name: string }) => tool.name));
+      assert.ok(!offered.has("restart_gateway") && !offered.has("set_channel_network"), "an unvouched run is offered no admin or manager tool even on the full surface");
       const gate: Map<string, unknown> = buildControlPlane(run.ctx);
       const baseline = await snapshot(slug, channelId);
       const tiers: Record<string, RegExp> = {
@@ -402,7 +410,7 @@ for (const engine of ENGINES) {
       assert.ok(seen.admin >= 20 && seen.manage >= 8 && seen.worker >= 2, `the gate refused at every tier: ${JSON.stringify(seen)}`);
       assert.equal(await snapshot(slug, channelId), baseline, "nothing changed");
       assert.deepEqual(run.ipc, [], "no approval card was asked for");
-    } finally { await run.close(); }
+    } finally { await run.close(); await admin.close(); }
   });
 }
 
