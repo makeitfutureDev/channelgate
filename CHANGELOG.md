@@ -2,6 +2,14 @@
 
 ## 0.7.1 — in development
 
+- Internal (tests): `npm run test:browser` runs the page tests that drive a real Chromium
+  (`scripts/run-browser-tests.ts`; 59 files that every other run skipped, because nothing set
+  `CG_BROWSER_MODULE`). It finds Playwright and Chromium, fails in one line when either is
+  missing, and CI runs it in a new `browser` job with the Playwright version pinned in
+  `containers/versions.json`. Two page tests that had gone stale unnoticed were corrected: the
+  Activity test that expected a stored Done to hide running work (the rule changed on
+  2026-11-28), and the API page test that rejected a sentence the protocol hardening added to
+  the reference. `npm run test:live-container` now includes `test/session-carry.live.test.js`.
 - Changed (admin dashboard): the conversation editor refuses an effort the chosen model does not
   take (`effort "none" is not supported by the selected Codex model`); such a pairing used to be
   stored and ignored when the conversation ran. With a model chosen the editor already offers

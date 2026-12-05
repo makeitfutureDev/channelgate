@@ -344,9 +344,12 @@ node scripts/run-tests.mjs test/activity-thread-settings.test.ts test/settings-a
   1100 and below the row shows Open, Done and More; on a phone the unfolded strip shows
   **Settings** with its label and the page does not scroll sideways; the panel opens centred
   (460px on desktop, 358px on a 390px phone) with no overflow, a harness change reloads the
-  lists, and the page logs no error. One test of `activity-reuse-browser` times out on this
+  lists, and the page logs no error. One test of `activity-reuse-browser` timed out on this
   branch and equally on `release/0.7.3` without it ("mobile Activity preserves Done counts
-  through durable worker events without reload"): it does not touch the row actions.
+  through durable worker events without reload"): it did not touch the row actions. It still
+  described the rule from before 2026-11-28 (a stored Done hid running work) and was rewritten
+  on 2026-12-05 to the shipped one: a Done thread counts as Working, then Waiting, while its
+  run is live, and the stored Done returns when the run ends, with no reload.
 - [ ] Not seen in a browser: the dark theme, a call-less page (voice calls off), keyboard
   reach of the panel's selects, and a thread with a license list (covered by the scripted page
   only).
@@ -13826,8 +13829,16 @@ Automated regression: `test/sudo-thread.test.js` (incl. the 🔓 Sudo off button
 
 ## Browser acceptance runner
 
-Browser test files intentionally skip unless `CG_BROWSER_MODULE` points at a compatible Playwright
-module. In the shipped ChannelGate container image, use the pinned global module and bundled browser
+Browser test files intentionally skip in `npm test` unless `CG_BROWSER_MODULE` points at a
+compatible Playwright module. `npm run test:browser` (`scripts/run-browser-tests.ts`, since
+2026-12-05) runs all of them, or the files named after it, through `scripts/run-tests.mjs`: it
+uses `CG_BROWSER_MODULE` and `CG_BROWSER_EXECUTABLE` when set, otherwise the `playwright`
+installed in the checkout or globally and the Chromium it downloaded, says when the module is not
+the version pinned in `containers/versions.json`, and exits non-zero in one line when it finds no
+module or no browser. CI runs it in the `browser` job with the pinned version on every push and
+pull request (`test/run-browser-tests.test.ts` covers the lookup and the refusal).
+
+In the shipped ChannelGate container image, use the pinned global module and bundled browser
 cache—not an arbitrary `~/.npm/_npx` copy:
 
 ```sh

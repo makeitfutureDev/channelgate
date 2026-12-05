@@ -182,7 +182,7 @@ test("Activity group order works on desktop and mobile and persists for only its
   }
 });
 
-test("mobile Activity preserves Done counts through durable worker events without reload", { skip: !process.env.CG_BROWSER_MODULE, timeout: 30_000 }, async (t) => {
+test("mobile Activity counts a stored Done as live work while it runs and restores it through durable worker events without reload", { skip: !process.env.CG_BROWSER_MODULE, timeout: 30_000 }, async (t) => {
   resetActivityStateForTests();
   for (const table of ["slack_threads", "sessions", "channels", "channel_meta", "active_runs", "bg_jobs", "question_requests", "approval_requests", "followup_threads", "followup_done", "thread_overrides"]) getDb().exec(`DELETE FROM ${table}`);
   await setUser("UACTIVITYBROWSER", { approved: true, isAdmin: false });
@@ -232,9 +232,11 @@ test("mobile Activity preserves Done counts through durable worker events withou
   };
   for (const engine of ["claude", "codex"]) {
     const run = { channelId: "C_ACTIVITY", slug: entry.slug, threadKey: root.ts, engine, authorId: root.user };
+    // Live work outranks a stored Done (a running thread is never Done): the row leaves the Done
+    // view and counts as Working, then Waiting, and the stored Done returns when the work stops.
     await runtimeEvent(() => recordActiveRun("mobile-worker", run));
-    await page.locator("#summary").filter({ hasText: "0 visible · 1 done · 0 later · 0 working · 0 waiting" }).waitFor();
-    assert.equal(await page.locator("tbody tr .pill").innerText(), "Done");
+    await page.locator("#summary").filter({ hasText: "1 visible · 0 done · 0 later · 1 working · 0 waiting" }).waitFor();
+    assert.equal(await page.locator("tbody tr .pill").count(), 0);
     if (engine === "claude" && process.env.CG_ACTIVITY_SCREENSHOT) {
       await page.screenshot({ path: process.env.CG_ACTIVITY_SCREENSHOT, fullPage: true });
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -243,10 +245,11 @@ test("mobile Activity preserves Done counts through durable worker events withou
       await page.setViewportSize({ width: 390, height: 844 });
     }
     await runtimeEvent(() => recordActiveRun("mobile-worker", { ...run, awaitingChoice: true }));
-    await page.locator("#summary").filter({ hasText: "0 visible · 1 done · 0 later · 0 working · 0 waiting" }).waitFor();
-    assert.equal(await page.locator("tbody tr .pill").innerText(), "Done");
+    await page.locator("#summary").filter({ hasText: "1 visible · 0 done · 0 later · 0 working · 1 waiting" }).waitFor();
+    assert.equal(await page.locator("tbody tr .pill").count(), 0);
     await runtimeEvent(() => clearActiveRun("mobile-worker"));
     await page.locator("#summary").filter({ hasText: "0 visible · 1 done · 0 later · 0 working · 0 waiting" }).waitFor();
+    assert.equal(await page.locator("tbody tr .pill").innerText(), "Done");
     assert.equal(page.url(), sessionUrl);
   }
   assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true);

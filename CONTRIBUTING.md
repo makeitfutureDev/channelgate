@@ -59,6 +59,7 @@ already shipped.
 ```bash
 npm test                   # full node:test suite (test/*.test.js)
 npm run test:coverage      # the same suite with the enforced coverage floors — what CI runs
+npm run test:browser       # the page tests in a real Chromium (needs Playwright; CI installs the pinned one)
 npm run check:static       # syntax, undeclared identifiers, whitespace, no new import of a chat system from outside it, the four shrinking counts
 npm run secret-scan        # dependency-free credential scan over tracked files
 npm run check:dco -- origin/beta..HEAD  # every development commit carries a sign-off trailer
@@ -67,6 +68,15 @@ npm run check:dco -- origin/beta..HEAD  # every development commit carries a sig
 `npm run test:security-coverage` enforces the extra coverage floors on the security-critical
 modules; run it when you touch authorization, confinement, secrets, or the admin API. A single file
 runs with `node --test test/<name>.test.js`.
+
+The page tests (admin dashboard, Activity, sign-in) are gated on `CG_BROWSER_MODULE` and skip in
+`npm test`. `npm run test:browser` runs them: it takes `CG_BROWSER_MODULE` (Playwright's
+`index.mjs`) and `CG_BROWSER_EXECUTABLE` (a Chromium) when set, and otherwise looks for a
+`playwright` installed in the checkout or globally and for the Chromium it downloaded. Playwright
+is not a dependency: install the version pinned in `containers/versions.json`
+(`npm install --no-save playwright@<version> && npx playwright install chromium`). With nothing
+found the command fails in one line; it never skips. Name files after the command to run only
+those.
 
 Tests must leave no scratch directories behind. Create temp directories with `tempDir(prefix)` from
 `test/helpers.js` (never a bare `mkdtempSync(path.join(os.tmpdir(), …))`) — it registers them for an
