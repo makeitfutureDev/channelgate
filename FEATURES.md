@@ -15,9 +15,12 @@
 - **Now for three chat toolkits.** Which calls are membership changes, and what the card shows of
   each, is one table (`src/mcp/composio-chat-toolkits.ts`) with a row per Composio toolkit:
   Slack (the patterns it has always had), Microsoft Teams (`microsoft_teams`: add a team, chat or
-  channel member, bulk add, create a chat, channel or team, create a team from a group) and
-  Google Chat (`google_chat`: create a member, set up a space, create a space). Matching is by
-  name pattern, as for Slack, so a renamed or new action of the same kind is still asked about.
+  channel member, bulk add, create a chat, channel or team, create a team from a group, clone a
+  team) and Google Chat (`google_chat`: create a member, set up a space, create a space). Matching
+  is by name pattern, as for Slack, so a renamed or new action of the same kind is still asked
+  about. The rule covers these chat toolkits only: a directory or group toolkit that adds someone
+  to the Microsoft 365 or Google group behind a team or space (for example
+  `MICROSOFT_365_ADD_GROUP_MEMBER`) is not asked about.
 - **The card** ("Approve connector access change", **Approve once** / **Deny**) names the
   connection, each action with its target, members, roles and account in the toolkit's own
   argument names (member entries shown as their exact JSON; Google Chat's `useAdminAccess` and

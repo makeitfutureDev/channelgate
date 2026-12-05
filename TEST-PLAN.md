@@ -11,8 +11,8 @@ npm run check:types && npm run check:static
 
 - [x] `composio-chat-toolkits`: the table has one row per chat toolkit (Slack, `microsoft_teams`,
   `google_chat`); every membership action of each toolkit (names and arguments as in Composio's
-  catalog, checked 2026-12-05) is that row, and its reads, posts, removals and role changes are
-  no row; pattern matching catches renamed actions and leaves other apps' look-alikes alone.
+  catalog, checked 2026-12-05, including `MICROSOFT_TEAMS_CLONE_TEAM`) is that row, and its
+  reads, posts, removals and role changes are no row; pattern matching catches renamed actions and leaves other apps' look-alikes alone.
   Slack is compared with the code before the table over a generated corpus of names and a corpus
   of requests through three identities: the same names are asked about and the card text and
   every refusal are byte for byte the same. Each toolkit × both identities × direct and batched:

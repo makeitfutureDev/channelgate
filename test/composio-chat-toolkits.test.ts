@@ -54,6 +54,7 @@ const MEMBERSHIP: Record<string, Record<string, Args>> = {
     MICROSOFT_TEAMS_CREATE_GROUP_TEAM_CHANNEL: { group_id: "GROUP-1", display_name: "Plans", membership_type: "standard" },
     MICROSOFT_TEAMS_CREATE_TEAM: { displayName: "Project X", visibility: "private", members: [{ user_odata_bind: "https://graph.microsoft.com/v1.0/users('guest-1')", roles: ["owner"], odata_type: "#microsoft.graph.aadUserConversationMember" }] },
     MICROSOFT_TEAMS_CREATE_TEAM_FROM_GROUP: { group_id: "GROUP-1" },
+    MICROSOFT_TEAMS_CLONE_TEAM: { team_id: "TEAM-1", displayName: "Project X copy", mailNickname: "projectxcopy", partsToClone: "apps,tabs,settings,channels,members", visibility: "private" },
   },
   google_chat: {
     GOOGLE_CHAT_CREATE_MEMBER: { parent: "spaces/TARGET", member: { name: "users/123", type: "HUMAN" }, useAdminAccess: true },
@@ -285,6 +286,10 @@ test("the card shows where, who and with what rights, in the toolkit's own argum
   // The toolkit takes this one's members as JSON text: the text itself is shown, not a reading of it.
   assert.equal(teams("MICROSOFT_TEAMS_CREATE_CHANNEL"), `MICROSOFT_TEAMS_CREATE_CHANNEL: team_id=TEAM-1; name=Private plans; membership_type=private; members=${MEMBERSHIP.microsoft_teams.MICROSOFT_TEAMS_CREATE_CHANNEL.members}`);
   assert.equal(teams("MICROSOFT_TEAMS_CREATE_TEAM_FROM_GROUP"), "MICROSOFT_TEAMS_CREATE_TEAM_FROM_GROUP: group_id=GROUP-1");
+  // A clone copies the source team's members unless partsToClone leaves them out: asked either way.
+  assert.equal(teams("MICROSOFT_TEAMS_CLONE_TEAM"), "MICROSOFT_TEAMS_CLONE_TEAM: team_id=TEAM-1; displayName=Project X copy; mailNickname=projectxcopy; partsToClone=apps,tabs,settings,channels,members; visibility=private");
+  assert.equal(composioApprovalDetails({ name: "MICROSOFT_TEAMS_CLONE_TEAM", arguments: { team_id: "TEAM-1", displayName: "x", mailNickname: "x" } }, "composio-agent")!.split("\n")[1],
+    "MICROSOFT_TEAMS_CLONE_TEAM: team_id=TEAM-1; displayName=x; mailNickname=x");
   const chat = (name: string, args = MEMBERSHIP.google_chat[name]) => composioApprovalDetails({ name, arguments: args }, "composio-agent")!.split("\n")[1];
   assert.equal(chat("GOOGLE_CHAT_CREATE_MEMBER"), "GOOGLE_CHAT_CREATE_MEMBER: parent=spaces/TARGET; member={\"name\":\"users/123\",\"type\":\"HUMAN\"}; useAdminAccess=true");
   assert.equal(chat("GOOGLE_CHAT_CREATE_MEMBER", { parent: "spaces/TARGET", groupMember: { name: "groups/all-staff" } }), "GOOGLE_CHAT_CREATE_MEMBER: parent=spaces/TARGET; groupMember={\"name\":\"groups/all-staff\"}");

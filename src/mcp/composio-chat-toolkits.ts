@@ -8,7 +8,9 @@
 // invite, accept, add a member, create or open a conversation) needs a one-use approval card,
 // through either identity. It never asks whether somebody already is a member, so a target the
 // gateway cannot see (another workspace, tenant or space) is asked about like any other. Reads,
-// posts, removals and role changes are not this rule's business.
+// posts, removals and role changes are not this rule's business. Nor are directory and group
+// toolkits (adding someone to a Microsoft 365 or Google group that backs a team or a space): the
+// rule covers the chat toolkits only, and widening it is an owner decision.
 //
 // Tool names: the Slack patterns are the ones this gateway has always matched. The Microsoft Teams
 // and Google Chat names were read from Composio's catalog on 2026-12-05 (toolkits `microsoft_teams`
@@ -62,15 +64,16 @@ export const CHAT_TOOLKITS: readonly ChatToolkit[] = Object.freeze([
   },
   {
     // ADD_TEAM_MEMBER, ADD_TEAM_MEMBERS_BULK, ADD_CHAT_MEMBER, ADD_MEMBER_TO_CHANNEL,
-    // TEAMS_CREATE_CHAT, CREATE_CHANNEL, CREATE_GROUP_TEAM_CHANNEL, CREATE_TEAM, CREATE_TEAM_FROM_GROUP.
+    // TEAMS_CREATE_CHAT, CREATE_CHANNEL, CREATE_GROUP_TEAM_CHANNEL, CREATE_TEAM, CREATE_TEAM_FROM_GROUP,
+    // and CLONE_TEAM, which by default copies the source team's members into the new team.
     toolkit: "microsoft_teams",
     label: "Microsoft Teams membership",
     subject: "Microsoft Teams membership",
     place: "a team, channel or chat",
     fieldWords: "team, channel, chat, user and account fields",
     prefix: /(?:^|_)MICROSOFT_TEAMS_/,
-    membership: [JOINS, /(?:ADD.*(?:USER|MEMBER)|CREATE.*(?:CHANNEL|CHAT|TEAM|CONVERSATION)|OPEN.*(?:CHAT|CONVERSATION))/],
-    fields: ["team_id", "group_id", "channel_id", "chat_id", "name", "display_name", "displayName", "topic", "chatType", "membership_type", "visibility", "user_id", "roles", "account", "connected_account_id"],
+    membership: [JOINS, /(?:ADD.*(?:USER|MEMBER)|(?:CREATE|CLONE).*(?:CHANNEL|CHAT|TEAM|CONVERSATION)|OPEN.*(?:CHAT|CONVERSATION))/],
+    fields: ["team_id", "group_id", "channel_id", "chat_id", "name", "display_name", "displayName", "mailNickname", "partsToClone", "topic", "chatType", "membership_type", "visibility", "user_id", "roles", "account", "connected_account_id"],
     entries: ["members", "values", "channels", "installedApps", "shared_with_teams"],
   },
   {
