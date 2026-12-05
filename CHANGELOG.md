@@ -37,6 +37,14 @@
   `GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED` holding the 23 registered tools that were in neither —
   and the parity test discovers every module under `src/mcp/tools/` instead of a fixed list of 15.
   Which tools Claude Code runs without a prompt is unchanged.
+- Internal (no behavior change): which built-in MCP servers a run receives (the gateway control
+  server, the two Composio identities, the Make toolbox, custom MCP connections) and whether the
+  daemon relays each is now decided once, in `src/gateway/mcp-plan.ts`; the JSON written for
+  Claude Code and the `-c` overrides passed to Codex both encode that plan, and
+  `test/mcp-server-set-parity.test.js` holds the two to the same server names and transports.
+  Both outputs are unchanged for stored configuration. One correction for direct callers: a custom
+  MCP record that fails the store's validation is no longer named in Codex's arguments (the daemon
+  had never registered it, so it could only fail to start).
 - Microsoft Teams and Google Chat: answers there are now followed by the same background memory
   review Slack has. After a delivered answer the reviewer may save what the conversation taught
   and posts "🧠 Memory updated — …" in the thread the answer landed in (Settings → memory review
