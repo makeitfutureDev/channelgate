@@ -50,7 +50,7 @@ let channels = 0;
 async function channelWith(flags: Meta) {
   const channelId = `C_POSTURE_CHAR_${++channels}`;
   const entry = await upsertChannelEntry(channelId, { name: `posture-char-${channels}`, type: "channel", isDM: false });
-  await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId, name: `posture-char-${channels}`, type: "channel", isDM: false }), ...flags });
+  await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId, name: `posture-char-${channels}`, type: "channel", isDM: false, platform: "slack" }), ...flags });
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<{ content: { text: string }[] }>>();
   const ctx = ctxFromClaims({ channelId, slug: entry.slug, authorId: ADMIN, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude", origin: "slack_foreground" });
   registerChannelAdmin({ registerTool: (name: string, _def: unknown, handler: never) => tools.set(name, handler) }, ctx);

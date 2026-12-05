@@ -1,0 +1,186 @@
+// A conversation's posture (mode, Auto, Lean, network, skill model swap), its access settings and
+// its approved harnesses, as the settings layer declares and writes them
+// (src/gateway/settings/posture.ts, access.ts, policy.ts): the whole door matrix, who may change
+// each, and what the one writer of each group stores.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ensureTestEnv } from "./helpers.js";
+import type { DoorContext, SettingDefinition, SettingDoor, SettingRefusal, SettingsChangeResult, SettingValue } from "../src/gateway/settings/types.ts";
+
+ensureTestEnv();
+await import("./fixtures/shipped-model-lists.ts");
+const { SETTINGS, SETTING_DOORS } = await import("../src/gateway/settings/registry.ts");
+const { doorRuleOf } = await import("../src/gateway/settings/authority.ts");
+const { changeSettings, describeSettings } = await import("../src/gateway/settings/service.ts");
+const { POSTURE_SETTINGS } = await import("../src/gateway/settings/posture.ts");
+const { ACCESS_SETTINGS } = await import("../src/gateway/settings/access.ts");
+const { POLICY_SETTINGS } = await import("../src/gateway/settings/policy.ts");
+const { getChannelMeta, patchChannelMeta } = await import("../src/config/store.js");
+const { saveSettings } = await import("../src/config/settings.js");
+const fx = await import("./fixtures/settings-fixture.ts");
+const { PEOPLE, doorOf, person } = fx;
+
+type Loose = Record<string, unknown>;
+const metaOf = async (slug: string) => (await getChannelMeta(slug)) as Loose;
+const patch = patchChannelMeta as unknown as (slug: string, patch: Loose) => Promise<unknown>;
+const refusalOf = (result: SettingsChangeResult): SettingRefusal => {
+  if (!result.ok) return result.refusal;
+  assert.fail(`expected a refusal, got ${JSON.stringify(result)}`);
+};
+const okOf = (result: SettingsChangeResult) => {
+  if (!result.ok) assert.fail(`expected a stored change, got ${JSON.stringify(result.refusal)}`);
+  return result;
+};
+
+saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6-sol" });
+await fx.seedPeople();
+
+// ── The door matrix, as a whole ───────────────────────────────────────────────────────────────
+const summary = (definition: SettingDefinition, door: SettingDoor, from: SettingValue, to: SettingValue): string => {
+  const rule = doorRuleOf(definition, doorOf(door, person(PEOPLE.admin, { origin: "slack_foreground" })), { scope: "channel", from, to });
+  if (rule === "open") return "open";
+  if ("excluded" in rule) return "excluded";
+  if ("card" in rule) return `card:${rule.card}`;
+  return `stricter:${rule.stricter}`;
+};
+
+test("every posture, access and policy setting names what each door does with it", () => {
+  const keys = [...POSTURE_SETTINGS, ...ACCESS_SETTINGS, ...POLICY_SETTINGS].map((definition) => definition.key);
+  for (const key of keys) assert.ok(SETTINGS.get(key), key);
+  const matrix: Record<string, Record<string, string>> = {};
+  for (const key of keys) {
+    const definition = SETTINGS.get(key)!;
+    const sample: [SettingValue, SettingValue] = definition.kind === "toggle" ? [false, true] : definition.key === "posture.mode" ? ["read", "worker"] : ["a", "b"];
+    matrix[key] = Object.fromEntries(SETTING_DOORS.map((door) => [door, summary(definition, door, ...sample)]));
+  }
+  const every = (tool: string, voice = "excluded") => ({ command: "open", menu: "open", activity: "open", admin: "open", voice, tool });
+  assert.deepEqual(matrix, {
+    "posture.mode": every("open"),
+    "posture.auto": every("open"),
+    "posture.lean": every("excluded"),
+    "posture.network": every("stricter:admin"),
+    "posture.skillSwap": every("open"),
+    "access.who": every("excluded"),
+    "access.managePolicy": every("excluded"),
+    "access.managers": every("excluded"),
+    "access.namedUsers": every("excluded"),
+    "access.excluded": every("excluded"),
+    "policy.approvedHarnesses": every("open"),
+  });
+  // The agent enters or leaves Admin mode only with an organization admin's approval card.
+  const mode = SETTINGS.get("posture.mode")!;
+  assert.equal(summary(mode, "tool", "worker", "admin"), "card:admin");
+  assert.equal(summary(mode, "tool", "admin", "read"), "card:admin");
+  assert.equal(summary(mode, "menu", "worker", "admin"), "open");
+});
+
+test("who may change each: entering Admin mode needs an organization admin; access needs a manager; the harness lock an admin", () => {
+  const rule = (key: string, from: SettingValue, to: SettingValue) => SETTINGS.get(key)!.authority("channel", { from, to });
+  assert.equal(rule("posture.mode", "worker", "admin"), "admin");
+  assert.equal(rule("posture.mode", "admin", "admin"), "owner-or-manager");
+  assert.equal(rule("posture.mode", "admin", "read"), "owner-or-manager");
+  for (const key of ["posture.auto", "posture.lean", "posture.network", "posture.skillSwap"]) assert.equal(rule(key, false, true), "owner-or-manager", key);
+  for (const definition of ACCESS_SETTINGS) assert.equal(definition.authority("channel", { from: "", to: "" }), "manager", definition.key);
+  assert.equal(rule("policy.approvedHarnesses", "all", ["harness:claude"]), "admin");
+  for (const definition of [...POSTURE_SETTINGS, ...ACCESS_SETTINGS, ...POLICY_SETTINGS]) assert.equal(definition.readable?.("channel"), "participant", definition.key);
+  assert.equal(SETTINGS.get("policy.approvedHarnesses")!.optionsReadable, "admin");
+});
+
+// ── The posture writer ────────────────────────────────────────────────────────────────────────
+const change = (target: Loose, changes: { key: string; value: unknown }[], door: DoorContext) => changeSettings({ target, scope: "channel", changes }, door);
+
+test("a mode change stores one coherent set of flags, whichever setting asked", async () => {
+  const at = await fx.channel({ adminMode: false, allowBash: true, autoMode: true, cleanMode: true });
+  const manager = doorOf("menu", person(PEOPLE.manager));
+  const read = okOf(await change(at, [{ key: "posture.mode", value: "read" }], manager));
+  assert.deepEqual(read.changed.map((outcome) => [outcome.key, outcome.from, outcome.to]), [["posture.mode", "worker", "read"], ["posture.auto", true, false]]);
+  const stored = await metaOf(at.slug);
+  assert.deepEqual([stored.adminMode, stored.allowBash, stored.autoMode, stored.cleanMode, stored.profile], [false, false, false, true, "read"]);
+  // Auto on Read-only selects Worker.
+  okOf(await change(at, [{ key: "posture.auto", value: "on" }], manager));
+  assert.deepEqual([(await metaOf(at.slug)).allowBash, (await metaOf(at.slug)).autoMode], [true, true]);
+  // Network and skill swap are switches of their own.
+  okOf(await change(at, [{ key: "posture.network", value: true }, { key: "posture.skillSwap", value: "on" }], manager));
+  assert.deepEqual([(await metaOf(at.slug)).allowNetwork, (await metaOf(at.slug)).skillRuntimeSwap, (await metaOf(at.slug)).autoMode], [true, true, true]);
+});
+
+test("only an organization admin switches a conversation into Admin mode; a manager may keep it and leave it", async () => {
+  const at = await fx.channel();
+  const refused = refusalOf(await change(at, [{ key: "posture.mode", value: "admin" }], doorOf("menu", person(PEOPLE.manager))));
+  assert.deepEqual([refused.code, refused.needs], ["authority", "admin"]);
+  assert.equal((await metaOf(at.slug)).adminMode, false);
+  okOf(await change(at, [{ key: "posture.mode", value: "admin" }], doorOf("menu", person(PEOPLE.admin))));
+  assert.equal((await metaOf(at.slug)).adminMode, true);
+  okOf(await change(at, [{ key: "posture.auto", value: true }], doorOf("menu", person(PEOPLE.manager))));
+  okOf(await change(at, [{ key: "posture.mode", value: "worker" }], doorOf("menu", person(PEOPLE.manager))));
+  assert.deepEqual([(await metaOf(at.slug)).adminMode, (await metaOf(at.slug)).autoMode], [false, true]);
+});
+
+test("the agent enters Admin mode only through an admin's approval card", async () => {
+  const at = await fx.channel();
+  const tool = (extra: Partial<DoorContext> = {}) => doorOf("tool", person(PEOPLE.admin, { origin: "slack_foreground" }), extra);
+  const refused = refusalOf(await change(at, [{ key: "posture.mode", value: "admin" }], tool()));
+  assert.deepEqual([refused.code, refused.needs], ["card", "admin"]);
+  okOf(await change(at, [{ key: "posture.mode", value: "admin" }], tool({ cardApproved: true })));
+  assert.equal((await metaOf(at.slug)).adminMode, true);
+  // A run nobody started changes nothing.
+  const scheduled = refusalOf(await change(at, [{ key: "posture.auto", value: true }], doorOf("tool", person(PEOPLE.admin, { origin: "schedule" }))));
+  assert.equal(scheduled.code, "door");
+});
+
+test("a direct message that follows a template reads its posture from it, and a change makes it custom", async () => {
+  saveSettings({ dmTemplates: { user: { adminMode: false, allowBash: true, autoMode: false, cleanMode: true, allowNetwork: true } } });
+  const at = await fx.directMessage(PEOPLE.owner);
+  await patch(at.slug, { template: "user", allowBash: false, cleanMode: false, allowNetwork: false });
+  const owner = doorOf("menu", person(PEOPLE.owner));
+  const views = await describeSettings(at, owner, { scope: "channel", group: "posture" });
+  const lean = views.find((view) => view.key === "posture.lean")!;
+  assert.deepEqual([lean.value, lean.inheritedFrom], [true, "template"]);
+  okOf(await change(at, [{ key: "posture.auto", value: true }], owner));
+  const stored = await metaOf(at.slug);
+  // It keeps what it got from the template as its own, beside the change.
+  assert.deepEqual([stored.template, stored.autoMode, stored.allowBash, stored.cleanMode, stored.allowNetwork], ["custom", true, true, true, true]);
+  // Only the person whose direct message it is changes it.
+  const refused = refusalOf(await change(at, [{ key: "posture.auto", value: false }], doorOf("menu", person(PEOPLE.member))));
+  assert.equal(refused.code, "authority");
+});
+
+// ── The access writer ─────────────────────────────────────────────────────────────────────────
+test("access settings: managers change them, named people must be current members, a DM has none", async () => {
+  const at = await fx.channel({ access: "approved" });
+  const members = async (ids: string[]) => ids.filter((id) => id !== PEOPLE.owner);
+  const manager = doorOf("menu", person(PEOPLE.manager), { members });
+  const outsider = refusalOf(await change(at, [{ key: "access.namedUsers", value: [PEOPLE.member, PEOPLE.owner] }], manager));
+  assert.match(outsider.text, /current human members/);
+  okOf(await change(at, [{ key: "access.namedUsers", value: [PEOPLE.member] }, { key: "access.managePolicy", value: "members" }], manager));
+  const stored = await metaOf(at.slug);
+  assert.deepEqual([stored.allowedUsers, stored.manageAccess], [[PEOPLE.member], "members"]);
+  // A participant who does not manage it may not.
+  const notManager = await fx.channel();
+  assert.equal(refusalOf(await change(notManager, [{ key: "access.who", value: "admins" }], doorOf("menu", person(PEOPLE.member), { members }))).code, "authority");
+  // Locking it names the person who locked it, and the answer says so.
+  const locked = okOf(await change(notManager, [{ key: "access.who", value: "none" }], doorOf("menu", person(PEOPLE.manager), { members })));
+  assert.deepEqual((await metaOf(notManager.slug)).allowedUsers, [PEOPLE.manager]);
+  assert.ok(locked.notes.some((note) => /You were added to the named members/.test(note)), JSON.stringify(locked.notes));
+  const dm = await fx.directMessage(PEOPLE.owner);
+  refusalOf(await change(dm, [{ key: "access.who", value: "admins" }], doorOf("menu", person(PEOPLE.admin), { members })));
+  assert.equal((await metaOf(dm.slug)).access ?? "approved", "approved");
+  // The voice agent and the agent's tools do not change who may use a conversation.
+  assert.equal(refusalOf(await change(at, [{ key: "access.who", value: "admins" }], doorOf("voice", person(PEOPLE.admin)))).code, "door");
+});
+
+// ── The approved harnesses ────────────────────────────────────────────────────────────────────
+test("the approved harnesses: an organization admin's setting, never leaving out the license the conversation runs on", async () => {
+  const at = await fx.channel();
+  assert.equal(refusalOf(await change(at, [{ key: "policy.approvedHarnesses", value: ["harness:claude"] }], doorOf("menu", person(PEOPLE.manager)))).code, "authority");
+  const unknown = refusalOf(await change(at, [{ key: "policy.approvedHarnesses", value: ["nothing-like-this"] }], doorOf("menu", person(PEOPLE.admin))));
+  assert.match(unknown.text, /not an entry I can approve/);
+  // A list that leaves out what the conversation runs on now is refused.
+  const leavesOut = refusalOf(await change(at, [{ key: "policy.approvedHarnesses", value: ["harness:codex"] }], doorOf("menu", person(PEOPLE.admin))));
+  assert.match(leavesOut.text, /currently runs on .*which that list leaves out/);
+  assert.equal((await metaOf(at.slug)).approvedEngines ?? null, null);
+  okOf(await change(at, [{ key: "policy.approvedHarnesses", value: "harness:claude" }], doorOf("menu", person(PEOPLE.admin))));
+  assert.deepEqual((await metaOf(at.slug)).approvedEngines, ["harness:claude"]);
+  okOf(await change(at, [{ key: "policy.approvedHarnesses", value: "all" }], doorOf("menu", person(PEOPLE.admin))));
+  assert.equal((await metaOf(at.slug)).approvedEngines ?? null, null);
+});

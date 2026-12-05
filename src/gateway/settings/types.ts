@@ -82,6 +82,11 @@ export interface DoorContext {
   announce?: boolean;
   /** Set only by the saved-approval executor after a human click. */
   cardApproved?: boolean;
+  /**
+   * The requested ids that are current human members of the conversation, where the door has
+   * read its own roster (inside its membership lock). Default: the chat system's roster provider.
+   */
+  members?: (ids: string[]) => Promise<string[]>;
 }
 
 /**

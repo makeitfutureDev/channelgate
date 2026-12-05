@@ -294,7 +294,7 @@ test("the form helpers and the model shape live in the layer", () => {
 test("describing a session and a conversation: what is stored, what applies, and where it comes from", async () => {
   const { work, spare } = severalLicenses();
   const at = session({ engine: "codex", licensePool: "", model: "gpt-6.2-sol", effort: "max" });
-  const read = async (target: Loose, scope: "thread" | "channel") => Object.fromEntries((await describeSettings(target, menu(), { scope })).map((view) => [view.key, [view.value, view.effective, view.inheritedFrom, view.editable]]));
+  const read = async (target: Loose, scope: "thread" | "channel") => Object.fromEntries((await describeSettings(target, menu(), { scope, group: "runtime" })).map((view) => [view.key, [view.value, view.effective, view.inheritedFrom, view.editable]]));
   // Nothing pinned: everything is the conversation's.
   assert.deepEqual(await read(at, "thread"), {
     [RUNTIME_HARNESS]: ["", "codex", "channel", true],
@@ -317,8 +317,9 @@ test("describing a session and a conversation: what is stored, what applies, and
     [RUNTIME_MODEL]: ["", "sonnet", "gateway", true],
     [RUNTIME_EFFORT]: ["", "", "gateway", true],
   });
-  // Every scope the target has, in one list; the options under a draft of the form.
-  assert.deepEqual((await describeSettings({ ...channel, sessionKey: "root" }, menu())).map((view) => `${view.scope}:${view.key}`),
+  // Every scope the target has, in one list (the runtime group: the conversation's posture and
+  // access follow its default, see settings-posture-access.test.ts); the options under a draft of the form.
+  assert.deepEqual((await describeSettings({ ...channel, sessionKey: "root" }, menu(), { group: "runtime" })).map((view) => `${view.scope}:${view.key}`),
     ["thread", "channel"].flatMap((scope) => [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT].map((key) => `${scope}:${key}`)));
   const values = async (key: string, draft = {}) => (await settingOptions(key, "thread", at, menu(), draft)).map((option) => option.value);
   assert.deepEqual(await values(RUNTIME_HARNESS), ["claude", "codex"]);
@@ -545,7 +546,7 @@ test("who may change a conversation's default is one rule on every door: whoever
     const stored = async () => ((await getChannelMeta(at.slug)) as Loose).effort;
     const member = doorOf(name, person(PEOPLE.member));
     assert.equal(mayChange("manager", await settingStanding(member.actor, at, (await getChannelMeta(at.slug)) as Loose), member.actor), false, "the member does not manage this conversation");
-    assert.deepEqual((await describeSettings(at, member, { scope: "channel" })).map((view) => [view.key, view.editable]), [[RUNTIME_HARNESS, true], [RUNTIME_LICENSE, true], [RUNTIME_MODEL, true], [RUNTIME_EFFORT, true]], name);
+    assert.deepEqual((await describeSettings(at, member, { scope: "channel", group: "runtime" })).map((view) => [view.key, view.editable]), [[RUNTIME_HARNESS, true], [RUNTIME_LICENSE, true], [RUNTIME_MODEL, true], [RUNTIME_EFFORT, true]], name);
     const saved = await changeSettings({ scope: "channel", target: at, changes: [{ key: RUNTIME_EFFORT, value: efforts[index] }] }, member);
     assert.deepEqual(saved.ok && saved.changed.map(({ key, scope, to }) => [key, scope, to]), [[RUNTIME_EFFORT, "channel", efforts[index]]], name);
     assert.equal(await stored(), efforts[index], name);
@@ -576,7 +577,7 @@ test("who may change a conversation's default is one rule on every door: whoever
     const tool = doorOf("tool", actor);
     const refusal = refusalOf(await changeSettings({ scope: "channel", target: at, changes: [{ key: RUNTIME_EFFORT, value: "high" }] }, tool));
     assert.deepEqual([refusal.code, refusal.text], ["door", runtime.RUNTIME_TOOL_THREAD_ONLY], actor.accountId);
-    assert.deepEqual(await describeSettings(at, tool, { scope: "channel" }), [], actor.accountId);
+    assert.deepEqual(await describeSettings(at, tool, { scope: "channel", group: "runtime" }), [], actor.accountId);
   }
   assert.equal(((await getChannelMeta(at.slug)) as Loose).effort ?? "", "");
 });

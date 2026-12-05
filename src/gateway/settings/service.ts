@@ -55,6 +55,9 @@ import { logThreadSettingChange } from "./audit.ts";
 import { authorityRefusal, doorRuleNeedsChange, doorRuleOf, liveRoles, mayChange, needsNoStanding, settingStanding, standingAt, toolDoorRefusal, type Standing } from "./authority.ts";
 import { SettingProblem, SettingsReadRefused, refusalOf } from "./refusal.ts";
 import { SETTINGS, type SettingsRegistry } from "./registry.ts";
+import { accessWriter } from "./access.ts";
+import { policyWriter } from "./policy.ts";
+import { postureWriter } from "./posture.ts";
 import { runtimeWriter } from "./runtime.ts";
 import { sessionBusy } from "./session-busy.ts";
 import type {
@@ -187,7 +190,7 @@ async function defaultPost(notice: { channelId: string; sessionKey: string; text
 }
 
 export function createSettingsService(registry: SettingsRegistry = SETTINGS, options: SettingsServiceOptions = {}) {
-  const writers: SettingWriters = { runtime: runtimeWriter, ...(options.writers || {}) };
+  const writers: SettingWriters = { runtime: runtimeWriter, posture: postureWriter, access: accessWriter, policy: policyWriter, ...(options.writers || {}) };
   const post = options.post || defaultPost;
 
   // ── The target ──────────────────────────────────────────────────────────────────────────────

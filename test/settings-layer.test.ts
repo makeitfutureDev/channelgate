@@ -296,7 +296,9 @@ test("the registry fails closed", () => {
 
   // Only a setting with a definition exists: a stored field's name is no key.
   for (const key of ["engine", "model", "adminMode", "constructor", "__proto__", ""]) assert.equal(SETTINGS.get(key), null, key);
-  assert.deepEqual(SETTINGS.all().map((definition) => definition.key), [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT]);
+  assert.deepEqual(SETTINGS.all().map((definition) => definition.key), [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT,
+    "posture.mode", "posture.auto", "posture.lean", "posture.network", "posture.skillSwap",
+    "access.who", "access.managePolicy", "access.managers", "access.namedUsers", "access.excluded", "policy.approvedHarnesses"]);
   assert.deepEqual(SETTINGS.inGroup("runtime").length, 4);
   // The runtime commands stay declared in the command registry (src/gateway/commands.ts).
   assert.deepEqual(SETTINGS.commands(), []);
