@@ -50,6 +50,72 @@ export function gatewayRef() {
   };
 }
 
+// ── Which gateway tools Claude Code runs without a permission card ─────────────────────────────
+// A channel's generated `.claude/settings.json` names gateway tools ONE BY ONE in
+// `permissions.allow` (`gatewayToolRefs()`); the bare server rule `mcp__gateway`, which Claude Code
+// reads as "every tool of that server", is never written (`namespacesFor()` below). So a tool that
+// is not named here is not admitted: outside Auto mode and the admin bypass, Claude Code asks
+// through `mcp__gateway__permission_prompt` and a person answers the card. A NEW tool therefore
+// prompts until someone decides, here, that it should not.
+//
+// Every registered tool is in exactly one of GATEWAY_TOOL_NAMES and
+// GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED (test/folders-settings.test.js reads every module under
+// src/mcp/tools/). Naming a tool is a security decision, never a tidy-up. A tool may be named when
+// one of these holds, and the entry says which:
+//   "read-only"     — it changes nothing and reads only what the turn may already see.
+//   "own-scope"     — it acts only for the verified author of the turn (the signed run identity,
+//                     never an argument), and its handler refuses any other principal.
+//   "gateway-gated" — it has an entry in the gateway's own control-plane gate (`buildControlPlane`
+//                     in src/mcp/gateway-server.js): authorization first and, where the entry
+//                     declares one, a human approval card that Auto mode never answers. A second
+//                     Claude Code card in front of that one would only ask twice.
+//   "narrowing"     — it can only take away something this channel granted.
+// The permission flow's own tool (`permission_prompt`) and the tools a turn uses to work at all
+// (progress, questions, approvals, memory) must stay named: a card for the card deadlocks the turn.
+//
+// The 23 tools below were registered without ever being named (the bare server rule admitted them
+// anyway). Each was read and decided on 2026-12-05; all 23 are named, so removing the bare rule
+// changed no existing tool's behavior.
+export const GATEWAY_TOOLS_REVIEWED_ALLOWED = Object.freeze({
+  // Workspace browsing (src/mcp/tools/workspace-read.js): no write exists in the module; every
+  // path is realpath-confined to the channel's work folder and its declared additional folders.
+  workspace_list: { basis: "read-only", why: "Lists files of the channel's own work folder." },
+  workspace_read: { basis: "read-only", why: "Reads one confined file of the channel's own work folder, bounded." },
+  workspace_search: { basis: "read-only", why: "Searches the channel's own work folder, bounded." },
+  // A person's own conversations (src/mcp/tools/my-conversations.ts): refused for an API run, an
+  // agent's delivered message and an untrusted principal; the daemon (gateway/dm-conversations.ts)
+  // admits each conversation by the Activity page's rule for the verified author.
+  list_my_conversations: { basis: "own-scope", why: "Lists the verified author's conversations; changes nothing." },
+  read_my_conversation: { basis: "own-scope", why: "Reads a conversation the verified author may open; changes nothing." },
+  send_to_my_conversation: { basis: "own-scope", why: "Posts the author's request, visibly and under their name, where they may post themselves; their message is the approval." },
+  mark_my_conversation_done: { basis: "own-scope", why: "Marks the author's own conversation Done; a new message reopens it." },
+  // Agent-to-agent mail (src/mcp/tools/agent-mail.js).
+  send_agent_message: { basis: "gateway-gated", why: "The requester confirms the exact text on the gate's card before anything is delivered." },
+  continue_agent_conversation: { basis: "own-scope", why: "Continues the conversation the gated send opened; only the person it is for, within its message and time limits. Its turns have nobody waiting to answer a card." },
+  // Workspace files leaving the channel (src/mcp/tools/file-sharing.js).
+  stage_file_for_composio: { basis: "own-scope", why: "Uploads one confined, non-credential file into the Composio account the run already acts as (those servers are admitted whole); nothing becomes public; audited." },
+  create_public_file_link: { basis: "gateway-gated", why: "A share link needs the gate's card; an upload link lives minutes for the machine the turn is talking to; off unless an operator enabled public links." },
+  list_public_file_links: { basis: "read-only", why: "Lists this channel's live links; a URL is never recoverable." },
+  revoke_public_file_link: { basis: "narrowing", why: "Ends one of this channel's own public links; audited." },
+  // HTTP run API tokens (src/mcp/tools/api-tokens.js): every handler requires a verified person
+  // with current access to the conversation.
+  create_api_token: { basis: "own-scope", why: "Mints a token that acts as the author only; refused outside the author's own foreground turn and announced in the thread." },
+  list_api_tokens: { basis: "read-only", why: "Names and last four characters of the caller's own tokens (all of the conversation's for its managers)." },
+  revoke_api_token: { basis: "own-scope", why: "Revokes the caller's own token; another person's only for a channel manager or admin." },
+  // The product license (src/mcp/tools/license.js).
+  get_license_status: { basis: "read-only", why: "Tier, limits and usage counts; never the key." },
+  set_license_key: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
+  clear_license_key: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
+  // Egress destinations of the channel (src/mcp/tools/egress-hosts.js).
+  allow_channel_ssh_host: { basis: "gateway-gated", why: "Write-access members only; a durable card decides." },
+  allow_channel_private_host: { basis: "gateway-gated", why: "Write-access members only; an organization admin's durable card decides." },
+  revoke_channel_private_host: { basis: "gateway-gated", why: "Write-access members only; removes a destination." },
+  // Ringing the requester's phone (src/mcp/tools/incoming-calls.ts).
+  call_user: { basis: "gateway-gated", why: "The requester's own card decides; no recipient can be supplied." },
+});
+
+export const GATEWAY_TOOL_ALLOW_BASES = Object.freeze(["read-only", "own-scope", "gateway-gated", "narrowing"]);
+
 export const GATEWAY_TOOL_NAMES = [
   "search_agents",
   "set_channel_agent_profile",
@@ -175,58 +241,17 @@ export const GATEWAY_TOOL_NAMES = [
   "update_code_channel",
   "archive_code_channel",
   "permission_prompt",
+  ...Object.keys(GATEWAY_TOOLS_REVIEWED_ALLOWED),
 ];
 
-// Registered gateway tools that are NOT named in GATEWAY_TOOL_NAMES, so `gatewayToolRefs()` writes
-// no `mcp__gateway__<name>` entry for them into a channel's Claude settings. Every registered tool
-// is in exactly one of the two lists (test/folders-settings.test.js reads every module under
-// src/mcp/tools/), so a new tool can no longer be left out of both without anyone deciding.
-//
-// What this list does NOT do today: make these tools prompt. `namespacesFor()` below also puts the
-// bare server rule `mcp__gateway` into `permissions.allow`, and Claude Code reads a bare server
-// rule as "every tool of that server" — so the per-tool entries are redundant and these 23 tools
-// are admitted like the named ones. What stands in front of a mutating gateway tool is the
-// gateway's own gate (`buildControlPlane` in src/mcp/gateway-server.js) and the handler's checks,
-// not this file. Whether the bare rule should go (which would make this list the real prompt
-// boundary) and which of these names may then move into GATEWAY_TOOL_NAMES are security decisions
-// for the deployment owner; moving a name is never a tidy-up. The value says what is known:
-//   "gateway-gated" — has its own entry in the gateway's control-plane gate (authorization and,
-//                     where the entry asks for one, a human approval card).
-//   "unreviewed"    — never added to the list when it was written; no recorded decision either
-//                     way, and no control-plane gate entry (its handler does its own checks).
-export const GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED_REASONS = Object.freeze({
-  // Read-only workspace browsing (src/mcp/tools/workspace-read.js).
-  workspace_list: "unreviewed",
-  workspace_read: "unreviewed",
-  workspace_search: "unreviewed",
-  // A person's own conversations (src/mcp/tools/my-conversations.ts).
-  list_my_conversations: "unreviewed",
-  read_my_conversation: "unreviewed",
-  send_to_my_conversation: "unreviewed",
-  mark_my_conversation_done: "unreviewed",
-  // Agent-to-agent mail (src/mcp/tools/agent-mail.js).
-  send_agent_message: "gateway-gated",
-  continue_agent_conversation: "unreviewed",
-  // Workspace files leaving the channel (src/mcp/tools/file-sharing.js).
-  stage_file_for_composio: "unreviewed",
-  create_public_file_link: "gateway-gated",
-  list_public_file_links: "unreviewed",
-  revoke_public_file_link: "unreviewed",
-  // HTTP run API tokens (src/mcp/tools/api-tokens.js).
-  create_api_token: "unreviewed",
-  list_api_tokens: "unreviewed",
-  revoke_api_token: "unreviewed",
-  // The product license (src/mcp/tools/license.js).
-  get_license_status: "unreviewed",
-  set_license_key: "gateway-gated",
-  clear_license_key: "gateway-gated",
-  // Egress destinations of the channel (src/mcp/tools/egress-hosts.js).
-  allow_channel_ssh_host: "gateway-gated",
-  allow_channel_private_host: "gateway-gated",
-  revoke_channel_private_host: "gateway-gated",
-  // Ringing the requester's phone (src/mcp/tools/incoming-calls.ts).
-  call_user: "gateway-gated",
-});
+// Registered gateway tools that are deliberately NOT named: Claude Code asks a person before
+// running one (Auto mode and the admin bypass answer for them). The value says what the tool can
+// change beyond its caller's own scope. Empty today. Before adding a name, give Codex an
+// equivalent: its runner admits the gateway server whole (`default_tools_approval_mode` in
+// src/engines/codex.js) and has no permission card, so a name here would prompt on one harness and
+// run unasked on the other (test/folders-settings.test.js holds the list empty until then). A tool
+// that needs a person on BOTH harnesses gets a control-plane gate entry instead.
+export const GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED_REASONS = Object.freeze({});
 
 export const GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED = Object.freeze(Object.keys(GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED_REASONS));
 
@@ -236,13 +261,16 @@ export function gatewayToolRefs() {
 }
 
 // `allowed` is the channel's picked MCP servers — self-contained objects from discovery:
-// { name, namespace, match }. The tool namespaces to allow (always includes both Composio
-// identities + gateway).
+// { name, namespace, match }. The tool namespaces to allow WHOLE (a bare `mcp__<server>` rule
+// admits every tool of that server): both Composio identities, the Make toolbox and the picks.
+// Never the gateway's own server — its tools are named one by one (`gatewayToolRefs()`), and a
+// pick that resolves to its namespace is dropped rather than allowed to re-admit it whole.
 // (Slack capabilities beyond the gateway's own bot-token tools come from the Slack toolkit inside
 // the selected `mcp__composio-user` or `mcp__composio-agent` namespace — not a hosted Slack MCP.)
 export function namespacesFor(allowed = []) {
-  const out = new Set([composioUserRef().namespace, composioRef().namespace, makeToolboxRef().namespace, gatewayRef().namespace]);
-  for (const a of allowed) if (a?.namespace) out.add(a.namespace);
+  const gateway = gatewayRef().namespace;
+  const out = new Set([composioUserRef().namespace, composioRef().namespace, makeToolboxRef().namespace]);
+  for (const a of allowed) if (a?.namespace && a.namespace !== gateway) out.add(a.namespace);
   return [...out];
 }
 
