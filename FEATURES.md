@@ -1,5 +1,57 @@
 # ChannelGate — Features
 
+## One list of selected catalog connections per conversation (0.7.1, 2026-12-05)
+
+A conversation keeps ONE list of the catalog connections ("Cloud MCP") it has selected, whichever
+harness answers it. Before, Claude Code and Codex each had their own list (`allowedMcps` and
+`allowedCodexMcps`), so a failover or a harness switch silently ran with a different set of
+connections than the one the person had chosen.
+
+- **Where it is stored.** Conversations, the channel template, the two direct-message templates,
+  a person's grants, the organization defaults and a thread's additions each store the one list
+  under `allowedMcps` (`src/config/connection-list.ts`). An entry is identified by its connection
+  (`app:<id>` for a Codex app family, `server:<name>` for a server) and carries the descriptor of
+  each harness catalog it was picked from (Claude Code's pinned match, Codex's runtime identity).
+  A license that signs in as the channel's OWN Codex account keeps its own list
+  (`allowedChannelCodexMcps`), because that catalog is that account's.
+- **Records in the old shape.** `allowedCodexMcps` is retired (`src/config/dead-fields.js`). A
+  record that still stores it reads as the union of the two lists, in a stable order (the old
+  `allowedMcps` first, then what only the Codex list had); the same server in both lists is one
+  entry carrying both descriptors. Nothing is migrated in place: the next write stores one list,
+  and the audit row of that write (`channel_meta_changed`) names both old lists. Templates,
+  organization defaults, personal grants, workspace-linked conversations and thread additions
+  read the same way.
+- **What each harness opens.** Every engine adapter's resolver reports, beside what it serves and
+  what it drops for safety, the selected connections it cannot open and why (`unavailable`:
+  names and a category reason, never an address or a definition). Codex opens a Claude Code pick
+  of a server when its own configuration lists a server of that name with the same transport
+  and, where the pick pins an address, the same address. Claude Code does not open a Codex app
+  family, and does not open a Codex pick of a server until it is selected again from the
+  connection settings (there is no recorded transport to check). The run builds its connections
+  from the one list and that report (`src/gateway/run-engine-mcp.js`).
+- **The thread is told.** When the harness about to answer cannot open some of the selected
+  connections, the thread gets one neutral notice through the conversation's own connector
+  (`postNotice`): which connections, by name, and why, and that they stay selected. It is posted
+  once per thread, and again only when the set changes (a failover, a harness switch, a pinned
+  thread); nothing is posted when everything opens, and a thread that moves to a harness that
+  opens everything hears it again if it moves back. A thread with no native thread (a schedule's
+  or an API job's session) gets no notice. `/status` shows the same facts: the typed command on
+  every chat system for the session's harness, and Slack's `/status` for the channel's default
+  harness. Lean mode builds no connections and so reports nothing.
+- **Every door shows and edits the one list**, with the per-harness availability as a note beside
+  each entry: the Slack settings window's MCP page, the Teams and Google Chat settings pages, the
+  admin dashboard's conversation, template, organization and person editors (one "Connections"
+  section; "Codex (channel account)" only where that account is signed in) and the gateway
+  tools. A door may add an entry only when at least one harness opens it; entries already stored
+  stay removable and are left alone by unrelated saves.
+- **Kept working for one release.** The gateway tools `list_available_mcps`, `list_channel_mcps`,
+  `add_channel_mcps` and `remove_channel_mcps` keep their parameters (`names`) and act on the one
+  list. The admin API still accepts `allowedCodexMcps` beside `allowedMcps` in a channel, direct
+  message, template, organization or person save and reads it as part of the one list. A Teams or
+  Google Chat card posted before the change that names a harness's catalog opens the one list.
+- **Unchanged:** Lean mode, the direct-message rules (no `composio-agent` in a DM), custom MCP
+  connections, the Make toolbox and the two Composio identities.
+
 ## The license state cannot be talked back into a tier it does not hold (0.7.3, 2026-12-05)
 
 Four fixes from the licensing review, approved by the owner for `src/ee/` (enforcement only gets
@@ -7168,7 +7220,8 @@ control-plane status.
   section.
   - Edit or Connect opens the fields in place, with the URL or label prefilled and the token box
     always empty. Remove (with a confirmation) sits inside the open form.
-  - Cloud MCP is one multi-select per engine. A cold catalog says it is loading instead of
+  - Cloud MCP is one multi-select of the conversation's one list of selected connections, each
+    entry noting a harness that cannot open it. A cold catalog says it is loading instead of
     blocking the page.
 - **Variables:** *Channel* and *Organization* sections. Organization variables are admin-only;
   personal ones are under You. Each variable is one line (name, last four characters, where it may
@@ -8376,7 +8429,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   rotates/removes the write-only Composio and Make MCP credentials plus inherited-token
   policy, and edits the Composio account label shared with the web setup form. Labels are shown
   in the summary and prefilled for editing; changing or clearing a label preserves the token.
-  Only admins can see or manage Cloud MCP capabilities, independently for Claude and Codex;
+  Only admins can see or manage Cloud MCP capabilities, one list for every harness (each entry
+  notes a harness that cannot open it);
   Skills labels each source as Skill Template, Channel Skills, Channel Skills Including Template,
   Org Skills, or All Shared Skills, with directions to the corresponding controls. Org Skills
   explicitly require admins to add/remove them in the admin UI; both combined lists explicitly
@@ -9885,9 +9939,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   and a Claude limit must not spend a QwenCloud balance. Cold runs only — a warm process holds the
   environment it launched with, and the pool key carries no engine, so a rotated provider key or a
   mid-thread harness switch could otherwise be served by a stale credential.
-- One **Cloud MCP** selection serves Claude and every provider harness (same CLI, same file
-  transport, same catalog), so switching a channel's harness between them never silently drops its
-  connectors.
+- One **Cloud MCP** selection serves every harness (one list of selected connections per
+  conversation), so switching a channel's harness never silently drops its connectors; a
+  connection the new harness cannot open is named in the thread.
 - **An id that is a prefix of another still selects the harness the user named.** Engine ids are
   matched longest-first, so `qwen-eu do X` in a thread pins the EU harness rather than matching
   `qwen` and leaving `eu` in the prompt.

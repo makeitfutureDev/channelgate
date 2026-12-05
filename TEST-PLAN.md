@@ -1,5 +1,64 @@
 # ChannelGate — Test Plan
 
+## One list of selected catalog connections per conversation (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/one-connection-list.test.js test/access-grants.test.js test/admin-navigation.test.js test/channel-settings-characterization.test.ts test/channel-settings-modal.test.js test/claude-mcp-selection-admission.test.js test/claude-selected-mcp.test.js test/folders-settings.test.js test/mcp-discovery.test.js test/store-patch.test.js test/teams-settings-catalog.test.js
+CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-tests.mjs test/mcp-legacy-selection-browser.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `one-connection-list`: records in the old shape (only the Claude list, only the Codex list,
+  both naming the same server, both different, neither) read as one list in a stable order, a
+  read rewrites nothing, the next write stores one list and a write that replaces the list is not
+  widened by the retired twin; the audit row of the folding write names `allowedMcps` and
+  `allowedCodexMcps` with what each held; the organization defaults, the channel and
+  direct-message templates, a person's grants, the three grant tiers and a workspace-linked
+  conversation read old data as one list; Claude Code's report (a Codex app, a Codex pick of a
+  server it lists, an absent server) and Codex's (a Claude pick served by name, a pinned address
+  that differs, a transport that differs, an absent app, an absent server), with no address in
+  either; both live adapters answer the resolver contract; the notice is posted once, again only
+  when the set changes, never when everything opens, said again after a move away and back, not
+  remembered when the post fails, never thrown, and carries no address, token, mention or markup;
+  the per-thread record in the database; a Claude to Codex failover builds Codex's set from the
+  same list and is told again, and the takeover hands its own engine's report; a thread pinned to
+  Codex is told Codex's set apart from a Claude thread of the same conversation, and the `/status`
+  reply carries the line; the doors' list choice (a stale per-harness card opens the one list),
+  keys, toggles, rows with per-harness notes, a shared card listing only what is stored, a
+  selection re-read from the live catalog, the write rule (only what some harness opens may be
+  added, stored entries left alone, key order not a change); the admin API (a stale page's
+  `allowedCodexMcps` joins the one list, removal, refusal through either key, the one list's
+  catalog); the gateway tools under Claude Code and Codex; Lean mode, the Composio identities,
+  the Make toolbox and the direct-message rule unchanged.
+- [x] Existing tests changed because the shape changed (listed in the change's report).
+
+Live acceptance (not yet executed). Fixture: the QA channel per chat system (`QA channel Claude`
+on Slack, the QA team channel on Microsoft Teams, the QA space on Google Chat) with Claude Code
+and Codex both licensed; on the host, Claude Code lists an MCP server `qa-docs` (stdio) and Codex
+lists the same name, and the gateway's Codex sign-in has one app family (for example GitHub).
+
+- [ ] Live, Claude Code, each chat system: select `qa-docs` and the Codex app in the connection
+      settings (Slack: Settings → MCP; Teams/Google Chat: the settings card's MCP page). Expected:
+      one list, the app noted "Not available on Claude Code". Ask "@bot which tools from qa-docs
+      can you use?". Expected: the answer uses `qa-docs`; the thread shows one notice naming the
+      app and no address; a second message adds no notice. Pass: exactly one notice, by name.
+- [ ] Live, Codex, each chat system: same fixture, `codex use Codex for this thread` then "@bot
+      list the qa-docs tools and my GitHub repositories". Expected: both open; no notice. Pass:
+      no notice in the thread.
+- [ ] Live failover, Claude Code to Codex, each chat system: make Claude Code fail its next turn
+      (sign its license out), ask in a thread already told about the app. Expected: Codex answers
+      and, when its set differs, the thread gets one new notice. Pass: the new notice names only
+      what Codex cannot open.
+- [ ] Live, both harnesses, each chat system: `/status` in a thread whose harness cannot open a
+      selected connection. Expected: the reply names it. Pass: name and reason, no address.
+- [ ] Live, admin dashboard: open a conversation stored before the change with both lists.
+      Expected: one "Connections" section with both lists' entries ticked; Save writes one list;
+      the Audit page shows one `channel_meta_changed` row naming both old lists.
+
+QA registry: owed.
+
 ## The license state cannot be talked back into a tier it does not hold (0.7.3, 2026-12-05)
 
 Automated:
