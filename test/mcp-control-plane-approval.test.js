@@ -324,6 +324,39 @@ test("instruction replacement is an admin's call and applies at once, quoted in 
   assert.equal(approvalRequests.length, 0);
 });
 
+test("shell access off in an Admin-mode channel leaves Admin mode only through an admin's card, and the applied card lands Read-only", async () => {
+  const original = await getChannelMeta(SLUG);
+  try {
+    await saveChannelMeta(SLUG, { ...original, adminMode: true, allowBash: true, autoMode: false });
+    approvalRequests.length = 0;
+    approvalResponse = { allow: false, pending: true, approvalId: "bash-off-1" };
+    await withGateway({}, async (client) => {
+      const result = await client.callTool({ name: "set_channel_bash", arguments: { enabled: false } });
+      assert.match(resultText(result), awaitingCard);
+      assert.match(resultText(result), /Nothing has changed yet/);
+    });
+    assert.equal((await getChannelMeta(SLUG)).adminMode, true, "nothing changes before the click");
+    assert.equal(approvalRequests.length, 1, "the card is posted, not a refusal that names a card that never comes");
+    const body = approvalRequests[0].body;
+    assert.equal(body.requiredTier, "admin");
+    assert.match(body.toolInput.details, /LEAVES Admin mode/);
+    assert.deepEqual([body.durableAction.tool, body.durableAction.args, body.durableAction.tier], ["set_channel_bash", { enabled: false }, "admin"]);
+    const applied = await applySaved(body, "U_CTRL_ADMIN");
+    assert.equal(applied.ok, true, JSON.stringify(applied));
+    const stored = await getChannelMeta(SLUG);
+    assert.deepEqual([stored.adminMode, stored.allowBash, Boolean(stored.autoMode)], [false, false, false], "Read-only");
+    // Outside Admin mode the same call is automatic: no card.
+    approvalRequests.length = 0;
+    await withGateway({}, async (client) => {
+      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } })), /Bash \+ file edits ON/);
+      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: false } })), /Bash preset OFF/);
+    });
+    assert.equal(approvalRequests.length, 0);
+  } finally {
+    await saveChannelMeta(SLUG, original);
+  }
+});
+
 test.before(async () => {
   await setUser("U_CTRL_ADMIN", { name: "Ctrl Admin", approved: true, isAdmin: true });
   await setUser("U_CTRL_MEMBER", { name: "Ctrl Member", approved: true, isAdmin: false });
@@ -364,7 +397,7 @@ test("a surviving card is durable: the exact call is saved, never applied inline
   assert.equal(approvalRequests.length, 1);
 });
 
-test("channel settings are automatic for whoever holds their authority — admins, and managers where the channel lets members manage", async () => {
+test("channel settings are automatic for whoever holds their authority — admins; a channel's mode and options are never a manager's", async () => {
   approvalRequests.length = 0;
   approvalResponse = { allow: false, reason: "no card may be posted" };
   const original = await getChannelMeta(SLUG);
@@ -380,18 +413,20 @@ test("channel settings are automatic for whoever holds their authority — admin
     assert.equal(approvalRequests.length, 0, "an admin's channel settings post no card");
     // This fixture row predates the members default (no manageAccess stored → admins only).
     await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
-      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } })), /Only this channel's managers/);
+      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } })), /Only admins can run `set_channel_bash`/);
       assert.match(resultText(await client.callTool({ name: "set_channel_network", arguments: { enabled: true } })), /Only admins/);
     });
     assert.equal((await getChannelMeta(SLUG))?.allowBash, false);
     await saveChannelMeta(SLUG, { ...(await getChannelMeta(SLUG)), manageAccess: "members" });
+    // A channel manager no longer changes the mode or Auto (src/gateway/settings/posture.ts), and
+    // the two tools are an organization admin's: the gate refuses them before anything else.
     await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
-      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } })), /Bash \+ file edits ON/i);
-      assert.match(resultText(await client.callTool({ name: "set_channel_auto_mode", arguments: { enabled: true } })), /✅/);
+      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } })), /Only admins can run `set_channel_bash`/);
+      assert.match(resultText(await client.callTool({ name: "set_channel_auto_mode", arguments: { enabled: true } })), /Only admins can run `set_channel_auto_mode`/);
     });
-    assert.equal((await getChannelMeta(SLUG))?.allowBash, true);
-    assert.equal((await getChannelMeta(SLUG))?.autoMode, true);
-    assert.equal(approvalRequests.length, 0, "a manager's channel settings post no card either");
+    assert.equal((await getChannelMeta(SLUG))?.allowBash, false);
+    assert.equal(Boolean((await getChannelMeta(SLUG))?.autoMode), false);
+    assert.equal(approvalRequests.length, 0, "a refused manager's request posts no card either");
   } finally {
     await saveChannelMeta(SLUG, original);
   }

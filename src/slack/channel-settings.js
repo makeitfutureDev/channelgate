@@ -777,12 +777,14 @@ function modeRows(snapshot, state, { canEditAccess = false, canEnableAdmin = fal
   const current = channelMode(mode);
   const dm = Boolean(snapshot.isDM);
   const flags = dm ? ["autoMode", "cleanMode", "skillRuntimeSwap"] : ["autoMode", "cleanMode", "allowNetwork", "skillRuntimeSwap"];
-  if (!dm && !canEditAccess) {
+  // A shared conversation's mode, Auto, Lean and Internet are an organization admin's
+  // (src/gateway/settings/posture.ts); a direct message's owner keeps their own.
+  if (!dm && !(canEditAccess && canEnableAdmin)) {
     const on = flags.filter((flag) => mode[flag]).map((flag) => FLAG_LABELS[flag]);
-    return [context(`*Mode* · ${MODE_LABELS[current] || modeLabel(mode)}${on.length ? ` · ${on.join(" · ")}` : ""}`), context("🔒 Managers and admins change the mode.")];
+    return [context(`*Mode* · ${MODE_LABELS[current] || modeLabel(mode)}${on.length ? ` · ${on.join(" · ")}` : ""}`), context("🔒 Organization admins change the mode and its options.")];
   }
   // "Admin" is offered only to someone who may enable it (an organization admin) or when it is
-  // already the current mode, so a manager's view shows the truth and can still leave Admin.
+  // already the current mode, so the view shows the truth and can still leave Admin.
   const modes = ["read", "worker", ...(canEnableAdmin || current === "admin" ? ["admin"] : [])];
   const modeOptions = modes.map((value) => option(MODE_LABELS[value], value));
   const skillRoutingEnabled = enterpriseFeatureEnabled("skillModelRouting");

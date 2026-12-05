@@ -1,5 +1,79 @@
 # ChannelGate — Features
 
+## Mode, Auto, Lean, network, access and the approved-harness lock: one rule on every door (0.7.3, 2026-12-05)
+
+A conversation's posture (mode, Auto, Lean, the network switch, skill model swap), its access
+settings (who may use it, who may manage it, the named members and managers, the exclusions)
+and its approved-harness lock are declared once in the settings layer
+(`src/gateway/settings/posture.ts`, `access.ts`, `policy.ts`) and every door writes them through
+it: Slack's Settings page, its typed commands and its member rows, the Microsoft Teams and Google
+Chat General card and `/settings`, and the agent's tools. The same on Slack, Microsoft Teams and
+Google Chat, with Claude Code and with Codex (no harness starts for a settings change). **Not yet
+moved:** the admin dashboard still writes these settings (mode and profile presets, Auto, Lean,
+network, access and the approved harnesses) through its own audited PUT routes
+(`src/web/routes/channels.js`, `PROFILE_FLAGS` in `public/app.js`), as before this change; only an
+organization admin's session reaches them, so the authority is the same, but they skip the
+layer's in-transaction re-check. The Activity page reaches these settings through its settings API
+only: its thread Settings panel still shows the runtime settings alone.
+
+- **A shared conversation's mode, Auto, Lean and network are an organization admin's.** On every
+  door of every chat system. A channel manager no longer changes them (Slack's Agent page and the
+  Teams/Google Chat card show them read-only to anyone else, and the typed command and the tools
+  refuse in words); on Teams and Google Chat a manager can no longer switch a channel into Admin
+  mode. The owner of a direct message keeps their own conversation's mode, Auto and Lean (today's
+  behaviour, kept until the owner decides whether "organization admin only" also covers a person's
+  own direct message); entering Admin mode is an organization admin's everywhere. **Allow network
+  is an organization admin's everywhere, a direct message included**: no door ever let a direct
+  message's owner change it, and none does now. Skill model swap stays with the owner or a channel
+  manager. A refusal in a shared conversation says "Only organization admins change a shared
+  conversation's mode, Auto and Lean."; one in a direct message names its owner.
+- **Access settings stay a manager's** (`canManage()`), and the people a manager names must be
+  current human members of the conversation, checked by each chat system's own roster at the
+  write. Tightening who may use a conversation narrows its named members by the shared rule and
+  says so ("… were removed from the named members …").
+- **The approved-harness lock is an organization admin's** (Enterprise), with the same refusals on
+  every door, the one that keeps the license the conversation runs on included.
+- **One mode function.** Every door stores one coherent set of flags: Read-only clears Auto, Auto
+  selects Worker, a direct message following a template becomes custom when its posture is
+  changed. A run's tools write through it too, with the caller's real authority and the existing
+  approval card for entering or leaving Admin mode. `set_channel_bash` and `set_channel_auto_mode`
+  are organization admin tools now (listed for and run by admins only; a channel manager is no
+  longer offered them). `set_channel_bash` off in an Admin-mode conversation leaves Admin mode, so
+  it posts the same admin approval card as `set_channel_admin_mode`; the approved card lands
+  Read-only.
+- **Runs nobody started never change a setting.** A schedule, a background agent, a loop tick, a
+  memory review, automation, agent mail and an unvouched run are refused before any card is
+  posted. The voice agent changes none of these settings and says so. A request made through
+  another conversation (a direct-message request, a voice task) is refused in words that name no
+  voice call: "A request made through another conversation or a call cannot change this setting.
+  Change it in the conversation itself."
+- **Typed commands, generated from the settings:** `/mode [read|worker|admin]`, `/auto [on|off]`,
+  `/lean channel [on|off]` and `/network [on|off]` on Slack, Microsoft Teams and Google Chat (an
+  optional `channel` word is accepted; `default` is refused in words, these settings have no level
+  above the conversation). With no value they show the setting; a bare `/mode` also says what each
+  mode does, the options beside it and whether the network switch is enforced or advisory for this
+  conversation. With a value they change it. `/lean on` without `channel` is reserved for Lean in
+  one thread, which is not built: it changes nothing and says to type `/lean channel on`. `/help`
+  lists them on every chat system.
+- **Names of people who are no ChannelGate user leave the named lists once.** At the first boot of
+  this version, the ids on a conversation's named members and named managers of people who are
+  neither an organization admin nor an approved user (leftovers of the retired guest grant, which
+  admit nobody) are removed, with one audit row per conversation that changed. Pending access
+  requests, the policies and the exclusion list are untouched; a record with nothing to remove is
+  not written; an unreadable record is skipped and logged. What an operator sees: those names are
+  gone from the Access page's named members and managers on Slack, Microsoft Teams and Google Chat,
+  one log line counts the conversations changed, and each changed conversation has a
+  `channel_meta_changed` event (source `guest-list-cleanup`, actor `gateway`) naming the lists
+  before and after, so a removal can be undone by hand.
+- **Not built, owner decision owed (no approved limit):** Lean for one thread through the settings
+  layer (`posture.lean` at thread scope with the lane reset, `/lean on|off` for this thread,
+  `src/gateway/clean-directive.ts`), so `/clean` stays Slack's own directive and is not offered on
+  Microsoft Teams or Google Chat; the Activity page's controls for posture and access (the API
+  serves them, the panel does not show them); the membership lock on the Activity page's and the
+  Teams/Google Chat card's access writes (Slack's form and the admin dashboard take it); the admin
+  dashboard's posture, access and harness-lock writes through the layer (above).
+  → TEST-PLAN: Mode, Auto, Lean, network, access and the approved-harness lock through the settings layer.
+
 ## One list of selected catalog connections per conversation (0.7.1, 2026-12-05)
 
 A conversation keeps ONE list of the catalog connections ("Cloud MCP") it has selected, whichever
@@ -880,17 +954,17 @@ is the list its requester can use. No tool was renamed, merged or removed.
   check (`list_folders`, `list_skill_sources`). A tool whose tier depends on the call stays
   listed for everyone: `create_schedule` (admin only with `sudo`), `set_secret` (admin only for
   the organization's), `decide_skill_proposal` (a channel decides edits of its own skill).
-  - admin (27): `set_channel_admin_mode`, `set_channel_network`,
-    `set_channel_approved_harnesses`, `set_channel_workdir`, `clear_channel_workdir`,
+  - admin (29): `set_channel_admin_mode`, `set_channel_network`, `set_channel_bash`,
+    `set_channel_auto_mode`, `set_channel_approved_harnesses`, `set_channel_workdir`, `clear_channel_workdir`,
     `add_channel_folder`, `remove_channel_folder`, `list_folders`, `set_channel_drive_folder`,
     `clear_channel_drive_folder`, `update_gateway`, `restart_gateway`, `update_gateway_guide`,
     `reset_gateway_guide`, `update_skill_template`, `set_skill_scope`, `add_org_skills`,
     `remove_org_skills`, `set_skill_governance`, `list_skill_sources`, `add_skill_source`,
     `set_skill_source`, `remove_skill_source`, `set_skill_excluded`, `sync_skill_sources`,
     `set_license_key`, `clear_license_key`;
-  - manager (8): `add_channel_mcps`, `remove_channel_mcps`, `set_channel_bash`,
-    `set_channel_auto_mode`, `set_channel_skill_swap`, `set_channel_vpn`,
-    `set_channel_agent_profile`, `publish_skill`;
+  - manager (6): `add_channel_mcps`, `remove_channel_mcps`, `set_channel_skill_swap`,
+    `set_channel_vpn`, `set_channel_agent_profile`, `publish_skill` (`set_channel_bash` and
+    `set_channel_auto_mode` became admin tools with 0.7.3's posture rule);
   - dm-owner (0): no shipped tool. The four own-conversation tools (`list_my_conversations`,
     `read_my_conversation`, `send_to_my_conversation`, `mark_my_conversation_done`) also serve a
     thread of a channel, scoped to that channel (`src/gateway/dm-conversations.ts`), so hiding
@@ -898,7 +972,7 @@ is the list its requester can use. No tool was renamed, merged or removed.
 - **Listing is not authorization.** Only the `tools/list` answer is filtered. Every tool stays
   registered, and a call by name runs the same capability check, gate and handler as before:
   "🚫 Only admins can run `restart_gateway`. Nothing was changed.", "🚫 Only this channel's
-  managers (or an admin) can run `set_channel_auto_mode`. Nothing was changed.", "Only admins can
+  managers (or an admin) can run `set_channel_skill_swap`. Nothing was changed.", "Only admins can
   browse the host filesystem." No handler and
   no gate entry was changed, and nothing reads an audience to decide a call. A saved approval is
   still applied through its tool when the requester is no longer offered it (the handler's own

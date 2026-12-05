@@ -11,9 +11,10 @@ const { getDb } = await import("../src/db/index.js");
 const actor = { authorId: "UMANAGER", isApprovedUser: true, isAdminUser: false };
 const adminActor = { authorId: "UADMIN", isApprovedUser: true, isAdminUser: true };
 const base = { access: "approved", manageAccess: "members", ...PROFILE_FLAGS.worker };
-// Admin mode is what an organization ADMIN sets; a channel manager's form keeps Worker.
+// A channel's mode, Auto, Lean and Internet are what an organization ADMIN sets; a channel
+// manager's form keeps them as stored and changes only who may use and manage the channel.
 const form = { ...accessSettingsSnapshot(base), mode: "admin", autoMode: true, cleanMode: true, allowNetwork: true };
-const managerForm = { ...form, mode: "worker" };
+const managerForm = { ...accessSettingsSnapshot(base) };
 const state = { channelId: "CACCESS", slug: "access-test", ownerId: "UMANAGER" };
 
 test("only admins and current managers edit access: mode on Agent, policy and member ticks on Access", () => {
@@ -38,10 +39,11 @@ test("only admins and current managers edit access: mode on Agent, policy and me
       ...view.blocks.map((block) => block.accessory).filter(Boolean),
       ...view.blocks.flatMap((block) => block.elements || []),
     ].filter((element) => String(element.action_id || "").startsWith(ACCESS_FIELD_PREFIX));
-    // Agent: the mode dropdown and the Auto/Lean/Internet checkboxes, editable only by a manager.
+    // Agent: the mode dropdown and the Auto/Lean/Internet checkboxes, editable only by an
+    // organization admin: a channel manager sees the mode and its options read-only.
     const agent = buildChannelSettingsView({ access: meta, mode: meta, isDM: Boolean(meta.isDM) }, state, { ...options, tab: "agent" });
-    assert.deepEqual(controls(agent).map((element) => element.type).sort(), expected ? ["checkboxes", "static_select"] : []);
-    if (!expected && !meta.isDM) assert.match(JSON.stringify(agent), /Managers and admins change the mode/);
+    assert.deepEqual(controls(agent).map((element) => element.type).sort(), expected && admin ? ["checkboxes", "static_select"] : []);
+    if (!(expected && admin) && !meta.isDM) assert.match(JSON.stringify(agent), /Organization admins change the mode and its options/);
     // Access: the two policy dropdowns and one Use tick per non-admin member (admins are always in).
     const view = buildChannelSettingsView({ access: meta, mode: meta, isDM: Boolean(meta.isDM), people: members }, state, { ...options, tab: "access" });
     if (meta.isDM) {
@@ -142,32 +144,32 @@ test("a patch built from one control's value still refuses forged fields and kee
   assert.equal(cleared.profile, "admin", "clearing the options does not disturb the base mode");
 });
 
-test("only an organization admin switches a channel INTO Admin mode; a manager may keep or leave it", () => {
-  // The Settings mode control used to hand Admin mode to any channel manager — the one switch
-  // that turns the engine's permission prompts off for every admin author in the channel. It is
-  // admin-only here exactly as it is for `/mode admin` and the set_channel_admin_mode tool.
+test("only an organization admin changes a channel's mode, Auto, Lean and Internet; a manager's form keeps them", () => {
+  // The Settings mode control used to hand Admin mode, and then every posture switch, to any
+  // channel manager. A shared conversation's posture is an organization admin's on every door
+  // (src/gateway/settings/posture.ts); a manager still edits who may use and manage it.
   assert.throws(() => accessSettingsPatch(base, form, actor), /Only administrators can enable Admin mode/);
   assert.throws(() => accessSettingsPatch(base, { ...form, ...readAccessFieldValue("mode", { selected_option: { value: "admin" } }) }, actor),
     /Only administrators can enable Admin mode/);
   assert.equal(accessSettingsPatch(base, form, adminActor).adminMode, true);
+  for (const change of [{ mode: "read" }, { autoMode: true }, { cleanMode: true }, { allowNetwork: true }]) {
+    assert.throws(() => accessSettingsPatch(base, { ...managerForm, ...change }, actor), /Only organization admins change this channel's mode, Auto, Lean and Internet/);
+  }
+  // Skill model swap stays a manager's.
+  assert.equal(accessSettingsPatch(base, { ...managerForm, skillRuntimeSwap: true }, actor).skillRuntimeSwap, true);
   // A channel already in Admin mode: the manager's other controls still work (the unchanged mode
-  // is not a request to enable it), and the manager may step the channel back down.
+  // is not a request to change it), and only an admin steps the channel back down.
   const adminChannel = { ...base, ...PROFILE_FLAGS.admin, profile: "admin" };
-  const kept = accessSettingsPatch(adminChannel, { ...form, ...readAccessFieldValue("flags", { selected_options: [{ value: "allowNetwork" }] }) }, actor);
+  const kept = accessSettingsPatch(adminChannel, { ...accessSettingsSnapshot(adminChannel), access: "admins" }, actor);
   assert.equal(kept.adminMode, true);
-  assert.equal(kept.allowNetwork, true);
-  assert.equal(kept.autoMode, false);
-  assert.equal(accessSettingsPatch(adminChannel, managerForm, actor).adminMode, false);
-  // The picker shows "Admin" only to someone who may enable it, or when it is already the mode.
-  const modeOptions = (view) => {
-    const select = [...view.blocks.map((block) => block.accessory), ...view.blocks.flatMap((block) => block.elements || [])]
-      .find((element) => element?.action_id === `${ACCESS_FIELD_PREFIX}mode`);
-    assert.ok(select, "the Agent page renders the mode picker");
-    return select.options.map((option) => option.value);
-  };
-  assert.deepEqual(modeOptions(buildChannelSettingsView({ mode: base, access: base }, state, { tab: "agent", canEditAccess: true, canEnableAdmin: false })), ["read", "worker"]);
-  assert.deepEqual(modeOptions(buildChannelSettingsView({ mode: base, access: base }, state, { tab: "agent", canEditAccess: true, canEnableAdmin: true })), ["read", "worker", "admin"]);
-  assert.deepEqual(modeOptions(buildChannelSettingsView({ mode: adminChannel, access: adminChannel }, state, { tab: "agent", canEditAccess: true, canEnableAdmin: false })), ["read", "worker", "admin"]);
+  assert.throws(() => accessSettingsPatch(adminChannel, { ...accessSettingsSnapshot(adminChannel), mode: "worker" }, actor), /Only organization admins/);
+  assert.equal(accessSettingsPatch(adminChannel, { ...accessSettingsSnapshot(adminChannel), mode: "worker" }, adminActor).adminMode, false);
+  // The picker is an admin's; it shows "Admin" too. A manager sees the mode read-only.
+  const modeSelect = (view) => [...view.blocks.map((block) => block.accessory), ...view.blocks.flatMap((block) => block.elements || [])]
+    .find((element) => element?.action_id === `${ACCESS_FIELD_PREFIX}mode`);
+  assert.equal(modeSelect(buildChannelSettingsView({ mode: base, access: base }, state, { tab: "agent", canEditAccess: true, canEnableAdmin: false })), undefined);
+  assert.deepEqual(modeSelect(buildChannelSettingsView({ mode: base, access: base }, state, { tab: "agent", canEditAccess: true, canEnableAdmin: true })).options.map((option) => option.value), ["read", "worker", "admin"]);
+  assert.equal(modeSelect(buildChannelSettingsView({ mode: adminChannel, access: adminChannel }, state, { tab: "agent", canEditAccess: true, canEnableAdmin: false })), undefined);
 });
 
 test("access validation fails closed and canonical presets agree with flags", () => {
@@ -177,7 +179,7 @@ test("access validation fails closed and canonical presets agree with flags", ()
     assert.throws(() => accessSettingsPatch(base, { ...managerForm, ...bad }, actor));
   }
   for (const mode of ["read", "worker", "admin"]) {
-    const patch = accessSettingsPatch(base, { ...form, mode, autoMode: false, cleanMode: false }, mode === "admin" ? adminActor : actor);
+    const patch = accessSettingsPatch(base, { ...form, mode, autoMode: false, cleanMode: false }, adminActor);
     assert.equal(patch.profile, mode);
     for (const [key, value] of Object.entries(PROFILE_FLAGS[mode])) assert.equal(patch[key], value);
   }
@@ -203,10 +205,12 @@ test("real save admits managers, audits policy, preserves unrelated fields, and 
   // The manager's own role is read from the store on save: Admin mode is refused and nothing is written.
   await assert.rejects(() => saveAccessSettings(client, state, state.ownerId, { ...form, allowedUsers: ["UGUEST"], managers: ["UMANAGER"] }), /Only administrators can enable Admin mode/);
   assert.equal((await store.getChannelMeta(entry.slug)).adminMode, false);
+  // A manager's change of the posture itself is refused too: it is an organization admin's.
+  await assert.rejects(() => saveAccessSettings(client, state, state.ownerId, { ...managerForm, allowNetwork: true }), /Only organization admins change this channel's mode/);
   const result = await saveAccessSettings(client, state, state.ownerId, { ...managerForm, allowedUsers: ["UGUEST"], managers: ["UMANAGER"] });
   assert.equal(result.saved.adminMode, false);
-  assert.equal(result.saved.cleanMode, true);
-  assert.equal(result.saved.allowNetwork, true);
+  assert.equal(result.saved.cleanMode, false, "the posture stays as stored");
+  assert.equal(result.saved.allowNetwork, false);
   assert.equal(result.saved.model, "unchanged");
   assert.equal(result.saved.composioToken, "keep-token");
   assert.equal((await store.getUser("UMANAGER")).isAdmin, false);
@@ -234,8 +238,8 @@ test("one inline control changes one field and leaves the rest of the policy alo
   assert.equal(stored.access, base.access, "picking a guest did not touch the use policy");
   assert.equal(stored.adminMode, false, "…or the mode");
 
-  // The manager's mode control cannot enable Admin; an admin's can, and the manager's later
-  // controls then work in the Admin-mode channel without disturbing it.
+  // The manager's mode control cannot enable Admin; an admin's can, and the manager's later access
+  // controls then work in the Admin-mode channel without disturbing it. The options are an admin's.
   await assert.rejects(() => save("mode", { selected_option: { value: "admin" } }), /Only administrators can enable Admin mode/);
   assert.equal((await store.getChannelMeta(entry.slug)).adminMode, false);
   stored = (await saveAccessSettings(client, { ...state, ownerId: "UADMIN" }, "UADMIN",
@@ -244,7 +248,9 @@ test("one inline control changes one field and leaves the rest of the policy alo
   assert.deepEqual(stored.allowedUsers, ["UGUEST"], "the guest saved a moment ago survives the next control");
   assert.equal(stored.model, "unchanged", "unrelated channel settings are untouched throughout");
 
-  stored = (await save("flags", { selected_options: [{ value: "allowNetwork" }] })).saved;
+  await assert.rejects(() => save("flags", { selected_options: [{ value: "allowNetwork" }] }), /Only organization admins change this channel's mode/);
+  stored = (await saveAccessSettings(client, { ...state, ownerId: "UADMIN" }, "UADMIN",
+    { ...accessSettingsSnapshot(meta()), ...readAccessFieldValue("flags", { selected_options: [{ value: "allowNetwork" }] }) })).saved;
   assert.equal(stored.allowNetwork, true);
   assert.equal(stored.autoMode, false);
   assert.equal(stored.adminMode, true, "the options are independent of the base mode");
@@ -261,7 +267,9 @@ test("one inline control changes one field and leaves the rest of the policy alo
 });
 
 test("choosing Read-only on an Auto channel saves Read-only with Auto cleared, not Worker + Auto", async () => {
-  const { client, state, entry } = await fixture();
+  const { client, state: managerState, entry } = await fixture();
+  // A channel's mode is an organization admin's: the admin's own Settings page.
+  const state = { ...managerState, ownerId: "UADMIN" };
   // The handler's dispatch: the picked control from the payload, the rest from the stored record.
   const save = async (field, action, meta) => (await saveAccessSettings(client, state, state.ownerId,
     accessFieldForm(meta || await store.getChannelMeta(entry.slug), field, action))).saved;
@@ -337,7 +345,7 @@ test("channel Runtime tab has no duplicate mode controls and Auto promotes Read-
   const view = buildChannelSettingsView({ mode: base }, state, { tab: "runtime", canEnableAdmin: true, canEditAccess: true });
   const buttons = view.blocks.flatMap((block) => block.elements || []);
   assert.equal(buttons.some((b) => /cg_channel_settings_(mode|option)_/.test(b.action_id)), false);
-  const promoted = accessSettingsPatch(base, { ...form, mode: "read", autoMode: true }, actor);
+  const promoted = accessSettingsPatch(base, { ...form, mode: "read", autoMode: true }, adminActor);
   assert.equal(promoted.profile, "worker");
   assert.equal(promoted.allowBash, true);
   assert.equal(promoted.adminMode, false);

@@ -124,7 +124,7 @@ test("Slack /context reports the thread's last turn, and /clear forgets it", asy
 });
 
 test("Slack serves the thread commands it has, /license and /effort among them: a typed /stop or /status is not one", () => {
-  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses"]);
+  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses", "mode", "auto", "lean", "network"]);
   for (const text of ["/stop", "/cancel", "/status"]) assert.equal(parseSlashCommand(text), null, text);
   // Every name the registry serves on Slack is a command to Slack's own reader, never a prompt.
   for (const name of COMMANDS.served("slack-pipeline")) assert.equal(parseSlashCommand(`/${name}`)?.cmd, name, name);

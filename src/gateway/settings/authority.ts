@@ -77,6 +77,7 @@ export function mayChange(rule: AuthorityRule, standing: Standing | null, actor:
     case "participant": return true;
     case "owner-or-manager": return Boolean(standing && (standing.isDM ? standing.ownsDm : standing.manages));
     case "manager": return Boolean(standing && !standing.isDM && standing.manages);
+    case "owner-or-admin": return Boolean(standing && (standing.isDM ? standing.ownsDm : standing.isAdmin));
     case "admin": return Boolean(standing?.isAdmin);
     case "self": return Boolean(standing?.self);
     case "operator": return false;
@@ -88,15 +89,23 @@ const NEEDS: Record<AuthorityRule, string> = {
   participant: "Only someone taking part in this conversation can change that.",
   "owner-or-manager": "Only the owner of this direct message, or someone who manages this conversation, can change that.",
   manager: "Only someone who manages this conversation can change that.",
+  "owner-or-admin": "Only an organization admin, or the owner of this direct message, can change that.",
   admin: "Only organization admins can change that.",
   self: "Only the person it belongs to can change that.",
   operator: "That is changed in the admin dashboard only.",
 };
-export const authorityRefusal = (rule: AuthorityRule): string => NEEDS[rule];
+/** `owner-or-admin` outside a direct message: nobody there owns the conversation. */
+export const SHARED_ADMIN_REFUSAL = "Only organization admins change a shared conversation's mode, Auto and Lean.";
+/**
+ * Why `rule` refused, worded for where it was judged: `meta` is the stored conversation record,
+ * so a shared conversation is never told about a direct message's owner.
+ */
+export const authorityRefusal = (rule: AuthorityRule, meta?: Meta): string =>
+  (rule === "owner-or-admin" && meta && !(meta.isDM === true || meta.type === "im") ? SHARED_ADMIN_REFUSAL : NEEDS[rule]);
 
 // ── Door rules ────────────────────────────────────────────────────────────────────────────────
 // Least to most demanding, to name the stricter of two rules.
-const AUTHORITY_RANK: Record<AuthorityRule, number> = { participant: 0, self: 1, "owner-or-manager": 2, manager: 3, admin: 4, operator: 5 };
+const AUTHORITY_RANK: Record<AuthorityRule, number> = { participant: 0, self: 1, "owner-or-manager": 2, manager: 3, "owner-or-admin": 4, admin: 5, operator: 6 };
 export const stricterAuthority = (a: AuthorityRule, b: AuthorityRule): AuthorityRule => (AUTHORITY_RANK[b] > AUTHORITY_RANK[a] ? b : a);
 
 const doorRank = (rule: DoorRule): number => (rule === "open" ? 0 : "stricter" in rule ? 1 : "card" in rule ? 2 : 3);
@@ -134,6 +143,9 @@ const isDelegatedTool = (door: DoorContext): boolean => door.door === "tool" && 
  */
 export function toolDoorRefusal(door: DoorContext): string {
   if (door.door !== "tool") return "";
+  // A saved approval card applied by the daemon after a person's click: that click is the human
+  // factor, and the card was posted only from a run a person started (the gate's precheck).
+  if (door.cardApproved) return "";
   if (!door.actor.origin) throw new TypeError("A settings change through the tool door needs the run's signed origin (DoorContext.actor.origin).");
   return isInteractiveOrigin(door.actor.origin) ? "" : "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work.";
 }
@@ -145,5 +157,10 @@ export function toolDoorRefusal(door: DoorContext): string {
  */
 export function doorRuleOf<V>(definition: SettingDefinition<V>, door: DoorContext, at: { scope: SettingScope; from: SettingValue; to: SettingValue }): DoorRule {
   const rule = entryRule(definition.doors[door.door], at);
-  return isDelegatedTool(door) ? stricterDoorRule(rule, entryRule(definition.doors.voice, at)) : rule;
+  if (!isDelegatedTool(door)) return rule;
+  const delegated = stricterDoorRule(rule, entryRule(definition.doors.voice, at));
+  // The voice entry's words speak of a voice call; a delegated turn may come from a direct
+  // message, so the refusal it borrows is worded for any intermediary.
+  return delegated !== rule && delegated !== "open" && "excluded" in delegated ? { excluded: DELEGATED_REFUSAL } : delegated;
 }
+export const DELEGATED_REFUSAL = "A request made through another conversation or a call cannot change this setting. Change it in the conversation itself.";

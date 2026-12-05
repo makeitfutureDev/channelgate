@@ -1,5 +1,72 @@
 # ChannelGate — Test Plan
 
+## Mode, Auto, Lean, network, access and the approved-harness lock through the settings layer (0.7.3, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/posture-access-characterization.test.ts test/settings-posture-access.test.ts test/guest-list-cleanup.test.ts test/gateway-tool-audience.test.ts test/platform-runtime-doors.test.ts test/admin-runtime-reads.test.ts test/access-settings.test.js test/named-members-narrowing.test.ts test/teams-settings-general.test.js test/teams-settings-batch.test.js test/googlechat-settings.test.js test/channel-settings-modal.test.js test/mcp-control-plane-approval.test.js test/channel-policy-audit.test.js test/unvouched-run-standing.test.ts test/approved-harness-tool.test.js test/command-registry.test.ts test/command-text-identity.test.ts test/shared-commands.test.ts test/settings-layer.test.ts test/skill-runtime.test.js
+npm run check:types
+npm run check:static
+```
+
+- [x] `posture-access-characterization` (written before the writers moved): the mode function over
+  every flag combination, the tools' outcomes, Slack's form rules and the Teams field. Its Teams
+  manager-into-Admin case was changed by the rule commit, on purpose.
+- [x] `settings-posture-access`: the door matrix and authority table of the ten settings; the
+  coherent mode writer; a manager refused every posture change in a channel and keeping skill
+  swap; the tool's admin card; a schedule-origin refusal; a template direct message made custom;
+  the access writer's members check and narrowing note (and its count); the harness lock; the
+  generated `/mode` (with its detail), `/auto`, `/lean channel` (bare `/lean on` refused),
+  `/network` on both intakes; a direct message's non-admin owner refused the network switch on
+  the command, menu and Activity doors; a delegated request's refusal worded with no voice call;
+  a manager's revoked grant judged again inside the write; the voice door refusing every posture
+  setting in words.
+- [x] `mcp-control-plane-approval`: `set_channel_bash` off in an Admin-mode channel posts the admin
+  card, and applying it lands Read-only; outside Admin mode it stays automatic.
+- [x] `guest-list-cleanup`: only non-users removed from `allowedUsers`/`managers`; requests,
+  policies and exclusions untouched; a clean record byte-identical; a corrupt one skipped and
+  logged; one audit row; flagged and idempotent; Microsoft Teams (`29:…`) and Google Chat
+  (`users/…`, e-mail) ids judged the same way, the audit row carrying the removed ids.
+- [ ] Live, Claude Code AND Codex, on Slack, Microsoft Teams and Google Chat — **not yet executed**:
+  1. In a private test channel where a non-admin is a named manager, the manager opens Settings
+     (Slack: Agent page; Teams/Google Chat: General card). Expected: the mode, Auto, Lean and
+     Internet/network show read-only with "Organization admins change the mode and its options";
+     skill model swap and the Access controls stay editable. Pass: no posture control is offered.
+  2. The same manager types `@agent /auto on`. Expected: "Nothing was changed: Only organization
+     admins change a shared conversation's mode, Auto and Lean." Pass: the record is unchanged and
+     no turn starts.
+  3. An organization admin types `@agent /mode read`, then `@agent /mode`. Expected: "✅ Mode is
+     now Read-only for this conversation…", then "Mode: Read-only. Change it with /mode …". Pass:
+     the next turn runs Read-only on both harnesses.
+  4. In a thread, the manager asks the agent "turn on auto mode for this channel". Expected: the
+     tool refuses in words, no approval card. Pass: `autoMode` stays off.
+  5. An admin asks the agent "switch this channel to admin mode". Expected: an admin approval card;
+     after Approve the mode is Admin. Pass: one `channel_meta_changed` row naming the admin.
+  6. A schedule in the test channel whose prompt asks the agent to turn the network on. Expected:
+     refused ("Settings can be changed only from a turn a person started…"), no card. Pass: the
+     switch is unchanged.
+  7. In a direct message, its non-admin owner types `/lean channel on`. Expected: saved, and a
+     templated direct message becomes custom. Pass: `/lean` reads on. Then `/lean on` (no
+     `channel`). Expected: "Nothing was changed: Lean for this thread alone is not available
+     yet. …". Then `/network on`. Expected: "Nothing was changed: Only organization admins can
+     change that." Pass: the network switch is unchanged.
+  8. A manager narrows "who may use" to admins while non-admins are named. Expected: the notice
+     names how many named members were removed. Pass: the Access list shows only admins.
+  9. Upgrade fixture: a conversation whose named members include an id of a person who is not a
+     ChannelGate user. Restart the gateway once. Expected: the id is gone, one audit row, pending
+     access requests intact. Pass: a second restart writes nothing.
+  10. A voice call in the test channel: "turn on lean mode here". Expected: refused in words.
+  11. In an Admin-mode test channel an admin asks the agent "turn shell access off". Expected: an
+      admin approval card ("… LEAVES Admin mode …"), nothing changed before the click; after
+      Approve the channel is Read-only. Pass: one `channel_meta_changed` row, no refusal naming a
+      card that was never posted.
+  12. Any member types `@agent /mode` in a test channel whose network is advisory (legacy bridge or
+      raw network). Expected: the answer lists what each mode does and says the switch is advisory
+      for this container. Pass: the advisory sentence is present.
+- QA registry (owed, not yet done): cases 1 to 12 exist only here. Whoever lands the wave adds
+  them to the QA registry for Claude Code and for Codex, once per chat system.
+
 ## One list of selected catalog connections per conversation (0.7.1, 2026-12-05)
 
 Automated:

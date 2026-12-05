@@ -151,6 +151,19 @@ export async function prepareChannelRuntime(ctx: SettingsDoorContext, changes: S
   return prepared;
 }
 /**
+ * A conversation's posture or access settings from the General card (mode, Auto, Lean, network,
+ * skill model swap, who may use and manage it), prepared through the layer for this door's own
+ * write: fold `channelRuntimePatch(prepared, current)` into it, then `prepared.settled(after)`.
+ * `members`: the current human members among the requested ids, from the roster the engine read.
+ */
+export async function prepareChannelSettings(ctx: SettingsDoorContext, changes: SettingChange[], members?: (ids: string[]) => Promise<string[]>): Promise<PreparedChange> {
+  const { door, refused } = admittedDoor(ctx);
+  const prepared = await prepareSettingsChange({ scope: "channel", target: { channelId: ctx.channelId, slug: ctx.entry.slug, meta: ctx.meta }, changes }, { ...door, ...(members ? { members } : {}) });
+  if ("refusal" in prepared) throw refusalError(prepared.refusal, "channel", refused());
+  return prepared;
+}
+
+/**
  * The runtime keys to write over `current`, inside the write. A record that is no longer the one
  * planned on is refused as moved; an error that is no refusal of the layer is thrown as it is.
  */

@@ -16,11 +16,14 @@ import { isChannelEngineApproved } from '../../gateway/channel-engines.js';
 import { LICENSE_POOL_ANY, describeSelectionText, harnessSelection, licensePicker, readLicensePool, resolveLicensePick, selectableHarnesses, selectableLicenses } from '../../gateway/license-pool.js';
 import { licenseListText, readLicenseChoice } from '../license-choice.js';
 import { effectiveMeta } from '../../gateway/run.js';
-import { channelMode, modeSettingsPatch, canManage, isAuthorized, networkLabel } from '../../gateway/modes.js';
+import { channelMode, canManage, isAuthorized, networkLabel } from '../../gateway/modes.js';
 import { getThreadEngine, getThreadModel, getThreadEffort, getThreadLicensePool, resolveThreadEngine, threadRuntimeRows } from '../../gateway/thread-engine.js';
 import { getSessionEngine } from '../../gateway/sessions.js';
 import { RUNTIME_DEFAULT_VALUE, RUNTIME_FIELDS, nextRuntimeTriple, runtimeSettingsPatch } from '../../gateway/settings/runtime.ts';
-import { assertCurrentAuthorized, channelRuntimePatch, prepareChannelRuntime, runtimeChanges, storeThreadRuntime } from './settings-door.ts';
+import { assertCurrentAuthorized, channelRuntimePatch, prepareChannelRuntime, prepareChannelSettings, runtimeChanges, storeThreadRuntime } from './settings-door.ts';
+import { ACCESS_MANAGERS, ACCESS_MANAGE_POLICY, ACCESS_NAMED_USERS, ACCESS_WHO } from '../../gateway/settings/access.ts';
+import { authorityRefusal } from '../../gateway/settings/authority.ts';
+import { POSTURE_AUTO, POSTURE_LEAN, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP } from '../../gateway/settings/posture.ts';
 import { channelCodexLoginStatus } from '../../gateway/channel-codex-login.js';
 import { unconfiguredChannelVpnStatus, getChannelVpnStatus, setChannelVpnEnabled } from '../../gateway/channel-vpn-control.js';
 import { toConversationId } from './connector.js';
@@ -33,7 +36,24 @@ const accessChoices = {
 };
 const labels = { mode: 'Mode', access: 'Who can use it here', manageAccess: 'Who can manage this channel', autoMode: 'Auto — automatically approve tool requests', cleanMode: 'Lean — bare model without skills or connectors', allowNetwork: 'Allow network', skillRuntimeSwap: 'Skill model swap — a skill’s preferred engine/model may take over the turn', allowedUsers: 'Named members — approved users who can use it whatever the setting above', managers: 'Named managers' };
 const flagFields = ['autoMode', 'cleanMode', 'allowNetwork', 'skillRuntimeSwap'];
+const ADMIN_POSTURE = ['mode', 'autoMode', 'cleanMode', 'allowNetwork'];
 const namedFields = ['allowedUsers', 'managers'];
+// Each card control as the setting it changes (src/gateway/settings/posture.ts and access.ts).
+const SETTING_OF = { mode: POSTURE_MODE, autoMode: POSTURE_AUTO, cleanMode: POSTURE_LEAN, allowNetwork: POSTURE_NETWORK, skillRuntimeSwap: POSTURE_SKILL_SWAP,
+  access: ACCESS_WHO, manageAccess: ACCESS_MANAGE_POLICY, allowedUsers: ACCESS_NAMED_USERS, managers: ACCESS_MANAGERS };
+// A refusal of the settings layer about who may change a control, in this card's own words.
+const MANAGER_REFUSALS = new Set(['owner-or-manager', 'manager'].map(rule => authorityRefusal(rule)));
+function inCardWords(error, field) {
+  const message = error instanceof Error ? error.message : '';
+  if (message === authorityRefusal('admin')) return new Error(field === 'mode' ? 'Only administrators can enable Admin mode.' : 'Only organization admins can change that.');
+  if (MANAGER_REFUSALS.has(message)) return new Error('Only admins and current channel managers can change access settings.');
+  return error;
+}
+const worded = async (field, work) => { try { return await work(); } catch (error) { throw inCardWords(error, field); } };
+
+// The human members among the requested ids, by the roster the engine read for this write.
+const humanMembers = (fresh, members) => async ids => ids.filter(id => members.some(member => member.id === id
+  && (fresh.isHumanMember ? fresh.isHumanMember(member) : !member.id.startsWith('28:') && member.id !== fresh.connector?.botId)));
 // Full rosters are repeated for two native multi-selects. Bound this to keep the entire card
 // below Teams' payload limit; large rosters use the authenticated browser's channel editor.
 const MAX_NATIVE_ROSTER = 25;
@@ -225,9 +245,9 @@ function submittedAccessChanges(ctx, data) {
   return changes;
 }
 // The channel-meta patch for a batch of access changes, built against the record being replaced.
-function accessBatchPatch(ctx, fresh, current, changes, members) {
+function accessBatchPatch(ctx, fresh, current, changes, members, prepared) {
   const fields = Object.keys(changes);
-  if (!fields.length) return {};
+  if (!fields.length || !prepared) return {};
   if (current.isDM) {
     assertCurrentAuthorized(fresh, current);
     if (fields.some(field => !['mode', 'autoMode', 'cleanMode', 'skillRuntimeSwap'].includes(field))) throw new Error('This setting is managed by the DM template.');
@@ -243,15 +263,7 @@ function accessBatchPatch(ctx, fresh, current, changes, members) {
       throw new Error('Named users must still be current human conversation members.');
     }
   }
-  const baseline = effectiveMeta(current);
-  const options = { ...(changes.mode ? { mode: changes.mode } : {}),
-    ...Object.fromEntries(['autoMode', 'cleanMode'].filter(field => Object.hasOwn(changes, field)).map(field => [field, changes[field] === 'on'])) };
-  const patch = Object.keys(options).length ? modeSettingsPatch(baseline, options, { isAdminUser: fresh.userIsAdmin, canEnableAdmin: !current.isDM || fresh.userIsAdmin }) : {};
-  for (const [field, value] of Object.entries(changes)) {
-    if (['mode', 'autoMode', 'cleanMode'].includes(field)) continue;
-    patch[field] = namedFields.includes(field) ? value.split(',').filter(Boolean) : flagFields.includes(field) ? value === 'on' : value;
-  }
-  return current.isDM && ['user', 'admin'].includes(current.template) ? { ...baseline, ...patch, template: 'custom' } : patch;
+  return channelRuntimePatch(prepared, current);
 }
 
 const RUNTIME_INPUTS = ['engine', 'license', 'also', 'model', 'effort'];
@@ -343,7 +355,7 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
     if (thread.sessionEngine) body.push(ui.text(`This session already runs on ${describe(ctx.meta, thread.sessionEngine, thread.pool)}. A channel default does not replace its live engine; choose a harness here to switch it.`));
     body.push(ui.buttons([ui.execute('Follow channel default', 'settings.thread.reset', {}, 'none')]));
   }
-  body.push(ui.heading(part === 'agent' ? 'Mode' : ctx.meta.isDM ? 'Mode and network' : 'Access'), ui.text('Only current managers can change channel access settings. Admin tool permissions still require an admin author.'));
+  body.push(ui.heading(part === 'agent' ? 'Mode' : ctx.meta.isDM ? 'Mode and network' : 'Access'), ui.text('Only current managers can change channel access settings, and only organization admins change a channel\u2019s mode, Auto, Lean and network. Admin tool permissions still require an admin author.'));
   if (manager || ctx.meta.isDM) {
     const policy = ['access', 'manageAccess'];
     const fields = (ctx.meta.isDM ? ['mode', ...flagFields.filter(field => field !== 'allowNetwork')] : [...Object.keys(accessChoices), ...flagFields])
@@ -351,6 +363,12 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
     for (const field of fields) {
       const value = field === 'mode' ? channelMode(meta) : field === 'access' ? channelAccessOf(meta) : field === 'manageAccess' ? manageAccessOf(meta) : meta[field] ? 'on' : 'off';
       const choices = accessChoices[field] || [{ label: 'On', value: 'on' }, { label: 'Off', value: 'off' }];
+      // A shared conversation's posture is an organization admin's (src/gateway/settings/posture.ts):
+      // anyone else sees it, and the card offers no control for it.
+      if (!ctx.meta.isDM && !ctx.userIsAdmin && ADMIN_POSTURE.includes(field)) {
+        body.push(ui.text(`${labels[field]}: ${choices.find(choice => choice.value === value)?.label || value}`));
+        continue;
+      }
       if (batch) {
         ctx.state.accessBaseline[field] = value;
         body.push(ui.choice(`access_${field}`, labels[field], ctx.state.generalDraft?.inputs?.[`access_${field}`] ?? value, choices));
@@ -614,11 +632,17 @@ async function applyGeneralBatch(data, ctx) {
       members = await roster(fresh);
     }
     const planned = runtime ? await planChannelRuntime(ctx, data, input) : null;
-    ctx.meta = await ctx.patch((current, fresh) => {
+    // The access controls go through the settings layer: the one mode function, a direct message
+    // made custom when it followed a template, and who may change each (src/gateway/settings/).
+    const accessChanges = Object.entries(access).map(([field, value]) => ({ key: SETTING_OF[field],
+      value: namedFields.includes(field) ? value.split(',').filter(Boolean) : flagFields.includes(field) ? value === 'on' : value }));
+    const preparedAccess = accessChanges.length ? await worded(accessChanges.some(change => change.key === POSTURE_MODE) ? 'mode' : '', () => prepareChannelSettings(ctx, accessChanges, async ids => humanMembers(await ctx.authorize(), members)(ids))) : null;
+    ctx.meta = await worded(Object.hasOwn(access, 'mode') ? 'mode' : '', () => ctx.patch((current, fresh) => {
       assertCurrentAuthorized(fresh, current);
-      const accessPatch = accessBatchPatch(ctx, fresh, current, access, members);
+      const accessPatch = accessBatchPatch(ctx, fresh, current, access, members, preparedAccess);
       return { ...accessPatch, ...(planned ? plannedChannelPatch(ctx, planned, current) : {}) };
-    });
+    }));
+    if (preparedAccess && ctx.meta) await preparedAccess.settled(ctx.meta);
     if (planned && ctx.meta) await planned.settled(ctx.meta);
   }
   clearGeneralDraft(ctx, scope);
@@ -733,7 +757,11 @@ export async function handleGeneral(action, data, ctx, _ui) {
       const members = await roster(fresh);
       if (value.some(id => !members.some(member => member.id === id))) throw new Error('Named users must be current conversation members.');
     }
-    ctx.meta = await ctx.patch((current, fresh) => {
+    // Through the settings layer (src/gateway/settings/posture.ts and access.ts): the one mode
+    // function, a direct message made custom when it followed a template, and who may change it.
+    if (ctx.meta?.isDM && !['mode', 'autoMode', 'cleanMode', 'skillRuntimeSwap'].includes(field)) throw new Error('This setting is managed by the DM template.');
+    const prepared = await worded(field, () => prepareChannelSettings(ctx, [{ key: SETTING_OF[field], value }], namedFields.includes(field) ? async ids => { const fresh = await ctx.authorize(); return humanMembers(fresh, fresh.members || await roster(fresh))(ids); } : undefined));
+    ctx.meta = await worded(field, () => ctx.patch((current, fresh) => {
       if (current.isDM) {
         assertCurrentAuthorized(fresh, current);
         if (!['mode', 'autoMode', 'cleanMode', 'skillRuntimeSwap'].includes(field)) throw new Error('This setting is managed by the DM template.');
@@ -743,12 +771,9 @@ export async function handleGeneral(action, data, ctx, _ui) {
         !fresh.members.some(member => member.id === id && (fresh.isHumanMember ? fresh.isHumanMember(member) : !member.id.startsWith('28:') && member.id !== fresh.connector.botId)))) {
         throw new Error('Named users must still be current human conversation members.');
       }
-      const baseline = effectiveMeta(current);
-      // Current channel managers may enable Admin just as Slack Access does. DM Admin remains
-      // admin-only. Actual tool bypass still checks the author at every run.
-      const patch = field === 'mode' ? modeSettingsPatch(baseline, { mode: value }, { canEnableAdmin: !current.isDM || fresh.userIsAdmin }) : ['autoMode', 'cleanMode'].includes(field) ? modeSettingsPatch(baseline, { [field]: value }, { isAdminUser: fresh.userIsAdmin }) : { [field]: value };
-      return current.isDM && ['user', 'admin'].includes(current.template) ? { ...baseline, ...patch, template: 'custom' } : patch;
-    });
+      return channelRuntimePatch(prepared, current);
+    }));
+    if (ctx.meta) await prepared.settled(ctx.meta);
     ctx.state.notice = `Access setting saved. Applies to this conversation’s next runs.${ctx.namedMembersNote || ''}`;
     return true;
   }

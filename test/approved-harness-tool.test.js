@@ -32,7 +32,7 @@ async function fixture() {
   await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId, name: entry.name, type: "channel", isDM: false }), engine: "claude", template: "custom" });
   const toolsFor = (authorId) => {
     const tools = new Map();
-    registerChannelAdmin({ registerTool: (name, _definition, handler) => tools.set(name, handler) }, ctxFromClaims({ channelId, slug: entry.slug, authorId, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude" }));
+    registerChannelAdmin({ registerTool: (name, _definition, handler) => tools.set(name, handler) }, ctxFromClaims({ channelId, slug: entry.slug, authorId, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude", origin: "slack_foreground" }));
     return async (name, args = {}) => (await tools.get(name)(args)).content[0].text;
   };
   const events = () => readEvents({ limit: 200 }).filter((e) => e.event === "channel_meta_changed" && e.slug === entry.slug);

@@ -55,6 +55,9 @@ import { logThreadSettingChange } from "./audit.ts";
 import { authorityRefusal, doorRuleNeedsChange, doorRuleOf, liveRoles, mayChange, needsNoStanding, settingStanding, standingAt, toolDoorRefusal, type Standing } from "./authority.ts";
 import { SettingProblem, SettingsReadRefused, refusalOf } from "./refusal.ts";
 import { SETTINGS, type SettingsRegistry } from "./registry.ts";
+import { accessWriter } from "./access.ts";
+import { policyWriter } from "./policy.ts";
+import { postureWriter } from "./posture.ts";
 import { runtimeWriter } from "./runtime.ts";
 import { sessionBusy } from "./session-busy.ts";
 import type {
@@ -187,7 +190,7 @@ async function defaultPost(notice: { channelId: string; sessionKey: string; text
 }
 
 export function createSettingsService(registry: SettingsRegistry = SETTINGS, options: SettingsServiceOptions = {}) {
-  const writers: SettingWriters = { runtime: runtimeWriter, ...(options.writers || {}) };
+  const writers: SettingWriters = { runtime: runtimeWriter, posture: postureWriter, access: accessWriter, policy: policyWriter, ...(options.writers || {}) };
   const post = options.post || defaultPost;
 
   // ── The target ──────────────────────────────────────────────────────────────────────────────
@@ -313,7 +316,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
         options: listable ? await definition.options!(ctx, {}) : null,
         dependsOn: [...(definition.dependsOn || [])],
         editable: !card && !failing,
-        reason: card ? (rule as { why: string }).why : failing ? authorityRefusal(failing) : "",
+        reason: card ? (rule as { why: string }).why : failing ? authorityRefusal(failing, at.meta) : "",
         said: settingSaid({ label: definition.label, value, effective, inheritedFrom: current.inheritedFrom }),
       };
       if (isSecret(definition) && lastFourShownOn(door) && typeof current.value === "string" && current.value) view.last4 = current.value.slice(-4);
@@ -429,7 +432,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     // Authority, with the door's stricter rule when it has one.
     for (const entry of changing) {
       const failing = await may(entry.rules);
-      if (failing) return refuse({ code: "authority", key: entry.definition.key, needs: failing, text: authorityRefusal(failing) });
+      if (failing) return refuse({ code: "authority", key: entry.definition.key, needs: failing, text: authorityRefusal(failing, await at.stored()) });
     }
     // A writer is handed an unchanged value only from somebody who could have changed it here.
     const context: Entry[] = [];
@@ -488,7 +491,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       const check = (rules: readonly AuthorityRule[], key: string): void => {
         for (const rule of rules) {
           if (!standing && !needsNoStanding(rule, door.actor)) standing = standingAt(liveRoles(door.actor), door.actor, current, at.target);
-          if (!mayChange(rule, standing, door.actor)) throw new SettingProblem({ code: "authority", key, needs: rule, text: authorityRefusal(rule) });
+          if (!mayChange(rule, standing, door.actor)) throw new SettingProblem({ code: "authority", key, needs: rule, text: authorityRefusal(rule, current) });
         }
       };
       return {

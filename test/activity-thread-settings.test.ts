@@ -100,6 +100,9 @@ async function dashboard(t: any, options: Loose = {}) {
   };
 }
 const changed = () => fx.events("thread_setting_changed");
+// The conversation's own settings beside its runtime default: posture, access and the approved harnesses.
+const CONVERSATION_ONLY = ["posture.mode", "posture.auto", "posture.lean", "posture.network", "posture.skillSwap",
+  "access.who", "access.managePolicy", "access.managers", "access.namedUsers", "access.excluded", "policy.approvedHarnesses"].map((key) => `channel:${key}`);
 const keysOf = (body: Loose): string[] => (body.settings as Loose[]).map((view) => `${view.scope}:${view.key}`);
 
 test("a person reads and changes a thread on another chat system as the account they hold there", async (t) => {
@@ -113,8 +116,9 @@ test("a person reads and changes a thread on another chat system as the account 
   assert.deepEqual(keysOf(listed.body), [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT].map((key) => `thread:${key}`));
   const model = listed.body.settings.find((view: Loose) => view.key === RUNTIME_MODEL);
   assert.deepEqual([model.value, model.effective, model.inheritedFrom, model.editable], ["", "sonnet", "gateway", true]);
-  // Without a scope the page is shown both: the thread's four and the conversation's default.
-  assert.deepEqual(keysOf((await web.get(TEAMS_CHANNEL, THREAD)).body), [...keysOf(listed.body), ...keysOf(listed.body).map((key) => key.replace("thread:", "channel:"))]);
+  // Without a scope the page is shown both: the thread's four and the conversation's default,
+  // then the conversation's posture, access and approved harnesses (src/gateway/settings/).
+  assert.deepEqual(keysOf((await web.get(TEAMS_CHANNEL, THREAD)).body), [...keysOf(listed.body), ...keysOf(listed.body).map((key) => key.replace("thread:", "channel:")), ...CONVERSATION_ONLY]);
   const options = await web.get(TEAMS_CHANNEL, THREAD, "/options", { scope: "thread", key: RUNTIME_MODEL, draft: JSON.stringify({ [RUNTIME_HARNESS]: "codex" }) });
   assert.equal(options.status, 200);
   assert.ok(options.body.options.some((option: Loose) => option.value === "gpt-6-sol"), JSON.stringify(options.body));
@@ -225,7 +229,7 @@ test("the page changes the conversation's default too, under the same rule as ev
   // What the form is filled from, and what it sends back: the conversation's own four fields.
   const shown = await web.get(TEAMS_CHANNEL, THREAD, "/shown", { scope: "channel" });
   assert.deepEqual([shown.status, shown.body], [200, { expected: NO_ROWS }]);
-  assert.deepEqual(keysOf((await web.get(TEAMS_CHANNEL, THREAD, "", { scope: "channel" })).body), [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT].map((key) => `channel:${key}`));
+  assert.deepEqual(keysOf((await web.get(TEAMS_CHANNEL, THREAD, "", { scope: "channel" })).body), [...[RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT].map((key) => `channel:${key}`), ...CONVERSATION_ONLY]);
   const saved = await web.post(TEAMS_CHANNEL, THREAD, { scope: "channel", changes: [{ key: RUNTIME_EFFORT, value: "high" }], expected: shown.body.expected });
   assert.deepEqual([saved.status, saved.body.ok, saved.body.changed.map((outcome: Loose) => [outcome.key, outcome.scope, outcome.to])], [200, true, [[RUNTIME_EFFORT, "channel", "high"]]]);
   assert.deepEqual(await stored(), { ...NO_ROWS, effort: "high" });

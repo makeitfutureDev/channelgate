@@ -215,10 +215,17 @@ test("the batch Apply is still one store write: the conversation's runtime and i
   const f = await conversation({ manageAccess: "members" });
   await f.show();
   const before = storeWrites();
+  // A manager keeps skill model swap; Auto and Allow network are an organization admin's
+  // (src/gateway/settings/posture.ts): the card offers a manager no control for them, and a
+  // submission naming them anyway saves nothing at all.
   await f.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "gpt-6-sol", channel_effort: "high", ...f.access(), access_autoMode: "on", access_allowNetwork: "on" });
+  assert.equal(storeWrites() - before, 0);
+  assert.match(String(f.state.notice), /^Not saved: That access setting was not on this card\./);
+  assert.deepEqual(events(f.slug), []);
+  await f.act("settings.runtime.apply", { scope: "channel", channel_engine: "codex", channel_model: "gpt-6-sol", channel_effort: "high", ...f.access(), access_skillRuntimeSwap: "on" });
   assert.equal(storeWrites() - before, 1);
   const meta = await getChannelMeta(f.slug);
-  assert.deepEqual([meta.engine, meta.licensePool, meta.model, meta.effort, meta.autoMode, meta.allowNetwork], ["codex", "", "gpt-6-sol", "high", true, true]);
+  assert.deepEqual([meta.engine, meta.licensePool, meta.model, meta.effort, meta.skillRuntimeSwap, Boolean(meta.autoMode), meta.allowNetwork], ["codex", "", "gpt-6-sol", "high", true, false, false]);
   // One audited write, the engine's own event, and no session row: nothing of a session changed.
   assert.deepEqual(events(f.slug), ["channel_meta_changed"]);
   assert.equal(f.state.notice, "Channel defaults and access saved. Applies to the next turn.");

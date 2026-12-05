@@ -150,7 +150,7 @@ test("an environment-secret change stays in its own name-only audit and never du
 
 test("the network tool description distinguishes proxy enforcement from direct-host policy", () => {
   const definitions = new Map();
-  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude" });
+  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude", origin: "slack_foreground" });
   registerChannelAdmin({ registerTool: (name, definition) => definitions.set(name, definition) }, ctx);
   const description = definitions.get("set_channel_network").description;
   assert.match(description, /ordinary proxy-mode containers/i);
@@ -170,7 +170,7 @@ test("the network tool description distinguishes proxy enforcement from direct-h
 
 test("network scope guidance directs another channel's request to its own controls or an admin", () => {
   const definitions = new Map();
-  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, principalTrusted: true, engine: "codex" });
+  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, principalTrusted: true, engine: "codex", origin: "slack_foreground" });
   registerChannelAdmin({ registerTool: (name, definition) => definitions.set(name, definition) }, ctx);
   const definition = definitions.get("set_channel_network");
   assert.match(definition.description, /only the current channel/i);
@@ -180,7 +180,7 @@ test("network scope guidance directs another channel's request to its own contro
 
 test("network authorization refusal points to an admin without changing the policy", async () => {
   const tools = new Map();
-  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: "U_POLICY_MEMBER", principalTrusted: true, engine: "codex" });
+  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: "U_POLICY_MEMBER", principalTrusted: true, engine: "codex", origin: "slack_foreground" });
   registerChannelAdmin({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
   const before = await getChannelMeta(entry.slug);
   const auditCount = policyEvents().length;
@@ -193,7 +193,7 @@ test("network authorization refusal points to an admin without changing the poli
 
 test("the MCP set_channel_network handler logs the change with the Slack author", async () => {
   const tools = new Map();
-  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude" });
+  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude", origin: "slack_foreground" });
   registerChannelAdmin({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
 
   const before = policyEvents().length;
@@ -220,7 +220,7 @@ test("the network-on response preserves the approved private route exception", a
   const previousProvider = egressProvider();
   setEgressProvider({ running: () => true, socketDirFor: () => "/unused-test-socket", caBundlePath: () => "/unused-test-ca" });
   const tools = new Map();
-  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude" });
+  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude", origin: "slack_foreground" });
   registerChannelAdmin({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
   try {
     const result = await tools.get("set_channel_network")({ enabled: true });
@@ -234,7 +234,7 @@ test("the network-on response preserves the approved private route exception", a
 
 test("the MCP admin-mode and workdir twins are audited too", async () => {
   const tools = new Map();
-  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude" });
+  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude", origin: "approval" });
   registerChannelAdmin({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
 
   await tools.get("set_channel_admin_mode")({ enabled: false });

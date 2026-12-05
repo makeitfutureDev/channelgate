@@ -79,7 +79,7 @@ test("the conversation's settings reads answer only a signed-in admin session", 
   assert.equal((await request("/api/channels/C_NOBODY_HAS/settings?scope=channel", { Cookie: cookie })).status, 404);
   // A direct message is a conversation too.
   const dm = await conversation("D_ADM_READS", {}, true);
-  assert.equal((await request(`/api/channels/${dm.id}/settings?scope=channel`, { Cookie: cookie })).body.settings.length, 4);
+  assert.equal((await request(`/api/channels/${dm.id}/settings?scope=channel&group=runtime`, { Cookie: cookie })).body.settings.length, 4);
 });
 
 // A Microsoft Teams and a Google Chat conversation's id carries ":" "/" and "@". The page sends it

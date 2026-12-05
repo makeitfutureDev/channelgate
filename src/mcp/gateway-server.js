@@ -22,7 +22,9 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { getChannelMeta, getUser, isAdmin, isApproved } from "../config/store.js";
 import { listForChannel } from "../config/schedules.js";
-import { canManage, isApiPrincipal, isAgentPrincipal, isAuthorized } from "../gateway/modes.js";
+import { canManage, channelMode, isApiPrincipal, isAgentPrincipal, isAuthorized } from "../gateway/modes.js";
+import { effectiveMeta } from "../gateway/effective-meta.js";
+import { isInteractiveOrigin } from "../gateway/origins.ts";
 import { getEngine as getDefaultEngine } from "../config/settings.js";
 import { gatewayRoot } from "../config/paths.js";
 import { verifyGatewayCapability } from "../gateway/mcp-capability.js";
@@ -425,7 +427,7 @@ function channelDecided(id) {
   }
 }
 
-export function buildControlPlane({ loadMeta, createdBy, principalTrusted, channelId, slug, threadKey, apiPrincipal, agentPrincipal, daemon, codeSpaces: codeSpacesOverride }) {
+export function buildControlPlane({ loadMeta, createdBy, principalTrusted, channelId, slug, threadKey, apiPrincipal, agentPrincipal, daemon, origin = "", codeSpaces: codeSpacesOverride }) {
   const ownSsh = ({ user }) => principalTrusted === true && Boolean(createdBy) && sshRequestTarget(user, createdBy) === createdBy;
   // A person's own SSH access (gateway/ssh-self-grant.ts): automatic for an admin, the channel's
   // managers and a direct message's owner; anyone else's waits for a manager's click. Read fresh
@@ -436,6 +438,9 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
     return { meta, roles, name: user?.name || createdBy, automatic: sshSelfGrantIsAutomatic(meta, createdBy, roles) };
   };
   const sudoEdit = (args = {}) => args.sudo === true || (args.sudo !== false && listForChannel(channelId).some((s) => s.id === args.id && s.sudo === true));
+  // A conversation's settings change only from a turn a person started and is watching
+  // (src/gateway/settings/authority.ts toolDoorRefusal): said before a card is ever posted.
+  const postureRun = () => (isInteractiveOrigin(origin) ? "" : "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work.");
   return new Map([
     ["create_schedule", { authz: ({ sudo }) => sudo === true ? "admin" : "any", details: ({ sudo, description, prompt }) => sudo === true
       ? `Create a SUDO schedule that runs directly on the gateway HOST with permission bypass: ${summarize(description || prompt)}.\nTask instructions:\n${String(prompt || "")}` : null }],
@@ -444,19 +449,27 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
     // ── Channel settings: automatic for an admin (or the channel's managers), announced in the thread.
     // Admin mode is the one exception: it turns the engine's own permission prompts off for admin
     // authors in this channel, which is the posture every other card relies on — so it keeps its card.
-    ["set_channel_admin_mode", { authz: "admin", details: ({ enabled }) => `Turn ADMIN MODE (no sandbox, no prompts for admin authors) ${onOff(enabled)} for this channel.` }],
+    // The posture tools write through the settings layer, which refuses a run nobody started; the
+    // same refusal comes before any card is posted (postureRun).
+    ["set_channel_admin_mode", { authz: "admin", precheck: postureRun, details: ({ enabled }) => `Turn ADMIN MODE (no sandbox, no prompts for admin authors) ${onOff(enabled)} for this channel.` }],
     ["set_channel_vpn", { authz: "manage", details: AUTOMATIC }],
     ["allow_channel_ssh_host", { authz: "worker", details: ({ host, port }) => `Allow raw TCP connections to ${host} for THIS channel on ${port === undefined ? "ports 22 (SSH), 5432 and 6543 (PostgreSQL)" : `TCP port ${port} only`}? This persists for future channel runs. Network must remain on; private addresses stay blocked. No SSH key or secret access is granted.` }],
     ["allow_channel_private_host", { authz: "worker", tier: "admin", details: ({ host, port, address }) => `Allow THIS channel to reach the PRIVATE destination ${host}:${port}, pinned to ${address}? Only an organization admin can approve. Traffic is tunnelled through the egress proxy to that exact address and port only (no other port, no other host on that network) and persists for future channel runs until revoked. No SSH key or secret access is granted.` }],
     ["revoke_channel_private_host", { authz: "worker", details: AUTOMATIC }],
-    ["set_channel_network", { authz: "admin", details: AUTOMATIC }],
+    ["set_channel_network", { authz: "admin", precheck: postureRun, details: AUTOMATIC }],
     // Which licenses the channel may run on: admins only, and reversible with one more call. The
     // handler keeps the Enterprise entitlement check and refuses a list that excludes the license
     // the channel runs on.
-    ["set_channel_approved_harnesses", { authz: "admin", details: AUTOMATIC }],
-    ["set_channel_bash", { authz: "manage", details: AUTOMATIC }],
-    ["set_channel_auto_mode", { authz: "manage", details: AUTOMATIC }],
-    ["set_channel_skill_swap", { authz: "manage", details: AUTOMATIC }],
+    ["set_channel_approved_harnesses", { authz: "admin", precheck: postureRun, details: AUTOMATIC }],
+    // Shell access IS the mode, and the mode, Auto and Lean of a shared conversation are an
+    // organization admin's (src/gateway/settings/posture.ts). Turning shell access off in an
+    // Admin-mode conversation LEAVES Admin mode, which the agent does only through the same
+    // admin card as set_channel_admin_mode: the card is posted here, and its click is applied as
+    // the run the settings layer accepts (origin "approval").
+    ["set_channel_bash", { authz: "admin", precheck: postureRun, details: async ({ enabled }) => (!enabled && channelMode(effectiveMeta((await loadMeta()) || {})) === "admin"
+      ? "Turn shell access OFF for this channel: this LEAVES Admin mode (no sandbox, no prompts for admin authors) and makes the channel Read-only." : null) }],
+    ["set_channel_auto_mode", { authz: "admin", precheck: postureRun, details: AUTOMATIC }],
+    ["set_channel_skill_swap", { authz: "manage", precheck: postureRun, details: AUTOMATIC }],
     ["set_channel_agent_profile", { authz: "manage", details: AUTOMATIC }],
     // The folder is contained to the allowlisted root (web/security.js), so it cannot point at
     // the operator home, the gateway root or another channel; a wrong change is one message away.

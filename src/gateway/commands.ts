@@ -11,9 +11,10 @@
 // available to more people: that is a product decision, not a refactor.
 //
 // Declared here: /help, /status, /tasks, /context, /compact, /loop [status|stop], /stop (and
-// /cancel), /clear, /model, /license, /effort and /harnesses. The handlers with more than a few
+// /cancel), /clear, /model, /license, /effort and /harnesses, and the settings definitions' own
+// /mode, /auto, /lean and /network (settings/setting-commands.ts). The handlers with more than a few
 // lines live beside this file (runtime-commands.ts, session-work-commands.ts). Still executed per
-// intake path: Slack's /fork, /menu, /delete, /resume, /mode, /update, /sudo, /next, /clean and
+// intake path: Slack's /fork, /menu, /delete, /resume, /update, /sudo, /next, /clean and
 // its retired /engine and /files pointers (src/slack/message-pipeline.js); the personal
 // commands (gateway/chat-home.ts); and each chat system's own settings, files and jobs commands.
 // Slack's native slash commands /model, /license and /effort reach the same declarations
@@ -26,6 +27,7 @@ import { sessionSelection } from "./session-selection.ts";
 import type { SessionFollowed } from "./settings/types.ts";
 import { conversationConnectionsLine } from "./connection-availability.ts";
 import { runCompactCommand, runLoopCommand, runTasksCommand, type LoopRow } from "./session-work-commands.ts";
+import { settingCommands } from "./settings/setting-commands.ts";
 
 export type CommandIntake = "slack-pipeline" | "platform-ingest";
 export type CommandInvocation = { name: string; arg: string };
@@ -472,7 +474,8 @@ const harnesses = defineCommand({
 });
 
 // Declaration order is the order /help lists them in.
-export const COMMANDS = createCommandRegistry([help, status, tasks, context, compact, loop, stop, clear, model, license, effort, harnesses]);
+// The settings definitions' typed commands (/mode, /auto, /lean, /network) follow, generated once.
+export const COMMANDS = createCommandRegistry([help, status, tasks, context, compact, loop, stop, clear, model, license, effort, harnesses, ...settingCommands()]);
 
 // Slack recognizes a typed command by its name from SLACK_PIPELINE_COMMAND_NAMES
 // (command-names.ts), without loading this file. The two must say the same, or a command served

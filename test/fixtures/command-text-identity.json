@@ -2,25 +2,25 @@
   "claude-member 0 | /help": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "claude-member 1 | /HELP": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "claude-member 2 | /help me please": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "claude-member 3 | /help\nsecond line": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "claude-member 4 | /model": {
@@ -266,25 +266,25 @@
   "claude-admin 0 | /help": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "claude-admin 1 | /HELP": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "claude-admin 2 | /help me please": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "claude-admin 3 | /help\nsecond line": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "claude-admin 4 | /model": {
@@ -530,25 +530,25 @@
   "codex-member 0 | /help": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "codex-member 1 | /HELP": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "codex-member 2 | /help me please": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "codex-member 3 | /help\nsecond line": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "codex-member 4 | /model": {
@@ -800,25 +800,25 @@
   "default-member 0 | /help": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "default-member 1 | /HELP": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "default-member 2 | /help me please": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "default-member 3 | /help\nsecond line": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "default-member 4 | /model": {
@@ -1064,25 +1064,25 @@
   "pinned-model 0 | /help": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "pinned-model 1 | /HELP": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "pinned-model 2 | /help me please": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "pinned-model 3 | /help\nsecond line": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "pinned-model 4 | /model": {
@@ -1328,25 +1328,25 @@
   "busy 0 | /help": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "busy 1 | /HELP": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "busy 2 | /help me please": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "busy 3 | /help\nsecond line": {
     "handled": true,
     "replies": [
-      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
+      "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off]. In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session."
     ]
   },
   "busy 4 | /model": {

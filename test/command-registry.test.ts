@@ -34,15 +34,20 @@ test("the registry declares each migrated command once, with where it is served"
     ["license", [], true, "participant", both],
     ["effort", [], true, "participant", both],
     ["harnesses", [], true, "participant", both],
+    // The settings definitions' own commands (src/gateway/settings/setting-commands.ts).
+    ["mode", [], true, "participant", both],
+    ["auto", [], true, "participant", both],
+    ["lean", [], true, "participant", both],
+    ["network", [], true, "participant", both],
   ]);
-  assert.deepEqual(COMMANDS.served("platform-ingest"), ["help", "status", "tasks", "context", "compact", "loop", "stop", "clear", "model", "license", "effort", "harnesses"]);
-  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses"]);
+  assert.deepEqual(COMMANDS.served("platform-ingest"), ["help", "status", "tasks", "context", "compact", "loop", "stop", "clear", "model", "license", "effort", "harnesses", "mode", "auto", "lean", "network"]);
+  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses", "mode", "auto", "lean", "network"]);
   // Slack tells a typed command from a prompt by name before the core is loaded: the list it
   // reads is the one the registry is checked against when it loads (command-names.ts).
   assert.deepEqual([...SLACK_PIPELINE_COMMAND_NAMES], COMMANDS.served("slack-pipeline"));
   for (const name of SLACK_PIPELINE_COMMAND_NAMES) assert.deepEqual(parseSlashCommand(`/${name}`), { cmd: name, arg: "" }, name);
   assert.equal(COMMANDS.get("CANCEL"), COMMANDS.get("stop"), "an alias is the same declaration");
-  for (const name of ["fork", "menu", "delete", "resume", "mode", "update", "sudo", "next", "clean", "engine", "files", "home", "pending", "dashboard", "call", "settings", "secrets", "sendfile", "jobs"]) {
+  for (const name of ["fork", "menu", "delete", "resume", "update", "sudo", "next", "clean", "engine", "files", "home", "pending", "dashboard", "call", "settings", "secrets", "sendfile", "jobs"]) {
     assert.equal(COMMANDS.get(name), null, `/${name} is still executed outside the registry`);
   }
   for (const command of COMMANDS.commands) {
@@ -209,10 +214,12 @@ test("/stop and /clear run one sequence over the session's lane", async () => {
 // ── the derived control patterns ──────────────────────────────────────────────────────────────
 // The patterns the transports and the quoted-control lookup used before they were derived,
 // copied verbatim from the code they replaced.
+// The hand-kept patterns, with the settings commands the registry gained since
+// (/mode, /auto, /lean, /network: src/gateway/settings/setting-commands.ts) added to both transports.
 const OLD = {
-  teams: (text: string) => /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(text)
+  teams: (text: string) => /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|mode|auto|lean|network|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(text)
     || /^\/(?:(?:tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i.test(text) || /^\/(?:home|pending|dashboard|call)\s*$/i.test(text),
-  googleChat: /^\/(?:(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs|fork|tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$|(?:home|pending|dashboard|call)\s*$)/i,
+  googleChat: /^\/(?:(help|status|clear|stop|cancel|model|license|effort|harnesses|mode|auto|lean|network|settings|files|secrets|sendfile|jobs|fork|tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$|(?:home|pending|dashboard|call)\s*$)/i,
   googleChatQueued: /^\/fork(?:\s|$)/i,
   quotedSession: /^\/(?:(stop|cancel|status|clear|tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i,
   sessionControls: /^\/(?:(?:tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i,
@@ -273,7 +280,7 @@ test("the derived control patterns match exactly what the hand-kept ones matched
 });
 
 test("the control list is the only source of the patterns", () => {
-  assert.deepEqual(CONTROL_COMMAND_NAMES, ["help", "status", "clear", "stop", "cancel", "model", "license", "effort", "harnesses", "settings", "files", "secrets", "sendfile", "jobs", "tasks", "context", "loop", "home", "pending", "dashboard", "call"]);
+  assert.deepEqual(CONTROL_COMMAND_NAMES, ["help", "status", "clear", "stop", "cancel", "model", "license", "effort", "harnesses", "mode", "auto", "lean", "network", "settings", "files", "secrets", "sendfile", "jobs", "tasks", "context", "loop", "home", "pending", "dashboard", "call"]);
   assert.equal(new Set(CONTROL_COMMAND_NAMES).size, CONTROL_COMMAND_NAMES.length);
   assert.equal(CONTROL_COMMAND.source, commandPattern(CONTROL_COMMANDS).source);
   assert.deepEqual(CONTROL_COMMANDS.filter((command) => command.session).map((command) => command.name), ["status", "clear", "stop", "cancel", "tasks", "context", "loop"]);

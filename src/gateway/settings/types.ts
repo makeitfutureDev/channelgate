@@ -20,7 +20,11 @@ export type SettingDoor = "command" | "menu" | "activity" | "admin" | "voice" | 
  *   self             — the person the setting belongs to;
  *   operator         — the admin console only.
  */
-export type AuthorityRule = "participant" | "owner-or-manager" | "manager" | "admin" | "self" | "operator";
+/**
+ * Who may change a setting. `owner-or-admin`: in a direct message its owner, in a shared
+ * conversation an organization admin only (a conversation's posture, owner decision 3).
+ */
+export type AuthorityRule = "participant" | "owner-or-manager" | "manager" | "owner-or-admin" | "admin" | "self" | "operator";
 
 export type PlainValue = string | boolean | string[];
 /** All that ever leaves the layer of a secret: whether one is stored. */
@@ -82,6 +86,11 @@ export interface DoorContext {
   announce?: boolean;
   /** Set only by the saved-approval executor after a human click. */
   cardApproved?: boolean;
+  /**
+   * The requested ids that are current human members of the conversation, where the door has
+   * read its own roster (inside its membership lock). Default: the chat system's roster provider.
+   */
+  members?: (ids: string[]) => Promise<string[]>;
 }
 
 /**
@@ -260,5 +269,19 @@ export interface SettingDefinition<V = SettingValue> {
   /** A submitted value, as stored. Throws (./refusal.ts SettingProblem) on one it cannot read. */
   parse(raw: unknown, ctx: ReadContext): V;
   dependsOn?: readonly string[];
-  command?: { name: string; aliases?: readonly string[]; usage: string };
+  command?: SettingCommandDeclaration;
+}
+
+/** The typed command a definition declares (./setting-commands.ts). */
+export interface SettingCommandDeclaration {
+  name: string;
+  aliases?: readonly string[];
+  usage: string;
+  /** More to say when the command is typed with no value, about the conversation as a turn reads it. */
+  detail?(meta: ChannelSettings): string;
+  /**
+   * A change typed without the scope word `channel` is refused with these words: the bare form is
+   * reserved for a narrower scope this build does not offer yet.
+   */
+  needsScopeWord?: string;
 }

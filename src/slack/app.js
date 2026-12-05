@@ -1,4 +1,4 @@
-import { assertApprovedEnginesUpdate, assertChannelEngineApproved, harnessPolicyEntry, isChannelEngineApproved, licenseFitsConversation } from "../gateway/channel-engines.js";
+import { assertChannelEngineApproved, harnessPolicyEntry, isChannelEngineApproved, licenseFitsConversation } from "../gateway/channel-engines.js";
 import { getLicenseStatus } from "../ee/license.js";
 import { assertEngineSelectable } from "../engines/selection.js";
 import { randomUUID } from "node:crypto";
@@ -15,7 +15,7 @@ import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, p
 import { ensureChannelFolder, effectiveWorkDir } from "../gateway/folders.js";
 import { channelFileRoot } from "../gateway/channel-file-root.js";
 import { effectiveMeta } from "../gateway/run.js";
-import { modeLabel, isAuthorized, canManage, modeSettingsPatch } from "../gateway/modes.js";
+import { modeLabel, isAuthorized, canManage } from "../gateway/modes.js";
 import { ApiTokenError, conversationTokensFor, createApiToken, curlExample, revokeConversationToken } from "../gateway/api-tokens.js";
 // Re-exported: the authorization contract moved to gateway/modes.js (beside canManage).
 export { isAuthorized };
@@ -114,7 +114,11 @@ import { listCustomMcps, normalizeCustomMcpName, normalizeCustomMcpToken, normal
 import { listUserCustomMcps, removeChannelCustomMcp, removeUserCustomMcp, saveChannelCustomMcp, saveUserCustomMcp } from "../gateway/custom-mcp-store.js";
 import { listEmailAccounts, normalizeEmailAccountInput } from "../gateway/email-accounts.js";
 import { listUserEmailAccounts, removeChannelEmailAccount, removeUserEmailAccount, saveChannelEmailAccount, saveUserEmailAccount } from "../gateway/email-account-store.js";
-import { ACCESS_EDIT_ACTION_ID, ACCESS_CALLBACK_ID, accessFieldForm, accessFieldTarget, accessSettingsPatch, assertAccessManager, memberAccessForm, memberCanUse } from "./access-settings.js";
+import { ACCESS_EDIT_ACTION_ID, ACCESS_CALLBACK_ID, accessFieldForm, accessFieldTarget, accessFormChanges, accessSettingsPatch, assertAccessManager, memberAccessForm, memberCanUse } from "./access-settings.js";
+import { ACCESS_MANAGER_REFUSAL, namedMembersChange } from "../gateway/settings/access.ts";
+import { changeSettings } from "../gateway/settings/service.ts";
+import { POLICY_APPROVED_HARNESSES } from "../gateway/settings/policy.ts";
+import { POSTURE_AUTO, POSTURE_LEAN, POSTURE_MODE, POSTURE_SKILL_SWAP } from "../gateway/settings/posture.ts";
 import { assertValidEnvName, assertValidEnvValue, listChannelEnv, patchChannelEnv } from "../config/channel-env.js";
 import { assertValidSwapRuleFields } from "../gateway/egress/catalog-rules.js";
 // The two scopes that are not the channel's (config/scoped-env.js).
@@ -1711,6 +1715,20 @@ async function commitAuditedChannelSettings(entry, actor, patch) {
   return committed;
 }
 
+// A direct message's mode and options and a channel's approved harnesses, changed from the Settings
+// page through the settings layer. Returns the stored record; a refusal is thrown in its words.
+async function changePostureFromSettings(entry, clicker, admission, changes) {
+  const result = await changeSettings({ target: { channelId: entry.channelId, slug: entry.slug }, scope: "channel", changes }, settingsRuntimeDoor(clicker, admission));
+  if (!result.ok) {
+    const { refusal } = result;
+    throw new Error(refusal.code === "authority" && refusal.key === POSTURE_MODE && refusal.needs === "admin" ? "Only administrators can enable Admin mode." : refusal.text);
+  }
+  const saved = await getChannelMeta(entry.slug);
+  if (!saved) throw new Error(EXPIRED_SETTINGS_VIEW);
+  await ensureChannelFolder(entry.slug, effectiveMeta(saved));
+  return saved;
+}
+
 // The access form was a pushed modal until its controls moved onto General Settings itself. One
 // left open across that deploy still submits here: answer it with where the controls went rather
 // than saving a form nothing builds any more, or leaving the submit unhandled.
@@ -1727,20 +1745,28 @@ export async function saveAccessSettings(client, state, userId, form) {
   return withChannelMembershipLock(state.channelId, async () => {
     const args = { channelId: state.channelId, userId, expectedSlug: state.slug, verifyMembership: true, accessSettings: true };
     const first = await channelSettingsContext(client, args);
+    // The early answer, in the page's words: Slack's own id shape and the definitions' rules.
     accessSettingsPatch(first.meta, form, { authorId: userId, isAdminUser: first.userIsAdmin, isApprovedUser: first.userIsApproved });
-    const requested = [...new Set([...form.allowedUsers, ...form.managers])];
-    const humans = await filterConversationHumanMemberIds(client, state.channelId, requested);
-    if (requested.some((id) => !humans.includes(id))) throw new Error("Named users and managers must be current human members of this channel.");
-    const { entry } = await channelSettingsContext(client, args);
-    const [userIsAdmin, userIsApproved] = await Promise.all([isAdmin(userId), isApproved(userId)]);
-    const actor = { authorId: userId, isAdminUser: userIsAdmin, isApprovedUser: userIsApproved };
-    // Narrowing the use policy takes the members the open policy seeded off the list inside the
-    // same transaction, so "Admins only" is true the moment it is saved, and keeps the person who
-    // narrows. That rule and its audit row are the shared write's (config/named-members.ts); this
-    // door reports what it did in the shared sentence.
-    const committed = await commitAuditedChannelSettings({ ...entry, channelId: state.channelId }, userId,
-      (current) => accessSettingsPatch(current, form, actor));
-    return { entry, saved: committed.settings, userIsAdmin, dropped: committed.evicted, actorNamed: committed.actorNamed, note: namedMembersNote(committed) };
+    const { entry, meta: before } = first;
+    // The write is the settings layer's (src/gateway/settings/): the one mode function, the
+    // definitions' rules judged again on the record being replaced, every named person checked
+    // against the channel's current human members (read here, inside the membership lock), and
+    // the shared audited write that narrows the named members when the policy is tightened.
+    const door = {
+      ...slackRuntimeDoor("settings", { actor: userId, admission: async () => { await channelSettingsContext(client, args); } }),
+      members: (ids) => filterConversationHumanMemberIds(client, state.channelId, ids),
+    };
+    const result = await changeSettings({ target: { channelId: state.channelId, slug: entry.slug }, scope: "channel", changes: accessFormChanges(form) }, door);
+    if (!result.ok) {
+      const { refusal } = result;
+      throw new Error(refusal.code === "authority" && (refusal.needs === "manager" || refusal.needs === "owner-or-manager") ? ACCESS_MANAGER_REFUSAL
+        : refusal.code === "authority" && refusal.key === POSTURE_MODE && refusal.needs === "admin" ? "Only administrators can enable Admin mode." : refusal.text);
+    }
+    const saved = await getChannelMeta(entry.slug);
+    if (!saved) throw new Error(EXPIRED_SETTINGS_VIEW);
+    await ensureChannelFolder(entry.slug, effectiveMeta(saved));
+    const { evicted, actorNamed } = namedMembersChange(before, saved, [...new Set(form.allowedUsers)], userId);
+    return { entry, saved, userIsAdmin: await isAdmin(userId), dropped: evicted, actorNamed, note: namedMembersNote({ evicted, actorNamed, settings: saved }) };
   });
 }
 
@@ -2573,12 +2599,11 @@ async function connectAndWire(app) {
           ? { mode: String(action?.selected_option?.value || "") }
           : Object.fromEntries(["autoMode", "cleanMode", "skillRuntimeSwap"].map((key) => [key, (action?.selected_options || []).some((entry) => entry.value === key)]));
         if (change.mode !== undefined && !["read", "worker", "admin"].includes(change.mode)) throw new Error("Unknown mode.");
-        meta = await patchAuditedChannelSettings(entry, clicker, (current) => {
-          const baseline = effectiveMeta(current);
-          // Skill model swap is an independent switch, not part of the mode preset: carried beside it.
-          const patch = { ...modeSettingsPatch(baseline, change, { isAdminUser: userIsAdmin }), ...(typeof change.skillRuntimeSwap === "boolean" ? { skillRuntimeSwap: change.skillRuntimeSwap } : {}) };
-          return current.isDM && ["user", "admin"].includes(current.template) ? { ...baseline, ...patch, template: "custom" } : patch;
-        });
+        // Through the settings layer: the one mode function, the direct message made custom when
+        // it followed a template, and who may change each setting (src/gateway/settings/posture.ts).
+        const changes = change.mode !== undefined ? [{ key: POSTURE_MODE, value: change.mode }]
+          : [[POSTURE_AUTO, "autoMode"], [POSTURE_LEAN, "cleanMode"], [POSTURE_SKILL_SWAP, "skillRuntimeSwap"]].map(([key, field]) => ({ key, value: change[field] }));
+        meta = await changePostureFromSettings(entry, clicker, admitClicker, changes);
         await repaint({ meta }, { notice: "✅ Saved. Applies to the next turn." });
         return;
       }
@@ -2618,14 +2643,8 @@ async function connectAndWire(app) {
           if (!key || typeof command.enabled !== "boolean") throw new Error("Invalid mode option.");
           change = { [key]: command.enabled };
         }
-        meta = await patchAuditedChannelSettings(entry, clicker, (current) => {
-          const baseline = effectiveMeta(current);
-          const patch = modeSettingsPatch(baseline, change, { isAdminUser: userIsAdmin });
-          // A DM following a template becomes custom when its own mode is edited.
-          return current.isDM && ["user", "admin"].includes(current.template)
-            ? { ...baseline, ...patch, template: "custom" }
-            : patch;
-        });
+        meta = await changePostureFromSettings(entry, clicker, admitClicker, change.mode !== undefined ? [{ key: POSTURE_MODE, value: change.mode }]
+          : Object.entries(change).map(([field, value]) => ({ key: field === "autoMode" ? POSTURE_AUTO : POSTURE_LEAN, value })));
         await updateCurrent(await settingsRootView(entry, meta, state, userIsAdmin, { notice: "Mode updated. Applies to the next turn." }));
         return;
       }
@@ -2639,12 +2658,7 @@ async function connectAndWire(app) {
       if (actionId === CHANNEL_SETTINGS_HARNESSES_ACTION_ID) {
         if (!(await isAdmin(clicker))) throw new Error("Only organization admins can approve channel harnesses.");
         const value = readHarnessSelection(action, meta);
-        meta = await patchAuditedChannelSettings(entry, clicker, (current) => {
-          const approvedEngines = assertApprovedEnginesUpdate(current, value);
-          const next = { ...current, approvedEngines };
-          assertChannelEngineApproved(next, effectiveMeta(next).engine || getEngine());
-          return { approvedEngines };
-        });
+        meta = await changePostureFromSettings(entry, clicker, admitClicker, [{ key: POLICY_APPROVED_HARNESSES, value: value == null ? "all" : value }]);
         await updateCurrent(await settingsRootView(entry, meta, { ...state, tab: "agent" }, userIsAdmin, {
           tab: "agent", notice: "Approved harnesses saved. Applies to future engine launches, including fallback.",
         }), { guardHash: false });
