@@ -748,6 +748,31 @@ test("same-revision repair preserves a local image check failure as a visible wa
   assert.match(state.reason, /needs attention/);
 });
 
+test("the update state records why the dashboard-only path was skipped, and only when it was", async () => {
+  const skippedRoot = tempRoot();
+  const takenRoot = tempRoot();
+  try {
+    const skipped = await executeUpdateTransaction({ root: skippedRoot, owner: reserve(skippedRoot).owner, ops: {
+      ...repairOps({ oldRevision: "same", targetRevision: "same", uiRelease: null, dashboardSkipReason: "The update changes more than the served dashboards." }),
+    } });
+    assert.equal(skipped.dashboardSkipReason, "The update changes more than the served dashboards.");
+    assert.equal(readUpdateState({ root: skippedRoot }).dashboardSkipReason, "The update changes more than the served dashboards.");
+    // A taken dashboard path records no skip reason, even one a callback left behind.
+    const anchor = "a".repeat(40);
+    const uiRelease = { previous: { anchor }, candidate: { anchor: "b".repeat(40) }, session: "s", modules: [] };
+    await executeUpdateTransaction({ root: takenRoot, owner: reserve(takenRoot).owner, ops: {
+      ...repairOps({ oldRevision: "old", targetRevision: "new", uiRelease, dashboardSkipReason: "stale" }),
+      checkoutUi: async () => { throw new Error("merge refused"); },
+    } });
+    const taken = readUpdateState({ root: takenRoot });
+    assert.equal(taken.targetRevision, "new", "the preflight patch was written");
+    assert.equal(taken.dashboardSkipReason, undefined);
+  } finally {
+    rmSync(skippedRoot, { recursive: true, force: true });
+    rmSync(takenRoot, { recursive: true, force: true });
+  }
+});
+
 function repairOps(context) {
   return { preflight: async () => context, snapshot: async () => "backup", install: async () => {},
     audit: async () => ({ high: 0, critical: 0 }), test: async () => {}, provision: async () => {},

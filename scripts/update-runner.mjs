@@ -357,6 +357,9 @@ async function defaultPreflight({ root, repoRoot }) {
     throw refusal(`insufficient disk space: need ${(needBytes / GIB).toFixed(1)} GiB, have ${(availableBytes / GIB).toFixed(1)} GiB`);
   }
 
+  const uiRelease = dashboard
+    ? dashboard.prepareDashboardUpdate(repoRoot, oldRevision, targetRevision, baselineHealth, root, (reason) => { dashboardSkipReason = reason; })
+    : null;
   return {
     branch,
     upstream,
@@ -365,7 +368,7 @@ async function defaultPreflight({ root, repoRoot }) {
     previousInstanceId: baselineHealth.instanceId || "",
     requireTransports: connectedTransports(baselineHealth),
     baselineHealth,
-    uiRelease: dashboard ? dashboard.prepareDashboardUpdate(repoRoot, oldRevision, targetRevision, baselineHealth, root, (reason) => { dashboardSkipReason = reason; }) : null,
+    uiRelease,
     dashboardSkipReason,
     service,
     needBytes,
