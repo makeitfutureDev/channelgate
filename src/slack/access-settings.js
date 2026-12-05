@@ -114,6 +114,7 @@ export function accessFormChanges(form) {
 }
 
 const ADMIN_ONLY = { [POSTURE_MODE]: "Only administrators can enable Admin mode." };
+const POSTURE_ADMIN_ONLY = "Only organization admins change this channel's mode, Auto, Lean and Internet.";
 
 // What a save of this form would store, checked the way the layer checks it, for a preview and
 // for the early answer of the Settings page. The values are validated in Slack's own shape; who
@@ -136,7 +137,10 @@ export function accessSettingsPatch(meta, form, actor) {
   for (const [key, field, from, to] of [[POSTURE_MODE, "mode", snapshot.mode, channelMode(after)], ...[[POSTURE_AUTO, "autoMode"], [POSTURE_LEAN, "cleanMode"], [POSTURE_NETWORK, "allowNetwork"], [POSTURE_SKILL_SWAP, "skillRuntimeSwap"]]
     .map(([setting, flag]) => [setting, flag, snapshot[flag], Boolean(after[flag])])]) {
     if (from === to) continue;
-    if (SETTINGS.get(key).authority("channel", { from, to }) === "admin" && actor.isAdminUser !== true) throw new Error(ADMIN_ONLY[key] || "Only organization admins can change that.");
+    const rule = SETTINGS.get(key).authority("channel", { from, to });
+    if (actor.isAdminUser === true) continue;
+    if (rule === "admin") throw new Error(ADMIN_ONLY[key] || "Only organization admins can change that.");
+    if (rule === "owner-or-admin" && !meta.isDM) throw new Error(POSTURE_ADMIN_ONLY);
   }
   return {
     ...posture,

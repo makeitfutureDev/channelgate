@@ -36,6 +36,7 @@ const accessChoices = {
 };
 const labels = { mode: 'Mode', access: 'Who can use it here', manageAccess: 'Who can manage this channel', autoMode: 'Auto — automatically approve tool requests', cleanMode: 'Lean — bare model without skills or connectors', allowNetwork: 'Allow network', skillRuntimeSwap: 'Skill model swap — a skill’s preferred engine/model may take over the turn', allowedUsers: 'Named members — approved users who can use it whatever the setting above', managers: 'Named managers' };
 const flagFields = ['autoMode', 'cleanMode', 'allowNetwork', 'skillRuntimeSwap'];
+const ADMIN_POSTURE = ['mode', 'autoMode', 'cleanMode', 'allowNetwork'];
 const namedFields = ['allowedUsers', 'managers'];
 // Each card control as the setting it changes (src/gateway/settings/posture.ts and access.ts).
 const SETTING_OF = { mode: POSTURE_MODE, autoMode: POSTURE_AUTO, cleanMode: POSTURE_LEAN, allowNetwork: POSTURE_NETWORK, skillRuntimeSwap: POSTURE_SKILL_SWAP,
@@ -354,7 +355,7 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
     if (thread.sessionEngine) body.push(ui.text(`This session already runs on ${describe(ctx.meta, thread.sessionEngine, thread.pool)}. A channel default does not replace its live engine; choose a harness here to switch it.`));
     body.push(ui.buttons([ui.execute('Follow channel default', 'settings.thread.reset', {}, 'none')]));
   }
-  body.push(ui.heading(part === 'agent' ? 'Mode' : ctx.meta.isDM ? 'Mode and network' : 'Access'), ui.text('Only current managers can change channel access settings. Admin tool permissions still require an admin author.'));
+  body.push(ui.heading(part === 'agent' ? 'Mode' : ctx.meta.isDM ? 'Mode and network' : 'Access'), ui.text('Only current managers can change channel access settings, and only organization admins change a channel\u2019s mode, Auto, Lean and network. Admin tool permissions still require an admin author.'));
   if (manager || ctx.meta.isDM) {
     const policy = ['access', 'manageAccess'];
     const fields = (ctx.meta.isDM ? ['mode', ...flagFields.filter(field => field !== 'allowNetwork')] : [...Object.keys(accessChoices), ...flagFields])
@@ -362,6 +363,12 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
     for (const field of fields) {
       const value = field === 'mode' ? channelMode(meta) : field === 'access' ? channelAccessOf(meta) : field === 'manageAccess' ? manageAccessOf(meta) : meta[field] ? 'on' : 'off';
       const choices = accessChoices[field] || [{ label: 'On', value: 'on' }, { label: 'Off', value: 'off' }];
+      // A shared conversation's posture is an organization admin's (src/gateway/settings/posture.ts):
+      // anyone else sees it, and the card offers no control for it.
+      if (!ctx.meta.isDM && !ctx.userIsAdmin && ADMIN_POSTURE.includes(field)) {
+        body.push(ui.text(`${labels[field]}: ${choices.find(choice => choice.value === value)?.label || value}`));
+        continue;
+      }
       if (batch) {
         ctx.state.accessBaseline[field] = value;
         body.push(ui.choice(`access_${field}`, labels[field], ctx.state.generalDraft?.inputs?.[`access_${field}`] ?? value, choices));

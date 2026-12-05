@@ -20,7 +20,11 @@ export type SettingDoor = "command" | "menu" | "activity" | "admin" | "voice" | 
  *   self             — the person the setting belongs to;
  *   operator         — the admin console only.
  */
-export type AuthorityRule = "participant" | "owner-or-manager" | "manager" | "admin" | "self" | "operator";
+/**
+ * Who may change a setting. `owner-or-admin`: in a direct message its owner, in a shared
+ * conversation an organization admin only (a conversation's posture, owner decision 3).
+ */
+export type AuthorityRule = "participant" | "owner-or-manager" | "manager" | "owner-or-admin" | "admin" | "self" | "operator";
 
 export type PlainValue = string | boolean | string[];
 /** All that ever leaves the layer of a secret: whether one is stored. */

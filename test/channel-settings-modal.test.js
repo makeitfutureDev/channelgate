@@ -198,7 +198,8 @@ test("a settings control's command is read from a button value or from the picke
 });
 
 test("Agent holds this thread's and the channel's runtime rows, the mode and the VPN line", () => {
-  const view = buildChannelSettingsView(snapshot, state, { tab: "agent", canEditRuntime: true, canEditAccess: true, canManageVpn: true });
+  // The mode and its options are an organization admin's controls.
+  const view = buildChannelSettingsView(snapshot, state, { tab: "agent", canEditRuntime: true, canEditAccess: true, canEnableAdmin: true, canManageVpn: true });
   const text = rendered(view);
   assert.match(text, /\*This thread\* · 📌 pinned/);
   assert.match(text, /\*Channel default\*/);

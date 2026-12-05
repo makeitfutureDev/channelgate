@@ -1317,7 +1317,7 @@ const slackMessages = {
           { door: "command", source: "slack-command", surface: "shared", actor: { accountId: event.user, principal: "person", trusted: true }, admission: async () => {} });
         if (!result.ok) {
           await reply(result.refusal.code !== "authority" ? result.refusal.text
-            : result.refusal.needs === "admin" ? "Only admins can switch this channel to *admin* mode (full access)." : "You're not allowed to change this channel's mode — ask an admin or a channel manager.");
+            : result.refusal.needs === "admin" ? "Only admins can switch this channel to *admin* mode (full access)." : result.refusal.text);
           return;
         }
         Object.assign(meta, (await getChannelMeta(entry.slug)) || {});

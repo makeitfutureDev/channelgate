@@ -364,7 +364,7 @@ test("a surviving card is durable: the exact call is saved, never applied inline
   assert.equal(approvalRequests.length, 1);
 });
 
-test("channel settings are automatic for whoever holds their authority — admins, and managers where the channel lets members manage", async () => {
+test("channel settings are automatic for whoever holds their authority — admins; a channel's mode and options are never a manager's", async () => {
   approvalRequests.length = 0;
   approvalResponse = { allow: false, reason: "no card may be posted" };
   const original = await getChannelMeta(SLUG);
@@ -385,13 +385,14 @@ test("channel settings are automatic for whoever holds their authority — admin
     });
     assert.equal((await getChannelMeta(SLUG))?.allowBash, false);
     await saveChannelMeta(SLUG, { ...(await getChannelMeta(SLUG)), manageAccess: "members" });
+    // A channel manager no longer changes the mode or Auto (src/gateway/settings/posture.ts).
     await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
-      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } })), /Bash \+ file edits ON/i);
-      assert.match(resultText(await client.callTool({ name: "set_channel_auto_mode", arguments: { enabled: true } })), /✅/);
+      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } })), /Only an organization admin/);
+      assert.match(resultText(await client.callTool({ name: "set_channel_auto_mode", arguments: { enabled: true } })), /Only an organization admin/);
     });
-    assert.equal((await getChannelMeta(SLUG))?.allowBash, true);
-    assert.equal((await getChannelMeta(SLUG))?.autoMode, true);
-    assert.equal(approvalRequests.length, 0, "a manager's channel settings post no card either");
+    assert.equal((await getChannelMeta(SLUG))?.allowBash, false);
+    assert.equal(Boolean((await getChannelMeta(SLUG))?.autoMode), false);
+    assert.equal(approvalRequests.length, 0, "a refused manager's request posts no card either");
   } finally {
     await saveChannelMeta(SLUG, original);
   }

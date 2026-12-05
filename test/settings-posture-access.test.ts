@@ -74,12 +74,13 @@ test("every posture, access and policy setting names what each door does with it
   assert.equal(summary(mode, "menu", "worker", "admin"), "open");
 });
 
-test("who may change each: entering Admin mode needs an organization admin; access needs a manager; the harness lock an admin", () => {
+test("who may change each: the posture is an admin's (a DM's owner keeps theirs), access a manager's, the harness lock an admin's", () => {
   const rule = (key: string, from: SettingValue, to: SettingValue) => SETTINGS.get(key)!.authority("channel", { from, to });
   assert.equal(rule("posture.mode", "worker", "admin"), "admin");
-  assert.equal(rule("posture.mode", "admin", "admin"), "owner-or-manager");
-  assert.equal(rule("posture.mode", "admin", "read"), "owner-or-manager");
-  for (const key of ["posture.auto", "posture.lean", "posture.network", "posture.skillSwap"]) assert.equal(rule(key, false, true), "owner-or-manager", key);
+  assert.equal(rule("posture.mode", "admin", "admin"), "owner-or-admin");
+  assert.equal(rule("posture.mode", "admin", "read"), "owner-or-admin");
+  for (const key of ["posture.auto", "posture.lean", "posture.network"]) assert.equal(rule(key, false, true), "owner-or-admin", key);
+  assert.equal(rule("posture.skillSwap", false, true), "owner-or-manager");
   for (const definition of ACCESS_SETTINGS) assert.equal(definition.authority("channel", { from: "", to: "" }), "manager", definition.key);
   assert.equal(rule("policy.approvedHarnesses", "all", ["harness:claude"]), "admin");
   for (const definition of [...POSTURE_SETTINGS, ...ACCESS_SETTINGS, ...POLICY_SETTINGS]) assert.equal(definition.readable?.("channel"), "participant", definition.key);
@@ -91,7 +92,7 @@ const change = (target: Loose, changes: { key: string; value: unknown }[], door:
 
 test("a mode change stores one coherent set of flags, whichever setting asked", async () => {
   const at = await fx.channel({ adminMode: false, allowBash: true, autoMode: true, cleanMode: true });
-  const manager = doorOf("menu", person(PEOPLE.manager));
+  const manager = doorOf("menu", person(PEOPLE.admin));
   const read = okOf(await change(at, [{ key: "posture.mode", value: "read" }], manager));
   assert.deepEqual(read.changed.map((outcome) => [outcome.key, outcome.from, outcome.to]), [["posture.mode", "worker", "read"], ["posture.auto", true, false]]);
   const stored = await metaOf(at.slug);
@@ -104,16 +105,24 @@ test("a mode change stores one coherent set of flags, whichever setting asked", 
   assert.deepEqual([(await metaOf(at.slug)).allowNetwork, (await metaOf(at.slug)).skillRuntimeSwap, (await metaOf(at.slug)).autoMode], [true, true, true]);
 });
 
-test("only an organization admin switches a conversation into Admin mode; a manager may keep it and leave it", async () => {
-  const at = await fx.channel();
-  const refused = refusalOf(await change(at, [{ key: "posture.mode", value: "admin" }], doorOf("menu", person(PEOPLE.manager))));
+test("only an organization admin changes a channel's mode, Auto, Lean and network; a manager keeps skill swap", async () => {
+  const at = await fx.channel({ adminMode: false, allowBash: true, autoMode: false, cleanMode: false });
+  const manager = doorOf("menu", person(PEOPLE.manager)), admin = doorOf("menu", person(PEOPLE.admin));
+  const refused = refusalOf(await change(at, [{ key: "posture.mode", value: "admin" }], manager));
   assert.deepEqual([refused.code, refused.needs], ["authority", "admin"]);
   assert.equal((await metaOf(at.slug)).adminMode, false);
-  okOf(await change(at, [{ key: "posture.mode", value: "admin" }], doorOf("menu", person(PEOPLE.admin))));
+  for (const [key, value] of [["posture.mode", "read"], ["posture.auto", true], ["posture.lean", true], ["posture.network", true]] as const) {
+    const no = refusalOf(await change(at, [{ key, value }], manager));
+    assert.deepEqual([no.code, no.key, no.needs], ["authority", key, "owner-or-admin"], key);
+  }
+  okOf(await change(at, [{ key: "posture.skillSwap", value: true }], manager));
+  okOf(await change(at, [{ key: "posture.mode", value: "admin" }], admin));
   assert.equal((await metaOf(at.slug)).adminMode, true);
-  okOf(await change(at, [{ key: "posture.auto", value: true }], doorOf("menu", person(PEOPLE.manager))));
-  okOf(await change(at, [{ key: "posture.mode", value: "worker" }], doorOf("menu", person(PEOPLE.manager))));
-  assert.deepEqual([(await metaOf(at.slug)).adminMode, (await metaOf(at.slug)).autoMode], [false, true]);
+  // A manager can neither leave Admin mode nor touch its options; an admin can.
+  assert.equal(refusalOf(await change(at, [{ key: "posture.mode", value: "worker" }], manager)).needs, "owner-or-admin");
+  okOf(await change(at, [{ key: "posture.auto", value: true }], admin));
+  okOf(await change(at, [{ key: "posture.mode", value: "worker" }], admin));
+  assert.deepEqual([(await metaOf(at.slug)).adminMode, (await metaOf(at.slug)).autoMode, (await metaOf(at.slug)).skillRuntimeSwap], [false, true, true]);
 });
 
 test("the agent enters Admin mode only through an admin's approval card", async () => {

@@ -201,7 +201,7 @@ test("set_channel_skill_swap: managers flip the switch, audited, and use_skill r
   const entry = await upsertChannelEntry("C_SWAP_TOOLS", { name: "swap-tools", type: "channel" });
   await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId: entry.channelId, name: entry.name, type: "channel", isDM: false }), access: "approved", manageAccess: "admins" });
   const tools = new Map();
-  const ctx = ctxFromClaims({ channelId: entry.channelId, slug: entry.slug, authorId: "U_SWAP_ADMIN", threadKey: "1700000000.000300", principalTrusted: true, engine: "claude", toolset: "full" },
+  const ctx = ctxFromClaims({ channelId: entry.channelId, slug: entry.slug, authorId: "U_SWAP_ADMIN", threadKey: "1700000000.000300", principalTrusted: true, engine: "claude", toolset: "full", origin: "slack_foreground" },
     { daemon: createDirectDaemonIpc({ "skill-swap": requestSkillSwap }) });
   registerChannelAdmin({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
   registerSkillTools({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);

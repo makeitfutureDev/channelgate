@@ -77,6 +77,7 @@ export function mayChange(rule: AuthorityRule, standing: Standing | null, actor:
     case "participant": return true;
     case "owner-or-manager": return Boolean(standing && (standing.isDM ? standing.ownsDm : standing.manages));
     case "manager": return Boolean(standing && !standing.isDM && standing.manages);
+    case "owner-or-admin": return Boolean(standing && (standing.isDM ? standing.ownsDm : standing.isAdmin));
     case "admin": return Boolean(standing?.isAdmin);
     case "self": return Boolean(standing?.self);
     case "operator": return false;
@@ -88,6 +89,7 @@ const NEEDS: Record<AuthorityRule, string> = {
   participant: "Only someone taking part in this conversation can change that.",
   "owner-or-manager": "Only the owner of this direct message, or someone who manages this conversation, can change that.",
   manager: "Only someone who manages this conversation can change that.",
+  "owner-or-admin": "Only an organization admin, or the owner of this direct message, can change that.",
   admin: "Only organization admins can change that.",
   self: "Only the person it belongs to can change that.",
   operator: "That is changed in the admin dashboard only.",
@@ -96,7 +98,7 @@ export const authorityRefusal = (rule: AuthorityRule): string => NEEDS[rule];
 
 // ── Door rules ────────────────────────────────────────────────────────────────────────────────
 // Least to most demanding, to name the stricter of two rules.
-const AUTHORITY_RANK: Record<AuthorityRule, number> = { participant: 0, self: 1, "owner-or-manager": 2, manager: 3, admin: 4, operator: 5 };
+const AUTHORITY_RANK: Record<AuthorityRule, number> = { participant: 0, self: 1, "owner-or-manager": 2, manager: 3, "owner-or-admin": 4, admin: 5, operator: 6 };
 export const stricterAuthority = (a: AuthorityRule, b: AuthorityRule): AuthorityRule => (AUTHORITY_RANK[b] > AUTHORITY_RANK[a] ? b : a);
 
 const doorRank = (rule: DoorRule): number => (rule === "open" ? 0 : "stricter" in rule ? 1 : "card" in rule ? 2 : 3);

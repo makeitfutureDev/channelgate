@@ -41,10 +41,14 @@ export const followsTemplate = (meta: Meta | null | undefined): boolean =>
 const postureOf = (meta: Meta | null | undefined): Meta => project(meta || {});
 
 // ── Who may change them ───────────────────────────────────────────────────────────────────────
-// Owner decision 3: only an organization admin switches a conversation INTO Admin mode, on every
-// door, in a channel and in a direct message. A change that keeps the mode is not one.
+// Owner decision: a shared conversation's mode, Auto, Lean and network switch are an organization
+// admin's, on every door of every chat system (a channel manager no longer changes them). In a
+// direct message its owner keeps them, except that only an organization admin switches any
+// conversation INTO Admin mode (owner decision 3). A change that keeps the mode is not one.
+// Skill model swap stays with the owner or a channel manager.
 const intoAdmin = (change: { from: unknown; to: unknown }): boolean => change.to === "admin" && change.from !== "admin";
-const modeAuthority = (_scope: SettingScope, change: { from: unknown; to: unknown }): AuthorityRule => (intoAdmin(change) ? "admin" : "owner-or-manager");
+const modeAuthority = (_scope: SettingScope, change: { from: unknown; to: unknown }): AuthorityRule => (intoAdmin(change) ? "admin" : "owner-or-admin");
+const ownerOrAdmin = (): AuthorityRule => "owner-or-admin";
 const ownerOrManager = (): AuthorityRule => "owner-or-manager";
 const anyParticipant = (): AuthorityRule => "participant";
 
@@ -104,7 +108,7 @@ const auto: SettingDefinition<boolean> = {
   label: "Auto",
   description: "Approve the agent's tool requests automatically. Turning it on in Read-only selects Worker.",
   kind: "toggle",
-  authority: ownerOrManager,
+  authority: ownerOrAdmin,
   doors: everyDoor({}),
   read: async (ctx) => readPosture(ctx, flag("autoMode")),
   parse: parseSwitch,
@@ -116,7 +120,7 @@ const lean: SettingDefinition<boolean> = {
   label: "Lean",
   description: "Run the bare model, without skills or connectors.",
   kind: "toggle",
-  authority: ownerOrManager,
+  authority: ownerOrAdmin,
   doors: everyDoor({ tool: { excluded: LEAN_BY_AGENT } }),
   read: async (ctx) => readPosture(ctx, flag("cleanMode")),
   parse: parseSwitch,
@@ -128,8 +132,8 @@ const network: SettingDefinition<boolean> = {
   label: "Network",
   description: "Let the agent reach public internet hosts. Off: only the engine and the conversation's selected connectors.",
   kind: "toggle",
-  authority: ownerOrManager,
-  // Through the agent only an organization admin changes it, as before.
+  authority: ownerOrAdmin,
+  // Through the agent only an organization admin changes it, in a direct message too, as before.
   doors: everyDoor({ tool: { stricter: "admin", why: "Through the agent only an organization admin changes the network switch." } }),
   read: async (ctx) => readPosture(ctx, flag("allowNetwork")),
   parse: parseSwitch,

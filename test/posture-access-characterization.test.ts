@@ -119,17 +119,18 @@ test("the network and skill-swap tools store their own switch and nothing else",
 });
 
 // ── Who may switch a conversation into Admin mode, per door ──────────────────────────────────
-test("Slack Access form: a manager may not enter Admin mode, may keep it, an admin may enter it", () => {
+// Before the settings layer a channel manager changed the mode (except entering Admin), Auto,
+// Lean and the network switch from Slack's form; now those are an organization admin's.
+test("Slack Access form: a manager changes none of the posture; an admin changes all of it", () => {
   const manager = { authorId: "U_MANAGER", isAdminUser: false, isApprovedUser: true };
   const admin = { authorId: "U_ADMIN", isAdminUser: true, isApprovedUser: true };
   const meta = { access: "approved", manageAccess: "members", allowedUsers: [], managers: [], excludedUsers: [] };
   const form = (mode: string, extra: Meta = {}) => ({ mode, autoMode: false, cleanMode: false, allowNetwork: false, skillRuntimeSwap: false, access: "approved", manageAccess: "members", allowedUsers: [], managers: [], excludedUsers: [], ...extra });
   assert.throws(() => accessSettingsPatch(meta, form("admin"), manager), /Only administrators can enable Admin mode/);
   assert.equal(accessSettingsPatch(meta, form("admin"), admin).adminMode, true);
-  // Keeping Admin mode is not enabling it: a manager changes Auto in an Admin channel.
-  assert.equal(accessSettingsPatch({ ...meta, adminMode: true, allowBash: true }, form("admin", { autoMode: true }), manager).autoMode, true);
-  // A manager changes the network switch from the form.
-  assert.equal(accessSettingsPatch(meta, form("worker", { allowNetwork: true }), manager).allowNetwork, true);
+  assert.throws(() => accessSettingsPatch({ ...meta, adminMode: true, allowBash: true }, form("admin", { autoMode: true }), manager), /Only organization admins/);
+  assert.throws(() => accessSettingsPatch(meta, form("read", { allowNetwork: true }), manager), /Only organization admins/);
+  assert.equal(accessSettingsPatch(meta, form("read", { allowNetwork: true }), admin).allowNetwork, true);
 });
 
 const ui = {
