@@ -17,6 +17,8 @@ import { activityChannelName } from "../slack/home-threads.js";
 import { apiSourcesForChannel, apiSourceVisible, isApiSource, API_MAX_INFLIGHT } from "./api-run-history.js";
 import { conversationViewers } from "./dashboard-viewers.ts";
 import { getPlatformThread, platformThreadUrl } from "./platform-threads.js";
+import { parseConversationId } from "../platforms/ids.js";
+import { hasConversationSurface } from "../platforms/conversation-surface.ts";
 
 // The chat system's own stored link to a run's thread, where the gateway keeps one (the threads
 // it indexes itself, platform-threads.js). "" otherwise: the page then shows no link for that
@@ -145,9 +147,13 @@ export async function checkedConversation(access, userId, channelId, { viewers }
   }
   if (typeof channelId !== "string" || !channelId || channelId.length > 200) throw denied();
   const who = viewers || await conversationViewers(access, userId);
-  // The signed-in account's own chat system keeps its strict id shape; another chat system's id
-  // is only ever a lookup key for a stored conversation.
-  const stored = !who.own({ channelId }) || /^[A-Z0-9]{1,32}$/.test(channelId) ? await getChannelEntry(channelId) : null;
+  // The signed-in account's own chat system keeps a strict id shape: the default system's one
+  // fixed form for an id without a prefix, and for any other system an id that system's prefix
+  // and conversation surface recognize. Another chat system's id is only ever a lookup key for a
+  // stored conversation. Either way `who.in` below is what decides access.
+  const parsed = parseConversationId(channelId);
+  const shaped = parsed.id === channelId ? /^[A-Z0-9]{1,32}$/.test(channelId) : Boolean(parsed.id) && hasConversationSurface(parsed.platform);
+  const stored = !who.own({ channelId }) || shaped ? await getChannelEntry(channelId) : null;
   const entry = stored ? { ...stored, channelId } : null;
   const viewer = entry ? await who.in(entry) : null;
   if (!viewer) throw denied();
