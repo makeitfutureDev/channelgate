@@ -16,7 +16,8 @@ const { setUser, upsertChannelEntry, defaultChannelMeta, saveChannelMeta } = awa
 const { saveSettings } = await import("../src/config/settings.js");
 const { getDb } = await import("../src/db/index.js");
 const { processMessageEvent, runQueue, stopRunsInChannel } = await import("../src/slack/message-pipeline.js");
-const { acceptQuestionReply, clearActiveRun, listActiveRuns, recordActiveRun, recoverRuns } = await import("../src/gateway/active-runs.js");
+const { acceptQuestionReply, clearActiveRun, listActiveRuns, recordActiveRun } = await import("../src/gateway/active-runs.js");
+const { recoverRuns } = await import("../src/slack/run-recovery.ts");
 const { createQuestion, getQuestion, updateQuestion, saveQuestionAnswers, acceptQuestionSubmission } = await import("../src/gateway/questions.js");
 
 const USER = "U_QUESTION_CONTINUATION";

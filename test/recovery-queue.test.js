@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
-const { createRunRecovery, membershipAdmitsRecovery, recordActiveRun, takeStaleRuns, clearActiveRun, listActiveRuns } = await import("../src/gateway/active-runs.js");
+const { recordActiveRun, takeStaleRuns, clearActiveRun, listActiveRuns } = await import("../src/gateway/active-runs.js");
+const { createRunRecovery, membershipAdmitsRecovery } = await import("../src/slack/run-recovery.ts");
 const { hasCompletedSlackMessage } = await import("../src/slack/message-receipts.js");
 const { runQueue } = await import("../src/slack/message-lifecycle.js");
 const { createSlackManager } = await import("../src/slack/manager.js");
@@ -121,7 +122,7 @@ test("Slack manager publishes successful connection and socket reconnection with
 });
 
 test("Stop during recovered usage accounting prevents a late final answer", async () => {
-  const { recoverRuns } = await import("../src/gateway/active-runs.js");
+  const { recoverRuns } = await import("../src/slack/run-recovery.ts");
   const r = rec("stop-accounting"); let finalized = 0; let delivered = 0;
   await recoverRuns([r], {
     slack: { snapshot: () => ({ connected: true }), getClient: () => ({ chat: { postMessage: async () => {} }, chatStream() {}, apiCall() {} }) },

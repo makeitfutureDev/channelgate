@@ -4,6 +4,7 @@
 // thread and records `run_auto_resume`. A second death falls through to the normal error path.
 import { runDeathRecovery, type DeathRecovery } from "../engines/process-death.ts";
 import { plainFailureText } from "../util/process-outcome.js";
+import { isForceStopping } from "./shutdown.js";
 import { logRunAutoResume, type TurnIdentity } from "./turn-hooks.ts";
 
 type Awaitable<T> = T | Promise<T>;
@@ -34,14 +35,16 @@ export function autoResumeNotice(error: unknown, mode: DeathRecovery): string {
 }
 
 // Run the turn; when its harness process died recoverably, audit it, tell the thread and run it
-// once more in the mode the death calls for.
+// once more in the mode the death calls for. Never while the daemon is exiting: the final sweep
+// killed that process, nothing resumes in this one, and the turn's durable record is what the
+// next start replays — a "resuming automatically" line here would be a promise nobody keeps.
 export async function runWithAutoResume<Answer>(
   facts: TurnIdentity, resume: TurnResume | undefined, run: (mode?: DeathRecovery) => Awaitable<Answer>,
 ): Promise<Answer> {
   try {
     return await run();
   } catch (error) {
-    const mode = resume?.eligible() ? runDeathRecovery(error as Parameters<typeof runDeathRecovery>[0]) : null;
+    const mode = !isForceStopping() && resume?.eligible() ? runDeathRecovery(error as Parameters<typeof runDeathRecovery>[0]) : null;
     if (!resume || !mode) throw error;
     await logRunAutoResume(facts, error, mode);
     await resume.notice(autoResumeNotice(error, mode), error, mode);

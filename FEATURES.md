@@ -58,6 +58,55 @@ messages stay closed to people who are not approved. A guest's 📞 Call request
 words. Who may talk is unchanged everywhere, and no other surface changed (direct messages, the
 run API, the admin dashboard, the agent's tools). `/home` still lists open conversations for
 approved users only and points a guest to `/dashboard`.
+## Slack's restart recovery runs through the shared turn lifecycle (0.7.1, 2026-12-05)
+
+A Slack turn that a gateway restart interrupted is run again at startup from its durable
+`active_runs` row. That replay used to be a second, hand-kept copy of the turn lifecycle (its own
+run call, error handling, delivery and hooks). It now enters the ONE lifecycle every chat system
+shares (`src/gateway/turn-lifecycle.ts`, through `resumeAdmittedTurn` in
+`src/gateway/message-flow.ts`) with Slack's ports. The replay lives in `src/slack/run-recovery.ts`
+(`createRunRecovery`, `recoverRuns`, `membershipAdmitsRecovery`); `src/gateway/active-runs.js` is
+the durable store, the boot snapshot and the queue reservation, and no longer imports Slack's
+progress, running marker, queue card or message pipeline (four recorded layer crossings removed).
+
+What a person or an owner sees differently, on Slack, with Claude Code and with Codex alike:
+
+- **A replayed turn whose harness process dies is resumed once, automatically**, exactly like a
+  live turn (`runWithAutoResume`, `src/gateway/turn-resume.ts`): the thread reads "⚠️ _… —
+  resuming automatically where it left off…_" (or "retrying automatically…"), `run_auto_resume`
+  is audited, and the answer is delivered. It used to end on "I tried to resume your last message
+  after a restart, but it failed: …". A second death in the same replay is that failure. A
+  `/compact` passthrough, a request sent from a call or a direct message (run at most once) and
+  a row written before the upgrade are not continued. Neither is a turn whose process the
+  daemon's own exit killed: the shared step refuses the resume while the gateway is stopping, on
+  every chat system (a live Slack, Teams or Google Chat turn caught by a restart used to be able
+  to post the "resuming automatically" line and audit `run_auto_resume` with nothing left to
+  resume it), so a second restart during a replay ends it silently and keeps its row for the
+  next start, as before the move.
+- **Stopping a replayed turn carries its request into the thread's next message**, as stopping a
+  live turn does: the row now keeps the request as the person made it (`request`, beside the
+  full prompt it already kept) and the replay's queue handle offers it to the stop
+  (`src/gateway/stopped-turn-context.ts`), when the thread already had a session.
+- **A failed replay is audited before it is said.** `run_error` (with the named outcome facts)
+  is written after the replay's own `run_recover_error` and before the "I tried to resume … but
+  it failed: …" notice, so the Audit feed has the failure when the notice cannot be posted; that
+  turn's row is still kept for the next start, up to the attempt cap.
+- **A delivered replay is a delivered answer:** `run_done` is audited, `/context` reads the
+  replay's usage, and the requester's quiet-thread nudge starts.
+- **A turn the run refuses in words** (a question form whose requester lost access between the
+  replay's own check and the run) posts that sentence once instead of the failed-resume notice.
+
+Unchanged, each recorded in `test/slack-recovery-characterization.test.ts` against the trace
+taken before the move (`test/fixtures/slack-recovery-traces.json`): the "🔁 I was interrupted by
+a gateway restart … picking it back up now…" notice; the stored prompt as the request (origin
+`recovery`, or the delegated origin); the queue slot reserved before Slack connects and the
+membership wait; the attempt cap; the empty-result failure and its hint; a failed send left to
+the outbox with no failed-run notice; an answer that becomes ready during the daemon's next
+exit left to the outbox (the lifecycle's `defer` port, supplied only here); a sudo thread
+refusing a non-admin author inside the run; and the access checks the replay makes (a question
+form's requester, a delegated request's account). The replay does not ask the channel's access
+policy about the stored author again, as before; it starts no follow-up digest record, memory
+review or `/loop` arming, as before.
 
 ## Reply buttons for anyone with access, the harness named in an empty result, and who answered a form (0.7.1, 2026-12-05)
 
@@ -97,8 +146,8 @@ returned an empty result" whatever ran. It is now `emptyResultText(engine)`
 name from the engine registry, so a Codex run reads "Codex returned an empty result — 0 tokens,
 no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh.",
 and after a takeover the harness that answered is the one named. The rest of the sentence and
-the hint are unchanged. Slack's replay after a restart (`src/gateway/active-runs.js`) calls the
-same function, so the product has one sentence. A license is named by its harness (a Qwen
+the hint are unchanged. Slack's replay after a restart (`src/slack/run-recovery.ts`) reaches the
+same function through the shared lifecycle, so the product has one sentence. A license is named by its harness (a Qwen
 license runs on the Claude Code harness and reads "Claude"); a result naming no known harness
 reads "The harness returned an empty result …".
 
@@ -330,7 +379,8 @@ built once in the shared turn lifecycle (`src/gateway/turn-lifecycle.ts`, driven
   is visible to an owner in the Audit feed. A recovered answer starts no post-delivery hooks, as
   before.
 - **Slack's replay after a restart follows the same two rules.** The replay of an interrupted
-  Slack turn (`src/gateway/active-runs.js`) is its own code path. An empty result there is the
+  Slack turn (`src/slack/run-recovery.ts`) runs through the shared lifecycle since the entry at
+  the top of this file. An empty result there is the
   same failure with the same hint, inside its "I tried to resume your last message after a
   restart, but it failed: …" notice. A failure beside an answer the replay already saved posts
   no such notice and runs nothing twice: the outbox owns the answer, and the failure is audited
@@ -6933,7 +6983,7 @@ revisions on failed sync. Details and compatibility limits: `docs/SKILLS.md`.
   receive progress together, and use the normal global run limit. New messages use the existing
   queue/steer controls; reconnecting Slack retries pending recovery without another daemon restart.
   A survivor in a Slack channel waits, in its reserved place, until the membership pass has
-  verified that channel (`membershipAdmitsRecovery`, `src/gateway/active-runs.js`): the daemon
+  verified that channel (`membershipAdmitsRecovery`, `src/slack/run-recovery.ts`): the daemon
   starts the waiting recovery when a verification completes, logs `run_recover_wait` once, and
   after two minutes without one replays the turn anyway so it fails with the reason in its thread
   instead of waiting silently. DMs, other platforms and archived channels are never held. The

@@ -14,7 +14,8 @@ const scratch = ensureTestEnv();
 process.env.CG_WORKSPACE_DIR = path.join(scratch, "workspaces");
 
 const [
-  { clearActiveRun, listActiveRuns, recordActiveRun, recoverRuns, takeStaleRuns },
+  { clearActiveRun, listActiveRuns, recordActiveRun, takeStaleRuns },
+  { recoverRuns },
   { BackgroundJobs, pidIdentityAlive, recoveredWatchAction },
   { processStartTime },
   { requestApproval },
@@ -26,6 +27,7 @@ const [
   { saveChannelMeta, setUser, upsertChannelEntry },
 ] = await Promise.all([
   import("../src/gateway/active-runs.js"),
+  import("../src/slack/run-recovery.ts"),
   import("../src/gateway/background.js"),
   import("../src/util/proc.js"),
   import("../src/gateway/approvals.ts"),

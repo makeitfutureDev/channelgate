@@ -6,11 +6,7 @@
       "src/platforms/msteams/reactions.js"
     ],
     "src/gateway/active-runs.js": [
-      "src/slack/busy-thread-choice.js",
-      "src/slack/message-pipeline.js",
-      "src/slack/message-receipts.js",
-      "src/slack/progress.js",
-      "src/slack/thread-running-reaction.ts"
+      "src/slack/message-receipts.js"
     ],
     "src/gateway/agent-mail.js": [
       "src/slack/format.js",

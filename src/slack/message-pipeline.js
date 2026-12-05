@@ -1730,6 +1730,9 @@ const slackMessages = {
       isDM: Boolean(meta.isDM),
       ...(questionSubmissionId ? { questionSubmissionId } : {}),
       text: compactPassthrough ? prompt : provenance + (syntheticFork?.threadContext || "") + promptForClaude,
+      // The request as the person made it: what a stop of the REPLAYED turn saves for the next
+      // message and what lets a replay be resumed after a process death (slack/run-recovery.ts).
+      ...(compactPassthrough ? {} : { request: promptForClaude }),
       ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),
       ...(syntheticFork?.fallbackHistory ? { forkFallback: syntheticFork.fallbackHistory } : {}),
       ...(shortcutRuntimeOverrides ? { runtimeOverrides: shortcutRuntimeOverrides } : {}),
@@ -1962,6 +1965,7 @@ const slackMessages = {
       isDM: Boolean(meta.isDM),
       ...(continuationQuestionId ? { questionSubmissionId: continuationQuestionId } : {}),
       text: textForRun,
+      ...(compactPassthrough ? {} : { request: input.promptForClaude }),
       ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),
       ...(syntheticFork?.fallbackHistory ? { forkFallback: syntheticFork.fallbackHistory } : {}),
       ...(shortcutRuntimeOverrides ? { runtimeOverrides: shortcutRuntimeOverrides } : {}),
