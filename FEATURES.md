@@ -1,5 +1,75 @@
 # ChannelGate — Features
 
+## A person's own settings: one writer on every door, `/my`, and preferences on Teams and Google Chat (0.7.1, 2026-12-05)
+
+Quiet-thread reminders, pending-decision summaries, reply mentions, starting on voice clips, the
+voice preferences of a call and the personal Composio account (the `composio-user` identity) are
+now settings of the settings layer (`src/gateway/settings/personal.ts`, group `personal`, scope
+`person`). Every door that changes one hands the change to the layer, and the layer's one writer
+stores it, on Slack, Microsoft Teams and Google Chat, with Claude Code and with Codex (no harness
+starts for a settings change).
+
+- **The doors.** Slack App Home (the three toggles and the Composio dialog), Slack Settings →
+  You (Composio), the Microsoft Teams and Google Chat settings (*My connections*, and the new
+  *My preferences* rows), the Activity page's Settings, the admin dashboard's user editor
+  (reminders, reply mentions, the Composio key and label), the agent's tools
+  (`set_my_reply_mentions`, `set_my_voice_auto_start`, `set_my_composio_token`,
+  `clear_my_composio_token`, names and answers kept, and `list_settings` / `change_setting`,
+  which now also list and change `personal.*` keys) and the new typed `/my`.
+- **Only the person.** The rule is `self`: a door changes only the verified account's own
+  record. Naming another account is refused; the run API, another channel's agent, a person the
+  gateway did not vouch for and every run nobody started (a schedule, a background agent, a
+  memory review) change nothing. The admin dashboard changes another person's reminders, reply
+  mentions and Composio account, as before; the audit row then names the console (`actor`).
+  The other preferences are the person's own page's.
+- **Never by voice.** A voice call changes none of these (owner decision): the voice's
+  `change_setting` answers "Your personal settings are not changed by voice. Change them on your
+  Activity page, or send /my in your personal chat with me.", and a spoken task that asks the
+  agent to change one is refused in the same words.
+- **`/my` on every chat system.** `/my` lists the person's own settings, `/my reminders` shows
+  one and `/my reminders off` changes it (short names: `reminders`, `summaries`, `mentions`,
+  `voice-clips`, `voice-language`, `voice-style`, `voice-patience`, `voice-provider`,
+  `voice-speed`, `voice-commands`, `voice-instructions`, `mute-phrases`, `unmute-phrases`). It is
+  answered only privately, like `/home` (in the person's direct message, or where the chat system
+  can answer privately in place); with no private path nothing is changed. A key is never typed
+  (`/my composio …` is refused). Only an approved user or an admin is answered. On Slack it is
+  typed after a mention (`@agent /my`) or in the direct message: registering a `/my` Slack slash
+  command needs the app manifest and is not part of this change.
+- **New: preferences on the Teams and Google Chat cards.** The private Teams settings window and
+  the Google Chat dialog show *My preferences* (reminders, summaries, reply mentions, voice
+  clips) with an on/off button each, from the layer; the Google Chat card's You page shows them
+  too (no preference is a secret). Teams has no You page: the rows are on its MCP page, under
+  *My connections*.
+- **The Composio account behaves the same everywhere.** A key is refused in Composio's SDK mode
+  on every door ("Composio runs in SDK mode on this gateway; your session is created
+  automatically."), including the admin dashboard and the tools. Removing it takes the label
+  with it and drops the person's live relays at once on every door: Slack App Home did not drop
+  the relays, and Settings → You, the tools, the Teams and Google Chat cards and the admin
+  dashboard kept the label. A key is accepted only where nobody else reads it: Slack App Home
+  and Settings → You, the private Teams window and Google Chat dialog, the Activity page, the
+  admin dashboard, and the agent's tool in the person's own direct message. In a shared channel
+  `set_my_composio_token` now stores nothing and says why, with the reminder to delete the
+  message. Removing works anywhere. The shape check is one text: "That doesn't look like a valid
+  Composio key." (the Activity page said "token").
+- **One audit vocabulary.** Every door writes the same events: `user_nudges_changed`,
+  `user_followup_digests_changed`, `user_reply_mentions_changed`,
+  `user_voice_auto_start_changed` (`author`, `enabled`), one `user_voice_preferences_changed`
+  summary, and `user_connection_updated` / `user_connection_removed` (`user`, `connection:
+  "composio"`), each with `via` (the kind of door: `menu`, `activity`, `admin`, `tool`,
+  `command`) and `source` (the surface: `app_home`, `slack-settings`, `teams_settings`,
+  `googlechat_settings_dialog`, `activity_settings`, `admin-ui`, `mcp`, `<platform>_command`).
+  Before, the tools and the admin dashboard wrote no event, App Home wrote
+  `composio_token_set` / `composio_token_cleared`, Teams and Google Chat wrote
+  `user_connections_updated`, and `via` held the surface. No value of a key is in any row,
+  answer, view or read-back: the layer says only set or not set (and the last four characters on
+  a private menu, the Activity page and the admin dashboard).
+- **Kept.** Every door's own words for a missing or too-short key, the Teams and Google Chat
+  "Submit credentials only through your private browser settings." refusal on a public card, the
+  Activity page's notices and field errors, App Home's in-dialog errors, and every tool answer.
+  App Home and Settings → You now refuse an account with no record ("That account has no
+  settings yet."): such a person cannot run anything.
+  → TEST-PLAN: A person's own settings: one writer on every door.
+
 ## One rule on every door for what a conversation or a thread runs on (0.7.1, 2026-12-05)
 
 Harness, license, model and effort can be changed from many places: the typed `/model`,

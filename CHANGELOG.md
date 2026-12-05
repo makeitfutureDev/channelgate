@@ -2,6 +2,26 @@
 
 ## 0.7.1 — in development
 
+- Changed: a person's own settings (quiet-thread reminders, pending-decision summaries, reply
+  mentions, starting on voice clips, voice preferences and the personal Composio account) are
+  changed through one rule and one writer on every door, on Slack, Microsoft Teams and Google
+  Chat, with Claude Code and with Codex. What changes for people:
+  - New `/my` on every chat system lists your own settings and changes one (`/my reminders
+    off`), answered only privately. A Composio key is never typed there.
+  - The Microsoft Teams private settings and the Google Chat dialog and card show *My
+    preferences* with an on/off button each.
+  - The agent's `list_settings` and `change_setting` also show and change your own settings
+    (`personal.*`).
+  - Removing your Composio account removes its label too and stops it at once in runs in
+    progress, wherever you remove it (Slack App Home did not stop those runs; several places kept
+    the label).
+  - A Composio key sent to the agent in a shared channel is no longer saved: send it in your
+    direct message with the bot, or use your private settings. Composio's SDK mode refuses a
+    personal key everywhere, the admin dashboard included.
+  - The voice of a call changes none of these; it says where to change them.
+  - Every change is audited with the same events wherever it is made (the agent's tools and the
+    admin dashboard wrote none), each naming the kind of door (`via`) and the surface (`source`).
+
 - Changed: one rule on every door for what a conversation or a thread runs on (harness,
   license, model, effort), on Slack, Microsoft Teams and Google Chat, with Claude Code and with
   Codex. What changes for people:

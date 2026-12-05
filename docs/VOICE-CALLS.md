@@ -119,7 +119,13 @@ approval — and collected in the channel's hub (a channel thread you chat in is
 
 ## Make it talk the way you want
 
-Activity → Settings → **Voice calls** is yours alone and applies to your next call:
+Activity → Settings → **Voice calls** is yours alone and applies to your next call. The same
+preferences are settings of the settings layer (`personal.voice.*`, `src/gateway/settings/personal.ts`):
+you can also read and change them by typing `/my` (for example `/my voice-style concise`) in any
+chat system, answered privately, or by asking the agent in a message. A call never changes them,
+nor any other setting of yours (reminders, summaries, reply mentions, voice clips, your Composio
+account): asked to, the voice says to use the Activity page or `/my`, and a spoken task that asks
+the agent to is refused in the same words.
 
 - **Language** — the default it speaks; leave it empty and it follows whatever language you use.
   Switching language mid-call works either way.
@@ -349,7 +355,8 @@ requests for call history continue to use the caller’s Activity session.
   List results carry a `summary` (the true total, and that only a page was read) and a
   ready-to-say line per row with that row's own channel.
 - `src/gateway/voice/settings-tools.ts` — the voice door of the settings layer
-  (`src/gateway/settings/`): `read_settings` and `change_setting` for the thread the call is in,
+  (`src/gateway/settings/`): `read_settings` and `change_setting` for the thread the call is in
+  (never a `personal.*` setting: that call is answered with the layer's voice refusal),
   acting as the account the conversation service admitted. It decides nothing about a setting;
   what it does decide is the confirmation. The tool has no `confirmed` argument: the first call
   prepares a plan (`prepareSettingsChange`) and returns its read-back, the plan is held on the

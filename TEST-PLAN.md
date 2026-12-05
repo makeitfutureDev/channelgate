@@ -1,5 +1,88 @@
 # ChannelGate — Test Plan
 
+## A person's own settings: one writer on every door (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/personal-settings-characterization.test.ts test/personal-settings.test.ts test/user-settings.test.js test/home-composio.test.js test/home-nudges.test.js test/home-reply-mentions.test.js test/teams-settings-catalog.test.js test/googlechat-settings.test.js test/remote-mcp-revocation.test.js test/gateway-mcp-authz.test.js test/mcp-control-plane-approval.test.js test/settings-layer.test.ts test/settings-tool.test.ts test/voice-settings-tools.test.ts test/command-registry.test.ts test/command-text-identity.test.ts test/activity-thread-settings.test.ts test/settings-runtime.test.ts
+```
+
+- [x] `personal-settings-characterization`: for every door (Slack App Home, Slack Settings →
+  You, the agent's tools, the Teams and Google Chat *My connections*, the admin dashboard, the
+  Activity page) and every setting (reminders, summaries, reply mentions, voice auto-start,
+  voice preferences, the Composio key and label): the stored fields, the audit event with its
+  payload, and whether the live relays were dropped. Recorded first against the doors as they
+  were (commit "test: characterize every door…"); the rows marked CHANGED are the converged
+  behaviour: `via`/`source` on every event, the tools and the admin dashboard audited, the label
+  removed with the key and the relays dropped on every door, the key tool saving only in the
+  person's own direct message.
+- [x] `personal-settings`: every personal setting has scope `person`, authority `self` and a
+  shut voice door; another account named, the run API, another channel's agent, an unvouched
+  run and a schedule are refused; the admin console changes another person's reminders but not
+  what only their own page changes; no key value in a view, an outcome, a read-back or an audit
+  row (the tool and `/my` see only set or not set); a shared surface lists and refuses a key but
+  removes one; SDK mode refuses a key on every door; the voice's `change_setting` and a spoken
+  task (`voice_call` origin) are refused in words; `/my` lists, shows, changes, refuses a typed
+  key, an unknown name and an unapproved account; `/my` with no private path changes nothing and
+  says where to ask; `list_settings` / `change_setting` list and change `personal.*`, a key only
+  in the person's own direct message; the Teams and Google Chat cards show the four preferences
+  from the layer and a click changes the clicker's own, a key stays refused on a public card.
+- [x] Edited for the new behaviour: `gateway-mcp-authz` and `mcp-control-plane-approval` (the
+  key tool runs in the person's own direct message; in a shared channel it is refused without a
+  card), `home-composio` (the saving account has a record), `user-settings` (one shape-check
+  text), `settings-layer` (the registry holds the personal settings; events carry `source`),
+  `command-registry` and `command-text-identity` (`/my` is a control and on the help line;
+  fixture `command-text-identity.json` gained `/my`), `activity-thread-settings` and
+  `settings-runtime` (a listing with no scope ends with the person's own settings).
+- [x] Browser (`npm run test:browser`, Playwright from `CG_BROWSER_MODULE`):
+  `activity-connections-browser`, `activity-connections-compact-browser` and
+  `user-skills-browser` pass unedited. `composio-policy-browser` could not launch its Chromium on
+  the development host (missing headless shell build), unrelated to this change.
+
+Live acceptance (not yet executed). Run every case once with the conversation on Claude Code
+and once on Codex (cases 1 to 4 and 7 ask the agent, so the harness matters; cases 5, 6 and 8
+are engine-independent), in each chat system: the Slack test channel and the person's Slack
+direct message with the bot, the Microsoft Teams test channel and personal chat, the Google
+Chat test space and direct message. Fixtures: approved member A, organization admin B with the
+admin dashboard open on Audit, a test Composio key K (personal mode), a long-running request R
+that uses A's `composio-user` tools, and voice calls enabled.
+
+1. A, in their direct message: "turn on mentions in my replies". Pass: the reply says reply
+   mentions are now on; Audit shows `user_reply_mentions_changed` with author A, `via: tool`,
+   `source: mcp`; A's next reply in a channel ends with an @mention of A.
+2. A, in their direct message: "save my Composio key K", then delete the message. Pass: the
+   reply says it was saved and warns to delete the message, never shows K; Audit shows
+   `user_connection_updated` (`via: tool`); A's next run has `composio-user`.
+3. A, in the shared test channel: "@bot save my Composio key K". Pass: the reply says a key can
+   be set only where nobody else sees it and to delete the message; nothing is saved (the
+   Activity page still shows the previous state); no event.
+4. A, in the shared test channel: "@bot what are my own settings?". Pass: the reply lists
+   reminders, summaries, reply mentions, voice clips and the voice preferences, and no Composio
+   key line.
+5. A types `/my` in the shared test channel (Slack: `@bot /my`). Pass: the list arrives only
+   where A alone reads it (Slack: an ephemeral message; Teams and Google Chat: the personal chat,
+   with "I sent your `/my` answer to our personal chat." in the channel); then `/my reminders
+   off` in the same way. Pass: the private answer says the change; Audit shows
+   `user_nudges_changed` with `via: command`; `/my composio K` is refused and nothing is saved.
+6. A, during R, removes the Composio key: once on Slack App Home (Disconnect), once on the
+   Teams or Google Chat private settings (*Disconnect my Composio*), once on the Activity page.
+   Pass each time: R's next Composio call fails; the label is gone with the key on the Activity
+   page; Audit shows `user_connection_removed` with the door's `source`.
+7. A, in a voice call from the Activity page: "turn off my quiet-thread reminders". Pass: the
+   voice says personal settings are not changed by voice and names the Activity page and `/my`;
+   nothing changes; no event.
+8. Teams private settings window and Google Chat dialog (and the Google Chat card's You page):
+   A clicks *Turn on: Pending-decision summaries*. Pass: the notice confirms; the Activity page
+   shows summaries on; Audit shows `user_followup_digests_changed` with `source` the surface. B
+   on the admin dashboard changes A's reply mentions: Audit shows the event with `actor`
+   `admin-ui` (or `admin:<account>`) and `via: admin`. With Composio in SDK mode, B saving a key
+   for A is refused with the SDK-mode sentence.
+
+QA registry (owed, not yet done): cases 1 to 8 exist only here. Whoever lands the wave adds
+them to the QA registry for Claude Code and for Codex with the Slack, Microsoft Teams and
+Google Chat fixtures above (cases 5, 6 and 8 engine-independent).
+
 ## One rule on every door for what a conversation or a thread runs on (0.7.1, 2026-12-05)
 
 Automated:
