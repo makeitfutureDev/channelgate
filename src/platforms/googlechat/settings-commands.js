@@ -2,7 +2,7 @@
 // so they keep working where Chat cannot deliver card clicks (a Pub/Sub-connected app). Each one
 // maps onto the SAME guarded General-settings action the card buttons call — authorization,
 // manager checks, mode policy and audit stay in one place.
-import { RUNTIME_DEFAULT_VALUE } from '../../gateway/runtime-settings.js';
+import { RUNTIME_DEFAULT_VALUE } from '../../gateway/settings/runtime.ts';
 
 const ACCESS = {
   mode: { field: 'mode', values: ['read', 'worker', 'admin'] },

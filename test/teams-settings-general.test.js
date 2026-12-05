@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ensureTestEnv, testLicenseEnv } from './helpers.js';
 ensureTestEnv();
 const { renderGeneral, handleGeneral, generalRuntimeScopes } = await import('../src/platforms/msteams/settings-general.js');
-const { nextRuntimeTriple, runtimeSettingsPatch } = await import('../src/gateway/runtime-settings.js');
+const { nextRuntimeTriple, runtimeSettingsPatch } = await import('../src/gateway/settings/runtime.ts');
 const { saveSettings } = await import('../src/config/settings.js');
 const { modelsForEngine, modelBelongsToEngine } = await import('../src/engines/registry.js');
 const { getThreadEngine, getThreadModel, getThreadEffort, setThreadEngine, setThreadModel, setThreadEffort, setThreadRuntimeOverrides, setThreadClean, getThreadClean, setThreadSudo, getThreadSudo } = await import('../src/gateway/thread-engine.js');
