@@ -23,6 +23,8 @@ import {
 // Daemon-side relay state, not a door: a removed personal token must stop working in the runs
 // that hold it now, not when their capability expires.
 import { revokeRemoteMcpsForAuthor } from "../../mcp/remote-mcp-registry.js";
+// The one parser of a call's phrase list, so a stored list is what a call listens for. A leaf
+// module (it imports nothing: test/personal-settings.test.ts keeps it so), never the voice door.
 import { parsePhraseList } from "../voice/mute-words.ts";
 import { invalid } from "./refusal.ts";
 import type { OutcomeDiff, SettingWriter } from "./service.ts";

@@ -240,3 +240,13 @@ test("the admin page saves a person's own settings with the rest of the record, 
     assert.deepEqual([(await store.getUser(MINE))?.name, (await store.getUser(MINE))?.composioToken], ["Renamed", TOKEN]);
   } finally { await new Promise((resolve) => server.close(resolve)); }
 });
+
+test("the layer's only imports from above it stay leaves: the phrase parser imports nothing", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/gateway/voice/mute-words.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /^\s*(?:import|export)\s[^;]*\sfrom\s/m, "mute-words.ts is imported by the settings layer: it must stay a leaf");
+  assert.doesNotMatch(source, /\bimport\s*\(/);
+  const personal = await readFile(new URL("../src/gateway/settings/personal.ts", import.meta.url), "utf8");
+  const imported = [...personal.matchAll(/^import[^;]*?from\s+"([^"]+)"/gm)].map((match) => match[1]).filter((path) => path.includes("/voice/") || path.includes("/mcp/"));
+  assert.deepEqual(imported.sort(), ["../../mcp/remote-mcp-registry.js", "../voice/mute-words.ts"]);
+});

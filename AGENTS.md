@@ -244,7 +244,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   privately through `chat-home.ts`) reach them through `src/gateway/personal-settings.ts`. The
   layer never calls `isAuthorized` and imports no chat system, nothing from `src/web/` and
   nothing from `src/mcp/` except the personal writer's relay revocation
-  (`remote-mcp-registry.js`: a removed key stops in running turns at once). A new setting is a
+  (`remote-mcp-registry.js`: a removed key stops in running turns at once). From the voice
+  folder it imports only `voice/mute-words.ts` (the phrase-list parser, a module that imports
+  nothing), never the voice door. A new setting is a
   definition and its writer's plan; a new door is a `DoorContext`, never a second copy of a rule.
 - `src/gateway/skills/` + `access-grants.js` + `plugin-runtime.js` + `run-grant-artifacts.js` —
   the **skills platform** (`docs/SKILLS.md`): a SQLite catalog of immutable content-hashed
