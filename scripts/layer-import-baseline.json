@@ -56,9 +56,6 @@
     "src/mcp/tools/code-channels.js": [
       "src/slack/code-channels.js"
     ],
-    "src/mcp/tools/questions.js": [
-      "src/slack/questions.js"
-    ],
     "src/mcp/tools/slack-native.js": [
       "src/slack/charts.js",
       "src/slack/download.js",

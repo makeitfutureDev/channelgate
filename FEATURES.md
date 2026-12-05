@@ -6122,6 +6122,90 @@ so agents can finish independent work without occupying a waiting turn. Clarific
 the existing approval mechanism. The bundled guide teaches both engines when to use the tool and
 falls back to ordinary questions when it is unavailable. Live acceptance gates: `TEST-PLAN.md`.
 
+### Question forms on Microsoft Teams and Google Chat (RC-1, RC-6, 2026-12-05)
+
+`ask_questions` is registered by capability, not by chat system: wherever a question form can be
+shown and its Submit delivered (`questionForms` in `src/platforms/contract.js`), in a turn a
+person started in a real thread or chat of that system. The tool no longer imports Slack; the
+chat system's adapter shows the form (`postQuestionForm`) and names its own threads
+(`questionFormThread`). The `gateway-usage` questions page and its SKILL.md paragraph follow the
+same capability, in each chat system's own words.
+
+- **The form is described once.** `src/gateway/question-form.ts` builds a platform-neutral UI
+  intent (`src/platforms/ui-intent.ts`: title, single-choice / multi-choice / text inputs, required
+  flags, Submit answers and Cancel, a plain-text fallback) from the stored question record. Inputs
+  are named by question position and options by option position, so a card carries no stored
+  value, no identity and no answer; its two actions name the durable request id only.
+- **One renderer per chat system.** Microsoft Teams shows one Adaptive Card (`Input.ChoiceSet`,
+  `Input.Text`, `Action.Execute` with an `Action.Submit` fallback); Google Chat shows one Cards v2
+  card (`selectionInput`, `textInput`, button actions). The settled card is replaced by its
+  outcome (the answers, or "Questions cancelled") and loses its buttons. Slack keeps its Block
+  Kit cards and paged modals unchanged; they are not rendered from the intent, because per-click
+  drafts and paged modals are not what a one-card form describes.
+- **The same store and rules as Slack.** Requests, drafts and outcomes are the same
+  `question_requests` rows. Every click is re-checked from the chat system's verified envelope:
+  the request is pending, belongs to the clicked conversation (on Google Chat also to the clicked
+  card message), the clicker is the person asked, and that person is still admitted by the gateway
+  and a current member (`src/gateway/question-access.js`, the roster read through the adapter's
+  `workspaceAccess`; a roster that cannot be read is a refusal). The submission is read against
+  the rendered form (undeclared inputs dropped, unknown or duplicate options and oversized text
+  refused) and then validated against the stored question definitions by the store.
+- **Answers continue the turn the same way.** Submit closes the request and accepts the answers
+  into the transport's durable inbox in one SQLite transaction (event `question:<id>`), as the
+  requester's next message in the form's session. That turn passes every message gate again, is
+  never read as a command or directive, reports its queue position, is re-run once after a
+  restart like any turn, and reaches the run with `questionSubmissionId`, which the run re-checks.
+  A queued continuation whose request is not submitted, or not this author's in this session, is
+  dropped unrun (`question_continuation_refused`). An intake that refuses leaves the form open
+  (`question_submit_refused`). A card that cannot be posted withdraws its request.
+- **Closing.** As on Slack there is no time-based expiry: a pending form survives restarts until
+  it is submitted, cancelled, answered by a typed reply, or the session is stopped or cleared
+  (`/stop`, `/cancel`, `/clear` cancel the session's pending forms on Teams and Google Chat too,
+  whoever sent the command, and replace each card with "Questions cancelled"). A settled card
+  answers every later click with its outcome and continues nothing. The cancel is one step of the
+  command registry's shared stop/clear sequence (`src/gateway/commands.ts`): the session lane's
+  `abort()` cancels the forms once and reports it, as Slack's lane does, and the lane hands the
+  cancelled records to the connector's `settleQuestions`. The answer says so: "Pending questions
+  were cancelled." when only a form was waiting, and "… Pending questions were cancelled too."
+  after the stop or clear line otherwise (Slack's `/clear` wording is unchanged). `/status`,
+  `/context`, `/tasks` and every other command are consumed before the typed-reply rule below, so
+  a command never closes a form as "answered in the thread".
+- **Not a failure.** A turn that ends by posting a form is a delivered turn: it opens no
+  self-diagnosis thread, and neither does a form that stays unanswered, is cancelled, or whose
+  queued continuation is dropped unrun. A typed reply's turn or a submitted form's continuation
+  that fails is a failed turn like any other and reaches the shared diagnosis hook under its
+  rules.
+- **A typed reply is an answer.** As on Slack, when the requester writes in the session while
+  their form is pending, the shared ingest (`retireQuestionFormsForReply`) closes it before the
+  turn runs: the record becomes `cancelled` with `answeredInThread`, the card is replaced with
+  "Continued with your reply in the thread", and the turn's prompt is prefixed with the pending
+  questions and any saved draft (Slack's wording; drafts are context, not answers). The record
+  names the reply that closed it, so that reply's one re-run after a restart is given the same
+  context. The next `ask_questions` is therefore not refused as "already has pending questions",
+  and a late click on the old card queues nothing. Another member's message, a command, a
+  reaction and a daemon-started turn retire nothing.
+- **The largest form can be submitted on Teams.** A Teams card action's data is bounded at 16 KB
+  for every card except the two question actions, whose bound covers the largest form the tool
+  allows (20 written answers of 2,000 characters; `src/platforms/msteams/interactions.js`).
+
+Recorded limits, each a missing capability rather than missing work:
+
+- **Google Chat over Pub/Sub has no question form.** Google delivers button clicks only to the
+  HTTP endpoint connection, so `questionForms` follows the running connection: off over Pub/Sub
+  (no tool, no manual page, and a form shown before the connection changed refuses its clicks).
+- **Only the requester can answer on Teams and Google Chat.** Slack lets an organization admin
+  answer on someone's behalf through its modal; the one-card form has no such path.
+- **Scheduled runs ask only on Slack** (`scheduledQuestionForms`). A schedule's form needs a
+  delivery thread separate from its per-fire session, which only Slack's delivery has.
+- **`presentation` changes nothing on Teams and Google Chat:** the form is always one card. A
+  form too large for one card is refused by the chat system; the tool says so and the request is
+  withdrawn.
+
+Regression: `test/question-forms.test.ts`, `test/guide-dropped-pages.test.ts`,
+`test/googlechat-http-connection.test.js`; Slack's `test/questions.test.js`,
+`test/question-*.test.js` and `test/scheduled-questions.test.js` pass unchanged.
+→ TEST-PLAN: Question forms on Teams and Google Chat.
+
 ## Explicit sudo schedules
 
 Ordinary task schedules default to the channel container. Organization admins can explicitly set

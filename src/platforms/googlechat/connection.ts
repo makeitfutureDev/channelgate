@@ -17,7 +17,7 @@ import { narrowCapabilities } from "../contract.js";
 export type GoogleChatConnection = "pubsub" | "http";
 export const GOOGLE_CHAT_CONNECTIONS: readonly GoogleChatConnection[] = Object.freeze(["pubsub", "http"]);
 // The capabilities that depend on the connection (src/platforms/googlechat.js liveCapabilityKeys).
-export const GOOGLE_CHAT_CONNECTION_KEYS: readonly string[] = Object.freeze(["buttons", "modals"]);
+export const GOOGLE_CHAT_CONNECTION_KEYS: readonly string[] = Object.freeze(["buttons", "modals", "questionForms"]);
 
 export interface GoogleChatConnectionConfig {
   connection?: unknown;
@@ -67,7 +67,8 @@ export function googleChatInteractive(config: GoogleChatConnectionConfig = {}): 
 // reads it back, so a disconnected surface has neither.
 export function googleChatConnectionCapabilities(capabilities: Record<string, unknown>, config: GoogleChatConnectionConfig = {}): Readonly<Record<string, unknown>> {
   const interactive = googleChatInteractive(config);
-  return narrowCapabilities(capabilities, { buttons: interactive, modals: interactive }, [...GOOGLE_CHAT_CONNECTION_KEYS]);
+  // A question form is submitted by a click, so it follows the buttons.
+  return narrowCapabilities(capabilities, { buttons: interactive, modals: interactive, questionForms: interactive }, [...GOOGLE_CHAT_CONNECTION_KEYS]);
 }
 
 // One line for logs, the Settings banner and health: which connection, and what it carries.

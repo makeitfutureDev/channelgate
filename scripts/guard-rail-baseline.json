@@ -51,7 +51,7 @@
   },
   "sqlPrepare": {
     "src/platforms/googlechat/reply-menu.js": 1,
-    "src/platforms/googlechat/transport.js": 9,
+    "src/platforms/googlechat/transport.js": 8,
     "src/platforms/msteams/event-store.js": 3,
     "src/platforms/msteams/file-launchers.js": 4,
     "src/platforms/msteams/message-actions.ts": 1,

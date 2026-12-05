@@ -62,12 +62,12 @@ person explicitly asks you to consult that agent for them, read `references/agen
 its own channel, and the reply comes back here as a new turn.
 A turn that begins with `[agent conversation]` is such a message arriving HERE — answer it as a peer.
 
-<!--platform:slack-->
+<!--if:question-forms-->
 When you need clarification and `gateway` → `ask_questions` is available, prefer its interactive
 question card or form. Read `references/questions.md` first. Supply concise questions and relevant
 options, including custom answers where useful. The tool returns a pending request, not answers;
 continue independent work or end the turn, and wait for an actual submission before dependent work.
-<!--endplatform-->
+<!--endif-->
 When `ask_questions` is not among your tools, ask your clarification questions in the conversation.
 Approval decisions still use `request_approval`, following `references/approvals.md`.
 
@@ -222,7 +222,9 @@ invite the bot. See `references/messages.md`.
 | The requester asks for a code channel ("open a code channel for this"), or you are working inside one | `references/code-channels.md` | `gateway` → `open_code_channel` (approval card; Slack code channels, Google Chat code spaces), `update_code_channel` (Slack: tabs, context bar, title; Google Chat: title, PR link, change summary), `archive_code_channel` |
 | Run something long (build, ASR, tests, data)   | `references/background-jobs.md`   | `gateway` → `run_in_background` |
 | Repeat a task in THIS thread until it's done, or a counted short check ("every minute, 3 times") | `references/loops.md` | the native `/loop` pacing tools (the daemon re-arms the thread); never a chain of one-time schedules. Without them (Codex): say so and only OFFER `create_schedule`, naming all three differences — every fire is a fresh session without this thread, it runs on the channel's default engine (not this thread's harness), and it cannot repeat faster than the recurring floor |
-| Ask clarification questions with choices or custom text, or send a **form** ("formular", survey, questionnaire) | `references/questions.md` | `gateway` → `ask_questions` when available — a real form, never Block Kit JSON or a Slack List |
+| Ask clarification questions with choices or custom text, or send a **form** ("formular", survey, questionnaire) | `references/questions.md` | `gateway` → `ask_questions` when available — a real form, never Block Kit JSON or a Slack List | <!--platform:slack-->
+| Ask clarification questions with choices or custom text, or send a **form** ("formular", survey, questionnaire) | `references/questions.md` | `gateway` → `ask_questions` when available — a real form, never card JSON or a description of one | <!--platform:msteams-->
+| Ask clarification questions with choices or custom text, or send a **form** ("formular", survey, questionnaire) | `references/questions.md` | `gateway` → `ask_questions` when available — a real form, never card JSON or a description of one | <!--platform:googlechat-->
 | Split topics into separate discussion threads | `references/thread-forks.md` | `gateway` → `propose_thread_forks` (one approval card for the batch) |
 | Get the user to sign off on a plan / action    | `references/approvals.md`         | `gateway` → `request_approval` |
 | Handle Claude/Codex authentication failures   | `references/administration.md`    | Explain the required host-side login/API-key repair |

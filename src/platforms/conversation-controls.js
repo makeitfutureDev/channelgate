@@ -13,6 +13,7 @@ import { sessionSelection } from '../gateway/session-selection.ts';
 import { sessionCommandReplyText } from './command-replies.ts';
 import { stopSessionLoops } from './session-controls.ts';
 import { harnessSwitchChoices } from './harness-switch-choice.ts';
+import { cancelPendingQuestions } from '../gateway/questions.js';
 
 // How a saved /model reply starts. The native pickers that drive /model and then /effort read it
 // to tell a saved selection from a refusal, so the wording lives in one place.
@@ -37,7 +38,7 @@ export function createConversationControls() {
   // One session's work as the registry's commands (gateway/commands.ts) reach it. Slack's rule
   // (stopRunsInChannel): any participant the conversation admits — the `isAuthorized()` gate
   // ingest ran before any command — may stop or clear the session's running and queued work.
-  const sessionLane = ({ message, sessionKey, slug, pendingForSession, cancelPendingForSession }) => {
+  const sessionLane = ({ message, sessionKey, slug, pendingForSession, cancelPendingForSession, settleQuestions }) => {
     const key = keyFor(message, sessionKey);
     const scope = { conversationId: message.conversationId, sessionKey };
     return {
@@ -56,7 +57,13 @@ export function createConversationControls() {
       abort() {
         const stopped = runQueue.abort(key);
         stopped?.active.controller?.abort();
-        return { work: Boolean(stopped), questions: false };
+        // An unanswered question form of this session is cancelled with its work, here and only
+        // here, as Slack's lane does at the same step: from now on its card answers "already
+        // submitted or cancelled". The cancel is durable and synchronous; replacing each card
+        // with "Questions cancelled" (the chat system's settleQuestions) is best effort.
+        const questions = cancelPendingQuestions({ channelId: message.conversationId, threadKey: sessionKey });
+        if (questions.length) void Promise.resolve().then(() => settleQuestions?.(questions)).catch(() => {});
+        return { work: Boolean(stopped), questions: questions.length > 0 };
       },
       async reset() {
         // Bump before waiting as well as after: a late engine result must not resurrect it.
@@ -96,7 +103,7 @@ export function createConversationControls() {
     },
     // `picked` is the license step a native picker already ran for the harness its /model names
     // ({ license: "any" | id, also: [ids] }); typed text has no such step.
-    async command({ message, sessionKey, slug, meta, authorIsAdmin, reply, pendingForSession = null, cancelPendingForSession = null, picked = null }) {
+    async command({ message, sessionKey, slug, meta, authorIsAdmin, reply, pendingForSession = null, cancelPendingForSession = null, settleQuestions = null, picked = null }) {
       // Reaction target text is content, never a second user's administrative command.
       const reactionStop = message.trigger === 'reaction' && message.reactionAction === 'stop';
       if (message.trigger === 'reaction' && !reactionStop) return false;
@@ -106,7 +113,7 @@ export function createConversationControls() {
       if (invocation) {
         return COMMANDS.dispatch(invocation, { intake: 'platform-ingest', channelId: message.conversationId, slug, sessionKey,
           actor: message.userId, isAdmin: Boolean(authorIsAdmin), meta,
-          lane: sessionLane({ message, sessionKey, slug, pendingForSession, cancelPendingForSession }) },
+          lane: sessionLane({ message, sessionKey, slug, pendingForSession, cancelPendingForSession, settleQuestions }) },
         async (described) => { const text = sessionCommandReplyText(described); if (text) await reply(text); });
       }
       const match = /^\/(help|model|license|effort|harnesses)(?:\s+(.*))?$/is.exec(message.text.trim());

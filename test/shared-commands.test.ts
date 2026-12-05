@@ -21,6 +21,7 @@ const { armLoop, threadLoops } = await import("../src/gateway/loops.js");
 const { getSession, saveSession } = await import("../src/gateway/sessions.js");
 const { COMMANDS } = await import("../src/gateway/commands.ts");
 const { recordSessionContext } = await import("../src/gateway/session-context.ts");
+const { createQuestion, getQuestion } = await import("../src/gateway/questions.js");
 
 type Posted = { channel?: string; thread_ts?: string; text?: string };
 const wakeup = { kind: "loop_wakeup", mode: "dynamic", delaySeconds: 300, prompt: "check the deploy", reason: "watching the deploy", noop: false };
@@ -88,6 +89,19 @@ test("Slack /clear answers with its own wording, through the registry", async (t
 
   assert.equal(dispatched.mock.callCount(), 2);
   assert.deepEqual(dispatched.mock.calls.map((call) => [call.arguments[0].name, call.arguments[1].intake]), [["clear", "slack-pipeline"], ["clear", "slack-pipeline"]]);
+});
+
+test("Slack /clear still cancels the thread's pending questions and says so, in its own words", async () => {
+  const channel = "D_SHARED_CLEAR_Q";
+  const entry = await upsertChannelEntry(channel, { name: "shared-clear-q", type: "im", isDM: true });
+  const thread = nextTs();
+  const question = createQuestion({ channelId: channel, threadKey: thread, authorId: SLACK_USER, slug: entry.slug, isDM: true },
+    { title: "Plan", questions: [{ id: "next", prompt: "What next?", type: "text" }] });
+  assert.deepEqual(await slackSay(channel, thread, "/clear"),
+    ["🧹 Cleared — this thread will start a fresh session on your next message. Pending questions were cancelled too."]);
+  assert.equal(getQuestion(question.id).status, "cancelled");
+  // Nothing left to cancel: the note is gone.
+  assert.deepEqual(await slackSay(channel, thread, "/clear"), ["🧹 Cleared — this thread will start a fresh session on your next message."]);
 });
 
 test("Slack /context reports the thread's last turn, and /clear forgets it", async (t) => {
@@ -205,6 +219,62 @@ for (const [label, channel] of [["Microsoft Teams", "teams:19:sharedcmd@thread.v
     await harness().controls.command({ ...harness().input("/context", "clear-busy"), reply: async (text: string) => { after.push(text); } });
     assert.deepEqual(after, ["No context figure for this session yet. Send a request first; the figure is kept until the gateway restarts."]);
     assert.deepEqual(dispatched.mock.calls.map((call) => call.arguments[0].name), ["clear", "clear", "clear", "stop", "context"]);
+  });
+
+  test(`${label} /stop, /cancel and /clear cancel the session's pending question forms once, in the registry's sequence`, async (t) => {
+    const dispatched = t.mock.method(COMMANDS, "dispatch");
+    const { controls, replies, input, occupy } = harness();
+    const settled: string[][] = [];
+    const settleQuestions = async (records: { id: string }[]) => { settled.push(records.map((record) => record.id)); };
+    const command = (text: string, sessionKey: string) => (controls.command as unknown as (options: Record<string, unknown>) => Promise<boolean>)({ ...input(text, sessionKey), settleQuestions });
+    const ask = (sessionKey: string, title = "Plan") => createQuestion({ channelId: channel, threadKey: sessionKey, authorId: "29:author", slug, isDM: false },
+      { title, questions: [{ id: "next", prompt: "What next?", type: "text" }] });
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+    // Only a form is waiting: it is cancelled, its card is handed over for replacement, once.
+    for (const text of ["/stop", "/cancel"]) {
+      const question = ask(`q-${text}`), elsewhere = ask(`q-other-${text}`);
+      assert.equal(await command(text, `q-${text}`), true);
+      assert.equal(replies.at(-1), "Pending questions were cancelled.", text);
+      assert.equal(getQuestion(question.id).status, "cancelled");
+      assert.equal(getQuestion(elsewhere.id).status, "pending", "another session's form is not this session's");
+      await flush();
+      assert.deepEqual(settled.splice(0), [[question.id]], "the cancelled card is replaced exactly once");
+      // A second stop finds nothing: no second cancel, no second replacement.
+      await command(text, `q-${text}`);
+      assert.equal(replies.at(-1), "No active work in this session.");
+      await flush();
+      assert.deepEqual(settled, []);
+    }
+
+    // A running request and a form: both stop, and the answer names both.
+    const running = await occupy("q-busy");
+    const busy = ask("q-busy");
+    await command("/stop", "q-busy");
+    assert.equal(replies.at(-1), "Stop requested for this session’s active and queued work. Pending questions were cancelled too.");
+    assert.equal(getQuestion(busy.id).status, "cancelled");
+    await running.done;
+    await flush();
+    assert.deepEqual(settled.splice(0), [[busy.id]]);
+
+    // /clear cancels them in the same step.
+    const cleared = ask("q-clear");
+    replies.length = 0;
+    await command("/clear", "q-clear");
+    assert.deepEqual(replies, ["Clearing this session; waiting for its active work to stop…", "Session cleared. Your next message in this session starts fresh. Pending questions were cancelled too."]);
+    assert.equal(getQuestion(cleared.id).status, "cancelled");
+    await flush();
+    assert.deepEqual(settled.splice(0), [[cleared.id]]);
+
+    // /status and /context are answered by the same registry and cancel nothing.
+    const kept = ask("q-kept");
+    await command("/status", "q-kept");
+    await command("/context", "q-kept");
+    await flush();
+    assert.equal(getQuestion(kept.id).status, "pending");
+    assert.deepEqual(settled, []);
+    assert.ok(dispatched.mock.calls.every((call) => call.arguments[1].intake === "platform-ingest"));
+    assert.deepEqual(dispatched.mock.calls.map((call) => call.arguments[0].name), ["stop", "stop", "cancel", "cancel", "stop", "clear", "status", "context"]);
   });
 
   test(`${label} /status reports the session's runtime, through the registry`, async (t) => {

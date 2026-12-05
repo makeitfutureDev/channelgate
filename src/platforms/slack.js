@@ -150,6 +150,8 @@ export const slackAdapter = validatePlatformAdapter({
     richCards: "block-kit",
     buttons: true,
     modals: true,
+    questionForms: true, // Block Kit cards and paged modals (src/slack/questions.js)
+    scheduledQuestionForms: true,
     nativeTables: true,
     nativeCharts: true,
     lists: true,
@@ -188,6 +190,13 @@ export const slackAdapter = validatePlatformAdapter({
   },
   createConnector: (client, options) => createSlackConnector(client, options),
   validDeliveryThread: (key) => isSlackTs(key),
+  // `ask_questions`: a form belongs to a real Slack thread, and Slack renders it with its own
+  // Block Kit cards and modals. Loaded on first use, like the delivery module above.
+  questionFormThread: (key) => isSlackTs(key),
+  async postQuestionForm(context, input) {
+    const { postQuestions } = await import("../slack/questions.js");
+    return postQuestions(context, input);
+  },
   normalizeName,
   health: async () => ({ ready: true, detail: "" }),
 });

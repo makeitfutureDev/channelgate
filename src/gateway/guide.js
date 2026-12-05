@@ -18,7 +18,7 @@ import { containerAccessNote } from "./runtime-access.js";
 import { getComposioMode, getEmailAccountsEnabled } from "../config/settings.js";
 import { gatewayRoot } from "../config/paths.js";
 import { readNoFollow, writeNoFollow, ensureRealDir } from "./safe-fs.js";
-import { DEFAULT_PLATFORM, platformOr, isPlatformId } from "../platforms/registry.js";
+import { DEFAULT_PLATFORM, platformOr, platformSupports, isPlatformId } from "../platforms/registry.js";
 
 const SKILL = "gateway-usage";
 const MARKER = ".gateway-usage-skill"; // ours to refresh/prune (≠ granted skills / library stubs)
@@ -114,6 +114,8 @@ async function activeFiles() {
 //   • platforms/<other>/… is dropped entirely — a Teams channel never sees Slack's reply mechanics
 //   • the adapter's guideDrop removes shared files describing capabilities this surface lacks,
 //     UNLESS the platform supplies its own version of that file
+//   • a page that describes a capability-registered tool (GUIDE_CAPABILITY_FILES) is dropped
+//     wherever that capability does not hold right now
 // Returns targetRel → { src, overridden }.
 export async function resolvedGuideFiles(platform = DEFAULT_PLATFORM) {
   const adapter = platformOr(platform);
@@ -126,13 +128,14 @@ export async function resolvedGuideFiles(platform = DEFAULT_PLATFORM) {
     const [, owner] = rel.split("/");
     if (owner !== adapter.id) continue;
     const target = guideTargetPath(rel);
+    if (lacksCapability(adapter, target)) continue;
     platformOwned.add(target);
     out.set(target, entry);
   }
   for (const [rel, entry] of sources) {
     if (rel.startsWith("platforms/")) continue;
     if (platformOwned.has(rel)) continue; // the platform supplies its own version
-    if (adapter.guideDrop.includes(rel)) continue;
+    if (adapter.guideDrop.includes(rel) || lacksCapability(adapter, rel)) continue;
     if (rel === EMAIL_GUIDE_FILE && !getEmailAccountsEnabled()) continue; // admin switch is off
     out.set(rel, entry);
   }
@@ -147,26 +150,33 @@ export async function resolvedGuideFiles(platform = DEFAULT_PLATFORM) {
 //   • a line that is exactly `<!--if:NAME-->` opens a block kept only while NAME holds, closed by a
 //     line that is exactly `<!--endif-->` (blocks do not nest).
 // An unknown NAME never holds, so a typo hides text instead of leaking it everywhere.
+// A condition may also be a fact of the channel's chat system (`question-forms`): it is asked
+// with the platform id the file is being materialized for.
 const EMAIL_GUIDE_FILE = "references/email.md";
 const GUIDE_CONDITIONS = {
   email: () => getEmailAccountsEnabled(),
   "composio-sdk": () => getComposioMode() === "sdk",
   "composio-personal": () => getComposioMode() !== "sdk",
+  "question-forms": (platformId) => platformSupports(platformId, "questionForms") === true,
 };
-function guideCondition(name) {
+// Reference pages that describe a tool registered by capability: shipped exactly where the
+// capability holds right now (a connection-dependent one included), whoever supplies the page.
+const GUIDE_CAPABILITY_FILES = { "references/questions.md": "questionForms" };
+const lacksCapability = (adapter, rel) => Object.hasOwn(GUIDE_CAPABILITY_FILES, rel) && platformSupports(adapter.id, GUIDE_CAPABILITY_FILES[rel]) !== true;
+function guideCondition(name, platformId) {
   const check = Object.hasOwn(GUIDE_CONDITIONS, name) ? GUIDE_CONDITIONS[name] : null;
-  return Boolean(check && check());
+  return Boolean(check && check(platformId));
 }
-export function applyGuideConditions(content) {
+export function applyGuideConditions(content, platformId = DEFAULT_PLATFORM) {
   const out = [];
   let block = null; // null outside a block, else whether the block is kept
   for (const line of String(content).split("\n")) {
     const open = /^<!--if:([a-z0-9-]+)-->$/.exec(line.trim());
-    if (open && block === null) { block = guideCondition(open[1]); continue; }
+    if (open && block === null) { block = guideCondition(open[1], platformId); continue; }
     if (line.trim() === "<!--endif-->" && block !== null) { block = null; continue; }
     if (block === false) continue;
     const inline = / <!--if:([a-z0-9-]+)-->$/.exec(line);
-    if (inline) { if (guideCondition(inline[1])) out.push(line.slice(0, inline.index)); continue; }
+    if (inline) { if (guideCondition(inline[1], platformId)) out.push(line.slice(0, inline.index)); continue; }
     out.push(line);
   }
   return out.join("\n");
@@ -199,7 +209,7 @@ export function applyPlatformSections(content, platformId) {
 }
 
 function substitutePlatform(content, adapter, target) {
-  return applyGuideConditions(applyPlatformSections(content, adapter.id))
+  return applyGuideConditions(applyPlatformSections(content, adapter.id), adapter.id)
     .replaceAll("{{PLATFORM}}", adapter.label)
     .replaceAll("{{PLATFORM_ID}}", adapter.id)
     .replaceAll("{{CONTAINER_ACCESS}}", containerAccessNote(target));

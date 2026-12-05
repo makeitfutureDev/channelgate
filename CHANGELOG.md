@@ -2,6 +2,17 @@
 
 ## 0.7.1 — in development
 
+- Questions: the agent can now ask its clarification questions as a form on Microsoft Teams and
+  on Google Chat, as it already did on Slack. One card in the thread holds every question (pick
+  one, pick several, or write an answer) with Submit answers and Cancel; after Submit the agent
+  continues with exactly those answers. Only the person who was asked can answer or cancel.
+  Replying in the thread instead of using the card also counts as the answer, as on Slack: the
+  card closes with "Continued with your reply in the thread", and `/stop` or `/clear` closes it
+  too and says "Pending questions were cancelled".
+  Limits: on Google Chat this needs the HTTP endpoint connection (over Pub/Sub the agent keeps
+  asking in plain text), an admin cannot answer for someone else there, and scheduled tasks ask
+  with a form only on Slack. Slack's cards and forms are unchanged.
+
 - Self-diagnosis: with a diagnosis channel set in Settings, a failed request on Microsoft Teams
   or Google Chat now opens the same 🩺 root-cause thread there as a failed Slack request does,
   under the same rules (one per half hour, never for a usage limit, a sign-in problem, an outage

@@ -7,6 +7,7 @@ import { describeSelectionText, harnessSelection, licensePicker, resolveLicenseP
 import { SESSION_RUNTIME_SAVED, createConversationControls } from '../conversation-controls.js';
 import { createTeamsQueueControls } from './queue-controls.js';
 import { createTeamsHarnessSwitchControls } from './harness-switch-controls.ts';
+import { createTeamsQuestionControls } from './question-controls.ts';
 import { createTeamsBackgroundControls } from './background-controls.js';
 import { createTeamsRecoveryControls } from './recovery-controls.js';
 import { createTeamsReminderAckControls } from './reminder-ack-controls.ts';
@@ -45,6 +46,7 @@ export function createTeamsControls({ connector, conversation = createConversati
   const states = new Map();
   const queue = createTeamsQueueControls({ connector, conversation, log });
   const harnessSwitch = createTeamsHarnessSwitchControls({ connector, log });
+  const questions = createTeamsQuestionControls({ connector, log });
   const background = createTeamsBackgroundControls({ connector, log });
   const recovery = createTeamsRecoveryControls({ connector });
   const reminderAck = createTeamsReminderAckControls({ connector });
@@ -334,6 +336,7 @@ export function createTeamsControls({ connector, conversation = createConversati
     if (interaction.action.startsWith('menu.')) return openMenu(interaction, signal);
     if (queue.isAction(interaction.action)) return queue.onAction(interaction, { respond: response });
     if (harnessSwitch.isAction(interaction.action)) return harnessSwitch.onAction(interaction, { respond: response });
+    if (questions.isAction(interaction.action)) return questions.onAction(interaction, { respond: response });
     if (background.isAction(interaction.action)) return background.onAction(interaction, { respond: response });
     if (recovery.isAction(interaction.action)) return recovery.onAction(interaction, { respond: response });
     if (reminderAck.isAction(interaction.action)) return reminderAck.onAction(interaction, { respond: response });
