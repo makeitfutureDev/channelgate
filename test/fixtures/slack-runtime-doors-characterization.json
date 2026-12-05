@@ -1,0 +1,3777 @@
+{
+ "wizard, conversation scope at top level: harness, model, effort, then Use defaults": [
+  {
+   "step": "harness codex",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "",
+    "effort": "medium"
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W1",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w1",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "engine",
+       "model"
+      ],
+      "changes": {
+       "engine": {
+        "from": "claude",
+        "to": "codex"
+       },
+       "model": {
+        "from": "sonnet",
+        "to": ""
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose a Codex model* — for this whole channel\nCurrent: `default`"
+      ],
+      "blocks": "e87bbbf0ce2946e4"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "model gpt-6.2-astra",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "gpt-6.2-astra",
+    "effort": "medium"
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W1",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w1",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "model"
+      ],
+      "changes": {
+       "model": {
+        "from": "",
+        "to": "gpt-6.2-astra"
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose reasoning effort* — for this whole channel\nModel: `gpt-6.2-astra` · Current effort: `medium`"
+      ],
+      "blocks": "290283ecfaa18244"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "effort low",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "gpt-6.2-astra",
+    "effort": "low"
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W1",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w1",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "effort"
+      ],
+      "changes": {
+       "effort": {
+        "from": "medium",
+        "to": "low"
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Runtime updated for this whole channel. Harness: Codex. Model: gpt-6.2-astra. Effort: low.",
+      "says": [
+       "✅ Runtime updated for this whole channel\nHarness: *Codex* · Model: `gpt-6.2-astra` · Effort: `low`"
+      ],
+      "blocks": "acc4f9300f5de4cd"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "model default",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "",
+    "effort": "low"
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W1",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w1",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "model"
+      ],
+      "changes": {
+       "model": {
+        "from": "gpt-6.2-astra",
+        "to": ""
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose reasoning effort* — for this whole channel\nModel: `default` · Current effort: `low`"
+      ],
+      "blocks": "a2d0a29339af623c"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "harness claude",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": "",
+    "model": "",
+    "effort": "low"
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W1",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w1",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "engine"
+      ],
+      "changes": {
+       "engine": {
+        "from": "codex",
+        "to": "claude"
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose a Claude model* — for this whole channel\nCurrent: `default`"
+      ],
+      "blocks": "7fec8407e0ba1684"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "use defaults",
+   "conversation": {
+    "engine": "",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W1",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w1",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "engine",
+       "effort"
+      ],
+      "changes": {
+       "engine": {
+        "from": "claude",
+        "to": ""
+       },
+       "effort": {
+        "from": "low",
+        "to": ""
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Runtime overrides cleared.",
+      "says": [
+       "✅ Cleared — this whole channel now follows the gateway's default harness, model, and effort."
+      ],
+      "blocks": "c26d2ff1b700c545"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  }
+ ],
+ "wizard, thread scope: harness, model, effort, then Use defaults": [
+  {
+   "step": "harness codex",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=low",
+    "engine=codex"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose a Codex model* — for just this thread\nCurrent: `default`"
+      ],
+      "blocks": "1c977afc4c860bca"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "model gpt-6.2-astra",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=low",
+    "engine=codex",
+    "model=gpt-6.2-astra"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose reasoning effort* — for just this thread\nModel: `gpt-6.2-astra` · Current effort: `low`"
+      ],
+      "blocks": "f4f04e0fdc079fe2"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "effort low",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=low",
+    "engine=codex",
+    "model=gpt-6.2-astra"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Runtime updated for just this thread. Harness: Codex. Model: gpt-6.2-astra. Effort: low.",
+      "says": [
+       "✅ Runtime updated for just this thread\nHarness: *Codex* · Model: `gpt-6.2-astra` · Effort: `low`"
+      ],
+      "blocks": "722add99859ed2ab"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "model default",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=low",
+    "engine=codex"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose reasoning effort* — for just this thread\nModel: `default` · Current effort: `low`"
+      ],
+      "blocks": "a42c7854cdd779f3"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "effort default",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [
+    "engine=codex"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Runtime updated for just this thread. Harness: Codex. Model: default. Effort: default.",
+      "says": [
+       "✅ Runtime updated for just this thread\nHarness: *Codex* · Model: `default` · Effort: `default`"
+      ],
+      "blocks": "74b304d41813d80f"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "harness codex again",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [
+    "engine=codex"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose a Codex model* — for just this thread\nCurrent: `default`"
+      ],
+      "blocks": "1c977afc4c860bca"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "use defaults",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Runtime overrides cleared.",
+      "says": [
+       "✅ Cleared — just this thread now follows the channel's default harness, model, and effort."
+      ],
+      "blocks": "9f393ea8a01111e4"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "thread scope with no thread",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [
+     "I can't tell which thread this pick was for — run `/model` again inside the thread you want to change."
+    ],
+    "posted": [],
+    "threadReplays": 0
+   }
+  }
+ ],
+ "wizard, model and effort on a thread with no harness pin": [
+  {
+   "step": "model gpt-6.2-astra",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "model=gpt-6.2-astra"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose reasoning effort* — for just this thread\nModel: `gpt-6.2-astra` · Current effort: `default`"
+      ],
+      "blocks": "02bcc99f6db19b54"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "effort low",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=low",
+    "model=gpt-6.2-astra"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Runtime updated for just this thread. Harness: Codex. Model: gpt-6.2-astra. Effort: low.",
+      "says": [
+       "✅ Runtime updated for just this thread\nHarness: *Codex* · Model: `gpt-6.2-astra` · Effort: `low`"
+      ],
+      "blocks": "d60523db8497977b"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  }
+ ],
+ "wizard, conversation default picked inside a thread whose live session is on the other harness": [
+  {
+   "step": "harness codex",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "",
+    "effort": "medium"
+   },
+   "thread": [
+    "engine=codex"
+   ],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w3",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "engine",
+       "model"
+      ],
+      "changes": {
+       "engine": {
+        "from": "claude",
+        "to": "codex"
+       },
+       "model": {
+        "from": "sonnet",
+        "to": ""
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose a Codex model* — for this whole channel\nCurrent: `default`"
+      ],
+      "blocks": "3ac549e25c1531cb"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "model gpt-6.2-astra clears only the thread's model and effort",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "gpt-6.2-astra",
+    "effort": "medium"
+   },
+   "thread": [
+    "engine=codex"
+   ],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w3",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "model"
+      ],
+      "changes": {
+       "model": {
+        "from": "",
+        "to": "gpt-6.2-astra"
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose reasoning effort* — for this whole channel\nModel: `gpt-6.2-astra` · Current effort: `medium`"
+      ],
+      "blocks": "e3b5eaf9a8aa2be2"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "effort low ends on the moved-harness card",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "gpt-6.2-astra",
+    "effort": "low"
+   },
+   "thread": [
+    "engine=codex"
+   ],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w3",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "effort"
+      ],
+      "changes": {
+       "effort": {
+        "from": "medium",
+        "to": "low"
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Runtime updated for this whole channel. Harness: Codex. Model: gpt-6.2-astra. Effort: low.",
+      "says": [
+       "✅ Runtime updated for this whole channel\nHarness: *Codex* · Model: `gpt-6.2-astra` · Effort: `low`\n_This thread was on another harness — your next message here starts a fresh Codex session, with the thread's earlier messages replayed as context._"
+      ],
+      "blocks": "856c0ed5d4d369c9"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "use defaults",
+   "conversation": {
+    "engine": "",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w3",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "engine",
+       "model",
+       "effort"
+      ],
+      "changes": {
+       "engine": {
+        "from": "codex",
+        "to": ""
+       },
+       "model": {
+        "from": "gpt-6.2-astra",
+        "to": ""
+       },
+       "effort": {
+        "from": "low",
+        "to": ""
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Runtime overrides cleared.",
+      "says": [
+       "✅ Cleared — this whole channel now follows the gateway's default harness, model, and effort."
+      ],
+      "blocks": "7f91526fcfc8057c"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  }
+ ],
+ "wizard, conversation default picked inside a thread whose live session is already on it": [
+  {
+   "step": "harness claude",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": "",
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose a Claude model* — for this whole channel\nCurrent: `sonnet`"
+      ],
+      "blocks": "2c4790b3820cc38c"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "model haiku",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": "",
+    "model": "haiku",
+    "effort": "medium"
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W4",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w4",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "model"
+      ],
+      "changes": {
+       "model": {
+        "from": "sonnet",
+        "to": "haiku"
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose reasoning effort* — for this whole channel\nModel: `haiku` · Current effort: `medium`"
+      ],
+      "blocks": "71cb6407930a8a89"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "effort low",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": "",
+    "model": "haiku",
+    "effort": "low"
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W4",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w4",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "effort"
+      ],
+      "changes": {
+       "effort": {
+        "from": "medium",
+        "to": "low"
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Runtime updated for this whole channel. Harness: Claude Code. Model: haiku. Effort: low.",
+      "says": [
+       "✅ Runtime updated for this whole channel\nHarness: *Claude Code* · Model: `haiku` · Effort: `low`"
+      ],
+      "blocks": "31ef206ac7ac76fa"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  }
+ ],
+ "wizard, values a card may still carry: a legacy model name, a model not offered, an effort not offered": [
+  {
+   "step": "legacy model opusplan, conversation",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "opusplan",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W5",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w5",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "model"
+      ],
+      "changes": {
+       "model": {
+        "from": "",
+        "to": "opusplan"
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose reasoning effort* — for this whole channel\nModel: `opusplan` · Current effort: `default`"
+      ],
+      "blocks": "6e7013153fa28072"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "legacy model fable, thread",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "opusplan",
+    "effort": ""
+   },
+   "thread": [
+    "model=fable"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose reasoning effort* — for just this thread\nModel: `fable` · Current effort: `default`"
+      ],
+      "blocks": "7c70c6daa208c4cf"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "a Codex model on a Claude conversation",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "opusplan",
+    "effort": ""
+   },
+   "thread": [
+    "model=fable"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [
+     "That model does not belong to the chosen harness."
+    ],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "a Codex model on a Claude thread",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "opusplan",
+    "effort": ""
+   },
+   "thread": [
+    "model=fable"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [
+     "That model does not belong to the chosen harness."
+    ],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "an effort nobody offers, conversation",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "opusplan",
+    "effort": ""
+   },
+   "thread": [
+    "model=fable"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [
+     "That effort value is not allowed."
+    ],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "an effort nobody offers, thread",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "opusplan",
+    "effort": ""
+   },
+   "thread": [
+    "model=fable"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [
+     "That effort value is not allowed."
+    ],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "an engine nobody ships",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "opusplan",
+    "effort": ""
+   },
+   "thread": [
+    "model=fable"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [
+     "Couldn't update runtime settings — check the gateway logs."
+    ],
+    "posted": [],
+    "threadReplays": 0
+   }
+  }
+ ],
+ "wizard, who may click and what the conversation admits": [
+  {
+   "step": "someone not approved",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [
+     "You're not approved to change runtime settings here."
+    ],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "a harness the conversation does not admit, conversation",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [
+     "Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings."
+    ],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "a harness the conversation does not admit, thread",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [
+     "Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings."
+    ],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "an approved member, thread",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "engine=claude"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code), then model, then effort.",
+      "says": [
+       "*Choose a Claude model* — for just this thread\nCurrent: `default`"
+      ],
+      "blocks": "5c3bd1d3d0d08704"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "a harness that is switched off",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [
+     "Codex is disabled — enable it in Settings before selecting it."
+    ],
+    "posted": [],
+    "threadReplays": 0
+   }
+  }
+ ],
+ "wizard, license step at conversation scope": [
+  {
+   "step": "harness codex",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W7",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w7",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "engine"
+      ],
+      "changes": {
+       "engine": {
+        "from": "claude",
+        "to": "codex"
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Which Codex license?* — for this whole channel\nCurrent: `Codex · Default sign-in`",
+       "*If it fails, also use*"
+      ],
+      "blocks": "a2500f3581bb1608"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "license work",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W7",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w7",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "engine"
+      ],
+      "changes": {
+       "engine": {
+        "from": "codex",
+        "to": "<work>"
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Which Codex license?* — for this whole channel\nCurrent: `Codex · Work seat`",
+       "*If it fails, also use*"
+      ],
+      "blocks": "9033ecca79c460a0"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "also use second",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W7",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w7",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "licensePool"
+      ],
+      "changes": {
+       "licensePool": {
+        "from": null,
+        "to": [
+         "<second>"
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Which Codex license?* — for this whole channel\nCurrent: `Codex · Work seat, then Second seat`",
+       "*If it fails, also use*"
+      ],
+      "blocks": "ad36d68042abb5eb"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "also use nothing",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W7",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w7",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "licensePool"
+      ],
+      "changes": {
+       "licensePool": {
+        "from": [
+         "<second>"
+        ],
+        "to": null
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Which Codex license?* — for this whole channel\nCurrent: `Codex · Work seat`",
+       "*If it fails, also use*"
+      ],
+      "blocks": "9033ecca79c460a0"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "continue",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose a Work seat model* — for this whole channel\nCurrent: `default`"
+      ],
+      "blocks": "0f8cc5d72944608c"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "any license",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "any",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W7",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w7",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "engine",
+       "licensePool"
+      ],
+      "changes": {
+       "engine": {
+        "from": "<work>",
+        "to": "codex"
+       },
+       "licensePool": {
+        "from": null,
+        "to": "any"
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose a Codex model* — for this whole channel\nCurrent: `default`"
+      ],
+      "blocks": "8942e597d57b60b8"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "harness codex over an any-license selection",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "any",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Which Codex license?* — for this whole channel\nCurrent: `Codex · any license`"
+      ],
+      "blocks": "58d8328b996464ea"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "use defaults",
+   "conversation": {
+    "engine": "",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W7",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w7",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "engine",
+       "licensePool"
+      ],
+      "changes": {
+       "engine": {
+        "from": "codex",
+        "to": ""
+       },
+       "licensePool": {
+        "from": "any",
+        "to": null
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Runtime overrides cleared.",
+      "says": [
+       "✅ Cleared — this whole channel now follows the gateway's default harness, model, and effort."
+      ],
+      "blocks": "c26d2ff1b700c545"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "a license button that outlived its selection",
+   "conversation": {
+    "engine": "",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Which harness?* — for this whole channel\nCurrent: `gateway default`"
+      ],
+      "blocks": "2771bcf9547531df"
+     }
+    ],
+    "ephemerals": [
+     "That license choice is no longer available — pick the harness again."
+    ],
+    "posted": [],
+    "threadReplays": 0
+   }
+  }
+ ],
+ "wizard, license step at thread scope": [
+  {
+   "step": "harness codex takes the conversation's selection",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "engine=<work>",
+    "license_pool=[\"<second>\"]"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Which Codex license?* — for just this thread\nCurrent: `Codex · Work seat, then Second seat`",
+       "*If it fails, also use*"
+      ],
+      "blocks": "141b84b526a14bd5"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "license second",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "engine=<second>"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Which Codex license?* — for just this thread\nCurrent: `Codex · Second seat`",
+       "*If it fails, also use*"
+      ],
+      "blocks": "ac48d77427feff4a"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "also use work",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "engine=<second>",
+    "license_pool=[\"<work>\"]"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Which Codex license?* — for just this thread\nCurrent: `Codex · Second seat, then Work seat`",
+       "*If it fails, also use*"
+      ],
+      "blocks": "54d154f5eaeebd94"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "harness codex keeps the thread's own selection",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "engine=<second>",
+    "license_pool=[\"<work>\"]"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Which Codex license?* — for just this thread\nCurrent: `Codex · Second seat, then Work seat`",
+       "*If it fails, also use*"
+      ],
+      "blocks": "54d154f5eaeebd94"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "any license",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "engine=codex",
+    "license_pool=any"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose a Codex model* — for just this thread\nCurrent: `default`"
+      ],
+      "blocks": "02112d58374136a7"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "harness claude",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "engine=claude"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose a Claude model* — for just this thread\nCurrent: `default`"
+      ],
+      "blocks": "0731bce9856ca573"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  }
+ ],
+ "wizard, conversation default picked inside a thread whose live session is on another license of the same harness": [
+  {
+   "step": "license work",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "engine=<work>"
+   ],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W9",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w9",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "engine"
+      ],
+      "changes": {
+       "engine": {
+        "from": "codex",
+        "to": "<work>"
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Which Codex license?* — for this whole channel\nCurrent: `Codex · Default sign-in`",
+       "*If it fails, also use*"
+      ],
+      "blocks": "49ab6f6c92df7cc3"
+     },
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Which Codex license?* — for this whole channel\nCurrent: `Codex · Work seat`",
+       "*If it fails, also use*"
+      ],
+      "blocks": "356053c6849fa36c"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "also use second",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "engine=<work>",
+    "license_pool=[\"<second>\"]"
+   ],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W9",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w9",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "licensePool"
+      ],
+      "changes": {
+       "licensePool": {
+        "from": null,
+        "to": [
+         "<second>"
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Which Codex license?* — for this whole channel\nCurrent: `Codex · Work seat, then Second seat`",
+       "*If it fails, also use*"
+      ],
+      "blocks": "5001991901eca90e"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "model gpt-6.2-astra",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "gpt-6.2-astra",
+    "effort": ""
+   },
+   "thread": [
+    "engine=<work>",
+    "license_pool=[\"<second>\"]"
+   ],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W9",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w9",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "model"
+      ],
+      "changes": {
+       "model": {
+        "from": "",
+        "to": "gpt-6.2-astra"
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "says": [
+       "*Choose reasoning effort* — for this whole channel\nModel: `gpt-6.2-astra` · Current effort: `default`"
+      ],
+      "blocks": "9aae20d5cd044ebb"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  },
+  {
+   "step": "effort low ends on the moved-license card",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "gpt-6.2-astra",
+    "effort": "low"
+   },
+   "thread": [
+    "engine=<work>",
+    "license_pool=[\"<second>\"]"
+   ],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "C_RTD_W9",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w9",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-runtime-picker",
+      "keys": [
+       "effort"
+      ],
+      "changes": {
+       "effort": {
+        "from": "",
+        "to": "low"
+       }
+      }
+     }
+    }
+   ],
+   "slack": {
+    "updates": [
+     {
+      "text": "Runtime updated for this whole channel. Harness: Codex · Work seat, then Second seat. Model: gpt-6.2-astra. Effort: low.",
+      "says": [
+       "✅ Runtime updated for this whole channel\nHarness: *Codex · Work seat, then Second seat* · Model: `gpt-6.2-astra` · Effort: `low`\n_This thread was on another license — your next message here starts a fresh Work seat session, with the thread's earlier messages replayed as context._"
+      ],
+      "blocks": "198ea647fa47b83c"
+     }
+    ],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 0
+   }
+  }
+ ],
+ "Settings page, conversation controls": [
+  {
+   "step": "effort high",
+   "result": "✅ Channel default: *Claude Code* · `sonnet` · `high`.",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "high"
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-settings",
+      "keys": [
+       "effort"
+      ],
+      "changes": {
+       "effort": {
+        "from": "medium",
+        "to": "high"
+       }
+      }
+     }
+    },
+    {
+     "event": "channel_runtime_updated",
+     "channel": "C_RTD_S1",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "engine": "claude",
+      "model": "sonnet",
+      "effort": "high"
+     }
+    }
+   ]
+  },
+  {
+   "step": "model haiku",
+   "result": "✅ Channel default: *Claude Code* · `haiku` · `high`.",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "haiku",
+    "effort": "high"
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-settings",
+      "keys": [
+       "model"
+      ],
+      "changes": {
+       "model": {
+        "from": "sonnet",
+        "to": "haiku"
+       }
+      }
+     }
+    },
+    {
+     "event": "channel_runtime_updated",
+     "channel": "C_RTD_S1",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "engine": "claude",
+      "model": "haiku",
+      "effort": "high"
+     }
+    }
+   ]
+  },
+  {
+   "step": "harness codex",
+   "result": "✅ Channel default: *Codex* · `inherited model` · `high`.",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "",
+    "effort": "high"
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-settings",
+      "keys": [
+       "engine",
+       "model"
+      ],
+      "changes": {
+       "engine": {
+        "from": "claude",
+        "to": "codex"
+       },
+       "model": {
+        "from": "haiku",
+        "to": ""
+       }
+      }
+     }
+    },
+    {
+     "event": "channel_runtime_updated",
+     "channel": "C_RTD_S1",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "engine": "codex",
+      "model": "default",
+      "effort": "high"
+     }
+    }
+   ]
+  },
+  {
+   "step": "model gpt-6.2-astra",
+   "result": "✅ Channel default: *Codex* · `gpt-6.2-astra` · `high`.",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "gpt-6.2-astra",
+    "effort": "high"
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-settings",
+      "keys": [
+       "model"
+      ],
+      "changes": {
+       "model": {
+        "from": "",
+        "to": "gpt-6.2-astra"
+       }
+      }
+     }
+    },
+    {
+     "event": "channel_runtime_updated",
+     "channel": "C_RTD_S1",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "engine": "codex",
+      "model": "gpt-6.2-astra",
+      "effort": "high"
+     }
+    }
+   ]
+  },
+  {
+   "step": "effort low",
+   "result": "✅ Channel default: *Codex* · `gpt-6.2-astra` · `low`.",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "gpt-6.2-astra",
+    "effort": "low"
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-settings",
+      "keys": [
+       "effort"
+      ],
+      "changes": {
+       "effort": {
+        "from": "high",
+        "to": "low"
+       }
+      }
+     }
+    },
+    {
+     "event": "channel_runtime_updated",
+     "channel": "C_RTD_S1",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "engine": "codex",
+      "model": "gpt-6.2-astra",
+      "effort": "low"
+     }
+    }
+   ]
+  },
+  {
+   "step": "a Claude model on a Codex conversation",
+   "result": "✅ Channel default: *Codex* · `inherited model` · `low`.",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "",
+    "effort": "low"
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-settings",
+      "keys": [
+       "model"
+      ],
+      "changes": {
+       "model": {
+        "from": "gpt-6.2-astra",
+        "to": ""
+       }
+      }
+     }
+    },
+    {
+     "event": "channel_runtime_updated",
+     "channel": "C_RTD_S1",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "engine": "codex",
+      "model": "default",
+      "effort": "low"
+     }
+    }
+   ]
+  },
+  {
+   "step": "an effort the model does not offer",
+   "result": "✅ Channel default: *Codex* · `inherited model` · `inherited effort`.",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-settings",
+      "keys": [
+       "effort"
+      ],
+      "changes": {
+       "effort": {
+        "from": "low",
+        "to": ""
+       }
+      }
+     }
+    },
+    {
+     "event": "channel_runtime_updated",
+     "channel": "C_RTD_S1",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "engine": "codex",
+      "model": "default",
+      "effort": "default"
+     }
+    }
+   ]
+  },
+  {
+   "step": "model inherited",
+   "result": "✅ Channel default: *Codex* · `inherited model` · `inherited effort`.",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_runtime_updated",
+     "channel": "C_RTD_S1",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "engine": "codex",
+      "model": "default",
+      "effort": "default"
+     }
+    }
+   ]
+  },
+  {
+   "step": "harness inherited",
+   "result": "✅ Channel default: *Claude Code (inherited)* · `inherited model` · `inherited effort`.",
+   "conversation": {
+    "engine": "",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-settings",
+      "keys": [
+       "engine"
+      ],
+      "changes": {
+       "engine": {
+        "from": "codex",
+        "to": ""
+       }
+      }
+     }
+    },
+    {
+     "event": "channel_runtime_updated",
+     "channel": "C_RTD_S1",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s1",
+     "data": {
+      "engine": "claude",
+      "model": "default",
+      "effort": "default"
+     }
+    }
+   ]
+  },
+  {
+   "step": "a harness the conversation does not admit",
+   "threw": "channel_engine_not_approved|Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings.",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": []
+  }
+ ],
+ "Settings page, thread controls and the thread reset": [
+  {
+   "step": "effort high on an unpinned thread",
+   "result": "✅ This thread: *Claude Code (inherited)* · `inherited model` · `high`.",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=high"
+   ],
+   "events": [
+    {
+     "event": "thread_runtime_updated",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "engine": "claude",
+      "model": "default",
+      "effort": "high"
+     }
+    }
+   ]
+  },
+  {
+   "step": "model haiku on an unpinned thread",
+   "result": "✅ This thread: *Claude Code (inherited)* · `haiku` · `high`.",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=high",
+    "model=haiku"
+   ],
+   "events": [
+    {
+     "event": "thread_runtime_updated",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "engine": "claude",
+      "model": "haiku",
+      "effort": "high"
+     }
+    }
+   ]
+  },
+  {
+   "step": "harness codex",
+   "result": "✅ This thread: *Codex* · `inherited model` · `high`.",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=high",
+    "engine=codex"
+   ],
+   "events": [
+    {
+     "event": "thread_runtime_updated",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "engine": "codex",
+      "model": "default",
+      "effort": "high"
+     }
+    }
+   ]
+  },
+  {
+   "step": "model gpt-6.2-astra",
+   "result": "✅ This thread: *Codex* · `gpt-6.2-astra` · `high`.",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=high",
+    "engine=codex",
+    "model=gpt-6.2-astra"
+   ],
+   "events": [
+    {
+     "event": "thread_runtime_updated",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "engine": "codex",
+      "model": "gpt-6.2-astra",
+      "effort": "high"
+     }
+    }
+   ]
+  },
+  {
+   "step": "effort low",
+   "result": "✅ This thread: *Codex* · `gpt-6.2-astra` · `low`.",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=low",
+    "engine=codex",
+    "model=gpt-6.2-astra"
+   ],
+   "events": [
+    {
+     "event": "thread_runtime_updated",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "engine": "codex",
+      "model": "gpt-6.2-astra",
+      "effort": "low"
+     }
+    }
+   ]
+  },
+  {
+   "step": "a Claude model on a Codex thread",
+   "result": "✅ This thread: *Codex* · `inherited model` · `low`.",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=low",
+    "engine=codex"
+   ],
+   "events": [
+    {
+     "event": "thread_runtime_updated",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "engine": "codex",
+      "model": "default",
+      "effort": "low"
+     }
+    }
+   ]
+  },
+  {
+   "step": "model inherited",
+   "result": "✅ This thread: *Codex* · `inherited model` · `low`.",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=low",
+    "engine=codex"
+   ],
+   "events": [
+    {
+     "event": "thread_runtime_updated",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "engine": "codex",
+      "model": "default",
+      "effort": "low"
+     }
+    }
+   ]
+  },
+  {
+   "step": "harness claude",
+   "result": "✅ This thread: *Claude Code* · `inherited model` · `low`.",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=low",
+    "engine=claude"
+   ],
+   "events": [
+    {
+     "event": "thread_runtime_updated",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "engine": "claude",
+      "model": "default",
+      "effort": "low"
+     }
+    }
+   ]
+  },
+  {
+   "step": "harness inherited",
+   "result": "✅ This thread: *Claude Code (inherited)* · `inherited model` · `low`.",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=low"
+   ],
+   "events": [
+    {
+     "event": "thread_runtime_updated",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "engine": "claude",
+      "model": "default",
+      "effort": "low"
+     }
+    }
+   ]
+  },
+  {
+   "step": "thread reset",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "thread_runtime_updated",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "cleared": true
+     }
+    }
+   ]
+  },
+  {
+   "step": "a thread control with no thread",
+   "threw": "|Open Settings from a reply inside the thread you want to pin.",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "thread": [],
+   "events": []
+  },
+  {
+   "step": "a harness the conversation does not admit",
+   "threw": "channel_engine_not_approved|Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings.",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": []
+  }
+ ],
+ "Settings page, license and also-use controls": [
+  {
+   "step": "conversation: harness codex",
+   "result": "✅ Channel default: *Codex · Default sign-in* · `inherited model` · `inherited effort`.",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-settings",
+      "keys": [
+       "engine"
+      ],
+      "changes": {
+       "engine": {
+        "from": "claude",
+        "to": "codex"
+       }
+      }
+     }
+    },
+    {
+     "event": "channel_runtime_updated",
+     "channel": "C_RTD_S3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "engine": "codex",
+      "model": "default",
+      "effort": "default"
+     }
+    }
+   ]
+  },
+  {
+   "step": "conversation: license work",
+   "result": "✅ Channel default: *Codex · Work seat* · `inherited model` · `inherited effort`.",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-settings",
+      "keys": [
+       "engine"
+      ],
+      "changes": {
+       "engine": {
+        "from": "codex",
+        "to": "<work>"
+       }
+      }
+     }
+    },
+    {
+     "event": "channel_runtime_updated",
+     "channel": "C_RTD_S3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "engine": "<work>",
+      "model": "default",
+      "effort": "default"
+     }
+    }
+   ]
+  },
+  {
+   "step": "conversation: also use codex and second",
+   "result": "✅ Channel default: *Codex · Work seat, then Default sign-in, Second seat* · `inherited model` · `inherited effort`.",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "codex",
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-settings",
+      "keys": [
+       "licensePool"
+      ],
+      "changes": {
+       "licensePool": {
+        "from": null,
+        "to": [
+         "codex",
+         "<second>"
+        ]
+       }
+      }
+     }
+    },
+    {
+     "event": "channel_runtime_updated",
+     "channel": "C_RTD_S3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "engine": "<work>",
+      "model": "default",
+      "effort": "default"
+     }
+    }
+   ]
+  },
+  {
+   "step": "thread: harness codex takes the conversation's selection",
+   "result": "✅ This thread: *Codex · Work seat, then Default sign-in, Second seat* · `inherited model` · `inherited effort`.",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "codex",
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "engine=<work>",
+    "license_pool=[\"codex\",\"<second>\"]"
+   ],
+   "events": [
+    {
+     "event": "thread_runtime_updated",
+     "channel": "C_RTD_S3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "thread": "1903000000.000900",
+      "engine": "<work>",
+      "model": "default",
+      "effort": "default"
+     }
+    }
+   ]
+  },
+  {
+   "step": "thread: license second",
+   "result": "✅ This thread: *Codex · Second seat, then Default sign-in* · `inherited model` · `inherited effort`.",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "codex",
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "engine=<second>",
+    "license_pool=[\"codex\"]"
+   ],
+   "events": [
+    {
+     "event": "thread_runtime_updated",
+     "channel": "C_RTD_S3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "thread": "1903000000.000900",
+      "engine": "<second>",
+      "model": "default",
+      "effort": "default"
+     }
+    }
+   ]
+  },
+  {
+   "step": "thread: also use work",
+   "result": "✅ This thread: *Codex · Second seat, then Work seat* · `inherited model` · `inherited effort`.",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "codex",
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "engine=<second>",
+    "license_pool=[\"<work>\"]"
+   ],
+   "events": [
+    {
+     "event": "thread_runtime_updated",
+     "channel": "C_RTD_S3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "thread": "1903000000.000900",
+      "engine": "<second>",
+      "model": "default",
+      "effort": "default"
+     }
+    }
+   ]
+  },
+  {
+   "step": "thread: any license",
+   "result": "✅ This thread: *Codex · any license* · `inherited model` · `inherited effort`.",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "codex",
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "engine=codex",
+    "license_pool=any"
+   ],
+   "events": [
+    {
+     "event": "thread_runtime_updated",
+     "channel": "C_RTD_S3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "thread": "1903000000.000900",
+      "engine": "codex",
+      "model": "default",
+      "effort": "default"
+     }
+    }
+   ]
+  },
+  {
+   "step": "conversation: any license",
+   "result": "✅ Channel default: *Codex · any license* · `inherited model` · `inherited effort`.",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "any",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "engine=codex",
+    "license_pool=any"
+   ],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-settings",
+      "keys": [
+       "engine",
+       "licensePool"
+      ],
+      "changes": {
+       "engine": {
+        "from": "<work>",
+        "to": "codex"
+       },
+       "licensePool": {
+        "from": [
+         "codex",
+         "<second>"
+        ],
+        "to": "any"
+       }
+      }
+     }
+    },
+    {
+     "event": "channel_runtime_updated",
+     "channel": "C_RTD_S3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "engine": "codex",
+      "model": "default",
+      "effort": "default"
+     }
+    }
+   ]
+  },
+  {
+   "step": "conversation: also use nothing",
+   "result": "✅ Channel default: *Codex · Default sign-in* · `inherited model` · `inherited effort`.",
+   "conversation": {
+    "engine": "codex",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "engine=codex",
+    "license_pool=any"
+   ],
+   "events": [
+    {
+     "event": "channel_meta_changed",
+     "channel": "",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "actor": "U_RTD_ADMIN",
+      "source": "slack-settings",
+      "keys": [
+       "licensePool"
+      ],
+      "changes": {
+       "licensePool": {
+        "from": "any",
+        "to": null
+       }
+      }
+     }
+    },
+    {
+     "event": "channel_runtime_updated",
+     "channel": "C_RTD_S3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "engine": "codex",
+      "model": "default",
+      "effort": "default"
+     }
+    }
+   ]
+  }
+ ],
+ "model and effort shortcuts": [
+  {
+   "step": ":sol :low alone",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=low",
+    "engine=codex",
+    "model=gpt-6.1-sol"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [
+     "✅ This thread now uses *Codex* · `gpt-6.1-sol` · `low`."
+    ],
+    "threadReplays": 1
+   }
+  },
+  {
+   "step": ":sol :high with a task",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=high",
+    "engine=codex",
+    "model=gpt-6.1-sol"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 3
+   },
+   "spawns": [
+    {
+     "cli": "codex",
+     "model": "gpt-6.1-sol",
+     "effort": "model_reasoning_effort=\"high\""
+    }
+   ]
+  },
+  {
+   "step": ":mid with a task",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=medium",
+    "engine=codex",
+    "model=gpt-6.1-sol"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 2
+   },
+   "spawns": [
+    {
+     "cli": "codex",
+     "model": "gpt-6.1-sol",
+     "effort": "model_reasoning_effort=\"medium\""
+    }
+   ]
+  },
+  {
+   "step": ":high alone",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": "medium"
+   },
+   "thread": [
+    "effort=high",
+    "engine=codex",
+    "model=gpt-6.1-sol"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [
+     "✅ This thread now uses effort `high` with `gpt-6.1-sol`."
+    ],
+    "threadReplays": 1
+   }
+  },
+  {
+   "step": ":opus with a task switches the thread",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": "medium"
+   },
+   "thread": [
+    "engine=claude",
+    "model=claude-opus-5-5"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 4
+   },
+   "spawns": [
+    {
+     "cli": "claude",
+     "model": "claude-opus-5-5",
+     "effort": "medium"
+    }
+   ]
+  },
+  {
+   "step": ":opus again does not switch",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": "medium"
+   },
+   "thread": [
+    "engine=claude",
+    "model=claude-opus-5-5"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 2
+   },
+   "spawns": [
+    {
+     "cli": "claude",
+     "model": "claude-opus-5-5",
+     "effort": "medium"
+    }
+   ]
+  },
+  {
+   "step": "an unknown shortcut",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": "medium"
+   },
+   "thread": [
+    "engine=claude",
+    "model=claude-opus-5-5"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [
+     "Unknown model shortcut `:nope`. Ask an admin to add it in Settings → Model shortcuts."
+    ],
+    "threadReplays": 1
+   }
+  },
+  {
+   "step": "an effort the model does not offer",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": "medium"
+   },
+   "thread": [
+    "engine=claude",
+    "model=claude-opus-5-5"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [
+     "Invalid effort `:bogus` for `gpt-6.1-sol`. Choose `:none`, `:low`, `:medium`, `:high`, `:xhigh`, `:max`, `:ultra`."
+    ],
+    "threadReplays": 1
+   }
+  },
+  {
+   "step": "two efforts",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": "medium"
+   },
+   "thread": [
+    "engine=claude",
+    "model=claude-opus-5-5"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [
+     "`:high` is an effort. Put a model shortcut first (`:opus :high`) or use one effort alone."
+    ],
+    "threadReplays": 1
+   }
+  },
+  {
+   "step": "a shortcut onto a harness that is switched off",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": "medium"
+   },
+   "thread": [
+    "engine=claude",
+    "model=claude-opus-5-5"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [
+     "Model shortcut `:sol` needs an enabled engine and valid model. Update it in Settings."
+    ],
+    "threadReplays": 1
+   }
+  },
+  {
+   "step": "a shortcut onto a harness the conversation does not admit",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [
+     "Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings."
+    ],
+    "threadReplays": 1
+   }
+  }
+ ],
+ "the harness-switch card's pin and the directive on Slack's intake": [
+  {
+   "step": "Switch to Codex",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=high",
+    "engine=codex"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 3
+   },
+   "spawns": [
+    {
+     "cli": "codex",
+     "model": "",
+     "effort": "model_reasoning_effort=\"high\""
+    }
+   ]
+  },
+  {
+   "step": "Try again on Claude changes nothing",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=high",
+    "engine=codex"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 2
+   },
+   "spawns": [
+    {
+     "cli": "codex",
+     "model": "",
+     "effort": "model_reasoning_effort=\"high\""
+    }
+   ]
+  },
+  {
+   "step": "directive: claude with a task",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=high",
+    "engine=claude"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 4
+   },
+   "spawns": [
+    {
+     "cli": "claude",
+     "model": "",
+     "effort": "high"
+    }
+   ]
+  },
+  {
+   "step": "directive: claude again, already pinned",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=high",
+    "engine=claude"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [],
+    "threadReplays": 2
+   },
+   "spawns": [
+    {
+     "cli": "claude",
+     "model": "",
+     "effort": "high"
+    }
+   ]
+  },
+  {
+   "step": "directive: codex alone",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=high",
+    "engine=codex"
+   ],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [
+     "✅ This thread now uses *Codex*. What would you like me to do?"
+    ],
+    "threadReplays": 1
+   }
+  },
+  {
+   "step": "directive onto a harness the conversation does not admit",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [
+     "Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings."
+    ],
+    "threadReplays": 1
+   }
+  },
+  {
+   "step": "Switch onto a harness the conversation does not admit",
+   "conversation": {
+    "engine": "claude",
+    "licensePool": null,
+    "model": "",
+    "effort": ""
+   },
+   "thread": [],
+   "events": [],
+   "slack": {
+    "updates": [],
+    "ephemerals": [],
+    "posted": [
+     "Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings."
+    ],
+    "threadReplays": 1
+   }
+  }
+ ],
+ "the harness-switch card's pin and the directive on the shared intake": [
+  {
+   "step": "Switch to Codex",
+   "result": {
+    "posted": [
+     "_⏳ Agent is working…_"
+    ],
+    "ran": [
+     {
+      "text": "summarize card-task",
+      "engine": ""
+     }
+    ]
+   },
+   "conversation": {
+    "engine": "",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=high",
+    "engine=codex"
+   ],
+   "events": []
+  },
+  {
+   "step": "Try again on Claude changes nothing",
+   "result": {
+    "posted": [
+     "_⏳ Agent is working…_"
+    ],
+    "ran": [
+     {
+      "text": "summarize retry-task",
+      "engine": ""
+     }
+    ]
+   },
+   "conversation": {
+    "engine": "",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=high",
+    "engine=codex"
+   ],
+   "events": []
+  },
+  {
+   "step": "directive: claude with a task",
+   "result": {
+    "posted": [
+     "_⏳ Agent is working…_"
+    ],
+    "ran": [
+     {
+      "text": "summarize directive-task",
+      "engine": ""
+     }
+    ]
+   },
+   "conversation": {
+    "engine": "",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=high",
+    "engine=claude"
+   ],
+   "events": []
+  },
+  {
+   "step": "directive: claude again, already pinned",
+   "result": {
+    "posted": [
+     "_⏳ Agent is working…_"
+    ],
+    "ran": [
+     {
+      "text": "summarize pinned-task",
+      "engine": ""
+     }
+    ]
+   },
+   "conversation": {
+    "engine": "",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=high",
+    "engine=claude"
+   ],
+   "events": []
+  },
+  {
+   "step": "directive onto a harness the conversation does not admit",
+   "result": {
+    "posted": [
+     "Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings."
+    ],
+    "ran": []
+   },
+   "conversation": {
+    "engine": "",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=high",
+    "engine=claude"
+   ],
+   "events": []
+  },
+  {
+   "step": "Switch onto a harness the conversation does not admit",
+   "result": {
+    "posted": [
+     "Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings."
+    ],
+    "ran": []
+   },
+   "conversation": {
+    "engine": "",
+    "licensePool": "",
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=high",
+    "engine=claude"
+   ],
+   "events": []
+  }
+ ],
+ "pinHarnessChoice and applyEngineDirective: what survives the move": [
+  {
+   "step": "switch pin onto the Codex sign-in",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=high",
+    "engine=codex",
+    "license_pool=[\"<work>\",\"<second>\"]"
+   ],
+   "events": []
+  },
+  {
+   "step": "switch pin onto a named license keeps what fits",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=low",
+    "engine=<second>",
+    "model=gpt-6.2-astra"
+   ],
+   "events": []
+  },
+  {
+   "step": "switch pin onto Claude",
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=low",
+    "engine=claude"
+   ],
+   "events": []
+  },
+  {
+   "step": "directive: codex takes the conversation's selection",
+   "result": {
+    "refused": false,
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "text": "do the thing",
+    "switched": true
+   },
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=low",
+    "engine=<work>",
+    "license_pool=[\"<second>\"]"
+   ],
+   "events": []
+  },
+  {
+   "step": "directive: codex again keeps the thread's own pin, model and effort",
+   "result": {
+    "refused": false,
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "text": "do it again",
+    "switched": false
+   },
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=low",
+    "engine=<work>",
+    "license_pool=[\"<second>\"]",
+    "model=gpt-6.2-astra"
+   ],
+   "events": []
+  },
+  {
+   "step": "directive: a refused pick",
+   "result": {
+    "refused": true
+   },
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=low",
+    "engine=<work>",
+    "license_pool=[\"<second>\"]",
+    "model=gpt-6.2-astra"
+   ],
+   "events": []
+  },
+  {
+   "step": "directive: selection skipped for a card retry",
+   "result": {
+    "refused": false,
+    "engine": "claude",
+    "licensePool": "",
+    "text": "please",
+    "switched": false
+   },
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=low",
+    "engine=<work>",
+    "license_pool=[\"<second>\"]",
+    "model=gpt-6.2-astra"
+   ],
+   "events": []
+  },
+  {
+   "step": "directive: claude",
+   "result": {
+    "refused": false,
+    "engine": "claude",
+    "licensePool": "",
+    "text": "for this",
+    "switched": true
+   },
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=low",
+    "engine=claude"
+   ],
+   "events": []
+  },
+  {
+   "step": "no directive in the text",
+   "result": null,
+   "conversation": {
+    "engine": "<work>",
+    "licensePool": [
+     "<second>"
+    ],
+    "model": "",
+    "effort": ""
+   },
+   "thread": [
+    "effort=low",
+    "engine=claude"
+   ],
+   "events": []
+  }
+ ],
+ "/resume": [
+  {
+   "step": "a claude session into a thread pinned {\"engine\":\"codex\",\"model\":\"gpt-6.1-sol\",\"effort\":\"low\"}",
+   "adopted": true,
+   "thread": [
+    "effort=low",
+    "engine=claude"
+   ],
+   "events": []
+  },
+  {
+   "step": "a claude session into a thread pinned {\"engine\":\"claude\",\"model\":\"claude-opus-5-5\",\"effort\":\"high\"}",
+   "adopted": true,
+   "thread": [
+    "effort=high",
+    "engine=claude",
+    "model=claude-opus-5-5"
+   ],
+   "events": []
+  },
+  {
+   "step": "a codex session into a thread pinned {\"engine\":\"claude\",\"model\":\"claude-opus-5-5\",\"effort\":\"high\"}",
+   "adopted": true,
+   "thread": [
+    "effort=high",
+    "engine=codex"
+   ],
+   "events": []
+  },
+  {
+   "step": "a codex session into a thread pinned {\"engine\":\"\",\"model\":\"\",\"effort\":\"\"}",
+   "adopted": true,
+   "thread": [
+    "engine=codex"
+   ],
+   "events": []
+  }
+ ]
+}
