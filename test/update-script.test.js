@@ -31,7 +31,9 @@ test("runner preflight enforces the real runtime floor and gates candidates on t
   assert.doesNotMatch(runner, /nodeMajor < 20/);
   // A candidate is only accepted after the same verification set CI runs, not `npm test` alone.
   assert.match(runner, /"run", "check:static"/);
-  assert.match(runner, /runCommand\("npm", \["test", "--", `--test-concurrency=\$\{concurrency\}`\]/);
+  assert.match(runner, /run\("npm", \["test", "--", `--test-concurrency=\$\{concurrency\}`\]/);
+  // Then the real-browser suite, when the host has Playwright and a Chromium.
+  assert.match(runner, /run\("npm", \["run", "test:browser", "--"/);
   assert.match(runner, /HOME: testHome/);
 });
 

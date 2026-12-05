@@ -35,6 +35,7 @@ import { gatewayRoot, whisperModelPath } from "../src/config/runtime-root.ts";
 import { isDashboardOnlyUpdate } from "../src/gateway/dashboard-diff.ts";
 import { CONTAINER_DEFAULT_IMAGE, needsImageBuild, expectedImageBuild, IMAGE_INSPECT_FORMAT, parseImageBuild } from "../src/runtimes/container/image.js";
 import { processFailureMessage } from "../src/util/process-outcome.js";
+import { resolveBrowserEnvironment } from "./run-browser-tests.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(__dirname, "..");
@@ -619,6 +620,104 @@ export function installUpdateDependencies({ repoRoot = REPO_ROOT, run = runComma
   return run("npm", ["ci", "--include=dev"], { cwd: repoRoot });
 }
 
+// The candidate's verification set: the static checks and the regression suite CI runs, then the
+// real-browser suite when this host can run it. It all runs in its own throwaway HOME: the live
+// daemon keeps serving turns in the service user's real home meanwhile, and the runner's home-leak
+// guard would otherwise count the daemon's own new folders as test leaks and roll a good candidate
+// back. Playwright and Chromium are not daemon dependencies (the channel image pins both), so they
+// are resolved first, from the service account's own environment and home, where a downloaded
+// Chromium lives, and handed to the browser run by path. Without them the result says
+// "unavailable", never "passed"; a failing browser run fails the candidate like any other test.
+// Finding the two files does not prove the browser starts (missing system libraries, a stale
+// download beside an upgraded Playwright, a PATH shim), so a launch probe runs first: a browser
+// that does not start is this host's problem, "unavailable" again, never the candidate's failure.
+
+// Launches the resolved Chromium once and closes it, then Playwright's default headless build:
+// several page tests launch without an executable path, and Playwright then starts the headless
+// shell it downloaded beside its Chromium, a different file from either.
+const BROWSER_LAUNCH_PROBE = `
+const { pathToFileURL } = await import("node:url");
+const { chromium } = await import(pathToFileURL(process.env.CG_BROWSER_MODULE).href);
+for (const executablePath of [process.env.CG_BROWSER_EXECUTABLE, undefined]) {
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true, executablePath, timeout: 30_000 });
+  } catch (error) {
+    const what = executablePath ? "Chromium at " + executablePath : "Playwright's own headless Chromium, which some page tests launch,";
+    console.error(what + " does not start: " + String(error?.message || error).split("\\n").find((line) => line.trim()));
+    process.exit(1);
+  }
+  await browser.close();
+}
+`;
+
+export async function probeBrowserLaunch(browser, { repoRoot = REPO_ROOT, env = process.env, run = runCommand } = {}) {
+  const result = await run(process.execPath, ["--input-type=module", "-e", BROWSER_LAUNCH_PROBE], {
+    cwd: repoRoot,
+    env: { ...env, CG_BROWSER_MODULE: browser.module, CG_BROWSER_EXECUTABLE: browser.executable },
+    allowFailure: true,
+    quiet: true,
+    timeoutMs: 90_000,
+  }).catch((error) => ({ code: 1, stderr: safeMessage(error) }));
+  if (result.code === 0) return;
+  const line = String(result.stderr || result.stdout || "").split("\n").map((text) => text.trim()).find(Boolean);
+  throw new Error(line || `Chromium at ${browser.executable} does not start (the launch probe exited ${result.code})`);
+}
+
+export async function candidateChecks({
+  repoRoot = REPO_ROOT,
+  env: baseEnv = process.env,
+  run = runCommand,
+  resolveBrowser = resolveBrowserEnvironment,
+  probeBrowser = probeBrowserLaunch,
+  log = logStep,
+} = {}) {
+  const testHome = mkdtempSync(path.join(os.tmpdir(), "cg-update-test-home-"));
+  try {
+    const env = { ...baseEnv, HOME: testHome };
+    for (const name of ["CHANNELGATE_DIR", "CHANNELGATE_DB", "CG_WORKSPACE_DIR", "CLAUDE_GATEWAY_DIR", "CLAUDE_GATEWAY_DB"]) delete env[name];
+    // The browser files run once, in their own step below, against the browser resolved for it.
+    delete env.CG_BROWSER_MODULE;
+    delete env.CG_BROWSER_EXECUTABLE;
+    await run("npm", ["run", "check:static"], { cwd: repoRoot, env });
+    // Half the default file concurrency, with room for the slower run: the live daemon shares
+    // this host, and on small VPSs a full-width suite starves the timing-sensitive tests
+    // into spurious failures that roll a good candidate back.
+    const concurrency = Math.max(1, Math.floor(os.availableParallelism() / 2));
+    await run("npm", ["test", "--", `--test-concurrency=${concurrency}`], { cwd: repoRoot, env, timeoutMs: 60 * 60_000 });
+    // Playwright finds its own downloaded Chromium under $XDG_CACHE_HOME or $HOME/.cache, which the
+    // throwaway home would hide from the page tests that launch without an executable path: point
+    // it at the service account's download directory instead (read only; a set value is kept).
+    const browserEnv = { ...env };
+    if (!browserEnv.PLAYWRIGHT_BROWSERS_PATH) {
+      browserEnv.PLAYWRIGHT_BROWSERS_PATH = path.join(baseEnv.XDG_CACHE_HOME || path.join(baseEnv.HOME || os.homedir(), ".cache"), "ms-playwright");
+    }
+    let browser;
+    try {
+      browser = await resolveBrowser(baseEnv);
+      await probeBrowser(browser, { repoRoot, env: browserEnv, run });
+    } catch (error) {
+      const reason = safeMessage(error);
+      log(`⚠ Real-browser checks cannot run on this host (${reason}); only the unit-level suite ran.`);
+      return { browserChecks: "unavailable", browserChecksReason: reason };
+    }
+    log(`→ Real-browser checks: Playwright ${browser.module}, Chromium ${browser.executable}…`);
+    try {
+      // Each browser file starts its own Chromium: no wider than the suite's own default of four.
+      await run("npm", ["run", "test:browser", "--", `--test-concurrency=${Math.min(4, concurrency)}`], {
+        cwd: repoRoot,
+        env: { ...browserEnv, CG_BROWSER_MODULE: browser.module, CG_BROWSER_EXECUTABLE: browser.executable },
+        timeoutMs: 60 * 60_000,
+      });
+    } catch (error) {
+      throw Object.assign(new Error(`Real-browser checks failed: ${safeMessage(error)}`), { browserChecks: "failed" });
+    }
+    return { browserChecks: "passed" };
+  } finally {
+    rmSync(testHome, { recursive: true, force: true });
+  }
+}
+
 function defaultOps({ root, repoRoot }) {
   return {
     claim: async ({ owner }) => {
@@ -644,26 +743,9 @@ function defaultOps({ root, repoRoot }) {
       if (!evaluated.ok) throw new Error(`npm audit blocks candidate: ${evaluated.advisories.high} high, ${evaluated.advisories.critical} critical`);
       return evaluated.advisories;
     },
-    test: async () => {
-      // The same verification set CI runs, not just the unit suite: static analysis catches a
-      // candidate whose tests pass but whose source violates the repo's structural invariants.
-      // The suite runs in its own throwaway HOME: the live daemon keeps serving turns in the
-      // service user's real home meanwhile, and the runner's home-leak guard would otherwise
-      // count the daemon's own new folders as test leaks and roll a good candidate back.
-      const testHome = mkdtempSync(path.join(os.tmpdir(), "cg-update-test-home-"));
-      try {
-        const env = { ...process.env, HOME: testHome };
-        for (const name of ["CHANNELGATE_DIR", "CHANNELGATE_DB", "CG_WORKSPACE_DIR", "CLAUDE_GATEWAY_DIR", "CLAUDE_GATEWAY_DB"]) delete env[name];
-        await runCommand("npm", ["run", "check:static"], { cwd: repoRoot, env });
-        // Half the default file concurrency, with room for the slower run: the live daemon shares
-        // this host, and on small VPSs a full-width suite starves the timing-sensitive tests
-        // into spurious failures that roll a good candidate back.
-        const concurrency = Math.max(1, Math.floor(os.availableParallelism() / 2));
-        await runCommand("npm", ["test", "--", `--test-concurrency=${concurrency}`], { cwd: repoRoot, env, timeoutMs: 60 * 60_000 });
-      } finally {
-        rmSync(testHome, { recursive: true, force: true });
-      }
-    },
+    // The same verification set CI runs, not just the unit suite: static analysis catches a
+    // candidate whose tests pass but whose source violates the repo's structural invariants.
+    test: () => candidateChecks({ repoRoot }),
     provision: () => runCommand("bash", [path.join(repoRoot, "scripts", "update-provision.sh")], { cwd: repoRoot, timeoutMs: 90 * 60_000 }),
     image: ({ context, owner }) => defaultImageBuild({ root, repoRoot, context, owner }),
     restart: ({ context }) => defaultRestart({ service: context.service, root }),
@@ -687,6 +769,26 @@ export async function executeUpdateTransaction({
   let context = null;
   let changed = false;
   let candidateError = "";
+  // What the candidate's real-browser suite showed, written to the update state as soon as it is
+  // known: "passed", "failed", or "unavailable" with the reason (never reported as a pass).
+  let browser = null;
+  const noteBrowser = (result) => {
+    if (!result?.browserChecks) return;
+    browser = { browserChecks: String(result.browserChecks) };
+    if (result.browserChecksReason) browser.browserChecksReason = String(result.browserChecksReason).slice(0, 300);
+    updateUpdateState({ root, owner, patch: browser });
+  };
+  const runTests = async (args) => {
+    try {
+      noteBrowser(await ops.test(args));
+    } catch (error) {
+      noteBrowser(error);
+      throw error;
+    }
+  };
+  const browserNote = () => browser?.browserChecks === "unavailable"
+    ? " Real-browser checks could not run on this host, so only the unit-level suite ran."
+    : "";
   try {
     await ops.claim?.({ owner });
     phase(root, owner, "preflight");
@@ -711,7 +813,7 @@ export async function executeUpdateTransaction({
       const { applyDashboardUpdate } = await loadDashboardUpdate();
       const outcome = await applyDashboardUpdate(root, context, {
         checkout: () => ops.checkoutUi(args),
-        test: async () => { await ops.typecheck(args); await ops.test(args); },
+        test: async () => { await ops.typecheck(args); await runTests(args); },
         restore: () => ops.restoreUi(args),
         publishAt: (revision, publish) => ops.publishUiAt(args, revision, publish),
         health: () => ops.health(args),
@@ -719,6 +821,7 @@ export async function executeUpdateTransaction({
         fetchUi: (revision, file) => ops.fetchUi(args, revision, file),
         phase: name => phase(root, owner, name),
       });
+      if (outcome.result === "updated" && outcome.patch) outcome.patch.reason = `${outcome.patch.reason || ""}${browserNote()}`;
       return finishUpdate({ root, owner, ...outcome });
     }
     phase(root, owner, "snapshotting");
@@ -740,7 +843,7 @@ export async function executeUpdateTransaction({
       throw new Error(`npm audit blocks candidate: ${advisories.high || 0} high, ${advisories.critical || 0} critical`);
     }
     updateUpdateState({ root, owner, patch: { phase: "testing", advisories } });
-    await ops.test({ context, owner });
+    await runTests({ context, owner });
     phase(root, owner, "provisioning");
     await ops.provision({ context, owner });
     // The channel image, after dependencies and BEFORE the restart, so a container channel's next
@@ -768,11 +871,11 @@ export async function executeUpdateTransaction({
         changed: context.oldRevision !== context.targetRevision,
         runningRevision: health?.revision || context.targetRevision,
         imageWarning: imageResult?.failed || imageResult?.manual ? imageResult.reason : "",
-        reason: imageResult?.failed || imageResult?.manual
+        reason: `${imageResult?.failed || imageResult?.manual
           ? `Daemon updated; container image needs attention: ${imageResult.reason}`
           : context.oldRevision === context.targetRevision
             ? "Gateway code is current; dependencies, provisioning and runtime image checked; restart verified."
-            : "Candidate passed daemon revision, runtime and chat reconnect checks.",
+            : "Candidate passed daemon revision, runtime and chat reconnect checks."}${browserNote()}`,
       },
     });
   } catch (error) {
