@@ -310,7 +310,9 @@ export async function loadDashboardUpdate({ load = () => import("../src/gateway/
   }
 }
 
-async function defaultPreflight({ root, repoRoot }) {
+// `deps` replaces the service probe, the health fetch and the free-space reading in tests; every
+// Git, configuration and dashboard check runs as in production.
+export async function defaultPreflight({ root, repoRoot }, { detect = detectService, health = healthAt, free = freeBytes } = {}) {
   logStep("→ Preflight: Git, runtime, configuration, service, disk, and daemon health…");
   await runCommand("git", ["--version"], { cwd: repoRoot, quiet: true });
   await runCommand("npm", ["--version"], { cwd: repoRoot, quiet: true });
@@ -344,9 +346,9 @@ async function defaultPreflight({ root, repoRoot }) {
       throw refusal("gateway settings.json is not valid JSON");
     }
   }
-  const service = await detectService();
+  const service = await detect();
   const auth = internalAuth(root);
-  const baselineHealth = await healthAt(auth).catch((error) => {
+  const baselineHealth = await health(auth).catch((error) => {
     throw refusal(`gateway health preflight failed: ${safeMessage(error)}`);
   });
   // The daemon keeps its boot revision after an asset-only update. Only this proven,
@@ -362,7 +364,7 @@ async function defaultPreflight({ root, repoRoot }) {
     whisperEnabled: settings.whisperEnabled !== false,
     modelExists: !whisperDownloadRequired,
   });
-  const availableBytes = freeBytes(repoRoot);
+  const availableBytes = free(repoRoot);
   if (availableBytes < needBytes) {
     throw refusal(`insufficient disk space: need ${(needBytes / GIB).toFixed(1)} GiB, have ${(availableBytes / GIB).toFixed(1)} GiB`);
   }

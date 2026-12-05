@@ -30,6 +30,7 @@ import {
   applyPendingServiceReload,
   serviceReloadMarkerFile,
   fetchUiAsset,
+  defaultPreflight,
 } from "../scripts/update-runner.mjs";
 
 test("updates explicitly install dev tools despite production omit configuration", async () => {
@@ -839,6 +840,51 @@ test("the update state records why the dashboard-only path was skipped, and only
   } finally {
     rmSync(skippedRoot, { recursive: true, force: true });
     rmSync(takenRoot, { recursive: true, force: true });
+  }
+});
+
+test("the real preflight turns a refused dashboard release into a full update, never a refusal", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const root = tempRoot();
+  const repo = tempDir("cg-update-runner-refused-ui-");
+  const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  try {
+    // A deployment branch one commit behind its upstream (the checkout is its own remote).
+    git("init", "-q", "-b", "deployment"); git("config", "user.name", "Fixture"); git("config", "user.email", "fixture@example.invalid");
+    writeFileSync(path.join(repo, "package-lock.json"), "{}\n");
+    git("add", "-A"); git("commit", "-qm", "boot");
+    const boot = git("rev-parse", "HEAD");
+    git("checkout", "-q", "-b", "upstream");
+    writeFileSync(path.join(repo, "server.js"), "// next\n");
+    git("add", "-A"); git("commit", "-qm", "next");
+    const next = git("rev-parse", "HEAD");
+    git("checkout", "-q", "deployment");
+    git("remote", "add", "origin", repo);
+    git("config", "branch.deployment.remote", "origin"); git("config", "branch.deployment.merge", "refs/heads/upstream");
+    git("fetch", "-q", "origin");
+    mkdirSync(path.join(root, "config"), { recursive: true });
+    writeFileSync(path.join(root, "config", "settings.json"), JSON.stringify({ whisperEnabled: false }));
+    writeFileSync(path.join(root, "config", "internal-auth.json"), JSON.stringify({ port: 1, secret: "unused" }));
+    const uiView = { session: "boot", refused: true, error: "release.json has the wrong hash for kit/dom.js" };
+    const baseline = { ok: true, instanceId: "instance", revision: boot, dashboard: { session: "boot", anchor: boot },
+      callsView: { session: "boot", revision: "calls" }, uiView };
+    const context = await defaultPreflight({ root, repoRoot: repo }, {
+      detect: async () => ({ kind: "systemd", scope: "user", unit: "channelgate.service" }),
+      health: async () => baseline,
+      free: () => 1e15,
+    });
+    assert.equal(context.oldRevision, boot);
+    assert.equal(context.targetRevision, next);
+    assert.equal(context.uiRelease, null);
+    assert.equal(context.dashboardSkipReason, "The gateway refused its dashboard release: release.json has the wrong hash for kit/dom.js");
+    // The full path then runs and records why the dashboard path was not taken.
+    const state = await executeUpdateTransaction({ root, owner: reserve(root).owner, ops: { ...repairOps(context), claim: async () => {},
+      checkout: async () => {}, restore: async () => {} } });
+    assert.equal(state.result, "updated");
+    assert.match(state.dashboardSkipReason, /refused its dashboard release/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
   }
 });
 
