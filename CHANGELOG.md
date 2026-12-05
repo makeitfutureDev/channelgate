@@ -7,7 +7,11 @@
   resume … but it failed"; stopping it carries your request into your next message in the
   thread; `/context` works after its answer; and a failed resume is in the Audit feed
   (`run_error`) before the notice is posted. The restart notice, the retry limit and everything
-  about delivery are unchanged.
+  about delivery are unchanged. Its author can now also get the quiet-thread reminder for that
+  thread, like after any answer.
+- A turn cut off by the gateway's own restart no longer posts "resuming automatically where it
+  left off…" just before the gateway exits (Slack, Teams and Google Chat); it is picked up after
+  the restart as before.
   Internal: the replay moved from `src/gateway/active-runs.js` to `src/slack/run-recovery.ts`
   and runs through the shared turn lifecycle (`resumeAdmittedTurn`); four layer crossings are
   gone from the baseline; `test/slack-recovery-characterization.test.ts` records every replay

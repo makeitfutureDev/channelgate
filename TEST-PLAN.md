@@ -9,10 +9,21 @@ Automated:
   run on the stub CLIs, for a clean answer, a failed run, an empty result, a stopped turn, a
   harness process death, a final answer that could not be posted (and its outbox delivery), a
   failure notice that could not be posted, an author who lost approval, and a sudo thread with a
-  member and with an admin author. The traces were recorded on the recovery's own lifecycle
-  first; the move changed only: `run_done` after a delivered replay, `run_error` between
-  `run_recover_error` and the notice, the automatic resume in place of the failure after a
-  process death, and the stopped request saved for the next message.
+  member and with an admin author (that row runs the stub CLI on the real host backend and
+  asserts every resolved target of the replay is the host). The traces were recorded on the
+  recovery's own lifecycle first; the move changed these rows: `run_done` after a delivered
+  replay, `run_error` between `run_recover_error` and the notice, the automatic resume in place
+  of the failure after a process death, and the stopped request saved for the next message.
+  Changed by the move and NOT visible in these traces (owner decisions, listed in `FEATURES.md`):
+  a delivered replay records the thread's session context for `/context` and starts the
+  requester's quiet-thread nudge, which the old replay never armed; and a run that refuses the
+  turn in words would post that sentence instead of the failed-resume notice with no
+  `run_recover_error` (unreachable today: the replay's own access check throws a plain error).
+- [x] `test/slack-recovery-exit.test.ts` (its own process: an exit cannot be undone): the real
+  shutdown sequence runs while a replay's run is in flight and the run rejects with the swept
+  process's SIGTERM death. One run call, only the restart notice posted, `run_recover_queued`
+  and `run_recover` and no `run_auto_resume`, the row kept with `attempts: 1`; and
+  `runWithAutoResume` itself rethrows without a notice while the daemon is exiting.
 - [x] `test/slack-run-recovery.test.ts`: one automatic resume with the continue prompt and no
   attachments, then delivery; a second death is the failed resume, audited
   `run_auto_resume`, `run_recover_error`, `run_error` before the notice; a `/compact` row, a row

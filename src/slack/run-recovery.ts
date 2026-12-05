@@ -574,9 +574,10 @@ function recoveredTurn(entry: Reservation, attempts: number, client: SlackClient
         end() {},
         // A stopped or steered turn is never resumed. Neither is a turn whose request the row does
         // not carry: a `/compact` passthrough is not a turn to continue, and a delegated request
-        // is run at most once (gateway/delegated-turn.ts).
+        // is run at most once (gateway/delegated-turn.ts). Nor is a replay the daemon's next exit
+        // killed: its row stays for the next start (the shared step refuses that for every turn).
         resume: {
-          eligible: () => !handle.aborted && Boolean(request),
+          eligible: () => !handle.aborted && Boolean(request) && !forceStopping(),
           async notice(text, error, mode) {
             console.warn(`[slack] recovered run died in ${rec.slug} (${messageOf(error)}) — auto-${mode === "continue" ? "resuming" : "retrying"}`);
             await notice(client, { conversationId: rec.channelId, threadKey: rec.threadKey, text });
@@ -608,6 +609,8 @@ function recoveredTurn(entry: Reservation, attempts: number, client: SlackClient
             async closeProgress() {
               lane.answerSaved = true;
               if (status?.ownsFinal) return;
+              // Reachable: stopStatus swallows a REJECTED stop, not a stop that throws on the call
+              // itself (test/durable-delivery.test.js "failed beside its saved answer").
               try {
                 await lane.stopStatus();
               } catch (error) {

@@ -19,7 +19,12 @@ What a person or an owner sees differently, on Slack, with Claude Code and with 
   is audited, and the answer is delivered. It used to end on "I tried to resume your last message
   after a restart, but it failed: …". A second death in the same replay is that failure. A
   `/compact` passthrough, a request sent from a call or a direct message (run at most once) and
-  a row written before the upgrade are not continued.
+  a row written before the upgrade are not continued. Neither is a turn whose process the
+  daemon's own exit killed: the shared step refuses the resume while the gateway is stopping, on
+  every chat system (a live Slack, Teams or Google Chat turn caught by a restart used to be able
+  to post the "resuming automatically" line and audit `run_auto_resume` with nothing left to
+  resume it), so a second restart during a replay ends it silently and keeps its row for the
+  next start, as before the move.
 - **Stopping a replayed turn carries its request into the thread's next message**, as stopping a
   live turn does: the row now keeps the request as the person made it (`request`, beside the
   full prompt it already kept) and the replay's queue handle offers it to the stop
