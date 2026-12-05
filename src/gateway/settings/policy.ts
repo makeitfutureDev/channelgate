@@ -100,7 +100,7 @@ export const policyWriter: SettingWriter = {
           } catch (error) {
             const refused = error as { code?: string; details?: { engine?: string } };
             if (refused?.code === "channel_engine_not_approved") {
-              throw invalid(`This conversation currently runs on ${label(refused.details?.engine)}, which that list leaves out. Include it, or change the conversation's license with /model first.`);
+              throw invalid(`This channel currently runs on ${label(refused.details?.engine)}, which that list leaves out. Include it, or change the channel's license with /model first.`);
             }
             throw error;
           }

@@ -521,13 +521,22 @@ for (const engine of ENGINES) {
         const names = new Set<string>((await run.tools()).map((tool: { name: string }) => tool.name));
         for (const name of ["create_schedule", "run_agent_in_background", "set_channel_network", "update_channel_memory", "permission_prompt"]) assert.ok(names.has(name), `${turn.origin}: ${name}`);
 
-        // An admin-tier setting changes, audited as the principal.
-        assert.match((await run.call("set_channel_network", { enabled: true })).text, /✅ Network ON/, turn.origin);
-        assert.equal((await getChannelMeta(slug)).allowNetwork, true);
-        assert.match((await run.call("set_channel_network", { enabled: false })).text, /✅ Network OFF/, turn.origin);
-        // A change that keeps its card still asks a person, crediting the principal.
-        assert.match((await run.call("set_channel_admin_mode", { enabled: true })).text, /Couldn't save the approval|awaiting approval/, turn.origin);
-        assert.equal(run.ipc.find((entry) => entry.kind === "approval")?.body.authorId, "api", turn.origin);
+        if (turn.origin === "api_foreground") {
+          // An admin-tier setting changes, audited as the principal.
+          assert.match((await run.call("set_channel_network", { enabled: true })).text, /✅ Network ON/, turn.origin);
+          assert.equal((await getChannelMeta(slug)).allowNetwork, true);
+          assert.match((await run.call("set_channel_network", { enabled: false })).text, /✅ Network OFF/, turn.origin);
+          // A change that keeps its card still asks a person, crediting the principal.
+          assert.match((await run.call("set_channel_admin_mode", { enabled: true })).text, /Couldn't save the approval|awaiting approval/, turn.origin);
+          assert.equal(run.ipc.find((entry) => entry.kind === "approval")?.body.authorId, "api", turn.origin);
+        } else {
+          // A run nobody started changes no setting, and posts no card asking for one
+          // (src/gateway/settings/authority.ts toolDoorRefusal).
+          assert.match((await run.call("set_channel_network", { enabled: true })).text, /Settings can be changed only from a turn a person started/, turn.origin);
+          assert.match((await run.call("set_channel_admin_mode", { enabled: true })).text, /Settings can be changed only from a turn a person started.*No approval card was posted/, turn.origin);
+          assert.equal(run.ipc.some((entry) => entry.kind === "approval"), false, turn.origin);
+        }
+        assert.equal((await getChannelMeta(slug)).allowNetwork, false);
         assert.equal((await getChannelMeta(slug)).adminMode, false);
         // No personal scope, as before.
         assert.match((await run.call("set_my_composio_token", { token: "api-planted-token" })).text, /No verified user context/, turn.origin);

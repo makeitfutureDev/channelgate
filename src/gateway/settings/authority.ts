@@ -134,6 +134,9 @@ const isDelegatedTool = (door: DoorContext): boolean => door.door === "tool" && 
  */
 export function toolDoorRefusal(door: DoorContext): string {
   if (door.door !== "tool") return "";
+  // A saved approval card applied by the daemon after a person's click: that click is the human
+  // factor, and the card was posted only from a run a person started (the gate's precheck).
+  if (door.cardApproved) return "";
   if (!door.actor.origin) throw new TypeError("A settings change through the tool door needs the run's signed origin (DoorContext.actor.origin).");
   return isInteractiveOrigin(door.actor.origin) ? "" : "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work.";
 }

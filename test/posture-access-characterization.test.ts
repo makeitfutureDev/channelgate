@@ -43,34 +43,69 @@ test("modeSettingsPatch: a mode is one canonical flag set; Read-only clears Auto
   assert.throws(() => modeSettingsPatch({}, { mode: "admin" }, {}), /Only administrators can enable Admin mode/);
 });
 
-// ── The agent's posture tools: each wrote its one raw flag ───────────────────────────────────
+// ── The agent's posture tools ────────────────────────────────────────────────────────────────
+// Before the settings layer each tool wrote its one raw flag whatever the other two held, so
+// `set_channel_bash(false)` left Auto on and the channel in Worker. They now write through the one
+// mode function (owner decision 12): shell access IS the mode, so off is Read-only (which clears
+// Auto) and on is Worker; leaving Admin mode keeps Worker when the channel had shell access or
+// Auto. Entering or leaving Admin mode through the agent needs an admin's approval card: the
+// applied card is the run with origin "approval" (server.js), any other run is refused.
 const ADMIN = "U_CHAR_ADMIN";
 await setUser(ADMIN, { name: "Characterization Admin", isAdmin: true, approved: true });
 let channels = 0;
-async function channelWith(flags: Meta) {
+async function channelWith(flags: Meta, origin = "slack_foreground") {
   const channelId = `C_POSTURE_CHAR_${++channels}`;
   const entry = await upsertChannelEntry(channelId, { name: `posture-char-${channels}`, type: "channel", isDM: false });
   await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId, name: `posture-char-${channels}`, type: "channel", isDM: false, platform: "slack" }), ...flags });
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<{ content: { text: string }[] }>>();
-  const ctx = ctxFromClaims({ channelId, slug: entry.slug, authorId: ADMIN, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude", origin: "slack_foreground" });
+  const ctx = ctxFromClaims({ channelId, slug: entry.slug, authorId: ADMIN, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude", origin });
   registerChannelAdmin({ registerTool: (name: string, _def: unknown, handler: never) => tools.set(name, handler) }, ctx);
   return { slug: entry.slug, tools, stored: async () => flagsOf(await getChannelMeta(entry.slug) as Meta) };
 }
 
-test("the posture tools store one raw flag each, whatever the other two hold", async () => {
-  const cases: [string, string, boolean][] = [
-    ["set_channel_admin_mode", "adminMode", true], ["set_channel_admin_mode", "adminMode", false],
-    ["set_channel_bash", "allowBash", true], ["set_channel_bash", "allowBash", false],
-    ["set_channel_auto_mode", "autoMode", true], ["set_channel_auto_mode", "autoMode", false],
+/** What each tool stores now, or null when it is refused (and nothing is stored). */
+function expectedAfter(tool: string, enabled: boolean, flags: Flags): Flags | null {
+  const mode = channelMode(flags);
+  const READ = { adminMode: false, allowBash: false, autoMode: false };
+  if (tool === "set_channel_admin_mode") {
+    // A mode asked for by name is stored as its canonical flags (a legacy Admin record gains its shell flag).
+    if (enabled) return { adminMode: true, allowBash: true, autoMode: flags.autoMode };
+    if (mode !== "admin") return flags;
+    return flags.allowBash || flags.autoMode ? { adminMode: false, allowBash: true, autoMode: flags.autoMode } : READ;
+  }
+  if (tool === "set_channel_bash") {
+    if (enabled) return mode === "admin" ? flags : { adminMode: false, allowBash: true, autoMode: flags.autoMode };
+    if (mode === "admin") return null; // leaving Admin mode through the agent needs the card
+    return mode === "read" ? flags : READ;
+  }
+  if (enabled) return mode === "read" ? { adminMode: false, allowBash: true, autoMode: true } : { ...flags, autoMode: true };
+  return { ...flags, autoMode: false };
+}
+
+test("the posture tools write one coherent mode through the settings layer", async () => {
+  const cases: [string, boolean][] = [
+    ["set_channel_admin_mode", true], ["set_channel_admin_mode", false],
+    ["set_channel_bash", true], ["set_channel_bash", false],
+    ["set_channel_auto_mode", true], ["set_channel_auto_mode", false],
   ];
   for (const flags of COMBINATIONS) {
-    for (const [tool, field, enabled] of cases) {
-      const channel = await channelWith(flags);
+    for (const [tool, enabled] of cases) {
+      // The admin-mode tool is applied from its approval card; the others run in the turn.
+      const channel = await channelWith(flags, tool === "set_channel_admin_mode" ? "approval" : "slack_foreground");
       const answer = await channel.tools.get(tool)!({ enabled });
-      assert.match(answer.content[0].text, /^✅/, `${tool}(${enabled}) on ${named(flags)}`);
-      assert.deepEqual(await channel.stored(), { ...flags, [field]: enabled }, `${tool}(${enabled}) on ${named(flags)}`);
+      const expected = expectedAfter(tool, enabled, flags);
+      const label = `${tool}(${enabled}) on ${named(flags)}`;
+      assert.match(answer.content[0].text, expected ? /^✅/ : /^🚫 .*approval card.* Nothing was changed\.$/, `${label}: ${answer.content[0].text}`);
+      assert.deepEqual(await channel.stored(), expected || flags, label);
     }
   }
+  // Entering Admin mode from the turn itself is refused: the gate posts the card first.
+  const inTurn = await channelWith({ adminMode: false, allowBash: true, autoMode: false });
+  assert.match((await inTurn.tools.get("set_channel_admin_mode")!({ enabled: true })).content[0].text, /^🚫 .*approval card/);
+  // A run nobody started changes nothing.
+  const scheduled = await channelWith({ adminMode: false, allowBash: true, autoMode: false }, "schedule");
+  assert.match((await scheduled.tools.get("set_channel_auto_mode")!({ enabled: true })).content[0].text, /^🚫 Settings can be changed only from a turn a person started/);
+  assert.deepEqual(await scheduled.stored(), { adminMode: false, allowBash: true, autoMode: false });
 });
 
 test("the network and skill-swap tools store their own switch and nothing else", async () => {

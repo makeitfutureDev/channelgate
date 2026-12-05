@@ -10,7 +10,11 @@ import { statSync } from "node:fs";
 import path from "node:path";
 import { getChannelMeta } from "../../config/store.js";
 import { effectiveWorkDir, updateChannelInstructions } from "../../gateway/folders.js";
-import { authorModeMeta } from "../../gateway/modes.js";
+import { authorModeMeta, channelMode } from "../../gateway/modes.js";
+import { effectiveMeta } from "../../gateway/effective-meta.js";
+import { changeSettings } from "../../gateway/settings/service.ts";
+import { POSTURE_AUTO, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP, followsTemplate } from "../../gateway/settings/posture.ts";
+import { settingsToolDoor } from "./settings.ts";
 import { memoryEnabled, applyMemoryOperations, MEMORY_SECTIONS } from "../../gateway/channel-memory.js";
 import { searchChannelMemory, readChannelMemorySource } from "../../gateway/memory-search.js";
 import { logEvent } from "../../util/logger.js";
@@ -58,6 +62,26 @@ export function register(server, ctx) {
   async function patchAuditedMeta(patch) {
     return changeChannelSettings({ channelId, slug, actor: createdBy, source: "mcp", patch });
   }
+
+  // The posture tools write through the settings layer (src/gateway/settings/posture.ts): the one
+  // mode function every door uses, the run's real authority, and the layer's tool-door rules — a
+  // run nobody started changes nothing, and entering or leaving Admin mode needs an organization
+  // admin's approval card. A saved card is applied by the daemon as a run with origin "approval"
+  // (server.js): that run carries the human click, so the layer is told the card was approved.
+  // Each tool's own role check stays first, so no tool is easier than it was.
+  // `change(meta)` → the changes to ask for, given the conversation as a turn reads it.
+  async function changePosture(change) {
+    const meta = await loadMeta();
+    if (!meta) return { missing: true };
+    if (!ctx.origin) return { ok: false, refusal: { text: "Settings can be changed only from a turn the gateway started: this run carries no origin." } };
+    const changes = change(followsTemplate(meta) ? effectiveMeta(meta) : meta);
+    if (!changes.length) return { ok: true, changed: [], notes: [] };
+    const door = { ...settingsToolDoor(ctx), ...(ctx.origin === "approval" ? { cardApproved: true } : {}) };
+    return changeSettings({ target: { channelId, slug }, scope: "channel", changes }, door);
+  }
+  const NOT_SET_UP = "Channel isn't set up yet — send a normal message first.";
+  // The answer to a posture change: `said` once it is stored (or was already so), the layer's own words otherwise.
+  const postureAnswer = (result, said) => (result.missing ? text(NOT_SET_UP) : result.ok ? text(said) : text(`🚫 ${result.refusal.text} Nothing was changed.`));
 
   server.registerTool(
     "list_available_mcps",
@@ -169,11 +193,11 @@ export function register(server, ctx) {
     }),
     async ({ enabled }) => {
       if (!(await requireAdmin())) return text("Only admins can change this channel's admin mode.");
-      // Atomic partial patch: only this flag changes (no whole-record save from a stale read).
-      if (!(await patchAuditedMeta((meta) => (meta ? { adminMode: Boolean(enabled) } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
-      return text(
+      // Leaving Admin mode keeps Worker when the conversation had shell access or Auto, as before.
+      // Turning it off where it is not on changes nothing.
+      const result = await changePosture((meta) => (enabled ? [{ key: POSTURE_MODE, value: "admin" }]
+        : channelMode(meta) === "admin" ? [{ key: POSTURE_MODE, value: channelMode({ ...meta, adminMode: false }) }] : []));
+      return postureAnswer(result,
         enabled
           ? "✅ Admin mode ON — admin authors bypass engine tool permission prompts inside this channel's container; non-admins retain restricted tools. Resolved mounts still apply, including the optional operator-home grant. Effective next message."
           : "✅ Admin mode OFF — this channel is back to the restricted tool allowlist (effective on the next message)."
@@ -194,10 +218,9 @@ export function register(server, ctx) {
     }),
     async ({ enabled }) => {
       if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its shell access.");
-      if (!(await patchAuditedMeta((meta) => (meta ? { allowBash: Boolean(enabled) } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
-      return text(
+      // Shell access is the mode: on is Worker (Admin already has it), off is Read-only (which clears Auto).
+      const result = await changePosture((meta) => (enabled && channelMode(meta) === "admin" ? [] : [{ key: POSTURE_MODE, value: enabled ? "worker" : "read" }]));
+      return postureAnswer(result,
         enabled
           ? "✅ Bash + file edits ON inside this channel's container; resolved mounts and separate network policy still apply. Effective next message."
           : "✅ Bash preset OFF — read-only tool policy applies when no other mode enables writes. Effective next message."
@@ -225,9 +248,8 @@ export function register(server, ctx) {
     }),
     async ({ enabled }) => {
       if (!(await requireAdmin())) return text("Only admins can change this channel's network access. Ask an admin to change Allow network in this channel's /settings.");
-      if (!(await patchAuditedMeta((meta) => (meta ? { allowNetwork: Boolean(enabled) } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
+      const result = await changePosture(() => [{ key: POSTURE_NETWORK, value: Boolean(enabled) }]);
+      if (!result.ok) return postureAnswer(result, "");
       const enforced = networkEnforcedFor({ meta: (await loadMeta()) || {} });
       return text(
         enabled
@@ -267,7 +289,9 @@ export function register(server, ctx) {
       inputSchema: { approved: z.union([z.literal("all"), z.array(z.string().min(1).max(200)).min(1).max(100)]) },
     }),
     async ({ approved }) => {
-      const result = await setChannelApprovedHarnesses({ slug, channelId, actor: createdBy, source: "mcp", isAdmin: await requireAdmin(), approved });
+      if (!ctx.origin) return text("Settings can be changed only from a turn the gateway started: this run carries no origin.");
+      const door = { ...settingsToolDoor(ctx), ...(ctx.origin === "approval" ? { cardApproved: true } : {}) };
+      const result = await setChannelApprovedHarnesses({ slug, channelId, isAdmin: await requireAdmin(), approved, door });
       return text(result.text);
     }
   );
@@ -284,10 +308,8 @@ export function register(server, ctx) {
     }),
     async ({ enabled }) => {
       if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its auto mode.");
-      if (!(await patchAuditedMeta((meta) => (meta ? { autoMode: Boolean(enabled) } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
-      return text(
+      const result = await changePosture(() => [{ key: POSTURE_AUTO, value: Boolean(enabled) }]);
+      return postureAnswer(result,
         enabled
           ? "✅ Auto mode ON — engine tool prompts auto-approved and workspace writable inside the channel's container. Control-plane sign-offs still require a human decision. Effective next message."
           : "✅ Auto mode OFF — back to asking for approval on tool permissions (effective on the next message)."
@@ -308,10 +330,8 @@ export function register(server, ctx) {
     }),
     async ({ enabled }) => {
       if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change skill model swapping.");
-      if (!(await patchAuditedMeta((meta) => (meta ? { skillRuntimeSwap: Boolean(enabled) } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
-      return text(
+      const result = await changePosture(() => [{ key: POSTURE_SKILL_SWAP, value: Boolean(enabled) }]);
+      return postureAnswer(result,
         enabled
           ? "✅ Skill engine/model swapping ON — a skill with a preferred model switches the turn to it when used (a person's pin still wins)."
           : "✅ Skill engine/model swapping OFF — skills run on the conversation's configured model."

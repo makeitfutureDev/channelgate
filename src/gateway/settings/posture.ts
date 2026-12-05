@@ -160,6 +160,8 @@ const READS: Record<string, (meta: Meta) => unknown> = {
 };
 const FIELDS: Record<string, string> = { [POSTURE_MODE]: "mode", [POSTURE_AUTO]: "autoMode", [POSTURE_LEAN]: "cleanMode", [POSTURE_NETWORK]: "allowNetwork", [POSTURE_SKILL_SWAP]: "skillRuntimeSwap" };
 
+const MODE_FIELDS = ["adminMode", "allowBash"] as const;
+
 /** Every posture setting the write moved, as a turn reads it before and after. */
 export function postureOutcomes(before: Meta, after: Meta): OutcomeDiff[] {
   const was = postureOf(before), now = postureOf(after);
@@ -185,7 +187,10 @@ export function posturePatch(current: Meta, changes: ReadonlyMap<string, unknown
   // A template-following direct message becomes custom, keeping what it got from the template.
   const next = followsTemplate(current) ? { ...baseline, ...patch, template: "custom" } : patch;
   const moved = postureOutcomes(current, { ...current, ...next }).some(({ from, to }) => from !== to);
-  return moved ? next : null;
+  // A mode asked for by name is stored as its canonical flags even where a turn already reads the
+  // same mode (a legacy record in Worker by Auto alone gains its shell flag).
+  const settles = MODE_FIELDS.some((field) => Object.hasOwn(next, field) && Boolean(current[field]) !== Boolean(next[field]));
+  return moved || settles ? next : null;
 }
 
 async function reprovision(slug: string): Promise<void> {
@@ -198,7 +203,9 @@ async function reprovision(slug: string): Promise<void> {
 export const postureWriter: SettingWriter = {
   async plan(input: WriterInput): Promise<WriterPlan> {
     if (input.scope !== "channel") throw invalid("A conversation's mode, options and network are settings of the conversation.");
-    const changes = new Map(input.changes.map((change) => [change.definition.key, change.value as unknown]));
+    // A mode asked for by name that a turn already reads still settles its canonical flags.
+    const asked = [...input.changes, ...input.unchanged.filter((entry) => entry.definition.key === POSTURE_MODE)];
+    const changes = new Map(asked.map((change) => [change.definition.key, change.value as unknown]));
     const meta = input.ctx.meta || {};
     const slug = String(input.target.slug || "");
     const preview = postureOutcomes(meta, { ...meta, ...(posturePatch(meta, changes) || {}) });
