@@ -341,7 +341,8 @@ test('General: a manager demoted after the card rendered saves neither access no
   await f.go('general');
   await setUser(f.owner, { approved: true, isAdmin: false });
   const refused = await f.run('settings.runtime.apply', { scope: 'channel', channel_engine: 'codex', channel_model: modelsForEngine('codex')[0].value, channel_effort: '__default__', access_allowNetwork: 'on' });
-  assert.match(notSaved(refused), /Only admins and current channel managers/);
+  // Allow network is an organization admin's on every door now (src/gateway/settings/posture.ts).
+  assert.match(notSaved(refused), /Only organization admins can change that/);
   const meta = await getChannelMeta(f.entry.slug);
   assert.equal(meta.engine, 'claude');
   assert.equal(meta.allowNetwork, false);

@@ -139,7 +139,7 @@ export function accessSettingsPatch(meta, form, actor) {
     if (from === to) continue;
     const rule = SETTINGS.get(key).authority("channel", { from, to });
     if (actor.isAdminUser === true) continue;
-    if (rule === "admin") throw new Error(ADMIN_ONLY[key] || "Only organization admins can change that.");
+    if (rule === "admin") throw new Error(ADMIN_ONLY[key] || (meta.isDM ? "Only organization admins can change that." : POSTURE_ADMIN_ONLY));
     if (rule === "owner-or-admin" && !meta.isDM) throw new Error(POSTURE_ADMIN_ONLY);
   }
   return {

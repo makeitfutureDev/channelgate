@@ -43,12 +43,16 @@ const postureOf = (meta: Meta | null | undefined): Meta => project(meta || {});
 // ── Who may change them ───────────────────────────────────────────────────────────────────────
 // Owner decision: a shared conversation's mode, Auto, Lean and network switch are an organization
 // admin's, on every door of every chat system (a channel manager no longer changes them). In a
-// direct message its owner keeps them, except that only an organization admin switches any
-// conversation INTO Admin mode (owner decision 3). A change that keeps the mode is not one.
-// Skill model swap stays with the owner or a channel manager.
+// direct message its owner keeps the mode, Auto and Lean (today's behaviour, kept until the owner
+// says whether "admin only" covers a person's own direct message), except that only an
+// organization admin switches any conversation INTO Admin mode (owner decision 3). A change that
+// keeps the mode is not one. The network switch is an organization admin's everywhere, a direct
+// message included: no door ever let a direct message's owner change it. Skill model swap stays
+// with the owner or a channel manager.
 const intoAdmin = (change: { from: unknown; to: unknown }): boolean => change.to === "admin" && change.from !== "admin";
 const modeAuthority = (_scope: SettingScope, change: { from: unknown; to: unknown }): AuthorityRule => (intoAdmin(change) ? "admin" : "owner-or-admin");
 const ownerOrAdmin = (): AuthorityRule => "owner-or-admin";
+const adminOnly = (): AuthorityRule => "admin";
 const ownerOrManager = (): AuthorityRule => "owner-or-manager";
 const anyParticipant = (): AuthorityRule => "participant";
 
@@ -135,8 +139,8 @@ const network: SettingDefinition<boolean> = {
   label: "Network",
   description: "Let the agent reach public internet hosts. Off: only the engine and the conversation's selected connectors.",
   kind: "toggle",
-  authority: ownerOrAdmin,
-  // Through the agent only an organization admin changes it, in a direct message too, as before.
+  authority: adminOnly,
+  // Through the agent only an organization admin changes it, as on every other door.
   doors: everyDoor({ tool: { stricter: "admin", why: "Through the agent only an organization admin changes the network switch." } }),
   read: async (ctx) => readPosture(ctx, flag("allowNetwork")),
   parse: parseSwitch,

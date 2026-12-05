@@ -79,7 +79,10 @@ test("who may change each: the posture is an admin's (a DM's owner keeps theirs)
   assert.equal(rule("posture.mode", "worker", "admin"), "admin");
   assert.equal(rule("posture.mode", "admin", "admin"), "owner-or-admin");
   assert.equal(rule("posture.mode", "admin", "read"), "owner-or-admin");
-  for (const key of ["posture.auto", "posture.lean", "posture.network"]) assert.equal(rule(key, false, true), "owner-or-admin", key);
+  for (const key of ["posture.auto", "posture.lean"]) assert.equal(rule(key, false, true), "owner-or-admin", key);
+  // The network switch is an organization admin's everywhere, a direct message included.
+  assert.equal(rule("posture.network", false, true), "admin");
+  assert.equal(rule("posture.network", true, false), "admin");
   assert.equal(rule("posture.skillSwap", false, true), "owner-or-manager");
   for (const definition of ACCESS_SETTINGS) assert.equal(definition.authority("channel", { from: "", to: "" }), "manager", definition.key);
   assert.equal(rule("policy.approvedHarnesses", "all", ["harness:claude"]), "admin");
@@ -111,10 +114,14 @@ test("only an organization admin changes a channel's mode, Auto, Lean and networ
   const refused = refusalOf(await change(at, [{ key: "posture.mode", value: "admin" }], manager));
   assert.deepEqual([refused.code, refused.needs], ["authority", "admin"]);
   assert.equal((await metaOf(at.slug)).adminMode, false);
-  for (const [key, value] of [["posture.mode", "read"], ["posture.auto", true], ["posture.lean", true], ["posture.network", true]] as const) {
+  for (const [key, value] of [["posture.mode", "read"], ["posture.auto", true], ["posture.lean", true]] as const) {
     const no = refusalOf(await change(at, [{ key, value }], manager));
     assert.deepEqual([no.code, no.key, no.needs], ["authority", key, "owner-or-admin"], key);
+    // Worded for a shared conversation: nobody there owns it.
+    assert.equal(no.text, "Only organization admins change a shared conversation's mode, Auto and Lean.", key);
   }
+  const network = refusalOf(await change(at, [{ key: "posture.network", value: true }], manager));
+  assert.deepEqual([network.code, network.needs, network.text], ["authority", "admin", "Only organization admins can change that."]);
   okOf(await change(at, [{ key: "posture.skillSwap", value: true }], manager));
   okOf(await change(at, [{ key: "posture.mode", value: "admin" }], admin));
   assert.equal((await metaOf(at.slug)).adminMode, true);
@@ -211,7 +218,7 @@ test("the settings' typed commands show and change the posture through the layer
       return said.join("\n");
     };
     assert.match(await say(PEOPLE.member, "mode", ""), /^Mode: Worker\. Change it with \/mode/);
-    assert.match(await say(PEOPLE.manager, "auto", "on"), /^Nothing was changed: Only an organization admin/);
+    assert.match(await say(PEOPLE.manager, "auto", "on"), /^Nothing was changed: Only organization admins change a shared conversation's mode, Auto and Lean\.$/);
     assert.equal((await metaOf(at.slug)).autoMode, false);
     assert.match(await say(PEOPLE.manager, "mode", "admin"), /^Nothing was changed: Only organization admins/);
     assert.match(await say(PEOPLE.admin, "auto", "channel on"), /^✅ Auto is now on for this conversation/);
@@ -223,4 +230,38 @@ test("the settings' typed commands show and change the posture through the layer
     const stored = await metaOf(at.slug);
     assert.deepEqual([stored.allowBash, stored.autoMode], [false, false], "the one mode function: Read-only clears Auto");
   }
+});
+
+// ── The network switch in a person's own direct message ──────────────────────────────────────
+test("a direct message's owner who is no organization admin cannot turn the network on, on any door; an admin can", async () => {
+  const { COMMANDS } = await import("../src/gateway/commands.ts");
+  const dm = await fx.directMessage(PEOPLE.owner);
+  await patch(dm.slug, { template: "custom", allowNetwork: false });
+  const typed = async (actor: string, arg: string) => {
+    const said: string[] = [];
+    await COMMANDS.dispatch({ name: "network", arg }, { intake: "platform-ingest", channelId: dm.channelId, slug: dm.slug, sessionKey: "1.0", actor, isAdmin: actor === PEOPLE.admin, meta: await metaOf(dm.slug) },
+      async (reply) => { said.push((reply as { text?: string }).text || ""); });
+    return said.join("\n");
+  };
+  assert.equal(await typed(PEOPLE.owner, "on"), "Nothing was changed: Only organization admins can change that.");
+  for (const door of ["activity", "menu", "command"] as const) {
+    const no = refusalOf(await change(dm, [{ key: "posture.network", value: true }], doorOf(door, person(PEOPLE.owner))));
+    assert.deepEqual([no.code, no.needs], ["authority", "admin"], door);
+  }
+  assert.equal(Boolean((await metaOf(dm.slug)).allowNetwork), false);
+  // The owner keeps their own direct message's Auto (today's behaviour, pending the owner's call).
+  okOf(await change(dm, [{ key: "posture.auto", value: true }], doorOf("activity", person(PEOPLE.owner))));
+  okOf(await change(dm, [{ key: "posture.network", value: true }], doorOf("activity", person(PEOPLE.admin))));
+  assert.equal((await metaOf(dm.slug)).allowNetwork, true);
+  assert.match(await typed(PEOPLE.admin, "off"), /^✅ Network is now off/);
+});
+
+test("a request made through another conversation is refused in words that name no voice call", async () => {
+  const { DELEGATED_REFUSAL } = await import("../src/gateway/settings/authority.ts");
+  const at = await fx.channel({ adminMode: false, allowBash: true, autoMode: false });
+  const refused = refusalOf(await change(at, [{ key: "posture.auto", value: true }], doorOf("tool", person(PEOPLE.admin, { origin: "dm_request" }))));
+  assert.deepEqual([refused.code, refused.text], ["door", DELEGATED_REFUSAL]);
+  assert.doesNotMatch(refused.text, /voice/i);
+  // The voice door itself keeps its own words.
+  assert.match(refusalOf(await change(at, [{ key: "posture.auto", value: true }], doorOf("voice", person(PEOPLE.admin)))).text, /^The voice agent changes only/);
 });

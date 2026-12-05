@@ -94,7 +94,14 @@ const NEEDS: Record<AuthorityRule, string> = {
   self: "Only the person it belongs to can change that.",
   operator: "That is changed in the admin dashboard only.",
 };
-export const authorityRefusal = (rule: AuthorityRule): string => NEEDS[rule];
+/** `owner-or-admin` outside a direct message: nobody there owns the conversation. */
+export const SHARED_ADMIN_REFUSAL = "Only organization admins change a shared conversation's mode, Auto and Lean.";
+/**
+ * Why `rule` refused, worded for where it was judged: `meta` is the stored conversation record,
+ * so a shared conversation is never told about a direct message's owner.
+ */
+export const authorityRefusal = (rule: AuthorityRule, meta?: Meta): string =>
+  (rule === "owner-or-admin" && meta && !(meta.isDM === true || meta.type === "im") ? SHARED_ADMIN_REFUSAL : NEEDS[rule]);
 
 // ── Door rules ────────────────────────────────────────────────────────────────────────────────
 // Least to most demanding, to name the stricter of two rules.
@@ -150,5 +157,10 @@ export function toolDoorRefusal(door: DoorContext): string {
  */
 export function doorRuleOf<V>(definition: SettingDefinition<V>, door: DoorContext, at: { scope: SettingScope; from: SettingValue; to: SettingValue }): DoorRule {
   const rule = entryRule(definition.doors[door.door], at);
-  return isDelegatedTool(door) ? stricterDoorRule(rule, entryRule(definition.doors.voice, at)) : rule;
+  if (!isDelegatedTool(door)) return rule;
+  const delegated = stricterDoorRule(rule, entryRule(definition.doors.voice, at));
+  // The voice entry's words speak of a voice call; a delegated turn may come from a direct
+  // message, so the refusal it borrows is worded for any intermediary.
+  return delegated !== rule && delegated !== "open" && "excluded" in delegated ? { excluded: DELEGATED_REFUSAL } : delegated;
 }
+export const DELEGATED_REFUSAL = "A request made through another conversation or a call cannot change this setting. Change it in the conversation itself.";

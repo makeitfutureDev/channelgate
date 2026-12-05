@@ -171,7 +171,8 @@ test('Chat named access uses authorized roster identities and rechecks roles aft
     await setUser(f.owner, { approved: true, isAdmin: false });
     return [{ id: f.resource, name: 'Owner' }];
   };
-  await assert.rejects(f.apply('settings.access', { field: 'allowNetwork', access_allowNetwork: 'on' }), /managers/);
+  // Allow network is an organization admin's (src/gateway/settings/posture.ts): the demoted owner is refused.
+  await assert.rejects(f.apply('settings.access', { field: 'allowNetwork', access_allowNetwork: 'on' }), /Only organization admins/);
   assert.equal((await getChannelMeta(f.entry.slug)).allowNetwork, false);
   await patchChannelMeta(f.entry.slug, { allowedUsers: [] });
   await setUser(f.owner, { approved: false, isAdmin: false });
