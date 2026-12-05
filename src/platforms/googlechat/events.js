@@ -199,6 +199,7 @@ export function normalizeMessage({ message, space, appCommand = false }, { botUs
     userId: String(sender.email || sender.name || ""),
     userName: String(sender.displayName || sender.email || ""),
     userEmail: String(sender.email || ""),
+    sentAt: message?.lastUpdateTime || message?.createTime,
     text,
     mentions: (message?.annotations || []).filter(a => a?.type === "USER_MENTION").flatMap(a => {
       const user = a.userMention?.user || {};

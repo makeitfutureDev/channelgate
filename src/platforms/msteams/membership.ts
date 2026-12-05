@@ -1,5 +1,5 @@
 // Teams membership and installation events: Bot Framework `conversationUpdate` (members added or
-// removed — the bot itself included — and channel/team renames and deletions) and
+// removed — the bot itself included — and channel/team renames, deletions and restorations) and
 // `installationUpdate` (the app added to or removed from a personal chat, group chat or team).
 //
 // These arrive on the same JWKS-verified webhook and the same durable intake as messages, so they
@@ -28,7 +28,7 @@ import { activityConversationName } from "./conversation-name.js";
 export const LIFECYCLE_EVENT = "teams_conversation_lifecycle";
 
 export type LifecycleKind = "installed" | "uninstalled" | "upgraded" | "bot-added" | "bot-removed"
-  | "members-added" | "members-removed" | "renamed" | "channel-deleted" | "team-deleted" | "other";
+  | "members-added" | "members-removed" | "renamed" | "channel-deleted" | "team-deleted" | "channel-restored" | "team-restored" | "other";
 export type LifecycleScope = "personal" | "group" | "channel" | "unknown";
 
 export interface TeamsActivity {
@@ -91,11 +91,13 @@ export function classifyLifecycle(activity: TeamsActivity, botId: string): Lifec
   else if (/^(channel|team)Renamed$/i.test(eventType)) kind = "renamed";
   else if (/^channelDeleted$/i.test(eventType)) kind = "channel-deleted";
   else if (/^team(Deleted|HardDeleted|Archived)$/i.test(eventType)) kind = "team-deleted";
+  else if (/^channelRestored$/i.test(eventType)) kind = "channel-restored";
+  else if (/^team(Unarchived|Restored)$/i.test(eventType)) kind = "team-restored";
   else if (added.length) kind = "members-added";
   else if (removed.length) kind = "members-removed";
-  // A channel event (renamed/deleted) arrives in the team's conversation but names its channel.
+  // A channel event (renamed/deleted/restored) arrives in the team's conversation but names its channel.
   const channelId = str(activity.channelData?.channel?.id);
-  const targetId = scope === "channel" && ["renamed", "channel-deleted"].includes(kind) && isConversationId(channelId) ? channelId : nativeId;
+  const targetId = scope === "channel" && ["renamed", "channel-deleted", "channel-restored"].includes(kind) && isConversationId(channelId) ? channelId : nativeId;
   const actorId = str(activity.from?.id);
   return {
     kind, scope, action, eventType, nativeId, targetId,
@@ -115,6 +117,24 @@ export const retiresSubscriptions = (event: LifecycleEvent | null): boolean =>
 // The whole team, not just one channel, is gone for the bot.
 export const retiresTeam = (event: LifecycleEvent | null): boolean =>
   Boolean(event && event.scope === "channel" && (event.kind === "team-deleted" || ["uninstalled", "bot-removed"].includes(event.kind)));
+
+// The bot is (again) in this conversation: the events that undo the ones above.
+export const restoresConversation = (event: LifecycleEvent | null): boolean =>
+  Boolean(event && ["installed", "bot-added", "channel-restored", "team-restored"].includes(event.kind));
+// ...and in every channel of its team: all of those but a single restored channel.
+export const restoresTeam = (event: LifecycleEvent | null): boolean =>
+  Boolean(event && event.scope === "channel" && ["installed", "bot-added", "team-restored"].includes(event.kind));
+
+/**
+ * The references under which a team's conversations are archived and restored together
+ * (gateway/conversation-presence.ts keeps them with the archive and compares them as opaque
+ * strings). A team is named by its conversation id, by its directory group id, or by both,
+ * depending on the event, so each form is its own reference and one match is enough.
+ */
+export function teamReferences(team: { id?: unknown; aadGroupId?: unknown } | null | undefined): string[] {
+  const id = str(team?.id), group = str(team?.aadGroupId);
+  return [...(isConversationId(id) ? [qualifyConversationId("msteams", id)] : []), ...(group ? [`${qualifyConversationId("msteams", "group")}:${group}`] : [])];
+}
 
 // A name this event can vouch for. Channels need both the team and the channel name (the stored
 // name is "<team>-<channel>"); anything partial resolves through `resolveName` (the transport's

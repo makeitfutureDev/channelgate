@@ -158,9 +158,11 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
     // A message the chat system delivered from this conversation proves the agent is in it. A
     // record archived because the agent was removed is restored before anything is set up: the
     // "added" event that would have restored it can be missed, and the folder provisioner and the
-    // run resolver refuse an archived conversation. An automated turn is daemon-made and proves
-    // nothing (gateway/conversation-presence.ts).
-    if (!automated) await markAgentPresent(message.conversationId, { detail: "message", platform: adapter.id });
+    // run resolver refuse an archived conversation. An automated turn and a fork's opening request
+    // are daemon-made and prove nothing; nor does a message sent before the removal and worked
+    // through after it (a durable-inbox replay), which its own time tells apart where the
+    // transport gives one (gateway/conversation-presence.ts).
+    if (!automated && !fork) await markAgentPresent(message.conversationId, { detail: "message", platform: adapter.id, since: message.sentAt });
     let registered;
     try {
       registered = await ensureConversation(message, connector);

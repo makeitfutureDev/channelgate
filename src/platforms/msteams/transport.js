@@ -5,7 +5,7 @@
 // to prove the outbound credentials work before reporting itself connected.
 import { pendingActivityReader } from "../pending-activity.ts";
 import { notifyThreadChanged } from "../../gateway/thread-changes.js";
-import { markAgentPresent, markAgentRemoved } from "../../gateway/conversation-presence.ts";
+import { markAgentPresent, markAgentPresentInGroup, markAgentRemoved } from "../../gateway/conversation-presence.ts";
 import { isStopActiveCommand } from "../stop-active-command.ts";
 import { createTeamsFileResolver } from "./files.js";
 import { createTeamsHistory } from "./history.js";
@@ -36,7 +36,7 @@ import { recordPlatformThreadOutcome } from "../../gateway/platform-threads.js";
 import { interruptedCard } from "./recovery-controls.js";
 import { logEvent } from "../../util/logger.js";
 import { postNotice } from "../notify.js";
-import { classifyLifecycle, recordInstaller, recordLifecycle, refreshConversationMetadata, retiresSubscriptions, retiresTeam } from "./membership.ts";
+import { classifyLifecycle, recordInstaller, recordLifecycle, refreshConversationMetadata, restoresConversation, restoresTeam, retiresSubscriptions, retiresTeam, teamReferences } from "./membership.ts";
 import { sendWelcome, wantsWelcome } from "./onboarding.ts";
 import { CONTROL_COMMAND } from "../../gateway/command-names.ts";
 import { createMeetingTranscripts, createTeamsGraphNotificationRouter } from "./meeting-transcripts.ts";
@@ -379,10 +379,17 @@ export async function startTeams({
       // The agent's presence, recorded as Slack records its own (gateway/conversation-presence.ts):
       // a conversation the bot can no longer post in is marked archived, and restored when the
       // bot is back. Known conversations only; nothing is registered here.
+      // A team-wide removal archives every channel of the team under the team's references, so
+      // that the ONE event Teams sends when the bot is back (added, installed, the team
+      // unarchived or restored) restores them all: by then the Graph subscriptions that named
+      // each channel's team are gone. A restored channel restores only itself.
+      const mark = { detail: event.kind, platform: "msteams" };
       if (retiresSubscriptions(event)) {
-        for (const conversationId of await conversationsLeft(activity, event)) await markAgentRemoved(conversationId, { detail: event.kind, platform: "msteams" });
-      } else if (["bot-added", "installed"].includes(event.kind)) {
-        await markAgentPresent(event.conversationId, { detail: event.kind, platform: "msteams" });
+        const left = await conversationsLeft(activity, event);
+        for (const conversationId of left.conversations) await markAgentRemoved(conversationId, { ...mark, groups: left.groups, at: activity.timestamp });
+      } else if (restoresConversation(event)) {
+        await markAgentPresent(event.conversationId, mark);
+        if (restoresTeam(event)) await markAgentPresentInGroup(teamReferences(activity.channelData?.team), mark);
       }
       if (trustedService && wantsWelcome(event)) {
         const outcome = await (deps.sendWelcome || sendWelcome)(event, { appId, post: message => postNotice(connector, message) });
@@ -394,17 +401,24 @@ export async function startTeams({
   // losing the bot is the conversation the event arrived in and, for a team, every channel of
   // that team the gateway can name: Teams reports a team-wide removal once, in the team's own
   // conversation, and the only place a channel's team is recorded is its Graph subscription.
+  // `groups` are the team's references for a team-wide removal (none for a deleted channel, a
+  // group chat or a personal chat): the event's own and those of the saved rows that matched, so
+  // either form of the team's identity finds the archive again.
   async function conversationsLeft(activity, event) {
     const affected = new Set([event.conversationId]);
     const removedTeam = activity.channelData?.team || {};
+    const groups = new Set(retiresTeam(event) ? teamReferences(removedTeam) : []);
     if (eventStore && retiresTeam(event) && (removedTeam.id || removedTeam.aadGroupId)) {
       for (const row of await eventStore.list()) {
         const savedTeam = row.context?.channelData?.team;
         if (savedTeam && (removedTeam.id && savedTeam.id === removedTeam.id
-          || removedTeam.aadGroupId && savedTeam.aadGroupId === removedTeam.aadGroupId)) affected.add(row.conversationId);
+          || removedTeam.aadGroupId && savedTeam.aadGroupId === removedTeam.aadGroupId)) {
+          affected.add(row.conversationId);
+          for (const reference of teamReferences(savedTeam)) groups.add(reference);
+        }
       }
     }
-    return affected;
+    return { conversations: affected, groups: [...groups] };
   }
   async function onActivity(activity) {
     const trustedService = validateServiceUrl(activity.serviceUrl);
@@ -418,7 +432,7 @@ export async function startTeams({
     if (retiresSubscriptions(lifecycle)) {
       // A deleted channel retires only its own subscription; losing the bot retires the
       // conversation it arrived in and, for a team, every channel of that team.
-      for (const conversationId of await conversationsLeft(activity, lifecycle)) await graph.remove(conversationId);
+      for (const conversationId of (await conversationsLeft(activity, lifecycle)).conversations) await graph.remove(conversationId);
       return;
     }
     const kind = activity.conversation?.conversationType;

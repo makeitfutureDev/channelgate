@@ -473,7 +473,7 @@ export async function saveChannelMeta(slug, meta) {
     // Only atomic lifecycle patches can change admission; stale saves cannot undo a removal.
     const input = { ...meta };
     if (current) {
-      for (const field of ["archived", "archivedAt", "archivedReason", "botMembership", "botMembershipEventTs"]) {
+      for (const field of ["archived", "archivedAt", "archivedReason", "archivedGroups", "botMembership", "botMembershipEventTs"]) {
         if (Object.hasOwn(current, field)) input[field] = current[field];
         else delete input[field];
       }
