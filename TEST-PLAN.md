@@ -27,8 +27,11 @@ npm run check:types   # includes node scripts/build-admin.ts --check
 - [x] `admin-runtime-reads`: the two read routes answer 401 without a session, with a cookie
   that is no session and with the run API's key, and 200 for the signed-in admin; the four
   runtime settings at conversation scope and none at thread scope; 404 for an unknown
-  conversation; a direct message's id answers; the layer's change route is not mounted (404,
-  nothing stored, no audit row); a setting's choices follow the license of the draft. The
+  conversation; a direct message's id answers; a Microsoft Teams and a Google Chat
+  conversation's id (with `:` `/` `@`, sent as one encoded path segment) is read, offered its
+  choices, followed by the browser module and saved exactly as a Slack one, and answers 404
+  when it names no conversation; the layer's change route is not mounted
+  (404, nothing stored, no audit row); a setting's choices follow the license of the draft. The
   generated browser module against the real routes: the model and effort choices reload for
   another license, an answer that arrives after the picker moved on is dropped, answers are
   asked once per license, and where the layer does not answer nothing is painted. The generated
@@ -50,9 +53,13 @@ npm run check:types   # includes node scripts/build-admin.ts --check
 
 Live acceptance (not yet executed; engine-independent in what the page does, run once with a
 conversation on Claude Code and once with one on Codex because the model and effort lists and
-the refusals differ per harness). Fixture: the test gateway's admin dashboard, signed in as an
-administrator; one private test channel and one direct message, each with at least one earlier
-thread; a second signed-in license of one harness for case 6.
+the refusals differ per harness). Chat systems: the page talks only to the gateway, so nothing
+it does depends on the chat system, yet a Microsoft Teams and a Google Chat conversation's id
+is a different shape in the address; run cases 1 to 4 once on a Slack, once on a Microsoft
+Teams and once on a Google Chat conversation (each with Claude Code and with Codex), and cases
+5 to 9 on any one of them. Fixture: the test gateway's admin dashboard, signed in as an
+administrator; one private test channel per chat system and one direct message, each with at
+least one earlier thread; a second signed-in license of one harness for case 6.
 
 1. Open the test channel in the dashboard, **Runtime**. Pass: harness, license, model and effort
    show the stored values, and the model and effort lists are the ones shown before this change.
@@ -81,7 +88,7 @@ thread; a second signed-in license of one harness for case 6.
 
 QA registry (owed, not yet done): cases 1 to 9 exist only here. Before this slice is called
 complete, whoever lands the wave adds them to the QA registry (the Testing ChannelGate app)
-for Claude Code and for Codex with the fixtures above.
+for Claude Code and for Codex, cases 1 to 4 per chat system, with the fixtures above.
 
 ## A voice call shows and changes what its thread runs on (0.7.1, 2026-12-05)
 

@@ -69,6 +69,12 @@ export function adminDoor(): DoorContext {
     actor: { accountId: "", principal: "admin-console", trusted: true },
     // The admin router answers only a signed-in admin session: the request is the proof.
     admission: async () => {},
+    // The facts of this door as the layer names them. What READS them here is narrower: the save's
+    // rules are this door's own writer below (runtimePatch), not the layer's runtime writer, so
+    // only `effortCheck` switches anything on a write (and what it switches is this door's variant
+    // of "per-model": see the effort rule in runtimePatch), and `staleModelList` is read by the
+    // layer for the model choices. `whenBusy` and `modelCheck` describe the save and control
+    // nothing: a rule change made in the layer's writer or on these fields does not reach it.
     preserve: { whenBusy: "next-turn", effortCheck: "per-model", modelCheck: "shape-any-licence", staleModelList: true },
   };
 }
@@ -207,8 +213,10 @@ export interface AdminRuntimeSave {
    * write transaction; throws the save's refusals ({ statusCode }).
    */
   channelPatch(record: ChannelSettings): Partial<ChannelSettings> | null;
-  /** After the write and its audit row. */
-  settled(after: ChannelSettings): Promise<void>;
+  // PreparedChange.settled is deliberately not part of this: the route's own audited write is the
+  // whole save. This door's writer declares no side effects and the door posts no notice, so
+  // settling would only read the record again, after the write and its audit row, where a failed
+  // read turns a stored save into an error answer. A writer that declares effects brings it back.
 }
 
 /**

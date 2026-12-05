@@ -328,7 +328,6 @@ export function createChannelsRouter({
       // Same posture change, same audit row as a channel: a DM's template/admin-mode/network flags
       // decide what its runs can reach. Nothing is written when only unaudited fields moved.
       await committed.audit();
-      await runtime?.settled(next_);
       res.json({ ok: true });
     } catch (e) {
       if (e.statusCode) return res.status(e.statusCode).json({ error: e.message });
@@ -587,7 +586,6 @@ export function createChannelsRouter({
       // value — see the allowlist in config/channel-audit.js). A save that changes nothing on that
       // list — a memory toggle, a token rotation, a re-submitted form — writes no event at all.
       await committed.audit();
-      await runtime?.settled(next_);
       // What tightening the access did to the named members, from the same write and in the same
       // sentence every chat door shows (config/named-members.ts).
       res.json({ ok: true, meta: maskChannelMeta(next_), workspaceSync, namedMembers: { evicted: committed.evicted, note: namedMembersNote(committed).trim() } });

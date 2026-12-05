@@ -18,6 +18,7 @@ const { createWebApp } = await import("../src/web/app.js");
 const { upsertChannelEntry, saveChannelMeta, getChannelMeta, defaultChannelMeta } = await import("../src/config/store.js");
 const { modelsForEngine, effortsForModel } = await import("../src/engines/registry.js");
 const { readEvents } = await import("../src/util/logger.js");
+const { qualifyConversationId } = await import("../src/platforms/ids.js");
 // The generated file, as the browser loads it.
 const { followConversationRuntime, conversationRuntimeChoices } = await import("../public/admin-ui-conversation-runtime.js");
 
@@ -77,6 +78,47 @@ test("the conversation's settings reads answer only a signed-in admin session", 
   // A direct message is a conversation too.
   const dm = await conversation("D_ADM_READS", {}, true);
   assert.equal((await request(`/api/channels/${dm.id}/settings?scope=channel`, { Cookie: cookie })).body.settings.length, 4);
+});
+
+// A Microsoft Teams and a Google Chat conversation's id carries ":" "/" and "@". The page sends it
+// as one encoded path segment and the mount reads it back whole.
+test("the reads answer for a Microsoft Teams and a Google Chat conversation's id as for a Slack one", async (t) => {
+  const { request, cookie } = await served(t);
+  const qualify = qualifyConversationId as (platform: string, raw: string) => string;
+  const ids = [qualify("msteams", "19:adm_reads-01@thread.v2"), qualify("googlechat", "spaces/ADMREADS01")];
+  assert.ok(ids.every((id) => /[:/]/.test(id)), "the fixture: ids that are not one plain path segment");
+  for (const id of ids) {
+    const channel = await conversation(id, { engine: "codex", model: "gpt-6-luna", effort: "low" });
+    const at = encodeURIComponent(channel.id);
+    assert.equal((await request(`/api/channels/${at}/settings?scope=channel&group=runtime`)).status, 401, `${id}: no session`);
+    const shown = await request(`/api/channels/${at}/settings?scope=channel&group=runtime`, { Cookie: cookie });
+    assert.equal(shown.status, 200, id);
+    const views = Object.fromEntries((shown.body.settings as Json[]).map((view) => [view.key, view.value]));
+    assert.deepEqual(views, { "runtime.harness": "codex", "runtime.license": ["codex"], "runtime.model": "gpt-6-luna", "runtime.effort": "low" }, id);
+    const options = await request(optionsUrl(at, "runtime.model", { "runtime.license": ["claude"] }), { Cookie: cookie });
+    assert.equal(options.status, 200, id);
+    assert.deepEqual((options.body.options as Json[]).map((option) => option.value), models("claude"), id);
+
+    // The browser module builds the same addresses from the plain id.
+    const { follow, state, painted, asked } = await editor(t, channel.id, { engine: "codex", model: "gpt-6-luna" });
+    await follow.reload();
+    assert.deepEqual(painted, { models: [models("codex")], efforts: [efforts("codex", "gpt-6-luna")] }, id);
+    assert.ok(asked.length && asked.every((url) => url.startsWith(`/api/channels/${channel.id}/settings`)), id);
+    state.engine = "claude"; state.model = "";
+    await follow.reload();
+    assert.deepEqual(painted.models.at(-1), models("claude"), id);
+
+    // The save the editor makes reaches the same conversation.
+    const saved = await request(`/api/channels/${at}/meta`, { Cookie: cookie }, { method: "PUT", body: JSON.stringify({ engine: "codex", model: "gpt-6-sol", effort: "high" }) });
+    assert.equal(saved.status, 200, id);
+    const stored = (await getChannelMeta(channel.slug)) as Json;
+    assert.deepEqual([stored.engine, stored.model, stored.effort], ["codex", "gpt-6-sol", "high"], id);
+  }
+  // An id of either chat system that names no conversation here.
+  for (const id of [qualify("msteams", "19:nobody-has@thread.v2"), qualify("googlechat", "spaces/NOBODYHAS")]) {
+    assert.equal((await request(`/api/channels/${encodeURIComponent(id)}/settings?scope=channel`, { Cookie: cookie })).status, 404, id);
+    assert.equal((await request(optionsUrl(encodeURIComponent(id), "runtime.model", {}), { Cookie: cookie })).status, 404, id);
+  }
 });
 
 test("the door is read-only: the service's change route is not mounted", async (t) => {

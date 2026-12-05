@@ -46,7 +46,11 @@ and starts no harness.
   about and keep the page's lists. The rules of this door that differ from the other doors
   (a stored license that was since switched off can be saved again; a stored model its license
   cannot serve stays on an unrelated save; the licenses to move to are stored as sent) are kept
-  until the runtime-rules slice applies owner decision 15.
+  until the runtime-rules slice applies owner decision 15. They live in this door's own writer
+  (`runtimePatch` in `src/web/admin-runtime-door.ts`), not behind the layer's `DoorPreserve`
+  fields: of those only `effortCheck` (on a write) and `staleModelList` (on a read) are read
+  here, so a rule changed in the layer's runtime writer does not reach the admin save until it
+  is changed there too or the door is moved onto that writer.
   → TEST-PLAN: The admin dashboard changes what a conversation runs on through the settings layer.
 
 ## Typed `/model`, `/license` and `/effort` on every chat system, for a session and for the conversation's default (0.7.1, 2026-12-05)
