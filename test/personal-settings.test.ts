@@ -199,3 +199,32 @@ test("Microsoft Teams and Google Chat cards show the four preferences from the l
   await assert.rejects(handleCatalogAction("settings.personal.save", { personalComposioToken: TOKEN }, context, ui), /private browser settings/);
   assert.equal((await store.getUser(MINE))?.composioToken, "");
 });
+
+test("the admin page saves a person's own settings with the rest of the record, or nothing at all", async () => {
+  const { createUsersRouter } = await import("../src/web/routes/users.js") as unknown as { createUsersRouter(options?: Loose): unknown };
+  const express = (await import("express")).default as unknown as (() => Loose) & { json(): unknown };
+  const http = await import("node:http");
+  const app = express();
+  app.use(express.json());
+  app.use("/api", createUsersRouter());
+  const server = http.createServer(app as unknown as Parameters<typeof http.createServer>[0]);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const put = async (user: string, body: Loose) => {
+    const response = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/users/${user}`,
+      { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return response.status;
+  };
+  try {
+    // A new account is created with its reminders, as before the layer.
+    const fresh = `U0PSNEW${Date.now()}`;
+    assert.equal(await put(fresh, { name: "New", nudges: true }), 200);
+    assert.deepEqual([(await store.getUser(fresh))?.name, (await store.getUser(fresh))?.nudges], ["New", true]);
+    // An existing account: a refused personal change leaves the rest of the save unwritten.
+    saveSettings({ composioMode: "sdk" });
+    assert.equal(await put(MINE, { name: "Renamed", composioToken: TOKEN }), 400);
+    assert.deepEqual([(await store.getUser(MINE))?.name, (await store.getUser(MINE))?.composioToken], ["Mine", ""]);
+    saveSettings({ composioMode: "personal" });
+    assert.equal(await put(MINE, { name: "Renamed", composioToken: TOKEN }), 200);
+    assert.deepEqual([(await store.getUser(MINE))?.name, (await store.getUser(MINE))?.composioToken], ["Renamed", TOKEN]);
+  } finally { await new Promise((resolve) => server.close(resolve)); }
+});

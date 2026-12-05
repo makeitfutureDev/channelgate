@@ -354,17 +354,29 @@ export function createUsersRouter({ slack, composioInventory = loadComposioInven
           return res.status(401).json({ error: "Administrator access changed. Sign in again before saving this user." });
         }
       }
+      // The personal change is the one part of this save the layer may still refuse (a stale row,
+      // Composio switched to SDK mode since the check above), so on an existing account it is
+      // made FIRST: a refusal then leaves the whole save unwritten. A settings change never
+      // creates an account, so for a new one the record is written first, as before the layer.
+      const commitPersonal = async () => {
+        const prepared = await preparePersonal();
+        return "refusal" in prepared ? { ok: false, refusal: prepared.refusal } : prepared.commit();
+      };
+      const existed = personalChanges.length ? Boolean(await getUser(userId)) : true;
+      if (personalChanges.length && existed) {
+        const done = await commitPersonal();
+        if (!done.ok) return res.status(400).json({ error: done.refusal.text, setting: done.refusal.key });
+      }
       // An approval decided here is the same write, with the same audit event, as the admin's
       // approval card (config/user-approval.ts).
       let saved = typeof body.approved === "boolean"
         ? await setManualUserApproval(userId, { approved: body.approved, decidedBy: USER_SECRET_ACTOR, source: "admin_ui", patch })
         : await setUser(userId, patch);
-      if (personalChanges.length) {
-        const prepared = await preparePersonal();
-        const done = "refusal" in prepared ? { ok: false, refusal: prepared.refusal } : await prepared.commit();
+      if (personalChanges.length && !existed) {
+        const done = await commitPersonal();
         if (!done.ok) return res.status(400).json({ error: done.refusal.text, setting: done.refusal.key });
-        saved = { ...saved, ...((await getUser(userId)) || {}) };
       }
+      if (personalChanges.length) saved = { ...saved, ...((await getUser(userId)) || {}) };
       res.json({
         ok: true,
         user: {
