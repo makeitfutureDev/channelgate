@@ -1,8 +1,5 @@
-import { sessionRuntimeStamp, sharesChannelHistory as targetSharesChannelHistory } from "./session-runtime.js";
-import { takeFollowDefault } from "./default-license.ts";
 import { assertChannelBudget, budgetRefusal } from "./channel-budget.js";
 import { requireEnterpriseFeature } from "../ee/feature-entitlements.js";
-import { effectiveMeta } from "./effective-meta.js";
 // Orchestrates a single authorized message end-to-end: provision the gated folder, resolve
 // the thread session, build the per-run MCP config, decide admin escalation, and run the
 // headless Claude subprocess. Mention-gating and allowedUsers authorization happen upstream
@@ -10,83 +7,68 @@ import { effectiveMeta } from "./effective-meta.js";
 import {
   getChannelEntry,
   getChannelMeta,
-  defaultChannelMeta,
-  getUser,
   isAdmin,
 } from "../config/store.js";
-import { ensureChannelFolder, operatorHomeDirectories } from "./folders.js";
+import { operatorHomeDirectories } from "./folders.js";
 import { getQuestion } from "./questions.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
-import { memorySnapshotPrefix } from "./channel-memory.js";
 import { recordUsage, claudeTurnCostUSD } from "./usage.js";
 import { createSkillUsageRecorder } from "./skills/usage.js";
-import { withTemplateSkills } from "./skills/templates.js";
-import { resolveSession, resetSession, getSession, getSessionEngine, getSessionRuntime, saveSession, promoteFallbackSession, discardFallbackSessions, sessionGeneration, dropMintedSession } from "./sessions.js";
-import { carrySession } from "./session-carry.js";
+import { resetSession, getSession, saveSession, promoteFallbackSession, discardFallbackSessions, sessionGeneration } from "./sessions.js";
 import { buildEngineMcpRuntime } from "./run-engine-mcp.js";
 import { approvalPostureFor } from "./approval-posture.ts";
 import { releaseRemoteMcps } from "../mcp/remote-mcp-registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { platformLabel } from "../platforms/registry.js";
 import { abortPooled } from "../engines/session-pool.js";
-import { DEFAULT_SILENCE_WINDOWS } from "../engines/watchdog.js";
-import { adapterFor, mintsOwnSessionId, usesMcpConfigFile, engineSupports, requireAdapter, fallbackTargets, engineLabel, engineCredentialState, engineTransientKinds, modelsForEngine, sameHarness, harnessOf } from "../engines/registry.js";
-import { harnessLabel, isLicenseShapedId } from "../engines/license-state.js";
+import { adapterFor, mintsOwnSessionId, usesMcpConfigFile, requireAdapter, fallbackTargets, engineLabel, engineCredentialState, engineTransientKinds, modelsForEngine, sameHarness, harnessOf } from "../engines/registry.js";
 import { validateRunContext } from "../engines/contract.js";
 import { buildAttemptContext } from "./attempt-context.ts";
-import { getRunConcurrency, getEngine, getEnginePool, getDefaultModel, getDefaultEffort, getEngineFallback, isEngineEnabled, getEnabledEngines, ENGINES, getOrgAccessGrants } from "../config/settings.js";
+import {
+  runPreAttemptStages, dropMintedTurnSession,
+  originGate, resolvePrincipal, resolveEffectiveSettings, recheckSudoAuthority, selectLicense, refuseUnauthorizedSudo,
+  resolveCompactSession, substituteDisabledHarness, admitChannelHarness, checkChannelBudget, admitProductLicense,
+  resolveRuntimeTarget, provisionChannelFolder, resolveThreadSession, resolveModel, resolveClaudeCredential,
+  carryThreadHistory, resolveRunEnvironment, resolveIntegrations, resolvePosture, recordRunConfig,
+  prepareGrantArtifacts, resolvePreambles,
+} from "./run-stages/index.ts";
+import { getRunConcurrency, getDefaultModel, getDefaultEffort, getEngineFallback, isEngineEnabled, ENGINES } from "../config/settings.js";
 import { claudeTokenFingerprint, resolveContainerClaudeToken } from "./claude-token-relay.js";
 import { installNestedClaudeLogin } from "./nested-claude-login.js";
 import { installPerplexityResearchLogin, perplexityResearchPreamble } from "./perplexity-research.js";
-import { getPerplexityResearchConfig } from "../config/settings.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
-import { newRunId, runtimeSupports } from "../runtimes/contract.js";
+import { newRunId } from "../runtimes/contract.js";
 import { writeComposioExecGrant } from "./composio-exec-grant.js";
-import { getThreadEngine, getThreadLicensePool, getThreadClean, getThreadModel, getThreadEffort, getThreadSudo, getThreadSkillModel, setThreadSkillModel } from "./thread-engine.js";
+import { setThreadSkillModel } from "./thread-engine.js";
 import { decideSkillSwap, registerSkillSwapHandler, skillSwapKey, skillSwapReply } from "./skill-runtime.js";
 import { authorizedSudoSchedule } from "./schedule-sudo.js";
 import { hasSudoRuntimeAuthority } from "../runtimes/sudo-authority.js";
-import { PROFILE_FLAGS, authorModeMeta, sudoModeMeta, isApiPrincipal } from "./modes.js";
-import { networkEnforcedFor } from "../engines/network-policy.js";
-import { containerClaudeCredential, resolveEgressRunEnv } from "./egress/grants.js";
+import { PROFILE_FLAGS, isApiPrincipal } from "./modes.js";
+import { containerClaudeCredential } from "./egress/grants.js";
 import { markLive } from "./egress/liveness.js";
 import { mcpConfigUrls, noteChannelMcpHosts } from "./egress/service.js";
 import { resolveCurrentModel } from "./model-info.js";
-import { linkedWorkspaceGuidePreamble } from "./guide.js";
 import { threadLoopPreamble } from "./loops.js";
 import { runtimeIdentityPreamble } from "./runtime-identity.js";
 import { runtimeAccessPreamble } from "./runtime-access.js";
 import { annotateProcessLimit, containerProcessNotice, containerProcessNoticeKind } from "./process-limit.js";
 import { describePidsUse } from "../runtimes/container/pids-pressure.js";
-import { channelCredentialsPreamble } from "./channel-credentials.js";
-import { codeChannelPreamble, syncCodeChannelMeta } from "./code-channels.js";
-import { resolveRunIntegrations } from "./run-integrations.js";
-import { customMcpTokens } from "./custom-mcps.js";
-import { modelBelongsToEngine, unservedModelReason, effortBelongsToModel, fallbackEffortFor } from "../engines/registry.js";
-import { codexHarnessFor } from "./channel-codex-paths.js";
+import { codeChannelPreamble } from "./code-channels.js";
+import { modelBelongsToEngine, effortBelongsToModel, fallbackEffortFor } from "../engines/registry.js";
 import { engineRuntimeTarget } from "./engine-target.js";
-import { LICENSE_POOL_ANY, licensePoolCandidates, readLicensePool, selectableLicenses } from "./license-pool.js";
-import { poolAfterSessionMove, recordSelectionMove, selectionSessionLicense } from "./selection-session.ts";
+import { licensePoolCandidates, selectableLicenses } from "./license-pool.js";
+import { recordSelectionMove } from "./selection-session.ts";
 import { removeSharedPath, writeSharedFile } from "./shared-files.ts";
 import path from "node:path";
-import { gatewayRoot, runTmpDir, workspaceRoot } from "../config/paths.js";
+import { gatewayRoot, runTmpDir } from "../config/paths.js";
 import { randomUUID } from "node:crypto";
 import { createSemaphore } from "../util/semaphore.js";
 import { logEvent } from "../util/logger.js";
 import { plainFailureText } from "../util/process-outcome.js";
-import { resolveRunAccessGrants, skippedSkillGrantsWarning, userOnlySkillGrants } from "./access-grants.js";
-import { threadConnectionMeta, threadGrantTier, threadSettingsForRun } from "./thread-settings.js";
 import { getSkill } from "./skills/catalog.js";
-import { assertUserSkillOverlaySupported, createRunGrantArtifacts, refreshRuntimeReadPaths } from "./run-grant-artifacts.js";
+import { refreshRuntimeReadPaths } from "./run-grant-artifacts.js";
 import { isForceStopping } from "./shutdown.js";
-import { allowedFsRoot } from "../web/security.js";
-import { licenseAdmission } from "../ee/limits.js";
 import { assertChannelEngineApproved, isChannelEngineApproved } from "./channel-engines.js";
-import { channelEnvFingerprint, safeSpawnEnv } from "../config/channel-env.js";
-// The other two credential scopes (organization-wide, and the author's own) merged with the
-// channel's at one place, so every spawn site gets the same three-scope answer.
-import { browserNamespaceFor } from "./browser-env.js";
-import { serviceSecretValues } from "../engines/child-env.js";
 import { createSecretRedactor, redactSecretValues, redactSecretFields } from "../util/redact.js";
 
 // Kept as an export for existing settings and tool callers.
@@ -737,336 +719,50 @@ export async function runMessage(args) {
   } finally { release?.(); }
 }
 
-async function runMessageImpl({ channelId, authorId, workspaceId = "", text, threadKey, admissionThreadKey = threadKey, attachments = [], signal = null, onDelta, onEvent, onRuntimeResolved, onForkSessionResolved, sessionId: presetSessionId = "", forkSourceSessionId = "", getForkFallbackContext = null, overrides = null, getFallbackContext = null, preferCold = false, progressReport = false, untrustedPrincipal = false, origin = "", fallbackPolicy = "", sudoSourceThreadKey = "", sudoScheduleId = "", questionThreadKey, scheduledQuestion = null, toolset = "", settingsThreadKey = "" }) {
-  // Fail closed before anything else: a run with no declared origin is a programming error, not a
-  // default-to-interactive.
-  if (!RUN_ORIGINS.includes(origin)) throw new Error(`runMessage requires a valid origin (got ${JSON.stringify(origin)}); one of: ${RUN_ORIGINS.join(", ")}`);
-  // The thread whose own settings (gateway/thread-settings.js) this run uses: its own, or — for a
-  // background agent and its continuation, which run on a synthetic `<thread>::agent-<id>` key —
-  // the source thread the daemon recorded. Never an unrelated thread.
-  const settingsKey = String(settingsThreadKey || threadKey || "");
-  if (settingsThreadKey && settingsThreadKey !== threadKey && !String(threadKey || "").startsWith(`${settingsThreadKey}::`)) {
-    throw new Error("A run's settings thread must be its own thread or the thread that launched it.");
-  }
-  // The HTTP run API principal (config/api-principal.js): its key is an ADMIN credential, but no
-  // person stands behind it. So it ranks as an admin (`rankUntrusted` stays false) while every
-  // PERSONAL lookup — grants, secrets, Composio tokens, the capability's principal — is
-  // withheld exactly as for an unauthenticated author. The same holds for the schedules and
-  // background work it owns, whose later runs carry it as their author.
-  const apiKeyPrincipal = isApiPrincipal(authorId);
-  const rankUntrusted = Boolean(untrustedPrincipal) && !apiKeyPrincipal;
-  if (apiKeyPrincipal) untrustedPrincipal = true;
-  assertRuntimeCanStart();
-  const entry = await getChannelEntry(channelId);
-  if (!entry) throw new Error(`channel ${channelId} is not registered`);
+// ── What a turn decides before its first attempt, in order ──────────────────────────────────────
+// Each entry is one stage of src/gateway/run-stages/: it takes the context the stages before it
+// built, adds its own facts, and may end the turn (a refusal result, or a throw). The ORDER of
+// this list is the order of a turn's checks and is safety-relevant: nothing is provisioned, minted,
+// spawned or billed before the product license admitted the turn, and the license is asked only
+// about a turn that passed the origin gate, the live authority re-check, the harness approval and
+// the channel's own budget. test/run-stages.test.ts pins the list; test/run-pre-attempt-refusals
+// pins what each refusal returns. The run slot is acquired after the last stage, in runMessageImpl.
+export const PRE_ATTEMPT_STAGES = Object.freeze([
+  originGate,                // a known origin and a settings thread that is the run's own, or throw
+  resolvePrincipal,          // the API principal, a daemon that may start runs, the channel entry
+  resolveEffectiveSettings,  // channel + template + grants + thread settings + per-run overrides; the author's CURRENT admin role
+  recheckSudoAuthority,      // the thread's, schedule's or question's sudo flag, honoured for a current admin only
+  selectLicense,             // the license and its pool: per-run override, thread pin, channel, gateway default
+  refuseUnauthorizedSudo,    // a sudo thread or schedule whose author is not (or no longer) authorized
+  resolveCompactSession,     // `/compact`: the existing session and its own license, or a refusal
+  substituteDisabledHarness, // a switched-off license: another one of its harness, another harness, or a refusal
+  admitChannelHarness,       // the channel's approved harnesses, asked about the thread's actual license
+  checkChannelBudget,        // the channel's monthly spending limit (asked again before every attempt)
+  admitProductLicense,       // REQUIRED: the product license (src/ee/limits.js); the last gate before any side effect
+  resolveRuntimeTarget,      // where the turn runs, and how a container run gets its Claude credential
+  provisionChannelFolder,    // the channel folder and its lockdown settings
+  resolveThreadSession,      // resume, mint or reset the session; settles which license runs
+  resolveModel,              // model and effort; tells the caller what the turn resolved to
+  resolveClaudeCredential,   // the Claude credential of the license that will run, or the remedy
+  carryThreadHistory,        // bring the thread's native history to the runtime this turn runs in
+  resolveRunEnvironment,     // environment secrets across the three scopes, behind the egress proxy
+  resolveIntegrations,       // Composio identities, the Make toolbox, custom MCP connections
+  resolvePosture,            // escalation, the admin unattended tier, the home guard, compiled confinement
+  recordRunConfig,           // the `run_config` event
+  prepareGrantArtifacts,     // the run's skills and its private settings copy
+  resolvePreambles,          // the memory catalog and the linked-workspace guide
+]);
 
-  // Subagent completion is enforced mechanically, not by instruction: the per-channel lockdown
-  // installs a Stop hook (folders.js → hooks/stop-subagents.mjs) that blocks a Claude turn from
-  // ending while background Agent/Task subagents are running; Codex's own orchestrator already
-  // joins subagents before a turn completes. Work meant to OUTLIVE the turn goes through the
-  // daemon's run_in_background / run_agent_in_background tools, which re-invoke the thread.
-  const turnText = String(text ?? "");
-  // Native commands must remain the entire prompt, including after durable boot recovery.
-  const nativeCompact = /^\/compact(?:\s|$)/.test(turnText);
-
-  // The channel tier is the assigned skill template's CURRENT skills plus the conversation's own
-  // additions (skills/templates.js) — resolved live, so a template edit reaches every follower.
-  // A code channel's policy, secrets, skills and folder are its ORIGIN channel's, re-projected
-  // at every spawn so a change there (a rotated secret, a narrowed access) reaches this run.
-  const channelMeta = withTemplateSkills(effectiveMeta(await syncCodeChannelMeta(entry.slug,
-    (await getChannelMeta(entry.slug)) ??
-      defaultChannelMeta({ channelId, name: entry.name, type: entry.type, isDM: entry.isDM })
-  )));
-
-  // Resolve the durable org+channel baseline separately from this run's trusted user tier. The
-  // HTTP run API authenticates only its API key; its caller-supplied Slack author id must never
-  // read a stored user record or inherit that person's grants.
-  // This thread's own settings: variables, MCP connections and skill/MCP additions. They never
-  // touch channelMeta (folder provisioning, mounts and policy keep reading the channel's).
-  const threadSettings = threadSettingsForRun(entry.slug, settingsKey);
-  const runGrants = await resolveRunAccessGrants({
-    organization: getOrgAccessGrants(),
-    channel: channelMeta,
-    thread: threadGrantTier(threadSettings),
-    authorId,
-    untrustedPrincipal,
-    loadUser: getUser,
-    lookupSkill: getSkill,
-  });
-  let meta = threadConnectionMeta({ ...channelMeta, ...runGrants.effective }, threadSettings.mcp);
-
-  // Per-run overrides (the HTTP run API can pass engine/model/effort/mode per request). Applied
-  // after effectiveMeta so they win over the channel/DM-template config, and before folder
-  // provisioning + the clean check so `mode:lean`→cleanMode is honored everywhere. `mode` expands
-  // to the capability flags.
-  //
-  // An override may only REDUCE capability, never introduce adminMode: like an admin's message, an
-  // API run works within the channel's configured mode, which only the channel's settings change.
-  const trustedAdminAuthor = apiKeyPrincipal || (!rankUntrusted && await isAdmin(authorId));
-  meta = authorModeMeta(meta, { isAdminAuthor: trustedAdminAuthor, untrustedPrincipal: rankUntrusted });
-  // What the channel's container is built from is the CHANNEL's posture, not this run's: a per-run
-  // `mode` only narrows tools. Resolving mounts from the overridden view dropped an Admin channel's
-  // operator-home grant for one API run, which changed the container's mounts — so it waited for
-  // every run inside, rebuilt it (killing detached jobs), and the next ordinary turn rebuilt it
-  // back. See the runtime resolution below.
-  const channelAdminMode = Boolean(meta.adminMode);
-  meta = applyRunOverrides(meta, overrides);
-
-  // Per-thread clean override (the "/clean" directive): this thread runs with channel-cleanMode
-  // semantics regardless of the channel's own mode. Resolved here (not just in the Slack layer)
-  // so folder provisioning, MCP config, and skills all see the same effective meta — and so
-  // scheduler/background/recovery turns that land in a clean thread stay clean too.
-  if (!meta.cleanMode && (await getThreadClean(entry.slug, threadKey))) meta = { ...meta, cleanMode: true };
-
-  // `/sudo` is sticky to one thread but authority is deliberately NOT sticky: an organization
-  // admin must still be an admin on every turn. Background agents may inherit the launching
-  // thread's flag through sudoSourceThreadKey, but the same author check applies.
-  const sudoKey = sudoSourceThreadKey || threadKey;
-  const sudoThread = Boolean(sudoKey && await getThreadSudo(entry.slug, sudoKey));
-  const sudoSchedule = Boolean(sudoScheduleId && await authorizedSudoSchedule({ id: sudoScheduleId, channelId, authorId, origin, untrustedPrincipal }));
-  const sudoQuestion = scheduledQuestion?.sourceSudo === true;
-  if ((sudoThread || sudoSchedule || sudoQuestion) && trustedAdminAuthor) meta = sudoModeMeta(meta);
-
-  // Engine: an explicit per-run API override is the most specific ask and beats everything
-  // (matching the model/effort override precedence below); otherwise the per-thread override (a
-  // "claude"/"codex" directive or the /model wizard's thread scope) wins, then the channel's
-  // engine, then the global default. For an EXISTING thread this is only the requested engine:
-  // the session's own engine can still outrank a channel/global value (see decideThreadEngine).
-  const threadEngine = overrides?.engine && ENGINES.includes(overrides.engine) ? "" : await getThreadEngine(entry.slug, threadKey);
-  const channelEngine = ENGINES.includes(meta.engine) ? meta.engine : "";
-  let engine = threadEngine || channelEngine || getEngine();
-  // The MORE licenses of that harness this turn may move to when the license fails
-  // (license-pool.js). A selection is one thing — a license and its alternatives — so the pool
-  // comes from the same level that named the license, never mixed across levels.
-  // A selection that names no further licenses moves through EVERY license of its harness this
-  // conversation may use ("any"): the enabled, approved, conversation-available ones, filtered live
-  // by licensePoolCandidates. An explicit list keeps its own order.
-  let licensePool = (overrides?.engine && ENGINES.includes(overrides.engine) ? readLicensePool(overrides.licensePool)
-    : threadEngine ? await getThreadLicensePool(entry.slug, threadKey)
-      : channelEngine ? readLicensePool(meta.licensePool) : getEnginePool()) || LICENSE_POOL_ANY;
-  // The harness that selection was made for. A turn that ends up on the OTHER harness (a thread
-  // continuing on the harness its session was born under, a switched-off harness substituted)
-  // runs without the pool: "any" would otherwise become every license of a harness nobody chose.
-  const selectionHarness = harnessOf(engine);
-  // Explicit = the ask names an engine for THIS thread/run specifically (per-run API override or
-  // per-thread directive/wizard). Channel/global values are defaults, not asks — an existing
-  // thread outranks them and keeps running on the engine its session was born under (see
-  // decideThreadEngine below).
-  let engineExplicit = Boolean(threadEngine || (overrides?.engine && ENGINES.includes(overrides.engine)));
-  // The same fact, captured BEFORE the disabled-harness substitution below can set the flag for
-  // its own reasons: did a PERSON name this harness for this thread/run? It decides whether
-  // automatic cross-engine failover is allowed to answer as the other harness (see below).
-  const enginePinnedByUser = engineExplicit;
-  // The selection a person pinned, before a resume below re-points the turn: a move this turn makes
-  // within it is recorded against THIS pin, so a later re-pick never inherits it.
-  const pinnedSelection = enginePinnedByUser ? { engine, pool: licensePool } : null;
-  // A pinned selection whose last turn MOVED to another of its licenses keeps that license's
-  // session: the harness did not change, so this is a resume, not a switch. Only a move recorded
-  // under this same pin counts; a person's re-pick starts on the license they picked
-  // (selection-session.ts).
-  if (engineExplicit && !presetSessionId && !forkSourceSessionId) {
-    const pinnedModel = [overrides?.model, await getThreadModel(entry.slug, threadKey)].find((m) => m && modelBelongsToEngine(m, engine)) || "";
-    const held = selectionSessionLicense({ slug: entry.slug, threadKey, engine, pool: licensePool, sessionEngine: await getSessionEngine(entry.slug, threadKey), meta: channelMeta, model: pinnedModel });
-    if (held) {
-      console.log(`[gateway] ${entry.slug}/${threadKey}: this thread's session belongs to ${held}, another license of its selection — continuing on ${held}`);
-      licensePool = poolAfterSessionMove({ engine, pool: licensePool, held, meta: channelMeta, model: pinnedModel });
-      engine = held;
-    }
-  }
-  const requestedEngine = engine;
-
-  // A sudo thread is admin-only even if the channel itself admits this author. Return a normal
-  // result instead of throwing: unattended delivery and non-Slack surfaces can present the same
-  // explicit denial without starting diagnosis or provisioning any runtime state.
-  if ((sudoThread && !trustedAdminAuthor) || (sudoScheduleId && !sudoSchedule) || (sudoQuestion && !trustedAdminAuthor)) {
-    await logEvent(sudoScheduleId ? "schedule_sudo_rejected" : "sudo_thread_message_rejected", {
-      channel: channelId, slug: entry.slug, author: authorId, threadKey: sudoKey, origin,
-      ...(sudoScheduleId ? { scheduleId: sudoScheduleId } : {}),
-    });
-    return {
-      slug: entry.slug,
-      cwd: "",
-      model: "",
-      engine,
-      content: sudoScheduleId ? "⛔ This sudo schedule is no longer authorized. Its creator must still be an organization admin and the task must remain enabled with sudo selected." : "⛔ This is a sudo thread. Only organization admins can send messages or run work here.",
-      accessRefused: true,
-      sudoThread,
-      sudoSchedule: Boolean(sudoScheduleId),
-      sessionId: null,
-      isNew: false,
-      usage: {},
-      costUSD: 0,
-      durationMs: 0,
-    };
-  }
-
-  // /compact operates only on the existing native history and exact login. Do this before
-  // disabled-engine substitution, provisioning or resolveSession (which can mint a new row).
-  let compactSession = null;
-  if (nativeCompact) {
-    const id = await getSession(entry.slug, threadKey);
-    const owner = await getSessionEngine(entry.slug, threadKey);
-    const effectiveEngine = engineExplicit ? engine : owner || engine;
-    const compactSupported = engineSupports(effectiveEngine, "compact");
-    const hasCompactSession = Boolean(id && !presetSessionId && !forkSourceSessionId && (!owner || owner === effectiveEngine));
-    const engineDisabled = compactSupported && hasCompactSession && !isEngineEnabled(effectiveEngine);
-    const refusal = !compactSupported
-      ? `${engineLabel(effectiveEngine)} doesn't support \`/compact\` — use \`/clear\` to start fresh, or open a new thread.`
-      : !hasCompactSession
-        ? "There is no existing session to compact for this thread. Send a normal message first, then use `/compact`."
-        : engineDisabled
-          ? `${engineLabel(effectiveEngine)} is disabled. Enable this session's license before using /compact.` : "";
-    if (refusal) return {
-      slug: entry.slug, cwd: "", model: "", engine: effectiveEngine, content: refusal,
-      engineRefused: engineDisabled,
-      sessionId: id || null, isNew: false, usage: {}, costUSD: 0, durationMs: 0,
-    };
-    compactSession = { sessionId: id, isNew: false, engine: owner || effectiveEngine,
-      runtime: JSON.stringify(await getSessionRuntime(entry.slug, threadKey)) };
-    engine = effectiveEngine;
-  }
-
-  // An admin turned this harness OFF in Settings. Every stored pointer to it — the global default,
-  // a channel override, a thread's own "/codex" directive — becomes stale the moment that switch
-  // flips, so substitute the first enabled engine rather than spawning a CLI that must not run.
-  // Marked EXPLICIT so an existing thread doesn't stick to the disabled engine's session: it gets
-  // a fresh session on the enabled harness with the thread transcript replayed into it.
-  // An explicit unapproved request is refused below, never substituted or announced as running.
-  if (!isEngineEnabled(engine) && (!enginePinnedByUser || isChannelEngineApproved(channelMeta, engine))) {
-    // Native session IDs belong to this exact harness/login. A queued or recovered fork must
-    // never hand its source ID to a substitute if the harness was disabled after preparation.
-    if (forkSourceSessionId || requireAdapter(engine).channelScoped) {
-      return {
-        slug: entry.slug, cwd: "", model: "", engine,
-        content: `${engineLabel(engine)} is disabled in gateway Settings. Enable it or select another harness for this thread.`,
-        sessionId: null, isNew: false, usage: {}, costUSD: 0, durationMs: 0, engineRefused: true,
-      };
-    }
-    // The selection's own other licenses first, then any license of the same harness — the
-    // conversation keeps its harness whenever one of its licenses can still run — then anything.
-    const usableHere = (id) => isChannelEngineApproved(channelMeta, id) && (!requireAdapter(id).channelScoped || channelMeta.codexAuthSource === "channel");
-    const enabledEngines = getEnabledEngines();
-    const sameHarnessSubstitute = licensePoolCandidates({ engine, pool: licensePool, meta: channelMeta })[0]
-      || enabledEngines.find(id => sameHarness(id, engine) && usableHere(id)) || "";
-    // A harness a PERSON pinned for this thread or run is never traded for the other one: with no
-    // license of that harness left to run on, the turn says so instead of being quietly answered
-    // by a harness nobody asked for. Channel and gateway defaults are not pins and keep moving.
-    if (!sameHarnessSubstitute && enginePinnedByUser) {
-      return {
-        slug: entry.slug, cwd: "", model: "", engine,
-        content: `${engineLabel(engine)} is disabled in gateway Settings and no other ${harnessLabel(harnessOf(engine))} license can run here. Enable it or select another harness for this thread.`,
-        sessionId: null, isNew: false, usage: {}, costUSD: 0, durationMs: 0, engineRefused: true,
-      };
-    }
-    const substitute = sameHarnessSubstitute || enabledEngines.find(usableHere) || "";
-    // An administrator-added license that is switched off never runs, even with nothing to run
-    // instead: the egress proxy no longer swaps its credential (egress/grants.js), so starting it
-    // would only fail on its first request with a sign-in error that names the wrong problem.
-    if (!substitute && isLicenseShapedId(engine)) {
-      return {
-        slug: entry.slug, cwd: "", model: "", engine,
-        content: `${engineLabel(engine)} is disabled in gateway Settings and nothing else is approved to run here. Enable it, or select another harness for this conversation.`,
-        sessionId: null, isNew: false, usage: {}, costUSD: 0, durationMs: 0, engineRefused: true,
-      };
-    }
-    if (substitute && substitute !== engine) {
-      console.warn(`[gateway] ${entry.slug}/${threadKey}: harness ${engine} is disabled in settings — running on ${substitute}`);
-      engine = substitute;
-      engineExplicit = true;
-    }
-  }
-
-  // Enforce the actual thread owner before provisioning or billing. An explicit request never
-  // silently becomes another harness, and an old session cannot retain a revoked approval.
-  const storedEngine = !presetSessionId && !engineExplicit ? await getSessionEngine(entry.slug, threadKey) : "";
-  const admittedEngine = enginePinnedByUser ? requestedEngine : storedEngine || engine;
-  if (!isChannelEngineApproved(channelMeta, admittedEngine)) {
-    let notice;
-    try { assertChannelEngineApproved(channelMeta, admittedEngine); } catch (error) { notice = error.message; }
-    return {
-      slug: entry.slug, cwd: "", model: "", engine: admittedEngine, content: notice,
-      engineRefused: true, channelEngineRefused: true, sessionId: null, isNew: false,
-      usage: {}, costUSD: 0, durationMs: 0,
-    };
-  }
-
-  await assertChannelBudget(channelId, entry.slug);
-
-  // ── License admission (src/ee/limits.js) ────────────────────────────────────────────────────
-  // The last gate before this turn has ANY side effect: the folder is not provisioned, no session
-  // is minted or reset, no engine is spawned, and nothing is billed. It sits here rather than
-  // beside the run-slot semaphore below on purpose — a refused turn should not queue for a slot it
-  // will never use, and it must not have provisioned a folder it will never run in.
-  //
-  // A refusal is NOT an error and NOT silence. It returns a normal-shaped result whose content is
-  // the notice, so every origin delivers it on the same path a real answer takes: the Slack
-  // pipeline posts it, deliverResult posts it for schedules/diagnosis/recovery, the background
-  // agent reports it, and the run API returns it. That is deliberately ONE message — routing a
-  // refusal through postNotice as well would double-post it in every one of those paths.
-  //
-  // The 80% warning rides on an ADMITTED turn: it is prefixed to the answer the user is already
-  // getting, the same way the cross-engine failover note is, so it costs no extra message and
-  // cannot be missed.
-  const admission = licenseAdmission({ conversationId: channelId, threadKey: admissionThreadKey, origin });
-  if (!admission.allowed) {
-    await logEvent("license_run_refused", {
-      channel: channelId,
-      slug: entry.slug,
-      author: authorId,
-      threadKey,
-      origin,
-      reason: admission.reason,
-      month: admission.month,
-      runs: admission.runs,
-      limits: admission.limits,
-    });
-    return {
-      slug: entry.slug,
-      cwd: "",
-      model: "",
-      engine,
-      content: admission.notice,
-      licenseRefused: true,
-      licenseReason: admission.reason,
-      licenseMonth: admission.month,
-      sessionId: null,
-      isNew: false,
-      usage: {},
-      costUSD: 0,
-      durationMs: 0,
-    };
-  }
-  const licenseWarning = admission.warning ? `${admission.warning}\n\n` : "";
-
-  // Durable provisioning gets only org+channel access grants. User additions ride in isolated
-  // run artifacts below; they must never rewrite the shared settings file or .claude/skills tree.
-  const provisionMeta = { ...channelMeta, ...runGrants.shared };
-
-  // ── Where this turn runs (src/runtimes/) ──────────────────────────────────────────────────
-  // Resolved ONCE, here, and handed to everything downstream: the folder generator (policy only —
-  // the container is the confinement), the MCP config builder (bridge vs stdio server), the engine
-  // runner (spawn/probe/signal), the artifact paths, and the session/status stamps. Nothing below
-  // asks "is this a container?" — it asks the target's declared capabilities.
-  //
-  // cleanMode is taken from the RUN meta on purpose — it changes the cwd the container mounts.
-  // Credentials follow the thread's admitted harness, including a retained session owner. The
-  // channel default can differ from it; never resolve a provider login from that default alone.
-  const runtimeEngine = enginePinnedByUser ? requestedEngine : storedEngine && isEngineEnabled(storedEngine) ? storedEngine : engine;
-  const target = runtimeResolver(entry.slug, {
-    ...meta,
-    engine: runtimeEngine,
-    codexHarness: codexHarnessFor(runtimeEngine),
-    ...(overrides ? { adminMode: Boolean(meta.adminMode || channelAdminMode) } : {}),
-  }, { isAdminAuthor: trustedAdminAuthor });
-  const isolatedRuntime = runtimeSupports(target, "isolated");
-  // The engine's own credential inside an isolated runtime: the container has no access to the
-  // daemon's Claude state dir, so a setup-token — or a relay of the resolved login's current access
-  // token, refreshed first — is what authenticates it (src/gateway/claude-token-relay.js).
-  // A third outcome carries no token at all: the daemon authenticates with its own ANTHROPIC_API_KEY,
-  // which already rides into the child through child-env.js's passthrough list.
-  //
-  // Resolved once per turn and memoized, because a cross-engine failover TO Claude needs the same
-  // token and must not pay for (or race) a second refresh.
+// The engine's own credential inside an isolated runtime: the container has no access to the
+// daemon's Claude state dir, so a setup-token — or a relay of the resolved login's current access
+// token, refreshed first — is what authenticates it (src/gateway/claude-token-relay.js).
+// A third outcome carries no token at all: the daemon authenticates with its own ANTHROPIC_API_KEY,
+// which already rides into the child through child-env.js's passthrough list.
+//
+// Resolved once per turn and memoized, because a cross-engine failover TO Claude needs the same
+// token and must not pay for (or race) a second refresh. Built by the runtime stage
+// (run-stages/runtime.ts) once the turn's target is known.
+function claudeCredentialResolver({ target, isolatedRuntime, channelId }) {
   let claudeRelayPromise = null;
   const claudeRelayOnce = () => (claudeRelayPromise ||= resolveContainerClaudeToken());
   // Fail closed: inside a container there is no other way in, so no token is a configuration
@@ -1081,298 +777,51 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       details: { runtimeCredential: true, runtime: target.backend, engine: forEngine },
     });
   };
-  // Resolved AFTER the session decides which harness actually runs this turn (below): the engine
-  // here is still the channel's, and a thread that stays on Claude while its channel moved to Codex
-  // would otherwise spawn Claude with no token at all — inside a container that is "Not logged in"
-  // (live, 2026-09-03: a Codex channel whose thread had started on Claude).
-  // The stamp a session row carries so /status and /resume can name the environment it was minted
-  // in. Host rows read "host"; a container row remembers the image and the create-time
-  // fingerprint, so a recreated container is visibly a different environment. The history mode is
-  // a fact about the harness that OWNS the row, so the stamp is computed per save with that
-  // harness: a thread that stays on Codex while the channel default moved to a harness without
-  // shared history (Codex EU) must still be stamped — and reset — as a shared Codex session, or
-  // the next turn resumes a session whose rollout the shared mount now hides (2026-11-12).
-  const sharesChannelHistory = (engineId) => targetSharesChannelHistory(target, engineId);
-  const runtimeStampFor = (engineId) => sessionRuntimeStamp(target, engineId);
-  // What the live surfaces need to say "this turn is running in a container": the heartbeat row's
-  // suffix, the reply footer's image tag, the dashboard's active-run record. A declared capability
-  // rather than a backend id, so no display layer has to know what backends exist.
-  const runtimeSignal = Object.freeze({
-    runtime: target.backend,
-    isolated: isolatedRuntime,
-    container: target.container?.name || "",
-    image: target.container?.image || "",
+  return { claudeRelayOnce, claudeCredentialFor };
+}
+
+// The orchestrator's own helpers the stages call. Handed over instead of imported there, so no
+// stage file imports this module.
+const runSeams = () => ({
+  assertRuntimeCanStart, resolveRuntime: runtimeResolver, applyRunOverrides, decideThreadEngine,
+  mayEscalate, adminUnattendedTier, homeGuardRequired, egressLabel, parseTimeoutMs, progressReportIsVisible,
+  claudeCredentialResolver, warmupNoticeMs: RUNTIME_WARMUP_NOTICE_MS,
+});
+
+async function runMessageImpl({ channelId, authorId, workspaceId = "", text, threadKey, admissionThreadKey = threadKey, attachments = [], signal = null, onDelta, onEvent, onRuntimeResolved, onForkSessionResolved, sessionId: presetSessionId = "", forkSourceSessionId = "", getForkFallbackContext = null, overrides = null, getFallbackContext = null, preferCold = false, progressReport = false, untrustedPrincipal = false, origin = "", fallbackPolicy = "", sudoSourceThreadKey = "", sudoScheduleId = "", questionThreadKey, scheduledQuestion = null, toolset = "", settingsThreadKey = "" }) {
+  // Everything before the first attempt: PRE_ATTEMPT_STAGES above, in that order.
+  const prepared = await runPreAttemptStages(PRE_ATTEMPT_STAGES, {
+    channelId, authorId, workspaceId, text, threadKey, admissionThreadKey, attachments, signal, onDelta, onEvent,
+    onRuntimeResolved, onForkSessionResolved, presetSessionId, forkSourceSessionId, getForkFallbackContext, overrides,
+    getFallbackContext, preferCold, progressReport, untrustedPrincipal, origin, fallbackPolicy, sudoSourceThreadKey,
+    sudoScheduleId, questionThreadKey, scheduledQuestion, toolset, settingsThreadKey,
+    seams: runSeams(),
   });
+  if ("refused" in prepared) return prepared.refused;
+  const {
+    settingsKey, entry, turnText, nativeCompact, channelMeta, meta, sudoSchedule, sudoQuestion,
+    engine, licensePool, selectionHarness, enginePinnedByUser, pinnedSelection,
+    target, isolatedRuntime, claudeRelayOnce, claudeCredentialFor, sharesChannelHistory, runtimeStampFor, runtimeSignal, cwd,
+    sessionId, isNew, sessionEngine, switchedEngine, sessionGen, threadModel, gatewayDefaultModel, effortForModel,
+    mintedThisTurn, heldCredentialError, claudeOauthToken, claudeTokenFp,
+    clean, channelEnv, channelEnvFp, channelCredentialsPrefix, browserNamespace, outputSecrets,
+    composio, composioUserToken, composioToken, composioUserEndpoint, composioEndpoint, makeToolboxUrl, makeToolboxKey,
+    customMcps, composioIdentityPrefix, gatewayFsRoot, gatewayWorkspaceRoot, mcpRuntimeInput, progressReportEnabled,
+    dangerouslySkip, timeoutMs, maxSilenceMs, permissionPromptTool, adapter, codexWritable, codexAutoApprove, confinement,
+    grantArtifacts, runSettingsFile, grantFingerprint, memoryPrefix, linkedGuidePrefix,
+  } = prepared.context;
+  // The two request facts a stage may have replaced, and the two the attempt loop still changes.
+  ({ untrustedPrincipal, forkSourceSessionId } = prepared.context);
+  let { model, runWarning } = prepared.context;
 
-  const { cwd, settingsFile, adminSettingsFile } = await ensureChannelFolder(entry.slug, provisionMeta, { runMeta: meta, target });
-  // A caller may pre-mint the session id (the HTTP run API does, so it can hand back a resume
-  // command before the run finishes). Treat it as a NEW session — Claude then CREATES it via
-  // --session-id instead of trying to resume a non-existent id — and persist it so later turns in
-  // this thread resume the same conversation. Only pass this for a brand-new threadKey.
-  // `sessionEngine` = the harness that owns the resolved session ("" for a pre-v4/legacy row, or a
-  // brand-new one which is stamped with `engine` on mint). A new/preset session already runs under
-  // `engine`, so default to it and only learn otherwise from an EXISTING row below.
-  let sessionId, isNew, sessionEngine = engine, switchedEngine = false, sessionRuntime = "";
-  // A /clear (or stop) that landed while the folder was being provisioned already terminalized
-  // this turn — bail BEFORE touching the session table, or resolveSession's mint would put a live
-  // (never-created) session id straight back on the thread the user just cleared.
-  if (signal?.aborted) throw Object.assign(new Error("Run aborted before it started"), { name: "AbortError" });
-  // /clear guard: capture the thread's clear-generation before the first session write. Every
-  // later save/reset in this turn carries it, so a /clear that lands mid-run leaves a durable
-  // tombstone — this run's late unwind (a subprocess that finished at the kill, a resume-heal
-  // re-mint, the Codex-fallback save) is silently dropped instead of resurrecting the session.
-  const sessionGen = sessionGeneration(entry.slug, threadKey);
-  // Adopt successful fallback sessions written by older gateway versions. Those versions kept
-  // the answer under a suffixed key and retried the limited engine on the next message. A user's
-  // explicit thread/runtime choice still wins, including a thread-scoped model selection.
-  if (!nativeCompact && !presetSessionId && !engineExplicit) {
-    const previousEngine = await getSessionEngine(entry.slug, threadKey);
-    const legacyFallback = fallbackTargets(previousEngine).find(id => isEngineEnabled(id) && isChannelEngineApproved(channelMeta, id));
-    const pinnedModel = await getThreadModel(entry.slug, threadKey);
-    if (legacyFallback && (!pinnedModel || !modelBelongsToEngine(pinnedModel, previousEngine))) {
-      await promoteFallbackSession(entry.slug, threadKey, legacyFallback, "", sessionGen);
-    }
-  }
-  if (presetSessionId) {
-    await saveSession(entry.slug, threadKey, presetSessionId, engine, sessionGen, runtimeStampFor(engine));
-    sessionId = presetSessionId;
-    isNew = true;
-  } else {
-    ({ sessionId, isNew, engine: sessionEngine, runtime: sessionRuntime } = compactSession || await resolveSession(entry.slug, threadKey, engine, runtimeStampFor(engine)));
-    if (!isNew && target.backend === "container" && target.runtimeScope) {
-      let prior = null;
-      try { prior = JSON.parse(sessionRuntime); } catch { /* legacy unclassified state */ }
-      const previousScope = prior?.scope || "admin";
-      // The harness that will actually resume this row: a mere channel/global default change does
-      // not move an existing thread (decideThreadEngine below), so the history-mode question is
-      // asked of the row's OWN engine, never of the channel default.
-      const resumingEngine = !engineExplicit && sessionEngine ? sessionEngine : engine;
-      const sharesHistory = sharesChannelHistory(resumingEngine);
-      const sharedSource = sharesHistory && prior?.backend === "container"
-        && (prior.history === "channel-v1" || prior.scope === "project");
-      const historyChanged = sharesHistory && !sharedSource;
-      if (previousScope !== target.runtimeScope || historyChanged) {
-        abortPooled(`${entry.slug}::${threadKey}`);
-      }
-      if ((previousScope !== target.runtimeScope || historyChanged) && !sharedSource) {
-        if (nativeCompact) throw new Error("This thread has no session in the current runtime. Send a normal message first, then use /compact.");
-        if (!engineExplicit && sessionEngine && isEngineEnabled(sessionEngine)) engine = sessionEngine;
-        sessionId = await resetSession(entry.slug, threadKey, engine, sessionGen, runtimeStampFor(engine));
-        isNew = true;
-        switchedEngine = true; // replay the chat-visible context, never privileged native state
-        forkSourceSessionId = "";
-      }
-    }
-    // A recovering fork may have a provisional row from before the engine announced its child id.
-    // Its first attempt must fork the source, never resume that uncreated provisional id.
-    if (forkSourceSessionId) isNew = true;
-    // The stored session was minted by a DIFFERENT engine than the one this turn resolved to.
-    // A session id is engine-specific — Claude can't resume a Codex thread_id and vice-versa — so a
-    // cross-engine resume is never attempted. Which side wins is decideThreadEngine's call: an
-    // explicit per-thread/per-run ask switches (fresh session under the new engine, thread
-    // transcript replayed into it below); a mere channel/global harness change does NOT — the
-    // thread sticks to its own engine and resumes normally. Pre-v4 rows (engine '') are treated as
-    // a match and left to the resume-not-found safety net below (then back-filled on success).
-    // An administrator's "Make default" (default-license.ts) moves every thread that follows the
-    // gateway default onto the new license once, as if this thread had been re-picked: the
-    // thread's pending move is honoured only while nothing above the default names a license.
-    const followsDefault = !threadEngine && !channelEngine && !(overrides?.engine && ENGINES.includes(overrides.engine));
-    const followDefault = followsDefault && !nativeCompact ? takeFollowDefault(entry.slug, threadKey) : "";
-    const picked = decideThreadEngine({ requested: engine, sessionEngine, isNew, explicit: engineExplicit || (Boolean(followDefault) && followDefault === engine) });
-    if (picked.switch) {
-      if (nativeCompact) throw new Error("Compaction cannot switch this thread to a different session. Send a normal message first, then use /compact.");
-      // Evict any warm process still bound to the old session id first, so the new --session-id
-      // actually takes effect (the pool fingerprints on config, not the session id).
-      console.warn(`[gateway] ${entry.slug}/${threadKey}: harness switched ${sessionEngine}→${engine} — starting a fresh ${engine} session`);
-      abortPooled(`${entry.slug}::${threadKey}`);
-      sessionId = await resetSession(entry.slug, threadKey, engine, sessionGen, runtimeStampFor(engine));
-      isNew = true;
-      switchedEngine = true;
-    } else if (picked.engine !== engine) {
-      console.log(`[gateway] ${entry.slug}/${threadKey}: channel harness is ${engine} but this thread started on ${picked.engine} — continuing on ${picked.engine}`);
-      engine = picked.engine;
-    }
-  }
-
-  // Model/effort precedence: per-thread override (the /model wizard's "just this thread" scope) →
-  // channel/DM-template override → the gateway-wide default for this engine (Settings) → "" (no
-  // --model flag, the CLI's own default). The gateway default keeps runs pinned even when the
-  // admin's interactive terminal `/model` changes the CLI default. An explicit per-run API
-  // override (already merged into meta above) beats the thread override — it's the most specific
-  // ask — so the thread values are skipped when one was passed.
-  const [threadModel, threadEffort, threadSkillModel] = await Promise.all([
-    overrides?.model ? "" : getThreadModel(entry.slug, threadKey),
-    // Optional API fields may be undefined/null; they inherit the thread pin. A queued
-    // shortcut's explicit empty string instead snapshots clearing that pin.
-    overrides?.effort != null ? "" : getThreadEffort(entry.slug, threadKey),
-    // A skill's preferred model that took this thread over earlier (skill-runtime.js): below the
-    // person's pin, above the channel default, and never a pin itself (see modelPinnedByUser).
-    overrides?.model ? "" : getThreadSkillModel(entry.slug, threadKey),
-  ]);
-  // Spawn-time compatibility gate: whichever layer produced a value (thread override, channel
-  // meta, template overlay, a stale legacy write), a model/effort that belongs to the OTHER
-  // harness must never reach the CLI flags — it would break every turn. The first candidate in
-  // precedence order that actually belongs to this engine wins; none → "" (the CLI's own default).
-  const gatewayDefaultModel = getDefaultModel(engine);
-  let model = [threadModel, threadSkillModel, meta.model, gatewayDefaultModel].find((m) => m && modelBelongsToEngine(m, engine)) || "";
-  const gatewayDefaultEffort = getDefaultEffort(engine);
-  const effortForModel = (selectedModel) => [threadEffort, meta.effort, gatewayDefaultEffort]
-    .find((e) => e && effortBelongsToModel(e, engine, selectedModel)) || fallbackEffortFor(engine, selectedModel);
-  // Status/dashboard lifecycle signal: the turn's engine and model are final once the thread's
-  // engine is decided, so announce them NOW, before the Claude relay, the egress grants and the MCP
-  // assembly below (several seconds on a cold container) — the native status line must carry the
-  // configured model from its first write (SLK-205), not a generic label until the spawn. A later
-  // failover, license move or session swap re-labels through its own emission. Best-effort so a
-  // display-layer callback can never prevent an engine run.
-  try { onRuntimeResolved?.({ engine, model, effort: effortForModel(model), ...runtimeSignal }); } catch { /* non-fatal */ }
-
-  // A row THIS turn minted carries its harness stamp before anything has run. If the turn dies
-  // before its engine process ever starts, the stamp must not outlive it — see dropMintedSession.
-  // `engineStarted` flips at the spawn; the two pre-spawn gates (the Claude relay just below, and
-  // the backend credential/warm-up inside the main try) are what this exists for.
-  const mintedThisTurn = isNew && !presetSessionId;
+  // A turn that dies before its engine process ever starts must not leave the session row it
+  // minted behind (run-stages/session.ts). `engineStarted` flips at the spawn.
   let engineStarted = false;
   const dropUnusedSession = async () => {
     if (!mintedThisTurn || engineStarted) return;
-    try {
-      if (await dropMintedSession(entry.slug, threadKey, sessionId)) {
-        console.log(`[gateway] ${entry.slug}/${threadKey}: dropped the ${engine} session minted for a turn that never started`);
-      }
-    } catch (e) {
-      console.warn(`[gateway] ${entry.slug}/${threadKey}: could not drop the unused session: ${e?.message || e}`);
-    }
+    await dropMintedTurnSession({ slug: entry.slug, threadKey, sessionId, engine });
   };
 
-  // The Claude credential for the harness that will actually run — settled only now (see above).
-  let claudeRelay;
-  // A sign-in this turn's license does not have, found before the selection's other licenses are
-  // known. It is held until they are (the credential gate inside the main try): a selection with
-  // another license of this harness hands the turn to it instead of ending here.
-  let heldCredentialError = null;
-  try {
-    claudeRelay = await claudeCredentialFor(engine);
-  } catch (error) {
-    // This relay gate precedes model resolution and the main run try. Preserve a person's
-    // engine/model pin for the reply without reclassifying configuration as provider failure.
-    if (error?.details?.runtimeCredential) {
-      const requestedModel = overrides?.model || await getThreadModel(entry.slug, threadKey);
-      const pinnedModel = requestedModel && modelBelongsToEngine(requestedModel, engine) ? requestedModel : "";
-      if (enginePinnedByUser || pinnedModel) {
-        error.details = { ...error.details, runtimePinned: true, pinnedEngine: engine, pinnedModel };
-      }
-      const poolWaiting = nativeCompact ? [] : licensePoolCandidates({ engine, pool: harnessOf(engine) === selectionHarness ? licensePool : "", meta: channelMeta, model: pinnedModel });
-      if (poolWaiting.length) heldCredentialError = error;
-    }
-    if (!heldCredentialError) {
-      await dropUnusedSession();
-      throw error;
-    }
-  }
-  const claudeOauthToken = claudeRelay?.token || "";
-  // What the warm pool keys on: the login's SOURCE and the expiry of the token this turn was
-  // handed, never the token text. A refresh moves the expiry, which retires a warm process still
-  // holding the old token — it cannot refresh one itself, an env token has no refresh half.
-  const claudeTokenFp = claudeTokenFingerprint(claudeRelay);
-
-  // ── The thread's engine history follows it across runtime backends ────────────────────────────
-  // The session row names WHERE the newest copy of this thread's engine-native history lives. When
-  // that is not where this turn is about to run — the channel was containerized, or moved back to
-  // the host — the resume would find nothing and the turn would be HEALED instead: a fresh session
-  // with the chat transcript replayed, losing compactions, tool results and subagent transcripts.
-  // So the files are carried across first, lazily and per session. Only for a resume: a new, preset
-  // or engine-switched session has no history to carry. Never fatal — every failure inside falls
-  // back to the heal that was already there. See gateway/session-carry.js.
-  let sessionCarried = "";
-  if (!presetSessionId && !isNew && !switchedEngine) {
-    // Reading the other environment can mean a cold container start, and this is before the turn's
-    // own warm-up notice is armed. A wait nobody can see is the failure mode the heartbeat rules
-    // exist to prevent, so it gets the same "only once it is actually slow" line.
-    const carryTimer = setTimeout(() => {
-      try {
-        onEvent?.({ kind: "notice", scope: "gateway", text: "Bringing this thread's history across to the new runtime…" });
-      } catch { /* a status callback must never block a run */ }
-    }, RUNTIME_WARMUP_NOTICE_MS);
-    carryTimer.unref?.();
-    let carried = null;
-    try {
-      carried = await carrySession({
-        engine, sessionId, cwd, storedRuntime: sessionRuntime, target, slug: entry.slug, threadKey, signal,
-        announce: (text) => {
-          try { onEvent?.({ kind: "notice", scope: "gateway", text }); } catch { /* best-effort progress */ }
-        },
-      });
-    } finally {
-      clearTimeout(carryTimer);
-    }
-    sessionCarried = carried?.direction || "";
-    if (sessionCarried) {
-      // Re-stamp the row NOW, not at the end of the turn. A Claude resume that goes well writes
-      // nothing back to the session table (only a self-minting engine, a heal or a legacy back-fill
-      // does), so a row left saying "host" would make the NEXT turn carry the stale host copy back
-      // over the container copy this turn is about to extend — losing exactly the history the carry
-      // exists to preserve. `sessionEngine` keeps the row's own engine label untouched; the /clear
-      // generation guard still applies, so a clear that lands mid-run wins.
-      await saveSession(entry.slug, threadKey, sessionId, sessionEngine, sessionGen, runtimeStampFor(sessionEngine));
-    }
-  }
-
-  // Clean mode: run bare — inject NO MCP servers (not even the gateway control server), no
-  // personal/shared Composio and Skills tokens, and strip the skills-favorites block. The goal is to load
-  // as close to the model's base prompt as possible (no MCP tool schemas, no skills catalog).
-  const clean = Boolean(meta.cleanMode);
-  const userSkills = clean ? [] : userOnlySkillGrants(runGrants);
-
-  // The environment secrets this turn runs with, across all three scopes (config/scoped-env.js):
-  // the ORGANIZATION's shared credentials, the AUTHOR's own, and the CHANNEL's per-project CLI
-  // logins — merged most-specific-last, so the channel's own account is never displaced by a
-  // personal one. Resolved once per turn and handed to the engine as process environment, not a
-  // project .env or another channel's credentials. Clean mode runs bare, so it gets none, for the
-  // same reason it gets no MCP servers and no Composio tokens. A resolve FAILURE throws: a turn
-  // that quietly ran without the credential looks like a deploy that did nothing.
-  //
-  // untrustedPrincipal withholds the PERSONAL scope only: the HTTP run API authenticates its key,
-  // not the author it names, so that caller must not be able to borrow someone's personal token by
-  // naming them. The organization and channel scopes are not identity claims and still apply.
-  //
-  // Egress (src/gateway/egress/grants.js): when the proxy is this container's network, every name
-  // with a swap rule arrives as its PLACEHOLDER — stable per key, swapped for the live value only
-  // on its declared hosts — and a name without one arrives raw and is flagged unprotected (or is
-  // withheld under egressSecretsStrict). `redactionValues` carries hidden values AND this run's
-  // placeholders for the redactor.
-  const egressRunEnv = await resolveEgressRunEnv({
-    meta, channelId, authorId, untrustedPrincipal, clean, target,
-    thread: { key: settingsKey, env: threadSettings.secrets.env, removed: threadSettings.secrets.removed },
-  });
-  const { env: resolvedRunEnv, scopes: runEnvScopes } = egressRunEnv;
-  const channelEnv = safeSpawnEnv(resolvedRunEnv);
-  // The warm pool keys on this digest, so it must cover every scope: without the personal values
-  // in it, a process started for one author would be reused for the next message in the thread —
-  // still holding the first author's secrets. (A placeholder is stable per key, so a rotation
-  // behind one no longer retires the warm process — it does not need to: the proxy swaps live.)
-  const channelEnvFp = channelEnvFingerprint(channelEnv);
-  const channelCredentialsPrefix = channelCredentialsPreamble(channelEnv, {
-    clean, scopes: runEnvScopes,
-    placeholders: egressRunEnv.placeholders, hosts: egressRunEnv.hosts,
-    unprotected: egressRunEnv.unprotected, withheld: egressRunEnv.withheld, approval: egressRunEnv.approval || [],
-    personalPaused: egressRunEnv.personalPaused,
-    threadWithheld: egressRunEnv.threadWithheld, threadPaused: egressRunEnv.threadPaused,
-  });
-  // Which browser daemon this channel's browser MCP server attaches to. Unconditional — clean
-  // mode included: it injects no MCP servers, but the isolation must not depend on that staying
-  // true, and a namespace costs nothing when nothing reads it. See gateway/browser-env.js.
-  const browserNamespace = browserNamespaceFor({ platform: meta.platform, slug: entry.slug });
-  // Write-only in the UI is not write-only at runtime — the agent can read its own environment and
-  // a failing CLI will echo a token into its error line. Redact the values out of everything this
-  // turn says, in the stream (holdback, so a value split across two deltas still matches) and in
-  // the final content. Both must use the same values or finalize()'s streamed-prefix check breaks.
-  // Hidden real values and every placeholder the run holds (a hidden secret reads [REDACTED] in
-  // whichever form the process saw it; redact.js also masks any other `cgph_` core, e.g. an engine
-  // relay token); readable variables remain shareable in output.
-  const outputSecrets = [...new Set([
-    ...egressRunEnv.redactionValues,
-    ...serviceSecretValues(),
-    getPerplexityResearchConfig().sessionToken,
-  ])];
   // Resolve integration credentials before constructing the streaming holdback. No engine has
   // started yet, so all values passed to either primary or fallback are covered from its first byte.
   let deltaRedactor;
@@ -1381,7 +830,6 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     const safe = deltaRedactor.push(text);
     if (safe) onDelta(safe);
   };
-  const progressReportEnabled = progressReportIsVisible({ progressReport, clean });
   // Native `/loop` pacing (see engines/loop-wakeup.js). The harness's wakeup/cron timers cannot
   // outlive this process, so the daemon reads the model's LAST pacing decision off the stream and
   // hands it to the caller on the result; whoever owns a thread to post into decides whether to
@@ -1431,38 +879,6 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     }
   };
 
-  // Composio exposes TWO independent identities: active author (`composio-user`) plus the agent's
-  // own account (`composio-agent`, backed by the channel token only). Personal mode resolves the saved user and channel tokens; SDK mode
-  // resolves stable user/channel identities into per-thread sessions. Stored personal-mode tokens
-  // are never mutated when SDK mode is active. Clean mode injects none.
-  const {
-    userIdentity, composio, composioUserToken, composioToken, composioUserEndpoint, composioEndpoint, emailSecrets = [],
-    makeToolboxUrl, makeToolboxKey, customMcps, composioIdentityPrefix,
-  } = await resolveRunIntegrations({ meta, channelId, authorId, threadKey, workspaceId, clean, untrustedPrincipal });
-  const authorIsAdmin = userIdentity.isAdmin || apiKeyPrincipal;
-  outputSecrets.push(composioUserToken, composioToken, makeToolboxKey, ...customMcpTokens(customMcps), ...emailSecrets);
-  // Engine homes are deliberately isolated. Resolve these once in the daemon and carry them into
-  // the gateway MCP instead of letting its subprocess derive paths from the disposable HOME.
-  const gatewayFsRoot = allowedFsRoot();
-  const gatewayWorkspaceRoot = workspaceRoot();
-  // Clean mode passes an EMPTY mcp config (with --strict below) so global servers are replaced by
-  // nothing; otherwise build the per-run config (gateway + available token-backed integrations).
-  const mcpRuntimeInput = {
-    clean,
-    composioUserEndpoint, composioEndpoint, composioUserToken, composioToken,
-    makeToolboxUrl, makeToolboxKey, customMcps,
-    channelId, slug: entry.slug, authorId, threadKey, admissionThreadKey, origin,
-    // Signed into the capability only when it differs, so a background launch from this run
-    // resolves THIS settings thread and no other (gateway-server.js, background.js).
-    ...(settingsKey !== threadKey ? { settingsThreadKey: settingsKey } : {}),
-    questionThreadKey, sudoSchedule: sudoSchedule || sudoQuestion,
-    progressReport: progressReportEnabled,
-    principalTrusted: !untrustedPrincipal,
-    gatewayFsRoot, gatewayWorkspaceRoot,
-    // A caller-chosen REDUCED gateway tool surface (gateway-server.js toolsets); blank is "full".
-    // Signed into the capability, so a run can never widen it from its own environment.
-    toolset,
-  };
   // Minted LAZILY — after the run slot is admitted, never here. The gateway capability is a signed
   // grant with a six-hour TTL, and the queue ahead of this turn is unbounded: a turn parked behind
   // a long-running background job used to spawn on a claim that had already aged out, so its first
@@ -1521,109 +937,6 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // even when the channel selects optional servers; Clean supplies an empty payload.
   const strictMcp = true;
 
-  const dangerouslySkip = mayEscalate({ meta, isAdminAuthor: authorIsAdmin, untrustedPrincipal: rankUntrusted, origin, sudoSchedule });
-  // Admin outranks auto: a non-escalated run whose STORED author is an admin in an adminMode
-  // channel runs at the AUTO tier (writable work folder, auto-approved permission prompts)
-  // instead of the read floor. This covers every daemon origin — background agents, their
-  // continuations, schedules, recovery — which used to complete read-only in admin channels and
-  // silently do nothing. Ordinary unattended work remains capped at auto; an explicitly approved
-  // sudo task is the separately validated exception and already has dangerouslySkip above.
-  const adminUnattended = adminUnattendedTier({ meta, isAdminAuthor: authorIsAdmin, untrustedPrincipal: rankUntrusted, dangerouslySkip });
-  if (adminUnattended) meta = { ...meta, autoMode: true };
-  // The bypass allowance rides per-spawn: only an escalated run gets the settings variant that
-  // honors --dangerously-skip-permissions; the shared channel settings file always hard-disables
-  // it, so a non-admin run (even in an adminMode channel) can never be escalated by the file.
-  //
-  // Home guard (CTR-30): while this channel's container mounts the operator home, the mount is
-  // read-write for EVERY process in it, so a run that is not an admin author's — a member's turn,
-  // a guest's, their background agents — is held to reading: Claude gets home-guard settings
-  // (shell and file writes denied, not asked — see folders.js buildSettings), Codex its read-only
-  // sandbox with no auto-approved escalation.
-  const homeGuarded = homeGuardRequired({ target, dangerouslySkip, adminUnattended });
-  const sharedRunSettingsFile = dangerouslySkip && adminSettingsFile ? adminSettingsFile : settingsFile;
-
-  // The compatibility gate above DROPS a model of the other harness, which is right for a stored
-  // value nobody is waiting on. A run API caller named this model for this one run: answering it
-  // with a different model would look like success, so the job fails with the reason instead. The
-  // API refuses the same thing at admission whenever the license is already known there; this is
-  // the reused conversation, whose license is only known now.
-  if (origin === "api_foreground") {
-    const unserved = unservedModelReason(overrides?.model, engine);
-    if (unserved) throw new Error(`${unserved} Name the license that serves it in \`harness\`, or omit \`model\`.`);
-  }
-  const timeoutMs = parseTimeoutMs(process.env.COMMAND_TIMEOUT);
-  // How long a turn may stay SILENT in total before we treat it as wedged. COMMAND_TIMEOUT is now
-  // only how often a quiet turn REPORTS itself (see engines/watchdog.js); this is the give-up
-  // point. Defaults to 3 quiet windows.
-  const maxSilenceMs = process.env.CG_MAX_SILENCE ? parseTimeoutMs(process.env.CG_MAX_SILENCE) : timeoutMs * DEFAULT_SILENCE_WINDOWS;
-  // Non-bypass runs route permission prompts to our MCP tool, which surfaces Slack approval
-  // buttons (Claude only; Codex has its own approval model). With dangerouslySkip there are no
-  // prompts to route. Clean mode has no gateway MCP server, so the tool can't exist — non-allowlisted
-  // tools are simply denied headless (only the lockdown's allow-list + admin bypass apply).
-  const permissionPromptTool = dangerouslySkip || clean ? "" : "mcp__gateway__permission_prompt";
-  // Compile intent into the selected engine's real confinement. Both Claude and Codex receive the
-  // exact same normalized admin allowlist; each adapter must either enforce it inside the
-  // container or fail closed before spawning.
-  const adapter = requireAdapter(engine);
-  assertUserSkillOverlaySupported(adapter, userSkills);
-  const codexWritable = !homeGuarded && Boolean(meta.allowBash || meta.autoMode);
-  const confinement = adapter.compileConfinement({ allowNetwork: Boolean(meta.allowNetwork), writable: codexWritable });
-  const networkPolicy = confinement.network;
-  if (!confinement.supported) {
-    throw new Error(`${confinement.reason}. Turn network off or switch this thread to an engine that supports this policy.`);
-  }
-  const codexNetwork = networkPolicy.mode !== "off";
-  const codexAutoApprove = !homeGuarded && Boolean(meta.autoMode);
-
-  await logEvent("run_config", {
-    channel: channelId,
-    author: authorId,
-    slug: entry.slug,
-    threadKey,
-    origin,
-    engine,
-    model,
-    // WHERE it ran, and why that backend was chosen — the first question of any container
-    // incident, and the only record of it once the turn is over.
-    runtime: target.backend,
-    runtimeReason: target.reason,
-    // Only present when this turn's resume was preceded by a carry-over — the record that a
-    // backend change did NOT cost the thread its engine history.
-    ...(sessionCarried ? { sessionCarried } : {}),
-    sessionEngine,
-    isNewSession: isNew,
-    clean,
-    adminMode: Boolean(meta.adminMode),
-    sudoThread,
-    sudoSchedule,
-    autoMode: Boolean(meta.autoMode),
-    allowBash: Boolean(meta.allowBash),
-    allowNetwork: Boolean(meta.allowNetwork),
-    // Present only when this run was held read-only because the container mounts the operator home.
-    ...(homeGuarded ? { homeGuard: true } : {}),
-    networkPolicy: networkPolicy.mode,
-    // Whether that mode was a real boundary for THIS turn: true when the egress proxy is the
-    // container's only network; false for the legacy bridge mode, a raw-socket channel or a sudo
-    // host turn — where the compiled mode is only what the engines are TOLD. Recorded next to the
-    // mode so an operator reading `run_config` after an incident cannot mistake one for the other.
-    networkEnforced: networkEnforcedFor(target),
-    egress: egressLabel(target, isolatedRuntime),
-    ...(egressRunEnv.unprotected.length ? { egressUnprotected: egressRunEnv.unprotected } : {}),
-    ...(egressRunEnv.withheld.length ? { egressWithheld: egressRunEnv.withheld } : {}),
-    dangerouslySkip,
-    adminUnattended,
-    codexWritable,
-    codexNetwork,
-    codexAutoApprove,
-    composioMode: composio.mode,
-    progressReport: progressReportEnabled,
-    allowedMcpCount: clean ? 0 : (Array.isArray(meta.allowedMcps) ? meta.allowedMcps.length : 0),
-    composioUser: composio.user.source,
-    composio: composio.shared.source,
-    makeToolbox: Boolean(makeToolboxUrl && makeToolboxKey),
-    customMcps: Object.keys(customMcps),
-  });
-
   // Tokens must never ride on argv — `ps` can read a process's args for its whole life (minutes,
   // for a warm session). The per-run MCP config (which embeds the author's tokens) is written to a
   // 0600 file and --mcp-config gets the PATH; the CLI reads it once at spawn, so deleting the
@@ -1656,62 +969,6 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   };
   let mcpConfigFile = "";
 
-  // Every Claude run gets a private settings copy because its explicit skill plugin lives under
-  // the otherwise read-denied runtime root and needs one narrow read allowance.
-  //
-  // Provisioned for the whole FAILOVER ROUTE rather than just the primary engine, for the same
-  // reason as the MCP config above: the fallback harness is chosen long after this point, and
-  // Codex declares no settings file at all — so a Codex-primary turn that fell over to Claude used
-  // to spawn with no --settings, losing the channel lockdown and the plugin read allowance. The
-  // file is content-addressed and shared, so provisioning one this turn never uses costs nothing.
-  const needsClaudeSettings = [engine, ...fallbackTargets(engine).filter(id => isEngineEnabled(id) && isChannelEngineApproved(channelMeta, id))]
-    .some((id) => engineSupports(id, "settingsFile"));
-  const grantArtifacts = await createRunGrantArtifacts({
-    slug: entry.slug,
-    meta,
-    userSkills,
-    sharedSkills: clean ? [] : runGrants.shared.skills,
-    // Gateway-generated operating skills remain part of every Slack turn, including clean mode;
-    // clean only removes org/channel/user/library grants and MCPs. The artifact copier imports
-    // fixed gateway-usage/channel-memory names from this directory, never arbitrary project skills.
-    workspaceSkillsDir: path.join(cwd, ".claude", "skills"),
-    // Channel-owned custom agents. `--setting-sources ""` hides `.claude/agents` from the CLI, so
-    // the plugin is the only delivery path that keeps them working (see materializePlugin).
-    workspaceAgentsDir: path.join(cwd, ".claude", "agents"),
-    needsClaudeSettings,
-    // This run's custom MCP connections must be on the Claude lockdown's server allowlist, or the
-    // CLI drops them before connecting (src/gateway/custom-mcps.js). Per run: the personal ones
-    // belong to this author only. Every custom server uses a relay bridge matched by name,
-    // including host turns; query credentials must never reach a settings artifact.
-    customMcpServers: Object.keys(customMcps).map((name) => ({ name })),
-    allowBypass: dangerouslySkip,
-    homeGuard: homeGuarded,
-    // Decides both WHERE the artifacts land and WHICH of them exist: an isolated runtime gets no
-    // host plumbing of any kind — everything lands under the channel's mounted artifact dir.
-    target,
-  });
-  // The channel folder's shared file is NOT guarded, so a guarded run may never fall back to it.
-  if (homeGuarded && needsClaudeSettings && !grantArtifacts.settingsFile) throw new Error("this channel mounts the operator home but no home-guard settings were generated; refusing to run a non-admin turn unguarded");
-  const runSettingsFile = grantArtifacts.settingsFile || sharedRunSettingsFile;
-  const skillWarning = grantArtifacts.missingSkills.length
-    ? `⚠️ Some granted skills could not be loaded: ${grantArtifacts.missingSkills.map((name) => grantArtifacts.invalidSkillFolders.includes(name) ? `${name} (skill folder has no regular SKILL.md)` : name).join(", ")}. Continuing with the available skills.\n\n`
-    : "";
-  // A stored personal grant naming someone else's personal skill is skipped, not fatal
-  // (access-grants.js); the person is told which one so an admin can clean it up.
-  const skippedGrantWarning = clean ? "" : skippedSkillGrantsWarning(runGrants.skippedSkills);
-  if (runGrants.skippedSkills.length) console.warn(`[gateway] skipped personal skill grants for ${authorId || "(no author)"}: ${runGrants.skippedSkills.map((entry) => `${entry.name} (${entry.tier})`).join(", ")}`);
-  // `let`: bringRuntimeUp appends what it had to do about a full container (process-limit.js).
-  let runWarning = licenseWarning + skippedGrantWarning + skillWarning;
-  const grantFingerprint = JSON.stringify({
-    allowedMcps: clean ? [] : runGrants.effective.allowedMcps,
-    userSkills,
-  });
-
-  // Recall at session start (Hermes' frozen-snapshot pattern): a FRESH session — first turn of a
-  // thread, a heal, a cross-engine fallback — gets the channel's memory index in front of its
-  // first message; a resumed session already carries it in its history. Empty when memory is off
-  // for this run (clean mode included) or the channel has saved nothing yet.
-  const memoryPrefix = await memorySnapshotPrefix(cwd, meta);
   // Engine-neutral early identity notification: self-minting runners may know their native
   // session before completing a turn. saveSession writes synchronously before its promise
   // returns and retains the same /clear-generation guard as the successful-result path.
@@ -1728,7 +985,6 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     }
     if (sudoQuestion && !(await isAdmin(authorId))) throw new Error("Sudo task authorization was revoked before the engine could start.");
   };
-  const linkedGuidePrefix = await linkedWorkspaceGuidePreamble(meta, target);
   // SDK-mode Composio: one grant file per turn for container scripts (src/mcp/composio-exec.js),
   // written at the first engine attempt (post-admission, like the MCP config) and swept below.
   let composioScript = null;

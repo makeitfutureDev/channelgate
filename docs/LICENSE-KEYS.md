@@ -91,8 +91,9 @@ removing, disabling, or circumventing what it implements a licence violation.
 | `src/ee/limits.js` | conversation admission, the monthly cap, the usage report |
 
 Inventory admission is checked atomically inside the user/channel store transactions before new
-records are written. `licenseAdmission()` is called by the run orchestrator
-(`src/gateway/run.js`) before a turn provisions a folder, mints a session, or spawns an engine. A
+records are written. `licenseAdmission()` is called by the run orchestrator (the
+`admitProductLicense` stage, `src/gateway/run-stages/product-license.ts`, in the ordered list of
+`src/gateway/run.js`) before a turn provisions a folder, mints a session, or spawns an engine. A
 refused turn is a short reply, never an error and never silence.
 
 ## Setting a key

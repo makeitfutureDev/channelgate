@@ -248,7 +248,10 @@ test("every generated channel settings variant installs the Stop hook", async ()
 test("the injected instruction rule is gone — enforcement is the hook + daemon jobs", () => {
   const source = readFileSync(new URL("../src/gateway/run.js", import.meta.url), "utf8");
   assert.doesNotMatch(source, /SUBAGENT_COMPLETION_RULE|withSubagentCompletionRule/);
-  assert.match(source, /const turnText = String\(text \?\? ""\)/);
+  // The turn's text is taken as is by the stage that resolves who and where the turn is.
+  const stage = readFileSync(new URL("../src/gateway/run-stages/origin.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(stage, /SUBAGENT_COMPLETION_RULE|withSubagentCompletionRule/);
+  assert.match(stage, /const turnText = String\(text \?\? ""\)/);
 });
 
 test("gateway-usage guide routes outliving work to the daemon tools", () => {

@@ -124,6 +124,17 @@
   hand-copied objects it replaces are gone. `test/turn-request.test.ts` fails when the orchestrator
   and the interface disagree on a key, and `test/run-attempt-context.test.ts` compares the context
   of both attempts with a recorded one for ten kinds of turn.
+- Internal (no behavior change): everything the run orchestrator decides before a turn's first
+  attempt is now 23 named stages in `src/gateway/run-stages/` (TypeScript), each taking the typed
+  context so far and returning the facts it adds or ending the turn; one list in
+  `src/gateway/run.js`, `PRE_ATTEMPT_STAGES`, is the order of a turn's checks, and it is exactly
+  the order they had inline. Product license admission is its own stage, `admitProductLicense`,
+  the only caller of `licenseAdmission()`; nothing in `src/ee/` changed, and every later stage
+  requires its result by type and at run time. `test/run-stages.test.ts` pins the list and the
+  admission's place in it, and `test/run-pre-attempt-refusals.test.ts` compares 19 ways a turn
+  ends before its first attempt (result or error, events, whether anything was resolved or
+  started) with a copy recorded before the split. The run slot, the attempt, recovery and failover
+  are still one function.
 - Internal (no behavior change): the first typed commands are declared once in a command
   registry, `src/gateway/commands.ts` — names and aliases, a pure parser, who may run the command,
   which intake paths serve it, whether it is a control, and a handler that returns its answer as

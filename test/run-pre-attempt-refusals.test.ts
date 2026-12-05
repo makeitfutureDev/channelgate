@@ -72,7 +72,7 @@ function plain(value: any): unknown {
 const lastEventId = () => Number((getDb().prepare("SELECT COALESCE(MAX(id), 0) AS id FROM events").get() as { id: number }).id);
 const eventsSince = (id: number) => (getDb().prepare("SELECT event FROM events WHERE id > ? ORDER BY id").all(id) as { event: string }[]).map((row) => row.event);
 
-async function ending(args: Record<string, unknown>) {
+async function ending(args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const since = lastEventId();
   const resolvedBefore = resolved;
   const spawnedBefore = backend.calls.spawn.length;
