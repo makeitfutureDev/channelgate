@@ -1,18 +1,9 @@
 // The HTML, its CSP hash and every module URL must describe the same captured release. Every byte
 // comes from the served anchor commit (./dashboard-release.ts), never from the working tree.
 import { createHash } from "node:crypto";
-import { KEEP_ANCHORS, readDashboardView, recentAdminSources, type AdminSource } from "./dashboard-release.ts";
+import { adminVersion, KEEP_ANCHORS, readDashboardView, recentAdminSources, type AdminSource } from "./dashboard-release.ts";
 
-export { adminAssetName } from "./dashboard-release.ts";
-
-export function adminVersion(source: AdminSource) {
-  const hash = createHash("sha256");
-  for (const name of Object.keys(source).sort()) {
-    hash.update(name);
-    hash.update(source[name]);
-  }
-  return hash.digest("hex").slice(0, 12);
-}
+export { adminAssetName, adminVersion } from "./dashboard-release.ts";
 
 function buildAdminView(source: AdminSource) {
   const version = adminVersion(source);

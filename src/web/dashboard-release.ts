@@ -8,7 +8,7 @@
 // dashboard-only change of the boot commit (src/gateway/dashboard-diff.ts) and every surface reads
 // back verified, so the served UI always runs against its own commit's server. Otherwise the boot
 // commit is served and health says why the pin was refused.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { closeSync, fstatSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,6 +25,16 @@ export type AdminSource = Record<string, string>;
 // anchor is served, these come from the boot commit.
 export const adminAssetName = /^[a-z][a-z0-9-]*\.(?:js|css|html)$/;
 export const signInAssets: readonly string[] = ["login.html", "login.js", "passkeys.js"];
+
+// The version an admin page stamps on its module URLs: every served admin file, names and bytes.
+export function adminVersion(admin: AdminSource) {
+  const hash = createHash("sha256");
+  for (const name of Object.keys(admin).sort()) {
+    hash.update(name);
+    hash.update(admin[name]);
+  }
+  return hash.digest("hex").slice(0, 12);
+}
 
 // A replacement process always serves its own boot commit; a pin names the process it is for.
 export const callsReleaseSession = randomUUID();
@@ -151,7 +161,7 @@ export function dashboardState(root = gatewayRoot(), session: string = callsRele
       state = problem ? { session, anchor: from.boot, refused: true, error: problem } : { session, anchor: pinned ?? from.boot };
     }
     resolved = { key, state };
-    recordServed(root, state.anchor);
+    recordServed(root, from, state.anchor);
     return state;
   } finally {
     if (fd !== undefined) closeSync(fd);
@@ -168,11 +178,19 @@ function writeAtomic(file: string, value: unknown) {
   }
 }
 
-// The last anchors this gateway served, most recent first, kept across restarts.
-export function servedAnchors(root = gatewayRoot()): string[] {
+// One served admin version and how to rebuild it: the anchor and the boot commit whose sign-in
+// files it was served with. Both decide the version, so it is rebuilt from the pair, never from
+// the anchor alone, and the list keeps distinct versions.
+export interface ServedAnchor { anchor: string; boot: string; version: string }
+
+// The last versions this gateway served, most recent first, kept across restarts.
+export function servedAnchors(root = gatewayRoot()): ServedAnchor[] {
   try {
     const data = JSON.parse(readFileSync(anchorsFile(root), "utf8"));
-    return Array.isArray(data?.anchors) ? data.anchors.filter((anchor: unknown) => typeof anchor === "string" && COMMIT.test(anchor)).slice(0, KEEP_ANCHORS) : [];
+    if (!Array.isArray(data?.served)) return [];
+    return data.served.filter((entry: Partial<ServedAnchor> | null) => typeof entry?.anchor === "string" && COMMIT.test(entry.anchor) &&
+      typeof entry.boot === "string" && COMMIT.test(entry.boot) && typeof entry.version === "string")
+      .map(({ anchor, boot, version }: ServedAnchor) => ({ anchor, boot, version })).slice(0, KEEP_ANCHORS);
   } catch {
     return [];
   }
@@ -184,21 +202,25 @@ let recording = false;
 export function recordServedAnchors() { recording = true; }
 
 let recorded: string | undefined;
-function recordServed(root: string, anchor: string) {
+function recordServed(root: string, from: DashboardSource, anchor: string) {
   const file = anchorsFile(root);
-  if (!recording || !anchor || recorded === file + "\0" + anchor) return;
+  const key = [file, from.repo, from.boot, anchor].join("\0");
+  if (!recording || !anchor || !from.boot || recorded === key) return;
   try {
-    writeAtomic(file, { anchors: [anchor, ...servedAnchors(root).filter(value => value !== anchor)].slice(0, KEEP_ANCHORS) });
-    recorded = file + "\0" + anchor;
+    const version = adminVersion(anchorView(from, anchor).admin());
+    const others = servedAnchors(root).filter(entry => entry.version !== version);
+    writeAtomic(file, { served: [{ anchor, boot: from.boot, version }, ...others].slice(0, KEEP_ANCHORS) });
+    recorded = key;
   } catch {
     // Retention only: a missing list costs an old tab its reload, never the current view.
   }
 }
 
-// The admin sources of the anchors served before, for tabs still importing their version.
+// The admin sources of the versions served before, each rebuilt as its own boot commit served
+// it, for tabs still importing their version.
 export function recentAdminSources(root = gatewayRoot()): AdminSource[] {
-  return servedAnchors(root).flatMap(anchor => {
-    try { return [anchorView(source, anchor).admin()]; } catch { return []; }
+  return servedAnchors(root).flatMap(({ anchor, boot }) => {
+    try { return [anchorView({ repo: source.repo, boot }, anchor).admin()]; } catch { return []; }
   });
 }
 

@@ -296,7 +296,8 @@ test("the last four served anchors persist, and a restarted store still answers 
     versions.push(f.admin.current().version);
     anchors.push(anchor);
   }
-  assert.deepEqual(servedAnchors(f.root), anchors.slice(-KEEP_ANCHORS).reverse());
+  assert.deepEqual(servedAnchors(f.root), anchors.slice(-KEEP_ANCHORS).reverse()
+    .map(anchor => ({ anchor, boot: f.oldRevision, version: versions[anchors.indexOf(anchor)] })));
   assert.equal(statSync(path.join(f.root, "dashboard-anchors.json")).mode & 0o777, 0o600);
   // A new process booted from the checkout's HEAD: its own session, a fresh store, nothing in memory.
   useDashboardSource({ repo: f.repo, boot: anchors.at(-1)! });
@@ -308,4 +309,29 @@ test("the last four served anchors persist, and a restarted store still answers 
   }
   // Sign-in files are the boot commit's whichever anchor a version came from.
   assert.equal(restarted.asset("login.js", versions.at(-1)), "// sign in");
+});
+
+test("a restart that also changes a sign-in file still answers the versions served before it", t => {
+  const f = fixture(t);
+  recordServedAnchors();
+  const before = f.admin.current().version;
+  f.git("reset", "-q", "--hard", f.targetRevision);
+  f.write("public/app.js", "// app pinned");
+  const pinned = f.commit();
+  pinDashboardAnchor(f.root, SESSION, pinned);
+  const pinnedVersion = f.admin.current().version;
+  // Sign-in changes travel on the restart path: the next boot commit changes login.js and a server file.
+  f.write("public/login.js", "// sign in v2");
+  f.write("src/server.js", "// server v2");
+  const nextBoot = f.commit();
+  useDashboardSource({ repo: f.repo, boot: nextBoot });
+  const restarted = createAdminAssets(() => readDashboardView(view => view.admin(), f.root, "next-boot"), () => recentAdminSources(f.root));
+  assert.notEqual(restarted.current().version, pinnedVersion);
+  // Each retained version is rebuilt with the boot commit that served it, sign-in files included.
+  assert.equal(restarted.asset("app.js", before), "// app A");
+  assert.equal(restarted.asset("login.js", before), "// sign in");
+  assert.equal(restarted.asset("app.js", pinnedVersion), "// app pinned");
+  assert.equal(restarted.asset("login.js", restarted.current().version), "// sign in v2");
+  assert.deepEqual(servedAnchors(f.root), [{ anchor: nextBoot, boot: nextBoot, version: restarted.current().version },
+    { anchor: pinned, boot: f.oldRevision, version: pinnedVersion }, { anchor: f.oldRevision, boot: f.oldRevision, version: before }]);
 });
