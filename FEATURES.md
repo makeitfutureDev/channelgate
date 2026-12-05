@@ -32,6 +32,11 @@ everywhere: the turn is re-run.
   clicks), commands and intake that had not reached a turn, a handler that failed while the
   daemon stayed up, a fork's opening request, Teams meeting-transcript summaries, and every
   inbox that does not opt in (`rerunInterrupted`).
+- The re-run of a harness-switch choice (the durable event `harness:<choice id>`, see "Ask before
+  switching harness on Microsoft Teams and Google Chat") is a turn under this rule like any
+  other: re-run once with the choice its row carries, then reported. A turn that ended by posting
+  that choice card is finished, not interrupted: its row is closed when the card is up, and the
+  final sweep of a daemon exit posts no such card.
 - Engine-independent in the intake; live acceptance covers both harnesses because the re-run
   resumes an engine session. → TEST-PLAN: One restart rule on every chat system.
 
@@ -8125,6 +8130,55 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   Slack thread gets the same card with *Try Codex again* / *Try Claude again*, in either mode. The
   retry pause itself now hands the global run slot and the container lease back for its length, so
   a sleeping turn never queues another channel's turn behind it. → TEST-PLAN: Engines.
+- **Ask before switching harness on Microsoft Teams and Google Chat (2026-12-05).** The `ask`
+  setting above was honoured on Slack only: a Teams or Google Chat turn always switched harness on
+  its own, whatever the admin chose. Those turns now pass the setting to the run, and a failure the
+  run hands back gets the same question with the same words as a card in the thread (an Adaptive
+  Card on Teams, a Cards v2 card on Google Chat) with *Switch to <other>* / *Try <failed> again*.
+  Nothing runs until someone clicks. *Switch* runs the waiting message on the other harness and
+  keeps the thread there (the same per-thread pin the `claude` / `codex` directive sets, a model
+  or effort of the harness it leaves cleared); *Try again* runs it where it failed, and a second
+  failure asks again. The sender may answer, and so may a current organization admin the
+  conversation admits; the message still runs as its sender. Anyone else is refused privately and
+  the card stays. The waiting message is one durable record (`active_runs`, kind
+  `harness_switch`) that the first accepted click consumes and that expires after 15 minutes; a
+  later click is told to send the message again. The thread shows as waiting in Activity
+  meanwhile, until the card is answered, stopped or expired (an expired record no longer counts
+  even before it is swept; records are swept at their expiry and when a chat system connects).
+  The record holds no copy of the message: it holds the transport's own durable-inbox payload of
+  it, and an accepted click re-accepts that payload into the same durable inbox as a new event
+  (`harness:<choice id>`), in the same step that consumes the record. So the re-run is the
+  original delivery again: attachments and voice notes are downloaded again, it waits its turn
+  behind other work in the session, `/stop` can cancel it while queued, and it follows the one
+  restart rule (see "One restart rule" at the top): a restart while it runs re-runs it once —
+  the event keeps the choice on its own durable row, the thread is still on the chosen harness
+  and is not switched a second time, so a harness selection made since is kept — and a restart
+  during that re-run is reported ("interrupted repeatedly", with *Run again* on Teams, which
+  applies the chosen harness again); a chosen run cut short before its turn started is reported
+  as before. A re-run that fails on the provider again asks again with a new card, so nothing
+  loops without a click. A turn that ENDED on the card is finished, not interrupted: its durable
+  row closes the moment the card is posted, so a restart re-runs nothing, posts no notice, and
+  the card still answers (within its 15 minutes). The final sweep of a daemon exit never posts
+  the card: that turn's row stays running and the next start re-runs it. A daemon killed in the
+  instant the card was being posted re-runs the message once, and that re-run retires the card
+  it may have left; a click on that card before the re-run starts its turn is answered "already
+  used" and runs nothing, because the request the card was asked for is still open in the inbox
+  — so the message cannot run twice in either order. If the inbox
+  cannot accept it (full, or the connection is stopping) the clicker is told to press again and
+  the card keeps its buttons. `/stop`, `/cancel` and `/clear` in the session drop its waiting
+  card with the rest of its work. The decision — wording, record, authority, the pin — is one module both chat systems
+  share (`src/platforms/harness-switch-choice.ts`); each renders only its card. The re-run passes
+  every ordinary message gate again and its text is not read as a command or directive a second
+  time. Audit: `run_ask_switch` when the card is posted, `run_choice_switch` when it is answered.
+  **Limits, by design:** Google Chat connected over Pub/Sub delivers no button clicks, so there
+  the turn is never told to ask and failover stays automatic (a card nobody can press would
+  strand the thread); the same holds for a fork's opening request and for turns nobody typed
+  (meeting transcripts), as for schedules and API runs. With the setting on `auto`, Teams and
+  Google Chat are unchanged, including when both harnesses fail (the error line, no card: the
+  "try either again" card of that case remains Slack-only). A thread pinned by hand is never
+  asked about and never traded, as before. On Google Chat a turn started by a reaction (not a
+  message) is not asked about either and fails over automatically: its re-run would have to
+  resolve the reaction again. → TEST-PLAN: Ask before switching harness on Teams and Google Chat.
 - **A runtime the user PINNED is never traded away.** Failover exists so a DEFAULT never strands a
   thread; a thread someone pinned by hand — the `/model` wizard's "just this thread" scope, a
   `claude`/`codex` directive, or a per-run API engine/model override — is the opposite case, so it

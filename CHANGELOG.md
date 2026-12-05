@@ -44,6 +44,18 @@
   `GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED` holding the 23 registered tools that were in neither —
   and the parity test discovers every module under `src/mcp/tools/` instead of a fixed list of 15.
   Which tools Claude Code runs without a prompt is unchanged.
+- Microsoft Teams and Google Chat: Settings → *How a failover happens* = Ask is now honoured
+  there. Until now a Teams or Google Chat turn always switched harness on its own; with Ask set,
+  a turn that fails before doing anything (a usage limit, a lost sign-in, a provider that stayed
+  unavailable) now posts a card with *Switch to …* / *Try … again* and nothing runs until the
+  sender, or an admin in the conversation, presses one. Switch keeps the thread on the other
+  harness. Expect these cards if you had set Ask; set it to Auto to keep the old behaviour.
+  Google Chat connected over Pub/Sub cannot receive button presses, so it keeps switching
+  automatically, as do turns nobody typed. A thread pinned to a harness is never switched.
+  The message runs again as it was delivered, files included; `/stop` drops a waiting card. A
+  gateway restart leaves a waiting card as it is (nothing runs until it is pressed), and a
+  chosen run the restart interrupts is picked up again once on the harness you chose, like any
+  request; interrupted a second time, the thread is told (Teams still offers Run again).
 - Internal (a move, no behavior change): three modules the gateway core shares left the Slack
   folder. `deliverResult` and `postNoticeWithMenu` are in `src/platforms/deliver.ts` (Slack's own
   rendering stays in `src/slack/deliver.js`, reached through the Slack adapter), the session-key

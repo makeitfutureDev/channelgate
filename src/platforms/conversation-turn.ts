@@ -1,5 +1,5 @@
 import { renderInboundMentions, type MentionDirectory } from "./inbound-mentions.ts";
-import { currentInboundRequestId, currentInboundRerun, deliverTurnAnswer, markInboundTurnStarted } from "../gateway/turn-answer.ts";
+import { currentInboundRequestId, currentInboundRerun, deliverTurnAnswer, markInboundTurnStarted, settleInboundTurn } from "../gateway/turn-answer.ts";
 import { isForceStopping } from "../gateway/shutdown.js";
 import { turnReplyCallbacks } from "../gateway/turn-replies.ts";
 import { runAdmissionRefusalKind } from "../gateway/run-admission-result.js";
@@ -28,6 +28,7 @@ import { isMemorySaveTool } from "../gateway/channel-memory.js";
 import { isCodeChannelMeta } from "../gateway/code-channels.js";
 import { getThreadClean } from "../gateway/thread-engine.js";
 import { requireForegroundOrigin } from "../gateway/origins.ts";
+import { harnessSwitchAsk, harnessSwitchChoices, offerHarnessSwitch, type HarnessSwitchAsk } from "./harness-switch-choice.ts";
 
 type Message = ReturnType<typeof makeInbound>;
 type Posted = { messageId: string; threadKey?: string; conversationId?: string };
@@ -41,6 +42,7 @@ type Connector = {
   post: (payload: { conversationId: string; threadKey: string; text: string; signal: AbortSignal }) => Promise<Posted>;
   edit?: (payload: { conversationId: string; messageId: string; text: string }) => Promise<unknown>;
   directory?: (conversationId: string) => Promise<MentionDirectory>;
+  remove?: (payload: { conversationId: string; messageId: string }) => Promise<unknown>;
   workingText?: string;
   deliveryIdentity?: string;
   platform: string;
@@ -70,6 +72,12 @@ type TurnOptions = {
   reply: (text: string) => Promise<unknown>;
   // Tests replace the background memory review's queue (gateway/memory-review.js).
   queueMemoryReview?: ((args: Record<string, unknown>) => unknown) | null;
+  // The surface's "ask before switching harness" card (harness-switch-choice.ts), set only when
+  // the admin setting says to ask and this surface can take the click. With it the run is told to
+  // hand a switch of harness back instead of making it; without it failover stays automatic.
+  askHarnessSwitch?: ((card: { message: Message; choiceId: string; ask: HarnessSwitchAsk; text: string; buttons: { action: string; label: string }[] }) => Promise<unknown>) | null;
+  // The transport's replay of this message, kept with the waiting card (ingest.js `replay`).
+  harnessReplay?: unknown;
 };
 const earlierMessages = threadExcerpt as (options: { connector: Connector; message: Message; log: Console }) => Promise<string>;
 // Slack's wording for the same moment (gateway/active-runs.js).
@@ -90,7 +98,7 @@ export function turnTaskKind(automation: { origin: string } | null | undefined, 
 // Teams and Google Chat share queue controls, attachment preparation and editable final replies.
 export function conversationTurn({
   connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
-  onWorking, interruptedWorking = null, rememberReply, replyMenu, reply, queueMemoryReview,
+  onWorking, interruptedWorking = null, rememberReply, replyMenu, reply, queueMemoryReview, askHarnessSwitch = null, harnessReplay = null,
 }: TurnOptions): Turn {
   const bankUsage = createUsageBank();
   const origin = automation ? automation.origin : requireForegroundOrigin(adapter.id);
@@ -144,6 +152,9 @@ export function conversationTurn({
       // above a new working message: the old one was left behind by the process that died, and
       // becomes the notice where the transport remembered it instead of spinning forever.
       const rerun = currentInboundRerun();
+      // A daemon killed while this request's harness-switch card was being posted left the row
+      // running, so it is re-run here; a card that did get out must not run it a second time.
+      if (rerun) harnessSwitchChoices.discardRequest(currentInboundRequestId());
       markInboundTurnStarted();
       return controls.execute({ message, sessionKey, requestId: currentInboundRequestId(), origin, queued: reply, recovery: rerun, work: async (signal: AbortSignal) => {
         if (rerun) {
@@ -266,6 +277,7 @@ export function conversationTurn({
         signal,
         ...turnReplyCallbacks(signal, { onDelta: progress.activity, onEvent: (event) => { noteEvent(event); return progress.event(event); }, onRuntimeResolved: progress.runtime }),
         progressReport: false,
+        ...(askHarnessSwitch ? { fallbackPolicy: "ask" } : {}),
         // Permission escalation is bound to the authenticated surface.
         origin,
         // Nobody typed an automated turn's text: its author's rank and personal scope never apply.
@@ -275,11 +287,33 @@ export function conversationTurn({
 
     async onRunError(err, { signal, progress, placeholder }) {
       // The final sweep of a daemon exit ended this turn. Its durable row decides what the next
-      // start does with it; a transient shutdown error is not an answer.
+      // start does with it; a transient shutdown error is not an answer, and neither is a
+      // harness-switch card for a failure the exit caused: this branch comes before the ask.
       if (isForceStopping() && !signal.aborted) { await progress.stop(); throw err; }
       try { recordPlatformThreadOutcome(message.conversationId, sessionKey, { status: signal.aborted ? "idle" : "error" }); } catch { /* Activity cannot replace the answer */ }
       log.error?.(`[${adapter.id}] run failed in ${entry.slug}: ${detail(err)}`);
       await progress.stop();
+      // A replay-safe provider failure the run left to the PERSON: the thread gets the choice card
+      // instead of the error line. Nothing ran for the message; a click runs it again.
+      const ask = signal.aborted ? null : harnessSwitchAsk(err);
+      if (ask && askHarnessSwitch) {
+        try {
+          await offerHarnessSwitch({ platform: adapter.id, message, sessionKey, slug: entry.slug, ask, replay: harnessReplay, error: err,
+            // A turn that ends on the card is finished, not interrupted: its durable row closes
+            // the moment the card is up, so a restart leaves the card waiting and re-runs nothing.
+            notice: async card => { const posted = await askHarnessSwitch({ message, ...card }); settleInboundTurn(); return posted; } });
+          // The card is the answer now; the working line must not sit beside it.
+          if (placeholder?.messageId) {
+            const cleared = await connector.remove?.({ conversationId: placeholder.conversationId || message.rawConversationId, messageId: placeholder.messageId })
+              .then(() => true, () => false);
+            if (!cleared) await deliver(connector, message, placeholder, "Waiting for your choice below.", rememberReply).catch(() => {});
+          }
+          return { skipped: "harness-switch-ask" };
+        } catch (error) {
+          // The question could not be asked: the failure is shown as it always was.
+          log.warn?.(`[${adapter.id}] harness choice could not be posted: ${detail(error)}`);
+        }
+      }
       // A stop or a steer is not a failure: only an error the person is shown is audited as one.
       if (!signal.aborted) await logRunError(identity, err);
       await deliver(connector, message, placeholder, wasSteered(signal) ? STEERED_TEXT : signal.aborted ? "Stopped." : `⚠️ ${detail(err)}`, rememberReply, "", replyMenu());

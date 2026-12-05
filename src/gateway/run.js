@@ -1964,7 +1964,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     : [];
   const crossEngine = crossEngines[0] || "";
   // `fallbackPolicy` is the caller's word on WHO decides a switch of HARNESS: "auto" (or nothing —
-  // every unattended origin) switches here; "ask" (a watched Slack thread, Settings →
+  // every unattended origin) switches here; "ask" (a watched thread on any chat system, Settings →
   // engineFallbackMode) throws the replay-safe failure back with `details.askFallback` so the
   // thread gets a card with buttons and nothing runs until someone clicks. Licenses of the
   // selection are never asked about: with a pool, the card appears only once every license of it

@@ -25,6 +25,7 @@ import { createGoogleChatModelDialog } from './model-dialog.ts';
 import { handlePlatformApproval } from '../../slack/approvals.js';
 import { createConversationControls } from '../conversation-controls.js';
 import { createGoogleChatQueueControls } from './queue-controls.js';
+import { createGoogleChatHarnessSwitchControls } from './harness-switch-controls.ts';
 import { createGoogleChatBackgroundControls } from './background-controls.js';
 import { createGoogleChatReminderAckControls } from './reminder-ack-controls.ts';
 
@@ -75,6 +76,7 @@ export function googleChatControlMessage(error) {
 export function createGoogleChatControls({ connector, conversation = createConversationControls(), authorize = googleChatWorkspaceContext, publicUrl = getPublicUrl, now = Date.now, log = console } = {}) {
   const states = new Map();
   const queue = createGoogleChatQueueControls({ connector, conversation, log });
+  const harnessSwitch = createGoogleChatHarnessSwitchControls({ connector, log });
   const background = createGoogleChatBackgroundControls({ connector, log });
   // What this CONNECTION delivers (connection.ts): clicks and dialogs over the HTTP endpoint only.
   const interactive = () => connector.capabilities?.buttons === true;
@@ -302,6 +304,7 @@ export function createGoogleChatControls({ connector, conversation = createConve
       // Queue and background-status buttons name a durable row or a job id only; each re-checks the
       // clicker against the verified conversation, so they need no opened-controls state.
       if (queue.isAction(action)) return await queue.onAction(event, { action, data });
+      if (harnessSwitch.isAction(action)) return await harnessSwitch.onAction(event, { action, data });
       if (background.isAction(action)) return await background.onAction(event, { action, data });
       if (reminderAck.isAction(action)) return await reminderAck.onAction(event, { data });
       if (action.startsWith('menu.')) {
@@ -341,6 +344,6 @@ export function createGoogleChatControls({ connector, conversation = createConve
     return open({ message: { conversationId: channelId, rawConversationId: channelId.slice(6), userId: authorId,
       threadKey: isThreadName(threadKey) ? threadKey : '', isDM: Boolean(meta.isDM), raw: { senderName: user?.googleChatUserName || '' } }, entry, meta, sessionKey: threadKey, relative: normalizeRelativePath(relative) }, 'file');
   }
-  return { onCommand, onCard, onDialog: dialogs.onDialog, shareFile, queueNotice: queue.notice, conversation,
+  return { onCommand, onCard, onDialog: dialogs.onDialog, shareFile, queueNotice: queue.notice, harnessSwitch, conversation,
     recordUser: message => rememberIdentity(message.userId, message.raw?.senderName), stop() { states.clear(); dialogs.stop(); } };
 }

@@ -26,6 +26,25 @@ export function markInboundTurnStarted() {
   getDb().prepare("UPDATE inbound_events SET data=json_set(data,'$.inboxTurn',1) WHERE namespace=? AND event_id=? AND owner=? AND status='running'")
     .run(scope.namespace, scope.eventId, scope.owner);
 }
+// The turn ended on something a restart must not undo and that is not a saved answer: a card that
+// waits on a person's click (platforms/harness-switch-choice.ts). Its row closes now, as a saved
+// answer's does in `checkpoint`, so no later start reads it as a turn a restart interrupted.
+export function settleInboundTurn() {
+  const scope = inbound.getStore();
+  if (!scope) return;
+  getDb().prepare("UPDATE inbound_events SET status='done', data='{}' WHERE namespace=? AND event_id=? AND owner=? AND status='running'")
+    .run(scope.namespace, scope.eventId, scope.owner);
+}
+// True while an intake request's row is still open (queued, running or interrupted): the inbox — or
+// its one re-run after a restart — still owns that message. A closed or pruned row, and an id that
+// names no intake row, are not open.
+export function inboundRequestOpen(requestId: string | undefined) {
+  let key: unknown;
+  try { key = JSON.parse(requestId || "null"); } catch { return false; }
+  if (!Array.isArray(key) || key.length !== 3 || key[0] !== "inbox") return false;
+  const row = getDb().prepare("SELECT status FROM inbound_events WHERE namespace=? AND event_id=?").get(String(key[1]), String(key[2])) as { status?: string } | undefined;
+  return Boolean(row) && row?.status !== "done";
+}
 type Posted = { messageId: string; conversationId?: string; threadKey?: string };
 export type SavedAnswer = {
   platform: string; channelId: string; rawChannelId: string; threadKey: string; sessionKey: string;
