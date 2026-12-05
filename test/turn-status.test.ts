@@ -2,6 +2,7 @@
 // reads (src/engines/events.ts). The texts each chat surface makes of a status are pinned,
 // byte for byte, in turn-status-surfaces.test.js.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { isTurnEvent, isTurnEventOf, TURN_EVENT_KINDS, type TurnEvent } from "../src/engines/events.ts";
 import { INITIAL_TURN_STATUS, statusFor, type TurnStatusInput } from "../src/gateway/turn-status.ts";
@@ -60,6 +61,7 @@ test("events that are not a status leave status and state alone", () => {
     { kind: "runtime_model", model: "example-model" },
     { kind: "compaction", trigger: "auto" },
     { kind: "loop_wakeup", mode: "stop" },
+    { kind: "permission_prompt_direct", toolName: "Write" },
   ];
   for (const event of events) {
     const step = statusFor(event, INITIAL_TURN_STATUS);
@@ -95,4 +97,39 @@ test("the subagent tally keys a child without any id by its name", () => {
   assert.equal(tallySubagent(named, { name: "explorer", status: "failed" }).size, 0);
   assert.deepEqual([...tallySubagent(NO_SUBAGENTS, { status: "running" }).running], ["agent"]);
   assert.equal(NO_SUBAGENTS.size, 0);
+});
+
+// The emitters are unchecked JavaScript, so nothing but this scan stops a runner from writing a
+// kind the typed union does not know (`permission_prompt_direct` arrived that way). Every
+// `kind: "…"` literal in an emitting file is either an event kind or named below with what it is.
+const EMITTERS = [
+  "src/engines/stream.js", "src/engines/claude.js", "src/engines/persistent-session.js", "src/engines/codex.js",
+  "src/engines/qwen.js", "src/engines/watchdog.js", "src/engines/loop-wakeup.js", "src/gateway/run.js",
+];
+const NOT_EVENTS: Record<string, string> = {
+  turn: "a runtime lease or a liveness mark",
+  run: "a runtime lease",
+  cold: "a runner's process registration",
+  warm: "a runner's process registration",
+  runtime_resource: "Codex's live failure classification",
+  authentication: "Codex's live failure classification",
+  usage_limit: "an ask-before-switching failure kind",
+};
+
+test("every event kind the runners and the orchestrator emit is in the typed union", () => {
+  const known = new Set<string>(TURN_EVENT_KINDS);
+  const emitted = new Set<string>();
+  for (const file of EMITTERS) {
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    for (const [, kind] of source.matchAll(/\bkind: ["'`]([A-Za-z_]+)["'`]/g)) {
+      if (Object.hasOwn(NOT_EVENTS, kind)) continue;
+      assert.ok(known.has(kind), `${file} emits kind "${kind}", which src/engines/events.ts does not declare`);
+      emitted.add(kind);
+    }
+  }
+  // The scan really reads emissions: the kinds only these files write were all found.
+  for (const kind of ["tool_use", "tool_result", "thinking", "agent_activity", "todos", "runtime_model", "compaction", "quiet",
+    "engine_note", "run_queued", "answer_reset", "answer_note", "loop_wakeup", "permission_prompt_direct"]) {
+    assert.ok(emitted.has(kind), `no emitter of "${kind}" was found: the scan's file list or pattern is stale`);
+  }
 });

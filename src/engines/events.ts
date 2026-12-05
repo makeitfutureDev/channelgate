@@ -145,6 +145,15 @@ export type LoopWakeupEvent =
   | { kind: "loop_wakeup"; mode: "dynamic"; delaySeconds: number; prompt: string; reason: string; noop: boolean }
   | { kind: "loop_wakeup"; mode: "interval"; cron: string; recurring: boolean; prompt: string; reason: string; noop: boolean };
 
+/**
+ * The model called the permission tool itself, naming a tool (Claude Code's stream). Control data
+ * for the daemon: the orchestrator consumes it and never forwards it, so no surface shows it.
+ */
+export interface PermissionPromptDirectEvent {
+  kind: "permission_prompt_direct";
+  toolName: string;
+}
+
 export type TurnEvent =
   | ToolUseEvent
   | ToolResultEvent
@@ -161,7 +170,8 @@ export type TurnEvent =
   | AnswerNoteEvent
   | ReportProgressEvent
   | ReplyBlocksEvent
-  | LoopWakeupEvent;
+  | LoopWakeupEvent
+  | PermissionPromptDirectEvent;
 
 export type TurnEventKind = TurnEvent["kind"];
 export type TurnEventOf<K extends TurnEventKind> = Extract<TurnEvent, { kind: K }>;
@@ -174,7 +184,7 @@ const KINDS = {
   tool_use: true, tool_result: true, thinking: true, agent_activity: true, todos: true,
   runtime_model: true, compaction: true, notice: true, quiet: true, engine_note: true,
   run_queued: true, answer_reset: true, answer_note: true, report_progress: true,
-  reply_blocks: true, loop_wakeup: true,
+  reply_blocks: true, loop_wakeup: true, permission_prompt_direct: true,
 } as const satisfies Record<TurnEventKind, true>;
 
 export const TURN_EVENT_KINDS: readonly TurnEventKind[] = Object.freeze(Object.keys(KINDS) as TurnEventKind[]);
