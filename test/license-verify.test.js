@@ -38,6 +38,7 @@ function networkMode() {
   saveSettings({ licenseKey: "" });
   metaSet("license_cache", "");
   metaSet("license_last_check", "");
+  metaSet("license_refusal", "");
   resetLicenseAnnouncements();
 }
 

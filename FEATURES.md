@@ -1,5 +1,47 @@
 # ChannelGate — Features
 
+## The license state cannot be talked back into a tier it does not hold (0.7.3, 2026-12-05)
+
+Four fixes from the licensing review, approved by the owner for `src/ee/` (enforcement only gets
+stricter; key verification, the limits, the usage report and the admission stage are unchanged):
+- **A refusal is sticky.** A `401 invalid_key` or `403 revoked` answer deletes the cached license
+  in the same transaction and is kept in its own `_meta` record (`license_refusal`), apart from
+  the last check. A later check that fails for any other reason (unreachable, timeout, HTTP 500, a
+  malformed or badly signed answer, a refused platform URL) leaves the state `invalid` /
+  `revoked` on the no-key limits. Only a new valid signed answer (which clears the refusal in the
+  same transaction) or a different key ends it. An install upgraded while its last check was
+  already a refusal carries it over at its next check.
+- **The cached license is re-verified on every read** against the license public key (and its
+  installation/key binding), memoized per stored bytes and public key. A row that does not verify
+  resolves to the no-key limits (`grace` with reason "cached license failed signature
+  verification" and an error banner), and is logged once per distinct row. The signature covers
+  the license, not the locally stamped `verifiedAt`, so a row whose `verifiedAt` is more than five
+  minutes after licence time is refused the same way (reason "cached license verification time is
+  in the future", its own banner, one log line); fully protecting that time needs a
+  platform-signed answer time, which the platform contract does not carry.
+- **The platform URL** the key is sent to must be `https://`, or `http://` to a loopback host
+  (`localhost`, `127.0.0.1`, `[::1]`), with no credentials, query or fragment
+  (`platformUrlProblem` in `src/ee/tiers.js`). `PUT /api/settings` refuses another one with a
+  plain 400; `platformBaseUrl()` re-checks it before every request and throws, so the
+  verification is recorded as unreachable ("platform URL refused: …") and the usage report is
+  not sent. Notices fall back to the compiled-in site; the License card still shows what is
+  configured. Sending a hash instead of the raw key would change the platform contract and is not
+  part of this change.
+- **The license clock.** `licenseNow()` in `src/ee/license.js` is the later of the system clock
+  and a persisted high-water mark (`license_clock_high_water`, written at most once a minute and at
+  once from a verified answer's signed `issuedAt`). Expiry, the grace window and its month
+  fallback are judged against it, and verification times are stamped with it, so setting the
+  clock back cannot revive an expired license or a lapsed grace window. A system clock more than a
+  day behind the mark is logged once per episode, naming the recovery. The mark is never lowered,
+  so a system clock more than a day AHEAD of it is used but held, not remembered, until it has kept
+  pace with the process's monotonic clock for a day of uptime (a correction or another jump starts
+  over); a brief forward excursion therefore leaves no trace. A wrong clock that held for a day is
+  recovered by stopping the gateway and deleting `license_clock_high_water` from `_meta`. The usage
+  ledger's month is not changed here.
+Platform scope and harness scope: independent of both (the license gate runs before any chat
+reply and any engine).
+→ TEST-PLAN: The license state cannot be talked back into a tier it does not hold.
+
 ## Composio membership approval covers the Microsoft Teams and Google Chat toolkits (0.7.1, 2026-12-05)
 
 - **The rule, unchanged in kind.** A structured Composio call that lets an account into a place

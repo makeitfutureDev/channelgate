@@ -90,7 +90,9 @@ test("exact cutoff and non-hour external buckets stay bounded across every break
 });
 
 test("costHistoryStart resolves Enterprise expiry using the supplied clock", () => {
-  const expiry = Date.UTC(2026, 5, 15);
+  // A future expiry: licence dates are judged against the later of the supplied clock and the
+  // latest time this install has seen, so a clock before today reads as today.
+  const expiry = Date.UTC(new Date().getUTCFullYear() + 1, 5, 15);
   testLicenseEnv({ tier: "enterprise", expiresAt: new Date(expiry).toISOString() });
   assert.equal(costHistoryStart(new Date(expiry - 1)), null);
   assert.equal(costHistoryStart(new Date(expiry + 1)).getTime(), expiry + 1 - 30 * 86400000);

@@ -1,5 +1,79 @@
 # ChannelGate — Test Plan
 
+## The license state cannot be talked back into a tier it does not hold (0.7.3, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/license-state-hardening.test.ts test/license-verify.test.js test/license-state.test.js test/license-rejection-reason.test.ts test/license-admin-api.test.js test/license-public-key.test.js test/license-mcp-tools.test.js test/license-limits.test.js test/composio-entitlement.test.js test/update-entitlement.test.js test/cost-history.test.js
+npm run test:security-coverage   # the license-state area
+```
+
+- [x] `test/license-state-hardening.test.ts`: verified, then 403, then an unreachable check
+  (connection refused, HTTP 500, a malformed answer, a timeout) stays `revoked` on the no-key
+  limits with Composio SDK and automatic updates off and the cache deleted; 401 likewise, also
+  after an answer signed by another key; a new valid signed answer clears the refusal, a
+  different key starts unverified; an install left with a refused last check and a cached license
+  keeps the refusal at its next unreachable check; a platform URL pointed at an unreachable
+  loopback address followed by a check keeps `revoked`; a forged unsigned cache row, a genuine
+  row altered after signing and a row bound to another installation grant nothing, the forged one
+  with its own reason, an error banner and one log line over three reads; a row verified under one
+  public key is checked again under another; the platform URL rule (https, loopback http, refused
+  schemes, hosts, credentials, query, fragment); a refused URL makes no request, records
+  "platform URL refused", keeps notices on the compiled-in site; `PUT /api/settings` answers 400
+  and saves nothing; the licence clock never runs behind the system clock, is persisted, and is
+  not raised by a supplied clock; a clock two days back still reads an expired license as
+  `expired` and a lapsed grace as `expired_grace`; a signed `issuedAt` raises the mark and a clock
+  more than a day behind it is logged once; boot verification and the no-key and listener edges;
+  a genuine row restored after a revocation with `verifiedAt` 2100 and the platform unreachable
+  grants nothing now and a year later (reason "cached license verification time is in the
+  future", one log line) while a `verifiedAt` a minute ahead is accepted; a system clock three
+  years ahead for a moment expires the license while it lasts, is not written into the mark, and
+  a fresh signed answer after the correction is `valid`; a clock held far ahead is remembered only
+  after a full day of monotonic uptime (a further jump restarts the day), then reads `expired`
+  after the correction with a log line naming `license_clock_high_water`, and deleting that row
+  after a restart restores `valid`.
+- [x] `test/composio-entitlement.test.js`, `test/update-entitlement.test.js`,
+  `test/cost-history.test.js`: their fixtures moved to future dates, because a supplied clock
+  before the latest time seen now reads as that time.
+- [x] `scripts/security-coverage.mjs`: area `license-state` at 99/93/95 (measured 99.2/93.9/95.6).
+
+Live acceptance on the testing gateway — engine-independent (the license gate runs before any
+engine starts and neither Claude nor Codex can affect it). None executed yet.
+- [ ] Platform URL (no platform needed): in the testing gateway's admin UI, Settings → License,
+  set the platform URL to `http://example.com` and save. Pass: the save is refused with "The
+  platform URL must start with https://, because the license key is sent to it…". Save
+  `http://127.0.0.1:9`, click *Verify now*. Pass: the check is unreachable and the card's last
+  check names it; restore the previous URL.
+- [ ] Forged cache (no platform needed; a test key configured): as the testing user, write a
+  `license_cache` row in `_meta` with an Enterprise license, any signature and the key's hash, and
+  a `license_last_check` row with outcome `verified`. Pass: the License card shows the error
+  banner "The cached license in this gateway's database failed its signature check…", the no-key
+  limits, and the journal has one `[license] the cached license … failed its signature check`
+  line; clicking *Verify now* replaces the row.
+- [ ] Revoked then unreachable — needs the licensing platform (a staging key the platform revokes):
+  verify, revoke the key on the platform, *Verify now* (card: revoked), set the platform URL to
+  `http://127.0.0.1:9`, *Verify now*. Pass: the card stays revoked on the no-key limits. Pending
+  until a staging platform is available; not a pass.
+- [ ] Clock behind (staging key pair, no platform): with an offline payload expiring in one day,
+  raise `license_clock_high_water` in `_meta` to two days ahead and restart. Pass: the card shows
+  `expired`, and the journal has the "more than a day behind" line naming
+  `license_clock_high_water`. Stop the gateway, delete that row, start it. Pass: the card is
+  `valid` again.
+- [ ] Clock ahead for a moment (staging key pair, no platform; the testing host's clock may be
+  changed): with the same payload, set the system clock a year ahead, open the License card
+  (`expired`, and the journal has the "only remembered once it has held" line), set the clock
+  right again and reload. Pass: the card is `valid` and `license_clock_high_water` is not a year
+  ahead.
+- [ ] Future verification time (staging key pair, no platform; a test key configured): write a
+  `license_cache` row in `_meta` holding an Enterprise license signed with the staging key, the
+  key's hash and `verifiedAt` 2100, and a `license_last_check` row with outcome `unreachable`.
+  Pass: the License card shows the error banner "…says it was verified later than the current
+  time…" and the no-key limits; with `verifiedAt` set to now instead it shows `grace`.
+- QA registry: the cases for this entry are NOT yet in the registry. The 0.7.3 modularity
+  programme works without registry or live-gateway access, so they are owed at the programme's
+  landing step.
+
 ## The update checks every chat transport; the runner starts without node_modules; the image base is refreshed (0.7.1, 2026-12-05)
 
 Engine-independent: the updater, the health answer and the image build run no engine turn and

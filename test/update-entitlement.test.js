@@ -11,6 +11,11 @@ const { sha256Hex } = await import("../src/ee/license.js");
 const { metaSet } = await import("../src/db/index.js");
 
 test("automatic update eligibility follows Enterprise verification, expiry and outage grace", () => {
+  // Every date is in the future: licence dates are judged against the later of the supplied clock
+  // and the latest time this install has seen, so a fixture in the past would read as today.
+  const year = new Date().getUTCFullYear() + 1;
+  const at = (month, day) => Date.UTC(year, month - 1, day);
+  const iso = (month, day) => new Date(at(month, day)).toISOString();
   try {
     clearTestLicense();
     assert.equal(hasAutomaticUpdateEntitlement(), false);
@@ -18,19 +23,19 @@ test("automatic update eligibility follows Enterprise verification, expiry and o
     assert.equal(hasAutomaticUpdateEntitlement(), false);
     testLicenseEnv();
     assert.equal(hasAutomaticUpdateEntitlement(), true);
-    testLicenseEnv({ expiresAt: "2026-02-01T00:00:00Z" });
-    assert.equal(hasAutomaticUpdateEntitlement(Date.parse("2026-02-02T00:00:00Z")), false);
+    testLicenseEnv({ expiresAt: iso(2, 1) });
+    assert.equal(hasAutomaticUpdateEntitlement(at(2, 2)), false);
     clearTestLicense();
     process.env.CHANNELGATE_LICENSE_KEY = "update-outage-fixture";
     const license = makeTestLicense();
     const keyHash = sha256Hex(process.env.CHANNELGATE_LICENSE_KEY);
-    metaSet("license_cache", JSON.stringify({ license, signature: signTestLicense(license), keyHash, verifiedAt: "2026-02-01T00:00:00Z" }));
-    metaSet("license_last_check", JSON.stringify({ outcome: "unreachable", keyHash, at: "2026-02-02T00:00:00Z" }));
-    for (const date of ["2026-02-03", "2026-02-20"]) assert.equal(hasAutomaticUpdateEntitlement(Date.parse(date)), true);
-    assert.equal(hasAutomaticUpdateEntitlement(Date.parse("2026-03-01")), false);
+    metaSet("license_cache", JSON.stringify({ license, signature: signTestLicense(license), keyHash, verifiedAt: iso(2, 1) }));
+    metaSet("license_last_check", JSON.stringify({ outcome: "unreachable", keyHash, at: iso(2, 2) }));
+    for (const day of [3, 20]) assert.equal(hasAutomaticUpdateEntitlement(at(2, day)), true);
+    assert.equal(hasAutomaticUpdateEntitlement(at(3, 1)), false);
     for (const outcome of ["invalid", "revoked"]) {
-      metaSet("license_last_check", JSON.stringify({ outcome, keyHash, at: "2026-02-02T00:00:00Z" }));
-      assert.equal(hasAutomaticUpdateEntitlement(Date.parse("2026-02-03")), false);
+      metaSet("license_last_check", JSON.stringify({ outcome, keyHash, at: iso(2, 2) }));
+      assert.equal(hasAutomaticUpdateEntitlement(at(2, 3)), false);
     }
   } finally { testLicenseEnv(); }
 });

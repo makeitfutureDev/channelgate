@@ -66,7 +66,9 @@ files. The stable hashes are pseudonymous, not guaranteed anonymous. The full da
 A deployment that cannot reach the platform keeps its last verified tier for **14 days** and shows
 a banner in the admin UI. After the grace period it falls back to the no-key limits at the start of
 the next calendar month — never mid-month, never silently. An unlicensed or unreachable state is a
-healthy state: the daemon keeps running and no run is ever killed by the license check.
+healthy state: the daemon keeps running and no run is ever killed by the license check. The grace
+period covers a platform that cannot be reached, not a key the platform has refused: a key answered
+`invalid` or `revoked` stays on the no-key limits through any later outage (see States below).
 
 ## Changing the limits
 
@@ -87,7 +89,7 @@ removing, disabling, or circumventing what it implements a licence violation.
 | `src/ee/LICENSE-EE.md` | the terms for the directory |
 | `src/ee/tiers.js` | the platform URL, the compiled-in no-key limits, the canonical JSON the signature covers |
 | `src/ee/license-public-key.js` | the Ed25519 public key every license payload is verified against |
-| `src/ee/license.js` | key storage, installation id, verification, the state machine |
+| `src/ee/license.js` | key storage, installation id, verification, the state machine, the license clock (`licenseNow()`) |
 | `src/ee/limits.js` | conversation admission, the monthly cap, the usage report |
 
 Inventory admission is checked atomically inside the user/channel store transactions before new
@@ -114,7 +116,7 @@ Any one of these; the first that is set wins.
 | Variable | Meaning |
 | --- | --- |
 | `CHANNELGATE_LICENSE_KEY` | the key, when it is not set in the admin UI |
-| `CHANNELGATE_PLATFORM_URL` | the platform base URL (default `https://channelgate.dev`); also settable in the UI |
+| `CHANNELGATE_PLATFORM_URL` | the platform base URL (default `https://channelgate.dev`); also settable in the UI. Must be `https://` (plain `http://` only to `localhost`, `127.0.0.1` or `[::1]`), with no user name, password, query or fragment, because the license key is sent to it. Another value is refused when saved and again before every request (the check is then recorded as unreachable and no request is made) |
 | `CHANNELGATE_LICENSE_PAYLOAD` | a signed offline license (see below) |
 | `CHANNELGATE_LICENSE_PUBLIC_KEY` | overrides the compiled-in production verification key (staging or an explicitly coordinated key rotation only) |
 
@@ -155,15 +157,18 @@ raises a banner on the admin License card that says what happened and what to do
 | --- | --- | --- |
 | `no_key` | no key configured | no-key tier |
 | `valid` | the last check succeeded and the payload is in date | the payload's |
-| `invalid` | the platform returned `401 invalid_key` | no-key tier, immediately |
-| `revoked` | the platform returned `403 revoked` | no-key tier, immediately |
+| `invalid` | the platform returned `401 invalid_key`, and no valid answer since | no-key tier, immediately |
+| `revoked` | the platform returned `403 revoked`, and no valid answer since | no-key tier, immediately |
 | `expired` | the licence passed its own `expiresAt` | no-key tier, immediately |
 | `grace` | the platform is unreachable, within 14 days of the last success | the last verified tier (no-key tier if there has never been one) |
 | `expired_grace` | unreachable for more than 14 days | the last verified tier **until the next UTC month boundary**, then the no-key tier |
 | `payload_rejected` | `CHANNELGATE_LICENSE_PAYLOAD` is set but unreadable, malformed, fails its signature check or is issued for another installation or key, and no key verified online grants a tier | no-key tier |
 
 `invalid` and `revoked` drop immediately because the platform has positively stated that the key
-is not valid — that is a Section 3.2 statement, not a network problem. `expired` drops immediately
+is not valid — that is a Section 3.2 statement, not a network problem. They are also sticky: the
+answer deletes the cached license, and a later check that cannot reach the platform (or whose
+answer cannot be trusted) does not bring any tier back. Only a new valid signed answer for the
+key, or a different key, ends them. `expired` drops immediately
 for the mirror-image reason: a licence that ran out on its own terms did not lose contact with
 anything, and its end date was known in advance, so the offline courtesies do not apply to it. This
 is checked *before* the unreachable lane and holds for an offline payload too — an air-gapped
@@ -172,6 +177,32 @@ said it would. Only the *unreachable* path gets the month-boundary courtesy, bec
 is usually the Licensor's, not yours. A response whose signature does not verify is treated as
 unreachable in both directions: it can neither raise nor lower a tier — but the banner says the
 platform's answer failed signature verification, not that the platform is unreachable.
+
+The cached license is only a copy of a signed answer, so it is checked against the license
+public key every time it is read. The signature covers the license itself, not the time this
+gateway verified it, which is stamped locally. A cached license whose signature does not verify
+(the license edited, or written into the database by hand) grants nothing: the no-key limits
+apply, the License card shows an error banner that says the cached license failed its signature
+check, and *Verify now* replaces it. A cached license that says it was verified later than the
+current license time is refused the same way, with its own banner, so a restored row cannot keep
+itself inside the grace window. A verification made while the system clock ran ahead is
+therefore ignored once the clock is corrected, until the next check (*Verify now* at once). Only
+a platform-signed answer time could protect the verification time fully; the platform's answer
+carries none today.
+
+Every date in this table — a license's `expiresAt`, the 14-day grace window and the month
+boundary after it — is judged against the later of the system clock and the latest time this
+deployment has seen. That time is kept in the database (`license_clock_high_water` in `_meta`)
+and also raised by the `issuedAt` of a verified answer, so setting the system clock back does not
+keep an expired license or a lapsed grace window alive. A system clock more than a day behind it
+is logged.
+
+That latest time is never lowered, so a system clock that jumps more than a day ahead of it (a
+bad hardware clock after a reboot, a virtual machine restored with a wrong clock) is used while
+it lasts but only remembered once it has kept running for a full day of gateway uptime; a clock
+that is corrected sooner leaves no trace. If a wrong clock did hold for a day and expired the
+license, the log says the system clock is more than a day behind; stop the gateway, delete the
+`license_clock_high_water` row from the `_meta` table of `gateway.db`, and start it again.
 
 A rejected offline payload is named, never blamed on the network. The banner and the card's
 *Offline payload* line say whether it failed against the configured
