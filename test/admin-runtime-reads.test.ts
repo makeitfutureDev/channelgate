@@ -11,6 +11,8 @@ import type { Server } from "node:http";
 import { ensureTestEnv, testLicenseEnv } from "./helpers.js";
 
 ensureTestEnv();
+// The settings doors refresh a model list before offering it: keep this machine's own CLIs out of it.
+await import("./fixtures/shipped-model-lists.ts");
 delete process.env.ADMIN_PASSWORD;
 const { saveSettings } = await import("../src/config/settings.js");
 const { hashPassword } = await import("../src/web/security.js");
@@ -121,33 +123,37 @@ test("the reads answer for a Microsoft Teams and a Google Chat conversation's id
   }
 });
 
-// RECORDED LIMIT of owner decision 11 on this door, for 073-settings-runtime-rules. The save
-// judges an effort against the model CHOSEN in the same record. With none chosen (the editor's
-// "gateway default (Settings)") it is judged against the harness's whole list, as it always was,
-// not against the model that will run, which is the layer's own rule on every other door. So an
-// effort the running model does not take is still stored there and ignored at run time, and the
-// layer's read of the same conversation says so. Closing it needs the layer's effort choices to
-// answer for a draft that CLEARS the model (a draft model of "" falls back to the stored one),
-// which this door's slice may not change. When this test fails the limit was closed: turn it
-// into the refusal's test.
-test("recorded limit: with no model chosen, an effort the running model does not take is still stored", async (t) => {
+// The limit owner decision 11 left on this door is closed by decision 15: the save judges an
+// effort against the model that WILL RUN. With none chosen (the editor's "gateway default
+// (Settings)") that is the model the conversation then follows — its template's, else the
+// license's default — not the harness's whole list, so an effort the running model does not take
+// is refused instead of being stored and ignored. The layer's effort choices answer for a draft
+// that clears the model the same way. STILL OPEN, in the editor itself: with no model chosen it
+// offers the harness's whole list without asking (the last assertions record it).
+test("with no model chosen, an effort the model that will run does not take is refused", async (t) => {
   const { request, cookie } = await served(t);
   saveSettings({ defaultCodexModel: "gpt-6.2-astra" });
   t.after(() => saveSettings({ defaultCodexModel: "" }));
   assert.ok(!efforts("codex", "gpt-6.2-astra").includes("none"), "the fixture: the default model takes no `none`");
   const channel = await conversation("C_ADM_READS_BLANK_MODEL");
-  const saved = await request(`/api/channels/${channel.id}/meta`, { Cookie: cookie }, { method: "PUT", body: JSON.stringify({ engine: "codex", model: "", effort: "none" }) });
+  const refused = await request(`/api/channels/${channel.id}/meta`, { Cookie: cookie }, { method: "PUT", body: JSON.stringify({ engine: "codex", model: "", effort: "none" }) });
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /effort "none" is not supported by the selected Codex model/);
+  assert.equal(((await getChannelMeta(channel.slug)) as Json).effort || "", "");
+  // One that model takes is saved.
+  const saved = await request(`/api/channels/${channel.id}/meta`, { Cookie: cookie }, { method: "PUT", body: JSON.stringify({ engine: "codex", model: "", effort: "high" }) });
   assert.equal(saved.status, 200);
-  assert.equal(((await getChannelMeta(channel.slug)) as Json).effort, "none");
   const shown = await request(`/api/channels/${channel.id}/settings?scope=channel&group=runtime`, { Cookie: cookie });
   const views = Object.fromEntries((shown.body.settings as Json[]).map((view) => [view.key, view]));
   assert.equal(views["runtime.model"].effective, "gpt-6.2-astra");
-  assert.deepEqual([views["runtime.effort"].value, views["runtime.effort"].effective], ["none", ""]);
-  // The same effort beside that model, chosen, is refused: the rule decision 11 did bring.
-  const refused = await request(`/api/channels/${channel.id}/meta`, { Cookie: cookie }, { method: "PUT", body: JSON.stringify({ engine: "codex", model: "gpt-6.2-astra", effort: "none" }) });
-  assert.equal(refused.status, 400);
-  assert.match(refused.body.error, /effort "none" is not supported by the selected Codex model/);
-  // And the editor still offers the harness's whole list for "no model of its own": nothing is asked.
+  assert.deepEqual([views["runtime.effort"].value, views["runtime.effort"].effective], ["high", "high"]);
+  // The same effort beside that model, chosen, is refused as before.
+  const paired = await request(`/api/channels/${channel.id}/meta`, { Cookie: cookie }, { method: "PUT", body: JSON.stringify({ engine: "codex", model: "gpt-6.2-astra", effort: "none" }) });
+  assert.equal(paired.status, 400);
+  // The layer's choices for a draft that clears the model are the ones of the model that will run.
+  const cleared = await request(`/api/channels/${channel.id}/settings/options?key=runtime.effort&scope=channel&draft=${encodeURIComponent(JSON.stringify({ "runtime.model": "" }))}`, { Cookie: cookie });
+  assert.deepEqual((cleared.body.options as Json[]).map((option) => option.value), efforts("codex", "gpt-6.2-astra"));
+  // Still open: the editor offers the harness's whole list for "no model of its own" without asking.
   const { follow, painted, asked } = await editor(t, channel.id, { engine: "codex", model: "" });
   await follow.reload();
   assert.deepEqual(painted.efforts, []);

@@ -2,6 +2,7 @@
 // (a toggle with a door rule that depends on the direction of the change, a secret, a choice
 // whose options are restricted, a personal toggle), their writers, and the people and
 // conversations the tests act as. Import it only AFTER ensureTestEnv(): it reaches the stores.
+import "./shipped-model-lists.ts";
 import { defaultChannelMeta, getUser, saveChannelMeta, setUser, upsertChannelEntry } from "../../src/config/store.js";
 import { getDb } from "../../src/db/index.js";
 import { invalid } from "../../src/gateway/settings/refusal.ts";

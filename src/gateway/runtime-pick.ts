@@ -1,16 +1,18 @@
 // A runtime pick a door already resolved, handed to the settings layer (src/gateway/settings/).
 //
-// Some doors decide for themselves what a pick stores before anything is written: a picker with
-// a license step behind its harness button, the Settings page's License and "also use" controls,
-// a model shortcut, the harness-switch card, the `claude` / `codex` directive, `/resume`. What
-// they hand over is what they resolved — a SELECTION (the license to run on and the licenses a
-// turn may move to), a model, an effort — and the layer stores exactly that
-// (settings/runtime.ts `resolvedByDoor`): this file words it as the changes the layer reads
-// (`resolvedChanges`) and turns the layer's refusal into an error for doors that answer with one
-// (`changeRuntime`). Nothing here decides who may change what: that is the layer's.
+// Some doors decide for themselves which license a pick means before anything is written: a
+// picker with a license step behind its harness button, a settings page's License and "also use"
+// controls, a model shortcut, the harness-switch card, the `claude` / `codex` directive,
+// `/resume`. What they hand over is what they resolved — a SELECTION (the license to run on and
+// the licenses a turn may move to), and beside it a model and an effort — and the layer stores
+// that selection as it is (settings/runtime.ts `resolvedByDoor`, the one hand-over the layer
+// has): this file words it as the changes the layer reads (`resolvedChanges`) and turns the
+// layer's refusal into an error for doors that answer with one (`changeRuntime`). Nothing here
+// decides who may change what, which model a license takes or what a level keeps: that is the
+// layer's, the same on every door.
 import { RUNTIME_EFFORT, RUNTIME_LICENSE, RUNTIME_MODEL, resolvedByDoor } from "./settings/runtime.ts";
 import { changeSettings } from "./settings/service.ts";
-import type { DoorContext, DoorPreserve, SettingChange, SettingDoor, SettingOutcome, SettingRefusal, SettingsChangeRequest } from "./settings/types.ts";
+import type { DoorContext, SettingChange, SettingDoor, SettingOutcome, SettingRefusal, SettingsChangeRequest } from "./settings/types.ts";
 
 /** What a level stores as its selection: `engine` "" follows the level above. */
 export type RuntimeSelection = { engine: string; licensePool?: unknown };
@@ -22,7 +24,8 @@ export type RuntimePick = { selection?: RuntimeSelection; model?: string; effort
  * goes, whole: its license and its pool as the door resolved them — Any license beside a license
  * that is not the harness's first, a pool naming a license that cannot run right now — never
  * read again against what is usable at this moment. A model or an effort that is not named
- * beside a selection stays while it still fits (the door's own `effortKeep`).
+ * beside a selection stays while it still fits (the layer's rule, settings/runtime.ts
+ * keepWhatStillFits), and a named model must be one the license that will run can serve.
  */
 export function resolvedChanges(picked: RuntimePick): SettingChange[] {
   const changes: SettingChange[] = [];
@@ -64,7 +67,7 @@ export const admittedByIntake = async (): Promise<void> => {};
  * One change to a session's pin made by a message or a card click that an intake admitted for
  * `actor`. `meta` is the conversation's record as that intake resolved it for the message.
  */
-export function changeSessionPin(at: { channelId: string; slug: string; threadKey: string; meta: Record<string, unknown>; actor: string }, changes: SettingChange[], door: { door: SettingDoor; source: string; preserve: DoorPreserve }): Promise<SettingOutcome[]> {
+export function changeSessionPin(at: { channelId: string; slug: string; threadKey: string; meta: Record<string, unknown>; actor: string }, changes: SettingChange[], door: { door: SettingDoor; source: string }): Promise<SettingOutcome[]> {
   return changeRuntime({ scope: "thread", target: { channelId: at.channelId, slug: at.slug, sessionKey: at.threadKey, meta: at.meta }, changes }, {
     ...door, surface: "shared", admission: admittedByIntake,
     actor: { accountId: at.actor, principal: "person", trusted: true },

@@ -1358,61 +1358,61 @@
   "busy 5 | /model claude": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Session harness: Claude Code; model: inherited default. This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting."
     ]
   },
   "busy 6 | /model sonnet": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Session harness: Claude Code; model: sonnet. This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting."
     ]
   },
   "busy 7 | /Model  Sonnet": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Session harness: Claude Code; model: Sonnet. This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting."
     ]
   },
   "busy 8 | /model default": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Session harness: Claude Code; model: inherited default. This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting."
     ]
   },
   "busy 9 | /model codex": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Session harness: Codex; model: inherited default. This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting."
     ]
   },
   "busy 10 | /model claude sonnet": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Session harness: Claude Code; model: sonnet. This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting."
     ]
   },
   "busy 11 | /model claude default": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Session harness: Claude Code; model: inherited default. This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting."
     ]
   },
   "busy 12 | /model no-such-model": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Use /model [harness] [model|default] with a model belonging to that harness."
     ]
   },
   "busy 13 | /model one two three": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Use /model [harness] [model|default] with a model belonging to that harness."
     ]
   },
   "busy 14 | /model claude one two": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Use /model [harness] [model|default] with a model belonging to that harness."
     ]
   },
   "busy 15 | /license": {
@@ -1424,25 +1424,25 @@
   "busy 16 | /license any": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Claude Code has a single license here, so there is nothing to choose."
     ]
   },
   "busy 17 | /license default": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Session license: inherited default (Claude Code). This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting."
     ]
   },
   "busy 18 | /license no-such-license": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Claude Code has a single license here, so there is nothing to choose."
     ]
   },
   "busy 19 | /License ANY": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Claude Code has a single license here, so there is nothing to choose."
     ]
   },
   "busy 20 | /effort": {
@@ -1454,25 +1454,25 @@
   "busy 21 | /effort high": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Session effort: high. This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting."
     ]
   },
   "busy 22 | /Effort HIGH": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Session effort: high."
     ]
   },
   "busy 23 | /effort default": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Session effort: inherited default. This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting."
     ]
   },
   "busy 24 | /effort no-such-effort": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Choose an effort from: low, medium, high, xhigh, default."
     ]
   },
   "busy 25 | /harnesses": {
@@ -1598,31 +1598,31 @@
   "busy-own 1 | /effort high": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Session effort: high. This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting."
     ]
   },
   "busy-own 2 | /model sonnet": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Session harness: Claude Code; model: sonnet. This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting."
     ]
   },
   "busy-own 3 | /license any": {
     "handled": true,
     "replies": [
-      "Wait for this session’s work to finish, or stop it, before changing its runtime."
+      "Claude Code has a single license here, so there is nothing to choose."
     ]
   },
   "busy-own 4 | /model": {
     "handled": true,
     "replies": [
-      "Harness: Claude Code; model: engine default. Harnesses: Claude Code (claude), Codex (codex). Models: <models>."
+      "Harness: Claude Code; model: sonnet. Harnesses: Claude Code (claude), Codex (codex). Models: <models>."
     ]
   },
   "busy-own 5 | /effort": {
     "handled": true,
     "replies": [
-      "Effort: engine default. Available: low, medium, high, xhigh."
+      "Effort: high. Available: low, medium, high, xhigh."
     ]
   },
   "busy-own 6 | /license": {

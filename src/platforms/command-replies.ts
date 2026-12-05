@@ -5,6 +5,7 @@ import { harnessLabel } from "../engines/license-state.js";
 import { harnessOf } from "../engines/registry.js";
 import type { CommandHelp, CommandReply, SessionKeeps } from "../gateway/commands.ts";
 import { loopStopNotice } from "../gateway/loops.js";
+import { sessionFollowedText } from "../gateway/settings/wording.ts";
 import type { LoopRow } from "../gateway/session-work-commands.ts";
 import { nextCronRun } from "../util/cron.js";
 import { zonedStamp } from "../util/timezone.js";
@@ -71,10 +72,21 @@ export function sessionKeepsText(keeps: readonly SessionKeeps[], session = "sess
   return ` This ${session} still runs on ${kept.join(" and ")}: send the command again without \`channel\` to change this ${session} too.`;
 }
 
+/**
+ * The sentence after a change that was saved while its session had work ("" otherwise): a change
+ * is never refused for that. `session` is the surface's word for a session (Slack: thread).
+ */
+export function whileWorkingText(working: boolean | undefined, session = "session"): string {
+  return working ? ` This ${session} is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting.` : "";
+}
+
 type DefaultSaved = Extract<CommandReply, { kind: "model-default-saved" | "license-default-saved" | "effort-default-saved" }>;
 /** A saved conversation default, in the words every chat system uses for it. */
 export function conversationDefaultSavedText(reply: DefaultSaved, session = "session"): string {
-  const keeps = sessionKeepsText(reply.keeps, session);
+  // What the change did to the session it was typed in (the layer's words), then what that
+  // session still holds of its own.
+  // Last, when that session was working: the request that is running finishes on what it started with.
+  const keeps = `${reply.session ? ` ${sessionFollowedText(reply.session, session)}` : ""}${sessionKeepsText(reply.keeps, session)}${whileWorkingText(reply.working, session)}`;
   if (reply.kind === "model-default-saved") return `Conversation default harness: ${reply.selection}; model: ${reply.model || "inherited default"}.${keeps}`;
   if (reply.kind === "license-default-saved") return `${reply.inherited ? `Conversation default license: inherited default (${reply.selection}).` : `Conversation default license: ${reply.selection}.`}${keeps}`;
   return `Conversation default effort: ${reply.effort || "inherited default"}.${keeps}`;
@@ -140,14 +152,12 @@ export function sessionCommandReplyText(reply: CommandReply): string | null {
       return reply.ticks === null ? "No loop is running in this session." : loopStopNotice(reply.ticks);
     case "compact-unsupported":
       return `${harnessLabel(harnessOf(reply.engine)) || "This harness"} doesn’t support /compact. Use /clear to start this session fresh.`;
-    case "runtime-busy":
-      return "Wait for this session’s work to finish, or stop it, before changing its runtime.";
     case "model":
       return `Harness: ${reply.selection}; model: ${reply.model || "engine default"}. Harnesses: ${reply.harnesses.map((item) => `${item.label} (${item.id})`).join(", ")}. Models: ${reply.models.join(", ")}.${reply.licenseStep ? " Licenses: /license." : ""}`;
     case "model-usage":
       return "Use /model [harness] [model|default] with a model belonging to that harness.";
     case "model-saved":
-      return `${SESSION_RUNTIME_SAVED} ${reply.selection}; model: ${reply.model || "inherited default"}.`;
+      return `${SESSION_RUNTIME_SAVED} ${reply.selection}; model: ${reply.model || "inherited default"}.${whileWorkingText(reply.working)}`;
     case "harness-unlicensed":
       return `${reply.harness} has no license this conversation can use.`;
     case "license":
@@ -159,13 +169,13 @@ export function sessionCommandReplyText(reply: CommandReply): string | null {
     case "license-unknown":
       return `${reply.problem} ${reply.harness} licenses here: ${licenseListText(reply.licenses)}.`;
     case "license-saved":
-      return reply.inherited ? `Session license: inherited default (${reply.selection}).` : `Session license: ${reply.selection}.`;
+      return `${reply.inherited ? `Session license: inherited default (${reply.selection}).` : `Session license: ${reply.selection}.`}${whileWorkingText(reply.working)}`;
     case "effort":
       return `Effort: ${reply.effort || "engine default"}. Available: ${reply.available.join(", ")}.`;
     case "effort-unknown":
       return `Choose an effort from: ${reply.available.join(", ")}, default.`;
     case "effort-saved":
-      return `Session effort: ${reply.effort || "inherited default"}.`;
+      return `Session effort: ${reply.effort || "inherited default"}.${whileWorkingText(reply.working)}`;
     // The same commands with the word `channel`: the conversation's default.
     case "model-default":
       return `Conversation default harness: ${reply.selection}; model: ${reply.model || "engine default"}. Harnesses: ${reply.harnesses.map((item) => `${item.label} (${item.id})`).join(", ")}. Models: ${reply.models.join(", ")}. Change it with ${DEFAULT_USAGE.model}.${reply.licenseStep ? " Licenses: /license channel." : ""}`;

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ensureTestEnv, testLicenseEnv } from './helpers.js';
 ensureTestEnv();
+// The settings doors refresh a model list before offering it: keep this machine's own CLIs out of it.
+await import("./fixtures/shipped-model-lists.ts");
 const { renderGeneral, handleGeneral, generalRuntimeScopes } = await import('../src/platforms/msteams/settings-general.js');
 const { nextRuntimeTriple, runtimeSettingsPatch } = await import('../src/gateway/settings/runtime.ts');
 const { saveSettings } = await import('../src/config/settings.js');

@@ -9,6 +9,8 @@ import path from "node:path";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
+// The settings doors refresh a model list before offering it: keep this machine's own CLIs out of it.
+await import("./fixtures/shipped-model-lists.ts");
 const { getDb } = await import("../src/db/index.js");
 const { saveSettings, getEngineEnabledMap } = await import("../src/config/settings.js");
 const { onConfigChange } = await import("../src/config/change-events.js");
@@ -171,7 +173,9 @@ test("a Settings click lists the conversation's members once more, right before 
     slackApp.applyThreadRuntimeSelection({ entry, meta, state, actorId: MEMBER, field: "effort", value: "high", admission: await click() }),
   ]);
   assert.equal(await pins.getThreadEngine(entry.slug, thread), "codex");
-  assert.equal(auditSince(from, "thread_runtime_updated").length, 2);
+  // One row per write, the settings layer's; the page writes none of its own any more.
+  assert.equal(auditSince(from, "thread_setting_changed").length, 2);
+  assert.deepEqual(auditSince(from, "thread_runtime_updated"), []);
 });
 
 test("someone whose access ended after the Settings page opened is refused at the write, and nothing is stored or audited", async () => {
@@ -201,7 +205,7 @@ test("someone whose access ended after the Settings page opened is refused at th
   assert.equal((await store.getChannelMeta(entry.slug)).effort, "medium");
   assert.deepEqual(auditSince(from), []);
   assert.deepEqual(auditSince(from, "channel_meta_changed"), []);
-  assert.deepEqual(auditSince(from, "thread_runtime_updated"), [], "the page's own row follows the write, so a refused write logs none");
+  assert.deepEqual(auditSince(from, "thread_runtime_updated"), [], "the page writes no row of its own");
 
   // The same person, admitted again, changes the thread through the same call.
   await store.setUser(MEMBER, { name: "Member", approved: true, isAdmin: false });
@@ -209,7 +213,7 @@ test("someone whose access ended after the Settings page opened is refused at th
   assert.equal(await pins.getThreadEngine(entry.slug, thread), "codex");
 });
 
-test("the wizard's door asks again at the write: a card painted for someone who has since lost access stores nothing", async () => {
+test("the wizard's door asks again at the write: a card painted for someone who has since lost access stores nothing, and a default picked in a thread is one admitted change", async () => {
   const thread = "1910000000.000200";
   const entry = await conversation("C_RD_WIZ", "rd-wiz");
   const meta = await store.getChannelMeta(entry.slug);
@@ -226,11 +230,12 @@ test("the wizard's door asks again at the write: a card painted for someone who 
   assert.equal(await pins.getThreadEngine(entry.slug, thread), "");
   assert.deepEqual(auditSince(from), []);
 
-  // A pick that got past the handler's first look: the member is approved when the click
-  // arrives and loses the approval while it is being handled. "This channel" picked inside a
-  // thread writes twice — the conversation's default, then that thread's own pin — and the
-  // approval goes right after the first write. The wizard's own admission, asked again by the
-  // layer before the second write, refuses it in the wizard's words.
+  // "This channel" picked inside a thread is ONE change: the conversation's default and what it
+  // does to that thread are admitted together, once, right before the write. A member who is
+  // approved when the click is admitted and loses the approval right after the conversation's
+  // write made an admitted change: the thread follows the default it was picked in, as part of
+  // the same change, with its own row. (The wizard once made a second write here, which asked
+  // again and left the conversation changed and the thread not.)
   await store.setUser(MEMBER, { name: "Member", approved: true, isAdmin: false });
   await pins.setThreadEngine(entry.slug, thread, "claude");
   await pins.setThreadModel(entry.slug, thread, "haiku");
@@ -245,11 +250,11 @@ test("the wizard's door asks again at the write: a card painted for someone who 
       action: { action_id: "cg_mw_engine_codex", value: JSON.stringify({ s: "c", t: thread }) }, client, respond: async () => {},
     });
   } finally { stop(); }
-  assert.equal((await store.getChannelMeta(entry.slug)).engine, "codex", "the first write was made while the member was still approved");
+  assert.equal((await store.getChannelMeta(entry.slug)).engine, "codex");
   assert.deepEqual(auditSince(second, "channel_meta_changed").map((row: any) => row.author), [MEMBER]);
-  assert.deepEqual(ephemerals, ["You're not approved to change runtime settings here."]);
-  assert.deepEqual(await pinOf(entry.slug, thread), ["claude", "haiku", ""], "the thread's pin was not touched");
-  assert.deepEqual(auditSince(second), []);
+  assert.deepEqual(ephemerals, []);
+  assert.deepEqual(await pinOf(entry.slug, thread), ["", "", ""], "the thread follows the default picked in it");
+  assert.deepEqual(auditSince(second).map((row: any) => [row.author, row.door, row.source]), [[MEMBER, "menu", "slack-runtime-picker"]]);
   await store.setUser(MEMBER, { name: "Member", approved: true, isAdmin: false });
 });
 

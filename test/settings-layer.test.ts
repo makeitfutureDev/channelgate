@@ -10,7 +10,7 @@ import type { Origin } from "../src/gateway/origins.ts";
 ensureTestEnv();
 const { authorityRefusal, mayChange, standingAt, stricterDoorRule } = await import("../src/gateway/settings/authority.ts");
 const { SETTINGS, SETTING_DOORS, createSettingsRegistry, defineSetting } = await import("../src/gateway/settings/registry.ts");
-const { RUNTIME_CHANNEL_SCOPE_LATER, RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } = await import("../src/gateway/settings/runtime.ts");
+const { RUNTIME_TOOL_THREAD_ONLY, RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } = await import("../src/gateway/settings/runtime.ts");
 const { SettingsReadRefused, createSettingsService, settingOutcome } = await import("../src/gateway/settings/service.ts");
 const { SettingProblem } = await import("../src/gateway/settings/refusal.ts");
 const { setThreadRuntimeOverrides } = await import("../src/gateway/thread-engine.js");
@@ -772,11 +772,13 @@ test("the notice line is posted only when the door asks for it, and only for a c
 });
 
 test("the runtime settings: the exact rule of every door at every scope", () => {
-  const later = { excluded: RUNTIME_CHANNEL_SCOPE_LATER };
-  assert.equal(RUNTIME_CHANNEL_SCOPE_LATER, "opened by 073-settings-runtime-rules after owner decision 1");
+  // Who may change either scope is one rule on every door (owner decision 1: whoever the
+  // conversation admits). A door differs only in the scopes it reaches: the admin page no
+  // session, a gateway tool no conversation default (owner decision 6: the thread the agent works in).
+  assert.equal(RUNTIME_TOOL_THREAD_ONLY, "Through this tool only the thread the agent works in is changed. A conversation's default is changed by a person: in chat (/model, /license or /effort with the word channel), in the conversation's settings, on the Activity page or in a voice call.");
   const expected: Record<string, Record<string, unknown>> = {
     thread: { command: "open", menu: "open", activity: "open", admin: { excluded: "the admin dashboard changes what a conversation runs on, not one session" }, voice: "open", tool: "open" },
-    channel: { command: "open", menu: "open", activity: later, admin: "open", voice: later, tool: later },
+    channel: { command: "open", menu: "open", activity: "open", admin: "open", voice: "open", tool: { excluded: RUNTIME_TOOL_THREAD_ONLY } },
   };
   for (const key of [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT]) {
     const definition = SETTINGS.get(key)!;

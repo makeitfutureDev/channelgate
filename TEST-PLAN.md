@@ -1,5 +1,183 @@
 # ChannelGate — Test Plan
 
+## One rule on every door for what a conversation or a thread runs on (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/settings-layer.test.ts test/settings-runtime.test.ts test/settings-api.test.ts test/settings-runtime-characterization.test.ts test/settings-chat-commands.test.ts test/platform-runtime-doors.test.ts test/platform-runtime-doors-characterization.test.ts test/activity-thread-settings.test.ts test/activity-settings-page.test.js test/voice-settings-tools.test.ts test/voice-calls.test.js test/teams-settings-general.test.js test/teams-settings.test.js test/teams-settings-batch.test.js test/teams-model-command.test.js test/teams-text-model-lock.test.js test/settings-tool.test.ts test/slack-runtime-doors.test.ts test/slack-runtime-doors-characterization.test.ts test/command-text-identity.test.ts test/admin-runtime-characterization.test.ts test/admin-runtime-reads.test.ts test/shared-commands.test.ts test/model-wizard-buttons.test.js test/model-wizard-channel-scope-thread.test.js test/model-refresh.test.ts test/test-env-model-lists.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `settings-layer`, `settings-api`: the door matrix (the Activity page and the voice agent
+  open at conversation scope with authority `participant`, the tool door shut there); the four
+  `channel:runtime.*` views and their choices on the Activity mount; a door that is still
+  excluded answers 403 "door".
+- [x] `settings-runtime`: the store refuses a license the conversation's approved harnesses
+  leave out inside `changeThreadRuntime`'s own transaction (nothing of the write stays); a
+  change stored while the session works carries `working` and the
+  layer's sentence, on every door, and no door asks the lane to refuse; the rule functions
+  (`keepWhatStillFits`: an effort while it fits the model that will run, a model while it
+  belongs to the license that will run; a new model by belongs-and-(shape-or-listed) on every
+  door, also handed over as resolved); a selection handed over as resolved stored as it is,
+  "Any license" keeping the stored first license of the same harness; an effort handed over
+  stored as the door judged it; a conversation default changed with a session named resets
+  that session in the same admitted change (follows / values / moved), with its own
+  `thread_setting_changed` row and the result's `session`; the stale compare on stored rows;
+  a prepared change's `session` and read-back say what the session would lose, also when the
+  default itself stays (and write nothing); a default changed from a working session that it
+  reset carries `working` and the sentence, a working session it did not change carries none;
+  side effects that throw after the write leave the answer a stored change with the writer's
+  (or the layer's) sentence in `notes`, the notice still posted and the error logged.
+- [x] `settings-chat-commands`, `settings-runtime-characterization`, `command-text-identity`:
+  the typed commands' answers and rows under the rules: saved while working with the note (the
+  23 rows of the two "busy" scenarios recorded again); `channel` typed in a thread resets that
+  thread and says so instead of naming its pin, with the working sentence last when that
+  thread was working; an effort kept across a license change while
+  the model that will run takes it, dropped when it does not; `/license any` keeping the stored
+  license first; a session pinned to a removed license changed by `/model` and `/license`.
+- [x] `slack-runtime-doors`, `slack-runtime-doors-characterization`, `model-wizard-*`: the
+  wizard's conversation-scope pick is ONE admitted change that also resets the thread (one
+  audit row for the thread, no second write); no `thread_runtime_updated` /
+  `channel_runtime_updated` row; the scenario "a thread with no pin whose live session is on
+  the other harness" refuses the other harness's model (the only scenario recorded again for
+  the model rule).
+- [x] `platform-runtime-doors`, `platform-runtime-doors-characterization`, `teams-settings*`,
+  `teams-model-command`, `teams-text-model-lock`: the Teams and Google Chat card hands its
+  result over through the one hand-over (`resolvedByDoor`) with the rows or the record its
+  Apply was made on; no door facts; the retired events gone from the inline records; the Teams
+  model card's Apply and the typed `/model` saved while the session works, with the note; a
+  Settings save landing during admission still refused as stale.
+- [x] `activity-thread-settings`, `activity-settings-page`, `voice-settings-tools`,
+  `voice-calls`: the Change choice and the conversation scope on the Activity panel (read,
+  choices, save with the conversation's own stored fields sent back, stale refused); the voice
+  tools' `scope` (thread, conversation, the top level of a conversation), a yes to one scope
+  never confirming the other, the notice posted in the thread the change was made from; the
+  default a conversation already has, asked for by voice from a thread with its own effort, is
+  read back as the thread's reset and made after the yes (one `thread_setting_changed` row).
+- [x] `admin-runtime-reads`, `admin-runtime-characterization`: with no model chosen, an effort
+  the model that will run does not take is refused and one it takes is saved; the layer's
+  effort choices for a draft that clears the model; audit rows naming `admin:<account>` with
+  source `admin-ui`; the editor still offering the harness's whole list (recorded).
+- [x] `settings-tool`: the tool door unchanged (thread only), saved while the thread works.
+- [x] `model-refresh`: with a Codex CLI whose model listing hangs, Slack's Settings runtime
+  scopes and the Teams and Google Chat card's are built well inside the budget and offer the
+  list the registry held; one budget covers both scopes of a view; a discovery that never
+  answers, throws or rejects never fails or delays the surface beyond the budget.
+- [x] `test-env-model-lists`: in a test process (`ensureTestEnv()`), Codex model discovery
+  (`codex … debug models`) fails so the registry keeps the lists it ships, whatever this
+  machine's own account lists; every other `codex` invocation reaches the one that was on
+  PATH with its arguments; a `codex` a test puts on PATH afterwards is first again,
+  discovery included. The whole suite was NOT run with this change in this slice (focused
+  files only: the test-environment tests, every file that sets PATH before
+  `ensureTestEnv()`, and the files about discovery, PATH and a missing CLI); the first full
+  run is the check that no other file depended on the machine's list.
+- [ ] The full regression suite, `test:coverage`, `secret-scan`, `test:security-coverage` and
+  `check:dco` were not run for this slice (focused tests only).
+
+Live acceptance, each case once with **Claude Code** and once with **Codex** as the harness in
+play, on **Slack**, on **Microsoft Teams** and on **Google Chat** (testing gateway; A and C are
+approved members of a private test conversation with two licenses of one harness, *Default* and
+*Work*, and the other harness enabled; C is no manager of it). **Not yet executed** (none of
+the cases below has been run on any chat system or harness). **QA registry cases are owed** for
+every case below, for Claude Code and for Codex, per chat system (Testing ChannelGate app; the
+archived Airtable base is not written to); none has been written.
+
+1. **Accepted while working, typed.** A sends a long request in a thread and, while it runs,
+   "@bot /effort low", then "@bot /model <another model of the same harness>". Pass: each
+   answer ends "This session is working: the request that is running finishes on what it
+   started with. Requests already queued here, and every later message, use the new setting."
+   ("thread" where Slack words it so); one `thread_setting_changed` event each; the running
+   request finishes on the old values (footer); A's next message runs on the new ones.
+2. **Accepted while working, other doors.** Same thread, working: change the effort from the
+   chat system's settings card or wizard, from Activity → the thread's Settings, and by asking
+   the agent ("@bot lower the effort of this thread"). Pass: each is saved, none answers "Wait
+   for this session’s work to finish".
+3. **A default changed in a thread resets it (effort).** A, in one thread: "@bot /effort low",
+   then "@bot /effort channel medium". Pass: "Conversation default effort: medium." followed
+   by "This session’s own model and effort were cleared: it follows the conversation’s default
+   for them now."; `/status` in the thread shows medium; Audit shows one `channel_meta_changed`
+   and one `thread_setting_changed` (effort low → default).
+4. **A default changed in a thread resets it (harness).** A, in a thread pinned with "@bot
+   /model <harness X> <model>": "@bot /model channel <the other harness> <one of its models>".
+   Pass: the answer says the thread's own harness, license, model and effort were cleared, or,
+   when the thread already has a live session on another license, that it "was started on
+   another license, so it is now set to … itself and starts a fresh session there with its next
+   message"; the thread's next message runs on the new default; a new thread does too.
+5. **The wizard does the same in one change (Slack).** A runs `/model` in a pinned thread,
+   chooses the conversation scope and picks another model. Pass: the cards as before; the
+   thread follows the default; Audit shows one `channel_meta_changed` and one
+   `thread_setting_changed` and no `thread_runtime_updated` / `channel_runtime_updated`.
+6. **Top level resets nothing.** A types "/effort channel high" at the conversation's top level
+   (Slack slash command) or in a new session. Pass: saved; a thread pinned earlier to low keeps
+   low.
+7. **Activity, conversation default.** A opens Activity → a thread's **Settings**, switches
+   **Change** to the conversation's default, picks a model and an effort, saves. Pass: "Saved.
+   …"; the thread gets one line "Settings changed for this conversation: …" and, when it had
+   its own model or effort, the panel says they were cleared; Settings in chat shows the new
+   default; Audit shows `channel_meta_changed` with A's account on that chat system. C (no
+   manager) can do the same. A person not in the thread gets 403.
+8. **Activity, stale.** A opens the panel at conversation scope; C types "/effort channel low"
+   in chat; A saves another value. Pass: refused, the form is filled again and says the default
+   was changed somewhere else.
+9. **Voice, conversation default (Gemini voice).** In a call in a thread A says "make <model>
+   this conversation's default model". Pass: the voice reads the change back naming the
+   conversation, changes nothing before A's yes, then says it changed and that the thread's own
+   model and effort were cleared when it had some; the thread gets the "Settings changed for
+   this conversation: …" line. A says yes to a thread change read back, after asking for a
+   conversation change in between: nothing is changed by the stale yes.
+10. **Voice, top level.** In a call at a channel's top level A says "what is the default
+    effort here?" and "set it to high". Pass: the conversation's default is read and, after the
+    yes, changed.
+11. **The agent's tool stays thread-only.** A: "@bot make Codex the default for this whole
+    conversation". Pass: the agent does not change the default with `change_setting`; it says
+    how to do it (`/model channel …`, Settings, Activity or a call), or changes only the thread
+    when A asks for that.
+12. **Effort kept across a license change.** A, in a thread: "@bot /effort high", then "@bot
+    /model <Work>" and "@bot /model <the other harness>". Pass: `/status` still shows effort
+    high after each while the model that runs takes it. Then pick a model that does not take
+    the stored effort (for example effort `none` and a model without it). Pass: the effort is
+    dropped and the audit row names it.
+13. **A model only of the other harness is refused, on every door.** A tries a model of the
+    other harness for the thread by typed `/model <model>`, in the Activity panel (not offered)
+    and by voice. Pass: refused in words, nothing stored.
+14. **Any license keeps the first one.** A: "@bot /license Work", then "@bot /license any".
+    Pass: "Session license: … any license."; the next message still starts on *Work*
+    (footer), and falls over to *Default* only when *Work* cannot run.
+15. **Admin dashboard, no model chosen.** With a Settings default Codex model that takes no
+    `none`: in the conversation editor choose harness Codex, model *gateway default
+    (Settings)*, effort `none`, save. Pass: refused with `effort "none" is not supported by the
+    selected Codex model`; effort `high` saves; the audit row names the signed-in admin
+    account (`admin:<account>`, source `admin-ui`). (Engine-independent beyond the model
+    catalogue; run once per harness's catalogue.)
+16. **Removed license.** Pin a thread to *Work*, remove that license in the admin dashboard,
+    then A: "@bot /model <a model>" and "@bot /license default" in that thread. Pass: both are
+    saved (before: "Thread settings changed. Reopen General …").
+17. **Audit.** After cases 1 to 7: Audit shows only `thread_setting_changed` and
+    `channel_meta_changed` rows for these changes, and no `thread_runtime_updated` or
+    `channel_runtime_updated` row dated after the update.
+18. **Settings opens while a provider is slow (engine-independent: no turn runs; once per chat
+    system).** On the testing gateway add a license whose model listing cannot answer (an
+    OpenAI-compatible provider with an unreachable base URL), make it a test conversation's
+    default without restarting, then open **Settings** from a reply (Slack) and send
+    `/settings` (Teams, Google Chat); repeat the first open more than six hours later. Pass:
+    the modal or card opens at once on the first try each time, offering that license's
+    stored model list, and the gateway log has no `expired_trigger_id`.
+19. **The default it already has, by voice (Gemini voice).** A thread has its own effort
+    (`/effort low`); the conversation's default effort is high. In a call in that thread A says
+    "make high the default effort for this conversation". Pass: the voice does not say nothing
+    would change; it reads back that the default already is that and that the thread's own
+    model and effort would be cleared, changes nothing before A's yes, then says they were
+    cleared; `/status` in the thread shows high; Audit shows one `thread_setting_changed` and
+    no new `channel_meta_changed`. The same typed ("@bot /effort channel high") gives the same
+    result without the read-back.
+20. **A default changed from a working thread.** A sends a long request in a thread that has
+    its own effort and, while it runs, "@bot /effort channel medium". Pass: the answer names
+    the new default, says the thread's own model and effort were cleared, and ends "This
+    session is working: the request that is running finishes on what it started with. …"
+    ("thread" on Slack); the running request finishes on the old effort (footer).
+
 ## The admin dashboard changes what a conversation runs on through the settings layer (0.7.1, 2026-12-05)
 
 Automated:
@@ -30,9 +208,10 @@ npm run check:types   # includes node scripts/build-admin.ts --check
   conversation; a direct message's id answers; a Microsoft Teams and a Google Chat
   conversation's id (with `:` `/` `@`, sent as one encoded path segment) is read, offered its
   choices, followed by the browser module and saved exactly as a Slack one, and answers 404
-  when it names no conversation; the recorded limit of the effort rule (no model chosen: an
-  effort the running model does not take is stored, the layer's read shows it not in effect,
-  the same pairing with the model chosen is refused); the layer's change route is not mounted
+  when it names no conversation; the effort rule with no model chosen (an effort the model
+  that will run does not take is refused since the one-rule section above; it used to be
+  stored and shown as not in effect; the same pairing with the model chosen is refused); the
+  layer's change route is not mounted
   (404, nothing stored, no audit row); a setting's choices follow the license of the draft. The
   generated browser module against the real routes: the model and effort choices reload for
   another license, an answer that arrives after the picker moved on is dropped, answers are
@@ -138,7 +317,8 @@ node scripts/run-tests.mjs test/platform-runtime-doors-characterization.test.ts 
   a template saves an effort that fits that model; a harness named with no license step takes
   over the license the level above runs on with *Any license* beside it; a single field that
   finds other values than it was planned on is refused and overwrites nothing; the door the
-  layer is handed (actor, surface, source, admission texts, `DoorPreserve`).
+  layer is handed (actor, surface, source, admission texts; no door facts since the one-rule
+  section above).
 - [x] `settings-runtime`: a cleared conversation default is judged on the license it is handed
   to; a door that declares `effortCheck: "door"` has its effort stored as judged at both levels,
   in the letters it was handed over in, while the model is still the layer's to refuse; a door
@@ -160,8 +340,8 @@ for case 7 a second license of one harness.
    **Thread**, and applies. Pass: the notice is the one shown before this release ("Thread
    overrides saved. Applies to the next turn."); A's next message in that thread runs on the
    pick; Audit shows one `thread_setting_changed` for that session with A's account, door
-   `menu`, the surface as source and the settings that moved with their values, and one
-   `thread_runtime_updated`.
+   `menu`, the surface as source and the settings that moved with their values (and no
+   `thread_runtime_updated`: retired by the one-rule section above).
 2. A applies the same card again without changing anything. Pass: "No General changes for this
    thread."; no new event.
 3. A uses **Follow channel default** and confirms. Pass: the same confirmation text as
@@ -170,7 +350,8 @@ for case 7 a second license of one harness.
 4. B changes the conversation's default harness, model and effort and one access setting in the
    same Apply (Teams settings window). Pass: "Channel defaults and access saved. Applies to the
    next turn."; Audit shows exactly one `channel_meta_changed` row carrying the runtime and the
-   access keys, one `channel_runtime_updated`, and no `thread_setting_changed`.
+   access keys, no `channel_runtime_updated` (retired by the one-rule section above), and no
+   `thread_setting_changed`.
 5. Google Chat: A types `/settings model <model>`, `/settings effort high`, `/settings thread
    harness <other harness>` and `/settings harness default`. Pass: each answer as before; one
    `thread_setting_changed` per change with source `googlechat_settings`. Then `/settings
@@ -277,11 +458,13 @@ harnesses enabled, at least two models each.
 8. A starts a long request by voice, and while it runs changes the model by voice. Pass: the
    change is accepted, the running reply finishes on the model it started with, the next
    message uses the new one.
-9. A says "make this channel's default Codex", "turn on Auto here" and "allow the network".
-   Pass: none is changed by the voice; it says what it cannot change by voice (it may offer to
-   ask the agent; nothing is changed without an admin).
-10. At a channel's top level (no thread): A says "set the effort to high". Pass: the voice says
-    a thread is needed; the conversation's settings are unchanged.
+9. A says "turn on Auto here" and "allow the network". Pass: neither is changed by the voice;
+   it says what it cannot change by voice (it may offer to ask the agent; nothing is changed
+   without an admin). ("Make this channel's default Codex" IS changed by voice since the
+   one-rule section above, after the read-back and A's yes.)
+10. At a channel's top level (no thread): A says "set the effort to high". Pass (since the
+    one-rule section above): the voice reads back a change of the CONVERSATION's default and
+    makes it after A's yes; asked for "this thread" there, it says a thread is needed.
 11. C removes A from the conversation after the voice asked and before A says yes. Pass:
     nothing changes; the voice says A no longer has access.
 12. GPT-Live voice selected: A says "set the effort of this thread to high". Pass: the request
@@ -469,17 +652,18 @@ node scripts/run-tests.mjs test/settings-chat-commands.test.ts test/settings-run
   word and the conversation's default with it (shown, saved, `default`, a license chosen by
   number, by id and after the scope word, the same refusals at either scope); a default stored
   through the audited channel write (`channel_meta_changed`, source `chat-command`, the typing
-  account) with no session row, and a session's pins never reset; the answer naming what the
-  session keeps (harness, model, effort; the worded text for Slack and for the other chat
-  systems; never starting with "Session harness:"); a busy session refusing its own pin before
-  the value is looked at while the conversation's default is accepted; Microsoft Teams and
+  account); since the one-rule section above, a default changed from inside a session resets
+  that session and the answer says so (the worded text for Slack and for the other chat
+  systems; never starting with "Session harness:"), and a working session takes its own
+  change as well as the conversation's default; Microsoft Teams and
   Google Chat through the shared ingest with the exact answers; Slack `@agent /license any`,
   `/effort high` and `/model codex <model>` in a thread answered by the registry with no harness
   started, a bare `/model` still the wizard, `/engine` still its pointer; the native slash
   commands at the top of a conversation (a bare `/model` is the wizard with the conversation
   scope only, a bare `/effort` or `/license` shows the default, a value without `channel`
   answers the usage line and stores nothing, a value with it writes the default) and inside a
-  thread (`/effort high` pins the thread, the wizard offers both scopes, a busy thread refuses);
+  thread (`/effort high` pins the thread, the wizard offers both scopes, a working thread is
+  changed with the note);
   a native command from an account without standing, in a conversation only admins may talk in,
   and in a sudo thread answering its own refusal and changing nothing; `/help` listing the three
   forms on each chat system; a model alone (and `default`) on a conversation that follows a
@@ -524,22 +708,24 @@ Every chat system, both harnesses:
    `channel_meta_changed` event for the conversation with author A and source `chat-command`;
    Settings → General (or the admin dashboard's channel page) shows effort high; A's next
    request in a NEW thread runs with effort high (footer or `/status`).
-3. A, in one thread: "@bot /effort low", then "@bot /effort channel medium". Pass: the second
-   answer ends "This thread still runs on effort low (its own pin): send the command again
-   without `channel` to change this thread too." ("session" on Teams and Google Chat);
-   `/status` in that thread still shows low; a new thread runs on medium.
+3. A, in one thread: "@bot /effort low", then "@bot /effort channel medium". Pass (since the
+   one-rule section above): the second answer says "This thread’s own model and effort were
+   cleared: it follows the conversation’s default for them now." ("session" on Teams and
+   Google Chat); `/status` in that thread shows medium; a new thread runs on medium.
 4. A: "@bot /model channel <the other harness> <one of its models>". Pass: "Conversation default
-   harness: …; model: …"; a new thread runs on that harness and model; a thread that already
-   had a session keeps its harness and the answer given from inside it names it.
+   harness: …; model: …"; a new thread runs on that harness and model; the thread it was typed
+   in follows it too, and the answer says how (its own choice cleared, or set to the new
+   selection itself when its live session was started on another license).
 5. A: "@bot /license channel". Pass: the conversation's license selection and the numbered
    list. "@bot /license channel any", then "@bot /license channel 2, 1", then "@bot /license
    channel default". Pass: "Conversation default license: …" each time (the last: "inherited
    default (…)"), one audit event each, and Settings shows the same selection.
 6. A: "@bot /model channel default" and "@bot /effort channel default". Pass: both answer with
    "inherited default" and Settings shows no model and no effort of the conversation's own.
-7. A sends a long request and, while it runs, "@bot /effort low" in the same thread. Pass: the
-   busy answer and no event. Then "@bot /effort channel low". Pass: saved; the running request
-   finishes unchanged.
+7. A sends a long request and, while it runs, "@bot /effort low" in the same thread. Pass
+   (since the one-rule section above): saved, with "This session is working: the request that
+   is running finishes on what it started with. …", and one event. Then "@bot /effort channel
+   low". Pass: saved; the running request finishes unchanged.
 8. Refusals: "@bot /effort channel no-such-level", "@bot /model channel <harness> <a model of
    the other harness>", "@bot /license channel Nobody". Pass: the same refusal texts as the
    session forms, and no audit event.
@@ -608,20 +794,21 @@ node scripts/run-tests.mjs test/settings-runtime-characterization.test.ts test/s
   it): for `/model`, `/license` and `/effort` through both intakes of the command registry, the
   exact reply descriptions, the worded text and the exact `thread_overrides` rows: a harness
   with one license and with none, `default`, a license id typed as the harness word, a picker's
-  license step, a model that does not belong, a busy session (also with an invalid value: the
-  answer is "busy"), rows that changed between the read and the save (the store's own text), an
-  account with no user record on a conversation that is never stored, a session pinned to a
-  license that was since removed (`/model` and `/license` answer with the stale text, `/effort`
-  works), and what survives a switch (`/model` on the same license keeps an effort that fits and
-  drops it on another license even when it would fit; `/license` keeps it when it fits the
-  resolved model). An edit to an expected value in that file is a behaviour change.
+  license step, a model that does not belong, a working session (every valid change saved with
+  the note, a wrong value refused for what it is), rows that changed between the read and the
+  save (the store's own text), an account with no user record on a conversation that is never
+  stored, a session pinned to a license that was since removed (changed by all three commands),
+  and what survives a switch (an effort is kept while it fits the model that will run, on the
+  same license and on another; `/license any` keeps the stored license first). An edit to an
+  expected value in that file is a behaviour change; the rows above were changed by the
+  one-rule section's owner decisions and by nothing else.
 - [x] `settings-runtime`: one `thread_setting_changed` row per typed change naming door
   `command`, source `chat-command`, the account and each setting that moved; none for a read, a
   refusal or a change of nothing. `changeThreadRuntime` writes only the kinds its plan returns,
   compares the license pool only when `expected` names it, throws `StaleThreadSettings` with the
-  store's text and rolls back a failed plan. A door that refuses while busy answers busy before
-  an invalid value and checks again directly before the write (a request queued, or a turn
-  started, in between is seen); one that does not never asks the lane; refusing without the lane
+  store's text and rolls back a failed plan. (When this slice shipped a door could refuse
+  while busy; no door does since the one-rule section above, and the lane is only asked for
+  the note.) Refusing without the lane
   is a programming error. `resolveSelection` (a harness word keeps a usable pin, a license step,
   an engine id with and without the implied pool, no pin) and `keepWhatStillFits` (the four
   effort rules). The four settings read at session and conversation scope with where each value
@@ -696,8 +883,9 @@ space, approved member A, an administrator B with the admin dashboard open on Au
    answers as before and no further `thread_setting_changed` event.
 7. A: "@bot /model <the other harness>" then "@bot /license default". Pass: one event each,
    naming `runtime.harness` and `runtime.license` (and the model and effort that were dropped).
-8. A sends a long request and, while it runs, "@bot /effort low". Pass: the busy answer as
-   before, no event, and `/status` still shows the previous effort.
+8. A sends a long request and, while it runs, "@bot /effort low". Pass (since the one-rule
+   section above): saved with the working note and one event; the running request finishes on
+   the previous effort.
 9. Slack, both harnesses (regression only): the `/model` wizard pins a thread and changes a
    channel default as before and still writes its `channel_meta_changed` rows. (When this slice
    landed the wizard wrote no `thread_setting_changed` row; it does since TEST-PLAN: Slack's
@@ -811,8 +999,9 @@ test channel and the Google Chat test space for cases 4 and 5):
    Pass: the cards as before, and Audit shows one `thread_setting_changed` event per click that
    moved something, author A, door `menu`, source `slack-runtime-picker`.
 8. A changes a thread control on the Settings page, then clears the thread's pins. Pass: the
-   page notices as before; Audit shows `thread_runtime_updated` as before and beside each one
-   `thread_setting_changed` with source `slack-settings`.
+   page notices as before; Audit shows one `thread_setting_changed` with source
+   `slack-settings` per change (and no `thread_runtime_updated`: retired by the one-rule
+   section above).
 9. A sends "@bot :sol :high summarize this" in a thread on Claude Code, then "claude: again".
    Pass: the turns run as before; Audit shows one event with door `command`, source
    `slack-shortcut`, and one with source `directive`.

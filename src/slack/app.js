@@ -51,6 +51,7 @@ import { detachDmTemplateForSkills } from "../gateway/skills-view.js";
 import { personalSkillPicker } from "../gateway/user-settings.js";
 import { skillModelPreference } from "../gateway/skill-runtime.js";
 import { ENGINE_IDS, engineLabel, effortBelongsToModel, effortsForModel, harnessOf, isRemovedLicense, licenseLabel, modelBelongsToEngine, modelsForEngine, requireAdapter } from "../engines/registry.js";
+import { modelRefreshWithin } from "../engines/model-refresh.ts";
 import { HARNESS_IDS, harnessLabel } from "../engines/license-state.js";
 import { harnessChoices, licenseChoices, namedSelection, nextLicenseSelection, samePool, selectionLabel } from "./license-controls.js";
 import { persistedSelectionForEngine, selectionFieldForEngine } from "../gateway/mcp-discovery.js";
@@ -1462,6 +1463,13 @@ export async function runtimeScopes(slug, meta, snapshot, threadKey) {
   const channelPool = runtime.configuredEngineId ? effective.licensePool || "" : "";
   const channelEngine = runtime.effectiveEngineId;
   const channelModel = runtime.configuredModel || getDefaultModel(channelEngine) || "";
+  // The model lists the page offers are the provider's current ones, as on every door — as far
+  // as that can be had in time: this view is built inside the three seconds Slack gives a
+  // click's trigger_id, so the refresh is waited for only within a small budget shared by both
+  // scopes (engines/model-refresh.ts). A provider that answers later, or not at all, leaves the
+  // list the registry held; its answer is what the next open offers.
+  const refreshModels = modelRefreshWithin();
+  await refreshModels(channelEngine);
   const parent = inheritedChannelRuntime(meta);
   // An unset MODEL falls back to what the harness that actually runs this channel would use: its
   // template's model when that belongs to it, else THAT harness's gateway default. `parent.model`
@@ -1496,6 +1504,7 @@ export async function runtimeScopes(slug, meta, snapshot, threadKey) {
   ]);
   // A pinned harness cannot inherit the channel's model: the stored value becomes that engine's
   // --model flag, and run.js drops one that belongs to the other harness.
+  if (activeEngine !== channelEngine) await refreshModels(activeEngine);
   const inheritedModel = modelBelongsToEngine(channelModel, activeEngine) ? channelModel : getDefaultModel(activeEngine) || "";
   const inheritedEffort = effortBelongsToModel(runtime.configuredEffort, activeEngine, model || inheritedModel) ? runtime.configuredEffort : "";
   return {
@@ -1592,10 +1601,7 @@ export async function applyThreadRuntimeSelection({ entry, meta, state, actorId,
   await storeSlackRuntime(settingsRuntimeDoor(actorId, admission || admittedByCaller), { scope: "thread", channelId: state.channelId, slug: entry.slug, threadKey, meta }, {
     ...(moved ? { selection: { engine: patch.engine, licensePool } } : {}), model: patch.model, effort: patch.effort,
   });
-  await logEvent("thread_runtime_updated", {
-    channel: state.channelId, slug: entry.slug, thread: threadKey, engine: actualEngine,
-    model: patch.model || "default", effort: patch.effort || "default", author: actorId,
-  });
+  // The settings layer wrote the audit row (`thread_setting_changed`), as for every door.
   return runtimeNotice("thread", { ...patch, licensePool }, actualEngine, meta);
 }
 
@@ -1636,10 +1642,7 @@ export async function applyChannelRuntimeSelection({ entry, meta, state, actorId
   const saved = await getChannelMeta(entry.slug);
   if (!saved) throw new Error(EXPIRED_SETTINGS_VIEW);
   await ensureChannelFolder(entry.slug, effectiveMeta(saved));
-  await logEvent("channel_runtime_updated", {
-    channel: state.channelId, slug: entry.slug, engine: actualEngine,
-    model: patch.model || "default", effort: patch.effort || "default", author: actorId,
-  });
+  // The store wrote the audit row of the record (`channel_meta_changed`), as for every door.
   return { meta: saved, notice: runtimeNotice("channel", { ...patch, licensePool: picked ? picked.licensePool : effective.licensePool || "" }, actualEngine, saved) };
 }
 
@@ -1649,7 +1652,6 @@ export async function clearThreadRuntimeSelection({ entry, meta = {}, state, act
   await storeSlackRuntime(door, { scope: "thread", channelId: state.channelId, slug: entry.slug, threadKey: requireThread(state), meta }, {
     selection: { engine: "", licensePool: "" }, model: "", effort: "",
   });
-  await logEvent("thread_runtime_updated", { channel: state.channelId, slug: entry.slug, thread: state.threadTs, cleared: true, author: actorId });
 }
 
 export function connectionSettingsPatch(current = {}, form = {}) {

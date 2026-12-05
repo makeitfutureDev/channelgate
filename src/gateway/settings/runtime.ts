@@ -6,31 +6,34 @@
 // scope they are the session's own pin (`thread_overrides`: engine, license_pool, model, effort);
 // at channel scope the conversation's default (`engine`, `licensePool`, `model`, `effort` on its
 // record). Everything a door once decided for itself about them is here: how a submitted pick
-// becomes a selection (resolveSelection), what a session keeps when its selection changes
-// (keepWhatStillFits), and the checks of a model and an effort. Where the doors differed before
-// the layer, the difference is a named field of DoorPreserve, never a branch on the door.
+// becomes a selection (resolveSelection), what a level keeps when its selection or its model
+// changes (keepWhatStillFits), and the checks of a model and an effort. The rules are the same on
+// every door (owner decision 15); no door carries a rule of its own.
 //
 // The four are planned TOGETHER: a model belongs to a license and an effort to a model, so a
 // change to one decides what happens to the others.
 //
-// One exception is named, not hidden: a door that already resolved and checked what it stores by
-// its own rules hands those values over as resolved (`resolvedByDoor`), and they are stored as
-// they are — see "What a door resolved itself" below.
+// One hand-over is named, not hidden: a door that already resolved which license a pick means
+// hands that selection over as resolved (`resolvedByDoor`), and it is stored as it is — see
+// "What a door resolved itself" below. The model and the effort beside it follow the rules here.
 import type { ChannelSettings } from "../../config/channel-settings.ts";
+import { getChannelMeta } from "../../config/store.js";
 import { getDefaultModel, getEnabledEngines, getEngine } from "../../config/settings.js";
 import { harnessLabel, isHarnessId, readLicensePool, storeLicensePool } from "../../engines/license-state.js";
 import { isValidModel } from "../../engines/model-shape.ts";
-import { effortBelongsToEngine, effortBelongsToModel, effortsForModel, harnessOf, isEngineId, isLicenseListedModel, modelBelongsToEngine, modelsForEngine, refreshEngineModels } from "../../engines/registry.js";
+import { effortBelongsToModel, effortsForModel, harnessOf, isEngineId, isLicenseListedModel, modelBelongsToEngine, modelsForEngine, refreshEngineModels } from "../../engines/registry.js";
 import { assertEngineSelectable } from "../../engines/selection.js";
 import { readLicenseChoice } from "../../platforms/license-choice.js";
 import { conversationEngine, effectiveMeta } from "../effective-meta.js";
-import { LICENSE_POOL_ANY, describeLicenseSelection, harnessSelection, impliedLicensePool, licensePicker, primaryLicenseOf, resolveLicensePick, selectableHarnesses, selectableLicenses } from "../license-pool.js";
+import { LICENSE_POOL_ANY, describeLicenseSelection, describeSelectionText, harnessSelection, impliedLicensePool, licensePicker, primaryLicenseOf, resolveLicensePick, selectableHarnesses, selectableLicenses } from "../license-pool.js";
 import { sessionSelection } from "../session-selection.ts";
 import { getSessionEngine } from "../sessions.js";
-import { threadRuntimeRows, threadRuntimeRowsAfter } from "../thread-engine.js";
+import { changeThreadRuntime, threadRuntimeRows, threadRuntimeRowsAfter } from "../thread-engine.js";
+import { logThreadSettingChange } from "./audit.ts";
 import { invalid } from "./refusal.ts";
 import type { OutcomeDiff, SettingWriter, ThreadRuntimeRows, ThreadRuntimeWrite, WriterInput, WriterPlan } from "./service.ts";
-import type { AuthorityRule, DoorEntry, DoorPreserve, LicenseOption, ReadContext, SettingDefinition, SettingOption, SettingValue } from "./types.ts";
+import type { AuthorityRule, LicenseOption, ReadContext, SessionFollowed, SettingDefinition, SettingOption, SettingValue } from "./types.ts";
+import { SESSION_NOT_FOLLOWED, sessionFollowedText } from "./wording.ts";
 
 type Meta = ChannelSettings;
 type Pool = "" | "any" | string[];
@@ -47,7 +50,6 @@ const harnessOfEngine = harnessOf as (engine: unknown) => string;
 const engineId = isEngineId as (value: unknown) => boolean;
 const modelBelongs = modelBelongsToEngine as (model: unknown, engine: string) => boolean;
 const effortFitsModel = effortBelongsToModel as (effort: unknown, engine: string, model?: string) => boolean;
-const effortFitsHarness = effortBelongsToEngine as (effort: unknown, engine: string) => boolean;
 const effortsFor = effortsForModel as (engine: string, model?: string) => readonly string[];
 const modelsFor = modelsForEngine as (engine: string) => readonly { value: string; label: string; description?: string }[];
 const readPool = readLicensePool as (value: unknown) => Pool;
@@ -58,7 +60,7 @@ const pick = resolveLicensePick as (input: Loose) => Selection;
 const describePool = (engine: string, pool: unknown): Pool => (describeLicenseSelection as (selection: Loose) => { pool: Pool })({ engine, pool }).pool;
 const selectable = assertEngineSelectable as (engine: string, where: Loose) => Promise<unknown>;
 
-// ── The runtime triple of a settings form (moved here from gateway/runtime-settings.js) ────────
+// ── The runtime triple of a settings form ─────────────────────────────────────────────────────
 // Callers retain authority; these helpers only resolve inheritance and validate the
 // engine-specific runtime triple.
 export const RUNTIME_DEFAULT_VALUE = "__default__";
@@ -126,21 +128,16 @@ export function resolveSelection(input: SelectionInput, where: { meta: Meta; pin
 }
 
 /**
- * What a level keeps of the model and effort it held once it runs on `engine`. The model stays
- * while it belongs to that license. The effort stays by the caller's rule, because the writers
- * before the layer differed on exactly this:
- *   engine                — it belongs to the harness;
- *   model                 — it fits the first model of the chain that belongs to the license
- *                           (the kept model, then `modelChain`);
- *   model-if-same-licence — as `model`, but only when the license did not change;
- *   replace               — nothing is kept: the caller supplies the new effort.
+ * What a level keeps of the model and effort it held once it runs on `engine` (owner decision
+ * 15, one rule on every door). The model stays while it belongs to that license. The effort
+ * stays while it fits the model that will run: the first model of the chain that belongs to the
+ * license — the kept (or just picked) model, then `modelChain` (the session's, the
+ * conversation's, the license's default).
  */
-export function keepWhatStillFits(input: { previousEngine: string; engine: string; held: { model: string; effort: string }; modelChain: unknown[]; rule: DoorPreserve["effortKeep"] }): { model: string; effort: string } {
-  const { previousEngine, engine, held, modelChain, rule = "model" } = input;
+export function keepWhatStillFits(input: { engine: string; held: { model: string; effort: string }; modelChain: unknown[] }): { model: string; effort: string } {
+  const { engine, held, modelChain } = input;
   const model = held.model && modelBelongs(held.model, engine) ? held.model : "";
-  if (!held.effort || rule === "replace") return { model, effort: "" };
-  if (rule === "engine") return { model, effort: effortFitsHarness(held.effort, engine) ? held.effort : "" };
-  if (rule === "model-if-same-licence" && engine !== previousEngine) return { model, effort: "" };
+  if (!held.effort) return { model, effort: "" };
   return { model, effort: effortFitsModel(held.effort, engine, resolvedModel([model, ...modelChain], engine)) ? held.effort : "" };
 }
 
@@ -149,13 +146,28 @@ const resolvedModel = (candidates: unknown[], engine: string): string => str(can
 
 // ── What a door resolved itself ───────────────────────────────────────────────────────────────
 /**
- * A value a door already resolved and checked by its own rules, handed over to be stored as it
- * is. The doors that existed before the layer each decide for themselves which license a pick
- * means and which model and effort they offer, in states the layer reads differently (a default
- * or a pin naming a license that was since switched off or removed, Any license beside a license
- * that is not the harness's first, a session whose live session another harness started). Until
- * the rules slice makes those rules one, such a door hands over its result and the layer does
- * what is the same for every door: admission, authority, the one write and its audit row.
+ * A value a door already resolved, handed over to be stored as it is. This is the ONE hand-over
+ * the layer has, and it remains for what no rule here can decide for the door:
+ *   - the SELECTION. The chat doors each decide which license a pick means in states the layer
+ *     has no pick for: a license step behind a harness button, a harness named with no license
+ *     step taking over the selection of the level above, a default or a pin naming a license that
+ *     was since switched off or removed, a session whose live session another license started.
+ *     Such a door also makes its own check that the named license can run, in its own place and
+ *     words (the approved-harness lock first, then the sign-in), so the layer makes no second one;
+ *   - an EFFORT the door named. The menus that hand one over offer effort lists of their own
+ *     and judge the pick on the model their own form resolves, which is not always the model
+ *     this writer resolves for a typed, Activity, voice or admin-page change: the picker's
+ *     effort step for a session with no model of its own offers the harness's whole list, a
+ *     settings page judges on the scope's own model, a card also on the model a direct message
+ *     takes from its template. Judging the handed-over effort here would refuse what such a
+ *     menu had just offered, so it is stored as the door judged it until those menus read their
+ *     choices from the layer (settingOptions). This is the one rule about a NEW value that
+ *     still differs by door; FEATURES.md records it as open.
+ * Everything else about such a change is the layer's and the same on every door: admission,
+ * authority, the comparison with what was stored, the one write and its audit row, and the rules
+ * of owner decision 15 — a named model must be one the license that will run can serve
+ * (modelAccepted), and the model and effort a level held stay only while they still fit
+ * (keepWhatStillFits).
  *
  * Only code can make one: a value that arrived as JSON (a web form, a tool call, a voice
  * argument) or as typed text is never an instance, so no caller outside the process can ask for
@@ -168,14 +180,12 @@ export class DoorResolved {
   }
 }
 /**
- * A change value that is stored as it is. Where the license goes it is the whole selection —
+ * A change value a door resolved. Where the license goes it is the whole selection —
  * `{ engine, licensePool }`, the license to run on ("" follows the level above) and what a turn
  * may move to ("" | "any" | license ids, kept even where one of them cannot run right now: run
  * time filters them, as it always did) — where the model or the effort goes, its name. A change
- * made of such values writes exactly what it names: no selection named, none written; a model
- * or an effort that is not named beside a named selection stays while it still fits, by the
- * door's own `effortKeep`. The layer checks none of the values (the door did), except that a
- * named license can run when the door did not check that either (DoorPreserve.engineCheck).
+ * made of such values writes what it names: no selection named, none written. A model or an
+ * effort that is not named beside a named selection or model stays while it still fits.
  */
 export const resolvedByDoor = (value: string | { engine: string; licensePool?: unknown }): DoorResolved => new DoorResolved(value);
 const resolvedText = (raw: DoorResolved): string => {
@@ -194,17 +204,22 @@ export const RUNTIME_LICENSE = "runtime.license";
 export const RUNTIME_MODEL = "runtime.model";
 export const RUNTIME_EFFORT = "runtime.effort";
 
-/** Why the Activity page, the voice agent and a gateway tool do not change a conversation's default yet. */
-export const RUNTIME_CHANNEL_SCOPE_LATER = "opened by 073-settings-runtime-rules after owner decision 1";
+/**
+ * Why a gateway tool changes one thread and never a conversation's default: an agent acts in the
+ * thread it works in (owner decision 6), and a default every other thread follows is a person's
+ * to change. Said to the person the agent answers.
+ */
+export const RUNTIME_TOOL_THREAD_ONLY = "Through this tool only the thread the agent works in is changed. A conversation's default is changed by a person: in chat (/model, /license or /effort with the word channel), in the conversation's settings, on the Activity page or in a voice call.";
 const ADMIN_THREAD_SCOPE = "the admin dashboard changes what a conversation runs on, not one session";
-const threadOnly: DoorEntry = ({ scope }) => (scope === "thread" ? "open" : { excluded: RUNTIME_CHANNEL_SCOPE_LATER });
+// Who may change either scope is one rule on every door (everyParticipant below): whoever the
+// conversation admits. A door differs only in which scopes it reaches at all.
 const RUNTIME_DOORS = Object.freeze({
   command: "open",
   menu: "open",
   admin: ({ scope }) => (scope === "channel" ? "open" : { excluded: ADMIN_THREAD_SCOPE }),
-  activity: threadOnly,
-  voice: threadOnly,
-  tool: threadOnly,
+  activity: "open",
+  voice: "open",
+  tool: ({ scope }) => (scope === "thread" ? "open" : { excluded: RUNTIME_TOOL_THREAD_ONLY }),
 } satisfies SettingDefinition["doors"]);
 
 const metaOf = (ctx: ReadContext): Meta => ctx.meta || {};
@@ -335,8 +350,8 @@ const model: SettingDefinition<string> = {
   }, (meta) => Boolean(meta.model)),
   async options(ctx, draft) {
     const { engine } = await draftEngine(ctx, draft);
-    // The list a person chooses from is the provider's current one, unless this door never refreshed it.
-    if (!ctx.door.preserve?.staleModelList) await (refreshEngineModels as (engine: string) => Promise<unknown>)(engine);
+    // The list a person chooses from is the provider's current one, on every door.
+    await (refreshEngineModels as (engine: string) => Promise<unknown>)(engine);
     return modelsFor(engine).map((item): SettingOption => ({ value: item.value, label: item.label || item.value, ...(item.description ? { note: item.description } : {}) }));
   },
   // Never refreshes anything: whether the name is a model of the license is judged when the change is planned.
@@ -356,13 +371,18 @@ const effort: SettingDefinition<string> = {
   }, (meta) => Boolean(meta.effort)),
   async options(ctx, draft) {
     const { engine } = await draftEngine(ctx, draft);
-    const current = isThread(ctx) ? (await sessionOf(ctx)).model : conversationOf(ctx).effective.model;
     const chosen = str(draft[RUNTIME_MODEL]);
+    // A draft that CLEARS the model ("" chosen) is judged, like the save, against the model the
+    // level then follows: the conversation's for a session, the template's for a conversation,
+    // then the license's default. Without a model in the draft, against the one that runs now.
+    const cleared = Object.hasOwn(draft, RUNTIME_MODEL) && !chosen;
+    const below = isThread(ctx) ? str(metaOf(ctx).model) : str((effectiveMeta as (meta: Meta) => Meta)({ ...metaOf(ctx), model: "" }).model);
+    const current = cleared ? below : isThread(ctx) ? (await sessionOf(ctx)).model : conversationOf(ctx).effective.model;
     return effortsFor(engine, chosen && modelBelongs(chosen, engine) ? chosen : resolvedModel([current, defaultModel(engine)], engine)).map((value) => ({ value, label: value }));
   },
-  // An effort is matched in lower case; `Default` is therefore an effort nobody offers. One the
+  // An effort is matched in lower case; `Default` is therefore an effort nobody offers. One a
   // door judged itself is stored as it judged it, in the letters it was handed over in.
-  parse: (raw, ctx) => (raw instanceof DoorResolved ? resolvedText(raw) : ctx.door.preserve?.effortCheck === "door" ? orDefault(typed(raw)) : orDefault(typed(raw)).toLowerCase()),
+  parse: (raw) => (raw instanceof DoorResolved ? resolvedText(raw) : orDefault(typed(raw)).toLowerCase()),
 };
 
 export const RUNTIME_SETTINGS: readonly SettingDefinition[] = Object.freeze([harness, license, model, effort].map((definition) => Object.freeze(definition) as unknown as SettingDefinition));
@@ -406,15 +426,17 @@ function resolvedByDoorIn(input: WriterInput): { selection?: Selection; model?: 
 }
 
 /**
- * The values to write over what a level holds (`held`) for a change its door resolved: exactly
- * what it names. A selection that is named takes the model and effort beside it along only
- * while they still fit what will run (`runs`), unless the door named them too.
+ * The values to write over what a level holds (`held`) for a change its door resolved: what it
+ * names, and — beside a named selection or model — the model and effort the level held, kept only
+ * while they still fit what will run (`runs`).
  */
-function resolvedWrite(asked: { selection?: Selection; model?: string; effort?: string }, held: { model: string; effort: string }, keep: { previousEngine: string; runs: string; modelChain: unknown[]; rule: DoorPreserve["effortKeep"] }): { engine?: string; licensePool?: Pool; model?: string; effort?: string } {
+function resolvedWrite(asked: { selection?: Selection; model?: string; effort?: string }, held: { model: string; effort: string }, keep: { runs: string; modelChain: unknown[] }): { engine?: string; licensePool?: Pool; model?: string; effort?: string } {
   const out: { engine?: string; licensePool?: Pool; model?: string; effort?: string } = {};
-  if (asked.selection) {
-    const kept = keepWhatStillFits({ previousEngine: keep.previousEngine, engine: keep.runs, held, modelChain: keep.modelChain, rule: keep.rule || "model" });
-    Object.assign(out, { engine: asked.selection.engine, licensePool: asked.selection.licensePool, model: kept.model, effort: kept.effort });
+  if (asked.selection || asked.model !== undefined) {
+    const kept = keepWhatStillFits({ engine: keep.runs, held: { model: asked.model !== undefined ? asked.model : held.model, effort: held.effort }, modelChain: keep.modelChain });
+    if (asked.selection) Object.assign(out, { engine: asked.selection.engine, licensePool: asked.selection.licensePool, model: kept.model, effort: kept.effort });
+    // A model alone: the effort beside it is written only when it no longer fits.
+    else if (kept.effort !== held.effort) out.effort = kept.effort;
   }
   if (asked.model !== undefined) out.model = asked.model;
   if (asked.effort !== undefined) out.effort = asked.effort;
@@ -436,17 +458,16 @@ function namedLicenses(text: string, harnessId: string, at: { meta: Meta; engine
   return { license: str(choice.license), also: choice.also || [] };
 }
 
-/** How this door checks a model name against the license that will run it. */
-function modelAccepted(name: string, engine: string, check: DoorPreserve["modelCheck"] = "belongs"): boolean {
+/**
+ * A model name against the license that will run it, on every door (owner decision 15): one
+ * that license can serve, and either a name of a known shape or one that license lists.
+ */
+function modelAccepted(name: string, engine: string): boolean {
   if (/\s/.test(name)) return false;
   if (!name) return true;
   const listed = isLicenseListedModel as (model: string, engine?: string) => boolean;
-  if (check === "shape-any-licence") return isValidModel(name) || listed(name);
-  if (check === "offered-and-shape") return (isValidModel(name) || listed(name, engine)) && modelBelongs(name, engine);
-  return modelBelongs(name, engine);
+  return (isValidModel(name) || listed(name, engine)) && modelBelongs(name, engine);
 }
-const effortAccepted = (level: string, engine: string, modelName: string, check: DoorPreserve["effortCheck"] = "per-model"): boolean =>
-  check === "door" || (check === "listed" ? effortFitsHarness(level, engine) : effortFitsModel(level, engine, modelName));
 
 type Level = {
   /** The license that runs here now, and the selection it runs under. */
@@ -470,27 +491,19 @@ type Level = {
 
 /** The selection, model and effort to store for what the door submitted. Throws the refusal. */
 async function planLevel(input: WriterInput, level: Level): Promise<(Selection & Triple) | { effort: string }> {
-  const meta = input.ctx.meta || {}, preserve = input.door.preserve || {};
+  const meta = input.ctx.meta || {};
   const asked = given(input);
-  const admit = async (engine: string): Promise<void> => {
-    if (preserve.engineCheck !== "door") await selectable(engine, { channelId: str(meta.channelId) || str(input.target.channelId), meta });
-  };
+  const admit = (engine: string): Promise<unknown> => selectable(engine, { channelId: str(meta.channelId) || str(input.target.channelId), meta });
   // An effort alone changes nothing else: it is judged against the model that runs now.
   if (asked.harness === undefined && asked.license === undefined && asked.model === undefined) {
     const level_ = str(asked.effort);
-    if (!effortAccepted(level_, level.engine, level.model, preserve.effortCheck)) throw effortUnknown(effortsFor(level.engine, level.model));
+    if (!effortFitsModel(level_, level.engine, level.model)) throw effortUnknown(effortsFor(level.engine, level.model));
     return { effort: level_ };
   }
 
   let next: Selection;
   const picked = Array.isArray(asked.license) && asked.license.length ? asked.license : null;
-  if (preserve.selection === "door" && picked) {
-    // The door resolved the pick itself: the license to run on, then "any" or the ones to move
-    // to. Stored as handed over, never resolved a second time.
-    const [first, ...rest] = picked;
-    if (!engineId(first)) throw invalid("That harness is not one this conversation can run on.");
-    next = { engine: first, licensePool: rest.length === 1 && rest[0] === LICENSE_POOL_ANY ? LICENSE_POOL_ANY : rest.length ? rest : "" };
-  } else if (asked.harness) {
+  if (asked.harness) {
     const wanted = asked.harness;
     if (isHarnessId(wanted)) {
       if (!usableLicenses(wanted, meta).length) {
@@ -519,21 +532,29 @@ async function planLevel(input: WriterInput, level: Level): Promise<(Selection &
       : { engine: level.engine, licensePool: describePool(level.engine, level.pool) };
   }
 
+  // "Any license" names no license to run on first: the pick resolves it to the harness's own.
+  // A level that already stores a license of that harness keeps it as the first one — the
+  // layer's one reading of "this license first, then any other" — so choosing Any license, or
+  // saving a form that shows it, never trades the stored license for the harness's own.
+  if (next.licensePool === LICENSE_POOL_ANY && level.own.engine && level.own.engine !== next.engine
+    && harnessOfEngine(level.own.engine) === harnessOfEngine(next.engine) && usableLicenses(harnessOfEngine(next.engine), meta).includes(level.own.engine)) {
+    next = { engine: level.own.engine, licensePool: LICENSE_POOL_ANY };
+  }
+
   const runs = next.engine || await level.follows();
-  if (asked.model !== undefined && !modelAccepted(asked.model, runs, preserve.modelCheck)) throw modelUsage();
+  if (asked.model !== undefined && !modelAccepted(asked.model, runs)) throw modelUsage();
   if (next.engine) await admit(next.engine);
   // Model and effort stay only while they still belong to the license that will run. A model the
   // door named replaces the one that was held.
   const kept = keepWhatStillFits({
-    previousEngine: level.engine, engine: runs,
+    engine: runs,
     held: { model: asked.model !== undefined ? asked.model : level.own.model, effort: level.own.effort },
     modelChain: [...level.inheritedModels, defaultModel(runs)],
-    rule: preserve.effortKeep || "model",
   });
   let level_ = kept.effort;
   if (asked.effort !== undefined) {
     const runsModel = resolvedModel([kept.model, ...level.inheritedModels, defaultModel(runs)], runs);
-    if (!effortAccepted(asked.effort, runs, runsModel, preserve.effortCheck)) throw effortUnknown(effortsFor(runs, runsModel));
+    if (!effortFitsModel(asked.effort, runs, runsModel)) throw effortUnknown(effortsFor(runs, runsModel));
     level_ = asked.effort;
   }
   return { engine: next.engine, licensePool: next.licensePool, model: asked.model !== undefined ? asked.model : kept.model, effort: level_ };
@@ -563,12 +584,12 @@ const asSelection = (stored: ThreadRuntimeRows) => ({ engine: stored.engine, lic
 const threadOutcomes = (before: ThreadRuntimeRows, after: ThreadRuntimeRows) => selectionDiff(asSelection(before), asSelection(after));
 const ownOf = (record: ChannelSettings) => ({ engine: str(record.engine), licensePool: readPool(record.licensePool), model: str(record.model), effort: str(record.effort) });
 const channelOutcomes = (before: ChannelSettings, after: ChannelSettings) => selectionDiff(ownOf(before), ownOf(after));
-
-/** A named license can run, where the door did not check that itself. */
-async function admitResolved(input: WriterInput, selection: Selection | undefined): Promise<void> {
-  const meta = input.ctx.meta || {};
-  if (selection?.engine && input.door.preserve?.engineCheck !== "door") await selectable(selection.engine, { channelId: str(meta.channelId) || str(input.target.channelId), meta });
-}
+/**
+ * A conversation's own four stored fields, as a change at conversation scope compares them: what
+ * a door that shows a form sends back as `expected`, so a form filled before somebody else
+ * changed the default is refused as stale. (A session's are thread-engine.js threadRuntimeRows.)
+ */
+export const conversationRuntimeStored = (record: ChannelSettings | null | undefined): { engine: string; licensePool: Pool; model: string; effort: string } => ownOf(record || {});
 
 /**
  * A session's rows for a change its door resolved. The write is decided inside its transaction,
@@ -579,12 +600,10 @@ async function admitResolved(input: WriterInput, selection: Selection | undefine
 async function planThreadResolved(input: WriterInput, asked: NonNullable<ReturnType<typeof resolvedByDoorIn>>): Promise<WriterPlan> {
   const meta = input.ctx.meta || {};
   const slug = str(input.target.slug), sessionKey = str(input.target.sessionKey);
-  await admitResolved(input, asked.selection);
   const session = await sessionSelection(slug, sessionKey, meta);
   const runs = asked.selection ? asked.selection.engine || await sessionFollows(slug, sessionKey, meta) : session.engine;
-  const write = (rows: ThreadRuntimeRows): ThreadRuntimeWrite => resolvedWrite(asked, rows, {
-    previousEngine: session.engine, runs, modelChain: [meta.model, defaultModel(runs)], rule: input.door.preserve?.effortKeep,
-  });
+  if (asked.model && !modelAccepted(asked.model, runs)) throw modelUsage();
+  const write = (rows: ThreadRuntimeRows): ThreadRuntimeWrite => resolvedWrite(asked, rows, { runs, modelChain: [meta.model, defaultModel(runs)] });
   const rows = (threadRuntimeRows as (slug: string, key: string) => ThreadRuntimeRows)(slug, sessionKey);
   return {
     stored: storedFields({ ...rows, licensePool: readPool(rows.licensePool) }),
@@ -597,18 +616,75 @@ async function planThreadResolved(input: WriterInput, asked: NonNullable<ReturnT
 /** A conversation's default for a change its door resolved: see planThreadResolved. */
 async function planChannelResolved(input: WriterInput, asked: NonNullable<ReturnType<typeof resolvedByDoorIn>>): Promise<WriterPlan> {
   const meta = input.ctx.meta || {};
-  await admitResolved(input, asked.selection);
-  const running = (conversationEngine as (meta: Meta) => string)(meta);
-  const runs = asked.selection ? asked.selection.engine || conversationFollows(meta) : running;
-  const patch = (current: ChannelSettings): Partial<ChannelSettings> => resolvedWrite(asked, { model: str(current.model), effort: str(current.effort) }, {
-    previousEngine: running, runs, modelChain: [defaultModel(runs)], rule: input.door.preserve?.effortKeep,
-  });
+  const runs = asked.selection ? asked.selection.engine || conversationFollows(meta) : (conversationEngine as (meta: Meta) => string)(meta);
+  if (asked.model && !modelAccepted(asked.model, runs)) throw modelUsage();
+  const patch = (current: ChannelSettings): Partial<ChannelSettings> => resolvedWrite(asked, { model: str(current.model), effort: str(current.effort) }, { runs, modelChain: [defaultModel(runs)] });
+  const planned = { ...meta, ...patch(meta) };
   return {
     stored: storedFields(ownOf(meta)),
     storedIn: (current) => ownOf(current as ChannelSettings),
     comparesStored: false,
-    preview: channelOutcomes(meta, { ...meta, ...patch(meta) }),
+    preview: channelOutcomes(meta, planned),
     channel: { patch, outcomes: channelOutcomes },
+    ...sessionFollowsDefault(input, { selection: asked.selection !== undefined }, planned),
+  };
+}
+
+/**
+ * A conversation's default changed from inside a session applies to that session too (owner
+ * decision 7): the rule the chat wizard had by a second write of its own, here once for every
+ * door that names the session the change was made from (SettingTarget.sessionKey).
+ *   - The harness or the license was submitted: the session's own harness, license, model and
+ *     effort are dropped, so nothing shadows the default just stored. A session whose live
+ *     engine session was started on another license than the default now names (the same harness
+ *     included) is set to the new selection itself instead: left unpinned it would stay where it
+ *     started, because a changed default never moves a live session by itself.
+ *   - Only a model or an effort was submitted: the session's own model and effort are dropped.
+ *     Its own license stays, as it did through the wizard's later steps.
+ * Decided on what was SUBMITTED, whether or not it changed the default (a person who picks, from
+ * inside a thread, the default the conversation already has still asks for it here), and on the
+ * record as it is stored after the conversation's write. One `thread_setting_changed` row names
+ * what the session lost.
+ *
+ * `planned` is the conversation's record as the change would leave it: what a read-back says the
+ * session would lose before anything is written (`sessionPreview`). The effect itself decides
+ * again on what is stored then. A reset that fails leaves the stored default as it is; the
+ * answer then says the session kept its own choice (`effectsFailed`).
+ */
+function sessionFollowsDefault(input: WriterInput, submitted: { selection: boolean }, planned: ChannelSettings): Pick<WriterPlan, "effects" | "sessionPreview" | "effectsFailed"> {
+  const slug = str(input.target.slug), sessionKey = str(input.target.sessionKey);
+  if (!slug || !sessionKey) return {};
+  /** The rows the rule writes for a default stored as `record`, and whether the session is set to the selection itself. */
+  const decide = async (record: ChannelSettings): Promise<{ now: ReturnType<typeof ownOf>; moves: boolean; write: ThreadRuntimeWrite }> => {
+    const now = ownOf(record);
+    const names = engineId(now.engine);
+    const minted = submitted.selection && names ? await (getSessionEngine as (slug: string, key: string) => Promise<string>)(slug, sessionKey).catch(() => "") : "";
+    const moves = Boolean(minted) && minted !== now.engine;
+    const write: ThreadRuntimeWrite = !submitted.selection ? { model: "", effort: "" }
+      : moves ? { engine: now.engine, licensePool: now.licensePool, model: "", effort: "" }
+        : { engine: "", licensePool: "", model: "", effort: "" };
+    return { now, moves, write };
+  };
+  const followedOf = (moves: boolean, selection: string): SessionFollowed => (!submitted.selection ? { kind: "values" } : moves ? { kind: "moved", selection } : { kind: "follows" });
+  return {
+    effectsFailed: SESSION_NOT_FOLLOWED,
+    async sessionPreview() {
+      const { now, moves, write } = await decide(planned);
+      const rows = (threadRuntimeRows as (slug: string, key: string) => ThreadRuntimeRows)(slug, sessionKey);
+      if (!threadOutcomes(rows, (threadRuntimeRowsAfter as (before: ThreadRuntimeRows, write: ThreadRuntimeWrite) => ThreadRuntimeRows)(rows, write)).length) return undefined;
+      return followedOf(moves, (describeSelectionText as (selection: Loose) => string)({ engine: now.engine, pool: now.licensePool, meta: planned }) || now.engine);
+    },
+    async effects() {
+      const record = (await getChannelMeta(slug) as ChannelSettings | null) || {};
+      const { moves, write } = await decide(record);
+      const rows = (changeThreadRuntime as (slug: string, key: string, plan: (rows: ThreadRuntimeRows) => ThreadRuntimeWrite | null) => { before: ThreadRuntimeRows; after: ThreadRuntimeRows })(slug, sessionKey, () => write);
+      const changed = threadOutcomes(rows.before, rows.after);
+      if (!changed.length) return;
+      await logThreadSettingChange({ channelId: str(input.target.channelId) || str(record.channelId), slug, sessionKey, actor: input.door.actor.accountId, door: input.door.door, source: input.door.source,
+        changed: changed.map(({ key, from, to }) => ({ key, from: from as SettingValue, to: to as SettingValue })) });
+      const followed = followedOf(moves, moves ? (await sessionSelection(slug, sessionKey, record)).described() : "");
+      return { notes: [sessionFollowedText(followed)], session: followed };
+    },
   };
 }
 
@@ -620,6 +696,9 @@ async function planThread(input: WriterInput): Promise<WriterPlan> {
   if (resolved) return planThreadResolved(input, resolved);
   const meta = input.ctx.meta || {};
   const slug = str(input.target.slug), sessionKey = str(input.target.sessionKey);
+  // The rows the change is planned on, read before anything is awaited: a save that lands while
+  // the plan is being made (while a license is checked for being usable) is then a stale write.
+  const rows = (threadRuntimeRows as (slug: string, key: string) => ThreadRuntimeRows)(slug, sessionKey);
   const session = await sessionSelection(slug, sessionKey, meta);
   const planned = await planLevel(input, {
     engine: session.engine, pool: session.pool, model: session.model,
@@ -634,7 +713,6 @@ async function planThread(input: WriterInput): Promise<WriterPlan> {
   // no longer the stored ones. An effort alone is one row written beside whatever the others
   // hold by then, as `/effort` always was.
   const write: ThreadRuntimeWrite = planned;
-  const rows = (threadRuntimeRows as (slug: string, key: string) => ThreadRuntimeRows)(slug, sessionKey);
   const outcomes = threadOutcomes;
   const after: ThreadRuntimeRows = "engine" in planned
     ? { engine: planned.engine, licensePool: planned.engine ? storePool(readPool(planned.licensePool)) : "", model: planned.model.trim(), effort: planned.effort.trim() }
@@ -663,10 +741,8 @@ async function planChannel(input: WriterInput): Promise<WriterPlan> {
   // The same last check every settings form makes of the triple it is about to store, against
   // the license that will run it: the one it names, else the one the conversation falls back to
   // (never the one a cleared default is leaving, which may be the very reason it is cleared).
-  // An effort the door judged itself is stored as it judged it.
-  const doorsEffort = input.door.preserve?.effortCheck === "door";
-  const { patch } = runtimeSettingsPatch(doorsEffort ? { ...next, effort: "" } : next, { gatewayEngine: next.engine || conversationFollows(meta) });
-  const stored = { ...patch, ...(doorsEffort ? { effort: clean(next.effort) } : {}), licensePool: patch.engine ? next.licensePool : "" as Pool };
+  const { patch } = runtimeSettingsPatch(next, { gatewayEngine: next.engine || conversationFollows(meta) });
+  const stored = { ...patch, licensePool: patch.engine ? next.licensePool : "" as Pool };
   const own = ownOf;
   const outcomes = channelOutcomes;
   // Written as decided here: the service refuses the write as stale when the conversation's four
@@ -676,6 +752,7 @@ async function planChannel(input: WriterInput): Promise<WriterPlan> {
     storedIn: (current) => own(current as ChannelSettings),
     preview: outcomes(meta, { ...meta, ...stored }),
     channel: { patch: () => stored, outcomes },
+    ...sessionFollowsDefault(input, { selection: "engine" in planned && (given(input).harness !== undefined || given(input).license !== undefined) }, { ...meta, ...stored }),
   };
 }
 

@@ -1,5 +1,139 @@
 # ChannelGate — Features
 
+## One rule on every door for what a conversation or a thread runs on (0.7.1, 2026-12-05)
+
+Harness, license, model and effort can be changed from many places: the typed `/model`,
+`/license` and `/effort`, Slack's `/model` wizard and Settings page, the Microsoft Teams and
+Google Chat settings card and model dialog, the model and effort shortcuts, the `claude` /
+`codex` directive, the harness-switch card, `/resume`, the Activity page, a voice call, the
+agent's `change_setting` tool and the admin dashboard. They are all doors of the settings layer
+(`src/gateway/settings/`). Until now each kept some rules of its own; the rules below are now
+the layer's, the same on every door, on Slack, Microsoft Teams and Google Chat, with Claude
+Code and with Codex (no harness starts for a settings change).
+
+- **Who may change a conversation's default: everyone the conversation admits.** That was
+  already the rule of the typed commands and the chat settings pages. It now also holds on the
+  **Activity page** (the thread's Settings panel has a **Change** choice between *this thread*
+  and *the conversation's default*) and in a **voice call** (“make Codex this conversation's
+  default”; at a channel's top level, where no thread is open, the conversation's default is
+  what the voice reads and changes). Both read, offer and save at conversation scope with the
+  same checks as for a thread: the account the person holds on the conversation's chat system,
+  its admission asked again right before the write, a form or a spoken plan that went stale
+  refused. By voice the scope is part of what was read back, so a yes to a thread change never
+  confirms a conversation change. One line is posted in the thread the change was made from
+  ("Settings changed for this conversation: …"). **The agent's tool stays thread-only**
+  (`change_setting` names no scope, so text a turn read cannot aim it at the default); opening
+  it is an owner decision that is still open.
+- **A change is accepted while the thread works, on every door.** A typed `/model`, `/license`
+  or `/effort` for a session used to answer "Wait for this session’s work to finish, or stop
+  it, before changing its runtime." while every other door stored the same change. Nothing is
+  refused for that anymore. The change is stored and the answer ends: "This session is working:
+  the request that is running finishes on what it started with. Requests already queued here,
+  and every later message, use the new setting." (The Teams model card's **Apply**, which sends
+  the typed commands, is saved the same way.)
+- **A conversation default changed from inside a thread resets that thread.** Slack's wizard
+  always did this with a second write of its own; the typed commands left the thread on its own
+  choice and said so. The rule is now the layer's, part of the one admitted change, for the
+  typed commands with `channel`, the wizard, the Activity page and a voice call that is in a
+  thread:
+  - the harness or the license was changed: the thread's own harness, license, model and effort
+    are cleared ("This session’s own harness, license, model and effort were cleared: it follows
+    the conversation’s default now.");
+  - only the model or the effort was changed: the thread's own model and effort are cleared
+    ("… it follows the conversation’s default for them now.");
+  - the thread's live engine session was started on another license than the default now names
+    (the same harness included): the thread is set to the new selection itself ("This session
+    was started on another license, so it is now set to <selection> itself and starts a fresh
+    session there with its next message.").
+  The rule is decided on what was asked for, whether or not the default itself moved: the
+  default a conversation already has, asked for again from inside a thread that holds a choice
+  of its own, still resets that thread, on every one of these doors. A door that asks before
+  it changes says so first: the layer's read-back names what the thread would lose ("The
+  conversation’s default already is that. This session’s own model and effort would be
+  cleared, so it follows the conversation’s default for them."), and a voice call holds that
+  plan for the caller's yes instead of answering "Nothing would change". When the thread was
+  working, the answer ends with the same sentence as a change made to the thread itself ("This
+  session is working: the request that is running finishes on what it started with. …"). If
+  the thread's rows cannot be written after the default was stored, the answer is still the
+  stored change, with "This session could not be set to follow the new default: it keeps its
+  own choice for now. Change it for this session to make it follow." (the error is logged).
+  The thread's reset writes its own `thread_setting_changed` row beside the conversation's
+  `channel_meta_changed` row. **Not applied** on Slack's Settings page and the Teams and Google
+  Chat settings card: they show the thread's own controls beside the conversation's and one
+  Apply can write both, so a reset there would undo what the same page just set (an owner
+  decision that is still open). A default changed at a conversation's top level or from the
+  admin dashboard resets nothing, and no other thread than the one the change was made from is
+  touched.
+- **One rule for a model and an effort.**
+  - A stored **effort** is kept while it fits the model that will run: the model picked with
+    the change, else the thread's, else the conversation's, else the license's default. A typed
+    `/model` used to drop the thread's effort whenever the license changed, also when the new
+    model takes it; the directive, the switch card, the wizard and `/resume` used to keep one
+    the harness lists although the model that will run does not take it.
+  - A stored **model** is kept while it belongs to the license that will run.
+  - A **new model** must belong to the license that will run and be either a name of a known
+    shape or one that license lists. This also holds for a pick a chat door hands over: a model
+    of the other harness picked for a thread that has no choice of its own but whose live
+    session runs on that other harness is refused ("That model does not belong to the selected
+    harness.") instead of being stored and ignored.
+  - The **model list is refreshed before it is offered** on every door: the layer's choices
+    (Activity, voice, the tool, the admin page), the typed `/model` answer, Slack's Settings
+    page and the Teams and Google Chat card. A license's list is asked of its provider at most
+    once every six hours per gateway process (a restart asks again), so a model a provider
+    adds can take that long to appear. Slack's Settings page and the Teams and Google Chat
+    card never wait on a provider: Slack accepts a modal only within three seconds of the
+    click, so those two wait at most 300 ms for the lists they show
+    (`src/engines/model-refresh.ts`) and otherwise offer the list the gateway already holds;
+    the provider's answer is what the next open offers.
+  - The **admin page's save** judges a new model and an effort against the license and the
+    model that will run. With no model chosen (*gateway default (Settings)*) an effort the
+    model that will run does not take is now refused (`effort "none" is not supported by the
+    selected Codex model`) instead of being stored and ignored, and the layer's effort choices
+    answer for a draft that clears the model. A model only another license lists is refused.
+  - Slack's model shortcut keeps setting its own effort: that is its input.
+  - **Not yet one rule: a NEW effort picked in a chat menu.** The rules above cover what a
+    level keeps and which new model is accepted. A new effort is judged against the model that
+    will run when it is typed (`/effort`), chosen on the Activity page, said in a call or
+    saved on the admin page. Slack's wizard and Settings page and the Teams and Google Chat
+    card still offer effort lists of their own and judge the pick on the model their own form
+    resolves (the wizard's effort step, for a thread with no model of its own, offers the
+    harness's whole list), and the layer stores what they hand over. Where a model takes fewer
+    efforts than its harness lists, such a menu can therefore store an effort that `/effort`
+    typed in the same thread refuses; a stored effort the model does not take is left out when
+    the thread runs. Closing it means these menus read their effort choices from the layer;
+    until then judging the handed-over effort in the layer would refuse what a menu had just
+    offered (an open item for the owner).
+- **"Any license" keeps the license it had first.** A thread or a conversation that stores a
+  license and is changed to *Any license* of the same harness keeps that license as the first
+  one to try (`/license any` on a thread pinned to *Work* stores *Work*, then any). Before, the
+  typed commands stored the harness's first license there.
+- **A stale write is refused the same way everywhere.** Every door compares the rows as stored
+  with the ones the change was made on, the further licenses included. A session pinned to a
+  license that was since removed can be changed by `/model` and `/license` again (their
+  filtered baseline could never match). Where the store has no wording of its own the layer
+  says: "The settings of this session changed while you were choosing. Look at them again
+  before applying your changes."; a card with a General tab to reopen keeps its sentence.
+- **Audit: one row per change, on every door.** A session's change is one
+  `thread_setting_changed` row; a conversation's is one `channel_meta_changed` row with the
+  changed keys. The two door-specific events `thread_runtime_updated` and
+  `channel_runtime_updated` (written beside them by Slack's Settings page and the Teams and
+  Google Chat card) are no longer written; nothing read them. The admin page's rows name the
+  signed-in admin account (`admin:<account>`, source `admin-ui`) where the session has one.
+- **Internal.** The per-door facts (`DoorPreserve`: `whenBusy`, `effortKeep`, `modelCheck`,
+  `staleModelList`, `engineCheck`, `effortCheck`, `selection`) are gone, and so is
+  `src/gateway/runtime-settings.js`. One hand-over remains, `resolvedByDoor`: a chat door that
+  resolved itself which license a pick means (a wizard step, a card, a directive, a shortcut)
+  hands over that selection, after its own check that the license can run, and an effort as it
+  judged it; the model and what the level keeps go through the layer's rule. The Teams and
+  Google Chat card uses it too and names the rows or the record its Apply was made on.
+- **Still open (recorded).** The agent's tool and the conversation's default; the thread reset
+  on the chat settings pages; whether a handed-over effort is judged by the model or by the
+  harness's list (the door's own judgement is stored today); the admin editor still OFFERS the
+  harness's whole effort list when no model is chosen (the save refuses what does not fit); a
+  harness only drafted on a chat settings page gets its model list without a refresh; the chat
+  settings pages keep their own "Applies to the next turn." wording.
+  → TEST-PLAN: One rule on every door for what a conversation or a thread runs on.
+
 ## The Teams and Google Chat settings card changes harness, license, model and effort through the settings layer (0.7.1, 2026-12-05)
 
 - **What moved.** Everything the Microsoft Teams and Google Chat settings engine writes about
@@ -15,11 +149,13 @@
   account (the event's author), door `menu`, the surface as source (`teams_settings`,
   `googlechat_settings`, `googlechat_settings_dialog`) and one entry per setting that moved
   (`runtime.harness`, `runtime.license`, `runtime.model`, `runtime.effort`) with its value
-  before and after. **Follow channel default** wrote no event at all until now. The engine's
-  own `thread_runtime_updated` row (which names fields, not values) is still written, after the
-  new one. A refusal and an Apply that changes nothing write neither.
+  before and after. **Follow channel default** wrote no event at all until now. (The engine's
+  own `thread_runtime_updated` row, which named fields and not values, was written after it
+  until the one-rule section above retired it.) A refusal and an Apply that changes nothing
+  write nothing.
 - **A conversation's default is written as before.** One `channel_meta_changed` row with the
-  changed keys and the engine's `channel_runtime_updated` row. An Apply that saves the default
+  changed keys (the engine's `channel_runtime_updated` row beside it is retired, see the
+  one-rule section above). An Apply that saves the default
   together with access settings is still ONE store write and one audit row: the layer plans the
   change and supplies the runtime keys inside the engine's own audited write.
 - **Unchanged.** The stored fields and session rows, every notice and every refusal text
@@ -53,13 +189,11 @@
   "Reopen the controls or retry…" text and its message never reaches the conversation. An error
   that is no refusal and was thrown inside the layer is marked (`code: settings_write_failed`),
   so Google Chat keeps it to itself; Teams shows the message, as it always did.
-- **Kept differences, named.** The door's `DoorPreserve` lists what this engine does where
-  other doors do something else: `whenBusy: next-turn`, `effortKeep: model`, `modelCheck:
-  belongs`, `staleModelList`, and three things the engine does itself before the layer so each
-  refusal keeps its place and words and what is stored stays what it stored (`engineCheck:
-  door`, `effortCheck: door`, `selection: door`). The owner
-  decisions on who may change a default, on a working session and on one model and effort rule
-  for every door are not applied here.
+- **Kept differences: since removed.** When it moved, this door named what the engine did
+  where other doors did something else (`DoorPreserve`). The one-rule section above applies the
+  owner decisions on every door and removes those facts: the engine still resolves which
+  license a pick means and words its refusals before the layer, and hands the result over
+  through the layer's one hand-over.
   → TEST-PLAN: The Teams and Google Chat settings card through the settings layer.
 ## The admin dashboard changes what a conversation runs on through the settings layer (0.7.1, 2026-12-05)
 
@@ -111,23 +245,19 @@ and starts no harness.
 - **Recorded limits.** The harness and license controls and every stored value are still drawn
   from the page's own data: the picker offers what the approved-harness lock *on the card*
   admits, saved or not, and the layer reads the stored record only. With no model chosen the
-  effort control shows the harness's whole list from the page's data, and the save judges the
-  effort against that list too, not against the model that will run (the stored or template
-  model, else the Settings default), which is the layer's rule on every other door. So the
-  failure decision 11 was to end is still reachable there through the normal editor: with a
-  Settings default Codex model that takes no `none`, harness Codex, no model and effort `none`
-  saves, and the layer's own read then shows the effort as stored and not in effect. Closing it
-  needs the layer's effort choices to answer for a draft that clears the model (a draft model of
-  "" falls back to the stored one), a layer change this door's slice may not make; it is the
-  runtime-rules slice's. A template and the gateway Settings form have no conversation to ask
-  about and keep the page's lists. The rules of this door that differ from the other doors
-  (a stored license that was since switched off can be saved again; a stored model its license
-  cannot serve stays on an unrelated save; the licenses to move to are stored as sent) are kept
-  until the runtime-rules slice applies owner decision 15. They live in this door's own writer
-  (`runtimePatch` in `src/web/admin-runtime-door.ts`), not behind the layer's `DoorPreserve`
-  fields: of those only `effortCheck` (on a write) and `staleModelList` (on a read) are read
-  here, so a rule changed in the layer's runtime writer does not reach the admin save until it
-  is changed there too or the door is moved onto that writer.
+  effort control still shows the harness's whole list from the page's data. The SAVE no longer
+  judges against that list (since the one-rule section above): an effort is judged against the
+  model that will run (the template's model, else the license's default), so with a Settings
+  default Codex model that takes no `none`, harness Codex, no model and effort `none` is
+  refused, and the layer's effort choices answer for a draft that clears the model. The editor
+  does not ask them yet in that case. A template and the gateway Settings form have no
+  conversation to ask about and keep the page's lists. The rules of this door that still differ
+  from the other doors (a stored license that was since switched off can be saved again; a
+  stored model its license cannot serve stays on an unrelated save; the licenses to move to are
+  stored as sent) live in this door's own writer (`runtimePatch` in
+  `src/web/admin-runtime-door.ts`), which applies the layer's model and effort rule itself: a
+  rule changed in the layer's runtime writer does not reach the admin save until it is changed
+  there too or the door is moved onto that writer.
   → TEST-PLAN: The admin dashboard changes what a conversation runs on through the settings layer.
 
 ## Typed `/model`, `/license` and `/effort` on every chat system, for a session and for the conversation's default (0.7.1, 2026-12-05)
@@ -173,16 +303,16 @@ commands start no harness):
   changed keys. The write is refused as stale when the default it was planned on is no longer
   the stored one. A conversation without a stored record answers "This conversation has no
   settings to change yet."
-- **While a session works.** The session's own pin is still refused ("Wait for this session’s
-  work to finish, or stop it, before changing its runtime."), before the value is looked at. The
-  conversation's default is accepted: the running request finishes on what it started with and
-  later requests use the new default.
-- **A session's pins are not reset.** A default changed from inside a session leaves that
-  session's pins alone. When a pin (or the license the session's live conversation with the
-  harness started on) keeps the session from following the new default, the answer says so and
-  names it: "Conversation default effort: low. This session still runs on effort high (its own
-  pin): send the command again without `channel` to change this session too." (Slack's wizard
-  resets the thread's pins on a channel-scope change; the typed command does not yet.)
+- **While a session works.** Both the session's own choice and the conversation's default are
+  accepted: the running request finishes on what it started with and queued and later requests
+  use the new setting, which the answer says. (When this section shipped the session's own
+  change was still refused with "Wait for this session’s work to finish, or stop it, before
+  changing its runtime."; the one-rule section above removed that.)
+- **A default changed from inside a session resets that session.** The session's own choice is
+  cleared so it follows the new default, and the answer says so (the one-rule section above
+  has the three cases and their sentences). When this section shipped the typed command left
+  the session's pins alone and named them ("This session still runs on effort high (its own
+  pin): send the command again without `channel` …"), while Slack's wizard reset them.
 - **Slack's other doors.** The `/model` wizard, the Settings page's Engine & model controls, the
   model and effort shortcuts and `/resume` store what they pick through the same settings layer
   (`src/slack/runtime-door.ts`), and so do, on every chat system, the `claude` / `codex`
@@ -191,11 +321,11 @@ commands start no harness):
   `slack-runtime-picker`, `slack-settings`, `slack-shortcut`, `slack-resume`, `directive`,
   `harness-switch-card`), and the layer asks the door's own admission again right before it
   writes, so a Settings page or a wizard card left open by someone who has since lost access
-  changes nothing. The differences these doors keep from before the layer (a change applies
-  from the next turn even while the session works; which effort survives a switch; how a model
-  name is checked) are named `DoorPreserve` facts until their owner decisions. Which license a
+  changes nothing. The differences these doors kept from before the layer (which effort
+  survives a switch; how a model name is checked) are gone: the one-rule section above applies
+  one rule on every door. Which license a
   pick means, and which model and effort a door offers, is still each door's own rule: the door
-  hands over what it resolved and the layer stores exactly that, so a selection keeps its
+  hands over what it resolved and the layer stores that selection, so a selection keeps its
   license beside Any license, a pool keeps a license that is switched off right now (a turn
   skips it), a pick that names no license is not held against a pin or a default whose license
   was switched off or removed since, and "Use defaults" always leads away from one.
@@ -228,10 +358,9 @@ commands start no harness):
   registry's commands are listed once (`SLACK_PIPELINE_COMMAND_NAMES`,
   `src/gateway/command-names.ts`), Slack's reader builds its set from that list, and the
   registry refuses to load when the list and its declarations differ.
-- **Not in this slice.** A session's pin while it works is still refused (owner decision 2), and
-  a default changed from inside a session does not reset that session's pins (owner decision 7);
-  both are applied across every door by the runtime-rules slice of the settings layer. The
-  Activity page, the voice agent and the gateway tools do not change a conversation's default yet.
+- **Since done (the one-rule section above).** A session's change is accepted while it works,
+  a default changed from inside a session resets that session, and the Activity page and a
+  voice call change a conversation's default. The agent's tool still does not.
   → TEST-PLAN: Typed /model, /license and /effort with the scope word.
 ## A voice call shows and changes what the thread it is in runs on, after the caller's own yes (0.7.1, 2026-12-05)
 
@@ -278,11 +407,13 @@ commands start no harness):
   new setting, which the voice says. One line is posted in the thread ("Settings changed for
   this session: …"), because its people did not hear the call. A harness chosen by voice is the
   thread's own choice like one chosen anywhere else: no cross-harness failover for that thread.
-- **Scope: only these settings, only one thread.** The setting the voice may name is a closed
-  list computed from the layer: every thread setting whose voice door is open (today the four
-  above). Mode, Auto and network are no settings of this door; the conversation's default is
-  not changed by voice; at a channel's top level, and in a call that is in no conversation,
-  both tools answer in words that a thread is needed.
+- **Scope: only these settings, for the thread or the conversation's default.** The setting
+  the voice may name is a closed list computed from the layer: every setting whose voice door
+  is open (today the four above). Both tools take a scope: the thread the call is in (the
+  usual one) or the default of the conversation it is in; at a channel's top level, where no
+  thread is open, the conversation's default (opened by the one-rule section above; before it
+  the voice changed one thread only). Mode, Auto and network are no settings of this door; in
+  a call that is in no conversation both tools answer in words that one is needed.
 - **Approved limit: GPT-Live has no settings tools.** OpenAI's GPT-Live voice has no tools of
   its own and the gateway's phrase router gets no settings step. There the same request reaches
   the channel agent as a spoken task, and the agent changes the thread with its own
@@ -328,10 +459,11 @@ commands start no harness):
   one line is posted in the thread ("Settings changed for this session: Model is now …"). The
   audit event is `thread_setting_changed` with door `activity`, source `activity` and the
   acting account; a save of nothing writes and posts nothing.
-- **Scope: one thread.** The conversation's default is not offered on this page yet (the layer
-  refuses it for this door; a later slice opens it), and mode, Auto and network are not settings
-  of this door. Nothing in a request names an account, and the thread a request names is
-  checked against the session on every request.
+- **Scope: one thread, or the conversation's default.** The panel's **Change** choice switches
+  between the thread and the default of the conversation it is in (opened by the one-rule
+  section above; before it the panel changed one thread only). Mode, Auto and network are not
+  settings of this door. Nothing in a request names an account, and the thread a request names
+  is checked against the session on every request.
 - **Internal.** The three JSON routes of the settings service (`src/web/settings-api.ts`) are
   mounted for the first time, at `/activity/<session>/api/conversations/<conversation>/settings`
   (`?thread=`), plus one read of the page's own, `settings/shown`, for the stored rows a form
@@ -374,8 +506,9 @@ commands start no harness):
 - **Scope: one thread, and nothing a caller chose.** The conversation and the thread come from
   the signed capability. No argument names a conversation, a thread or a scope, so text the turn
   read cannot aim the tool at another thread or at the conversation's default. The conversation's
-  default stays where it was (`/model` in chat, the channel's Settings, the admin page); these
-  tools open it in a later slice. Mode, Auto and network are not settings of this door.
+  default stays where it was (`/model` in chat, the channel's Settings, the admin page, and now
+  the Activity page and a voice call); whether these tools open it is an owner decision that is
+  still open. Mode, Auto and network are not settings of this door.
 - **Audit, and no notice line.** A change writes one `thread_setting_changed` event naming the
   person as the author, door `tool`, source `mcp` and each setting that moved with its value
   before and after. A read, a refusal and a change of nothing write none. No extra line is
@@ -403,20 +536,19 @@ commands start no harness):
   `/license` or `/effort`, so no Slack action writes the new row yet (since changed: Slack serves
   the typed grammar, see the section above). Slack's wizard, the Teams
   General card and the Google Chat model dialog keep their own `thread_runtime_updated` row
-  (since changed for the Teams and Google Chat card and dialog: they write both rows); the
+  (since changed twice: the card and dialog first wrote both rows, and the one-rule section
+  above retired `thread_runtime_updated`); the
   `claude` / `codex` directive (which writes no row) and the harness-switch card are unchanged.
   Each moves to the settings layer in its own slice, and then writes this row.
 - **Nothing else changed for the three commands.** Every answer, every refusal text and every
   stored row is the same to the character (`test/settings-runtime-characterization.test.ts`,
   recorded from the previous implementation before the move). That includes the known fault that
   on a session pinned to a license that was since removed `/model` and `/license` answer "Thread
-  settings changed. Reopen General before applying your changes." while `/effort` works; it is
-  fixed in a later slice. `/effort` still reads the session's work directly before it saves, as
-  it always did: the layer's own checks between the command's arrival and the write are
-  asynchronous, so it reads the session's work when the command arrives (a busy session is
-  answered "busy" before an invalid value, as before) and once more at the write, the way
-  `/model` and `/license` always have. Without that second read an effort could be saved under
-  a turn that started during the layer's checks, which the previous code never allowed.
+  settings changed. Reopen General before applying your changes." while `/effort` works (fixed
+  since: the one-rule section at the top compares the rows as stored). When this slice shipped
+  the three commands refused a session that was working ("busy", before an invalid value, read
+  when the command arrived and once more at the write); since the one-rule section they are
+  saved while it works and say when the change applies.
 - **The settings layer (`src/gateway/settings/`).** The three commands are the first door of one
   set of functions that will show and change every setting for every door (typed command, chat
   menu, Activity page, admin page, voice agent, gateway tool). A door supplies who is acting,
@@ -441,8 +573,9 @@ commands start no harness):
   (plus its last four characters on a private menu, the Activity page and the admin page), and
   is neither listed nor changeable on a shared surface. In this slice only the four runtime
   settings are declared, the Activity page, the voice agent and a gateway tool are declared for
-  a session's runtime only (a conversation's default is opened for them by a later slice after
-  an owner decision), and the JSON routes (`src/web/settings-api.ts`) are mounted by no page.
+  a session's runtime only (since opened at conversation scope for the Activity page and the
+  voice agent, see the one-rule section above; the tool stays shut there), and the JSON routes
+  (`src/web/settings-api.ts`) are mounted by no page.
   → TEST-PLAN: A session's runtime change by typed command is audited; the settings layer, first slice.
 
 ## The gateway lists only the tools the caller can use (0.7.1, 2026-12-05)

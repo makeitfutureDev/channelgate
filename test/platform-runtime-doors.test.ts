@@ -10,8 +10,11 @@ import { ensureTestEnv } from "./helpers.js";
 import type { SettingsDoorContext } from "../src/platforms/msteams/settings-door.ts";
 
 ensureTestEnv();
+// The settings doors refresh a model list before offering it: keep this machine's own CLIs out of it.
+await import("./fixtures/shipped-model-lists.ts");
 const { buildTeamsSettings, createTeamsSettingsContext, handleTeamsSettings } = await import("../src/platforms/msteams/settings.js");
 const { settingsDoor, runtimeChanges, prepareChannelRuntime, SETTINGS_MOVED } = await import("../src/platforms/msteams/settings-door.ts");
+const { DoorResolved, resolvedByDoor } = await import("../src/gateway/settings/runtime.ts");
 const { buildGoogleChatSettings, handleGoogleChatSettings } = await import("../src/platforms/googlechat/settings.js");
 const { googleChatControlMessage } = await import("../src/platforms/googlechat/controls.js");
 const { GoogleChatControlError } = await import("../src/platforms/googlechat/cards.js");
@@ -101,7 +104,7 @@ test("a person whose access was removed after the card opened is refused at ever
   const { refusal, f } = await applyLosingAccessAt(checksBeforeTheWrite + 1, threadApply);
   assert.equal(refusal, ACCESS_CHANGED);
   assert.deepEqual(rows(f.slug), { effort: "high", engine: "codex", model: "gpt-6-sol" });
-  assert.deepEqual(events(f.slug), ["thread_setting_changed", "thread_runtime_updated"]);
+  assert.deepEqual(events(f.slug), ["thread_setting_changed"]);
 });
 
 test("a person whose access was removed after the card opened is refused at every check up to a conversation's write", async () => {
@@ -195,16 +198,15 @@ test("Google Chat: at every roster check of a change, a refusal is shown in its 
 
 test("an error that is no refusal reaches the layer's caller marked, so Google Chat keeps its text from the conversation", async () => {
   // Thrown inside the layer by something that is not a refusal of it, the error arrives as its
-  // message alone: the door marks it instead of passing a system error off as guidance. (The
-  // engine's own check refuses a switched-off harness before the layer, in words a person reads.)
+  // message alone: the door marks it instead of passing a system error off as guidance. (Here a
+  // hand-over that is no selection; the engine's own checks refuse what a person can submit
+  // before the layer, in words a person reads.)
   reset();
   const f = await chatConversation();
   const ctx: Json = { ownerId: "nobody@example.com", channelId: `gchat:spaces/${f.slug}`, entry: { slug: f.slug }, meta: await getChannelMeta(f.slug), userIsAdmin: true, userIsApproved: true, source: "googlechat_settings", publicCredentials: true };
   ctx.authorize = async () => ctx;
-  saveSettings({ engineEnabled: { claude: false, codex: true } });
-  const refused = await prepareChannelRuntime(ctx as SettingsDoorContext, runtimeChanges({ engine: "claude", licensePool: "", model: "", effort: "" })).then(() => null, (error) => error);
-  reset();
-  assert.deepEqual([refused?.message, refused?.code], ["That engine is no longer enabled.", "settings_write_failed"]);
+  const refused = await prepareChannelRuntime(ctx as SettingsDoorContext, [{ key: "runtime.license", value: resolvedByDoor("not a selection") }]).then(() => null, (error) => error);
+  assert.deepEqual([refused?.message, refused?.code], ["A selection a door resolved names its license: { engine, licensePool }.", "settings_write_failed"]);
   assert.equal(googleChatControlMessage(refused), googleChatControlMessage(new TypeError("anything")));
 });
 
@@ -218,7 +220,7 @@ test("the batch Apply is still one store write: the conversation's runtime and i
   const meta = await getChannelMeta(f.slug);
   assert.deepEqual([meta.engine, meta.licensePool, meta.model, meta.effort, meta.autoMode, meta.allowNetwork], ["codex", "", "gpt-6-sol", "high", true, true]);
   // One audited write, the engine's own event, and no session row: nothing of a session changed.
-  assert.deepEqual(events(f.slug), ["channel_meta_changed", "channel_runtime_updated"]);
+  assert.deepEqual(events(f.slug), ["channel_meta_changed"]);
   assert.equal(f.state.notice, "Channel defaults and access saved. Applies to the next turn.");
 });
 
@@ -282,7 +284,8 @@ test("the door the settings layer is handed: who acts, where the change is seen,
   const ctx = { ...authorized, authorize: async () => ctx } as SettingsDoorContext;
   const door = settingsDoor(ctx);
   assert.deepEqual([door.door, door.source, door.surface, door.actor], ["menu", "teams_settings", "private", { accountId: "29:someone", principal: "person", trusted: true }]);
-  assert.deepEqual(door.preserve, { whenBusy: "next-turn", effortKeep: "model", modelCheck: "belongs", effortCheck: "door", engineCheck: "door", selection: "door", staleModelList: true });
+  // No rule of its own rides on the door: what it resolved is handed over as resolved (runtimeChanges).
+  assert.equal("preserve" in door, false);
   assert.equal(door.announce, undefined);
   await door.admission();
   // A card other people can see is a shared surface, under the surface's own audit label.
@@ -293,11 +296,12 @@ test("the door the settings layer is handed: who acts, where the change is seen,
   const locked = { ...ctx, meta: { access: "admins" } } as SettingsDoorContext;
   await assert.rejects(settingsDoor({ ...locked, authorize: async () => locked }).admission(), /You are no longer authorized to use this conversation\./);
 
-  // What the engine resolved, handed over as it is: no license follows the level above; otherwise
-  // the license to run on, then "any" or the ones to move to (a session row's stored text too).
-  const values = (next: Json) => runtimeChanges(next as never).map(({ key, value }) => [key.slice(8), value]);
-  assert.deepEqual(values({ engine: "", licensePool: "", model: "", effort: "" }), [["harness", ""], ["model", ""], ["effort", ""]]);
-  assert.deepEqual(values({ engine: "codex", licensePool: '["codex-lic-00000001"]', model: "gpt-6-sol", effort: "HIGH" }), [["harness", "codex"], ["license", ["codex", "codex-lic-00000001"]], ["model", "gpt-6-sol"], ["effort", "HIGH"]]);
-  assert.deepEqual(values({ engine: "codex", licensePool: "", model: "", effort: "" }), [["harness", "codex"], ["license", ["codex"]], ["model", ""], ["effort", ""]]);
-  assert.deepEqual(values({ engine: "claude", licensePool: "any", model: "", effort: "" }), [["harness", "claude"], ["license", ["claude", "any"]], ["model", ""], ["effort", ""]]);
+  // What the engine resolved, handed over as resolved (the layer's one hand-over): the selection
+  // whole — no license follows the level above; otherwise the license to run on and "any" or the
+  // ones to move to (a session row's stored text too) — and the model and effort beside it.
+  const values = (next: Json) => runtimeChanges(next as never).map(({ key, value }) => [key.slice(8), (value as { value: unknown }).value]);
+  assert.ok(runtimeChanges({ engine: "", licensePool: "", model: "", effort: "" }).every(({ value }) => value instanceof DoorResolved));
+  assert.deepEqual(values({ engine: "", licensePool: "any", model: "", effort: "" }), [["license", { engine: "", licensePool: "" }], ["model", ""], ["effort", ""]]);
+  assert.deepEqual(values({ engine: "codex", licensePool: '["codex-lic-00000001"]', model: "gpt-6-sol", effort: "HIGH" }), [["license", { engine: "codex", licensePool: '["codex-lic-00000001"]' }], ["model", "gpt-6-sol"], ["effort", "HIGH"]]);
+  assert.deepEqual(values({ engine: "claude", licensePool: "any", model: "", effort: "" }), [["license", { engine: "claude", licensePool: "any" }], ["model", ""], ["effort", ""]]);
 });

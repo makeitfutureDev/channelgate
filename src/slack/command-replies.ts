@@ -3,7 +3,7 @@
 import { engineLabel } from "../engines/registry.js";
 import type { CommandReply } from "../gateway/commands.ts";
 import { loopStopNotice } from "../gateway/loops.js";
-import { conversationDefaultSavedText, licenseScopeWordText, loopLines, sessionCommandReplyText } from "../platforms/command-replies.ts";
+import { conversationDefaultSavedText, licenseScopeWordText, loopLines, sessionCommandReplyText, whileWorkingText } from "../platforms/command-replies.ts";
 import { slackHelpText } from "./help.js";
 
 // Slack reads `<…>` and `&` in a message as markup. The wording shared with the other chat
@@ -61,14 +61,12 @@ export function slackCommandReplyText(reply: CommandReply): string | null {
     case "loops-stopped":
       return reply.ticks === null ? "No loop is running in this thread." : loopStopNotice(reply.ticks);
     // The typed runtime commands (/model, /license, /effort). A session is a thread here.
-    case "runtime-busy":
-      return "Wait for this thread’s work to finish, or stop it, before changing its runtime.";
     case "model-saved":
-      return literal(`Thread harness: ${reply.selection}; model: ${reply.model || "inherited default"}.`);
+      return literal(`Thread harness: ${reply.selection}; model: ${reply.model || "inherited default"}.${whileWorkingText(reply.working, "thread")}`);
     case "license-saved":
-      return literal(reply.inherited ? `Thread license: inherited default (${reply.selection}).` : `Thread license: ${reply.selection}.`);
+      return literal(`${reply.inherited ? `Thread license: inherited default (${reply.selection}).` : `Thread license: ${reply.selection}.`}${whileWorkingText(reply.working, "thread")}`);
     case "effort-saved":
-      return `Thread effort: ${reply.effort || "inherited default"}.`;
+      return `Thread effort: ${reply.effort || "inherited default"}.${whileWorkingText(reply.working, "thread")}`;
     case "model-default-saved":
     case "license-default-saved":
     case "effort-default-saved":

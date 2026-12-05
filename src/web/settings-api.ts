@@ -28,11 +28,11 @@ const GROUPS: readonly string[] = ["runtime", "posture", "access", "policy", "pe
 const scopeOf = (value: unknown): SettingScope | null => (SCOPES.includes(value as SettingScope) ? value as SettingScope : null);
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
-/** What a refusal answers with: the request was wrong (400), not allowed (403), or lost a race (409). */
+/** What a refusal answers with: the request was wrong (400), not allowed (403), or made on values that moved (409). */
 const STATUS: Record<SettingRefusal["code"], number> = {
   unknown: 400, invalid: 400, "not-applicable": 400,
   door: 403, card: 403, authority: 403,
-  busy: 409, stale: 409,
+  stale: 409,
   unavailable: 501,
 };
 

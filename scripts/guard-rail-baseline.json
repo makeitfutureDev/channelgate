@@ -240,7 +240,6 @@
     "src/gateway/run.js",
     "src/gateway/runtime-access.js",
     "src/gateway/runtime-identity.js",
-    "src/gateway/runtime-settings.js",
     "src/gateway/safe-fs.js",
     "src/gateway/schedule-outcome.js",
     "src/gateway/schedule-runs.js",

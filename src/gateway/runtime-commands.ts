@@ -5,19 +5,20 @@
 // each reads what the session (or the conversation) runs on the way a turn reads it
 // (session-selection.ts). With one it is a DOOR of the settings layer (src/gateway/settings/):
 // this file reads the typed text, hands the change to `changeSettings` and turns the result into
-// an answer. Whether the session is busy, which license a harness word means, what is kept of a
-// model and an effort, who may make the change and the write itself are the layer's. The answers
+// an answer. Which license a harness word means, what is kept of a model and an effort, who may
+// make the change and the write itself are the layer's; a change is accepted while the session
+// works, and the answer then says when it applies. The answers
 // are data: each chat surface words them (src/platforms/command-replies.ts,
 // src/slack/command-replies.ts).
 import { getChannelMeta } from "../config/store.js";
 import { harnessLabel, isHarnessId } from "../engines/license-state.js";
-import { effortsForModel, harnessOf, isEngineId, modelsForEngine } from "../engines/registry.js";
+import { effortsForModel, harnessOf, isEngineId, modelsForEngine, refreshEngineModels } from "../engines/registry.js";
 import type { CommandContext, CommandEmit, CommandReply, SessionKeeps, SessionLane } from "./commands.ts";
 import { licensePicker, selectableHarnesses } from "./license-pool.js";
 import { conversationSelection, sessionSelection } from "./session-selection.ts";
 import { RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } from "./settings/runtime.ts";
 import { changeSettings } from "./settings/service.ts";
-import type { DoorContext, DoorPreserve, LicenseOption, SettingChange, SettingRefusal } from "./settings/types.ts";
+import type { DoorContext, LicenseOption, SessionFollowed, SettingChange, SettingRefusal } from "./settings/types.ts";
 
 export type { LicenseOption };
 /** The license step of a native picker: "any" or the license to run on, and the ones to move to. */
@@ -40,19 +41,6 @@ export function readRuntimeScope(arg: string): { scope: RuntimeScope; value: str
   const match = /^channel(?:\s+([\s\S]*))?$/i.exec(text);
   return match ? { scope: "channel", value: (match[1] || "").trim() } : { scope: "thread", value: text };
 }
-
-// What the typed commands did before the layer where the other doors did something else. Each
-// field is deleted by the owner decision DoorPreserve names for it.
-const KEPT: Record<RuntimeCommand, DoorPreserve> = {
-  // A typed /model keeps the session's effort only when its license did not change.
-  model: { whenBusy: "refuse", modelCheck: "belongs", staleModelList: true, effortKeep: "model-if-same-licence" },
-  license: { whenBusy: "refuse", modelCheck: "belongs", staleModelList: true, effortKeep: "model" },
-  effort: { whenBusy: "refuse", modelCheck: "belongs", staleModelList: true, effortKeep: "model" },
-};
-// The conversation's default by typed command: the same checks as the typed session commands, an
-// effort kept while it fits the model that will run, and no refusal while a session works — the
-// running request finishes on what it started with, later ones use the new default.
-const KEPT_DEFAULT: DoorPreserve = { whenBusy: "next-turn", modelCheck: "belongs", staleModelList: true, effortKeep: "model" };
 
 /**
  * The intake that dispatched the command already admitted this message's author to the
@@ -94,14 +82,13 @@ function licenseNamedWithScopeWord(text: string, meta: CommandContext["meta"]): 
 function refused(refusal: SettingRefusal, scope: RuntimeScope): CommandReply {
   const detail = refusal.detail;
   switch (detail?.kind) {
-    case "busy": return { kind: "runtime-busy" };
     // The usage line names the form that was typed: with the scope word for the conversation's default.
     case "model-usage": return { kind: scope === "channel" ? "model-default-usage" : "model-usage" };
     case "harness-unlicensed": return { kind: "harness-unlicensed", harness: detail.harness };
     case "license-single": return { kind: "license-single", harness: detail.harness };
     case "license-unknown": return { kind: "license-unknown", problem: detail.problem, harness: detail.harness, licenses: detail.licenses };
     case "effort-unknown": return { kind: "effort-unknown", available: detail.available };
-    // A stale write is answered with the store's own text; everything else in the layer's words.
+    // In the layer's words.
     case "stale": case "worded": case undefined: return { kind: "said", text: refusal.text };
     default: { const unknown: never = detail; return unknown; }
   }
@@ -128,6 +115,9 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
     // The license step exists only when this harness has several licenses usable here.
     const picker = (licensePicker as (input: Record<string, unknown>) => Picker)({ harness, meta, engine, pool });
     if (command === "model") {
+      // The list a person reads is the provider's current one, on every door (best effort: a
+      // discovery that fails leaves the list it had).
+      await (refreshEngineModels as (engine: string) => Promise<unknown>)(engine).catch(() => {});
       await emit({ kind: inSession ? "model" : "model-default", selection: shown.described(), model, harnesses: (selectableHarnesses(meta) as string[]).map((id) => ({ id, label: harnessLabel(id) as string })),
         models: (modelsForEngine(engine) as { value: string }[]).map((item) => item.value), licenseStep: picker.show });
     } else if (command === "license") await emit({ kind: inSession ? "license" : "license-default", selection: shown.described(), harness: harnessLabel(harness) as string, licenses: picker.show ? picker.licenses : null });
@@ -138,13 +128,13 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
   // The typed text, as the changes it asks for. `saved` answers a session's change (`after` is
   // the session), `savedDefault` the conversation's (`after` is its default now).
   const changes: SettingChange[] = [];
-  let saved: (after: Selection) => CommandReply;
-  let savedDefault: (after: Selection, keeps: SessionKeeps[]) => CommandReply;
+  let saved: (after: Selection, working: { working?: true }) => CommandReply;
+  let savedDefault: (after: Selection, keeps: SessionKeeps[], followed: { session?: SessionFollowed; working?: true }) => CommandReply;
   if (command === "effort") {
     const level = arg === "default" ? "" : arg.toLowerCase();
     changes.push({ key: RUNTIME_EFFORT, value: arg });
-    saved = () => ({ kind: "effort-saved", effort: level });
-    savedDefault = (_after, keeps) => ({ kind: "effort-default-saved", effort: level, keeps });
+    saved = (_after, working) => ({ kind: "effort-saved", effort: level, ...working });
+    savedDefault = (_after, keeps, followed) => ({ kind: "effort-default-saved", effort: level, keeps, ...followed });
   } else if (command === "license") {
     // `default` drops the pin: the session follows the conversation again, the conversation the
     // level above it. Anything else names licenses of the harness the level is on.
@@ -152,9 +142,9 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
     changes.push({ key: RUNTIME_LICENSE, value: arg });
     // An unpinned session is described with the conversation's own selection; where the
     // conversation names no license, with the selection the session held when it was asked.
-    saved = (after) => (clearing ? { kind: "license-saved", selection: shown.described(after.engine, shown.inheritedPool), inherited: true }
-      : { kind: "license-saved", selection: after.described(), inherited: false });
-    savedDefault = (after, keeps) => ({ kind: "license-default-saved", selection: after.described(), inherited: clearing, keeps });
+    saved = (after, working) => (clearing ? { kind: "license-saved", selection: shown.described(after.engine, shown.inheritedPool), inherited: true, ...working }
+      : { kind: "license-saved", selection: after.described(), inherited: false, ...working });
+    savedDefault = (after, keeps, followed) => ({ kind: "license-default-saved", selection: after.described(), inherited: clearing, keeps, ...followed });
   } else {
     const parts = arg.split(/\s+/);
     // No harness word: the level stays on its selection and only the model changes. A harness
@@ -166,37 +156,36 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
     } else if (isEngineId(parts[0])) changes.push({ key: RUNTIME_HARNESS, value: parts.shift() });
     const model = parts.join(" ") === "default" ? "" : parts.join(" ");
     changes.push({ key: RUNTIME_MODEL, value: parts.join(" ") });
-    saved = (after) => ({ kind: "model-saved", selection: after.described(), model });
-    savedDefault = (after, keeps) => ({ kind: "model-default-saved", selection: after.described(), model, keeps });
+    saved = (after, working) => ({ kind: "model-saved", selection: after.described(), model, ...working });
+    savedDefault = (after, keeps, followed) => ({ kind: "model-default-saved", selection: after.described(), model, keeps, ...followed });
   }
 
   const door: DoorContext = {
     door: "command", source: "chat-command", surface: "shared",
     actor: { accountId: context.actor, principal: "person", trusted: true },
     admission: context.admission || admittedByIntake,
-    lane: inSession ? lane : null,
-    preserve: inSession ? KEPT[command] : KEPT_DEFAULT,
+    // Also for the conversation's default typed inside a session: the layer reads the lane only
+    // to say whether that session, which the change then resets, was working.
+    lane: sessionKey ? lane : null,
   };
   if (!inSession) {
     // Every participant may change the conversation's default (the settings' own rule); the
     // write is the layer's one audited write, refused as stale when the default it was planned
-    // on is no longer the stored one.
-    const result = await changeSettings({ scope: "channel", target: { channelId: context.channelId, slug, meta }, changes }, door);
+    // on is no longer the stored one. Typed inside a session, the change names that session: the
+    // layer applies the new default to it too (settings/runtime.ts sessionFollowsDefault).
+    const result = await changeSettings({ scope: "channel", target: { channelId: context.channelId, slug, meta, ...(sessionKey ? { sessionKey } : {}) }, changes }, door);
     if (!result.ok) { await emit(refused(result.refusal, scope)); return; }
     const stored = ((await getChannelMeta(slug)) as CommandContext["meta"] | null) || meta;
     const now = conversationSelection(stored);
-    // Asked from inside a session, the answer names what that session keeps of its own: this
-    // command never resets a session's pins.
-    await emit(savedDefault(now, sessionKey ? sessionKeeps(command, await sessionSelection(slug, sessionKey, stored), await sessionSelection(slug, "", stored)) : []));
+    // Asked from inside a session, the answer names what the change did to that session and what
+    // the session still holds of its own (a license it stays on when only a model was changed).
+    await emit(savedDefault(now, sessionKey ? sessionKeeps(command, await sessionSelection(slug, sessionKey, stored), await sessionSelection(slug, "", stored)) : [], { ...(result.session ? { session: result.session } : {}), ...(result.working ? { working: true as const } : {}) }));
     return;
   }
-  const result = await changeSettings({
-    scope: "thread",
-    target: { channelId: context.channelId, slug, sessionKey, meta },
-    changes,
-    // /model and /license replace the selection the session was read with: a write that finds
-    // other rows is refused. /effort writes its one row whatever the others hold.
-    ...(command === "effort" ? {} : { expected: { engine: shown.rawEngine, model: shown.rawModel, effort: shown.rawEffort } }),
-  }, door);
-  await emit(result.ok ? saved(await sessionSelection(slug, sessionKey, meta)) : refused(result.refusal, scope));
+  // No baseline of this door's own: `shown` reads a pin whose license was since removed as no pin
+  // at all, so a write compared with it would always be stale there. The layer compares the rows
+  // as they are stored with the ones it planned the change on (/model and /license replace the
+  // selection; /effort writes its one row whatever the others hold).
+  const result = await changeSettings({ scope: "thread", target: { channelId: context.channelId, slug, sessionKey, meta }, changes }, door);
+  await emit(result.ok ? saved(await sessionSelection(slug, sessionKey, meta), result.working ? { working: true } : {}) : refused(result.refusal, scope));
 }

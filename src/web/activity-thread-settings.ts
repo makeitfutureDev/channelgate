@@ -1,10 +1,15 @@
 // The Activity page's door to the settings layer (src/gateway/settings/), for ONE thread of the
-// signed-in person: what it runs on (harness, license, model, effort). Mounted by activity.js at
+// signed-in person: what it runs on (harness, license, model, effort), and what the conversation
+// the thread is in runs on by default. Mounted by activity.js at
 //
 //   GET  /:id/api/conversations/:channelId/settings?thread=<thread>           what the page may show
 //   GET  /:id/api/conversations/:channelId/settings/options?thread=<thread>   one setting's choices
-//   GET  /:id/api/conversations/:channelId/settings/shown?thread=<thread>     the stored rows a form was filled from
+//   GET  /:id/api/conversations/:channelId/settings/shown?thread=<thread>     the stored values a form was filled from
 //   POST /:id/api/conversations/:channelId/settings?thread=<thread>           change
+//
+// Every route is reached through a thread the person takes part in, the conversation's default
+// included (`scope=channel`): who may change either is the layer's one rule, and the thread is
+// where the line about a changed default is posted and whose own choices such a change resets.
 //
 // The first, second and fourth are the settings service's own JSON routes (./settings-api.ts);
 // this file is the page's whole contribution to them and decides nothing about a setting:
@@ -19,10 +24,14 @@
 // A change is accepted while the thread works: the running request finishes on what it started
 // with (the door hands the service no lane, so nothing is refused as busy).
 //
-// `shown` is the one read of this file: the thread's four stored rows, which the page sends back
-// as `expected` so a form filled before somebody else changed the thread is refused as stale
-// instead of overwriting that change. The service's views do not carry the stored rows.
+// `shown` is the one read of this file: the thread's four stored rows or, with `scope=channel`,
+// the conversation's own four stored fields, which the page sends back as `expected` so a form
+// filled before somebody else changed them is refused as stale instead of overwriting that
+// change. The service's views do not carry the stored values.
 import type { NextFunction, Request, RequestHandler, Response } from "express";
+import type { ChannelSettings } from "../config/channel-settings.ts";
+import { getChannelMeta } from "../config/store.js";
+import { conversationRuntimeStored } from "../gateway/settings/runtime.ts";
 import type { DoorContext, SettingTarget } from "../gateway/settings/types.ts";
 import { threadRuntimeRows } from "../gateway/thread-engine.js";
 import { settingsRoutes, type SettingsApiService } from "./settings-api.ts";
@@ -70,7 +79,10 @@ export function activityThreadSettings(page: ActivitySettingsPage, service?: Set
       const opened = await page.conversation(session, client, channelId);
       await page.thread(outer, client, session, channelId, threadKey);
       const target: SettingTarget = { channelId, slug: opened.entry.slug, sessionKey: threadKey };
-      if (route[1] === "shown") return void res.json({ expected: threadRuntimeRows(opened.entry.slug, threadKey) });
+      if (route[1] === "shown") {
+        if (req.query.scope !== "channel") return void res.json({ expected: threadRuntimeRows(opened.entry.slug, threadKey) });
+        return void res.json({ expected: conversationRuntimeStored(await getChannelMeta(opened.entry.slug) as ChannelSettings | null) });
+      }
 
       // The checks above are this request's own proof; every later one starts from nothing.
       let proved = true;

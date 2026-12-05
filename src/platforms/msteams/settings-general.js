@@ -10,13 +10,14 @@ import { getEngine, getEnginePool, getDefaultModel } from '../../config/settings
 import { channelAccessOf, manageAccessOf } from '../../config/channel-settings.ts';
 import { notApprovedUserIds } from '../../config/store.js';
 import { engineLabel, harnessOf, isEngineId, modelBelongsToEngine, effortBelongsToModel, modelsForEngine, effortsForModel } from '../../engines/registry.js';
+import { modelRefreshWithin } from '../../engines/model-refresh.ts';
 import { harnessLabel, isHarnessId, storeLicensePool } from '../../engines/license-state.js';
 import { isChannelEngineApproved } from '../../gateway/channel-engines.js';
 import { LICENSE_POOL_ANY, describeSelectionText, harnessSelection, licensePicker, readLicensePool, resolveLicensePick, selectableHarnesses, selectableLicenses } from '../../gateway/license-pool.js';
 import { licenseListText, readLicenseChoice } from '../license-choice.js';
 import { effectiveMeta } from '../../gateway/run.js';
 import { channelMode, modeSettingsPatch, canManage, isAuthorized, networkLabel } from '../../gateway/modes.js';
-import { getThreadEngine, getThreadModel, getThreadEffort, getThreadLicensePool, resolveThreadEngine } from '../../gateway/thread-engine.js';
+import { getThreadEngine, getThreadModel, getThreadEffort, getThreadLicensePool, resolveThreadEngine, threadRuntimeRows } from '../../gateway/thread-engine.js';
 import { getSessionEngine } from '../../gateway/sessions.js';
 import { RUNTIME_DEFAULT_VALUE, RUNTIME_FIELDS, nextRuntimeTriple, runtimeSettingsPatch } from '../../gateway/settings/runtime.ts';
 import { assertCurrentAuthorized, channelRuntimePatch, prepareChannelRuntime, runtimeChanges, storeThreadRuntime } from './settings-door.ts';
@@ -24,7 +25,6 @@ import { channelCodexLoginStatus } from '../../gateway/channel-codex-login.js';
 import { unconfiguredChannelVpnStatus, getChannelVpnStatus, setChannelVpnEnabled } from '../../gateway/channel-vpn-control.js';
 import { toConversationId } from './connector.js';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
-import { logEvent } from '../../util/logger.js';
 
 const accessChoices = {
   mode: [{ label: 'Read-only', value: 'read' }, { label: 'Worker', value: 'worker' }, { label: 'Admin (full access)', value: 'admin' }],
@@ -81,11 +81,19 @@ export async function generalRuntimeScopes(ctx) {
     inherited: { engine: `Inherited default (${describe(meta, parent.engine, parent.pool)})`, model: inheritedModel ? `Inherited default (${inheritedModel})` : 'Engine default', effort: inheritedEffort && efforts.includes(inheritedEffort) ? `Inherited default (${inheritedEffort})` : 'Engine default' },
     harnesses,
   };
+  // The model lists the card offers are the provider's current ones, as on every door — as far
+  // as that can be had in time: a card is the answer to one webhook call, so the refresh is
+  // waited for only within a small budget shared by both scopes (engines/model-refresh.ts). A
+  // provider that answers later, or not at all, leaves the list the registry held; its answer is
+  // what the next card offers.
+  const refreshModels = modelRefreshWithin();
+  await refreshModels(engine);
   if (!ctx.sessionKey) return { channel, thread: null, locked };
   const [pin, pinModel, pinEffort, pinPool, activeEngine, mintedEngine] = await Promise.all([
     getThreadEngine(ctx.entry.slug, ctx.sessionKey), getThreadModel(ctx.entry.slug, ctx.sessionKey), getThreadEffort(ctx.entry.slug, ctx.sessionKey), getThreadLicensePool(ctx.entry.slug, ctx.sessionKey),
     resolveThreadEngine(ctx.entry.slug, ctx.sessionKey, effective), getSessionEngine(ctx.entry.slug, ctx.sessionKey),
   ]);
+  if (activeEngine !== engine) await refreshModels(activeEngine);
   const inheritedThreadModel = compatible([model, getDefaultModel(activeEngine)], activeEngine);
   const threadModel = compatible([pinModel, inheritedThreadModel], activeEngine);
   const threadEffort = effective.effort && effortBelongsToModel(effective.effort, activeEngine, threadModel) ? effective.effort : '';
@@ -560,6 +568,9 @@ async function applyThreadRuntime(ctx, data, input) {
     const [engine, model, effort, pool] = await Promise.all([
       getThreadEngine(ctx.entry.slug, session), getThreadModel(ctx.entry.slug, session), getThreadEffort(ctx.entry.slug, session), getThreadLicensePool(ctx.entry.slug, session),
     ]);
+    // The same rows as they are stored, further licenses included: a pin whose license was since
+    // removed reads as no pin above, and is still the row the write below replaces.
+    const stored = threadRuntimeRows(ctx.entry.slug, session);
     const latest = await ctx.authorize(); assertCurrentAuthorized(latest);
     const locked = false, own = ownThread(engine, model, effort, pool);
     assertRuntimeBaseline(ctx, 'thread', own, locked);
@@ -571,7 +582,7 @@ async function applyThreadRuntime(ctx, data, input) {
     const next = combinedRuntimeSelection(data, 'thread', latest.meta, inheritedEngine, selection.engine);
     await admitSelection(next, latest.meta, ctx.channelId);
     // The settings layer writes the rows; one that finds other rows than the card showed refuses.
-    await storeThreadRuntime(ctx, { meta: effectiveMeta(latest.meta), changes: runtimeChanges({ ...next, licensePool: selection.licensePool }), expected: { engine, model, effort } });
+    await storeThreadRuntime(ctx, { meta: effectiveMeta(latest.meta), changes: runtimeChanges({ ...next, licensePool: selection.licensePool }), expected: stored });
   } finally { release(); }
 }
 
@@ -613,9 +624,8 @@ async function applyGeneralBatch(data, ctx) {
   clearGeneralDraft(ctx, scope);
   ctx.state.tab = 'general';
   ctx.state.notice = `${scope === 'channel' ? `Channel ${[runtime ? 'defaults' : '', Object.keys(access).length ? 'access' : ''].filter(Boolean).join(' and ')}` : 'Thread overrides'} saved. Applies to the next turn.${scope === 'channel' ? ctx.namedMembersNote || '' : ''}`;
-  await logEvent(scope === 'channel' ? 'channel_runtime_updated' : 'thread_runtime_updated', {
-    channel: ctx.channelId, slug: ctx.entry.slug, author: ctx.ownerId, fields: [...(runtime ? SELECTION_FIELDS : []), ...Object.keys(access)], via: ctx.source || 'teams_settings',
-  });
+  // The audit rows are the store's (`channel_meta_changed`) and the settings layer's
+  // (`thread_setting_changed`), as for every door: this engine writes none of its own.
   return true;
 }
 
@@ -653,9 +663,6 @@ export async function handleGeneral(action, data, ctx, _ui) {
     if (ctx.state.runtimeDrafts) delete ctx.state.runtimeDrafts[scope];
     ctx.state.tab = 'general';
     ctx.state.notice = `${scope === 'channel' ? 'Channel defaults' : 'Thread overrides'} updated. Applies to the next turn.`;
-    await logEvent(scope === 'channel' ? 'channel_runtime_updated' : 'thread_runtime_updated', {
-      channel: ctx.channelId, slug: ctx.entry.slug, author: ctx.ownerId, fields: [...SELECTION_FIELDS],
-    });
     return true;
   }
   if (action === 'settings.runtime') {
@@ -699,7 +706,6 @@ export async function handleGeneral(action, data, ctx, _ui) {
     }
     if (ctx.state.runtimeDrafts) delete ctx.state.runtimeDrafts[scope];
     ctx.state.notice = `${scope === 'channel' ? 'Channel default' : 'Current session'} ${field} updated. Applies to the next turn.`;
-    await logEvent(scope === 'channel' ? 'channel_runtime_updated' : 'thread_runtime_updated', { channel: ctx.channelId, slug: ctx.entry.slug, author: ctx.ownerId, field });
     return true;
   }
   if (action === 'settings.thread.reset') {

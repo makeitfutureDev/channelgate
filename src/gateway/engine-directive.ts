@@ -3,7 +3,6 @@ import { HARNESS_IDS, isLicenseShapedId } from "../engines/license-state.js";
 import { isEngineEnabled } from "../config/settings.js";
 import { harnessSelection, selectableLicenses } from "./license-pool.js";
 import { changeSessionPin, resolvedChanges } from "./runtime-pick.ts";
-import type { DoorPreserve } from "./settings/types.ts";
 import { getThreadEngine, getThreadLicensePool } from "./thread-engine.js";
 
 // Longest first: a license such as codex-eu must win over the codex harness word.
@@ -27,10 +26,10 @@ export function parseEngineDirective(text: string) {
   return { word: engineIdOfWord(match[1]), task };
 }
 
-// The directive as a door of the settings layer (src/gateway/settings/). What it did before the
-// layer where another door did something else: the pin applies from the session's next turn, an
-// effort stays while the harness knows it, and the engine check is the surface's own (`validate`).
-const KEPT: DoorPreserve = { whenBusy: "next-turn", effortKeep: "engine", engineCheck: "door" };
+// The directive is a door of the settings layer (src/gateway/settings/): the pin applies from the
+// session's next turn, the model and effort the session held stay while they still fit (the
+// layer's rule), and the check that the license can run is the surface's own (`validate`), made
+// before the selection is handed over as resolved.
 
 type Options = {
   text: string;
@@ -61,7 +60,7 @@ export async function applyEngineDirective({ text, slug, threadKey, meta, actor,
     switched = (await getThreadEngine(slug, threadKey)) !== picked.engine;
     // `picked` is what is stored, so the pin is the selection this call answers with; the layer
     // keeps the model and effort that still fit, stores the pin and writes its audit row.
-    await changeSessionPin({ channelId, slug, threadKey, meta, actor }, resolvedChanges({ selection: picked }), { door: "command", source: "directive", preserve: KEPT });
+    await changeSessionPin({ channelId, slug, threadKey, meta, actor }, resolvedChanges({ selection: picked }), { door: "command", source: "directive" });
   }
   return { refused: false as const, ...picked, text: task, switched };
 }

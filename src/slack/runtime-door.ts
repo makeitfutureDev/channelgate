@@ -8,32 +8,16 @@
 // chat system: src/platforms/harness-switch-choice.ts, src/gateway/engine-directive.ts.)
 import { effectiveMeta } from "../gateway/effective-meta.js";
 import { admittedByIntake, changeRuntime, resolvedChanges, type RuntimePick } from "../gateway/runtime-pick.ts";
-import type { DoorContext, DoorPreserve, SettingDoor, SettingOutcome } from "../gateway/settings/types.ts";
+import type { DoorContext, SettingDoor, SettingOutcome } from "../gateway/settings/types.ts";
 
 export type SlackRuntimeDoor = "wizard" | "settings" | "shortcut" | "resume";
 
-// What each Slack door did before the layer where another door did something else. Every field
-// is deleted by the owner decision DoorPreserve names for it. On all of them a change made while
-// the session works applies from its next turn, and the check that a named license can run is
-// the door's own, made before the pick is handed over (the wizard and the Settings page whenever
-// a pick names a license, the pipeline for a shortcut, the session lookup for `/resume`): the
-// layer runs no second one, so a pick that names none — a model or an effort on a thread whose
-// pin was switched off since — is stored as it always was.
-// Every one of these doors hands over what it resolved (runtime-pick.ts): `modelCheck`,
-// `effortCheck` and `staleModelList` name the checks the door itself makes of a model and an
-// effort and the list it offers, which the layer therefore does not make again.
-const KEPT: Record<SlackRuntimeDoor, DoorPreserve> = {
-  // The wizard keeps a session's effort while the harness knows it, and takes a model that is
-  // one the license lists or a name of a known shape.
-  wizard: { whenBusy: "next-turn", effortKeep: "engine", modelCheck: "offered-and-shape", effortCheck: "listed", engineCheck: "door" },
-  // The Settings page keeps an effort while it fits the model that will run, and lists models
-  // without refreshing them.
-  settings: { whenBusy: "next-turn", effortKeep: "model", modelCheck: "belongs", effortCheck: "listed", engineCheck: "door", staleModelList: true },
-  // A shortcut names its own model and effort: nothing is kept.
-  shortcut: { whenBusy: "next-turn", effortKeep: "replace", modelCheck: "belongs", engineCheck: "door", staleModelList: true },
-  // `/resume` pins the license whose directory holds the adopted session, found by the lookup.
-  resume: { whenBusy: "next-turn", effortKeep: "engine", modelCheck: "belongs", engineCheck: "door", staleModelList: true },
-};
+// No Slack door has a rule of its own about a model or an effort (owner decision 15): each hands
+// over the selection it resolved (runtime-pick.ts) and the layer applies the one rule. What stays
+// the door's is which license a pick means and the check that it can run, made before the pick
+// is handed over (the wizard and the Settings page whenever a pick names a license, the pipeline
+// for a shortcut, the session lookup for `/resume`). A shortcut names its own model and effort;
+// that is its input.
 const DOORS: Record<SlackRuntimeDoor, { door: SettingDoor; source: string; surface: DoorContext["surface"] }> = {
   // A wizard card posted in a thread is a message everybody there sees.
   wizard: { door: "menu", source: "slack-runtime-picker", surface: "shared" },
@@ -64,7 +48,6 @@ export function slackRuntimeDoor(kind: SlackRuntimeDoor, who: Typed & Partial<Cl
     ...(who.ephemeral ? { surface: "private" as const } : {}),
     actor: { accountId: who.actor, principal: "person", trusted: true },
     admission: clicked ? who.admission as Admission : admittedByIntake,
-    preserve: KEPT[kind],
   };
 }
 
@@ -83,7 +66,10 @@ export async function storeSlackRuntime(door: DoorContext, at: Where, picked: Ru
     // A thread is read against what its conversation runs on, the way its turns read it (a
     // template-managed direct message takes its default from the template). The conversation's
     // own default is read from its stored record by the layer.
-    target: { channelId: at.channelId, slug: at.slug, ...(thread ? { sessionKey: String(at.threadKey || ""), meta: (effectiveMeta as (meta: unknown) => Record<string, unknown>)(at.meta) } : {}) },
+    // A conversation's default picked from inside a thread names that thread, so the layer
+    // applies the default to it too (settings/runtime.ts sessionFollowsDefault).
+    target: { channelId: at.channelId, slug: at.slug, ...(thread ? { sessionKey: String(at.threadKey || ""), meta: (effectiveMeta as (meta: unknown) => Record<string, unknown>)(at.meta) }
+      : at.threadKey ? { sessionKey: String(at.threadKey) } : {}) },
     changes: resolvedChanges(picked),
   }, door);
 }

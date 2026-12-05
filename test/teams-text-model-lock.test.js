@@ -28,7 +28,8 @@ for (const kind of ['channel', 'dm']) {
     setThreadRuntimeOverrides(slug, 'root', before);
     const meta = { engine: 'codex', codexAuthSource: 'channel', model: 'gpt-6-sol' };
     assert.match(await command(slug, '/model claude sonnet', meta, { kind }), /Session harness: Claude Code/);
-    assert.deepEqual(await snapshot(slug), { engine: 'claude', model: 'sonnet', effort: '' });
+    // The effort stays across the license change: the model that will run takes it.
+    assert.deepEqual(await snapshot(slug), { engine: 'claude', model: 'sonnet', effort: 'high' });
     assert.equal(await resolveThreadEngine(slug, 'root', meta), 'claude');
   });
 }
@@ -46,15 +47,17 @@ for (const selection of ['/model codex gpt-6-astra', '/model gpt-6-astra']) {
 
 for (const engine of ['claude', 'codex']) {
   const other = engine === 'claude' ? 'codex' : 'claude', model = engine === 'claude' ? 'sonnet' : 'gpt-6-sol';
-  test(`Teams text /model switches an unlocked session to ${engine} and resets effort`, async () => {
+  test(`Teams text /model switches an unlocked session to ${engine} and keeps an effort its model takes`, async () => {
     settings();
     const slug = `teams-text-switch-${engine}`;
     setThreadRuntimeOverrides(slug, 'root', { engine: other, model: other === 'claude' ? 'opus' : 'gpt-6-astra', effort: 'high' });
     assert.match(await command(slug, `/model ${engine} ${model}`, { engine: other }), new RegExp(`Session harness: ${harnessLabel(engine)}; model: ${model}`));
-    assert.deepEqual(await snapshot(slug), { engine, model, effort: '' });
+    // One rule on every door: the effort is kept while the model that will run takes it (a
+    // typed /model once dropped it whenever the license changed).
+    assert.deepEqual(await snapshot(slug), { engine, model, effort: 'high' });
     assert.equal(await resolveThreadEngine(slug, 'root', { engine: other }), engine);
-    assert.match(await command(slug, '/effort high', { engine: other }), /Session effort: high/);
-    assert.equal((await snapshot(slug)).effort, 'high');
+    assert.match(await command(slug, '/effort low', { engine: other }), /Session effort: low/);
+    assert.equal((await snapshot(slug)).effort, 'low');
   });
   test(`Teams text /model rejects disabled ${engine} without changing any override`, async () => {
     settings({ claude: true, codex: true, [engine]: false });
@@ -101,7 +104,7 @@ function storedTriple(slug) {
   return { engine: '', model: '', effort: '', ...Object.fromEntries(rows.map(row => [row.kind, row.value])) };
 }
 
-test('Teams /model refuses work admitted after its initial idle check without changing runtime', async () => {
+test('Teams /model is saved when work was admitted after its idle check, and the answer says when it applies', async () => {
   settings();
   const slug = 'teams-model-admission-busy', controls = createConversationControls();
   const before = { engine: 'claude', model: 'sonnet', effort: 'high' };
@@ -115,8 +118,9 @@ test('Teams /model refuses work admitted after its initial idle check without ch
   try {
     const reply = await command(slug, '/model codex gpt-6-sol', meta, { controls });
     assert.ok(running, 'work must enter the lane during engine admission');
-    assert.match(reply, /Wait.*work|busy/i);
-    assert.deepEqual(storedTriple(slug), before);
+    // A change is accepted while the session works: the running request finishes on what it started with.
+    assert.match(reply, /^Session harness: Codex; model: gpt-6-sol\. This session is working: the request that is running finishes on what it started with\./);
+    assert.deepEqual(storedTriple(slug), { engine: 'codex', model: 'gpt-6-sol', effort: 'high' });
   } finally { release(); await running; }
 });
 
@@ -136,7 +140,7 @@ test('Teams /model preserves a concurrent complete Settings runtime save instead
 test('Teams /model exposes only complete runtime triples to concurrent readers', async () => {
   settings();
   const slug = 'teams-model-atomic-triple';
-  const before = { engine: 'claude', model: 'sonnet', effort: 'high' }, after = { engine: 'codex', model: 'gpt-6-sol', effort: '' };
+  const before = { engine: 'claude', model: 'sonnet', effort: 'high' }, after = { engine: 'codex', model: 'gpt-6-sol', effort: 'high' };
   setThreadRuntimeOverrides(slug, 'root', before);
   const observed = [];
   let observer;
@@ -152,7 +156,7 @@ test('Teams /model exposes only complete runtime triples to concurrent readers',
   for (const value of observed) assert.ok(JSON.stringify(value) === JSON.stringify(before) || JSON.stringify(value) === JSON.stringify(after), `partial runtime observed: ${JSON.stringify(value)}`);
 });
 
-for (const targetEngine of ['claude', 'codex']) test(`Teams native /model Apply to ${targetEngine} respects authorized SQLite pending work through ingest`, async t => {
+for (const targetEngine of ['claude', 'codex']) test(`Teams native /model Apply to ${targetEngine} is saved beside authorized SQLite pending work, which stays queued`, async t => {
   const [{ startTeams }, { createTeamsControls }, { createIngest, ensureConversation }, { setUser }] = await Promise.all([
     import('../src/platforms/msteams/transport.js'), import('../src/platforms/msteams/controls.js'),
     import('../src/platforms/ingest.js'), import('../src/config/store.js'),
@@ -201,7 +205,9 @@ for (const targetEngine of ['claude', 'codex']) test(`Teams native /model Apply 
   await submit('model.load', { engine: targetEngine });
   const result = await submit('model.save', { engine: targetEngine, model: targetEngine === 'claude' ? 'opus' : 'gpt-6-sol', effort: 'low' });
   assert.equal(result.status, 200);
-  assert.match(JSON.stringify(sent.at(-1).card), /Wait for this session.*work/);
-  assert.deepEqual(storedTriple(entry.slug), before, 'pending work must preserve engine, model, and effort');
+  // A change is accepted while requests wait: they, and every later message, use the new setting.
+  assert.match(JSON.stringify(sent.at(-1).card), /This session is working: the request that is running finishes on what it started with\. Requests already queued here, and every later message, use the new setting\./);
+  assert.notDeepEqual(storedTriple(entry.slug), before);
+  assert.deepEqual(storedTriple(entry.slug), { engine: targetEngine, model: targetEngine === 'claude' ? 'opus' : 'gpt-6-sol', effort: 'low' });
   assert.equal(getDb().prepare('SELECT status FROM inbound_events WHERE namespace = ? AND event_id = ?').get(`msteams-bot:${appId}`, 'waiting-work').status, 'queued');
 });

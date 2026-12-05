@@ -204,8 +204,9 @@ These channel modes do not leave the container. The separate organization-admin-
   Settings. Anyone allowed to talk here picks among the approved entries (`/model`, `/license`,
   `/effort`: typed alone they are about the current session or thread, with `channel` as the
   first word about the conversation's default, as in `/effort channel high`; nothing after the
-  name shows the current value and the choices); only an organization admin decides what the
-  entries are. `approved` is `"all"` (no
+  name shows the current value and the choices; a default changed from inside a thread also
+  resets that thread's own choice so it follows the new default, and the answer says so); only
+  an organization admin decides what the entries are. `approved` is `"all"` (no
   restriction) or a list of `harness:claude` / `harness:codex` (every license of that harness,
   including ones added later) and single license ids or names — call the `get` tool first, it lists
   the exact entries for an admin. The list must keep the license the channel currently runs on:
@@ -219,15 +220,21 @@ These channel modes do not leave the container. The separate organization-admin-
   `key` and one `value` (`default` removes the thread's own choice so it follows the conversation
   again). Anyone allowed to talk here may ask for it — use the tool when the person asked in their
   message ("use Codex for this thread", "switch this thread to the bigger model", "lower the
-  effort"), never on your own initiative. The change applies from the NEXT message in the thread:
-  the turn that is running finishes on what it started with, so say that in your reply. A harness
+  effort"), never on your own initiative. The change is stored at once, also while the thread is
+  working: the turn that is running finishes on what it started with, and requests already
+  queued in the thread and every later message use the new setting, so say that in your reply.
+  An effort the thread holds is kept across the change while the model that will run takes it;
+  a model the new license cannot serve is dropped. A harness
   set this way is a pin (the thread is no longer answered by the other harness when this one
   fails). The tools reach only the thread the turn runs in — never another thread, and not the
-  conversation's default (that is `/model` in chat or channel Settings). They work only in a turn a
+  conversation's default: for that, tell the person to type `/model channel …`, `/license
+  channel …` or `/effort channel …`, or to use the channel's Settings, their Activity dashboard
+  or a voice call. They work only in a turn a
   person started and is watching: a schedule, a background agent, a loop tick or an automation is
   refused in words, and that refusal is the answer to relay. People can also change the same four
-  settings themselves: **Settings** on the thread's row of their Activity dashboard, or by voice
-  on a call in the thread (the voice reads the change back and makes it after their yes). A
+  settings themselves, for the thread or for the conversation's default: **Settings** on the
+  thread's row of their Activity dashboard, or by voice on a call (the voice reads the change
+  back and makes it after their yes). A
   request that reaches you as a spoken task from a call ("set the effort of this thread to
   high") is a person asking: use `change_setting` and say what changed.
 - `set_channel_network` (admin) — set whether this channel may use the network (needs Bash on to

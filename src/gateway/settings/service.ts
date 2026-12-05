@@ -14,8 +14,7 @@
 // definition's `readable` rule (default: its change authority) → `optionsReadable` for options.
 // At person scope the target is the actor's own account unless the actor is the admin console.
 //
-// Preparing: unknown key → the busy check, FIRST, on a door that refuses a change while the
-// session works → the door rule as far as it is known without the stored values (the tool door's
+// Preparing: unknown key → the door rule as far as it is known without the stored values (the tool door's
 // origin, a definition this door never offers) → the door's admission → the door rule that
 // depends on the change (excluded; a card rule without an approved card) → authority, with the
 // door's stricter rule when it has one → `appliesTo` → each raw value parsed → each writer plans
@@ -24,10 +23,12 @@
 // what a refusal says can depend on the stored values.
 //
 // Committing, the same at every scope: the door's admission AGAIN → the actor's roles read again
-// and authority judged again → on a door that refuses while busy, the session's work read
-// directly before the write with no await in between → the write (thread: one transaction over
+// and authority judged again → the write (thread: one transaction over
 // the session's rows; conversation: ONE audited write whose `admit` judges authority on the
 // stored record; person: the user store) → the audit row, the declared side effects, the notice.
+// A change is never refused because the session works, on any door: the request that is running
+// finishes on what it started with, requests already queued for the session and every later
+// message use the new setting, and the result says so (`working`, and the sentence in `notes`).
 // Inside the write's transaction, on the rows or record being replaced: what is stored is
 // compared with what the door showed (the request's `expected`) or, when the request carried
 // none, with what the change was planned on, and a write that finds something else is refused as
@@ -55,12 +56,12 @@ import { authorityRefusal, doorRuleNeedsChange, doorRuleOf, liveRoles, mayChange
 import { SettingProblem, SettingsReadRefused, refusalOf } from "./refusal.ts";
 import { SETTINGS, type SettingsRegistry } from "./registry.ts";
 import { runtimeWriter } from "./runtime.ts";
-import { laneHasWork, sessionBusy } from "./session-busy.ts";
+import { sessionBusy } from "./session-busy.ts";
 import type {
-  AuthorityRule, DoorContext, DoorRule, PlainValue, PreparedChange, ReadContext, SecretState, SettingChange, SettingDefinition, SettingOption, SettingOutcome,
+  AuthorityRule, DoorContext, DoorRule, PlainValue, PreparedChange, ReadContext, SecretState, SessionFollowed, SettingChange, SettingDefinition, SettingOption, SettingOutcome,
   SettingRefusal, SettingScope, SettingTarget, SettingValue, SettingView, SettingsChangeRequest, SettingsChangeResult,
 } from "./types.ts";
-import { changedNotice, readBack, secretState, settingSaid, staleText } from "./wording.ts";
+import { EFFECT_FAILED, WHILE_WORKING, changedNotice, readBack, secretState, settingSaid, staleText } from "./wording.ts";
 
 // ── What a writer is ──────────────────────────────────────────────────────────────────────────
 // A writer plans and stores the settings of one group. It is handed the changes the service
@@ -126,8 +127,20 @@ export interface WriterPlan {
     /** The user events this change writes; the service adds `via`, the door. Never a secret's value. */
     events?(before: UserRecord, after: UserRecord): { event: string; fields: Record<string, unknown> }[];
   };
-  /** The declared side effects, after the write and its audit row. */
-  effects?(): Promise<void>;
+  /**
+   * The declared side effects, after the write and its audit row. What they answer joins the
+   * result: sentences for `notes`, and what a conversation's change did to the session it was
+   * made from. Effects that throw do not undo the stored change and never turn its answer into
+   * a failure: the service logs the error and says `effectsFailed` in `notes` instead.
+   */
+  effects?(): Promise<void | { notes?: string[]; session?: SessionFollowed }>;
+  /** What is said when `effects` fail (default: ./wording.ts EFFECT_FAILED). */
+  effectsFailed?: string;
+  /**
+   * What `effects` would do to the session a conversation's change is made from, on what is
+   * stored now: for the read-back of a door that asks before it commits. Decides nothing.
+   */
+  sessionPreview?(): Promise<SessionFollowed | undefined>;
 }
 
 /** Plans the changes of its group. Throws a SettingProblem (./refusal.ts) to refuse. */
@@ -366,14 +379,6 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     }
     const firstKey = definitions[0]?.definition.key || "";
 
-    // The busy check, first: a session with work answers "busy" whatever else is wrong with the request.
-    const refusesWhenBusy = scope === "thread" && door.preserve?.whenBusy === "refuse";
-    if (refusesWhenBusy) {
-      // Without the lane, requests waiting outside it cannot be seen (./session-busy.ts).
-      if (!door.lane) throw new TypeError("A door that refuses a change while the session works must hand over the session's lane (DoorContext.lane).");
-      if (await sessionBusy(str(request.target.channelId), str(request.target.sessionKey), door.lane)) return refuse(busy(firstKey));
-    }
-
     // The door rule, as far as it is known without the stored values: the tool door's origin,
     // the scope, a secret on a shared surface, a definition this door never offers.
     const shut = toolDoorRefusal(door);
@@ -546,6 +551,12 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       return patch;
     };
 
+    // What the side effects answered (WriterPlan.effects), for the result of this change.
+    const effectNotes: string[] = [];
+    let followed: SessionFollowed | undefined;
+    type Stored = Extract<SettingsChangeResult, { ok: true }>;
+    const withEffects = (result: Stored): Stored => ({ ...result, notes: [...result.notes, ...effectNotes], ...(followed ? { session: followed } : {}) });
+
     /** After a write: outcomes with what now applies, the side effects, the notice line. */
     const finish = async (diffs: OutcomeDiff[]): Promise<SettingOutcome[]> => {
       const fresh = contextOf(scope, at.meta && scope === "channel" ? { ...at, meta: (await getChannelMeta(slug) as ChannelSettings | null) ?? at.meta } : at, door);
@@ -555,10 +566,23 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
         try { now = await moved.definition.read(fresh); } catch { /* the change is stored; an outcome without the inherited value is still true */ }
         changed.push(outcomeOf(moved, now));
       }
-      for (const plan of plans) await plan.effects?.();
+      for (const plan of plans) {
+        let done: Awaited<ReturnType<NonNullable<WriterPlan["effects"]>>>;
+        try { done = await plan.effects?.(); } catch (error) {
+          // The change is stored. What should have followed it and did not is said in the
+          // answer, which stays the answer of a stored change (and the notice is still posted).
+          console.warn(`[settings] a stored change's side effect failed: ${messageOf(error)}`);
+          effectNotes.push(plan.effectsFailed || EFFECT_FAILED);
+          continue;
+        }
+        if (done?.notes?.length) effectNotes.push(...done.notes);
+        if (done?.session) followed = done.session;
+      }
       if (door.announce && changed.length && channelId) {
         // A notice that cannot be posted does not undo a stored change.
-        try { await post({ channelId, sessionKey: scope === "thread" ? sessionKey : "", text: changedNotice(changed, scope) }); } catch (error) { console.warn(`[settings] change notice not posted: ${messageOf(error)}`); }
+        // In the thread the change was made from, where the door knows it: a conversation's
+        // default changed from inside a thread is said there, like the typed command's answer.
+        try { await post({ channelId, sessionKey: scope === "thread" || scope === "channel" ? sessionKey : "", text: [changedNotice(changed, scope), ...effectNotes].join(" ") }); } catch (error) { console.warn(`[settings] change notice not posted: ${messageOf(error)}`); }
       }
       return changed;
     };
@@ -570,13 +594,9 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     async function commitThread(record: ChannelSettings | null): Promise<SettingsChangeResult> {
       const plan = plans.find((candidate) => candidate.thread);
       if (!plan?.thread) return { ok: true, changed: [], notes };
-      if (refusesWhenBusy) {
-        // The session's work is read at once after the wait for what is queued outside the lane,
-        // and the write follows with no await in between: a request that is just starting cannot
-        // slip in.
-        const waiting = await door.lane!.waiting();
-        if (laneHasWork(door.lane!) || waiting.count) return fail(busy(firstKey));
-      }
+      // Whether the session has work, read before the write and only to say when the change
+      // applies: it is accepted either way. A read that fails says nothing.
+      const working = await sessionBusy(channelId, sessionKey, door.lane).catch(() => false);
       // Inside the transaction, on the rows being replaced and before any of them is written:
       // what the write really moves is judged on the direction it has now, with the actor's
       // roles read there. (A session's rows carry no record of who manages the conversation:
@@ -595,19 +615,23 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
         rows = (changeThreadRuntime as (slug: string, key: string, plan: (rows: ThreadRuntimeRows) => ThreadRuntimeWrite | null, options: { expected?: Record<string, unknown> }) => typeof rows)(
           slug, sessionKey, write, held ? { expected: held } : {});
       } catch (error) {
-        // A door that showed the rows is answered with the store's own text; a plan that was
-        // held while they changed, in the layer's words.
-        if (error instanceof StaleThreadSettings) return fail({ code: "stale", key: firstKey, text: request.expected ? error.message : staleText(scope), detail: { kind: "stale" } });
+        // In the layer's own words, whichever baseline it was: a door with a card of its own to
+        // reopen words the stale case itself, from the refusal's detail.
+        if (error instanceof StaleThreadSettings) return fail({ code: "stale", key: firstKey, text: staleText(scope), detail: { kind: "stale" } });
         return fail(refusalOf(error, firstKey));
       }
       const diffs = plan.thread.outcomes(rows.before, rows.after);
       const audited = outcomesOf(diffs);
       await logThreadSettingChange({ channelId, slug, sessionKey, actor: door.actor.accountId, door: door.door, source: door.source, changed: audited.map(({ key, from, to }) => ({ key, from, to })) });
-      return { ok: true, changed: await finish(diffs), notes };
+      const changed = await finish(diffs);
+      return withEffects(working && changed.length ? { ok: true, changed, notes: [...notes, WHILE_WORKING], working: true } : { ok: true, changed, notes });
     }
 
     async function commitChannel(): Promise<SettingsChangeResult> {
       if (!plans.some((plan) => plan.channel)) return { ok: true, changed: [], notes };
+      // Whether the session the change is made from has work, read before the write and only to
+      // say when a reset of that session applies (see commitThread).
+      const working = sessionKey ? await sessionBusy(channelId, sessionKey, door.lane).catch(() => false) : false;
       let after: ChannelSettings | null;
       let found = false;
       try {
@@ -622,8 +646,13 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       }
       // A settings change never creates a conversation's record.
       if (!found) return fail({ code: "not-applicable", key: firstKey, text: "This conversation has no settings to change yet." });
-      if (!after || !replaced) return { ok: true, changed: [], notes };
-      return { ok: true, changed: await finish(diffsOfChannel(replaced, after)), notes };
+      // Nothing to store still runs the declared effects: a default asked for from inside a
+      // session applies to that session whether or not the default itself moved.
+      const changed = await finish(after && replaced ? diffsOfChannel(replaced, after) : []);
+      const stored = withEffects({ ok: true, changed, notes });
+      // The session's own rows were changed while it had work: the same sentence as for a change
+      // made to the session itself, after what the change did to it.
+      return working && followed ? { ...stored, notes: [...stored.notes, WHILE_WORKING], working: true } : stored;
     }
 
     async function commitPerson(): Promise<SettingsChangeResult> {
@@ -655,9 +684,17 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       return { ok: true, changed: await finish(plan.person.outcomes(before, after)), notes };
     }
 
+    // What the change would do to the session it is made from, for the read-back only: a
+    // preview that cannot be made says nothing, and the change is decided again when it is made.
+    let wouldFollow: SessionFollowed | undefined;
+    for (const plan of plans) {
+      try { wouldFollow = (await plan.sessionPreview?.()) || wouldFollow; } catch { /* nothing to read back */ }
+    }
+
     return {
       outcomes,
-      readBack: readBack(outcomes),
+      readBack: readBack(outcomes, wouldFollow),
+      ...(wouldFollow ? { session: wouldFollow } : {}),
       expected,
       channelPatch(current) {
         if (scope !== "channel") throw new TypeError("channelPatch folds a conversation's settings into a door's own write: this change is not at conversation scope.");
@@ -667,6 +704,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       },
       async settled(after) {
         if (replaced) await finish(diffsOfChannel(replaced, after));
+        return { notes: [...effectNotes], ...(followed ? { session: followed } : {}) };
       },
       async commit() {
         // The door's admission again, and the actor's standing again: the conversation's record
@@ -690,8 +728,6 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
 
   return { describeSettings, settingOptions, doorRuleFor, prepareSettingsChange, changeSettings };
 }
-
-const busy = (key: string): SettingRefusal => ({ code: "busy", key, text: "This session is working. Wait for its work to finish, or stop it, before changing this.", detail: { kind: "busy" } });
 
 /** The door's own proof that the account is in the conversation now: its refusal, or null. */
 async function admitted(door: DoorContext, key: string): Promise<SettingRefusal | null> {

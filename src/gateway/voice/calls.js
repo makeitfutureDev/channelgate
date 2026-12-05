@@ -752,7 +752,7 @@ export function createCallManager({
     try {
       // A settings change waits for the caller's yes only until the voice does anything else.
       if (name !== "change_setting") voiceSettings.forget(call);
-      if (name === "read_settings") return respond(await voiceSettings.read(call));
+      if (name === "read_settings") return respond(await voiceSettings.read(call, args));
       if (name === "change_setting") return respond(await voiceSettings.change(call, id, args));
       if (name === "run_task") {
         if (typeof id !== "string" || !id) return respond({ error: "A task needs its tool call id." });

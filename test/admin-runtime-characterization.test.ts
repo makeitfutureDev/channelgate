@@ -21,6 +21,8 @@ import path from "node:path";
 import { ensureTestEnv, testLicenseEnv } from "./helpers.js";
 
 ensureTestEnv();
+// The settings doors refresh a model list before offering it: keep this machine's own CLIs out of it.
+await import("./fixtures/shipped-model-lists.ts");
 const { createChannelsRouter } = await import("../src/web/routes/channels.js");
 const { upsertChannelEntry, saveChannelMeta, getChannelMeta, defaultChannelMeta } = await import("../src/config/store.js");
 const { saveSettings } = await import("../src/config/settings.js");
@@ -132,14 +134,14 @@ const CASES: Case[] = [
 ];
 
 let serial = 0;
-async function record(item: Case, dm: boolean): Promise<unknown> {
+async function record(item: Case, dm: boolean, cookie = ""): Promise<unknown> {
   saveSettings({ engineEnabled: { claude: true, codex: !item.codexOff, [work.id]: true, [idle.id]: true, [server.id]: true } });
   const id = `${dm ? "D" : "C"}_ADM_RT_${++serial}`;
   const entry = await (upsertChannelEntry as (id: string, entry: Json) => Promise<{ slug: string; name: string }>)(id, { name: id.toLowerCase(), type: dm ? "im" : "channel", isDM: dm });
   if (!item.noRecord) await saveChannelMeta(entry.slug, { ...(defaultChannelMeta as unknown as (input: Json) => Json)({ channelId: id, name: entry.name, isDM: dm }), template: "custom", ...real(item.stored || {}) });
   const fixture = { id, slug: entry.slug, url: dm ? `/dms/${id}` : `/channels/${id}/meta` };
   item.before?.(fixture);
-  const response = await fetch(base + fixture.url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(real(item.body)) });
+  const response = await fetch(base + fixture.url, { method: "PUT", headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body: JSON.stringify(real(item.body)) });
   const body = await response.json() as Json;
   const events = (readEvents as (query: Json) => Json[])({ limit: 200 }).filter((event) => event.channel === id)
     .map((event) => ({ event: event.event, actor: event.actor, source: event.source, keys: event.keys, changes: event.changes }));
@@ -167,6 +169,27 @@ for (const item of CASES) {
     assert.deepEqual(await record(item, true), expected.dm, "PUT /dms/:channelId");
   });
 }
+
+// The cases above come without a session cookie (the router is mounted bare), so their rows carry
+// the console's own name. A signed-in admin session names its account on the same row.
+test("a save by a signed-in admin names that admin account on its audit row, on both routes", { skip: Boolean(process.env.RECORD_ADMIN_RUNTIME) }, async () => {
+  const { setUser } = await import("../src/config/store.js");
+  const { ensureUserAdminAccount } = await import("../src/config/admin-accounts.js");
+  const { createAdminSession } = await import("../src/web/auth.js");
+  await (setUser as (id: string, patch: Json) => Promise<unknown>)("U_ADM_RT_SIGNED", { name: "Fixture administrator", isAdmin: true });
+  const account = (ensureUserAdminAccount as (id: string) => { id: string })("U_ADM_RT_SIGNED");
+  let cookie = "";
+  (createAdminSession as (req: unknown, res: unknown, account: unknown) => void)({ headers: {} }, { setHeader: (_name: string, value: string) => { cookie = value.split(";")[0]; } }, account);
+  assert.match(cookie, /^cg_session=/);
+  const item: Case = { name: "signed in", body: { engine: "codex", model: "gpt-6-sol", effort: "high" } };
+  for (const dm of [false, true]) {
+    const saved = await record(item, dm, cookie) as { status: number; events: Json[] };
+    assert.equal(saved.status, 200);
+    assert.deepEqual(saved.events.map((event) => [event.event, event.actor, event.source]), [["channel_meta_changed", `admin:${account.id}`, "admin-ui"]], dm ? "PUT /dms/:channelId" : "PUT /channels/:channelId/meta");
+    // Without the cookie: the console's own name, as recorded.
+    assert.deepEqual((await record(item, dm) as { events: Json[] }).events.map((event) => [event.actor, event.source]), [["admin-ui", "admin-ui"]]);
+  }
+});
 
 test("every recorded answer belongs to a case", { skip: Boolean(process.env.RECORD_ADMIN_RUNTIME) }, () => {
   assert.deepEqual(Object.keys(RECORDED).sort(), CASES.map((item) => item.name).sort());

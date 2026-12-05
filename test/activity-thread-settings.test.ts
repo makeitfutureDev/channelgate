@@ -113,8 +113,8 @@ test("a person reads and changes a thread on another chat system as the account 
   assert.deepEqual(keysOf(listed.body), [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT].map((key) => `thread:${key}`));
   const model = listed.body.settings.find((view: Loose) => view.key === RUNTIME_MODEL);
   assert.deepEqual([model.value, model.effective, model.inheritedFrom, model.editable], ["", "sonnet", "gateway", true]);
-  // Without a scope the page is shown the same four: a conversation's default is not offered on this page yet.
-  assert.deepEqual(keysOf((await web.get(TEAMS_CHANNEL, THREAD)).body), keysOf(listed.body));
+  // Without a scope the page is shown both: the thread's four and the conversation's default.
+  assert.deepEqual(keysOf((await web.get(TEAMS_CHANNEL, THREAD)).body), [...keysOf(listed.body), ...keysOf(listed.body).map((key) => key.replace("thread:", "channel:"))]);
   const options = await web.get(TEAMS_CHANNEL, THREAD, "/options", { scope: "thread", key: RUNTIME_MODEL, draft: JSON.stringify({ [RUNTIME_HARNESS]: "codex" }) });
   assert.equal(options.status, 200);
   assert.ok(options.body.options.some((option: Loose) => option.value === "gpt-6-sol"), JSON.stringify(options.body));
@@ -216,15 +216,34 @@ test("a write needs the session's own token and origin; every route needs the se
   assert.deepEqual([fx.threadRows(teams.slug, THREAD), changed().length], [{}, 0]);
 });
 
-test("the page reaches one thread's runtime only: the conversation's default and unknown settings are refused in words", async (t) => {
+test("the page changes the conversation's default too, under the same rule as every door: whoever takes part, manager or not", async (t) => {
   const { teams } = await fixture();
+  // Only organization admins manage this conversation; the person is a member of it.
+  await saveChannelMeta(teams.slug, { access: "approved", manageAccess: "admins" });
   const web = await dashboard(t);
+  const stored = async () => { const meta = await getChannelMetaOf(teams.slug); return { engine: meta.engine || "", licensePool: meta.licensePool || "", model: meta.model || "", effort: meta.effort || "" }; };
+  // What the form is filled from, and what it sends back: the conversation's own four fields.
+  const shown = await web.get(TEAMS_CHANNEL, THREAD, "/shown", { scope: "channel" });
+  assert.deepEqual([shown.status, shown.body], [200, { expected: NO_ROWS }]);
+  assert.deepEqual(keysOf((await web.get(TEAMS_CHANNEL, THREAD, "", { scope: "channel" })).body), [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT].map((key) => `channel:${key}`));
+  const saved = await web.post(TEAMS_CHANNEL, THREAD, { scope: "channel", changes: [{ key: RUNTIME_EFFORT, value: "high" }], expected: shown.body.expected });
+  assert.deepEqual([saved.status, saved.body.ok, saved.body.changed.map((outcome: Loose) => [outcome.key, outcome.scope, outcome.to])], [200, true, [[RUNTIME_EFFORT, "channel", "high"]]]);
+  assert.deepEqual(await stored(), { ...NO_ROWS, effort: "high" });
+  // One audited write as the account the person holds there, and one line in the thread the page was opened on.
+  assert.deepEqual(fx.events("channel_meta_changed").map((row: Loose) => [row.author, row.data.source, row.data.changes.effort]), [[TEAMS, "activity", { from: null, to: "high" }]]);
+  assert.deepEqual(posted.map((message) => [message.conversationId, message.threadKey, message.text]), [[TEAMS_CHANNEL, THREAD, "Settings changed for this conversation: Effort is now high."]]);
+  // A form filled before that change is refused as stale and overwrites nothing.
+  const stale = await web.post(TEAMS_CHANNEL, THREAD, { scope: "channel", changes: [{ key: RUNTIME_EFFORT, value: "low" }], expected: shown.body.expected });
+  assert.deepEqual([stale.status, stale.body.refusal?.code, (await stored()).effort], [409, "stale", "high"]);
+
   const refused = async (body: unknown) => { const answer = await web.post(TEAMS_CHANNEL, THREAD, body); return [answer.status, answer.body.ok, answer.body.refusal?.code]; };
-  assert.deepEqual(await refused({ scope: "channel", changes: [{ key: RUNTIME_EFFORT, value: "high" }] }), [403, false, "door"]);
   assert.deepEqual(await refused({ scope: "thread", changes: [{ key: "runtime.speed", value: "fast" }] }), [400, false, "unknown"]);
   assert.deepEqual(await refused({ scope: "thread", changes: [{ key: RUNTIME_EFFORT, value: "no-such-level" }] }), [400, false, "invalid"]);
-  assert.deepEqual(keysOf((await web.get(TEAMS_CHANNEL, THREAD, "", { scope: "channel" })).body), []);
-  assert.deepEqual([fx.threadRows(teams.slug, THREAD), (await getChannelMetaOf(teams.slug)).effort || "", changed().length], [{}, "", 0]);
+  assert.deepEqual(await refused({ scope: "channel", changes: [{ key: RUNTIME_EFFORT, value: "no-such-level" }] }), [400, false, "invalid"]);
+  // The conversation's default is reached through a thread the person takes part in, like the thread itself.
+  const others = await web.post(TEAMS_CHANNEL, OTHERS_THREAD, { scope: "channel", changes: [{ key: RUNTIME_EFFORT, value: "low" }] });
+  assert.deepEqual([others.status, (await stored()).effort], [403, "high"]);
+  assert.deepEqual([fx.threadRows(teams.slug, THREAD), changed().length], [{}, 0]);
 });
 const getChannelMetaOf = async (slug: string): Promise<Loose> => (await load("../src/config/store.js")).getChannelMeta(slug);
 
@@ -321,7 +340,7 @@ const LEVELS = ["low", "medium", "high"].map((value) => ({ value, label: value }
 
 /** The panel over a scripted server: `server` answers each request the panel makes. */
 function panel(server: (request: { method: string; path: string; query: Loose; body: Loose | null }) => { status?: number; data: unknown }) {
-  const ids = ["thread-settings-dialog", "thread-settings-form", "thread-settings-thread", "thread-settings-status", "thread-settings-error", "thread-settings-save", "thread-settings-cancel"];
+  const ids = ["thread-settings-dialog", "thread-settings-form", "thread-settings-thread", "thread-settings-status", "thread-settings-error", "thread-settings-save", "thread-settings-cancel", "thread-settings-scope", "thread-settings-copy"];
   const elements = Object.fromEntries(ids.map((id) => [id, new Node(id.endsWith("dialog") ? "dialog" : "div")]));
   const requests: { method: string; path: string; query: Loose; body: Loose | null; headers: Loose }[] = [];
   const browser = {
@@ -354,12 +373,42 @@ test("the panel shows what the thread runs on, where an inherited value comes fr
   assert.equal(p.elements["thread-settings-dialog"].open, true);
   assert.equal(p.elements["thread-settings-thread"].textContent, "Budget");
   // The stored rows are read before the views, and both name the thread.
-  assert.deepEqual(p.requests.map((request) => [request.method, request.path, request.query]), [["GET", `${BASE}/shown`, { thread: THREAD }], ["GET", BASE, { thread: THREAD, scope: "thread" }]]);
+  assert.deepEqual(p.requests.map((request) => [request.method, request.path, request.query]), [["GET", `${BASE}/shown`, { thread: THREAD, scope: "thread" }], ["GET", BASE, { thread: THREAD, scope: "thread" }]]);
   assert.deepEqual(p.rows().map((item) => item.label), ["Harness", "Model", "Effort"]);
   assert.deepEqual(p.row("Harness").options, [["", "Default: Claude Code (from the conversation)"], ["claude", "Claude Code"], ["codex", "Codex"]]);
   assert.deepEqual([p.row("Model").select.value, p.row("Model").hint, p.row("Model").options[0]], ["opus", "This thread's own choice.", ["", "Default (follow the conversation)"]]);
   assert.deepEqual([p.row("Effort").select.disabled, p.row("Effort").hint], [true, "Only a person in this thread can change it."]);
   assert.equal(p.save.disabled, true, "nothing was moved yet");
+});
+
+test("the panel's Change choice shows the conversation's default: read, offered and saved at conversation scope, in its own words", async () => {
+  const channelView = (key: string, label: string, value: unknown, effective: unknown, options: Loose[] | null) => ({ ...view(key, label, value, effective, options), scope: "channel", inheritedFrom: value ? null : "gateway" });
+  const p = panel(({ method, path, query, body }) => {
+    if (path.endsWith("/shown")) return { data: { expected: query.scope === "channel" ? { ...NO_ROWS, effort: "low" } : NO_ROWS } };
+    if (method === "POST") return { data: { ok: true, changed: [{ said: "Effort: high" }], notes: [`asked at ${body!.scope}`] } };
+    return { data: { settings: query.scope === "channel"
+      ? [channelView(RUNTIME_HARNESS, "Harness", "", "claude", HARNESSES), channelView(RUNTIME_EFFORT, "Effort", "low", "low", LEVELS)]
+      : [view(RUNTIME_HARNESS, "Harness", "", "claude", HARNESSES), view(RUNTIME_EFFORT, "Effort", "", "low", LEVELS)] } };
+  });
+  await p.ui.open({ channelId: TEAMS_CHANNEL, threadTs: THREAD, title: "Budget" });
+  assert.match(p.elements["thread-settings-copy"].textContent, /^What this thread runs on\./);
+  assert.equal(p.elements["thread-settings-scope"].value, "thread");
+
+  const scope = p.elements["thread-settings-scope"];
+  scope.value = "channel"; scope.listeners.change(); await settle();
+  assert.match(p.elements["thread-settings-copy"].textContent, /^What every thread of this conversation runs on unless it has a choice of its own\./);
+  assert.deepEqual(p.requests.slice(2).map((request) => [request.method, request.path, request.query]), [["GET", `${BASE}/shown`, { thread: THREAD, scope: "channel" }], ["GET", BASE, { thread: THREAD, scope: "channel" }]]);
+  assert.deepEqual(p.row("Harness").options[0], ["", "Default: Claude Code (from the gateway default)"]);
+  assert.deepEqual([p.row("Effort").select.value, p.row("Effort").hint], ["low", "This conversation's own default."]);
+
+  await p.pick("Effort", "high");
+  p.save.listeners.click(); await settle();
+  const sent = p.requests.find((request) => request.method === "POST")!;
+  assert.deepEqual([sent.query, sent.body], [{ thread: THREAD }, { scope: "channel", changes: [{ key: RUNTIME_EFFORT, value: "high" }], expected: { ...NO_ROWS, effort: "low" } }]);
+  assert.equal(p.status(), "Saved. Effort: high. asked at channel It applies from the next message. Another thread with a choice of its own keeps it.");
+  // Back to the thread: its own values, nothing carried over.
+  scope.value = "thread"; scope.listeners.change(); await settle();
+  assert.deepEqual([p.row("Effort").select.value, p.row("Effort").options[0], p.save.disabled], ["", ["", "Default: low (from the conversation)"], true]);
 });
 
 test("choosing another harness loads the license, model and effort choices again and drops what no longer fits", async () => {

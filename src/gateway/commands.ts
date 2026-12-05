@@ -23,6 +23,7 @@ import { dispatchChatFeature } from "./chat-feature.ts";
 import { runRuntimeCommand, type LicenseOption, type PickedLicense, type RuntimeCommand } from "./runtime-commands.ts";
 import { forgetSessionContext, readSessionContext, type SessionContext } from "./session-context.ts";
 import { sessionSelection } from "./session-selection.ts";
+import type { SessionFollowed } from "./settings/types.ts";
 import { runCompactCommand, runLoopCommand, runTasksCommand, type LoopRow } from "./session-work-commands.ts";
 
 export type CommandIntake = "slack-pipeline" | "platform-ingest";
@@ -46,33 +47,35 @@ export type CommandReply =
   /** `ticks` null: no loop was running. */
   | { kind: "loops-stopped"; ticks: number | null }
   | { kind: "compact-unsupported"; engine: string }
-  | { kind: "runtime-busy" }
   | { kind: "model"; selection: string; model: string; harnesses: readonly { id: string; label: string }[]; models: readonly string[]; licenseStep: boolean }
   /** The surface answers /model with its own picker; nothing was read from the text. */
   | { kind: "model-picker" }
   | { kind: "model-usage" }
-  | { kind: "model-saved"; selection: string; model: string }
+  // `working` (only ever true): the session had work when the change was stored. It is saved all
+  // the same: the request that is running finishes on what it started with.
+  | { kind: "model-saved"; selection: string; model: string; working?: true }
   | { kind: "harness-unlicensed"; harness: string }
   /** `licenses` null: the harness has one license here, so there is no choice. */
   | { kind: "license"; selection: string; harness: string; licenses: readonly LicenseOption[] | null }
   | { kind: "license-single"; harness: string }
   | { kind: "license-unknown"; problem: string; harness: string; licenses: readonly LicenseOption[] }
-  | { kind: "license-saved"; selection: string; inherited: boolean }
+  | { kind: "license-saved"; selection: string; inherited: boolean; working?: true }
   | { kind: "effort"; effort: string; available: readonly string[] }
   | { kind: "effort-unknown"; available: readonly string[] }
-  | { kind: "effort-saved"; effort: string }
+  | { kind: "effort-saved"; effort: string; working?: true }
   // The same three commands with the word `channel`: the conversation's default, shown and saved.
   // `keeps`: what the session it was asked in still runs on of its own (empty outside a session).
+  // `working` (only ever true): that session was reset by the change while it had work.
   | { kind: "model-default"; selection: string; model: string; harnesses: readonly { id: string; label: string }[]; models: readonly string[]; licenseStep: boolean }
   | { kind: "model-default-usage" }
-  | { kind: "model-default-saved"; selection: string; model: string; keeps: readonly SessionKeeps[] }
+  | { kind: "model-default-saved"; selection: string; model: string; keeps: readonly SessionKeeps[]; session?: SessionFollowed; working?: true }
   | { kind: "license-default"; selection: string; harness: string; licenses: readonly LicenseOption[] | null }
   /** `inherited`: the conversation names no license of its own any more; `selection` is what it follows. */
-  | { kind: "license-default-saved"; selection: string; inherited: boolean; keeps: readonly SessionKeeps[] }
+  | { kind: "license-default-saved"; selection: string; inherited: boolean; keeps: readonly SessionKeeps[]; session?: SessionFollowed; working?: true }
   /** The text after `/license`, scope word included, is the whole name of this license: nothing was changed. */
   | { kind: "license-scope-word"; license: LicenseOption }
   | { kind: "effort-default"; effort: string; available: readonly string[] }
-  | { kind: "effort-default-saved"; effort: string; keeps: readonly SessionKeeps[] }
+  | { kind: "effort-default-saved"; effort: string; keeps: readonly SessionKeeps[]; session?: SessionFollowed; working?: true }
   /** A value typed outside any session without the word `channel`: nothing was changed. */
   | { kind: "runtime-needs-session"; command: RuntimeCommand };
 /**

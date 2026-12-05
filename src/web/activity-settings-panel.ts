@@ -1,6 +1,7 @@
 // The Activity page's thread Settings panel: what one thread runs on (harness, license, model,
-// effort), shown and changed through the settings layer's JSON routes as the Activity router
-// mounts them (./activity-thread-settings.ts). Self-contained and serialized into the page by
+// effort) and, behind the "Change" choice at its top, what the conversation the thread is in
+// runs on by default. Both are shown and changed through the settings layer's JSON routes as the
+// Activity router mounts them (./activity-thread-settings.ts). Self-contained and serialized into the page by
 // activity-page.js, like ./skills-page.js: nothing here is imported at runtime in the browser.
 //
 // The panel decides nothing. Every row is a view the server sent (its value, where an inherited
@@ -29,27 +30,47 @@ export const THREAD_SETTINGS_CSS = `
 .thread-settings-row select:disabled{opacity:.55}
 .thread-settings .thread-settings-hint{margin:0;font-size:12px;line-height:1.45;color:var(--muted)}
 .thread-settings .thread-settings-status{min-height:1.6em;margin:8px 0 0;color:var(--ok)}
+.thread-settings-scope{margin:10px 0 0}
 `;
 
-export const THREAD_SETTINGS_HTML = `<dialog id="thread-settings-dialog" class="order-dialog thread-settings" aria-labelledby="thread-settings-title" aria-describedby="thread-settings-copy"><h2 id="thread-settings-title">Thread settings</h2><p id="thread-settings-thread" class="thread-settings-thread"></p><p id="thread-settings-copy">What this thread runs on. A change applies from the next message in the thread: a request that is running finishes on what it started with. One line is posted in the thread, so everyone there sees the change.</p><div id="thread-settings-form" class="thread-settings-form"></div><p id="thread-settings-status" class="thread-settings-status" role="status" aria-live="polite"></p><p id="thread-settings-error" class="order-error" role="alert"></p><div class="order-footer"><button id="thread-settings-cancel" type="button">Close</button><button id="thread-settings-save" class="order-save" type="button" disabled>Save</button></div></dialog>`;
+export const THREAD_SETTINGS_HTML = `<dialog id="thread-settings-dialog" class="order-dialog thread-settings" aria-labelledby="thread-settings-title" aria-describedby="thread-settings-copy"><h2 id="thread-settings-title">Thread settings</h2><p id="thread-settings-thread" class="thread-settings-thread"></p><div class="thread-settings-row thread-settings-scope"><label for="thread-settings-scope">Change</label><select id="thread-settings-scope"><option value="thread">This thread</option><option value="channel">The conversation's default</option></select></div><p id="thread-settings-copy"></p><div id="thread-settings-form" class="thread-settings-form"></div><p id="thread-settings-status" class="thread-settings-status" role="status" aria-live="polite"></p><p id="thread-settings-error" class="order-error" role="alert"></p><div class="order-footer"><button id="thread-settings-cancel" type="button">Close</button><button id="thread-settings-save" class="order-save" type="button" disabled>Save</button></div></dialog>`;
 
 export function threadSettingsBrowser(config: any, browser: any): { open(thread: { channelId: string; threadTs: string; title?: string }): Promise<void> } | null {
   const document = browser.document, el = (id: string) => document.getElementById(id);
   const dialog = el("thread-settings-dialog");
   if (!dialog) return null;
   const form = el("thread-settings-form"), subject = el("thread-settings-thread"), status = el("thread-settings-status"), problem = el("thread-settings-error");
-  const save = el("thread-settings-save"), cancel = el("thread-settings-cancel");
+  const save = el("thread-settings-save"), cancel = el("thread-settings-cancel"), scopeSelect = el("thread-settings-scope"), copy = el("thread-settings-copy");
   const HARNESS = "runtime.harness", LICENSE = "runtime.license", MODEL = "runtime.model", EFFORT = "runtime.effort";
   const ORDER = [HARNESS, LICENSE, MODEL, EFFORT];
   // What each setting's choices depend on: choosing one of these loads the choices again.
   const AFTER: Record<string, string[]> = { [HARNESS]: [LICENSE, MODEL, EFFORT], [LICENSE]: [MODEL, EFFORT], [MODEL]: [EFFORT] };
   const FOLLOWS: Record<string, string> = { channel: "the conversation", template: "the conversation's template", gateway: "the gateway default" };
   const GONE = "You no longer have access to this thread. Reload the page, or open a new dashboard link from your chat with the agent.";
-  const STALE = "This thread's settings were changed somewhere else while you were choosing. The form now shows the current ones: choose again.";
+  // What the panel says of each of the two things it changes. Who may change either is the server's rule.
+  type Scope = "thread" | "channel";
+  const WORDS: Record<Scope, { copy: string; follow: string; ownHint: string; lockedHint: string; applies: string; stale: string; failed: string }> = {
+    thread: {
+      copy: "What this thread runs on. A change applies from the next message in the thread: a request that is running finishes on what it started with. One line is posted in the thread, so everyone there sees the change.",
+      follow: "Default (follow the conversation)", ownHint: "This thread's own choice.",
+      lockedHint: "Follows the conversation once saved. Choose one for this thread after saving.",
+      applies: "It applies from the next message in this thread.",
+      stale: "This thread's settings were changed somewhere else while you were choosing. The form now shows the current ones: choose again.",
+      failed: "This thread's settings could not be loaded. Try again.",
+    },
+    channel: {
+      copy: "What every thread of this conversation runs on unless it has a choice of its own. A change applies from the next message: a request that is running finishes on what it started with. This thread's own choices are reset so it follows the new default, and one line is posted in the thread.",
+      follow: "Default (follow the gateway)", ownHint: "This conversation's own default.",
+      lockedHint: "Follows the gateway default once saved. Choose one for this conversation after saving.",
+      applies: "It applies from the next message. Another thread with a choice of its own keeps it.",
+      stale: "This conversation's default was changed somewhere else while you were choosing. The form now shows the current one: choose again.",
+      failed: "This conversation's default could not be loaded. Try again.",
+    },
+  };
 
   type View = { key: string; label: string; value: unknown; effective: unknown; inheritedFrom: string | null; options: { value: string; label: string; note?: string }[] | null; editable: boolean; reason: string };
   type Open = {
-    channelId: string; threadTs: string; expected: unknown;
+    channelId: string; threadTs: string; scope: Scope; expected: unknown;
     views: Record<string, View>; initial: Record<string, string>; chosen: Record<string, string>;
     options: Record<string, { value: string; label: string }[]>; selects: Record<string, any>; busy: boolean;
   };
@@ -79,8 +100,8 @@ export function threadSettingsBrowser(config: any, browser: any): { open(thread:
   // A license left unchosen is not a change of its own: the harness that was picked decides it,
   // and a thread taken off its harness has no license at all.
   const moved = (state: Open): string[] => ORDER.filter((key) => state.views[key] && state.chosen[key] !== state.initial[key] && (key !== LICENSE || Boolean(state.chosen[key])));
-  // A thread taken off its own harness follows the conversation's: which that is, and so its
-  // models, is known only once the change is saved.
+  // A thread taken off its own harness follows the conversation's (a conversation taken off its
+  // own, the gateway's): which that is, and so its models, is known only once the change is saved.
   const unpinning = (state: Open): boolean => Boolean(state.initial[HARNESS]) && !state.chosen[HARNESS];
 
   function draw(state: Open) {
@@ -100,7 +121,7 @@ export function threadSettingsBrowser(config: any, browser: any): { open(thread:
       // An inherited value is the stored harness's: under another harness chosen in the form it is not what would run.
       const elsewhere = key !== HARNESS && state.chosen[HARNESS] !== state.initial[HARNESS] && Boolean(state.chosen[HARNESS]);
       // A thread on its own license has no "no license": it names another one, or leaves its harness.
-      if (key !== LICENSE) add("", elsewhere ? `Default for ${labelOf(state, HARNESS, state.chosen[HARNESS])}` : inherited || "Default (follow the conversation)");
+      if (key !== LICENSE) add("", elsewhere ? `Default for ${labelOf(state, HARNESS, state.chosen[HARNESS])}` : inherited || WORDS[state.scope].follow);
       else if (!state.initial[key] || state.chosen[HARNESS] !== state.initial[HARNESS]) add("", state.chosen[HARNESS] === state.initial[HARNESS] && inherited ? inherited : "The harness's usual license");
       for (const option of choices) add(option.value, option.label || option.value);
       // What is stored but no longer offered (a model that was removed, a license with a list to move to) stays selectable.
@@ -109,8 +130,8 @@ export function threadSettingsBrowser(config: any, browser: any): { open(thread:
       const locked = key !== HARNESS && unpinning(state);
       select.disabled = state.busy || !view.editable || locked;
       select.addEventListener("change", () => { void choose(state, key, select.value); });
-      const hint = !view.editable ? view.reason : locked ? "Follows the conversation once saved. Choose one for this thread after saving."
-        : state.initial[key] ? "This thread's own choice." : "";
+      const hint = !view.editable ? view.reason : locked ? WORDS[state.scope].lockedHint
+        : state.initial[key] ? WORDS[state.scope].ownHint : "";
       row.append(label, select);
       if (hint) row.append(node("p", "thread-settings-hint", hint));
       form.append(row);
@@ -136,7 +157,7 @@ export function threadSettingsBrowser(config: any, browser: any): { open(thread:
     const turn = ++generation;
     state.busy = true; draw(state);
     try {
-      const query = { scope: "thread", draft: draft(state) };
+      const query = { scope: state.scope, draft: draft(state) };
       const loaded = await Promise.all(depend.map((name) => ask(state, "/options", { ...query, key: name })));
       if (open !== state || turn !== generation) return;
       const refused = loaded.find((answer) => answer.status !== 200);
@@ -158,12 +179,12 @@ export function threadSettingsBrowser(config: any, browser: any): { open(thread:
     state.busy = true; save.disabled = true;
     try {
       // The stored rows first: a change that lands between the two reads makes the save stale, never silent.
-      const shown = await ask(state, "/shown");
-      const listed = shown.status === 200 ? await ask(state, "", { scope: "thread" }) : shown;
+      const shown = await ask(state, "/shown", { scope: state.scope });
+      const listed = shown.status === 200 ? await ask(state, "", { scope: state.scope }) : shown;
       if (open !== state || turn !== generation) return false;
       if (listed.status !== 200 || !Array.isArray(listed.data.settings)) {
         form.replaceChildren();
-        say(listed.status === 401 || listed.status === 403 ? listed.data?.refusal?.text || GONE : "This thread's settings could not be loaded. Try again.", true);
+        say(listed.status === 401 || listed.status === 403 ? listed.data?.refusal?.text || GONE : WORDS[state.scope].failed, true);
         return false;
       }
       state.expected = shown.data.expected;
@@ -176,7 +197,7 @@ export function threadSettingsBrowser(config: any, browser: any): { open(thread:
       }
       return true;
     } catch {
-      if (open === state && turn === generation) { form.replaceChildren(); say("This thread's settings could not be loaded. Try again.", true); }
+      if (open === state && turn === generation) { form.replaceChildren(); say(WORDS[state.scope].failed, true); }
       return false;
     } finally {
       if (open === state && turn === generation) { state.busy = false; draw(state); }
@@ -190,7 +211,7 @@ export function threadSettingsBrowser(config: any, browser: any): { open(thread:
     if (!changes.length) return;
     state.busy = true; draw(state); say("");
     let answer: { status: number; data: any } | null = null;
-    try { answer = await ask(state, "", {}, { scope: "thread", changes, expected: state.expected }); } catch { /* reported below */ }
+    try { answer = await ask(state, "", {}, { scope: state.scope, changes, expected: state.expected }); } catch { /* reported below */ }
     if (open !== state) return;
     state.busy = false;
     if (!answer) { draw(state); return say("The settings could not be saved. Try again.", true); }
@@ -198,27 +219,38 @@ export function threadSettingsBrowser(config: any, browser: any): { open(thread:
     if (answer.status === 200 && answer.data.ok) {
       const changed = Array.isArray(answer.data.changed) ? answer.data.changed : [];
       const notes = Array.isArray(answer.data.notes) ? answer.data.notes : [];
-      const text = changed.length ? [`Saved. ${changed.map((outcome: { said: string }) => outcome.said).join("; ")}.`, ...notes, "It applies from the next message in this thread."].join(" ") : "Nothing changed.";
+      // When the thread was working the server says so itself, in `notes`.
+      const text = changed.length ? [`Saved. ${changed.map((outcome: { said: string }) => outcome.said).join("; ")}.`, ...notes, ...(answer.data.working ? [] : [WORDS[state.scope].applies])].join(" ") : "Nothing changed.";
       if (await load(state)) say(text);
       return;
     }
-    if (refusal?.code === "stale") { if (await load(state)) say(STALE, true); return; }
+    if (refusal?.code === "stale") { if (await load(state)) say(WORDS[state.scope].stale, true); return; }
     draw(state);
     say(refusal?.text || (answer.status === 401 || answer.status === 403 ? GONE : "The settings could not be saved. Try again."), true);
   }
 
+  // The other of the two: the form is filled again from what is stored there, and nothing chosen is carried over.
+  async function show(state: Open, scope: Scope) {
+    if (open !== state) return;
+    state.scope = scope;
+    scopeSelect.value = scope;
+    copy.textContent = WORDS[scope].copy;
+    state.views = {}; state.initial = {}; state.chosen = {}; state.options = {}; state.expected = undefined;
+    form.replaceChildren(); say("");
+    await load(state);
+  }
+  scopeSelect.addEventListener("change", () => { if (open) void show(open, scopeSelect.value === "channel" ? "channel" : "thread"); });
   save.addEventListener("click", () => { void submit(); });
   cancel.addEventListener("click", () => { dialog.close(); });
   dialog.addEventListener("close", () => { open = null; generation++; });
 
   return {
     async open(thread) {
-      const state: Open = { channelId: thread.channelId, threadTs: thread.threadTs, expected: undefined, views: {}, initial: {}, chosen: {}, options: {}, selects: {}, busy: false };
+      const state: Open = { channelId: thread.channelId, threadTs: thread.threadTs, scope: "thread", expected: undefined, views: {}, initial: {}, chosen: {}, options: {}, selects: {}, busy: false };
       open = state;
       subject.textContent = thread.title || "";
-      form.replaceChildren(); say("");
       if (!dialog.open) dialog.showModal();
-      await load(state);
+      await show(state, "thread");
     },
   };
 }
