@@ -10,7 +10,10 @@ import { tempDir } from "./helpers.js";
 
 const { browserTestFiles, resolvePlaywrightModule, resolveChromium, playwrightPinMismatch } = await import("../scripts/run-browser-tests.ts");
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const script = path.join(repoRoot, "scripts", "run-browser-tests.ts");
+// The command a person types, word for word (package.json): on the oldest supported Node a
+// TypeScript entry file makes Node itself print two ExperimentalWarning lines on stderr, which the
+// command switches off so that its one line is the only one.
+const [, ...command] = String(JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")).scripts["test:browser"]).split(" ");
 
 function file(dir: string, ...parts: string[]): string {
   const target = path.join(dir, ...parts);
@@ -81,16 +84,17 @@ test("a Playwright other than the image's pin is named, and the pinned one is no
 
 test("the command fails in one line when the module is missing, and refuses a file that is no browser test", () => {
   const env = { ...process.env, CG_BROWSER_MODULE: path.join(tempDir("cg-browser-runner-"), "missing.mjs") };
-  const missing = spawnSync(process.execPath, [script], { cwd: repoRoot, env, encoding: "utf8" });
+  assert.deepEqual(command, ["--disable-warning=ExperimentalWarning", "scripts/run-browser-tests.ts"]);
+  const missing = spawnSync(process.execPath, command, { cwd: repoRoot, env, encoding: "utf8" });
   assert.equal(missing.status, 1);
   assert.equal(missing.stdout, "");
   assert.match(missing.stderr, /^Browser tests cannot run\. CG_BROWSER_MODULE names no file: .*missing\.mjs\n$/);
 
-  const stray = spawnSync(process.execPath, [script, "test/run-browser-tests.test.ts"], { cwd: repoRoot, env, encoding: "utf8" });
+  const stray = spawnSync(process.execPath, [...command, "test/run-browser-tests.test.ts"], { cwd: repoRoot, env, encoding: "utf8" });
   assert.equal(stray.status, 1);
   assert.match(stray.stderr, /^Not a browser test \(no CG_BROWSER_MODULE gate\): test\/run-browser-tests\.test\.ts\n$/);
 
-  const listed = spawnSync(process.execPath, [script, "--list"], { cwd: repoRoot, env, encoding: "utf8" });
+  const listed = spawnSync(process.execPath, [...command, "--list"], { cwd: repoRoot, env, encoding: "utf8" });
   assert.equal(listed.status, 0);
   assert.deepEqual(listed.stdout.trim().split("\n"), browserTestFiles());
 });
