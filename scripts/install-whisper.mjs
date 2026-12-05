@@ -3,10 +3,10 @@
 // Linux only: the pinned official release assets, checksum-verified before extraction.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { gatewayRoot, WHISPER_CPP_VERSION, WHISPER_LISTENER_MODEL_NAME, WHISPER_MODEL_NAME, WHISPER_VAD_MODEL_NAME } from "../src/config/paths.js";
 import { processFailureMessage } from "../src/util/process-outcome.js";
 
@@ -271,7 +271,9 @@ async function main(args = process.argv.slice(2)) {
   await provisionWhisper();
 }
 
-const invoked = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+// Real paths on both sides: Node loads the main module through its real path, so a checkout
+// reached through a symlink would otherwise never run main() and exit 0 having done nothing.
+const invoked = process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
 if (invoked) {
   main().catch((error) => {
     console.error(`❌ Local Whisper setup failed: ${error?.message || error}`);

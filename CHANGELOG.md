@@ -2,6 +2,45 @@
 
 ## 0.7.1 — in development
 
+**Upgrade notes for operators**
+
+- The database schema moves to version 70 during the update's *provisioning* step, before the
+  restart: `scripts/update-provision.sh` runs `scripts/migrate-workspace.mjs`, which opens the
+  live database with the new code while the old daemon still serves.
+- After a rollback to 0.7.0, Microsoft Teams and Google Chat people who were signed in to the
+  Activity dashboard are signed out and their call history is hidden until 0.7.3 is back:
+  migration 70 rebinds their dashboard sessions, passkeys and call records to their own chat
+  system, which 0.7.0 does not read. A duplicate passkey it could not move is deleted. The copy
+  of the database taken before the update is `update-backups/<transaction id>/gateway.db` under
+  the runtime root.
+- Run Node 24.22.3 or newer on the host (a security release rated High).
+- Rebuild the channel image once with `npm run build:image -- --no-cache` to pick up the
+  refreshed base image (Node inside the container); a newer base alone never triggers a rebuild.
+
+- Fixed: the update checks every chat transport, not only Slack. Preflight records which of
+  Slack, Microsoft Teams and Google Chat are connected, and after the restart (and after a
+  rollback's restart) each of them must be connected again within the same ten minutes, or the
+  update rolls back. A Teams-only, Google Chat-only or mixed install whose transport did not come
+  back used to be reported "updated". The identified `/api/health` answer gains `transports`
+  (each running transport's `label`, `status`, `connected`); a daemon from before this reports
+  Slack only, so a rollback onto one is held to Slack.
+- Fixed: `npm run update` starts again when `node_modules` is missing or partial (a failed
+  `npm ci`, a rollback's included). The runner's imports had come to reach an npm package through
+  the runtime-root helpers; they now resolve in the built-ins-only `src/config/runtime-root.ts`,
+  and the dashboard-only update path is loaded on demand (when it cannot load, the full update
+  runs and reinstalls dependencies). Its read-only diff check (`src/gateway/dashboard-diff.ts`)
+  needs no packages, so a daemon still on its boot revision after a dashboard-only update is not
+  refused then.
+- Fixed: `build-image.mjs`, the update runner and the Whisper installer run when started through
+  a symlinked checkout path (as `install-systemd.sh` does with a logical `APP_DIR`); they used to
+  exit 0 having done nothing.
+- Changed: `npm run build:image` refreshes the base image: `--pull=newer` with podman (the local
+  copy is used when the registry cannot be reached), `--pull` with docker.
+- Docs: INSTALL.md describes what setup and the service installer each do, the checks an update
+  really runs (no engine turn), and a restore under the system service; OPERATIONS.md,
+  COMPATIBILITY.md (0.7.3, Codex 0.170.0) and LICENSE-KEYS.md (the licence-key tools apply without
+  a card) match the code.
+
 - Changed (security): the Composio membership approval card now also protects the Microsoft
   Teams and Google Chat toolkits. Adding a member to a team, channel, chat or space, creating
   one, or setting up a Google Chat space through either Composio identity waits for a one-use

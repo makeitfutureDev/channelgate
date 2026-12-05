@@ -12240,7 +12240,12 @@ are retired, bullet by bullet; everything else stands.
   production advisory gate, all tests, and optional provisioning; then restarts through the exact
   systemd `MainPID` with a bounded active-run drain (SIGUSR2 for Restart=on-failure; SIGTERM for always/on-success). Success requires a new
   daemon instance on the expected revision,
-  container runtime availability and Slack reconnect when it was previously connected. Readiness allows
+  container runtime availability, and the reconnect of every chat transport that was connected before
+  the update: Slack, Microsoft Teams and Google Chat alike (since 0.7.3 the identified `/api/health`
+  answer carries each running transport's `{ label, status, connected }` under `transports`; a
+  daemon from before that reports Slack only, so a rollback onto one is held to Slack). Before
+  0.7.3 only Slack was checked, and a Teams-only or Google Chat-only install whose transport did not
+  come back was reported updated. Readiness allows
   ten minutes for startup catalog reconciliation. The same full transaction repairs exact dependencies,
   provisioning and image drift even when Git is current, then restarts. A failed install resets the old revision, reinstalls its lockfile, restarts,
   and proves the restored build with the same checks. Runtime snapshots are operator recovery

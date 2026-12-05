@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { gatewayRoot } from "../config/paths.js";
+import { gatewayRoot } from "../config/runtime-root.ts";
 
 const RESERVATION_GRACE_MS = 30_000;
 const TERMINAL_RESULTS = new Set(["updated", "rolled_back", "refused", "failed"]);

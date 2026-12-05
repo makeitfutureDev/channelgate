@@ -337,7 +337,7 @@ test("durability: the image bakes in the packaging toolchain and pre-creates the
   // The spec version the daemon expects is the one the build tags and bakes into the label.
   assert.equal(versions.imageSpecVersion, IMAGE_SPEC_VERSION, "containers/versions.json and image-paths.js disagree on the image spec version");
   assert.match(IMAGE_SPEC_VERSION, /^\d+\.\d+\.\d+$/);
-  assert.ok(read("scripts/build-image.mjs").includes("IMAGE_SPEC_VERSION=${specVersion}"), "the build must bake the spec version into the image label");
+  assert.ok(read("scripts/image-build-args.mjs").includes("IMAGE_SPEC_VERSION=${specVersion}"), "the build must bake the spec version into the image label");
 });
 
 test("durability: boot says so when the built image is older than the spec this checkout expects", async () => {

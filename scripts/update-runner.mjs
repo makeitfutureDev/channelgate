@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Transactional gateway self-updater. Uses Node built-ins only so the already-running updater
 // survives candidate `npm ci`, daemon restarts, and a checkout rollback without depending on the
-// candidate's node_modules. All shell/UI/MCP/Slack entry points converge here.
+// candidate's node_modules. All shell/UI/MCP/Slack entry points converge here. Its static import
+// closure holds no npm package (test/update-runner-builtins.test.ts keeps it so); the read-only
+// dashboard-only diff check is built-ins only (src/gateway/dashboard-diff.ts), and the building
+// half of that path, which does need packages, is loaded on demand (loadDashboardUpdate).
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -12,13 +15,14 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statfsSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import {
   claimUpdate,
@@ -27,9 +31,9 @@ import {
   reserveUpdate,
   updateUpdateState,
 } from "../src/gateway/update-state.js";
-import { gatewayRoot, whisperModelPath } from "../src/config/paths.js";
+import { gatewayRoot, whisperModelPath } from "../src/config/runtime-root.ts";
+import { isDashboardOnlyUpdate } from "../src/gateway/dashboard-diff.ts";
 import { CONTAINER_DEFAULT_IMAGE, needsImageBuild, expectedImageBuild, IMAGE_INSPECT_FORMAT, parseImageBuild } from "../src/runtimes/container/image.js";
-import { applyDashboardUpdate, isDashboardOnlyUpdate, moveDashboardCheckout, withDashboardCheckout, prepareDashboardUpdate } from "../src/gateway/dashboard-update.ts";
 import { processFailureMessage } from "../src/util/process-outcome.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -64,17 +68,38 @@ export function evaluateAudit(report) {
   return { ok: advisories.high === 0 && advisories.critical === 0, advisories };
 }
 
+// Each chat transport's connection state as a health response reports it: the `transports` map
+// (id → { label, status, connected }) since 0.7.3. A daemon from before that reports only its
+// Slack state, under `slack`, so that is the one transport it can be held to (a rollback can land
+// on such a revision).
+export function healthTransports(health) {
+  if (health?.transports && typeof health.transports === "object") return health.transports;
+  return health?.slack ? { slack: { label: "Slack", ...health.slack } } : {};
+}
+
+// The transports that were connected before the update: each must be connected again afterwards.
+export function connectedTransports(health) {
+  return Object.entries(healthTransports(health)).filter(([, state]) => state?.connected === true).map(([id]) => id);
+}
+
 export function readinessFailure(health, {
   previousInstanceId = "",
   expectedRevision = "",
-  requireSlack = false,
+  requireTransports = [],
 } = {}) {
   if (!health || health.ok !== true) return "gateway health endpoint is not ready";
   if (!health.instanceId) return "gateway health response has no instance id";
   if (previousInstanceId && health.instanceId === previousInstanceId) return "gateway instance has not restarted";
   if (expectedRevision && health.revision !== expectedRevision) return `gateway is running revision ${health.revision || "(unknown)"} instead of ${expectedRevision}`;
   if (health.containerRuntime?.cli?.ok === false) return "Container runtime is unavailable after restart";
-  if (requireSlack && health.slack?.connected !== true) return "Slack did not reconnect after restart";
+  const states = healthTransports(health);
+  // An older daemon (no `transports` map) can only be held to the transport it reports.
+  const checkable = health.transports ? requireTransports : requireTransports.filter((id) => id in states);
+  const down = checkable.filter((id) => states[id]?.connected !== true);
+  if (down.length) {
+    const names = down.map((id) => states[id]?.label || id).join(", ");
+    return `${names} did not reconnect after restart`;
+  }
   return "";
 }
 
@@ -198,7 +223,7 @@ async function fetchJson(url, options = {}, timeoutMs = 20_000) {
   return body;
 }
 
-// /api/health only volunteers revision/claude/slack to a caller it can identify, and the detached
+// /api/health only volunteers revision/claude/transports to a caller it can identify, and the detached
 // updater has no browser session — so it authenticates with the same-machine internal secret.
 // Without the header the readiness predicates would see a bare
 // {ok,instanceId} and could never clear (see baselineFailure/readinessFailure above).
@@ -252,6 +277,19 @@ function freeBytes(folder) {
   return Number(stats.bavail) * Number(stats.bsize);
 }
 
+// The dashboard-only update path (src/gateway/dashboard-update.ts) builds the served web assets,
+// so its imports reach the web layer and npm packages. It is loaded on demand: when the install
+// is missing or partial (a failed `npm ci`, a rollback's included), the runner still starts and
+// runs the ordinary full update, whose own `npm ci` is what repairs the install.
+export async function loadDashboardUpdate({ load = () => import("../src/gateway/dashboard-update.ts"), log = logStep } = {}) {
+  try {
+    return await load();
+  } catch (error) {
+    log(`⚠ Dashboard-only update is unavailable (${safeMessage(error)}); running a full update, which reinstalls dependencies.`);
+    return null;
+  }
+}
+
 async function defaultPreflight({ root, repoRoot }) {
   logStep("→ Preflight: Git, runtime, configuration, service, disk, and daemon health…");
   await runCommand("git", ["--version"], { cwd: repoRoot, quiet: true });
@@ -292,8 +330,10 @@ async function defaultPreflight({ root, repoRoot }) {
     throw refusal(`gateway health preflight failed: ${safeMessage(error)}`);
   });
   // The daemon keeps its boot revision after an asset-only update. Only this proven,
-  // backwards-compatible diff may account for a different checkout.
-  const compatibleUi = baselineHealth.callsView?.session && isDashboardOnlyUpdate(repoRoot, baselineHealth.revision, oldRevision, true);
+  // backwards-compatible diff may account for a different checkout. The diff check needs no
+  // packages, so it still holds when the dashboard-only update itself cannot load.
+  const dashboard = await loadDashboardUpdate();
+  const compatibleUi = Boolean(baselineHealth.callsView?.session && isDashboardOnlyUpdate(repoRoot, baselineHealth.revision, oldRevision, true));
   const baselineProblem = baselineFailure(baselineHealth, { expectedRevision: compatibleUi ? baselineHealth.revision : oldRevision });
   if (baselineProblem) throw refusal(baselineProblem);
   const whisperDownloadRequired = settings.whisperEnabled !== false && !existsSync(whisperModelPath());
@@ -312,9 +352,9 @@ async function defaultPreflight({ root, repoRoot }) {
     oldRevision,
     targetRevision,
     previousInstanceId: baselineHealth.instanceId || "",
-    requireSlack: baselineHealth.slack?.connected === true,
+    requireTransports: connectedTransports(baselineHealth),
     baselineHealth,
-    uiRelease: prepareDashboardUpdate(repoRoot, oldRevision, targetRevision, baselineHealth, root),
+    uiRelease: dashboard ? dashboard.prepareDashboardUpdate(repoRoot, oldRevision, targetRevision, baselineHealth, root) : null,
     service,
     needBytes,
     availableBytes,
@@ -535,7 +575,7 @@ async function defaultVerify({ root, context, expectedRevision }) {
       lastReason = readinessFailure(health, {
         previousInstanceId: context.previousInstanceId,
         expectedRevision,
-        requireSlack: context.requireSlack,
+        requireTransports: context.requireTransports || [],
       });
       if (!lastReason) {
         return health;
@@ -558,9 +598,10 @@ function defaultOps({ root, repoRoot }) {
       if (!claimUpdate({ root, owner, pid: process.pid })) throw new Error("could not claim reserved update transaction");
     },
     preflight: () => defaultPreflight({ root, repoRoot }),
-    checkoutUi: ({ context }) => moveDashboardCheckout(repoRoot, context.oldRevision, context.targetRevision, context.branch),
-    publishUiAt: ({ context }, revision, publish) => withDashboardCheckout(repoRoot, revision, context.branch, publish),
-    restoreUi: ({ context }) => moveDashboardCheckout(repoRoot, context.targetRevision, context.oldRevision, context.branch, true),
+    // Reached only with a uiRelease, which preflight builds from the loaded module.
+    checkoutUi: async ({ context }) => (await loadDashboardUpdate()).moveDashboardCheckout(repoRoot, context.oldRevision, context.targetRevision, context.branch),
+    publishUiAt: async ({ context }, revision, publish) => (await loadDashboardUpdate()).withDashboardCheckout(repoRoot, revision, context.branch, publish),
+    restoreUi: async ({ context }) => (await loadDashboardUpdate()).moveDashboardCheckout(repoRoot, context.targetRevision, context.oldRevision, context.branch, true),
     health: () => healthAt(internalAuth(root)),
     typecheck: () => runCommand("npm", ["run", "check:types"], { cwd: repoRoot }),
     snapshot: ({ context, owner }) => defaultSnapshot({ root, repoRoot, context, owner }),
@@ -636,6 +677,7 @@ export async function executeUpdateTransaction({
     });
     if (context.uiRelease) {
       const args = { context, owner };
+      const { applyDashboardUpdate } = await loadDashboardUpdate();
       const outcome = await applyDashboardUpdate(root, context, {
         checkout: () => ops.checkoutUi(args),
         test: async () => { await ops.typecheck(args); await ops.test(args); },
@@ -697,7 +739,7 @@ export async function executeUpdateTransaction({
           ? `Daemon updated; container image needs attention: ${imageResult.reason}`
           : context.oldRevision === context.targetRevision
             ? "Gateway code is current; dependencies, provisioning and runtime image checked; restart verified."
-            : "Candidate passed daemon revision, runtime and Slack reconnect checks.",
+            : "Candidate passed daemon revision, runtime and chat reconnect checks.",
       },
     });
   } catch (error) {
@@ -775,7 +817,9 @@ export async function main() {
   if (result.result !== "updated") process.exitCode = 2;
 }
 
-const invoked = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+// Real paths on both sides: Node loads the main module through its real path, so a checkout
+// reached through a symlink would otherwise never run main() and exit 0 having done nothing.
+const invoked = process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
 if (invoked) {
   main().catch((error) => {
     console.error(`❌ Update runner failed: ${safeMessage(error)}`);
