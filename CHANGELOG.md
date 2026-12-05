@@ -55,7 +55,8 @@
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
   Chromium are found; a failing browser run rolls the candidate back. Without them the update
   state records `browserChecks: "unavailable"` with the reason and the result says only the
-  unit-level suite ran; it is never reported as a pass. OPERATIONS.md describes how to give a
+  unit-level suite ran; it is never reported as a pass. A browser that is found but does not
+  start is the host's problem, also `unavailable`, and never rolls a candidate back. OPERATIONS.md describes how to give a
   host the pinned Playwright and its Chromium.
 - Changed: a conversation keeps one list of selected catalog connections ("Cloud MCP") for every
   harness, instead of one for Claude Code and another for Codex. A record that still has both

@@ -1322,11 +1322,18 @@ there is reported and stepped over rather than rolled back (see
 **Real-browser checks in an update.** On both paths the test phase runs `npm run check:static` and
 `npm test` (the dashboard path runs `npm run check:types` first), then `npm run test:browser`, the
 page tests in a real Chromium, when the host has a Playwright module and a Chromium. They run in
-the same throwaway home as the unit suite. A failing browser run fails the candidate: the
-dashboard path restores the previous release, the full path rolls back. The update state records
-the outcome as `browserChecks` (`passed` or `failed`). A host without either records
-`browserChecks: "unavailable"` with the reason in `browserChecksReason`, and the result says that
-only the unit-level suite ran. That is never reported as a pass, and the update still goes ahead.
+the same throwaway home as the unit suite, with `PLAYWRIGHT_BROWSERS_PATH` pointing at the service
+account's own Playwright downloads (`$XDG_CACHE_HOME/ms-playwright` or `~/.cache/ms-playwright`,
+unless the variable is already set). Before the run the updater starts the found Chromium once, and
+Playwright's default headless build, which several page tests launch. A failing browser run fails
+the candidate: the dashboard path restores the previous release, the full path rolls back. A host
+without either piece, or whose browser does not start (missing system libraries, a download that
+does not match the installed Playwright), records `browserChecks: "unavailable"` with the reason in
+`browserChecksReason`, and the result says that only the unit-level suite ran. That is never
+reported as a pass, and the update still goes ahead. `browserChecks` (`passed`, `failed` or
+`unavailable`) and `browserChecksReason` are written to `<runtime root>/update-state.json` only;
+`/api/health` and the update status shown in the dashboard and in chat carry the result sentence
+and, for a failure, the candidate error.
 
 Playwright and Chromium are not dependencies of the gateway (the channel image pins both, in
 `containers/versions.json` under `npm.playwright`). The updater looks for them as
@@ -1351,7 +1358,9 @@ Then add `CG_BROWSER_MODULE=<home>/.local/lib/cg-playwright/node_modules/playwri
 see it; export the same line in the shell when you run `npm run update` by hand. A global
 `sudo npm install -g "playwright@$PW"` works as well, without the variable. To check, run
 `npm run test:browser -- test/activity-access-launch-browser.test.ts` as the service account:
-it names the Playwright and Chromium it found, or says in one line which one is missing.
+it names the Playwright and Chromium it found, or says in one line which one is missing. Run
+`playwright install chromium` with the same Playwright version the updater finds, so the headless
+build it launches by default is downloaded too.
 
 Before promotion: run static checks, the complete suite, `npm run backup`, `npm run restore:drill`,
 then `npm run release:artifacts`. Deploy one canary service, verify `/api/health`, Slack mention/DM,

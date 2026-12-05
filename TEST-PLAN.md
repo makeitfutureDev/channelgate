@@ -4514,7 +4514,12 @@ test/update-runner-builtins.test.ts`. Pass: every test passes. Covered: when a b
 the checks run `npm run check:static`, `npm test`, then `npm run test:browser` with the resolved
 `CG_BROWSER_MODULE` and `CG_BROWSER_EXECUTABLE`, all three in one throwaway home (removed after),
 the browser resolved from the service account's own home and the unit suite given neither
-variable; without one, no browser run starts and the result is `unavailable` with the reason; a
+variable; the launch probe and the browser step get `PLAYWRIGHT_BROWSERS_PATH` from the service
+account (a set value kept, `XDG_CACHE_HOME` followed); a browser that resolves but does not start
+is `unavailable` with the probe's reason, runs no browser step and the update is applied, not
+rolled back; the real probe, against a stand-in Playwright module, launches the found executable
+and the default build and names the one that does not start; without one, no browser run starts
+and the result is `unavailable` with the reason; a
 full update records `browserChecks` `passed`, or `unavailable` with `browserChecksReason` and a
 result that says only the unit-level suite ran; a failing browser run rolls a full update back
 (restore, reinstall, restart on the old revision) and a dashboard release back (the previous
@@ -4534,6 +4539,10 @@ Live, on the testing gateway (not yet executed):
    `CG_BROWSER_MODULE` in `service.env`, one restart) and repeat with another stylesheet-only
    commit. Pass: the update log shows the browser step naming the Playwright and Chromium it
    used, and `browserChecks` is `passed`.
+4. On that host, point `CG_BROWSER_EXECUTABLE` in `service.env` at `/bin/true`, restart once and
+   run the updater on another stylesheet-only commit. Pass: the result is `updated`, not
+   `rolled_back`; `browserChecks` is `unavailable` and `browserChecksReason` starts "Chromium at
+   /bin/true does not start". Remove the line and restart again afterwards.
 3. Land a commit that changes a stylesheet and a browser test that is made to fail, then run the
    updater. Pass: the result is `rolled_back` with a candidate error starting "Real-browser checks
    failed", `browserChecks` is `failed`, `instanceId` is unchanged and `dashboard.anchor` is the

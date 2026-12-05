@@ -628,11 +628,48 @@ export function installUpdateDependencies({ repoRoot = REPO_ROOT, run = runComma
 // are resolved first, from the service account's own environment and home, where a downloaded
 // Chromium lives, and handed to the browser run by path. Without them the result says
 // "unavailable", never "passed"; a failing browser run fails the candidate like any other test.
+// Finding the two files does not prove the browser starts (missing system libraries, a stale
+// download beside an upgraded Playwright, a PATH shim), so a launch probe runs first: a browser
+// that does not start is this host's problem, "unavailable" again, never the candidate's failure.
+
+// Launches the resolved Chromium once and closes it, then Playwright's default headless build:
+// several page tests launch without an executable path, and Playwright then starts the headless
+// shell it downloaded beside its Chromium, a different file from either.
+const BROWSER_LAUNCH_PROBE = `
+const { pathToFileURL } = await import("node:url");
+const { chromium } = await import(pathToFileURL(process.env.CG_BROWSER_MODULE).href);
+for (const executablePath of [process.env.CG_BROWSER_EXECUTABLE, undefined]) {
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true, executablePath, timeout: 30_000 });
+  } catch (error) {
+    const what = executablePath ? "Chromium at " + executablePath : "Playwright's own headless Chromium, which some page tests launch,";
+    console.error(what + " does not start: " + String(error?.message || error).split("\\n").find((line) => line.trim()));
+    process.exit(1);
+  }
+  await browser.close();
+}
+`;
+
+export async function probeBrowserLaunch(browser, { repoRoot = REPO_ROOT, env = process.env, run = runCommand } = {}) {
+  const result = await run(process.execPath, ["--input-type=module", "-e", BROWSER_LAUNCH_PROBE], {
+    cwd: repoRoot,
+    env: { ...env, CG_BROWSER_MODULE: browser.module, CG_BROWSER_EXECUTABLE: browser.executable },
+    allowFailure: true,
+    quiet: true,
+    timeoutMs: 90_000,
+  }).catch((error) => ({ code: 1, stderr: safeMessage(error) }));
+  if (result.code === 0) return;
+  const line = String(result.stderr || result.stdout || "").split("\n").map((text) => text.trim()).find(Boolean);
+  throw new Error(line || `Chromium at ${browser.executable} does not start (the launch probe exited ${result.code})`);
+}
+
 export async function candidateChecks({
   repoRoot = REPO_ROOT,
   env: baseEnv = process.env,
   run = runCommand,
   resolveBrowser = resolveBrowserEnvironment,
+  probeBrowser = probeBrowserLaunch,
   log = logStep,
 } = {}) {
   const testHome = mkdtempSync(path.join(os.tmpdir(), "cg-update-test-home-"));
@@ -648,9 +685,17 @@ export async function candidateChecks({
     // into spurious failures that roll a good candidate back.
     const concurrency = Math.max(1, Math.floor(os.availableParallelism() / 2));
     await run("npm", ["test", "--", `--test-concurrency=${concurrency}`], { cwd: repoRoot, env, timeoutMs: 60 * 60_000 });
+    // Playwright finds its own downloaded Chromium under $XDG_CACHE_HOME or $HOME/.cache, which the
+    // throwaway home would hide from the page tests that launch without an executable path: point
+    // it at the service account's download directory instead (read only; a set value is kept).
+    const browserEnv = { ...env };
+    if (!browserEnv.PLAYWRIGHT_BROWSERS_PATH) {
+      browserEnv.PLAYWRIGHT_BROWSERS_PATH = path.join(baseEnv.XDG_CACHE_HOME || path.join(baseEnv.HOME || os.homedir(), ".cache"), "ms-playwright");
+    }
     let browser;
     try {
       browser = await resolveBrowser(baseEnv);
+      await probeBrowser(browser, { repoRoot, env: browserEnv, run });
     } catch (error) {
       const reason = safeMessage(error);
       log(`⚠ Real-browser checks cannot run on this host (${reason}); only the unit-level suite ran.`);
@@ -661,7 +706,7 @@ export async function candidateChecks({
       // Each browser file starts its own Chromium: no wider than the suite's own default of four.
       await run("npm", ["run", "test:browser", "--", `--test-concurrency=${Math.min(4, concurrency)}`], {
         cwd: repoRoot,
-        env: { ...env, CG_BROWSER_MODULE: browser.module, CG_BROWSER_EXECUTABLE: browser.executable },
+        env: { ...browserEnv, CG_BROWSER_MODULE: browser.module, CG_BROWSER_EXECUTABLE: browser.executable },
         timeoutMs: 60 * 60_000,
       });
     } catch (error) {

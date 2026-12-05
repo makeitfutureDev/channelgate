@@ -32,6 +32,7 @@ import {
   fetchUiAsset,
   defaultPreflight,
   candidateChecks,
+  probeBrowserLaunch,
 } from "../scripts/update-runner.mjs";
 
 test("updates explicitly install dev tools despite production omit configuration", async () => {
@@ -900,11 +901,16 @@ function repairOps(context) {
 // the host has Playwright and a Chromium, and says so plainly when it has not.
 
 // A `run` stand-in for the candidate checks: records each command with the environment it got.
-function checkRun({ browserFails = false } = {}) {
+// The browser launch probe is a `node --input-type=module -e <script>` call, recorded by name.
+const PROBE_FAILURE = "Chromium at /opt/chromium/chrome does not start: browserType.launch: error while loading shared libraries: libnss3.so";
+function checkRun({ browserFails = false, probeFails = false } = {}) {
   const calls = [];
   const run = async (command, args = [], { env = {} } = {}) => {
-    const line = [command, ...args].join(" ");
-    calls.push({ line, home: env.HOME, module: env.CG_BROWSER_MODULE, executable: env.CG_BROWSER_EXECUTABLE, root: env.CHANNELGATE_DIR });
+    const probe = args[0] === "--input-type=module";
+    const line = probe ? "browser launch probe" : [command, ...args].join(" ");
+    calls.push({ line, home: env.HOME, module: env.CG_BROWSER_MODULE, executable: env.CG_BROWSER_EXECUTABLE, root: env.CHANNELGATE_DIR,
+      browsers: env.PLAYWRIGHT_BROWSERS_PATH });
+    if (probe && probeFails) return { code: 1, stdout: "", stderr: `${PROBE_FAILURE}\n` };
     if (browserFails && args.includes("test:browser")) throw new Error("Update command npm run test:browser failed: 1 page test failed");
     return { code: 0, stdout: "", stderr: "" };
   };
@@ -927,6 +933,7 @@ test("the browser step runs after the unit suite, in the same throwaway home, wh
   assert.deepEqual(calls.map((call) => call.line.replace(/=\d+$/, "=N")), [
     "npm run check:static",
     "npm test -- --test-concurrency=N",
+    "browser launch probe",
     "npm run test:browser -- --test-concurrency=N",
   ]);
   // Resolved from the service account's own home, where a downloaded Chromium lives.
@@ -937,9 +944,13 @@ test("the browser step runs after the unit suite, in the same throwaway home, wh
     assert.equal(call.home, home, call.line);
     assert.equal(call.root, undefined, call.line);
   }
-  // The unit suite never runs the browser files; the browser step gets the resolved paths.
+  // The unit suite never runs the browser files; the probe and the browser step get the resolved
+  // paths, and Playwright's own downloads stay where the service account keeps them.
   assert.equal(calls[1].module, undefined);
-  assert.deepEqual([calls[2].module, calls[2].executable], ["/opt/pw/index.mjs", "/opt/chromium/chrome"]);
+  for (const call of calls.slice(2)) {
+    assert.deepEqual([call.module, call.executable], ["/opt/pw/index.mjs", "/opt/chromium/chrome"], call.line);
+    assert.equal(call.browsers, "/home/service/.cache/ms-playwright", call.line);
+  }
   assert.equal(existsSync(home), false, "the throwaway home is removed");
 });
 
@@ -973,6 +984,63 @@ test("a host without a browser records the browser checks as unavailable, never 
       rmSync(root, { recursive: true, force: true });
     }
   }
+});
+
+test("the browser step keeps a set PLAYWRIGHT_BROWSERS_PATH and follows XDG_CACHE_HOME", async () => {
+  for (const [env, expected] of [
+    [{ HOME: "/home/service", PLAYWRIGHT_BROWSERS_PATH: "/srv/pw" }, "/srv/pw"],
+    [{ HOME: "/home/service", XDG_CACHE_HOME: "/var/cache/service" }, "/var/cache/service/ms-playwright"],
+  ]) {
+    const { run, calls } = checkRun();
+    await candidateChecks({ repoRoot: "/repo", env, run, resolveBrowser: foundBrowser, log: () => {} });
+    assert.deepEqual(calls.slice(2).map((call) => call.browsers), [expected, expected]);
+  }
+});
+
+test("a browser that is found but does not start is unavailable on this host, and the update goes ahead", async () => {
+  const { run, calls } = checkRun({ probeFails: true });
+  const result = await candidateChecks({ repoRoot: "/repo", env: { HOME: "/home/service" }, run, resolveBrowser: foundBrowser, log: () => {} });
+  assert.deepEqual(result, { browserChecks: "unavailable", browserChecksReason: PROBE_FAILURE });
+  assert.equal(calls.some((call) => call.line.includes("test:browser")), false);
+
+  const root = tempRoot();
+  try {
+    const state = await executeUpdateTransaction({ root, owner: reserve(root).owner, ops: {
+      ...repairOps({ oldRevision: "old", targetRevision: "new" }),
+      checkout: async () => {},
+      restore: async () => assert.fail("a host whose browser does not start must not roll the candidate back"),
+      test: () => candidateChecks({ repoRoot: "/repo", env: { HOME: "/home/service" }, run: checkRun({ probeFails: true }).run, resolveBrowser: foundBrowser, log: () => {} }),
+    } });
+    assert.equal(state.result, "updated");
+    assert.equal(state.browserChecks, "unavailable");
+    assert.equal(state.browserChecksReason, PROBE_FAILURE);
+    assert.match(state.reason, /Real-browser checks could not run on this host/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// The real probe against a stand-in Playwright module: it launches the resolved executable, then
+// Playwright's default build, and names the one that did not start.
+test("the launch probe starts both builds and names the one that does not start", async () => {
+  const dir = tempDir("cg-browser-probe-");
+  const fake = (name, body) => {
+    const file = path.join(dir, `${name}.mjs`);
+    writeFileSync(file, `export const chromium = { async launch(options) { ${body} return { async close() {} }; } };\n`);
+    return file;
+  };
+  const env = { ...process.env, HOME: dir };
+  const executable = "/opt/chromium/chrome";
+  const starts = fake("starts", `if (options.executablePath !== undefined && options.executablePath !== "${executable}") throw new Error("wrong executable");`);
+  await probeBrowserLaunch({ module: starts, executable }, { env, repoRoot: dir });
+
+  const resolvedFails = fake("resolved-fails", "if (options.executablePath) throw new Error(\"browserType.launch: Target page, context or browser has been closed\\nCall log: ...\");");
+  await assert.rejects(probeBrowserLaunch({ module: resolvedFails, executable }, { env, repoRoot: dir }),
+    (error) => error.message === "Chromium at /opt/chromium/chrome does not start: browserType.launch: Target page, context or browser has been closed");
+
+  const ownFails = fake("own-fails", "if (!options.executablePath) throw new Error(\"browserType.launch: Executable doesn't exist at /x/chrome-headless-shell\");");
+  await assert.rejects(probeBrowserLaunch({ module: ownFails, executable }, { env, repoRoot: dir }),
+    /^Error: Playwright's own headless Chromium, which some page tests launch, does not start: browserType\.launch: Executable doesn't exist/);
 });
 
 test("a failing browser run rolls a full release back", async () => {
