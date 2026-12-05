@@ -11,7 +11,7 @@ import { AUTOMATED_ORIGINS as AUTOMATED_ORIGIN_LIST } from "../gateway/origins.t
 import { eligiblePendingMessage } from "./pending-activity.ts";
 import { dispatchIncomingMessage } from "../gateway/message-flow.ts";
 import { accessRequestReply, authorizationDenialReason } from "../gateway/modes.js";
-import { requestChannelAccess } from "../gateway/channel-access-approvals.js";
+import { requestAccessOnRefusal } from "../gateway/access-requests.ts";
 import { autoApproveUser } from "../gateway/user-auto-approval.js";
 import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, defaultChannelMeta, getUser, setUser } from "../config/store.js";
 import { getDefaultChannelAccess, applyChannelTemplate, getDefaultNudges, getEngineFallbackMode, voiceCallsAvailable } from "../config/settings.js";
@@ -178,8 +178,9 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       try { observePlatformFollowupMessage({ message, slug: entry.slug, channelName: entry.name, addressed: true }); }
       catch (error) { log.warn?.(`[${adapter.id}] follow-up tracking failed: ${error?.message || error}`); }
     }
-    // Trusted platform identity metadata also lets managers enroll an unapproved space member
-    // as a scoped guest. Recording it grants no permission to run or use workspace controls.
+    // Trusted platform identity metadata gives the person a name on the Users page and on the
+    // card that asks an admin to approve them. Recording it grants no permission to run or use
+    // workspace controls.
     if (!automated) await connector.recordUser?.(message);
 
     return dispatchIncomingMessage({
@@ -200,9 +201,10 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         await logEvent("automated_turn_refused", { channel: message.conversationId, author: message.userId, slug: entry.slug, origin: automation.origin, reason: "unauthorized", platform: adapter.id });
         return { skipped: "unauthorized" };
       }
-      // In a channel, the refusal also asks the channel's admins/managers to let this person in
-      // (one durable card per person per channel). A DM stays governed by user approval.
-      const asked = unauthorized && !message.isDM ? await requestChannelAccess({
+      // In a channel, the refusal also posts the card that lets this person in: an admin's, to
+      // approve them as a user, or the channel managers' for an approved user its policy leaves
+      // out (gateway/access-requests.ts). A direct message gets no card.
+      const asked = unauthorized && !message.isDM ? await requestAccessOnRefusal({
         channelId: message.conversationId, slug: entry.slug, meta, isDM: message.isDM,
         threadKey: message.threadKey || threadKey || "",
         requesterId: message.userId, requesterName: message.userName || "",

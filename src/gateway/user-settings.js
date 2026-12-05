@@ -92,7 +92,7 @@ export async function userSettingsSnapshot(userId) {
     listSshKeys(userId).catch(() => []),
   ]);
   return {
-    account: { id: userId, name: str(user.name, 120), role: isAdmin ? "admin" : user.approved ? "member" : "guest" },
+    account: { id: userId, name: str(user.name, 120), role: isAdmin ? "admin" : user.approved ? "member" : "unapproved" },
     general: { nudges: userNudgesEnabled(user),
       followupDigests: userFollowupDigestsEnabled(user),
       followupDigestSchedule: { available: getFollowupRemindersEnabled(), hours: getFollowupDigestHours(), timeZone: getFollowupTimeZone() },

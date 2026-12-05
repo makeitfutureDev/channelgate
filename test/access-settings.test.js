@@ -64,14 +64,18 @@ test("only admins and current managers edit access: mode on Agent, policy and me
   }
 });
 
-test("a member's Use tick grants a guest or excludes an approved member; admins are never excluded", async () => {
+test("a member's Use tick names an approved user or excludes one; admins are never excluded; an un-approved person cannot be ticked", async () => {
   const { memberAccessForm, memberCanUse } = await import("../src/slack/access-settings.js");
   const approved = { isApprovedUser: true };
-  // Ticking someone the policy would refuse makes them a guest; unticking removes the grant.
-  let form = memberAccessForm(base, "USTRANGER", { use: true }, {});
-  assert.deepEqual(form.allowedUsers, ["USTRANGER"]);
+  // Ticking an approved user the policy would refuse names them; unticking removes them.
+  const lockedBase = { ...base, access: "none" };
+  let form = memberAccessForm(lockedBase, "UMEMBER", { use: true }, approved);
+  assert.deepEqual(form.allowedUsers, ["UMEMBER"]);
   assert.deepEqual(form.excludedUsers, []);
-  assert.equal(memberCanUse({ ...base, ...form }, "USTRANGER", {}), true);
+  assert.equal(memberCanUse({ ...lockedBase, ...form }, "UMEMBER", approved), true);
+  // Someone who is not a ChannelGate user cannot be ticked: no channel setting admits them.
+  assert.throws(() => memberAccessForm(base, "USTRANGER", { use: true }, {}), /not a ChannelGate user yet/);
+  assert.equal(memberCanUse({ ...base, allowedUsers: ["USTRANGER"] }, "USTRANGER", {}), false, "a stored un-approved id is not admitted");
   form = memberAccessForm({ ...base, allowedUsers: ["USTRANGER"] }, "USTRANGER", { use: false }, {});
   assert.deepEqual(form.allowedUsers, []);
   // Unticking an approved member of an "approved" channel records an exclusion, which the run gate honors.
@@ -80,7 +84,7 @@ test("a member's Use tick grants a guest or excludes an approved member; admins 
   assert.equal(memberCanUse({ ...base, ...form }, "UMEMBER", approved), false);
   form = memberAccessForm({ ...base, excludedUsers: ["UMEMBER"] }, "UMEMBER", { use: true }, approved);
   assert.deepEqual(form.excludedUsers, []);
-  assert.deepEqual(form.allowedUsers, [], "an approved member needs no guest grant");
+  assert.deepEqual(form.allowedUsers, [], "an approved member of an approved channel needs no place on the list");
   // An admin cannot be excluded, even when the list says so.
   assert.deepEqual(memberAccessForm(base, "UADMIN", { use: false }, { isAdminUser: true }).excludedUsers, []);
   assert.equal(memberCanUse({ ...base, excludedUsers: ["UADMIN"] }, "UADMIN", { isAdminUser: true }), true);
@@ -349,7 +353,7 @@ test("Access lists only the people with a setting of their own, and a people sea
   // The default list is the exceptions only, labelled; no pager anywhere.
   assert.deepEqual(ticks(view()), ["UEXCLUDED", "UGUEST"]);
   assert.match(text(view()), /excluded here/);
-  assert.match(text(view()), /guest here/);
+  assert.match(text(view()), /named here/);
   assert.doesNotMatch(text(view()), /Previous|Next ›/);
   assert.match(text(view({ people: [] })), /No one has a setting of their own here/);
 
@@ -385,7 +389,7 @@ test("the Access people list comes from the channel record and the user store, w
   assert.equal(byId.UPEOPLE_MEMBER.use, false);
   assert.equal(byId.UPEOPLE_MEMBER.manage, true);
   assert.equal(byId.UPEOPLE_GUEST.guest, true);
-  assert.equal(byId.UPEOPLE_GUEST.use, true);
+  assert.equal(byId.UPEOPLE_GUEST.use, false, "a listed person who is not an approved user cannot use the agent");
   assert.equal(byId.UPEOPLE_ADMIN.excluded, false, "an admin is never shown as excluded");
   assert.equal(byId.UPEOPLE_ADMIN.use, true);
   assert.equal(focus.id, "UPEOPLE_SEARCHED");
@@ -394,7 +398,7 @@ test("the Access people list comes from the channel record and the user store, w
 });
 
 // ── Narrowing the use policy evicts the seeded members (security audit batch 4) ─────────────────
-test("switching a channel to Admins only or Locked drops the seeded approved members and keeps explicit guests", async () => {
+test("switching a channel to Admins only or Locked drops the seeded approved members; un-approved ids stay listed and admitted nowhere", async () => {
   const { restrictedAccessAllowedUsers } = await import("../src/slack/access-settings.js");
   const { isAuthorized } = await import("../src/gateway/modes.js");
   const users = { UADMIN: { approved: true, isAdmin: true }, UMEMBER: { approved: true }, UMEMBER2: { approved: true }, UGUEST: { approved: false } };
@@ -404,7 +408,7 @@ test("switching a channel to Admins only or Locked drops the seeded approved mem
     assert.deepEqual(narrowed, { allowedUsers: ["UGUEST", "UADMIN"], dropped: 2 }, access);
     const after = { ...seeded, access, allowedUsers: narrowed.allowedUsers };
     assert.equal(isAuthorized(after, "UMEMBER", false, { isApprovedUser: true }), false, `${access}: a seeded member is out`);
-    assert.equal(isAuthorized(after, "UGUEST", false, {}), true, `${access}: the explicit guest stays in`);
+    assert.equal(isAuthorized(after, "UGUEST", false, {}), false, `${access}: an un-approved id on the list is not admitted`);
     assert.equal(isAuthorized(after, "UADMIN", false, { isAdminUser: true }), true, `${access}: an admin on the list is not locked out by the switch`);
   }
   // Not a narrowing: nothing is dropped, and the list is left exactly as submitted.
@@ -427,13 +431,13 @@ test("the Slack Access control evicts seeded members on save, audits the count, 
   let current = await store.getChannelMeta(entry.slug);
   const result = await save("access", { selected_option: { value: "admins" } });
   assert.equal(result.saved.access, "admins");
-  assert.deepEqual(result.saved.allowedUsers, ["UGUEST"], "approved members were the seed; the guest is a deliberate grant");
+  assert.deepEqual(result.saved.allowedUsers, ["UGUEST"], "approved members were the seed; the un-approved id is left as it is");
   assert.equal(result.dropped, 2);
   const row = getDb().prepare("SELECT * FROM events WHERE event = 'channel_access_members_evicted' ORDER BY rowid DESC LIMIT 1").get();
   assert.ok(row);
   assert.match(String(row.data), /"count":2/);
   assert.equal(memberCanUse(result.saved, "UMEMBER2", { isApprovedUser: true }), false);
-  assert.equal(memberCanUse(result.saved, "UGUEST", {}), true);
+  assert.equal(memberCanUse(result.saved, "UGUEST", {}), false);
   // Widening back to "approved" does not re-admit anyone by itself (the seed happens on the next message).
   current = result.saved;
   const widened = await save("access", { selected_option: { value: "approved" } });

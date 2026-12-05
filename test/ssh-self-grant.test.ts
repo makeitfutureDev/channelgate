@@ -70,7 +70,7 @@ test("the rule: nothing to approve for an admin, a manager, a direct message's o
   assert.equal(sshSelfGrantIsAutomatic(custom, "U_MEMBER", { isApprovedUser: true }), false);
   assert.equal(sshSelfGrantIsAutomatic({ ...custom, sshUsers: ["U_MEMBER"] }, "U_MEMBER", { isApprovedUser: true }), true, "already granted");
   assert.equal(sshSelfGrantIsAutomatic({ manageAccess: "members" }, "U_MEMBER", { isApprovedUser: true }), true, "members manage a member-managed channel");
-  assert.equal(sshSelfGrantIsAutomatic({ manageAccess: "members" }, "U_GUEST", { isApprovedUser: false }), false, "a guest is never a manager");
+  assert.equal(sshSelfGrantIsAutomatic({ manageAccess: "members" }, "U_GUEST", { isApprovedUser: false }), false, "a person who is not approved is never a manager");
   for (const meta of [{ manageAccess: "admins" }, {}]) assert.equal(sshSelfGrantIsAutomatic(meta, "U_MEMBER", { isApprovedUser: true }), false);
   assert.equal(sshSelfGrantIsAutomatic({ isDM: true, dmUserId: "U_OWNER" }, "U_OWNER", { isApprovedUser: true }), true);
   assert.equal(sshSelfGrantIsAutomatic({ type: "im", dmUserId: "U_OWNER" }, "U_OTHER", { isApprovedUser: true }), false);
@@ -81,7 +81,9 @@ test("the rule: nothing to approve for an admin, a manager, a direct message's o
   assert.match(sshSelfGrantProblem(null, "U_MEMBER", { isApprovedUser: true }), /isn't set up yet/);
   assert.match(sshSelfGrantProblem({ access: "none" }, "U_MEMBER", { isApprovedUser: true }), /not allowed in this channel/);
   assert.match(sshSelfGrantProblem({ access: "everyone" }, "U_STRANGER", { isApprovedUser: false }), /not allowed in this channel/);
-  assert.equal(sshSelfGrantProblem({ access: "none", allowedUsers: ["U_GUEST"] }, "U_GUEST", { isApprovedUser: false }), "");
+  // A place on the channel's list admits an approved user, never a person who is not one.
+  assert.match(sshSelfGrantProblem({ access: "none", allowedUsers: ["U_GUEST"] }, "U_GUEST", { isApprovedUser: false }), /not allowed in this channel/);
+  assert.equal(sshSelfGrantProblem({ access: "none", allowedUsers: ["U_NAMED"] }, "U_NAMED", { isApprovedUser: true }), "");
   assert.equal(sshSelfGrantProblem({ access: "approved" }, "U_MEMBER", { isApprovedUser: true }), "");
 
   // The card names the person in plain text: a display name cannot smuggle markup or a mention.
@@ -120,7 +122,7 @@ const SURFACES: [string, string, string, string, (role: Role, n: number) => stri
 ];
 for (const [label, prefix, platform, origin, person] of SURFACES) {
   for (const engine of ["claude", "codex"]) {
-    test(`${label} · ${engine}: a member's and a guest's own SSH access wait for a manager; a manager's and an admin's are immediate`, async () => {
+    test(`${label} · ${engine}: a member's own SSH access waits for a manager; a manager's and an admin's are immediate; a listed person who is not approved cannot ask`, async () => {
       const c = await conversation(prefix, platform, origin, person);
       const approvals: any[] = [];
 
@@ -136,8 +138,17 @@ for (const [label, prefix, platform, origin, person] of SURFACES) {
       assert.equal(approvals.length, 0, "no card for an admin or a manager");
       assert.deepEqual(await c.sshUsers(), []);
 
-      // A member who is not a manager, and a named guest: the exact call is saved; nothing changes.
-      for (const [role, name] of [["member", "Mia Member"], ["guest", "Gus Guest"]] as [Role, string][]) {
+      // A person on the channel's list who is not an approved user is not admitted: told why, no card.
+      {
+        const t = await turn(c, c.people.guest, engine, approvals);
+        try {
+          assert.match(await t.call("grant_channel_ssh"), /You are not allowed in this channel\. No approval card was posted and nothing was changed/);
+        } finally { await t.close(); }
+        assert.equal(approvals.length, 0, "no card for someone the conversation does not admit");
+      }
+
+      // A member who is not a manager: the exact call is saved; nothing changes.
+      for (const [role, name] of [["member", "Mia Member"]] as [Role, string][]) {
         approvals.length = 0;
         const t = await turn(c, c.people[role], engine, approvals);
         try {

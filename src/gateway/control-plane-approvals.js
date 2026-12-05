@@ -12,7 +12,7 @@
 // control-plane change is automatic for the author who holds its authority.
 import { getChannelEntry, getChannelMeta, isAdminPrincipal, isApproved } from "../config/store.js";
 import { isChannelWorker } from "./egress-hosts.js";
-import { canManage, isIndividuallyAuthorized } from "./modes.js";
+import { canManage, isAuthorized } from "./modes.js";
 
 export const CONTROL_PLANE_ACTION = "control_plane";
 // Who may click Approve: a gateway admin, a channel manager, the requester themself (a personal
@@ -90,8 +90,8 @@ async function rank(userId, meta, isDM) {
   return {
     admin,
     approved,
-    // A channel open to everyone does not make a stranger a member for control-plane decisions.
-    member: Boolean(meta) && isIndividuallyAuthorized(meta, userId, Boolean(isDM), { isAdminUser: admin, isApprovedUser: approved }),
+    // Admitted to this conversation by the one rule (an admin, or an approved user its policy admits).
+    member: Boolean(meta) && isAuthorized(meta, userId, Boolean(isDM), { isAdminUser: admin, isApprovedUser: approved }),
     manager: admin || canManage(meta || {}, { authorId: userId, isAdminUser: admin, isApprovedUser: approved }),
   };
 }

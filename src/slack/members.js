@@ -1,5 +1,5 @@
 // Live Slack conversation membership boundary shared by the Socket Mode lifecycle and Admin API.
-// `allowedUsers` is the explicit per-channel guest override, so every write of that list must be
+// `allowedUsers` is the channel's named-members list, so every write of that list must be
 // constrained to people who are still members of the conversation.
 import {
   getChannelEntry,

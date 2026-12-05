@@ -198,8 +198,7 @@ The call is a web page, so it behaves like a call only as far as the phone's bro
 The same rule as the Dashboard button: an approved user or admin who may post in that
 conversation (channel access policy, membership for private conversations). The call is admitted
 when the link is minted, again at every switch, and the caller is re-checked on every audio
-chunk and on hang-up. A conversation's named guest may open their own Activity page from it, but
-not call: a guest's Call request is refused in words.
+chunk and on hang-up.
 
 The voice sees exactly what you see on your Activity page: **your own conversations**, never
 somebody else's threads. Thread contents are read only for the conversation the call is in. For

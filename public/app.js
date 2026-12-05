@@ -346,9 +346,8 @@ const PROFILE_HELP = {
 // Per-option descriptions for the two access dropdowns (shown live under each, like the profile help).
 const ACCESS_HELP = {
   approved: "Anyone on the org's approved list who is a member of this channel can talk to the bot here. (Default.)",
-  admins: "Only gateway admins can talk to the bot in this channel — everyone else is ignored.",
-  none: "Locked — nobody can use the bot here until you add them by name in the Users tab (Allowed users).",
-  everyone: "Everyone who is a member of this channel can talk to the bot — people the gateway never approved and members from outside your organization included. Admin powers, personal accounts and SSH still need an approved user.",
+  admins: "Only gateway admins can talk to the bot in this channel, plus the approved users ticked under Named members below.",
+  none: "Locked — nobody can use the bot here, admins included, until you tick them under Named members below. Only admins and approved users can be named. Switching from Approved members clears the approved users from that list, so save the switch first and then tick who stays.",
 };
 const MANAGE_HELP = {
   admins: "Only gateway admins can edit the Slack Access page. Other authorized users can edit the ordinary Settings tabs. (Default.)",
@@ -2205,7 +2204,7 @@ function renderChannelDetail(ch) {
   card.addEventListener("input", onEdit);
   card.addEventListener("change", onEdit);
 
-  // Guest users checklist — live membership for this conversation only. Never fall back to the
+  // Named members checklist — live membership for this conversation only. Never fall back to the
   // org-wide USERS directory: a failed roster read must preserve saved grants, not expose unrelated
   // people or accidentally clear the list on an unrelated channel save.
   const usersBox = card.querySelector(".ch-users");
@@ -2216,7 +2215,7 @@ function renderChannelDetail(ch) {
   usersBox.classList.add("empty");
   const platformName = ch.platformLabel || "";
   usersBox.textContent = channelGuestLoadingText(platformName);
-  card.querySelector(".ch-users-help").textContent = `Only current human members of this ${platformName ? `${platformName} ` : ""}conversation are shown, including external guests.`;
+  card.querySelector(".ch-users-help").textContent = `Only current human members of this ${platformName ? `${platformName} ` : ""}conversation are shown. A ticked admin or approved user can use the bot here whatever the setting above; someone who is not an approved user cannot be named.`;
   const usersNotes = card.querySelector(".ch-users-notes");
   loadChannelGuestRoster(api, ch.channelId)
     .then(({ items, notes }) => {
@@ -2230,7 +2229,7 @@ function renderChannelDetail(ch) {
     .catch((error) => {
       if (!usersBox.isConnected) return;
       usersBox.classList.add("empty");
-      usersBox.textContent = `Guest list unavailable — saved grants are preserved. ${error.message}`;
+      usersBox.textContent = `Member list unavailable — the saved named members are preserved. ${error.message}`;
       usersBox.dataset.ready = "";
     });
 
@@ -2322,7 +2321,8 @@ function renderChannelDetail(ch) {
   // Access: who can USE + who can MANAGE, each with a live description of the selected option.
   const accessSel = card.querySelector(".ch-access");
   const accessHelp = card.querySelector(".ch-access-help");
-  accessSel.value = meta.access || "approved";
+  // A record stored with the retired "everyone" mode reads as "approved".
+  accessSel.value = ["admins", "none"].includes(meta.access) ? meta.access : "approved";
   const applyAccessUI = () => { accessHelp.textContent = ACCESS_HELP[accessSel.value] || ""; };
   applyAccessUI();
   accessSel.addEventListener("change", applyAccessUI);
@@ -2733,7 +2733,7 @@ function renderChannelDetail(ch) {
       if (acceptedGuests) {
         const accepted = new Set(acceptedGuests);
         for (const input of usersBox.querySelectorAll('input[type="checkbox"]')) {
-          input.checked = input.dataset.inherited === "1" || accepted.has(input.value);
+          input.checked = accepted.has(input.value);
         }
       }
       usersBox.dataset.changed = "";
@@ -4685,7 +4685,7 @@ function bindSettings() {
     const saved = document.getElementById("reset-access-saved");
     const ok = await confirmDialog({
       title: "Reset access on every channel?",
-      body: "Who-can-use resets to the org default access policy; who-can-manage resets to org admins only; custom guest & manager lists are cleared. Capability profiles, skills, connectors and tokens are left untouched. This can't be undone.",
+      body: "Who-can-use resets to the org default access policy; who-can-manage resets to org admins only; named-member & manager lists are cleared. Capability profiles, skills, connectors and tokens are left untouched. This can't be undone.",
       confirmLabel: "Reset all",
       danger: true,
     });

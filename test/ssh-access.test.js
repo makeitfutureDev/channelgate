@@ -377,13 +377,14 @@ test("tools: registered names, permission list and control-plane gates line up",
   assert.equal(await automatic(DEV, { sshUsers: [DEV] }), null, "already granted: nothing to approve");
   assert.match(await automatic(DEV, { manageAccess: "custom", managers: [ADMIN] }), /^Give Apps SSH access/, "a member who is not listed");
   assert.match(await automatic(DEV, { isDM: true, dmUserId: ADMIN }), /^Give Apps SSH access/, "someone else's direct message");
-  assert.match(await automatic(OUTSIDER, { manageAccess: "members", allowedUsers: [OUTSIDER] }), /^Give Nobody SSH access/, "a named guest is never a manager");
+  assert.match(await automatic(OUTSIDER, { manageAccess: "members", allowedUsers: [OUTSIDER] }), /^Give Nobody SSH access/, "a person who is not approved is never a manager");
   // A request that would need a card but could never be applied says why, and posts no card.
   const problem = async (createdBy, meta) => buildControlPlane({ loadMeta: async () => meta, principalTrusted: true, createdBy }).get("grant_channel_ssh").precheck({});
   assert.match(await problem(DEV, null), /isn't set up yet/);
   assert.match(await problem(OUTSIDER, {}), /not allowed in this channel/);
-  assert.match(await problem(OUTSIDER, { access: "everyone" }), /not allowed in this channel/, "an open channel admits strangers to talk, never to a shell");
-  assert.equal(await problem(OUTSIDER, { allowedUsers: [OUTSIDER] }), "", "a named guest may ask");
+  assert.match(await problem(OUTSIDER, { access: "everyone" }), /not allowed in this channel/, "a stored \"everyone\" reads as approved: a stranger is not admitted");
+  assert.match(await problem(OUTSIDER, { allowedUsers: [OUTSIDER] }), /not allowed in this channel/, "a place on the list admits nobody who is not an approved user");
+  assert.equal(await problem(DEV, { access: "none", allowedUsers: [DEV] }), "", "a named approved user of a locked channel may ask");
   assert.equal(await problem(ADMIN, {}), "", "an automatic grant posts no card and keeps the tool's own answers");
   assert.equal(await plane.get("grant_channel_ssh").precheck({ user: ADMIN }), "", "a grant for another person is the tool's own check");
   assert.equal(plane.has("show_channel_ssh"), false, "reads carry no approval card");
@@ -493,18 +494,20 @@ test("tools: a non-manager's own grant is applied only once a manager approved i
   assert.match(reply(await dev.get("show_channel_ssh")({})), /granted but have no key registered/);
 });
 
-test("tools: named guests can register and self-grant only while admitted; revoked access and API identities cannot self-grant", async () => {
+test("tools: a named member of a locked channel can register and self-grant only while admitted; a listed person who is not approved, revoked access and API identities cannot", async () => {
   const original = await getChannelMeta(entry.slug);
   try {
     const outsider = toolsFor(OUTSIDER);
     assert.match(reply(await outsider.get("grant_channel_ssh")({})), /not allowed in this channel/);
-    await saveChannelMeta(entry.slug, { ...original, allowedUsers: [OUTSIDER] });
+    // A place on the channel's list admits nobody who is not an approved user.
+    await saveChannelMeta(entry.slug, { ...original, access: "none", allowedUsers: [OUTSIDER] });
+    assert.match(reply(await outsider.get("add_my_ssh_key")({ public_key: ECDSA })), /Only a user allowed in this channel/);
+    assert.match(reply(await outsider.get("grant_channel_ssh")({})), /not allowed in this channel/);
+    // Once an admin approved them as a user, the locked channel that names them admits them.
+    await setUser(OUTSIDER, { approved: true });
     assert.match(reply(await outsider.get("add_my_ssh_key")({ public_key: ECDSA })), /Registered your ECDSA key/);
-    // A named guest may ask; the grant itself waits for a manager, in a member-managed channel too.
+    // They may ask; the grant itself waits for a manager.
     assert.match(reply(await outsider.get("grant_channel_ssh")({})), NEEDS_MANAGER);
-    await saveChannelMeta(entry.slug, { ...(await getChannelMeta(entry.slug)), manageAccess: "members" });
-    assert.match(reply(await outsider.get("grant_channel_ssh")({})), NEEDS_MANAGER);
-    await saveChannelMeta(entry.slug, { ...(await getChannelMeta(entry.slug)), manageAccess: "admins" });
     assert.ok(!((await getChannelMeta(entry.slug)).sshUsers || []).includes(OUTSIDER));
     assert.match(reply(await approvedToolsFor(OUTSIDER).get("grant_channel_ssh")({})), /may now SSH/);
     assert.ok((await getChannelMeta(entry.slug)).sshUsers.includes(OUTSIDER));
@@ -522,6 +525,7 @@ test("tools: named guests can register and self-grant only while admitted; revok
     assert.match(reply(await tools.get("add_my_ssh_key")({ public_key: ECDSA })), /Only a user allowed/);
     await access.removeSshKey(OUTSIDER, ECDSA_FP);
   } finally {
+    await setUser(OUTSIDER, { approved: false });
     await saveChannelMeta(entry.slug, original);
   }
 });

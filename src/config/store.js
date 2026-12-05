@@ -28,7 +28,7 @@ import { isRetiredEngineId } from "../engines/retired.js";
 import { coherentLicensePool } from "../engines/registry.js";
 import { emitConfigChange } from "./change-events.js";
 import { DEFAULT_PLATFORM, isPlatformId, platformFolderNames } from "../platforms/registry.js";
-import { channelSettingsDefaults } from "./channel-settings.ts";
+import { channelAccessOf, channelSettingsDefaults } from "./channel-settings.ts";
 import { createWorkspaceProjectionReader, workspaceProjection, workspaceSetup, WORKSPACE_FIELDS } from "./workspace-links.js";
 const PLATFORM_FOLDER_NAMES = new Set(platformFolderNames());
 
@@ -48,6 +48,10 @@ function stripRetiredChannelFields(meta) {
   if (Object.hasOwn(record, "nudges")) {
     const { nudges: _retired, ...rest } = record;
     record = rest;
+  }
+  // The retired "everyone" access mode reads, and is rewritten, as "approved" (channelAccessOf).
+  if (Object.hasOwn(record, "access") && record.access !== channelAccessOf(record)) {
+    record = { ...record, access: channelAccessOf(record) };
   }
   if (isRetiredEngineId(record.engine)) {
     const { engine: _engine, model: _model, effort: _effort, ...rest } = record;
@@ -124,6 +128,14 @@ export async function isAdmin(userId) {
 // clicked, approved or signed in, where the API principal can never appear and must never count.
 export async function isAdminPrincipal(userId) {
   return isApiPrincipal(userId) || (await isAdmin(userId));
+}
+
+// The record change of a person approved (or un-approved) BY A PERSON: the admin dashboard's
+// Users page and the admin-only "Approve as a ChannelGate user?" card write exactly this through
+// setUser, so the two can never drift. A manual decision also switches domain auto-approval off
+// for someone un-approved, and clears the mark of an earlier automatic approval.
+export function manualApprovalPatch(approved) {
+  return { approved: Boolean(approved), autoApprovalBlocked: !approved, approvalSource: "manual", approvalDomain: "" };
 }
 
 // Approved = on the approved-users list. Admins are implicitly approved.

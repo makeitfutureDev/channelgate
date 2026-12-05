@@ -84,7 +84,9 @@ for (const platform of ["googlechat", "msteams"]) {
   });
 }
 
-const scope = { slug: "flow", threadKey: "thread", actorId: "flow-user", isDM: false, meta: { allowedUsers: ["flow-user"] } };
+// Admitted as an approved user: a place on a channel's list admits nobody else.
+await setUser("flow-user", { approved: true });
+const scope = { slug: "flow", threadKey: "thread", actorId: "flow-user", isDM: false, meta: {} };
 const facts = { channelId: "C_FLOW", authorId: "flow-user", slug: "flow", sessionKey: "thread", taskKind: "interactive" };
 type Answer = { content: string };
 // A surface that records what the shared lifecycle asked of it.

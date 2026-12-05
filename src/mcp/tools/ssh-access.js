@@ -6,7 +6,7 @@
 // actual attach; nothing here can open a session.
 import { z } from "zod";
 import { getUser, patchChannelMeta, isAdmin, isApproved } from "../../config/store.js";
-import { isIndividuallyAuthorized } from "../../gateway/modes.js";
+import { isAuthorized } from "../../gateway/modes.js";
 import { logChannelPolicyChange } from "../../config/channel-audit.js";
 import { getContainerRuntime } from "../../config/settings.js";
 import { logEvent } from "../../util/logger.js";
@@ -30,12 +30,12 @@ export function register(server, ctx) {
   // A saved call a manager approved on its card (server.js's control-plane invoker): the only way
   // a non-manager's own grant is applied.
   const approvedBy = ctx.origin === "approval" ? String(ctx.approvedBy || "") : "";
-  // SSH hands over the channel's whole runtime, so it needs an INDIVIDUAL admission: an admin, an
-  // approved member the policy admits, or a named guest. A channel open to everyone does not count.
+  // SSH hands over the channel's whole runtime, so the author must be admitted here by the one
+  // rule: an admin, or an approved user the channel's policy admits.
   const admittedAuthor = async () => {
     if (!principalTrusted || !createdBy || !(await requireChannelAccess())) return false;
     const meta = await loadMeta();
-    return Boolean(meta) && isIndividuallyAuthorized(meta, createdBy, Boolean(meta.isDM), {
+    return Boolean(meta) && isAuthorized(meta, createdBy, Boolean(meta.isDM), {
       isAdminUser: await isAdmin(createdBy), isApprovedUser: await isApproved(createdBy),
     });
   };

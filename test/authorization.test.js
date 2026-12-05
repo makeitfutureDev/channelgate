@@ -1,9 +1,10 @@
 // The full "who may talk" matrix against the real isAuthorized (the 2026-08 restructure notes (internal repo) Phase 0).
 // This is the product's stated authorization contract from AGENTS.md: admins and approved users
-// may talk in channels and DMs; unknown users are denied everywhere INCLUDING DMs; the only
-// exception is an explicit per-channel guest grant (meta.allowedUsers), which never applies to
-// DMs. Channel access policy: "approved" (default) | "admins" | "none" — "none" is dormant, only
-// the guest grant gets in, even for admins.
+// may talk in channels and DMs; anyone else is denied everywhere INCLUDING DMs, with no
+// exception: there is no per-channel guest and no "everyone" mode. A channel's named members
+// (meta.allowedUsers) let an admin or approved user into a restricted channel and admit nobody
+// else; the list never applies to DMs. Channel access policy: "approved" (default) | "admins" |
+// "none" — "none" is locked, only its named members get in, even among admins.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -63,29 +64,47 @@ test("channel, none policy: dormant — denies everyone including admins", () =>
   assert.equal(isAuthorized(meta, "U1", false, UNKNOWN), false);
 });
 
-test("channel guest grant: allowedUsers admits an otherwise-unknown user, in channels only", () => {
-  const meta = { allowedUsers: ["UGUEST"] };
-  assert.equal(isAuthorized(meta, "UGUEST", false, UNKNOWN), true);
-  // The grant is per-user, not per-channel-open.
-  assert.equal(isAuthorized(meta, "UOTHER", false, UNKNOWN), false);
-});
-
-test("channel guest grant overrides every access policy — the manual escape hatch", () => {
-  for (const access of ["approved", "admins", "none"]) {
-    const meta = { access, allowedUsers: ["UGUEST"] };
-    assert.equal(isAuthorized(meta, "UGUEST", false, UNKNOWN), true, `access=${access}`);
+test("one kind of user: a person who is not approved is refused everywhere, named on a list or not", () => {
+  for (const access of [undefined, "approved", "admins", "none", "everyone", "bogus"]) {
+    for (const lists of [{}, { allowedUsers: ["UGUEST"] }, { allowedUsers: ["UGUEST"], managers: ["UGUEST"], manageAccess: "custom" }]) {
+      const meta = { ...(access ? { access } : {}), ...lists };
+      assert.equal(isAuthorized(meta, "UGUEST", false, UNKNOWN), false, `channel access=${access} ${JSON.stringify(lists)}`);
+      assert.equal(isAuthorized(meta, "UGUEST", true, UNKNOWN), false, `DM access=${access}`);
+      assert.equal(isAuthorized(meta, "UGUEST", false), false, "no roles handed in is nobody");
+    }
   }
-  // Under "none" the grant is the ONLY way in — an admin without a grant stays out, an admin
-  // listed in allowedUsers gets in.
-  const dormant = { access: "none", allowedUsers: ["UADMIN"] };
-  assert.equal(isAuthorized(dormant, "UADMIN", false, ADMIN), true);
-  assert.equal(isAuthorized(dormant, "UOTHER", false, ADMIN), false);
 });
 
-test("guest grant requires a real array membership — malformed allowedUsers never admits", () => {
-  assert.equal(isAuthorized({ allowedUsers: "UGUEST" }, "UGUEST", false, UNKNOWN), false);
-  assert.equal(isAuthorized({ allowedUsers: null }, "UGUEST", false, UNKNOWN), false);
-  assert.equal(isAuthorized({ allowedUsers: [] }, "UGUEST", false, UNKNOWN), false);
+test("the retired \"everyone\" mode reads as \"approved\": approved users and admins, nobody else", () => {
+  const open = { access: "everyone" };
+  assert.equal(isAuthorized(open, "U1", false, APPROVED), true);
+  assert.equal(isAuthorized(open, "U1", false, ADMIN), true);
+  assert.equal(isAuthorized(open, "stranger@else.example", false, UNKNOWN), false);
+  assert.equal(isAuthorized(open, "gchat:users/9", false, UNKNOWN), false);
+  assert.equal(isAuthorized({ ...open, excludedUsers: ["U1"] }, "U1", false, APPROVED), false, "an exclusion applies as under approved");
+  assert.match(authorizationDenialReason(open, false), /not approved to use ChannelGate/);
+});
+
+test("named members: the list lets an admin or approved user into a restricted channel, whatever its policy", () => {
+  for (const access of ["approved", "admins", "none"]) {
+    const meta = { access, allowedUsers: ["UNAMED"] };
+    assert.equal(isAuthorized(meta, "UNAMED", false, APPROVED), true, `access=${access}`);
+    assert.equal(isAuthorized(meta, "UNAMED", false, ADMIN), true, `access=${access}`);
+  }
+  // Naming is per person.
+  assert.equal(isAuthorized({ access: "admins", allowedUsers: ["UNAMED"] }, "UOTHER", false, APPROVED), false);
+  assert.equal(isAuthorized({ access: "none", allowedUsers: ["UNAMED"] }, "UOTHER", false, APPROVED), false);
+  // Under "none" the list is the ONLY way in — an admin who is not named stays out, a named one
+  // gets in.
+  const locked = { access: "none", allowedUsers: ["UADMIN"] };
+  assert.equal(isAuthorized(locked, "UADMIN", false, ADMIN), true);
+  assert.equal(isAuthorized(locked, "UOTHER", false, ADMIN), false);
+});
+
+test("named members need a real array membership — a malformed list never admits", () => {
+  assert.equal(isAuthorized({ access: "none", allowedUsers: "UNAMED" }, "UNAMED", false, APPROVED), false);
+  assert.equal(isAuthorized({ access: "none", allowedUsers: null }, "UNAMED", false, APPROVED), false);
+  assert.equal(isAuthorized({ access: "none", allowedUsers: [] }, "UNAMED", false, APPROVED), false);
 });
 
 // ── The paired boundary: "who may talk" (isAuthorized) vs "who may change settings" (canManage).
@@ -98,11 +117,11 @@ test("talk vs manage: an approved user may talk but not manage under default pol
   assert.equal(canManage({}, { authorId: "U1", ...APPROVED }), false);
 });
 
-test("talk vs manage: a guest grant admits speech, never management", () => {
+test("talk vs manage: a listed person who is not approved neither talks nor manages", () => {
   const meta = { allowedUsers: ["UGUEST"] };
-  assert.equal(isAuthorized(meta, "UGUEST", false, UNKNOWN), true);
+  assert.equal(isAuthorized(meta, "UGUEST", false, UNKNOWN), false);
   assert.equal(canManage(meta, { authorId: "UGUEST", ...UNKNOWN }), false);
-  // Not even when manageAccess is relaxed to members — the guest is not APPROVED.
+  // Not even when manageAccess is relaxed to members — the person is not APPROVED.
   assert.equal(canManage({ ...meta, manageAccess: "members" }, { authorId: "UGUEST", ...UNKNOWN }), false);
 });
 
@@ -115,7 +134,7 @@ test("talk vs manage: an admin in a dormant (none) channel cannot talk yet still
 test("denial reasons distinguish channel restrictions from deployment approval", () => {
   for (const [meta, role, expected] of [
     [{ access: "admins" }, APPROVED, /restricted to admins/],
-    [{ access: "none" }, ADMIN_AND_APPROVED, /restricted to named users/],
+    [{ access: "none" }, ADMIN_AND_APPROVED, /restricted to named members/],
     [{}, UNKNOWN, /not approved to use ChannelGate/],
     [{ access: "approved" }, UNKNOWN, /not approved to use ChannelGate/],
   ]) {
@@ -139,8 +158,8 @@ test("a per-channel exclusion refuses an approved member there, never an admin, 
   assert.equal(isAuthorized(meta, "U_IN", false, { isApprovedUser: true }), true);
   assert.equal(isAuthorized(meta, "U_OUT", false, { isAdminUser: true }), true, "admins cannot be excluded");
   assert.equal(isAuthorized(meta, "U_OUT", true, { isApprovedUser: true }), true, "a DM has no exclusion list");
-  // The exclusion wins over a stale guest grant for the same person.
-  assert.equal(isAuthorized({ ...meta, allowedUsers: ["U_OUT"] }, "U_OUT", false, {}), false);
+  // The exclusion wins over a place on the named-members list for the same person.
+  assert.equal(isAuthorized({ ...meta, allowedUsers: ["U_OUT"] }, "U_OUT", false, { isApprovedUser: true }), false);
   // A malformed list is ignored rather than trusted.
   assert.equal(isAuthorized({ access: "approved", excludedUsers: "U_OUT" }, "U_OUT", false, { isApprovedUser: true }), true);
 });
@@ -153,7 +172,7 @@ test("linked workspace authorization uses the source DM flag rather than the inb
   ]) {
     const meta = { ...source, access: "none", allowedUsers: ["UGUEST"], excludedUsers: ["UAPPROVED"] };
     assert.equal(isAuthorized(meta, "UAPPROVED", false, APPROVED), true, "source DMs ignore per-channel exclusions");
-    assert.equal(isAuthorized(meta, "UGUEST", false, UNKNOWN), false, "source DMs cannot inherit a channel guest escape hatch");
+    assert.equal(isAuthorized(meta, "UGUEST", false, UNKNOWN), false, "a person who is not approved is refused in a source DM too");
     assert.match(authorizationDenialReason(meta, false), /not approved to use ChannelGate/);
   }
   for (const source of [
@@ -164,10 +183,11 @@ test("linked workspace authorization uses the source DM flag rather than the inb
     const meta = { ...source, access: "admins", excludedUsers: ["UAPPROVED"] };
     assert.equal(isAuthorized(meta, "UAPPROVED", true, APPROVED), false, "source channel exclusions apply even through a DM-shaped execution surface");
     assert.match(authorizationDenialReason(meta, true), /restricted to admins/);
-    assert.equal(isAuthorized({ ...meta, access: "none", allowedUsers: ["UGUEST"] }, "UGUEST", true, UNKNOWN), true);
-    assert.match(authorizationDenialReason({ ...meta, access: "none" }, true), /restricted to named users/);
+    assert.equal(isAuthorized({ ...meta, access: "none", allowedUsers: ["UNAMED"] }, "UNAMED", true, APPROVED), true, "the source channel's named members apply through a DM-shaped surface");
+    assert.equal(isAuthorized({ ...meta, access: "none", allowedUsers: ["UGUEST"] }, "UGUEST", true, UNKNOWN), false);
+    assert.match(authorizationDenialReason({ ...meta, access: "none" }, true), /restricted to named members/);
   }
   const conflicting = { workspaceLink: { isDM: false }, workspacePolicyIsDM: true, access: "none" };
   assert.equal(isAuthorized(conflicting, "UADMIN", true, ADMIN), false, "an explicit workspace link takes precedence over the policy hint");
-  assert.match(authorizationDenialReason(conflicting, true), /restricted to named users/);
+  assert.match(authorizationDenialReason(conflicting, true), /restricted to named members/);
 });

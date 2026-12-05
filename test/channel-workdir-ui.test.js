@@ -17,7 +17,7 @@ const slice = (start, end) => {
 };
 const setup = [
   slice('  const manageSel = card.querySelector(".ch-manage");', '  card.querySelector(".ch-memory").checked'),
-  slice('  const savebar = card.querySelector(".detail-savebar");', "  // Guest users checklist"),
+  slice('  const savebar = card.querySelector(".detail-savebar");', "  // Named members checklist"),
   slice('  const workdirInput = card.querySelector(".ch-workdir");', '  card.querySelector(".ch-syncdrive").value'),
   slice('  savebar.querySelector(".save-channel").addEventListener', "  // Discard: re-render the detail"),
 ].join("\n");

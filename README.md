@@ -34,7 +34,7 @@ Formerly Claude Gateway for Slack.
 | --- | --- |
 | Put AI to work where decisions happen | Claude Code and Codex in chat threads, with file access, code execution and connected tools according to the channel's permissions. |
 | Keep project work organized | A container, working folder, conversation history and persistent memory for each channel or DM, with separate sessions per thread. |
-| Control access to tools and accounts | Approved users and channel guests, selectable permissions, MCP grants, and separate personal and shared connector identities. |
+| Control access to tools and accounts | Approved users only, per-channel access settings, selectable permissions, MCP grants, and separate personal and shared connector identities. |
 | Turn repeated requests into automation | Reusable skills, scheduled agent runs, reminders, follow-ups and background work that reports to the originating conversation. |
 | Operate and inspect the deployment | A built-in admin UI, usage and cost reporting, audit history, backups and verified updates on infrastructure you control. |
 
@@ -67,8 +67,9 @@ prerequisite and run `npm run build:image` before sending the first prompt.
    `connections:write`, install the app, and copy its bot token and signing secret.
 3. Paste those three values into **Settings → Save & connect**. The connection applies live.
 4. In **Users**, approve the people who may talk to the bot. In **Channels**, configure the working
-   folder, permissions, MCP connections and skills. Choose whether a channel admits approved members, admins only or nobody by default;
-   explicit channel guest grants admit additional users. DMs require approval or admin status.
+   folder, permissions, MCP connections and skills. Choose whether a channel admits approved members, admins only or only its named members.
+   Only approved users and admins ever talk to the bot, in channels and DMs alike; when someone who is not
+   approved writes to it in a channel, admins get a card to approve them as a user.
 5. DM the bot, or invite it to a channel and mention it: `@channelgate summarize the files in this folder`.
 
 For a shared deployment, follow the [first team workflow checklist](./INSTALL.md#set-up-a-first-team-workflow)
@@ -139,8 +140,9 @@ catalog, including edge cases and links to regression coverage.
   the channel's Admin label and writable container tools do not establish that permission.
 - **Approval controls:** interactive approvals and automatic review apply according to mode;
   tool permissions remain separate from the container's filesystem boundary.
-- **User and guest access:** select approved-member access, admins only or locked access,
-  with separate use/manage controls and channel guest grants. DMs require admin or approved status.
+- **User access:** one kind of user. Select approved-member access, admins only or locked access
+  per channel, with separate use/manage controls and named members. Channels and DMs alike require
+  admin or approved status; an admin approves a new person from a card in the channel or on the Users page.
 - **Scoped MCP access:** grant external tool servers per channel and select optional engine
   integrations. Composio is per channel (`composio-agent`) and per person (`composio-user`).
 - **Channel environment secrets:** configure credentials for tools such as provider CLIs through
@@ -330,8 +332,8 @@ background and scheduled engine run uses the same runtime boundary.
    file is still shared with its containers while sessions stay per channel. Channel environment
    secrets have no reveal endpoint, but an agent can use whatever it is given; masking and
    redaction are not a vault.
-4. **Authorization is checked before a run.** Channel use/manage policies and guest grants are
-   enforced; unknown users without a guest grant are denied, and DMs require approval or admin status. Admin bypass needs an admin author and Admin mode. API callers cannot
+4. **Authorization is checked before a run.** Channel use/manage policies are
+   enforced; anyone who is not an approved user or an admin is denied everywhere, DMs included. Admin bypass needs an admin author and Admin mode. API callers cannot
    claim personal connector identities or widen a channel's durable tool permissions.
 5. **Self-hosted storage still uses external AI services.** Configuration, sessions, work files,
    usage and audit records are local. Prompt/context goes to the selected model provider; enabled

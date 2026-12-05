@@ -46,6 +46,12 @@ export function approvalActionKey(action = {}) {
     // One card per person per channel, whichever thread they wrote in.
     exact.threadKey = "";
   }
+  if (action.kind === "user_approval") {
+    // One card per PERSON across the whole gateway, whichever conversation they wrote in.
+    exact.channelId = "";
+    exact.slug = "";
+    exact.threadKey = "";
+  }
   if (action.kind === "channel_instructions") {
     exact.text = String(action.text || "");
     exact.mode = String(action.mode || "");

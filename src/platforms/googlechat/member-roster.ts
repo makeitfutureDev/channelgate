@@ -71,7 +71,7 @@ export function createGoogleChatMemberRoster({ api, toSpace, loadUsers = default
           if (!GROUP_RE.test(group)) continue;
           groups += 1;
           members.push({ id: group, name: "Google Group", kind: "group", selectable: false,
-            note: "Google Group — the app cannot list its people, so it cannot be granted guest access" });
+            note: "Google Group — the app cannot list its people, so it cannot be named as a member here" });
           continue;
         }
         const member = membership?.member || {};

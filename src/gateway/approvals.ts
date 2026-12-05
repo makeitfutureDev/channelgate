@@ -18,7 +18,7 @@ import { isAdminAuthorNow } from "./principal.ts";
 import { effectiveMeta } from "./run.js";
 import { postureAutoApproves, postureAllowsRememberedApproval } from "./approval-posture.ts";
 import { permissionRequestedDirectly } from "./direct-permission-requests.ts";
-import { canManage, isApiPrincipal, isAgentPrincipal, isAuthorized, isIndividuallyAuthorized } from "./modes.js";
+import { canManage, isApiPrincipal, isAgentPrincipal, isAuthorized } from "./modes.js";
 import { CONTROL_PLANE_ACTION, splitControlPlaneSecrets, stashControlPlaneSecrets } from "./control-plane-approvals.js";
 import { toolTarget } from "../engines/stream.js";
 import {
@@ -41,6 +41,7 @@ import { postPrivately } from "../platforms/notify.js";
 import { slackThreadFor } from "../platforms/thread-keys.ts";
 import { INSTRUCTION_ACTION } from "./instruction-approvals.js";
 import { CHANNEL_ACCESS_ACTION } from "./channel-access-approvals.js";
+import { USER_APPROVAL_ACTION } from "./user-approval-requests.ts";
 import { isChannelWorker } from "./egress-hosts.js";
 import { SECRET_HOST_ACTION } from "./secret-host-approvals.js";
 
@@ -382,7 +383,7 @@ export async function requestApproval(
   const delivery = approvalDeliveryFor(channelId);
   const client: CardClient | null = delivery ? { approvalDelivery: delivery } : adapter.capabilities.richCards === "block-kit" ? ((slack?.getClient?.() || cardRenderer?.client()) as CardClient | null) : null;
   const cardThread = (key: string | undefined) => delivery ? key : slackThreadFor(key);
-  const durable = (["background_shell", INSTRUCTION_ACTION, SECRET_HOST_ACTION, CONTROL_PLANE_ACTION, "thread_forks", CHANNEL_ACCESS_ACTION] as unknown[]).includes(durableAction?.kind);
+  const durable = (["background_shell", INSTRUCTION_ACTION, SECRET_HOST_ACTION, CONTROL_PLANE_ACTION, "thread_forks", CHANNEL_ACCESS_ACTION, USER_APPROVAL_ACTION] as unknown[]).includes(durableAction?.kind);
   if (durableAction && !durable) return { allow: false, reason: "unsupported durable approval action" };
   // A saved control-plane call never persists an argument that is a secret (a peer gateway's
   // token): it is held in daemon memory under the approval id until the click.
@@ -791,17 +792,16 @@ export async function canResolveApproval(entry: ApprovalEntry, clicker: string |
   const clickerIsApproved = await isApproved(clicker);
   const m = await getChannelMeta(entry.slug).catch(() => null);
   const roles = { isAdminUser: clickerIsAdmin, isApprovedUser: clickerIsApproved };
-  // Someone admitted only because the channel is open to everyone may answer their OWN untiered
-  // request (the tool prompt of the run they started), never decide for anyone else.
-  const openOnly = Boolean(m) && isAuthorized(m, clicker, Boolean(m.isDM), roles) && !isIndividuallyAuthorized(m, clicker, Boolean(m.isDM), roles);
+  // Making a person a ChannelGate user is an organization admin's decision in BOTH directions:
+  // a member's Deny would start the person's cooling-off period for the whole gateway.
+  const adminOnly = entry.action?.kind === USER_APPROVAL_ACTION;
   const allowed =
     clickerIsAdmin ||
-    (m ? isIndividuallyAuthorized(m, clicker, Boolean(m.isDM), roles) : false) ||
-    (openOnly && !entry.requiredTier && Boolean(clicker) && clicker === entry.authorId);
+    (!adminOnly && (m ? isAuthorized(m, clicker, Boolean(m.isDM), roles) : false));
   // The gated action's authority tier. Being eligible to click is NOT the same as being allowed
   // to APPROVE: an admin-tier control-plane change (or an unsandboxed shell job) must get its
   // human factor from someone who could have authorized the action themselves — never from a
-  // bystander member or per-channel guest, and never via the author's own click.
+  // bystander member, and never via the author's own click.
   const tier = entry.requiredTier || "";
   const clickerCanManage = clickerIsAdmin || canManage(m || {}, { authorId: clicker, isAdminUser: clickerIsAdmin, isApprovedUser: clickerIsApproved });
   const meetsTier =

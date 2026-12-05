@@ -1,6 +1,6 @@
 // Google Chat access to background work: the Cards v2 "Check status" button on a job's started
 // notice, and `/jobs` listing what is running in this conversation. Same gate as Slack's button
-// and Teams': an admin, an approved user, or an explicit guest of THIS conversation; a job is
+// and Teams': an admin or an approved user this conversation admits; a job is
 // reported only for the conversation Google's verified click envelope names, never one the card
 // data names. Every answer is a private message only the clicker (or the /jobs sender) sees.
 import {

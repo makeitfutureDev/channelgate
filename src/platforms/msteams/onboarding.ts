@@ -5,7 +5,7 @@
 // person can already do, and never changes it:
 //   • admins and approved people: what to do here, and where else it works;
 //   • everyone else: that they are not approved yet and how to get approved. Nothing is granted —
-//     not approval, not a guest grant, not a channel.
+//     not approval, not a place on a channel's list, not a channel.
 //
 // Exactly once per person per bot: the claim is a durable row (inbound_events, its own namespace,
 // keyed by the person's Bot Framework id), taken atomically before the post and released again if

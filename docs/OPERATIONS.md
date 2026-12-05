@@ -19,12 +19,7 @@ With the gateway's **Public URL** set to its reachable HTTPS origin, approved us
 dashboard from their own chat system: on Slack **Home → Activity → Open live dashboard**, and on
 Slack, Microsoft Teams and Google Chat the typed `/dashboard` (or `/home`), answered privately.
 A session belongs to the one account that asked and needs that account's chat system connected;
-Slack does not have to be. A person who is not approved but is on a conversation's guest list
-(Settings → Access) and is a current member of it can ask too, from that conversation only
-(`/dashboard` there, or the Dashboard button under a reply): their Activity shows only such
-conversations, their own settings and connections and the automations they created there, and
-ends when the last such grant or membership does. Voice calls, Skills, API tokens, ROI and
-Subscriptions stay with approved users. This is served by the existing daemon and does not
+Slack does not have to be. This is served by the existing daemon and does not
 require administrator login, a new service or Slack OAuth setup. HTTP is accepted only on loopback
 for local development. Forward `/activity/*` to the daemon; preserve Host and Origin, disable
 proxy buffering for `/activity/*/stream`, and allow long-lived SSE connections. The bare
@@ -37,6 +32,40 @@ No thread history or admin credentials are exposed to the frontend. Private memb
 revalidated every snapshot and at least every 15 seconds while connected; transient Slack failures
 hide unverifiable rows. Done/Reopen shares Slack completion/reminder state. Working → Idle means
 the agent finished replying; explicit completion is still required to hide the thread.
+
+## Who may use the agent: one kind of user
+
+Only organization admins and approved users talk to the agent, in channels and direct messages
+alike. A conversation's access setting (**Approved members**, **Admins only**, **Locked — named
+members only**) narrows that and never widens it; its **named members** are admins and approved
+users it admits whatever the setting.
+
+- **Approving a person.** Either on the admin dashboard's Users page, or from the card the
+  gateway posts when a person who is not approved writes to the agent in a channel ("Approve
+  <name> as a ChannelGate user?"). Only an organization admin can decide the card. Both write
+  the same record change; the card also records a `user_approved` event (the request is
+  `user_approval_requested`). One card per person across the gateway; a decline starts a 24-hour
+  cooling-off period for that person. A pending card is also on the dashboard's Approvals page.
+  The card is posted only where approval is what the person lacks: not in a direct message, and
+  not in an admins-only or locked conversation that does not name them. On a chat connection
+  that delivers no card clicks (Google Chat over Pub/Sub) no card can be posted for someone else
+  to decide; approve on the Users page.
+- **Upgrading from a release with channel guests or "Everyone in this channel".** Both are gone.
+  A conversation stored with access `everyone` behaves as **Approved members** from the first
+  start and its record is rewritten on its next save. A person named on a conversation's list who
+  is not an approved user is no longer admitted; nobody is approved by the upgrade. Their next
+  message there posts the approval card (in a conversation open to approved members or one that
+  names them). To see who is affected before or after upgrading, with the daemon's database:
+
+  ```sh
+  # Conversations stored with the retired "everyone" mode
+  sqlite3 ~/.channelgate/gateway.db "SELECT slug FROM channel_meta WHERE json_extract(data,'$.access')='everyone';"
+  # People named on a conversation's list who are not approved users (the former guests)
+  sqlite3 ~/.channelgate/gateway.db "SELECT m.slug, j.value AS person FROM channel_meta m, json_each(m.data,'$.allowedUsers') j LEFT JOIN users u ON u.user_id = j.value WHERE u.user_id IS NULL OR (COALESCE(json_extract(u.data,'$.approved'),0)=0 AND COALESCE(json_extract(u.data,'$.isAdmin'),0)=0);"
+  ```
+
+  Approve the ones who should keep working on the Users page; leave the rest. The lists
+  themselves are not edited by the upgrade, so an approved person stays a named member.
 
 ## Dashboard users, passkeys and recovery
 
@@ -684,7 +713,7 @@ so before each turn the daemon checks a running admin container's masks through
 that need those files (the DR scripts' `config/dr/`, `npm run restore`) run on the host or in a
 `/sudo` thread. The grant does not provide host root access or the host's process namespace.
 
-Non-admin members and guests use a separate project container even when this switch is on.
+Non-admin members use a separate project container even when this switch is on.
 They keep Worker with the channel's Auto/Lean options and cannot read outside the declared
 project mounts. The daemon checks the author's current admin role at each spawn, including
 background work; revocation removes the grant on the next resolved run. Memory reviews always

@@ -65,8 +65,8 @@ import {
   resolveMakeToolboxUpdate,
 } from "../../gateway/make-toolbox.js";
 import { withChannelMembershipLock } from "../../slack/members.js";
-// The live people of a conversation, on every chat system, through its connector (guest picker +
-// grant validation). Never the organization-wide user list.
+// The live people of a conversation, on every chat system, through its connector (the named-members
+// picker and its validation). Never the organization-wide user list.
 import { conversationGuestIds, conversationMemberRoster } from "../../platforms/member-roster.ts";
 import { liveConnector } from "../../platforms/live.js";
 import { platformOfConversation } from "../../platforms/ids.js";
@@ -701,7 +701,7 @@ export function createChannelsRouter({
   });
 
   // Reset every channel's ACCESS to the org defaults: who-can-use → the org default access policy,
-  // who-can-manage → org admins only, custom manager + guest lists cleared. Capability profile,
+  // who-can-manage → org admins only, custom manager + named-member lists cleared. Capability profile,
   // skills, connectors and tokens are deliberately left untouched (this is an access reset only).
   // Destructive → the UI confirms first; audit-logged. DMs are skipped (governed by user approval).
   router.post("/channels/reset-access", async (_req, res, next) => {

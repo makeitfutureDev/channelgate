@@ -19,8 +19,9 @@ test("guest options load only from the selected channel's encoded member endpoin
   };
 
   assert.deepEqual(await loadChannelGuestOptions(request, "C/SELECTED"), [
-    { value: "U_INTERNAL", label: "Internal Person (U_INTERNAL) · admin", inherited: true, locked: true },
-    { value: "U_EXTERNAL", label: "External Person (U_EXTERNAL) · external", inherited: false, locked: false },
+    // An admin or approved user can be named; a person who is not an approved user cannot.
+    { value: "U_INTERNAL", label: "Internal Person (U_INTERNAL) · admin", locked: false },
+    { value: "U_EXTERNAL", label: "External Person (U_EXTERNAL) · not an approved user (an admin approves users first) · external", locked: true },
   ]);
   assert.deepEqual(paths, ["/api/channels/C%2FSELECTED/members"]);
 });

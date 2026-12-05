@@ -913,14 +913,14 @@ function diagnosticsPage(snapshot) {
 
 // ── Access ───────────────────────────────────────────────────────────────────────────────────
 // Who may use and manage the conversation, then the PEOPLE with a setting of their own here —
-// guests, excluded members, named managers — and a people search (Slack's own users_select) to
+// named members, excluded members, named managers — and a people search (Slack's own users_select) to
 // reach anyone else. Everyone the policy admits needs no row, so the list stays short in any size
 // of channel and costs no Slack API call to draw. Each person is one section with a checkboxes
 // accessory (Use, plus Manage when the channel names its managers), so a tick saves on its own.
 export const ACCESS_PEOPLE_LIMIT = 60;
 
 function memberRow(member, { canEditAccess, named }) {
-  const role = member.isAdmin ? "admin" : member.excluded ? "excluded here" : member.guest ? "guest here" : member.approved ? "approved" : "not approved";
+  const role = member.isAdmin ? "admin" : member.excluded ? "excluded here" : member.guest ? "named here" : member.approved ? "approved" : "not approved";
   const text = `<@${escapeMrkdwn(member.id)}>  _${role}_`;
   if (member.isAdmin) return { type: "section", text: mrkdwn(`${text} · always`) };
   if (!canEditAccess) return { type: "section", text: mrkdwn(`${text} · ${member.use ? "✅ can use" : "—"}${named && member.manage ? " · manages" : ""}`) };

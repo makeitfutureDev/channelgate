@@ -145,7 +145,7 @@ test('a real mention is answered once; non-triggers, bots, stale messages and DM
   } finally { await dm.transport.stop(); }
 });
 
-test('an outside member is identified by Google, refused by default, and admitted when the channel is open to everyone', async () => {
+test('an outside member is identified by Google and refused, also where the retired "everyone" default is still stored', async () => {
   const members = [{ id: 'users/ext', email: 'Guest@Partner.example', name: 'Partner Guest' }];
   const closed = await fixture({ members });
   try {
@@ -160,7 +160,9 @@ test('an outside member is identified by Google, refused by default, and admitte
   const open = await fixture({ members: [] });
   try {
     await open.created('e2', '#atlas hello', { sender: { name: 'users/anon', type: 'HUMAN', displayName: 'Anon' } });
-    await settle(() => open.runs.length === 1, 'an open channel admits an unrecognized member');
+    // A stored "everyone" default reads as "approved": a person who is not approved is refused.
+    await settle(() => open.posts.some(p => /not approved|not a ChannelGate user/.test(p.text)), 'refused: there is no open channel');
+    assert.equal(open.runs.length, 0);
     assert.equal(open.delivered[0].userId, 'gchat:users/anon', 'no e-mail: a synthetic id of its own');
     assert.equal(open.delivered[0].raw?.unrecognizedUser, true);
   } finally {

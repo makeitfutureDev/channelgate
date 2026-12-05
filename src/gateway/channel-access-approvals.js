@@ -1,12 +1,17 @@
-// Per-person channel access requests. When someone the channel's policy does not admit writes to
-// the agent in a channel (a mention, a text trigger, a reaction), the refusal also posts ONE durable
-// approval card in the conversation: "Allow <name> to use the agent in this channel?". Approving it
-// adds the person to the channel's named guests (meta.allowedUsers) through the same audited write
-// as Settings → Access; denying changes nothing. Only an organization admin or a manager of THIS
-// channel (canManage) can decide — the card's tier is "manage", and the executor re-checks the
-// decider against the live record. The card is per person per channel: a repeat message while one
-// is pending re-uses it, and a request a manager declined is not re-posted for a cooling-off period.
-// Direct messages never get a card: a DM is governed by the gateway-wide user approval.
+// Per-person channel access requests, for people who ARE approved ChannelGate users. When an
+// approved user the channel's policy does not admit (an admins-only or locked channel they are not
+// named in) writes to the agent there (a mention, a text trigger, a reaction), the refusal also
+// posts ONE durable approval card in the conversation: "Allow <name> to use the agent in this
+// channel?". Approving it adds the person to the channel's named members (meta.allowedUsers)
+// through the same audited write as Settings → Access; denying changes nothing. Only an
+// organization admin or a manager of THIS channel (canManage) can decide — the card's tier is
+// "manage", and the executor re-checks the decider against the live record. The card is per person
+// per channel: a repeat message while one is pending re-uses it, and a request a manager declined
+// is not re-posted for a cooling-off period. Direct messages never get a card.
+//
+// Someone who is NOT an approved user never gets this card and is never added by it: the list
+// admits approved users only, and becoming one is an organization admin's decision on its own
+// card (user-approval-requests.ts).
 import { getChannelEntry, getChannelMeta, patchChannelMeta, isAdminPrincipal, isApproved } from "../config/store.js";
 import { logChannelPolicyChange } from "../config/channel-audit.js";
 import { canManage, isAuthorized } from "./modes.js";
@@ -45,7 +50,7 @@ export function channelAccessAction({ channelId, slug, requesterId, requesterNam
 export function describeChannelAccessRequest(action) {
   const who = action.requesterName && action.requesterName !== action.authorId
     ? `${action.requesterName} (${action.authorId})` : action.authorId;
-  return `Allow ${who} to use the agent in this channel?${action.note ? `\n${action.note}` : ""}\n\nApproving adds them as a named guest of this channel only (Settings → Access). It does not approve them anywhere else, and it gives no admin or personal access.`;
+  return `Allow ${who} to use the agent in this channel?${action.note ? `\n${action.note}` : ""}\n\nApproving adds them to this channel's named members (Settings → Access). They are already an approved ChannelGate user; this changes nothing anywhere else and gives no admin rights.`;
 }
 
 // Ask for access on a refusal. `request` overrides the registered poster (tests). Returns
@@ -56,6 +61,9 @@ export async function requestChannelAccess({ request = registeredRequester, chan
     // An explicit exclusion is a manager's decision about this person; it is not re-asked.
     if (Array.isArray(meta?.excludedUsers) && meta.excludedUsers.includes(requesterId)) return { skipped: "excluded" };
     if (meta?.archived || meta?.disabled) return { skipped: "inactive" };
+    // The named-members list admits approved users only: there is nothing to ask a manager for
+    // on behalf of someone who is not one.
+    if (!(await isApproved(requesterId))) return { skipped: "not-approved" };
     const action = channelAccessAction({ channelId, slug, requesterId, requesterName, note });
     if (findRecentDeniedApproval(approvalActionKey(action), now - ACCESS_REQUEST_COOLDOWN_MS)) return { denied: true };
     const result = await request({
@@ -77,8 +85,8 @@ export async function requestChannelAccess({ request = registeredRequester, chan
 }
 
 // The durable executor for an approved card. Re-validates the channel and the decider against the
-// LIVE record, then adds the requester to allowedUsers (and lifts no exclusion: an excluded person
-// never got a card). Idempotent: a person already admitted is reported as such.
+// LIVE record and the requester against the live user store, then adds the requester to the named
+// members (and lifts no exclusion: an excluded person never got a card). Idempotent: a person already admitted is reported as such.
 export async function executeChannelAccessApproval(record) {
   const action = record?.action;
   try {
@@ -103,6 +111,9 @@ export async function executeChannelAccessApproval(record) {
       if (!admin && !(isAuthorized(meta, decider, false, roles) && canManage(meta, roles))) {
         throw new Error("Only an admin or a manager of this channel can approve access here.");
       }
+    }
+    if (!(await isApproved(action.authorId))) {
+      throw new Error("This person is not an approved ChannelGate user, so a channel's list cannot admit them. An organization admin approves users.");
     }
     if (Array.isArray(meta.excludedUsers) && meta.excludedUsers.includes(action.authorId)) {
       throw new Error("This person is excluded from this channel in Settings → Access. Remove the exclusion there first.");

@@ -84,8 +84,8 @@ the product contracts and decision points; it does not replace either source.
 - Claude and Codex use the same resolved workspace and skill tree, but their sessions,
   authentication, MCP transport details, and usage signals differ. Read engine facts from the
   registry/diagnostics instead of inventing engine-name branches.
-- Authorization and capability checks fail closed. An approved/admin member or explicit channel
-  guest grant decides who may speak; only an admin author in admin mode gets bypass permissions.
+- Authorization and capability checks fail closed. Only an admin or an approved user may speak,
+  within the conversation's access setting; only an admin author in admin mode gets bypass permissions.
 - Platform differences are capabilities, not assumptions. Use the active adapter or injected
   platform guide before promising tables, charts, modals, streaming, threads, or attachment reach.
 

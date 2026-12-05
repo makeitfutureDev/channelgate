@@ -32,7 +32,7 @@ import { ensureChannelFolder, effectiveWorkDir } from "../gateway/folders.js";
 import { adoptConversationName } from "../gateway/conversation-name.ts";
 import { runMessage, isEmptyResult, effectiveMeta } from "../gateway/run.js";
 import { modeLabel, modeNetworkGuidance, MODES, modeSettingsPatch, canManage, isAuthorized, authorizationDenialReason, accessRequestReply } from "../gateway/modes.js";
-import { requestChannelAccess } from "../gateway/channel-access-approvals.js";
+import { requestAccessOnRefusal } from "../gateway/access-requests.ts";
 
 import { postModelWizard } from "./model-wizard.js";
 import { getSession, getSessionMap, clearSession, hasThreadSession, getSessionEngine, getSessionRuntime, saveSession } from "../gateway/sessions.js";
@@ -44,6 +44,7 @@ import { logEvent } from "../util/logger.js";
 import { removeRegularFileWithin } from "../gateway/safe-fs.js";
 // A typed `/mode` is a channel POLICY change like any admin-UI save — audited the same way.
 import { logChannelPolicyChange } from "../config/channel-audit.js";
+import { channelAccessOf } from "../config/channel-settings.ts";
 import { forgetSessionContext } from "../gateway/session-context.ts";
 import { COMMANDS } from "../gateway/commands.ts";
 import { slackCommandReplyText } from "./command-replies.ts";
@@ -641,7 +642,7 @@ export async function syncAllowedFromMembers(client, channelId, slug, meta) {
   // Only seed the approved-member roster when the channel actually grants approved members access
   // (the "approved" policy). Under "admins"/"none", seeding would defeat the restriction — leave
   // allowedUsers as the explicit manual-grant list only.
-  if ((meta.access || "approved") !== "approved") return meta;
+  if (channelAccessOf(meta) !== "approved") return meta;
   let members;
   try {
     members = await listConversationMemberIds(client, channelId);
@@ -788,9 +789,10 @@ export async function processMessageEvent(event, client, options = {}) {
           console.log(`[slack] access denied for author ${event.user} in ${entry.slug} — ignoring`);
           // The same audit event a refused Teams or Google Chat message leaves (platforms/ingest.js).
           await logUnauthorizedMessage({ channelId: event.channel, authorId: event.user, slug: entry.slug }, "slack");
-          // In a channel, the refusal also asks the channel's admins/managers to let this person in
-          // (one durable card per person per channel). A DM stays governed by user approval.
-          const asked = isDM ? {} : await requestChannelAccess({
+          // In a channel, the refusal also posts the card that lets this person in: an admin's, to
+          // approve them as a user, or the channel managers' for an approved user its policy leaves
+          // out (gateway/access-requests.ts). A direct message gets no card.
+          const asked = isDM ? {} : await requestAccessOnRefusal({
             channelId: event.channel, slug: entry.slug, meta, isDM, threadKey,
             requesterId: event.user, requesterName: (await getUser(event.user))?.name || "",
           });

@@ -1,63 +1,88 @@
 # ChannelGate — Features
 
-## Activity for a conversation's guests (0.7.1, 2026-12-05)
+## One kind of user: no channel guests, no "everyone" channels, an admin's card to approve a person (0.7.1, 2026-12-05)
 
-Owner decision of 2026-12-05: whoever may use the agent may open Activity. Until now the
-Activity dashboard was for approved users and administrators; a person admitted to one
-conversation by name (its guest list, `allowedUsers`) could talk there and was refused the
-dashboard. The rule is written once (`src/gateway/activity-guests.ts`) and is the same on Slack,
-Microsoft Teams and Google Chat, with Claude Code and with Codex (no harness is involved).
+There are organization **admins** and **approved users**, and nobody else talks to the agent, in
+a channel or in a direct message. The per-channel guest (a person who was not approved, admitted
+to one channel by name) and the "Everyone in this channel" access mode are removed. This entry
+supersedes every earlier mention of guests, guest grants and the "everyone" mode in this file.
+The rule is one function for Slack, Microsoft Teams and Google Chat and for both harnesses
+(`isAuthorized()` in `src/gateway/modes.js`); no chat system has a variant of it.
 
-**Who is a guest.** An account on record that is neither approved nor an administrator, and that
-right now (a) is named in the guest list of a conversation of its own chat system that is in use
-and is not a direct message, and (b) is on that conversation's live member roster, read through
-the same roster port that constrains a guest list when it is saved. A conversation open to
-everyone names nobody and makes nobody a guest. A roster that cannot be read admits nobody.
+**Who may talk.**
 
-**The sign-in link.** A guest asks from a conversation where both hold: the typed `/dashboard`
-there, or the **📊 Dashboard** button under a reply there. The link is bound to their own account
-and delivered exactly as for anyone else (only where they alone read it; with no private path
-the conversation gets one sentence and no link). Asked anywhere else, or by a person no
-conversation names, the answer is the refusal as before. A guest signs in by chat link only: no
-passkey and no administrator hand-off. A named guest who has never messaged the agent has no
-account on record yet (a click never creates one): their Dashboard click is answered privately
-with "mention me in a message in this conversation first, then ask again", and works after that
-first message.
+| Conversation | An admin | An approved user | Anyone else |
+| --- | --- | --- | --- |
+| Direct message | yes | yes | no |
+| *Approved members* (default; also a stored `everyone` or unknown value) | yes | yes, unless excluded there | no |
+| *Admins only* | yes | only when named there (and not excluded) | no |
+| *Locked — named members only* | only when named there | only when named there (and not excluded) | no |
 
-**What a guest's session shows.** Everything is decided again on every request and fails closed.
-One request reads each named conversation's roster once and every check of that request shares
-the answer (the guest list itself is read on every check). A roster that cannot be read shows
-nothing and answers "try again" (503), like any temporary fault: the session and an open live
-feed stay, and work again once the roster answers; only a decided "no" ends a session.
+- A conversation's access setting only narrows; it never admits a person who is not approved.
+- **Named members** (the stored `allowedUsers` list, channels only, limited to current members of
+  the conversation) are admins and approved users the conversation admits whatever its setting:
+  the way into an admins-only or locked conversation. Naming a person who is not an approved user
+  admits nobody. Slack's Access page refuses the tick in words; the admin dashboard's picker (for
+  every chat system) shows such a person but does not let them be selected.
+- A stored `everyone` (a conversation's access or the gateway default for new conversations) reads
+  as `approved` through one reader (`channelAccessOf()` in `src/config/channel-settings.ts`), and
+  the conversation's record is rewritten on its next save. No surface offers it: Slack's Access
+  page, the Teams settings card, Google Chat's `/settings access …` and the admin dashboard list
+  *Approved members*, *Admins only* and *Locked — named members only*.
+- With unapproved people gone, the two "individually admitted" variants of the rule
+  (`isIndividuallyAuthorized`, `admittedByOpenAccess`) are removed: approving a card, an SSH
+  grant, a private host and personal scope all ask the one rule.
 
-| Activity route | A guest gets |
-| --- | --- |
-| Activity page, thread list, live feed, "load more" | Their own threads in the conversations where the guest rule holds right now; nothing from any other conversation, no direct message |
-| Open, hide, pin, note, Done, Later on one thread; pin a conversation | Only for such a thread or conversation; any other id is refused |
-| Display preferences (theme, grouping, group order, columns) | Their own |
-| Settings: read | Their own, without the skill catalog and SSH keys |
-| Settings: change | Their own reminders and reply preferences, Composio account, MCP servers, email accounts and variables; anything else is refused |
-| Connections (list, search apps, add, remove) | Their own personal connections |
-| Automations (conversations, list, board, runs, edit, pause, run now, acknowledge, time saved, delete) | Only automations they created, only in such a conversation |
-| Voice calls, call history, devices, incoming calls | Refused |
-| Skills, API tokens, ROI, Subscriptions (read and "make default"), passkeys | Refused |
-| History scan, "Close all" (everywhere or one conversation) | Refused; the page does not offer "Load older threads", "Mark All Done" or a card's "Close all" |
+**The card: "Approve <name> as a ChannelGate user?"** When a person who is not approved writes
+to the agent in a channel (a mention, a Google Chat text trigger, a reaction trigger), they are
+refused in words and the gateway posts one durable card in that conversation
+(`src/gateway/user-approval-requests.ts`; `src/gateway/access-requests.ts` is the single entry
+both intake paths call).
 
-A refused route answers "not found", so the guest's own page keeps working; the pages for
-refused views lead back to Activity, and the menu does not offer them. Every admin-only and
-manager-only action stays behind its own role check.
+- **Only an organization admin decides it**, approve or decline: the card's tier is `admin`, the
+  approval engine refuses every other click (a channel manager who is not an admin, and the
+  person the card is about, included), and the executor checks the decider against the live user
+  store again. The admin dashboard's Approvals page can decide it too.
+- **Approving makes the person an approved user**: the same record change as the Users page's
+  Approve (`manualApprovalPatch()` in `src/config/store.js`, used by both), a new user record
+  under the name the chat system gave when there was none, and a `user_approved` audit event
+  naming who decided (`user_approval_requested` when the card is posted). They can then use the
+  agent in that conversation, in any conversation open to approved members that they are in, and
+  in their own direct message. It gives no admin rights and names them nowhere. The refused
+  message is not replayed: the card's result asks them to send it again.
+- **Declining changes nothing** and starts a 24-hour cooling-off period for that person across
+  the gateway; the refusal says so.
+- **One card per person across the gateway** while it is pending: a second message, in that
+  conversation or another, points at the card that is waiting.
+- The card is posted only where approval is what the person lacks: never in a direct message
+  (the refusal there is unchanged), never in an archived conversation, and not in an admins-only
+  or locked conversation that does not name them, or one that excludes them.
+- The executor trusts only its saved record: a payload naming another person, another
+  conversation or another kind of action applies nothing.
+- Delivery is the neutral approval path on every chat system. On a chat connection without card
+  clicks (Google Chat over Pub/Sub) the approval engine cannot post a card someone other than
+  the requester decides, so none is posted there; an admin approves on the Users page.
+- A person the gateway has no record of yet counts against the licence's user limit when the
+  approval creates their record, as any new user does: an approval that would exceed it is
+  refused with that message.
 
-**Revocation.** Removing the person from a guest list, or their leaving the conversation, takes
-that conversation out of the very next request. With no conversation left the session is refused
-from that request on (an open live feed closes within 15 seconds), and the person cannot get a
-new link. Approving the person makes the same session an ordinary one.
+**The channel's own card is for approved users only.** "Allow <name> to use the agent in this
+channel?" is still posted for an approved user whom an admins-only or locked conversation leaves
+out; its managers or an admin decide it and approving adds the person to the named members. It is
+never posted for, and never admits, a person who is not approved.
 
-**Limits recorded for this release.** Voice calls stay with approved users: a call keeps its
-record in the caller's direct message and its voice tools resolve channels by name, and direct
-messages stay closed to people who are not approved. A guest's 📞 Call request is refused in
-words. Who may talk is unchanged everywhere, and no other surface changed (direct messages, the
-run API, the admin dashboard, the agent's tools). `/home` still lists open conversations for
-approved users only and points a guest to `/dashboard`.
+**Removed with the guest.** The Activity dashboard for named guests (the guest rule module, the
+guest route list, the guest views of Activity, Automations and `/home`) is removed: Activity is
+for approved users and admins, as before that change. A run admitted only by an open channel no
+longer exists, so the run-integration branch that withheld personal scope from it is gone.
+
+**After an upgrade.** A person who was a channel's guest is no longer admitted and is not approved
+by the upgrade; their next message in a conversation that would admit them as an approved user
+posts the card. `docs/OPERATIONS.md` (Who may use the agent) has the two queries that list the
+affected conversations and people.
+
+→ TEST-PLAN: One kind of user.
+
 ## Slack's restart recovery runs through the shared turn lifecycle (0.7.1, 2026-12-05)
 
 A Slack turn that a gateway restart interrupted is run again at startup from its durable
@@ -176,9 +201,8 @@ command; Slack answered whoever clicked, by its own check. There is now one pred
   now. Try again in a moment."). No link is minted and nothing is posted to the conversation.
 
 Files, Variables, Settings and the file buttons are unchanged: on Teams and Google Chat they
-still open for the requester only. An approved account is still required: a guest admitted to
-one channel by a guest grant can talk there but cannot sign in to Activity, so the buttons
-refuse them (the Activity rule, unchanged).
+still open for the requester only. An approved account is still required (the Activity rule,
+unchanged).
 
 **The empty-result message names the harness that really ran.** The sentence said "Claude
 returned an empty result" whatever ran. It is now `emptyResultText(engine)`
@@ -6042,12 +6066,10 @@ control-plane status.
   someone outside the channel is named as such. Everyone the policy admits needs no row, so the page
   stays short in any size of channel and draws without a Slack API call. Each person has a **Use**
   tick, plus a **Manage** tick when the channel names its managers; admins show as "always".
-  - Ticking someone the policy would refuse grants them guest access (`allowedUsers`).
-  - *Who can use it* also offers **Everyone in this channel (including unapproved and external
-    members)** (`access: "everyone"`, on every surface and as the gateway default for new channels).
-    It admits a person to TALK only: admin permission bypass, personal scope (personal secrets,
-    `composio-user`, personal skills), approving approval cards, widening the network and SSH keep
-    their individual admin/approved/guest check (`isIndividuallyAuthorized`).
+  - Ticking an approved user the policy would refuse names them a member here (`allowedUsers`);
+    a person who is not an approved user cannot be ticked (see "One kind of user").
+  - The "Everyone in this channel" choice that was added here on 2026-12-03 is withdrawn (see
+    "One kind of user"): a stored `everyone` reads as *Approved members*.
   - A person the policy refuses in a channel gets one durable **access request card** for admins and
     that channel's managers (`src/gateway/channel-access-approvals.js`, tier `manage`). Approving
     adds them to `allowedUsers` through the audited channel-policy write; declining changes nothing
@@ -6269,8 +6291,8 @@ control-plane status.
 - **Unrecognized senders.** A message, edit or reaction from a `users/…` the gateway has not mapped
   (someone outside the organization, or a member who never mentioned the app) is identified through
   the space's membership: the e-mail Google shares, else a stable `gchat:users/NNN` id, never a
-  person matched by display name. It then meets the channel's normal access check: refused (with an
-  access request card) unless the channel is open to everyone or the person is a named guest.
+  person matched by display name. It then meets the channel's normal access check: refused, with
+  the card that asks an admin to approve them as a user (see "One kind of user").
 - DM spaces are skipped when subscriptions are reconciled: Google refuses app-authenticated
   subscriptions on direct messages, so they are no longer counted as failed spaces.
 

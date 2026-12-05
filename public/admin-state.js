@@ -20,22 +20,23 @@ export function reconcileChannelMeta(current = {}, saved = {}) {
 }
 
 // The conversation's live roster on its own chat system (GET /api/channels/:id/members). A row the
-// chat system cannot turn into a grant (a Google Group, a member the gateway cannot match yet) is
-// shown disabled with its reason; `notes` say when the list is partial. Never the org user list.
+// chat system cannot turn into a named member (a Google Group, a member the gateway cannot match
+// yet) is shown disabled with its reason, and so is a person who is not an approved user: no
+// channel list admits one. `notes` say when the list is partial. Never the org user list.
 export async function loadChannelGuestRoster(request, channelId) {
   const result = await request(`/api/channels/${encodeURIComponent(channelId)}/members`);
   const label = typeof result?.platformLabel === "string" && result.platformLabel ? result.platformLabel : "The chat system";
   if (!Array.isArray(result?.members)) throw new Error(`${label} did not return a valid member roster.`);
   const items = result.members.map((member) => {
     const selectable = member.selectable !== false;
+    const user = Boolean(member.admin || member.approved);
     const flags = !selectable
-      ? ` · ${member.note || "cannot be granted guest access"}`
-      : `${member.admin ? " · admin" : member.approved ? " · approved" : ""}${member.isExternal ? " · external" : ""}`;
+      ? ` · ${member.note || "cannot be named here"}`
+      : `${member.admin ? " · admin" : member.approved ? " · approved" : " · not an approved user (an admin approves users first)"}${member.isExternal ? " · external" : ""}`;
     return {
       value: String(member.id),
       label: `${member.name || member.id} (${member.id})${flags}`,
-      inherited: selectable && Boolean(member.approved),
-      locked: !selectable || Boolean(member.admin),
+      locked: !selectable || !user,
     };
   });
   const notes = Array.isArray(result.notes) ? result.notes.map(String).filter(Boolean) : [];
@@ -53,7 +54,7 @@ export function channelGuestLoadingText(platformLabel) {
 }
 
 export function channelGuestSavePatch(ready, selectedIds, changed = false) {
-  // A successful roster may omit a saved grant. Only an explicit guest edit authorizes
+  // A successful roster may omit a saved member. Only an explicit edit of the list authorizes
   // replacing the list; an unrelated save must not turn a partial display into revocation.
   if (!ready || !changed) return {};
   return {

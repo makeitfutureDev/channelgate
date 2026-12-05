@@ -21,7 +21,7 @@ import { chmodSync, rmSync } from "node:fs";
 import { sshAccessDir } from "../config/paths.js";
 import { getContainerRuntime } from "../config/settings.js";
 import { getChannelMeta, getUser, listChannels } from "../config/store.js";
-import { isIndividuallyAuthorized } from "./modes.js";
+import { isAuthorized } from "./modes.js";
 import { isShuttingDown } from "./shutdown.js";
 import { logEvent } from "../util/logger.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
@@ -94,8 +94,7 @@ export async function authorizeSshAttach(header, { settings = getContainerRuntim
   const found = await findChannel(header?.channel);
   if (!found.ok) return refuse(found.error);
   const meta = await resolveMeta(found.entry);
-  // A channel open to everyone admits strangers to TALK; a shell needs an individual admission.
-  if (!isIndividuallyAuthorized(meta, key.userId, meta.isDM, { isAdminUser: admin, isApprovedUser: approved })) return refuse(`you are not allowed in ${found.entry.slug}`);
+  if (!isAuthorized(meta, key.userId, meta.isDM, { isAdminUser: admin, isApprovedUser: approved })) return refuse(`you are not allowed in ${found.entry.slug}`);
   if (!sshUsersOf(meta).includes(key.userId)) return refuse(`you have no SSH grant on ${found.entry.slug} — say “enable SSH access for me” there (a manager or admin gets it at once; anyone else's request waits for a manager's approval)`);
   if (sshBlockedByHomeGrant(meta, settings)) {
     return refuse(`SSH into ${found.entry.slug} is refused while the channel is in Admin mode and the gateway's containerFullAccessHome switch is on: that container would expose the operator's whole home. Turn one of them off.`);

@@ -164,9 +164,12 @@ test("Google Chat: a guest save keeps only current, matchable members, under the
   assert.deepEqual([...saved.allowedUsers].sort(), ["ana@example.com", "emailed@example.com"]);
   // The Google Chat transport authorizes a message under the sender's e-mail (events.js userId),
   // or the record its users/NNN maps to (transport.js senderIdentity): the same ids.
-  assert.equal(isAuthorized(saved, "ana@example.com", false), true);
-  assert.equal(isAuthorized(saved, "emailed@example.com", false), true);
-  assert.equal(isAuthorized(saved, "users/1001", false), false);
+  // A named member is admitted as an approved user; the list alone admits nobody.
+  const approved = { isApprovedUser: true };
+  assert.equal(isAuthorized({ ...saved, access: "none" }, "ana@example.com", false, approved), true);
+  assert.equal(isAuthorized({ ...saved, access: "none" }, "emailed@example.com", false, approved), true);
+  assert.equal(isAuthorized({ ...saved, access: "none" }, "users/1001", false, approved), false);
+  assert.equal(isAuthorized({ ...saved, access: "none" }, "ana@example.com", false), false);
 });
 
 test("Google Chat: a refused or disconnected roster names Google Chat and changes no grant", async () => {
@@ -244,8 +247,8 @@ test("dashboard text names the conversation's chat system and shows a group as a
     ],
   }), GCHAT);
   assert.deepEqual(roster.items, [
-    { value: "groups/eng", label: "Google Group (groups/eng) · Google Group — not grantable", inherited: false, locked: true },
-    { value: "ana@example.com", label: "Ana (ana@example.com) · approved", inherited: true, locked: false },
+    { value: "groups/eng", label: "Google Group (groups/eng) · Google Group — not grantable", locked: true },
+    { value: "ana@example.com", label: "Ana (ana@example.com) · approved", locked: false },
   ]);
   assert.deepEqual(roster.notes, ["Partial list: groups."]);
   assert.equal(roster.complete, false);

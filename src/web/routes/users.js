@@ -4,7 +4,7 @@ import { assertNewMcpSelections } from "../../gateway/mcp-selection.js";
 // preferences, and write-only tokens). Split from admin.js; mounted by createAdminRouter so every
 // URL is unchanged.
 import { Router } from "express";
-import { getUsers, getUser, setUser } from "../../config/store.js";
+import { getUsers, getUser, setUser, manualApprovalPatch } from "../../config/store.js";
 import { getDefaultNudges, userNudgesEnabled } from "../../config/settings.js";
 import { userReplyMentionsEnabled } from "../../config/user-preferences.js";
 import { logEvent } from "../../util/logger.js";
@@ -312,10 +312,7 @@ export function createUsersRouter({ slack, composioInventory = loadComposioInven
       if (typeof body.name === "string") patch.name = body.name;
       if (typeof body.isAdmin === "boolean") patch.isAdmin = body.isAdmin;
       if (typeof body.approved === "boolean") {
-        patch.approved = body.approved;
-        patch.autoApprovalBlocked = !body.approved;
-        patch.approvalSource = "manual";
-        patch.approvalDomain = "";
+        Object.assign(patch, manualApprovalPatch(body.approved));
       }
       if (typeof body.nudges === "boolean") patch.nudges = body.nudges;
       if (typeof body.replyMentions === "boolean") patch.replyMentions = body.replyMentions;

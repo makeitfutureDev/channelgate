@@ -1,6 +1,6 @@
 // Teams access to background work: the "Check status" button on a job's started notice, and the
 // `/jobs` command listing what is running in this conversation. Same gate as Slack's button and
-// /status: an admin, an approved user, or an explicit guest of THIS conversation; the job must
+// /status: an admin or an approved user this conversation admits; the job must
 // belong to the conversation Teams' verified envelope names, never one the card data names.
 import {
   BACKGROUND_ACCESS_DENIED, BACKGROUND_STATUS_ACTION, backgroundAccessEntry, backgroundJobStatus, backgroundJobsCard, backgroundJobsText,

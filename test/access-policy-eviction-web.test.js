@@ -1,6 +1,6 @@
 // Security audit batch 4: the admin UI's channel meta PUT narrows the use policy the same way the
 // Slack Access control does — "admins"/"none" evicts the approved members seeded under
-// "approved" and keeps explicit (un-approved) guests. The org-wide reset-access route already
+// "approved" (un-approved ids stay on the list, which admits none of them). The org-wide reset-access route already
 // clears the whole list.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -21,7 +21,7 @@ after(() => { server.closeAllConnections(); server.close(); });
 const base = `http://127.0.0.1:${server.address().port}`;
 const put = (url, body) => fetch(base + url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-test("PUT /channels/:id/meta with access=admins evicts seeded approved members and keeps guests", async () => {
+test("PUT /channels/:id/meta with access=admins evicts seeded approved members and admits no un-approved id left on the list", async () => {
   await setUser("U_EV_ADMIN", { approved: true, isAdmin: true });
   await setUser("U_EV_MEMBER", { approved: true });
   await setUser("U_EV_GUEST", { approved: false });
@@ -33,9 +33,9 @@ test("PUT /channels/:id/meta with access=admins evicts seeded approved members a
   assert.equal(res.status, 200, await res.text());
   const meta = await getChannelMeta(entry.slug);
   assert.equal(meta.access, "admins");
-  assert.deepEqual(meta.allowedUsers, ["U_EV_GUEST", "U_EV_ADMIN"], "the seeded member goes; the guest and the admin stay");
+  assert.deepEqual(meta.allowedUsers, ["U_EV_GUEST", "U_EV_ADMIN"], "the seeded member goes; the un-approved id and the admin stay on the list");
   assert.equal(isAuthorized(meta, "U_EV_MEMBER", false, { isApprovedUser: true }), false);
-  assert.equal(isAuthorized(meta, "U_EV_GUEST", false, {}), true);
+  assert.equal(isAuthorized(meta, "U_EV_GUEST", false, {}), false, "the list never admits a person who is not an approved user");
   assert.equal(isAuthorized(meta, "U_EV_ADMIN", false, { isAdminUser: true }), true);
 
   // Widening back resurrects nobody; an unrelated save under a narrow policy touches the list not at all.

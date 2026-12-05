@@ -2,18 +2,40 @@
 
 ## 0.7.1 — in development
 
-- The Activity dashboard now opens for a conversation's named guests too, on Slack, Microsoft
-  Teams and Google Chat: a person on a conversation's guest list who is a current member there
-  can send `/dashboard` (or press **📊 Dashboard** under a reply) in that conversation and gets
-  their own private sign-in link. Their Activity shows only the conversations that name them
-  (their own threads there), their own settings and personal connections, and the automations
-  they created there; everything else, voice calls included, stays with approved users.
-  Removing them from the guest list, or their leaving the conversation, takes it away on the
-  next request. Nothing changes for approved users, and who may talk is unchanged. A named
-  guest who has never messaged the agent is told to write a message first; a member list that
-  cannot be read for a moment shows nothing and does not end the guest's session.
-- Internal: the guest rule is one module (`src/gateway/activity-guests.ts`); a guest's session
-  reaches only the routes on an explicit list in `src/web/activity.js`.
+- **One kind of user. Read this before upgrading if you use channel guests.** Only organization
+  admins and approved users can talk to the agent, in channels and direct messages alike, on
+  Slack, Microsoft Teams and Google Chat. Two things are removed:
+  - **Channel guests.** A person who is not an approved user and was named on a channel's list
+    (**Guest access — named users**) is no longer admitted there. Nobody is approved or removed
+    by the upgrade. The list is now **Named members**: admins and approved users the channel
+    admits whatever its access setting, which is how you let chosen people into an *Admins only*
+    or *Locked* channel. People who are not approved users cannot be selected.
+  - **"Everyone in this channel"**, added earlier in this development line. A channel (or the
+    default for new channels) stored that way behaves as **Approved members** from the first
+    start. Every access control now offers *Approved members*, *Admins only* and *Locked —
+    named members only*.
+- When a person who is not approved writes to the agent in a channel, the organization's admins
+  get one card there: **"Approve <name> as a ChannelGate user?"**. Approving makes the person an
+  approved user, exactly as on the Users page: they can use the agent in that channel, in any
+  channel open to approved members that they are in, and in their own direct message. Only an
+  organization admin can approve or decline it; a channel manager cannot. One card per person
+  across the gateway; a declined request is not asked again for a day. The person sends their
+  message again after approval. No card is posted for a direct message, or in an *Admins only*
+  or *Locked* channel that does not name the person. On Google Chat connected over Pub/Sub
+  (no card clicks) approve on the Users page instead.
+- The channel's own card ("Allow <name> to use the agent in this channel?") is now for approved
+  users only: it adds an approved user to an *Admins only* or *Locked* channel's named members.
+- To see who is affected by the upgrade, `docs/OPERATIONS.md` → *Who may use the agent* has two
+  database queries: the channels stored as "everyone", and the people named on a channel's list
+  who are not approved users. Approve the ones who should keep working on the Users page.
+- The Activity dashboard for a conversation's named guests, added earlier in this development
+  line, is withdrawn with the guest: Activity is for approved users and admins.
+- Internal: `isAuthorized()` admits nobody who is neither an admin nor approved;
+  `isIndividuallyAuthorized` and `admittedByOpenAccess` are removed; a stored `everyone` is read
+  through `channelAccessOf()` and rewritten on the record's next save;
+  `src/gateway/user-approval-requests.ts` is the card and `src/gateway/access-requests.ts` picks
+  between it and the channel's card; the Users page and the card share `manualApprovalPatch()`;
+  new audit events `user_approval_requested` and `user_approved`.
 - Slack, after a gateway restart: a turn that is picked up again now behaves like any other turn.
   If its harness process dies it is resumed once automatically instead of ending on "I tried to
   resume … but it failed"; stopping it carries your request into your next message in the
@@ -583,15 +605,12 @@
 - Activity Settings: saving a personal MCP server through the settings API now honours its
   `headers` and `queryParams` lists. An explicit empty list clears the saved headers or query
   parameters (before, it was ignored and they stayed); leaving a list out still keeps them.
-- Channels can be opened to **Everyone in this channel** (Slack, Teams and Google Chat; Settings →
-  Access, `/settings access everyone`, or the gateway default for new channels). Anyone in the
-  channel can then talk to the agent, including people the gateway never approved and members from
-  outside the organization. They get no admin powers, no personal accounts and cannot approve
-  network, secret or control-plane changes.
-- When someone the channel does not admit writes to the agent in a channel, admins and that
-  channel's managers now get an **access request card** ("Allow <name> to use the agent in this
-  channel?"). Approving adds the person as a guest of that channel only; one card per person per
-  channel, and a declined request is not re-posted for a day.
+- When an approved user whom a channel does not admit writes to the agent there, admins and that
+  channel's managers get an **access request card** ("Allow <name> to use the agent in this
+  channel?"). Approving names the person a member of that channel; one card per person per
+  channel, and a declined request is not re-posted for a day. (The "Everyone in this channel"
+  mode announced with this card during development was withdrawn before release; a person who is
+  not an approved user gets the admin's user-approval card instead. See the top of this section.)
 - Google Chat: typing the app's name as plain text — `@atlas` or `#atlas`, not picked from the
   mention list — now starts the agent in a space. The trigger words default to the app's name and
   can be set in Settings → Google Chat → **Text triggers**. People outside the organization and

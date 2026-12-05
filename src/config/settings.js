@@ -24,6 +24,7 @@ import { CHATGPT_VOICE_MODELS, DEFAULT_CHATGPT_VOICE_LOGIN, isChatgptVoiceLogin,
 import { MAX_ALLOWANCE_MINUTES, chatgptVoiceMeter, describeVoiceMeter } from "../gateway/voice/voice-minutes.ts";
 import { readPrivateMcpHosts } from "./private-mcp-hosts.js";
 import { modelShortcutsFromSettings } from "./model-shortcuts.js";
+import { CHANNEL_ACCESS_MODES } from "./channel-settings.ts";
 import { normalizeComposioSdkPolicy } from "./composio-sdk-policy.js";
 import { enterpriseFeatureEnabled, requireEnterpriseFeature } from "../ee/feature-entitlements.js";
 // Dependency-free reaction normalization keeps reserved Teams controls out of activation lists.
@@ -1123,10 +1124,10 @@ export function getTeamsMentionReactionsUpdatedAt() {
 // joined afterward; existing channels keep their stored value, missing = "approved"):
 //   - "approved" → admins + all org-approved members (today's behavior)
 //   - "admins"   → gateway admins only
-//   - "none"     → nobody auto-granted; the channel is dormant until a user is explicitly added
-//                  to that channel's allowedUsers (the manual override).
-//   - "everyone" → every human member of the channel, approved or not, internal or external.
-export const CHANNEL_ACCESS_MODES = ["approved", "admins", "none", "everyone"];
+//   - "none"     → locked: nobody until an admin or approved user is named on that channel's
+//                  members list (the one way into a restricted channel).
+// A stored "everyone" (retired: every member, approved or not) reads as "approved".
+export { CHANNEL_ACCESS_MODES };
 export function getDefaultChannelAccess() {
   const v = getSettings().defaultChannelAccess;
   return CHANNEL_ACCESS_MODES.includes(v) ? v : "approved";

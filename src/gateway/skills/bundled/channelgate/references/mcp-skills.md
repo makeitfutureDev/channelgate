@@ -46,7 +46,7 @@ as a channel or personal secret (hidden, approved for `backend.composio.dev`). T
 Personal-mode tokens and its SDK-mode organization key stay daemon-side and are never exposed to a
 container. A project key can act as any user id in
 its project, so it is admin-level: keep it personal or in an admin-only conversation, never in
-organization scope or in channels with members or guests, and have scripts use only the userId and
+organization scope or in channels with other members, and have scripts use only the userId and
 connected account of the identity the request selected. Both paths execute app calls on Composio;
 the container keeps code, intermediate data and results out of the remote sandbox.
 

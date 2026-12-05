@@ -2,7 +2,7 @@
 // agent opens for ONE task, where the whole channel is one agent session. This module is the
 // platform-neutral half — what a code channel IS to the gateway: a CHILD conversation of the
 // channel it was opened from. It inherits that origin's work folder, access policy, secrets,
-// skills and mode on every read (so a rotation or a revoked guest in the origin reaches the code
+// skills and mode on every read (so a rotation or a person removed from the origin reaches the code
 // channel immediately), keeps its own Slack identity, sessions and container, and optionally works
 // on a task branch in a git worktree INSIDE the origin folder — the repository's own
 // one-worktree-per-task rule, made visible. The Slack half (creating the channel, the views, the

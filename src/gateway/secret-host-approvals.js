@@ -13,7 +13,7 @@
 // conversation's, the owner for a personal one — operator decision 2026-10-07, so a member's work
 // no longer waits on an admin for a credential that is theirs or their channel's.
 import { getChannelEntry, getChannelMeta, isAdminPrincipal, isApproved } from "../config/store.js";
-import { isIndividuallyAuthorized } from "./modes.js";
+import { isAuthorized } from "./modes.js";
 import { getSecretEntry, patchSecretEntry } from "../config/scoped-env.js";
 import { normalizeEnvName } from "../config/channel-env.js";
 import { listPendingApprovalRequests } from "./approval-requests.js";
@@ -168,7 +168,7 @@ export async function executeSecretHostApproval(record, { enqueueContinuation } 
       if (action.scope === "channel" && !admin) {
         const entry = await getChannelEntry(action.channelId);
         const meta = await getChannelMeta(action.slug);
-        const member = Boolean(entry && meta) && isIndividuallyAuthorized(meta, clicker, Boolean(entry.isDM), { isAdminUser: false, isApprovedUser: await isApproved(clicker) });
+        const member = Boolean(entry && meta) && isAuthorized(meta, clicker, Boolean(entry.isDM), { isAdminUser: false, isApprovedUser: await isApproved(clicker) });
         if (!member) throw new Error("Only someone working in this channel (or an admin) can approve where its secret may be sent.");
       }
     }
