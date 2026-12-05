@@ -188,6 +188,7 @@ test("the agent's settings tools list and change the requester's own settings, a
   const listed = (await tools.get("list_settings")!({})).content[0].text as string;
   assert.match(listed, /Your own settings[\s\S]*personal\.nudges/);
   assert.doesNotMatch(listed, /personal\.composioToken/, "a channel lists no key");
+  assert.doesNotMatch(listed, /personal\.composioLabel/, "the label is not the agent's to set");
   const inDm = new Map<string, (args: Loose) => Promise<Loose>>();
   registerSettingsTools(fake(inDm) as never, ctx({ isDM: true, type: "im", dmUserId: MINE }) as never);
   assert.match((await inDm.get("change_setting")!({ key: "personal.composioToken", value: TOKEN })).content[0].text, /Changed for you/);

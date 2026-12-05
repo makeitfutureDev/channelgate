@@ -51,6 +51,8 @@ const NOT_TYPED = "A Composio key is entered only in a private settings window (
 const LABEL_NOT_HERE = "The label of your Composio account is set in your private settings.";
 const OPEN: Record<SettingDoor, DoorEntry> = { command: "open", menu: "open", activity: "open", admin: { excluded: NOT_ON_ADMIN }, voice: { excluded: NOT_HANDED_ON }, tool: "open" };
 const ON_ADMIN: Record<SettingDoor, DoorEntry> = { ...OPEN, admin: "open" };
+// On the tool the label only goes with a removed key (the writer moves it, and every moved key is
+// judged on the door): the agent never sets one, and `list_settings` does not offer it.
 const labelOnTool = ({ to }: { to: SettingValue }): DoorRule => (to === "" ? "open" : { excluded: LABEL_NOT_HERE });
 
 // ── Reading ───────────────────────────────────────────────────────────────────────────────────

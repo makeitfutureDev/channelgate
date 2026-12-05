@@ -28,11 +28,13 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Origin } from "../../gateway/origins.ts";
 import { ownsDirectMessage } from "../../gateway/modes.js";
 import { toolDoorRefusal } from "../../gateway/settings/authority.ts";
+import { PERSONAL_COMPOSIO_LABEL } from "../../gateway/settings/personal.ts";
 import { RUNTIME_HARNESS } from "../../gateway/settings/runtime.ts";
-const PERSONAL_PREFIX = "personal.";
 import * as settings from "../../gateway/settings/service.ts";
 import type { DoorContext, SettingActor, SettingRefusal, SettingTarget, SettingView } from "../../gateway/settings/types.ts";
 import { audience } from "../tool-audience.ts";
+
+const PERSONAL_PREFIX = "personal.";
 
 type Reply = { content: { type: "text"; text: string }[]; isError?: boolean };
 /** What these tools read of the per-run context (src/mcp/gateway-server.js ctxFromClaims). */
@@ -132,7 +134,8 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
     // but a person the gateway vouched for; a secret only in their own direct message).
     let own: SettingView[] = [];
     try {
-      own = await service.describeSettings({}, await personalToolDoor(ctx), { scope: "person" });
+      // The Composio label is not the agent's to set (it only goes with a removed key): not offered.
+      own = (await service.describeSettings({}, await personalToolDoor(ctx), { scope: "person" })).filter((view) => view.key !== PERSONAL_COMPOSIO_LABEL);
     } catch (error) {
       if (!(error instanceof settings.SettingsReadRefused)) throw error;
     }
