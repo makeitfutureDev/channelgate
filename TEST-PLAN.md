@@ -2391,8 +2391,10 @@ node --test test/reminder-notify-mentions.test.js test/teams-reminder-ack.test.j
   message is edited to `_Finished — the answer is below._` and `deleteActivity` is never called;
   the test fails if `deleteTombstone` is removed from the Teams adapter.
 - Loops: `/loop stop`, `/stop`, `/cancel` and `/clear` by a non-admin who did not start the loop
-  drop it; while another person's request runs, a non-admin's `/stop` is still refused (loop
-  kept) and an admin's stops both; a running tick is stopped by any participant's `/stop`.
+  drop it; while another person's request runs, any approved participant's `/stop` stops it and
+  drops the loop (since 2026-12-03, "Slack `/home` and stop-by-anyone on Teams and Google Chat";
+  this line said a non-admin's `/stop` was refused); a running tick is stopped by any
+  participant's `/stop`.
 
 Live acceptance (Teams test tenant and Google Chat test space per docs/PLATFORMS.md; members A and
 C approved, admin B). Reminder cases are engine-independent (no engine runs); loop cases need
@@ -2433,7 +2435,7 @@ node --test test/chat-home-pending.test.js test/activity-owner-link.test.js test
 ```
 
 - The shared rule: `usableConversations` admits non-DM conversations by `isAuthorized()` (admins-only,
-  closed and guest-grant policies); `visibleConversations` hides an entry whose proof fails or
+  closed and named-member policies); `visibleConversations` hides an entry whose proof fails or
   throws and honours the display limit and the check budget. Slack App Home's Channels tab keeps its
   existing tests (private names only to members, failed lookups closed, cache, probe budget).
 - Capabilities: `privateReplies` Slack ephemeral / Teams direct-message / Google Chat viewer;
@@ -2443,7 +2445,7 @@ node --test test/chat-home-pending.test.js test/activity-owner-link.test.js test
   and treats a public result as not delivered.
 - `/home` content: only this surface's conversations, only those the account is authorized for and
   a roster member of (no other surface's, no unauthorized one, no non-member one); admin-only
-  conversations for admins; a guest gets no open list and no Activity link (neither is computed);
+  conversations for admins; a person who is not an approved user gets no open list and no Activity link (neither is computed);
   the 25 cap, the 60-read budget and an unconfirmed roster are stated; a failed list or Activity
   link is named. Answered privately: Teams pointer only in the room, Google Chat nothing in the
   room, a failed delivery or a surface without a private path never shows the overview in the room.
@@ -2456,7 +2458,7 @@ node --test test/chat-home-pending.test.js test/activity-owner-link.test.js test
   asking is not answering) → the digest's header, link, preview and ✅ footer in the personal chat,
   only the pointer in the room; the snapshot is recorded (✅ dismisses, a later `/pending`
   replaces it in place). Nothing waiting is answered in the personal chat; an unreachable personal
-  chat is refused in the room without content; an unapproved guest is told the list is for
+  chat is refused in the room without content; an unapproved person is told the list is for
   approved users. Google Chat in a space → one private message in place with the list and without
   the ✅ instruction. `createAccountActivityUrl` mints a fresh HTTPS grant only for an approved
   account of exactly the chat system that asked, while that chat system is connected.
@@ -2691,7 +2693,7 @@ node --test test/session-controls.test.js test/native-loop.test.js test/loop-sto
   Claude and is refused with the reason on Codex. `/loop` shows cadence, next tick, budget and
   owner; `/loop stop` by any admitted participant ends it (Slack's rule, 2026-12-02) and leaves
   other sessions' loops alone. `/stop`, `/cancel` and `/clear` drop the loop for any participant;
-  `/clear` says so; another person's running request still refuses a non-admin's `/stop`. `/tasks` lists running (and whose), queued and the loop. Teams ingest arms a
+  `/clear` says so; another person's running request is stopped by any approved participant's `/stop` (since 2026-12-03; an unapproved person's is refused). `/tasks` lists running (and whose), queued and the loop. Teams ingest arms a
   delivered turn's loop in its own session with the Teams stop hint and records `/context`; a
   failed turn arms nothing. Controls never start an engine on Teams or Google Chat. A scheduled
   tick waits for a running turn in the session lane, re-arms with the Teams hint and is stopped by
@@ -3412,7 +3414,8 @@ Pass: every file passes. Covered there:
 Live, once with Claude and once with Codex (the chat's engine for chat cases, the channel's engine
 for voice cases): `cg-testing-claude-bash` / `cg-testing-codex-bash` (Worker, Auto off), the QA
 member Apps as the requester (two threads of theirs) and the QA admin Contact only as the starter of
-a third thread. QA Airtable cases HUB-01 … HUB-04. Pending live execution.
+a third thread. QA registry cases HUB-01 … HUB-04 (recorded in the Airtable base before it
+became a read-only archive on 2026-12-02). Pending live execution.
 - [ ] Direct message: "What's open in #<channel under test>?" then "Tell the <title> thread to add 'hub
   check' to notes.md." Pass: no card; a hub thread "💬 <you>'s chat with the agent" opens in the
   channel with a line linking the target; the target thread shows the request under your Slack
@@ -4599,8 +4602,11 @@ node --test test/teams-restart-recovery.test.js test/teams-durable-intake.test.j
 ```
 
 - Ingest reports its working message before the engine runs; the transport records it on the
-  running row and a finished row keeps nothing; after a restart the working message is replaced by
-  the notice card with Run again and nothing reruns by itself; the card names only the held record;
+  running row and a finished row keeps nothing; a turn a restart interrupted is re-run once by the
+  intake, and when that re-run is interrupted too the working message is replaced by the notice
+  card with Run again and nothing more reruns by itself (since 2026-12-05, "One restart rule on
+  every chat system"; before, the first restart already showed the card); the card names only the
+  held record;
   Run again is refused for another person, another conversation and a malformed id (nothing
   changes), replays the original text exactly once for the author, retires the shared card, and is
   audited; a held record expires after 24 hours; without cards the working message is edited into
@@ -5627,8 +5633,8 @@ live cases name the harness where it matters and are run once for Claude Code an
   checked sources. Repeat for the scheduled digest with an operator-owned slot fixture, verifying
   its saved source snapshot excludes failed/skipped rows; restore settings. Verify the small/empty
   list and all-unavailable cases. Decision logic is engine-independent; actual replies exercise
-  both engine fixtures. Teams/Google Chat have no separate `/pending` implementation; their live
-  acceptance remains on hold until owner resumption.
+  both engine fixtures. Teams and Google Chat got their own `/pending` the next day: its cases are
+  in "Teams and Google Chat `/home` and `/pending` (0.7.1, 2026-12-02)".
 
 ## Follow-up completion hints name only checkmarks (2026-11-25)
 - [x] Automated: `node --test test/followups-store.test.js test/home-threads.test.js` — the
@@ -6497,7 +6503,9 @@ sudo schedules and may delete (b).
   Roles, credentials and run authorship must be unchanged. A gateway restart must retain metadata.
 - Live native acceptance remains pending; fake connectors and automated checks do not certify a
   Google/Microsoft client result. Tracking begins with admitted original agent prompts after upgrade;
-  old native history, native logins and voice dispatch to native platforms are not acceptance claims.
+  old native history is not an acceptance claim. Native sign-in and voice dispatch to native
+  platforms shipped later: their cases are in "The Activity dashboard opens from every chat
+  system (0.7.1, 2026-12-05)".
 ## Historical personal completion repair (2026-11-18)
 
 Regression gate: historical reaction-only self-completion must dismiss the verified actor, including paginated reply reactions, while other participants stay visible. Verify bounded repair, failed/incomplete pagination retry, bot mirror exclusion, authorization changes and newer own messages/Reopen during a read; old evidence must never re-dismiss restored work. Include saved personal receipts and legacy gateway-only owner markers already complete at migration, with exact bot identity, sole-actor evidence, and exclusion of newly indexed/open-at-migration rows. Browser regression: `test/historical-completion-browser.test.js`. Private case: ACTIVITY-SHARED-DONE-01 (engine-independent control plane).
@@ -8056,7 +8064,7 @@ Slack icon, and the action buttons became icons.
   threads in two accessible channels. Repeat the selector, reload, search and status actions;
   confirm mobile controls remain reachable with no horizontal page overflow or browser errors.
   Restore the original preference afterward. Proposed private QA definition: ACTIVITY-WEB-CHANNEL-GROUPING
-  (registry update and deployed acceptance pending when personal Airtable access is unavailable).
+  (the QA registry update and deployed acceptance are pending).
 - Default grouping registry: `ACTIVITY-WEB-CHANNEL-DEFAULT` covers default Channel selection
   and preservation of explicit saved Status; deployed acceptance is recorded separately.
 - Engine-independent: grouping, preference storage and browser rendering do not call an engine.
@@ -9116,8 +9124,8 @@ unexecuted; private QA registry remains pending. These automated checks are not 
   files there; this fixes the existing real-home leak without relaxing the guard.
 - Gate maintenance: linked-workspace authorization cases in `test/authorization.test.js`
   restore the existing 95% branch floor (measured 96.81%); no production policy or floor changed.
-- Private QA registry update pending: the requesting user's personal Airtable connection is not
-  connected in this run. Do not treat the missing registry or unexecuted live case as passed.
+- Private QA registry update pending: add the case to the QA registry (it could not be written
+  in the run that prepared it). Do not treat the missing registry or unexecuted live case as passed.
 
 ## Workspace migration keeps runtime scratch hidden (2026-11-19)
 
@@ -9428,9 +9436,11 @@ Running label acceptance (Claude and Codex; updated 2026-11-12): in a Slack agen
 - [x] Automated: `node scripts/run-tests.mjs test/access-settings.test.js
   test/access-policy-eviction-web.test.js test/settings-runtime-policy.test.js
   test/authorization.test.js test/channel-settings-modal.test.js test/slack-settings-redesign.test.js
-  test/channel-engines-web.test.js` — narrowing to "admins"/"none" drops seeded approved members
-  and keeps explicit guests (pure helper, Slack save with audit count and people-row ticks, web
-  PUT), widening resurrects nobody, admins-only → locked moves nothing more; `canEditRuntime`
+  test/channel-engines-web.test.js` — narrowing to "admins"/"none" takes the roster the gateway
+  seeded (Slack) and anyone who is not a user off the list, and keeps the approved members a
+  manager chose and the person making the change (rule since 2026-12-05, "one kind of user"; pure
+  helper, Slack save with audit count and people-row ticks, web PUT;
+  `test/named-members-upkeep.test.ts` runs every door), widening resurrects nobody, admins-only → locked moves nothing more; `canEditRuntime`
   follows the policy (member false under the default, true under "users", DM owner always), the
   page renders the 🔒 line without pickers, the select and thread-reset handlers call the policy
   check before any write.
@@ -9678,8 +9688,8 @@ Engine-independent: none of this is reachable from an engine turn.
   matches and the audit events name the clicker.
 - [ ] Live, Slack, Claude AND Codex: in a Worker channel start `run_in_background` with
   `sleep 90; echo done` (one run per engine). As an approved member click "Check status": an
-  ephemeral status appears. As a workspace member who is NOT approved and not a guest of the
-  channel, click the same button: nothing is posted. PASS when both hold for both engines.
+  ephemeral status appears. As a workspace member who is NOT approved, click the same button:
+  nothing is posted. PASS when both hold for both engines.
 
 ## Slack code channels (2026-10-25)
 
@@ -10336,10 +10346,12 @@ inbox). Record the address and the servers; never the password.
   - **Access:**
     - Mode and options are on Agent; the policy dropdowns and per-member Use/Manage ticks are on
       Access, for managers only.
-    - Ticking grants guest access; unticking an approved member records an exclusion that
-      `isAuthorized` honors. Admins are never excluded.
+    - Ticking an approved user names them a member; ticking a person who is not an approved
+      user is refused in words and saves nothing (there is no guest access since 2026-12-05);
+      unticking an approved member records an exclusion that `isAuthorized` honors. Admins are
+      never excluded.
     - `excludedUsers` is validated like the other lists.
-    - The People list holds only guests, excluded members and named managers. It is built from the
+    - The People list holds only named members, excluded members and named managers. It is built from the
       channel record and the user store with no Slack call, never marks an admin excluded, and is
       bounded at 60 rows. The search is a `users_select` that shows one person's row, says when
       the person is not in the channel or couldn't be looked up, and survives a repaint. There is
@@ -10372,8 +10384,9 @@ Fixture: a disposable channel; one admin, one approved non-manager member, one u
   pick ("✅ Saved."). The next Claude turn and the next Codex turn use them. A non-manager sees
   the mode as one read-only line.
 - [ ] **Access:** untick the approved member's Use. Pass: their next message is refused with the
-  channel restriction, and re-ticking restores it. Tick the unapproved member: they can talk here
-  as a guest. Admins show "always". Untick a guest: they leave the People list. Use *Find a person…*
+  channel restriction, and re-ticking restores it. Tick the unapproved member: the tick is refused
+  in words and nothing is saved, and their own message posts the admin's approval card
+  (ONE-USER-01). Admins show "always". Untick a named member: they leave the People list. Use *Find a person…*
   to reach any member and tick them; pick someone outside the channel: it says so.
 - [ ] **MCP:** Edit Composio (the label is prefilled and the token box empty) and Save; Connect
   the Make toolbox with a bad URL. Pass: the error appears under URL and nothing is saved. Add a
@@ -10520,8 +10533,9 @@ Google Workspace Events subscriptions, which ChannelGate did not create. Automat
 `test/googlechat-reactions.test.js` (parser, emoji mapping, freshness, reactor mapping,
 subscription reconciler, REST request shapes, and Pub/Sub → transport → durable inbox → ingest end
 to end with a real engine-run stub) and `test/platform-reaction-settings.test.js` (topic setting).
-Cases: 🛑 on the working message aborts a RUNNING turn as the reactor and refuses a non-author;
-admin stop; duplicate delivery acts once; ✅ closes a tracked reminder once and answers "No pending
+Cases: 🛑 on the working message aborts a RUNNING turn as the reactor, an approved non-author's
+included (since 2026-12-03 anyone admitted to the conversation stops its work; an unapproved
+reactor meets the normal refusal); admin stop; duplicate delivery acts once; ✅ closes a tracked reminder once and answers "No pending
 Tick button reminder" elsewhere; start emoji runs a person's text as the reactor and continues from
 the app's answer, never another app's; stale/unmapped/bot/unconfigured/removed-first reactions do
 nothing; removing a queued start withdraws its durable row; unapproved reactors meet the normal refusal; unreadable messages drop, transient errors
@@ -10598,7 +10612,7 @@ single-use browser grants, cookie/CSRF/origin checks and no returned secret valu
 Validation: full deterministic suite **3,708 passed, 0 failed, 32 skipped**; static checks passed
 (868 JavaScript files) and secret scan passed. Focused checks included 71 Google Chat/native file
 cases and 95 existing Teams settings/approval/menu cases; the added Google native approval
-integration and unapproved-guest identity cases are included in the full-suite result.
+integration and unapproved-person identity cases are included in the full-suite result.
 
 - [ ] LIVE `GCHAT-CONTROLS-01` (engine-independent): approved operator-owned disposable Google
   Chat DM, group and named threaded space with this candidate loaded and Pub/Sub configured.
@@ -10656,9 +10670,8 @@ integration and unapproved-guest identity cases are included in the full-suite r
   with elapsed time and "Still connected"; quote the working line with `@app /stop` at top level
   and the turn stops; a second actor's Approve on a pending approval card gets a private reason and
   the shared card is unchanged; a 1:1 DM `/files` card is delivered (private viewer accepted in DMs).
-- [ ] Private QA registration: mirror these fixtures/actions/pass rules in ChannelGate QA using
-  the requester's explicitly selected personal Airtable connection. This run exposes only the
-  agent identity, so registration and live client/engine execution remain pending. No agent-side
+- [ ] Private QA registration: mirror these fixtures/actions/pass rules in the QA registry.
+  Registration and live client/engine execution remain pending. No agent-side
   substitution and no live pass is claimed.
 
 ## Ongoing request routing (2026-10-13)
@@ -11157,9 +11170,8 @@ activation fallback deliberately excluded controls, so 🛑 and ✅ were silentl
   cannot start another run. Remove and re-add Alien: exactly one new run. Also react on an older
   human message; new additions still activate. Pre-upgrade reactions remain inactive. Record
   subscription cutoff, message/reaction/run IDs and outcomes for both engines.
-- Private QA definitions must be mirrored through the requester's selected personal Airtable
-  connection. This run exposes only `composio-agent`; registry writes and live engine acceptance
-  remain pending and are not recorded as PASS.
+- Private QA definitions must be mirrored in the QA registry. Registry writes and live engine
+  acceptance remain pending and are not recorded as PASS.
 
 - Automated settings/API coverage: `test/platform-reaction-settings.test.js` verifies separate
   defaults, retained legacy Slack selection, independent partial saves, bounded validation,
@@ -11194,8 +11206,8 @@ activation fallback deliberately excluded controls, so 🛑 and ✅ were silentl
   browser fixture. Set distinct valid values on the three fields, save, reload and verify isolation,
   partial updates, invalid-request atomicity and empty-list defaults. Verify the Google Chat field
   states configuration-only support and no reaction-trigger capability is advertised.
-- Private registry writes require the requester's explicitly selected personal Airtable connection.
-  Definitions prepared; account selection and live execution remain pending. These are not PASS cases.
+- Private registry writes go to the QA registry.
+  Definitions prepared; registration and live execution remain pending. These are not PASS cases.
 ## Perplexity research delegation acceptance (2026-10-07)
 
 - Automated coverage verifies settings validation/masking/explicit clear, channel-bound
@@ -11335,10 +11347,12 @@ restore original runtime pins, and verify actual settings rather than inferring 
 - [ ] LIVE durable intake, both engines: start four synthetic long turns in distinct approved
   roots, then submit two prompts in one busy root. Require an authorized queued notice and
   accurate `/status`; owner Stop must prevent both queued prompts from starting. Repeat with
-  Clear, native reaction Stop and native `/model` Apply; a member who does not own the work must
-  receive refusal. Restart/reconnect using authorized controls with one accepted queued prompt
-  and one running turn: only the queued prompt resumes; the uncertain running turn receives a
-  notice without duplicate provider/tool execution. Capture native activity IDs, signed receipt,
+  Clear, native reaction Stop and native `/model` Apply. An approved member who does not own the
+  work stops and clears it too (since 2026-12-03); only their `/model` Apply to the conversation
+  is refused when they do not manage it. Restart/reconnect using authorized controls with one
+  accepted queued prompt and one running turn: the queued prompt resumes and the running turn is
+  re-run once (since 2026-12-05, "One restart rule on every chat system"); only a second
+  interruption of that re-run produces the notice with Run again. Capture native activity IDs, signed receipt,
   durable event status and actual engine starts. Restore synthetic fixtures afterward.
 
 No desktop/web/mobile result or private registry update is inferred from automated fixtures.
@@ -11389,9 +11403,7 @@ Record blocked fixtures and unexecuted gates explicitly for both engines.
   and retry. Use a non-admin actor with runtime changes restricted, another actor clicking
   the original owner's card, a card older than 15 minutes, and a dedicated channel Codex
   login with a forged different engine; pass: no unauthorized change or engine turn.
-- Live client/next-turn acceptance remains unexecuted. The private ChannelGate QA Airtable
-  records remain pending: this run exposes only the shared agent connection; deployment rules
-  require the requesting user's selected personal connection for registry writes.
+- Live client/next-turn acceptance remains unexecuted. The QA registry records remain pending.
 
 ## Unavailable skill grants acceptance (2026-10-07)
 
@@ -11447,7 +11459,7 @@ Record blocked fixtures and unexecuted gates explicitly for both engines.
   subscription, webhook arrival, roster mapping or historical metadata. Message history is absent
   in the available provider response; no unsafe snapshot fallback is inferred from that alone.
   Deployed event setting and Graph errors are requested. Live activation and required private QA
-  registration remain pending; the requester's selected personal Airtable connection is unavailable.
+  registration in the QA registry remain pending.
 
 - Alien verification: 88 focused tests passed, zero failures/skips. Live delivery remains unverified.
 - Alien activation: native and Graph normalizer tests accept `alien`, exact picker shortcut
@@ -11467,8 +11479,8 @@ Record blocked fixtures and unexecuted gates explicitly for both engines.
   a message in an existing shortcut/Like subscription; upgrade/restart, then edit the message or
   add an unrelated reaction. Pass: no activation from old Alien history. Remove and add Alien
   after the persisted cutoff: exactly one activation. Existing robot/Like cutoff is unchanged.
-- Private Alien QA registration and live execution remain pending: the requesting user's selected
-  personal Airtable connection and exact failed-message link are unavailable in this run.
+- Private Alien QA registration (in the QA registry) and live execution remain pending: the
+  exact failed-message link was unavailable in the run that prepared them.
 
 - Shortcut/Like verification: 79 focused tests passed, zero failures/skips. Independent review
   identified old-reaction replay when adding aliases; a persisted cutoff fixed it and the updated
@@ -11529,8 +11541,7 @@ Record blocked fixtures and unexecuted gates explicitly for both engines.
   reactors and non-admin sudo actors cannot resolve it. Tick on normal content reports no pending
   reminder. Both acknowledgment and intake run before engine dispatch; model choice cannot affect
   this result. Check `/help` advertises all supported actions and the event-delivery prerequisites.
-- [ ] Private QA registration: mirror these exact fixtures/actions/pass rules using the requester’s
-  personal Airtable connection. Only the agent identity is available in this run; no substitution.
+- [ ] Private QA registration: mirror these exact fixtures/actions/pass rules in the QA registry.
   Live Teams delivery remains unexecuted. The agent Teams connection identifies a different
   account; a permitted beta QA conversation/action fixture has not been established for live tests.
 
@@ -11556,9 +11567,8 @@ Record blocked fixtures and unexecuted gates explicitly for both engines.
   Configure only Alien, then no activation reactions: help must show the chosen name, then
   the disabled explanation, while Stop sign and Tick button remain documented. These controls
   execute before engine dispatch, so Claude/Codex cannot affect their rendering or behavior.
-- [ ] Private QA registration: mirror this fixture, actions and pass rules through the requester’s
-  personal Airtable connection. That identity is absent in this run; agent-side substitution is
-  prohibited. Live Teams client acceptance and private QA registration remain pending.
+- [ ] Private QA registration: mirror this fixture, actions and pass rules in the QA registry.
+  Live Teams client acceptance and private QA registration remain pending.
 
 ### Earlier help verification
 
@@ -11616,9 +11626,8 @@ Record blocked fixtures and unexecuted gates explicitly for both engines.
   card with a mentioned `/status`; it must address the original session. No agent turn, runtime
   change, file browser or proactive personal settings card is started. Engine selection cannot affect this copy or
   routing because the native command returns before `runMessage`.
-- [ ] Private QA catalog registration: mirror this engine-independent case with the requesting
-  user's personal Airtable connection. That connection is not exposed in this development run;
-  agent-side credentials must not be substituted. Live Teams delivery remains unexecuted.
+- [ ] Private QA catalog registration: mirror this engine-independent case in the QA registry.
+  Live Teams delivery remains unexecuted.
 
 ## Nested Claude login acceptance (2026-10-06)
 
@@ -11662,17 +11671,18 @@ Record blocked fixtures and unexecuted gates explicitly for both engines.
 ## SSH self-service acceptance (2026-10-06)
 
 - [x] Automated: `test/ssh-access.test.js` checks omitted user, own id/mention, own key registration,
-  audited self-grants/revocations, named guests, revoked channel access and untrusted API identity.
-  `test/ssh-broker.test.js` checks named-guest admission, guest removal, explicit SSH grants and
-  the operator-home restriction on connection.
+  audited self-grants/revocations, named members, revoked channel access and untrusted API identity.
+  `test/ssh-broker.test.js` checks that a named member who is an approved user is admitted and a
+  listed person who is not approved is not, removal from the list, explicit SSH grants and the
+  operator-home restriction on connection.
 - [x] Automated: `test/mcp-control-plane-approval.test.js` calls the real MCP server over stdio in
   both Claude and Codex contexts with the approval service denying every request. Own key
   registration/removal and grants/revocations complete with zero approval calls; changing another
   person still requires manager authorization and a manager-tier approval; an author removed from
   channel access cannot self-grant.
 - Superseded 2026-12-05 for the "enable SSH access for me" step of the two cases below: an actor
-  who does not manage the fixture (management restricted to admins, or a named guest) now gets a
-  manager approval card instead of an immediate grant. Run that step as SSH-SELF-01 to
+  who does not manage the fixture (management restricted to admins, a named member included) now
+  gets a manager approval card instead of an immediate grant. Run that step as SSH-SELF-01 to
   SSH-SELF-03 in "A non-manager's own SSH access waits for a manager (2026-12-05)"; key
   registration, removal of one's own access, the connection checks and the channel-access
   refusals below are unchanged. The second automated line above now reads: own key
@@ -11688,9 +11698,10 @@ Record blocked fixtures and unexecuted gates explicitly for both engines.
 - [ ] LIVE (Claude and Codex): with the same actor, request a grant for the admin fixture actor.
   Pass: refusal, no card and no change. As the admin fixture actor grant the member: exactly one
   manager-tier card, denial changes nothing. Restrict channel access away from the member and
-  attempt a new SSH connection: refusal even if its old SSH grant remains. Repeat self-service
-  with a named guest lacking gateway-wide approval; removing its named channel admission must
-  immediately refuse a new connection. Admin plus operator-home-mount ON must still refuse.
+  attempt a new SSH connection: refusal even if its old SSH grant remains. (The step that
+  repeated self-service "with a named guest lacking gateway-wide approval" is retired: since
+  2026-12-05 a person who is not an approved user is admitted nowhere. SSH-SELF-03 covers the
+  approved named member and the refusal.) Admin plus operator-home-mount ON must still refuse.
   Private actor identities and exact test channels are recorded in the QA registry; these cases
   are defined, not claimed as executed.
 
@@ -11952,8 +11963,7 @@ Record blocked fixtures and unexecuted gates explicitly for both engines.
   that subscription, reconnect, and send one test message; pass: exactly one reply. A separate
   healthy Slack fixture must continue answering throughout.
 - [ ] Private QA catalog: mirror the preceding two engine cases and the engine-independent
-  Google case to the requesting maintainer's selected personal Airtable connection. Pending
-  explicit connection-use authorization; automated results are not a claim of live acceptance.
+  Google case in the QA registry. Pending; automated results are not a claim of live acceptance.
 
 ## Channel-specific Codex authentication (2026-09-29)
 
@@ -13732,8 +13742,7 @@ Only metadata was queried. Host-reboot recovery remains a separate operator acce
       installation, idempotent ON, changed HMAC fingerprint recreation, metadata query and OFF cleanup.
       Used a temporary registered fixture unit with provider credentials kept in private files; the
       fixture unit and all private data were removed. Stale-image refusal is also unit-tested.
-- [ ] Publish prepared private QA cases and engine-specific run evidence through the requester’s
-      selected personal Airtable connection; account selection is pending.
+- [ ] Publish prepared private QA cases and engine-specific run evidence in the QA registry.
 
 ## Channel database paging and count_rows
 
@@ -14147,7 +14156,7 @@ and disabled in the other. Use an approved author and an installed bot in the fi
 Send `@bot alive?` as a root message, then `@bot /mode` in its thread. Each must receive exactly one
 threaded explanation of the shared-folder conflict, a separate-folder/alignment remedy and retry
 instruction; no path, other-channel identity, engine run or workspace rewrite may occur. Repeat
-with equal memory settings and different shared skill grants. An unapproved, non-guest author must
+with equal memory settings and different shared skill grants. An unapproved author must
 not receive configuration details. Assign separate folders, retry `@bot /mode`, and require the
 normal mode response. Restore the fixture configuration and remove disposable test folders.
 Record observed message links and daemon evidence before marking the live case passed.
@@ -15316,9 +15325,9 @@ Automated: `test/channel-memory.test.js`, `test/memory-search.test.js`,
       navigation or channel Grant Tier selector; enabled skills appear first and one shared save
       lifecycle preserves edits across the first six pages.
 - [x] Approved channel members render selected, admins render selected and locked, and inherited
-      access is not persisted as an explicit guest grant.
+      access is not persisted as an explicit named-member entry.
 - [x] Every authorized agent user's reply adds one requester-bound **⚙️ Settings** footer button,
-      including approved members and explicitly allowed guests. Its modal has Engine & model, combined MCP
+      including approved members and named members. Its modal has Engine & model, combined MCP
       Connections/Cloud MCP, Skills, and masked Secrets tabs with unique action IDs. Runtime
       selection validates engine/model/effort compatibility; direct MCP and skill grants toggle
       without altering inherited/template tiers; skill templates can be assigned/cleared; the
@@ -15469,12 +15478,12 @@ Automated: `test/channel-memory.test.js`, `test/memory-search.test.js`,
       final membership request are rejected, and a rejected value writes nothing. An access form
       left open from before the controls moved answers with where they went and saves nothing.
 - [ ] Live Access UI (engine-independent Slack callback case): create disposable Slack channel
-      `access-settings-qa`, join an admin actor, an approved member, a named external guest, and
-      the bot. Start with Worker, network/Full access/Lean off, Approved use, Admins manage, and
+      `access-settings-qa`, join an admin actor, an approved member, a second approved member
+      named on the channel's list, and the bot. Start with Worker, network/Full access/Lean off, Approved use, Admins manage, and
       no explicit grants. From a fresh reply open Settings as each actor. Only admin sees the
       Access controls on General Settings.
-      Change manage to Members; approved actor now sees them, guest does not. Change Admin mode,
-      Auto, Lean, network, the named guest, and Custom management with the approved actor
+      Change manage to Members; both approved actors now see them. Change Admin mode,
+      Auto, Lean, network, the named member, and Custom management with the approved actor
       named — each from its own control on the page, with no second modal, and each repainting the
       page with its saved values and a notice. Reopen Slack and web settings: all values agree;
       unrelated model/tokens are unchanged;
@@ -15498,16 +15507,19 @@ Automated: `test/channel-memory.test.js`, `test/memory-search.test.js`,
       but not a manager. Let Apps request a fresh reply and open **⚙️ Settings**. Pass when Apps
       can change to another valid engine/model/effort and restore it; cannot see or operate Cloud MCP;
       and can activate/deactivate one
-      direct skill and assign/restore a template; rotate then remove disposable Composio,
-      and Make MCP credentials without any value being prefilled/echoed; disable/restore inherited
+      direct skill and assign/restore a template; sees the shared Composio account and the Make
+      toolbox as the locked line "Managers change the shared Composio account and the Make
+      toolbox. Your own account is under You." (since 2026-12-05 a non-manager changes only their
+      own account: rotate then remove a disposable personal Composio token under You without any
+      value being prefilled/echoed); disable/restore inherited
       credentials; and add/update/remove one disposable environment secret through the nested
       manager. Repeat secrets editing in Read and Full modes, then restore Auto. As Contact, verify
       direct Cloud MCP toggles for both engines; revoke the test admin role with its modal open and
-      verify old Cloud MCP controls fail. Repeat ordinary access with an explicit channel guest, then
-      revoke agent access: every historic mutation must fail and new requests must be denied.
+      verify old Cloud MCP controls fail. Then
+      revoke Apps' agent access: every historic mutation must fail and new requests must be denied.
       Restore all fixture state and never use production
       credentials in this case.
-      Also set the Composio label to `QA shared account`, reopen it in Slack and the web editor,
+      Also, as Contact, set the Composio label to `QA shared account`, reopen it in Slack and the web editor,
       rename it, then clear it with the token input blank. Pass when both surfaces agree, the
       summary shows the saved label, and the disposable token stays configured throughout.
 - [ ] Live Codex: repeat the same editable four-tab, tier-isolation, write-only credential,
@@ -15516,7 +15528,7 @@ Automated: `test/channel-memory.test.js`, `test/memory-search.test.js`,
 - [ ] Live Claude: start a fresh test thread, ask a question whose answer exists only in a topic
       file, and verify search → one-source read → correct answer without bulk memory injection.
 - [ ] Live Codex: repeat the same retrieval proof in the Codex Auto fixture.
-- [ ] Admin browser: verify Access special-mode boxes, all four promoted tool pages, guest lock state, and
+- [ ] Admin browser: verify Access special-mode boxes, all four promoted tool pages, the named-members lock state, and
       the uncapped Memory explanation/save behavior at desktop and narrow widths.
 
 ## ChannelGate skill package
@@ -15654,8 +15666,7 @@ unchanged-Slack-behaviour proof for the extracted mention matcher.
       Stop a run while an app call is active; status must never overwrite the terminal stop.
       Record exact private conversation IDs, engine pins, prompt, screenshots and observed pass
       evidence in the private QA registry. Also smoke-check the shared path in a Google Chat
-      test space. Live evidence and private registry cases remain pending; this task's run has
-      no requester-personal Airtable connection, which deployment rules require for writes.
+      test space. Live evidence and the QA registry cases remain pending.
 
 - [x] Flat Teams/Google Chat DMs reach the real capability signer with a stable, nonempty session
       key. Flat groups start separate sessions per new message; quotes of original user messages,
@@ -16047,9 +16058,8 @@ exercise the `qwen-eu` adapter itself, in a scratch runtime root (no production 
       forwarded into container preparation and released after success or startup failure; legacy
       callable test leases remain supported. This prevents shared-history preparation waiting on
       its own smoke lease. Isolated live smoke completed after the fix.
-- [ ] Private QA registry writeback remains pending: the requesting user's Airtable connection
-      was still unavailable during the host rollout. Retain deployment evidence privately;
-      do not substitute another account or label unexecuted UI cases passed.
+- [ ] Private QA registry writeback remains pending. Retain deployment evidence privately;
+      do not label unexecuted UI cases passed.
 - [x] Automated: Fable 5.2 saves as `claude-fable-5-2`, the inherited `:fable` shortcut
       resolves to it, and external usage uses its published cache-aware rates without changing
       Fable 5.1 pricing or existing saved pins.
@@ -16488,21 +16498,24 @@ structural invariants are automated; rendered navigation and feature claims also
 
 ### Admin UI (Slice 5)
 - [ ] Channels list shows seen conversations; editing allowedUsers/MCPs/skills persists.
-- [ ] Open two channels with different memberships: each **Guest access — named users** picker
-      lists only that channel's current human members, includes internal and external users by
-      display name + Slack ID, and never shows unrelated users from the org-wide Users page.
-- [ ] Select a current external member, save, and reload: the grant persists. Submit a stale,
-      forged, bot, or deleted-member ID directly to the channel-meta API: it is not persisted.
-- [ ] Disconnect Slack and open a channel: the guest picker shows an unavailable/preserved state.
-      (Google Chat and Teams conversations: see "Dashboard guest roster on Google Chat and Teams".)
-      Saving another channel setting omits `allowedUsers` and keeps the existing grants unchanged;
-      an explicit guest-list API write returns unavailable rather than accepting unvalidated IDs.
-- [ ] Unrelated channel saves preserve guests even when the roster succeeds: in an owned test
-      conversation, retain a pre-existing saved guest ID absent from the current human roster,
-      alongside one listed guest and an approved member. Open Admin UI → conversation → Access.
+- [ ] Open two channels with different memberships: each **Named members** picker (called
+      "Guest access — named users" before 2026-12-05) lists only that channel's current human
+      members, includes internal and external users by display name + Slack ID, and never shows
+      unrelated users from the org-wide Users page. A member who is not an approved user is
+      shown locked ("not an approved user (an admin approves users first)").
+- [ ] Select a current member who is an approved user, save, and reload: the name persists.
+      Submit a stale, forged, bot, deleted-member or unapproved member's ID directly to the
+      channel-meta API: it is not persisted (an unapproved one answers 400 with the reason).
+- [ ] Disconnect Slack and open a channel: the named-members picker shows an unavailable/preserved state.
+      (Google Chat and Teams conversations: see "Dashboard named-members roster on Google Chat and Teams".)
+      Saving another channel setting omits `allowedUsers` and keeps the existing names unchanged;
+      an explicit named-members API write returns unavailable rather than accepting unvalidated IDs.
+- [ ] Unrelated channel saves preserve named members even when the roster succeeds: in an owned
+      test conversation, retain a pre-existing saved ID absent from the current human roster,
+      alongside one listed named member and an approved member. Open Admin UI → conversation → Access.
       Toggle Network, save, toggle Lean, save, and reload. Both actual PUT bodies must omit
       `allowedUsers`; the saved list must remain byte-for-byte equal and inherited access checked.
-      Then explicitly remove the listed guest and add another current human: this save must send
+      Then explicitly remove the listed named member and add another current approved human: this save must send
       the edited list and retain existing server validation (absent/bot IDs are not newly granted).
       A failed save followed by retry must retain the edit; the next unrelated save must omit it.
       Restore the owned fixture. Engine-independent: no engine turn participates. Reproducible
@@ -16520,10 +16533,10 @@ structural invariants are automated; rendered navigation and feature claims also
 - [ ] A preset overrides a stale flag sent in the same save (preset is authoritative); Custom keeps the sent flags.
 - [ ] A pre-existing channel (no stored `profile`) shows the correct preset derived from its flags.
 - [ ] **Who can use** (Approved/Admins/Locked) is editable per channel and changes who may talk.
-- [ ] Grant a current channel member explicit guest access, then remove that user from the Slack
-      channel: `member_left_channel` removes only that ID from `allowedUsers`, keeps all other
+- [ ] Name a current channel member who is an approved user (Named members), then remove that
+      user from the Slack channel: `member_left_channel` removes only that ID from `allowedUsers`, keeps all other
       channel metadata intact, and re-opening the picker no longer shows the departed user.
-- [ ] Race a guest-list save against that member leaving after roster validation but before the
+- [ ] Race a named-members save against that member leaving after roster validation but before the
       metadata commit: the per-channel mutation lock serializes both operations and the departed ID
       is absent after both complete.
 - [ ] **Who can manage** = *Channel members*: an approved member can `/mode read|bash|auto` and toggle bash/auto
@@ -16535,7 +16548,7 @@ structural invariants are automated; rendered navigation and feature claims also
 - [ ] Network toggle is hidden in Read-only/Lean; visible for Worker/Autonomous/Full.
 - [ ] Advanced disclosure holds memory/refuse-org-tokens/work-dir/engine/model/effort; all still save.
 - [ ] Settings → **Reset all channels' access to default**: confirm dialog; resets use→org default + manage→admins,
-      clears custom guest + manager lists on every channel, leaves capability/skills/tokens untouched; logs
+      clears custom named-member + manager lists on every channel, leaves capability/skills/tokens untouched; logs
       a `channels_access_reset` event.
 - [x] Unit/integration: organization, channel, and authenticated-user skill/connector grants union
       live; a more-specific duplicate connector replaces its broader definition; Claude/Codex MCP
@@ -17015,8 +17028,8 @@ structural invariants are automated; rendered navigation and feature claims also
       Choose Wait: status must show waiting and the same instance; choose Restart again then Force:
       the instance must change promptly, old engine processes must disappear, and the interrupted
       turn must recover on boot in the same thread. Repeat Wait alone: completion precedes restart.
-      Pass only if both engines meet every observation. Not executed for this change; private QA
-      registry records also pending because the personal Airtable connection is unavailable.
+      Pass only if both engines meet every observation. Not executed for this change; the QA
+      registry records are also pending.
 - [ ] When the job finishes, the thread shows a "🔔 … finished — continuing…" notice and then the
       agent's continuation, with prior context intact (same session resumed). → bg_start/bg_finish in `logs/`.
 - [ ] A failing/non-zero-exit job still continues, with the output tail handed to the agent.
@@ -20046,7 +20059,7 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       `AllowUsers agent`, forwarding on, agent forwarding off, `ClientAlive` 60×3, files 0700/0600;
       sessions open/close/orphan-close; the six MCP tools sit on the permission list with the right
       control-plane gates, a person registers only their own key, unapproved users and private
-      keys are refused, own grants need current channel access (including named guests),
+      keys are refused, own grants need current channel access (including named members),
       other-person grants need a manager and an approved grantee, and changes leave a
       `channel_meta_changed` row naming `sshUsers`, `show_channel_ssh` hands the ProxyCommand block
       only when the host is set up and names the Admin + `containerFullAccessHome` block
@@ -21123,9 +21136,8 @@ companion skill; every change is announced in the reply.
   its updater during a long phase after recording its PID. After reservation grace, the dashboard
   must show interrupted/unverified completion, retain the last phase/error after refresh, and
   never claim success. A live owner in a phase longer than 15 minutes must continue polling.
-- Private QA registry entries for this slice are pending: the available Composio CLI reports no
-  connected Airtable account. The cases above are ready to transfer using the operator's personal
-  connection; this is not a claim of live engine acceptance or stable-release readiness.
+- Private QA registry entries for this slice are pending. The cases above are ready to transfer
+  to the QA registry; this is not a claim of live engine acceptance or stable-release readiness.
 
 ### Sidebar update layout (engine-independent)
 
@@ -21649,9 +21661,8 @@ channel/thread, author, harness/model and the exact prompt/action with filesyste
    empty override and the next turn uses the normal platform/slug folder. Other settings and files
    in the former custom folder stay intact. A failed Save retains the pending edit.
 
-Airtable case/run registration and live engine verdicts remain pending until the requesting
-user’s designated personal QA Airtable connection is available; automated results are not a
-substitute for live passes.
+QA registry case/run registration and live engine verdicts remain pending; automated results
+are not a substitute for live passes.
 
 
 ## Runtime reliability acceptance — September 2026
@@ -23735,7 +23746,10 @@ Claude channel and once on a Codex channel):
   the existing dual-engine CP-APPROVAL-RECEIPT01 receipt coverage; rerun the Codex control
   alongside the Claude retest after deployment. No live result is claimed by this code change.
 
-## Dashboard guest roster on Google Chat and Teams (0.7.1, 2026-12-03)
+## Dashboard named-members roster on Google Chat and Teams (0.7.1, 2026-12-03)
+
+(Titled "Dashboard guest roster" until 2026-12-05. There is no guest since "one kind of user":
+the list names approved users only, and an unapproved member is shown and cannot be selected.)
 
 Engine-independent: the roster and the grant check are daemon-side admin API reads and writes; no
 engine runs. Regression: `test/channel-members-platforms.test.js` (Google Chat over three pages of
@@ -23761,19 +23775,25 @@ Live acceptance (engine-independent):
   the person who used the app is selectable (shown with their e-mail id and approved/admin flag);
   the person who never did is disabled with "has not messaged the app yet…"; the group is one
   disabled "Google Group (groups/…)" row; the note under the list says the list is partial
-  because of the Google Group membership. Tick the selectable unapproved person, save, reload:
-  the grant persists; set the space's access to Locked, and that person's @mention is answered
-  while another unapproved person's is not. Have the never-used person @mention the app once,
-  reopen the page: they are now selectable. Remove the app from a second space and open it: the
+  because of the Google Group membership. The person who used the app and is not an approved
+  user is shown and cannot be selected ("not an approved user (an admin approves users first)");
+  a hand-built PUT naming them is refused with "… is not an approved ChannelGate user, so a
+  conversation's named members cannot include them" and stores nothing. Approve them on the
+  Users page, reopen, tick, save, reload: the name persists; set the space's access to Locked,
+  and that person's @mention is answered while an unapproved person's is not. Have the
+  never-used person @mention the app once, reopen the page: their row is now matched to an
+  account (still not selectable until an admin approves them). Remove the app from a second space and open it: the
   error names Google Chat ("Could not load this channel's Google Chat members…"), never Slack, and
   saved grants stay unchanged.
 - [ ] DASH-ROSTER-TEAMS-01: in the Teams test tenant, a group chat and a team channel with the app,
   including one guest account. Open each in Admin UI → Access. Pass: "Loading current Microsoft
-  Teams members…", then every person by name with their `29:` id, the guest marked external, the
-  bot absent. Grant the guest, save, reload: it persists and their @mention is answered under a
-  Locked policy. Where the tenant refuses a channel roster, the error names Microsoft Teams and
+  Teams members…", then every person by name with their `29:` id, the guest account marked
+  external, the bot absent. Tick the guest account and save: refused until an organization admin
+  approves the account as a user (the row is locked; a hand-built PUT answers 400 and stores
+  nothing). After the approval the save persists across a reload and their @mention is answered
+  under a Locked policy. Where the tenant refuses a channel roster, the error names Microsoft Teams and
   the resource-specific consent remedy, never Slack.
-- [ ] DASH-ROSTER-SLACK-REG: repeat the Admin UI (Slice 5) guest-roster checks on a Slack channel:
+- [ ] DASH-ROSTER-SLACK-REG: repeat the Admin UI (Slice 5) named-members roster checks on a Slack channel:
   identical rows, flags and save validation; the loading text says "Slack".
 
 ## Channel-instructions seed follows a rename (CH-09, 2026-12-04)
@@ -23900,9 +23920,11 @@ Live acceptance (Claude and Codex; Claude in `cg-testing-claude-bash`, Codex in
 
 Engine-independent: every surface here is a settings form handled by the daemon; no engine turn
 runs, and no gateway tool writes a conversation's connection tokens. Automated:
-`test/channel-connections.test.ts` (the rule for a member, a guest, a listed manager and an
-admin under each management setting, the direct-message owner, a manager removed between
-rendering and saving; then the same four people through the Slack settings handlers, the
+`test/channel-connections.test.ts` (the rule for a member, an approved user the conversation
+names without making them a manager, a listed manager and an admin under each management
+setting, the direct-message owner, a manager removed between rendering and saving, and a listed
+person who is not approved; then the same four people, in a conversation open to approved users
+and in an admins-only one, through the Slack settings handlers, the
 Microsoft Teams settings, the Google Chat settings and the private browser settings, set and
 clear, shared Composio account and Make toolbox), `test/channel-settings-modal.test.js`,
 `test/slack-settings-redesign.test.js`, `test/teams-settings-batch.test.js` (staging, Apply to
@@ -23914,8 +23936,9 @@ node scripts/run-tests.mjs test/channel-connections.test.ts test/channel-setting
 npm run check:types && npm run check:static
 ```
 
-Live acceptance (engine-independent; actors Apps = approved member, Contact = admin, plus one
-named guest of the fixture; use throwaway token values and restore the fixture's own afterwards):
+Live acceptance (engine-independent; actors Apps = approved member, Contact = admin, plus a
+second approved member who is not a manager; use throwaway token values and restore the
+fixture's own afterwards):
 - [ ] CONN-MGR-SLACK-01: `cg-testing-claude-bash` with *Who can manage* set to admins. As Apps
   open Settings → MCP. Pass: the Shared account and Make toolbox rows show their state, no
   Connect/Edit/Remove control, and the line "Managers change the shared Composio account and the
@@ -23923,9 +23946,11 @@ named guest of the fixture; use throwaway token values and restore the fixture's
   own Composio token. As Contact the controls are present: set a throwaway shared token, confirm
   the row shows it connected with last four characters only, remove it.
 - [ ] CONN-MGR-SLACK-02: set the same channel to be managed by its members. Pass: Apps now sees
-  and can use the controls (set, then remove); the named guest still sees the locked line and no
-  controls. Set management to a list containing only Apps: Apps can, another approved member
-  cannot. Restore admins.
+  and can use the controls (set, then remove), and so does the second approved member (under
+  management by members every approved member is a manager). Set management to a list containing
+  only Apps: Apps can; the second approved member sees the locked line and no controls, also
+  after the fixture is set to Admins only and names them as a member. Restore admins and the
+  access. (Rewritten 2026-12-05: this case used a "named guest".)
 - [ ] CONN-MGR-SLACK-03 (stale view): as Apps, with management by members, open Settings → MCP
   and the shared-account form; as Contact switch management to admins; as Apps submit the form.
   Pass: the modal shows "Only this conversation's managers or an admin can change its shared
@@ -23947,9 +23972,11 @@ named guest of the fixture; use throwaway token values and restore the fixture's
 ## A non-manager's own SSH access waits for a manager (2026-12-05)
 
 Automated: `test/ssh-self-grant.test.ts` (the rule; what each existing approval card records for
-its requester; a member of an admin-managed conversation and a named guest on Slack, Microsoft
-Teams and Google Chat with Claude and with Codex: pending card, manager tier, requester's and
-another non-manager's click refused, a manager's click applies and audits; a schedule run asking
+its requester; a member of an admin-managed conversation on Slack, Microsoft Teams and Google
+Chat with Claude and with Codex: pending card, manager tier, requester's and another
+non-manager's click refused, a manager's click applies and audits; an approved user the
+conversation names as a member without making them a manager gets the same card; a listed
+person who is not approved is refused at once and no card is posted; a schedule run asking
 gets the same card; a direct message's owner, a manager and an admin are immediate; a replayed
 call without an approver is refused), `test/mcp-control-plane-approval.test.js` (the real MCP
 server in both engine contexts: card posted, `requesterTier` empty, admin approves,
@@ -23978,13 +24005,18 @@ off; Apps = approved member with a registered SSH key and no grant, Contact = ad
   "enable SSH access for me" again. Pass: a new card is posted. Contact presses Deny: no grant,
   a new connection is refused. Ask once more, restart the gateway while the card is pending,
   then approve: the card is still there after the restart and the grant applies.
-- [ ] SSH-SELF-03 (Claude and Codex): repeat SSH-SELF-01 as the fixture's named guest (no
-  gateway-wide approval). Pass: card, guest's own click refused, Contact's approval grants.
-  Remove the guest's channel admission while a second request is pending and approve it: the
-  click answers that the requester is no longer allowed and no grant is written.
+- [ ] SSH-SELF-03 (Claude and Codex): set the fixture's access to Admins only and name a second
+  approved user (not a manager) as a member. Repeat SSH-SELF-01 as that person. Pass: card,
+  their own click refused, Contact's approval grants. Remove them from the fixture's named
+  members while a second request is pending and approve it: the click answers that the
+  requester is no longer allowed and no grant is written. A person who is not an approved user
+  cannot ask at all, named or not: their message is refused before any turn starts, no SSH card
+  is posted, and the admin's card to approve them as a user appears instead (ONE-USER-01).
+  Restore the fixture's access. (Rewritten 2026-12-05: this case used a "named guest".)
 - [ ] SSH-SELF-04 (Claude and Codex): as Contact send "enable SSH access for me". Pass: granted
   at once, no card. Set the fixture to be managed by its members and, as Apps (after removing
-  the earlier grant), ask again: granted at once, no card; the named guest still gets a card.
+  the earlier grant), ask again: granted at once, no card, and the same for any other approved
+  member of the fixture (under management by members every approved member is a manager).
   Restore admins.
 - [ ] SSH-SELF-05 (Claude and Codex): in `cg-testing-claude-auto` / `cg-testing-codex-auto`
   (Auto on, admin-managed) as Apps send "enable SSH access for me". Pass: the card is still

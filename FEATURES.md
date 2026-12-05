@@ -1120,14 +1120,13 @@ system's own stored thread link (`src/gateway/call-thread-links.ts`, through the
 service). No linked account, a chat system that is down, a roster that could not be read or a
 thread without a stored link leave it as plain text, and the link route answers 403.
 
-Still Slack-only on the Activity dashboard after this change (each needs a decision or a port
-of its own, none is a hidden conversation): signing in at all (a dashboard session belongs to a
-Slack account and needs the live Slack connection; Teams and Google Chat hand out no Dashboard
-link), starting or moving a voice call from a thread row or a `?call=` link (the browser and
-`callTarget` accept Slack ids only; a call still reaches other chat systems by voice), the
-"Open in Slack" links of an automation and its runs on the Automations board, the channel-name
-link of a thread card, and "Load older threads" (a scan of Slack history; other chat
-systems' threads come from the gateway's own index, which is already complete).
+Still Slack-only on the Activity dashboard (each needs a decision or a port of its own, none is
+a hidden conversation): the channel-name link of a thread card, and "Load older threads" (a scan
+of Slack history; other chat systems' threads come from the gateway's own index, which is
+already complete). Three more were Slack-only when this section was written and no longer are
+(see "The Activity dashboard opens from every chat system" above): signing in, starting or
+moving a voice call from a thread row or a `?call=` link, and the open links of an automation
+and its runs on the Automations board.
 → TEST-PLAN: Activity Skills, Automations and API tokens list Teams and Google Chat conversations.
 
 ## The operating manual lists only the pages a chat system gets (0.7.1, 2026-12-05)
@@ -1430,8 +1429,8 @@ whole and are not changed here.
 
 A conversation's shared Composio account (`composio-agent`) and its Make toolbox act for every
 run there: whoever sets one decides which account later "use the channel's account" requests run
-through, other people's and admins' included. Any member or named guest could replace or remove
-them from the chat settings. One rule (`canManageChannelConnections`,
+through, other people's and admins' included. Any member could replace or remove them from the
+chat settings. One rule (`canManageChannelConnections`,
 `src/gateway/channel-connections.ts`) now decides who may set, replace or clear them: an admin,
 the conversation's managers (`canManage`: approved members where the conversation is managed by
 its members, the listed people where it is managed by a list, admins only otherwise) or the
@@ -1454,7 +1453,9 @@ it again, with the person's roles of that moment, before writing:
   Disconnect buttons; a hand-built POST is refused with "Not saved. Only this conversation's
   managers or an admin can change its shared connections …" and stores nothing.
 - A person's own Composio account (the You page, *My connections*, `set_my_composio_token`) is
-  theirs to set and clear, guests included. No gateway tool writes a conversation's connection
+  theirs to set and clear, whether or not they manage the conversation. A person who is not an
+  approved user is admitted to no conversation and reaches none of these controls, whatever list
+  still names them. No gateway tool writes a conversation's connection
   tokens, and the admin UI's routes were already admin-only. Seeing which apps the shared account
   has connected is unchanged.
 → TEST-PLAN: Shared connections follow the conversation's managers (2026-12-05).
@@ -1462,15 +1463,15 @@ it again, with the person's roles of that moment, before writing:
 ## A non-manager's own SSH access waits for a manager (0.7.1, 2026-12-05)
 
 SSH hands a person an interactive shell as the conversation (its files, its CLI logins, Claude
-and Codex, its network) in a session nobody else reads. Anyone admitted to a conversation, a
-named guest included, could enable that for themselves with one sentence and no human in
-between. `grant_channel_ssh` for one's own access now follows one rule
+and Codex, its network) in a session nobody else reads. Anyone admitted to a conversation could
+enable that for themselves with one sentence and no human in between. `grant_channel_ssh` for one's own access now follows one rule
 (`src/gateway/ssh-self-grant.ts`) on Slack, Microsoft Teams and Google Chat, with Claude and
 Codex alike:
 
 - An admin, one of the conversation's managers (`canManage`) and the owner of a direct message
   get their own access at once, as before.
-- Anyone else (a member where only admins or a list manage, and every named guest) is answered
+- Anyone else (a member where only admins or a list manage, and an approved user the
+  conversation names as a member without making them a manager) is answered
   "awaiting approval". The exact call is saved as a durable control-plane approval (no deadline,
   survives a restart) and a manager-tier card is posted in the thread: "Give <name> SSH access to
   THIS channel's container? …". One of the conversation's managers or an admin approves it; the

@@ -73,17 +73,21 @@ test("a running turn records its working message on its own durable row", async 
   assert.equal(row(appId, body).data, "{}", "a finished row keeps nothing");
 });
 
-test("after a restart the working message becomes the interruption notice with Run again, and nothing reruns", async t => {
+// The restart rule is one on every chat system: a turn a restart interrupted is re-run once by
+// the intake, and only an interruption of that re-run reaches the person as the notice. The row
+// below is what such a turn leaves: its turn mark (written before the working message exists,
+// platforms/conversation-turn.ts), the working message, and the spent re-run.
+test("a second interruption turns the working message into the notice with Run again, and nothing reruns", async t => {
   const appId = randomUUID(), body = activity(appId), delivered = [];
-  seedRunning(appId, body, { working: { conversationId: "19:recover@thread.v2", messageId: "working-1" } });
+  seedRunning(appId, body, { working: { conversationId: "19:recover@thread.v2", messageId: "working-1" }, inboxTurn: 1, inboxRerun: "used" });
   const { connector, calls } = surface();
   await transport(t, appId, connector, async message => delivered.push(message));
   await until(() => row(appId, body)?.status === "done", "interruption notice");
-  assert.equal(delivered.length, 0, "an interrupted request is never replayed by itself");
+  assert.equal(delivered.length, 0, "the one automatic re-run is spent: the request is not replayed a second time by itself");
   assert.deepEqual(calls.map(([kind]) => kind), ["updateCard"], "the working message is replaced, no second message");
   const [, update] = calls[0];
   assert.equal(update.messageId, "working-1");
-  assert.match(update.text, /not run again automatically/);
+  assert.match(update.text, /interrupted repeatedly while working on your last message and have stopped retrying/);
   assert.deepEqual(update.card.actions.map(action => action.title), ["Run again"]);
   const retries = held(appId);
   assert.equal(retries.length, 1);

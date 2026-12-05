@@ -9,7 +9,8 @@ const { modelsForEngine, modelBelongsToEngine } = await import('../src/engines/r
 const { getThreadEngine, getThreadModel, getThreadEffort, setThreadEngine, setThreadModel, setThreadEffort, setThreadRuntimeOverrides, setThreadClean, getThreadClean, setThreadSudo, getThreadSudo } = await import('../src/gateway/thread-engine.js');
 const { getDb } = await import('../src/db/index.js');
 const { saveSession } = await import('../src/gateway/sessions.js');
-const { teamsSettingsUi } = await import('../src/platforms/msteams/settings.js');
+const { teamsSettingsUi, createTeamsSettingsContext } = await import('../src/platforms/msteams/settings.js');
+const { upsertChannelEntry, saveChannelMeta, getChannelMeta, setUser } = await import('../src/config/store.js');
 const { adaptiveCardAttachment } = await import('../src/platforms/msteams/cards.js');
 
 const ui = {
@@ -296,15 +297,32 @@ test('manager authority is rechecked against latest metadata and fresh roles at 
   await assert.rejects(handleGeneral('settings.access', { field: 'mode', access_mode: 'admin' }, demoted, ui), /current channel managers/);
 });
 
-test('named guest/managers use fresh native roster ids and reject outsiders and forgery', async () => {
-  const ctx = context({ manageAccess: 'members' });
-  await handleGeneral('settings.access', { field: 'allowedUsers', access_allowedUsers: '29:guest' }, ctx, ui);
-  assert.deepEqual(ctx.meta.allowedUsers, ['29:guest']);
+// Through the real write (createTeamsSettingsContext → config/channel-settings-service.ts): the
+// mocked `ctx.patch` of this file's other cases would save a person the shared write refuses.
+test('named members and managers take fresh native roster ids: an approved member is saved, an unapproved one, an outsider and a forged target are refused', async () => {
+  const channelId = 'teams:19:named-members@thread.v2', owner = '29:named-owner', member = '29:named-member', unapproved = '29:named-unapproved';
+  const entry = await upsertChannelEntry(channelId, { name: 'Named members', platform: 'msteams', type: 'mpim' });
+  const meta = { channelId, isDM: false, platform: 'msteams', engine: 'claude', access: 'approved', manageAccess: 'members' };
+  await saveChannelMeta(entry.slug, meta);
+  await setUser(owner, { approved: true, isAdmin: false }); await setUser(member, { approved: true, isAdmin: false });
+  let members = [{ id: owner, name: 'Owner' }, { id: member, name: 'Member' }, { id: unapproved, name: 'Not a user' }];
+  const connector = { botId: '28:bot', api: { listMembers: async () => members } };
+  const state = { message: { userId: owner, conversationId: channelId }, sessionKey: '1234', entry, meta };
+  const ctx = createTeamsSettingsContext(state, { connector, authorize: async () => ({ entry, meta: await getChannelMeta(entry.slug), members }) });
+  const stored = async () => (await getChannelMeta(entry.slug));
+
+  await handleGeneral('settings.access', { field: 'allowedUsers', access_allowedUsers: member }, ctx, ui);
+  assert.deepEqual((await stored()).allowedUsers, [member]);
+  // A current member of the conversation who is not an approved user cannot be named: the list
+  // admits admins and approved users only, so the shared write refuses and nothing is stored.
+  await assert.rejects(handleGeneral('settings.access', { field: 'allowedUsers', access_allowedUsers: `${member},${unapproved}` }, ctx, ui),
+    /^Error: 29:named-unapproved is not an approved ChannelGate user, so a conversation's named members cannot include them/);
+  assert.deepEqual((await stored()).allowedUsers, [member]);
   await assert.rejects(handleGeneral('settings.access', { field: 'managers', access_managers: '29:outsider', channelId: 'OTHER' }, ctx, ui), /current conversation members/);
-  assert.equal(ctx.meta.managers, undefined);
-  ctx.connector.api.listMembers = async () => [];
-  await assert.rejects(handleGeneral('settings.access', { field: 'allowedUsers', access_allowedUsers: '29:guest' }, ctx, ui), /current conversation members/);
-  assert.deepEqual(ctx.meta.allowedUsers, ['29:guest']);
+  assert.equal((await stored()).managers, undefined);
+  members = [];
+  await assert.rejects(handleGeneral('settings.access', { field: 'allowedUsers', access_allowedUsers: member }, ctx, ui), /current conversation members/);
+  assert.deepEqual((await stored()).allowedUsers, [member]);
 });
 
 test('mode flags preserve independent values and cannot forge privileged DM controls', async () => {
