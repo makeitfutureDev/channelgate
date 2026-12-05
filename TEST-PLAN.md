@@ -13915,8 +13915,8 @@ Google Workspace / Azure tenant and are unchecked until that drill runs.
       principal under its origin; the transport wires it only when on and reports the missing
       Public URL; the admin settings API rejects invalid values.
 - [x] A run nobody vouched for has no standing (`test/unvouched-run-standing.test.ts`, Claude
-      and Codex capabilities; the claims come from the real path: Teams ingest, the principal
-      stage, a minted and verified capability). A meeting-transcript summary, for an ordinary
+      and Codex capabilities; the claims come from the real path: Teams ingest, then a
+      minted and verified capability). A meeting-transcript summary, for an ordinary
       organizer and for one who is an organization admin in a conversation its members manage:
       `set_channel_network`, `set_channel_auto_mode`, `set_channel_bash` and
       `set_channel_admin_mode` change nothing and ask for no card (before the fix the first

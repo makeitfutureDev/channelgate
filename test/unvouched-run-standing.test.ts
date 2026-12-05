@@ -5,7 +5,7 @@
 // API run (and the schedules and background agents it leaves behind) carries that principal as
 // its author. A Teams meeting-transcript summary is unvouched too: its prompt holds
 // untrusted meeting text and its author is the organizer. These tests take that turn's claims from
-// the real path (Teams ingest, the principal stage, a minted and verified capability) and check
+// the real path (Teams ingest, then a minted and verified capability) and check
 // what the gateway tools grant it, beside the runs whose standing must not change.
 import test, { before } from "node:test";
 import assert from "node:assert/strict";
@@ -18,21 +18,22 @@ ensureTestEnv();
 const load = (name: string) => import(name);
 const { createGatewayMcpServer, createGatewayMcpServerFromEnv, ctxFromClaims, createDirectDaemonIpc, buildControlPlane, gateAuthz, DAEMON_IPC_KINDS, AGENT_MESSAGE_TOOLSET } = await load("../src/mcp/gateway-server.js");
 const { mintGatewayCapability, verifyGatewayCapability } = await load("../src/gateway/mcp-capability.js");
-const { GATEWAY_TOOLS_REVIEWED_ALLOWED } = await load("../src/gateway/mcp-catalog.js");
-const { resolvePrincipal } = await import("../src/gateway/run-stages/origin.ts");
+// The gateway tools that act only for the turn's own author.
+const OWN_SCOPE_TOOLS = ["list_my_conversations", "read_my_conversation", "send_to_my_conversation", "mark_my_conversation_done",
+  "continue_agent_conversation", "stage_file_for_composio", "create_api_token", "revoke_api_token"];
 const { MEETING_TRANSCRIPT_ORIGIN } = await import("../src/platforms/msteams/meeting-transcripts.ts");
 const { makeInbound } = await load("../src/platforms/inbound.js");
 const { createIngest } = await load("../src/platforms/ingest.js");
 const { requirePlatform } = await load("../src/platforms/registry.js");
-const { setUser, getUser, getChannelMeta, saveChannelMeta, upsertChannelEntry } = await load("../src/config/store.js");
+const { setUser, getUser, getChannelMeta, saveChannelMeta, upsertChannelEntry, getChannelEntry } = await load("../src/config/store.js");
 const { listForChannel, addSchedule, deleteSchedule } = await load("../src/config/schedules.js");
-const { requestApproval, handlePlatformApproval } = await import("../src/gateway/approvals.ts");
+const { requestApproval, handlePlatformApproval } = await load("../src/slack/approvals.js");
 const { approvalPostureFor } = await import("../src/gateway/approval-posture.ts");
 const { authorModeMeta } = await load("../src/gateway/modes.js");
 const { registerTransport, unregisterTransport } = await load("../src/platforms/live.js");
 const { createTeamsControls } = await load("../src/platforms/msteams/controls.js");
 const { inspectTeamsFileLauncher } = await load("../src/platforms/msteams/file-launchers.js");
-const { agentPrincipal } = await load("../src/config/api-principal.js");
+const { agentPrincipal, isApiPrincipal } = await load("../src/config/api-principal.js");
 const { readEvents } = await load("../src/util/logger.js");
 
 type Claims = Record<string, unknown>;
@@ -70,12 +71,14 @@ function liveTeams(extra: Record<string, unknown> = {}) {
 
 // What a run's stages sign into its capability, for the arguments its caller starts it with.
 async function claimsOfRun(turn: Record<string, unknown>, engine: string, extra: Claims = {}): Promise<Claims> {
-  const principal = await resolvePrincipal({ ...turn, seams: { assertRuntimeCanStart() {} } } as never);
+  // The conversation record the ingest registered for this turn.
+  const entry = await getChannelEntry(turn.channelId);
   const token = mintGatewayCapability({
-    secret: SECRET, channelId: turn.channelId, slug: principal.entry.slug, authorId: turn.authorId, threadKey: turn.threadKey,
+    secret: SECRET, channelId: turn.channelId, slug: entry.slug, authorId: turn.authorId, threadKey: turn.threadKey,
     origin: turn.origin, engine, toolset: turn.toolset || "",
-    // src/gateway/run-stages/environment.ts: `principalTrusted: !untrustedPrincipal`.
-    principalTrusted: !principal.untrustedPrincipal, ...extra,
+    // src/gateway/run.js signs `principalTrusted: !untrustedPrincipal`: the turn's own argument, or
+    // an author that is the run API's principal.
+    principalTrusted: !(turn.untrustedPrincipal === true || isApiPrincipal(turn.authorId)), ...extra,
   });
   const checked = verifyGatewayCapability(token, { secret: SECRET });
   assert.equal(checked.ok, true);
@@ -95,6 +98,7 @@ async function transcriptClaims(organizer: string, engine: string, extra: Claims
   assert.equal(started.length, 1, "the transcript turn started");
   assert.equal(started[0].origin, MEETING_TRANSCRIPT_ORIGIN);
   assert.equal(started[0].authorId, organizer);
+  assert.equal(started[0].untrustedPrincipal, true, "the ingest starts an automated turn as an unvouched one");
   const claims = await claimsOfRun(started[0], engine, extra);
   assert.equal(claims.principalTrusted, false, "nobody typed the turn, so the gateway does not vouch for its author");
   assert.equal(claims.toolset, "", "the turn asks for no reduced tool set of its own");
@@ -260,7 +264,7 @@ test("a rejected capability keeps its tool list, and every call names why it was
 // ── The permission card: the named person's rank answers nothing ──────────────
 
 // The harness's own permission request, through the real tool and the daemon's real decision
-// (gateway/approvals.ts). It is either answered at once, without a card, or waits on a posted one.
+// (slack/approvals.js). It is either answered at once, without a card, or waits on a posted one.
 async function askPermission(run: Awaited<ReturnType<typeof connect>>, cards: Card[]) {
   const before = cards.length;
   const settled: Called[] = [];
@@ -349,7 +353,7 @@ for (const engine of ENGINES) {
       for (const name of gate.keys()) assert.equal(reachable.has(name), false, `${name} is behind the control-plane gate`);
       // The tools that act for the verified author of the turn (the catalog's own classification),
       // and every tool named for "my" account.
-      const personal = [...Object.entries(GATEWAY_TOOLS_REVIEWED_ALLOWED).filter(([, entry]) => (entry as { basis: string }).basis === "own-scope").map(([name]) => name),
+      const personal = [...OWN_SCOPE_TOOLS,
         ...fullNames.filter((name) => /(^|_)my(_|$)/.test(name))];
       assert.ok(personal.length >= 10 && personal.every((name) => fullNames.includes(name)), "the personal tools are registered for a person");
       for (const name of personal) assert.equal(reachable.has(name), false, `${name} acts for a person`);
@@ -420,7 +424,7 @@ for (const engine of ENGINES) {
     const run = await connect(await transcriptClaims(ADMIN_ORGANIZER, engine), { ctxOverride: { toolset: "full" } });
     try {
       const tools = new Map<string, { name: string; inputSchema?: Record<string, any> }>((await run.tools()).map((tool: { name: string }) => [tool.name, tool]));
-      const personal = [...new Set([...Object.entries(GATEWAY_TOOLS_REVIEWED_ALLOWED).filter(([, entry]) => (entry as { basis: string }).basis === "own-scope").map(([name]) => name),
+      const personal = [...new Set([...OWN_SCOPE_TOOLS,
         ...[...tools.keys()].filter((name) => /(^|_)my(_|$)/.test(name)), "create_schedule", "update_schedule", "delete_schedule"])].filter((name) => tools.has(name));
       assert.ok(personal.length >= 20, `the personal and schedule tools are registered on the forced surface (${personal.length})`);
       const baseline = await snapshot(slug, channelId);
