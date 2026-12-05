@@ -287,9 +287,16 @@ and starts no harness.
   with Claude Code and with Codex (they start no harness). Only the registration as a native
   slash command is Slack's, because it is the Slack app's own configuration; Teams and Google
   Chat need no app change.
-- **Not in this repository.** The Slack manifest skill's generator is kept with that skill's
-  own source, outside this repository, and is updated there; the file every install imports is
-  this repository's `slack-app-manifest.json`.
+- **Owed: the Slack manifest skill's generator.** The file every install imports is this
+  repository's `slack-app-manifest.json`, and it carries the two commands. The
+  `channelgate-slack-manifest` catalog skill, which builds a manifest for a named Slack agent
+  and repairs import errors, is kept in the skill catalog, not in this repository, and is NOT
+  updated yet: its template registers only `/menu`, `/stop`, `/status-cg`, `/secrets` and
+  `/model`, its instructions call `/effort` retired, its validator requires those five and its
+  regression suite asserts that `/effort` is absent. Until a new revision is published, an app
+  built from that skill lacks `/license` and `/effort` (both still work typed after a
+  mention), and the skill may strip them from a manifest that has them: take the commands from
+  this repository's manifest instead.
   → TEST-PLAN: Slack's registered slash commands and the guide.
 
 ## Typed `/model`, `/license` and `/effort` on every chat system, for a session and for the conversation's default (0.7.1, 2026-12-05)

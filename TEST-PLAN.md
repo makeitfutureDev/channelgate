@@ -795,6 +795,12 @@ node scripts/run-tests.mjs test/settings-chat-commands.test.ts test/settings-run
   taken out.
 - [x] `slack-manifest`: the manifest lists `/license` and `/effort` and `app.js` registers a
   handler for each.
+- [ ] Owed, outside this repository: a new revision of the `channelgate-slack-manifest` catalog
+  skill whose template carries `/license` and `/effort` (and `/home`) with the repository
+  manifest's exact entries, whose instructions and validator list them, and whose regression
+  suite asserts they are present with `/model`'s shape instead of asserting `/effort` absent.
+  Pass: a manifest that skill generates for a named agent registers every command
+  `slack-app-manifest.json` registers.
 
 Live acceptance (not yet executed). No harness runs for these commands, but every answer names
 the conversation's harness, licenses, models and efforts and the next turn must run on what was

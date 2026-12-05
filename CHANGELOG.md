@@ -124,6 +124,8 @@
   Slack app once: re-import the manifest or add the two commands by hand (`INSTALL.md`, section
   4; the note also says how to keep the app's own name). The gateway cannot detect a Slack app
   that lacks them. Microsoft Teams and Google Chat take the typed commands and need nothing.
+  Not yet updated: the `channelgate-slack-manifest` catalog skill still generates a manifest
+  without the two commands; copy them from `slack-app-manifest.json`.
 - Internal: the admin dashboard's conversation editor is a door of the settings layer. Its two
   saves hand `engine`, `licensePool`, `model` and `effort` to the layer and fold the prepared
   change into the write they already make (`src/web/admin-runtime-door.ts`); the admin router
