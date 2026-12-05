@@ -500,6 +500,9 @@ async function planThread(input: WriterInput): Promise<WriterPlan> {
   };
 }
 
+/** What clearing a conversation's default hands it to: a template's license, else the gateway's. */
+const conversationFollows = (meta: Meta): string => (conversationEngine as (meta: Meta) => string)({ ...meta, engine: "", licensePool: "" });
+
 async function planChannel(input: WriterInput): Promise<WriterPlan> {
   const meta = input.ctx.meta || {};
   const conversation = conversationOf(input.ctx);
@@ -508,12 +511,13 @@ async function planChannel(input: WriterInput): Promise<WriterPlan> {
     own: { engine: conversation.own.engine, pool: conversation.own.licensePool, model: conversation.own.model, effort: conversation.own.effort },
     inheritedModels: [],
     modelAloneKeeps: "own",
-    // What clearing the conversation's default hands it to: a template's license, else the gateway's.
-    follows: async () => (conversationEngine as (meta: Meta) => string)({ ...meta, engine: "", licensePool: "" }),
+    follows: async () => conversationFollows(meta),
   });
   const next = "engine" in planned ? planned : { engine: conversation.own.engine, licensePool: conversation.own.licensePool, model: conversation.own.model, effort: planned.effort };
-  // The same last check every settings form makes of the triple it is about to store.
-  const { patch } = runtimeSettingsPatch(next, { gatewayEngine: next.engine || conversation.effective.engine });
+  // The same last check every settings form makes of the triple it is about to store, against
+  // the license that will run it: the one it names, else the one the conversation falls back to
+  // (never the one a cleared default is leaving, which may be the very reason it is cleared).
+  const { patch } = runtimeSettingsPatch(next, { gatewayEngine: next.engine || conversationFollows(meta) });
   const stored = { ...patch, licensePool: patch.engine ? next.licensePool : "" as Pool };
   const own = (record: ChannelSettings) => ({ engine: str(record.engine), licensePool: readPool(record.licensePool), model: str(record.model), effort: str(record.effort) });
   const outcomes = (before: ChannelSettings, after: ChannelSettings) => selectionDiff(own(before), own(after));

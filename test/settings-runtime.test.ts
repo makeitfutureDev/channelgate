@@ -560,6 +560,24 @@ test("a conversation's default through a menu and the admin page; the doors that
   assert.deepEqual(threadRows(at.slug, "root"), {});
 });
 
+test("clearing a conversation's default is checked against what it falls back to, not the license it leaves", async () => {
+  reset();
+  // The conversation named Codex with a Codex model; Codex was switched off since. Going back
+  // to the default is how its people leave it, so the license being left must not refuse it.
+  const at = await fx.channel({ engine: "codex", model: "gpt-6-sol", effort: "high" });
+  reset({ engineEnabled: { claude: true, codex: false } });
+  const stored = async () => { const meta = (await getChannelMeta(at.slug)) as Loose; return [meta.engine || "", meta.model || "", meta.effort || ""]; };
+  // A model or an effort of the switched-off license is still refused: it would run nothing.
+  assert.equal(refusalOf(await changeSettings({ scope: "channel", target: at, changes: [{ key: RUNTIME_EFFORT, value: "low" }] }, menu())).text, "That engine is no longer enabled.");
+  assert.deepEqual(await stored(), ["codex", "gpt-6-sol", "high"]);
+  const cleared = await changeSettings({ scope: "channel", target: at, changes: [{ key: RUNTIME_HARNESS, value: "" }] }, menu());
+  assert.deepEqual(cleared.ok && cleared.changed.map(({ key, from, to }) => [key, from, to]), [
+    [RUNTIME_HARNESS, "codex", ""], [RUNTIME_LICENSE, ["codex"], []], [RUNTIME_MODEL, "gpt-6-sol", ""],
+  ]);
+  // The model of the license it left goes with it; the effort the gateway's license knows stays.
+  assert.deepEqual(await stored(), ["", "", "high"]);
+});
+
 // ── The typed commands as a door ──────────────────────────────────────────────────────────────
 test("a typed /model, /license or /effort writes one `thread_setting_changed` row; a read or a refusal writes none", async () => {
   const { work, spare } = severalLicenses();
