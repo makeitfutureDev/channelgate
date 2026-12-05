@@ -14,6 +14,8 @@ import {
   executeUpdateTransaction,
   noServiceRefusal,
   readinessFailure,
+  connectedTransports,
+  healthTransports,
   requiredDiskBytes,
   runCommand,
   serviceProbes,
@@ -125,25 +127,76 @@ test("high or critical npm advisories fail while moderate advisories are reporte
   assert.throws(() => evaluateAudit({ malformed: true }), /audit output/i);
 });
 
-test("readiness requires a replacement instance on the expected revision with Claude and prior Slack connectivity", () => {
+test("readiness requires a replacement instance on the expected revision with every transport connected before", () => {
   const base = {
     ok: true,
     instanceId: "new-instance",
     revision: "target",
     claude: { available: true },
     slack: { connected: true },
+    transports: { slack: { label: "Slack", status: "connected", connected: true } },
   };
-  assert.equal(readinessFailure(base, { previousInstanceId: "old-instance", expectedRevision: "target", requireSlack: true }), "");
-  assert.match(readinessFailure({ ...base, instanceId: "old-instance" }, { previousInstanceId: "old-instance", expectedRevision: "target" }), /instance/i);
-  assert.match(readinessFailure({ ...base, revision: "wrong" }, { previousInstanceId: "old-instance", expectedRevision: "target" }), /revision/i);
-  assert.match(readinessFailure({ ...base, containerRuntime: { cli: { ok: false } } }, { previousInstanceId: "old-instance", expectedRevision: "target" }), /Container/i);
-  assert.match(
-    readinessFailure({ ...base, slack: { connected: false } }, { previousInstanceId: "old-instance", expectedRevision: "target", requireSlack: true }),
-    /Slack/i,
-  );
+  const at = { previousInstanceId: "old-instance", expectedRevision: "target" };
+  assert.equal(readinessFailure(base, { ...at, requireTransports: ["slack"] }), "");
+  assert.match(readinessFailure({ ...base, instanceId: "old-instance" }, at), /instance/i);
+  assert.match(readinessFailure({ ...base, revision: "wrong" }, at), /revision/i);
+  assert.match(readinessFailure({ ...base, containerRuntime: { cli: { ok: false } } }, at), /Container/i);
+  const slackDown = { ...base, slack: { connected: false }, transports: { slack: { label: "Slack", status: "connecting", connected: false } } };
+  assert.equal(readinessFailure(slackDown, { ...at, requireTransports: ["slack"] }), "Slack did not reconnect after restart");
+  assert.equal(readinessFailure(slackDown, { ...at, requireTransports: [] }), "");
+});
+
+// Each chat transport the update found connected must come back; one that was not is not asked for.
+for (const [id, label] of [["msteams", "Microsoft Teams"], ["googlechat", "Google Chat"]]) {
+  test(`readiness holds a ${label}-only install to its transport reconnecting`, () => {
+    const health = (connected) => ({
+      ok: true, instanceId: "new", revision: "target",
+      slack: { status: "disconnected", connected: false },
+      transports: {
+        slack: { label: "Slack", status: "disconnected", connected: false },
+        [id]: { label, status: connected ? "connected" : "error", connected },
+      },
+    });
+    const before = health(true);
+    assert.deepEqual(connectedTransports(before), [id], "preflight records only the connected transport");
+    const at = { previousInstanceId: "old", expectedRevision: "target", requireTransports: connectedTransports(before) };
+    assert.equal(readinessFailure(health(true), at), "");
+    assert.equal(readinessFailure(health(false), at), `${label} did not reconnect after restart`);
+    // Not connected before the update: not required after it.
+    assert.equal(readinessFailure(health(false), { ...at, requireTransports: connectedTransports(health(false)) }), "");
+  });
+}
+
+test("readiness names every transport of a mixed install that did not come back", () => {
+  const states = { slack: true, msteams: false, googlechat: false };
+  const health = {
+    ok: true, instanceId: "new", revision: "target",
+    transports: {
+      slack: { label: "Slack", connected: states.slack },
+      msteams: { label: "Microsoft Teams", connected: states.msteams },
+      googlechat: { label: "Google Chat", connected: states.googlechat },
+    },
+  };
   assert.equal(
-    readinessFailure({ ...base, slack: { connected: false } }, { previousInstanceId: "old-instance", expectedRevision: "target", requireSlack: false }),
-    "",
+    readinessFailure(health, { previousInstanceId: "old", requireTransports: ["slack", "msteams", "googlechat"] }),
+    "Microsoft Teams, Google Chat did not reconnect after restart",
+  );
+  // A transport that is required but no longer reported at all counts as not reconnected.
+  assert.match(readinessFailure({ ...health, transports: { slack: { connected: true } } }, { previousInstanceId: "old", requireTransports: ["msteams"] }), /msteams did not reconnect/);
+});
+
+test("a daemon from before the transports map is held to its Slack state only", () => {
+  // Preflight against an older serving daemon: only Slack is known.
+  const legacy = { ok: true, instanceId: "old", revision: "old", slack: { status: "connected", connected: true } };
+  assert.deepEqual(connectedTransports(legacy), ["slack"]);
+  assert.deepEqual(connectedTransports({ ok: true, instanceId: "old", slack: { connected: false } }), []);
+  assert.deepEqual(healthTransports({ ok: true }), {});
+  // A rollback onto such a daemon: Slack is checked through its legacy field, the rest cannot be.
+  const restored = { ok: true, instanceId: "back", revision: "old", slack: { connected: true } };
+  assert.equal(readinessFailure(restored, { previousInstanceId: "new", expectedRevision: "old", requireTransports: ["slack", "msteams"] }), "");
+  assert.equal(
+    readinessFailure({ ...restored, slack: { connected: false } }, { previousInstanceId: "new", expectedRevision: "old", requireTransports: ["slack", "msteams"] }),
+    "Slack did not reconnect after restart",
   );
 });
 
@@ -185,7 +238,7 @@ test("candidate success follows the transaction phases and releases the lock", a
             oldRevision: "old",
             targetRevision: "new",
             previousInstanceId: "instance-old",
-            requireSlack: true,
+            requireTransports: ["slack"],
             service: { kind: "systemd", scope: "system", unit: "channelgate.service" },
             needBytes: 4 * 1024 ** 3,
             availableBytes: 16 * 1024 ** 3,
@@ -248,7 +301,7 @@ test("candidate failure after checkout restores dependencies, restarts, verifies
           oldRevision: "old",
           targetRevision: "new",
           previousInstanceId: "instance-old",
-          requireSlack: true,
+          requireTransports: ["slack"],
           service: { kind: "systemd" },
         }),
         snapshot: async () => calls.push("snapshot"),
@@ -331,7 +384,7 @@ test("rollback failure reports both candidate and rollback errors", async () => 
           oldRevision: "old",
           targetRevision: "new",
           previousInstanceId: "instance-old",
-          requireSlack: false,
+          requireTransports: [],
           service: { kind: "systemd", scope: "user", unit: "channelgate.service" },
         }),
         snapshot: async () => {},

@@ -16,9 +16,9 @@ import { mountSkillsPublicRoutes } from "./skills-mcp.js";
 import { triggerSourceSync } from "../gateway/skills/index.js";
 import { createRunsRouter } from "./routes/runs.js";
 import { automationTarget, postDirectMessage, asConnector } from "../platforms/notify.js";
-import { liveConnector } from "../platforms/live.js";
+import { liveConnector, transportStates } from "../platforms/live.js";
 import { platformOfConversation } from "../platforms/ids.js";
-import { platformOr } from "../platforms/registry.js";
+import { platformLabel, platformOr } from "../platforms/registry.js";
 import { createFileEditorRouter } from "./file-editor.js";
 import { createFileDownloadRouter } from "./file-download.js";
 import { createPublicFileRouter } from "./public-files.js";
@@ -68,6 +68,13 @@ const adminShell = "index.html";
 function slackLiveness(slack) {
   const snap = slack?.snapshot?.();
   return { status: snap?.status ?? "disconnected", connected: snap?.connected === true };
+}
+
+// Each running chat transport's connection state for an identified health caller, labelled for
+// the self-updater's messages. The updater requires every transport connected before its restart
+// to be connected again after it.
+function transportLiveness() {
+  return Object.fromEntries(Object.entries(transportStates()).map(([id, state]) => [id, { label: platformLabel(id), ...state }]));
 }
 
 export function createWebApp({
@@ -505,6 +512,7 @@ export function createWebApp({
       droppedWrites: dropCounts(),
       authEnabled: authEnabled(),
       slack: slack?.snapshot?.() ?? slackLiveness(slack),
+      transports: transportLiveness(),
       // Where channel runs execute: the kill switch, the detected container CLI, why it is
       // unavailable when it is, and how many channel containers are up. Behind the same identity
       // gate as the rest of this payload — it names host tooling.

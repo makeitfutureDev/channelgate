@@ -5026,7 +5026,7 @@ const UPDATE_PHASES = {
   provisioning: "provisioning optional components",
   image: "rebuilding the channel container image",
   restarting: "restarting the gateway",
-  verifying: "checking daemon revision, runtime, and Slack reconnect",
+  verifying: "checking daemon revision, runtime, and chat reconnects",
   rolling_back: "rolling back to the previous revision",
 };
 

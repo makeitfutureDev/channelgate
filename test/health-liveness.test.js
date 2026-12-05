@@ -82,3 +82,25 @@ test("a caller who cannot identify itself still gets no engine or filesystem det
   const body = await getHealth({ "x-cg-secret": "not-the-secret" });
   assert.deepEqual(Object.keys(body).sort(), ["instanceId", "ok", "slack"]);
 });
+
+test("an identified caller gets each running chat transport's connection state, for the updater", async () => {
+  // The self-updater requires, after its restart, every transport that was connected before it
+  // (scripts/update-runner.mjs readinessFailure); this is where it reads them.
+  const { registerTransport, resetTransports } = await import("../src/platforms/live.js");
+  try {
+    registerTransport("slack", { snapshot: () => ({ status: "connected", connected: true, team: "Make it Future", error: null }) });
+    registerTransport("msteams", { snapshot: () => ({ platform: "msteams", status: "error", connected: false, error: "AADSTS secret detail" }) });
+    registerTransport("googlechat", { snapshot: () => null });
+    const body = await getHealth({ "x-cg-secret": "internal-test-secret" });
+    assert.deepEqual(body.transports, {
+      slack: { label: "Slack", status: "connected", connected: true },
+      msteams: { label: "Microsoft Teams", status: "error", connected: false },
+      googlechat: { label: "Google Chat", status: "disconnected", connected: false },
+    });
+    assert.equal(JSON.stringify(body.transports).includes("AADSTS"), false, "no connect error text");
+    const stranger = await getHealth();
+    assert.equal("transports" in stranger, false, "an unidentified caller still gets only the liveness fields");
+  } finally {
+    resetTransports();
+  }
+});

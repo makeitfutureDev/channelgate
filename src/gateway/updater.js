@@ -146,7 +146,7 @@ export function formatUpdateResult(transaction = {}) {
     return `✅ Gateway already up to date${revision}. ${transaction.reason || "Host checks and gateway restart verification passed."}`;
   }
   if (transaction.result === "updated") {
-    return `✅ Update complete — running${revision}. ${transaction.reason || "Daemon revision, runtime and Slack reconnect checks passed."}`;
+    return `✅ Update complete — running${revision}. ${transaction.reason || "Daemon revision, runtime and chat reconnect checks passed."}`;
   }
   if (transaction.result === "rolled_back") {
     const failure = safeMessage(transaction.candidateError || reason);
