@@ -2552,6 +2552,14 @@ Automated:
   unknown account and another chat system's account mint nothing.
 - [x] `test/command-registry.test.ts`: `/dashboard` and `/call` are control and personal commands
   on every chat system.
+- [x] `test/activity-access-launch-browser.test.ts` (real Chromium, `npm run test:browser`): a
+  call link for a Slack thread, a Google Chat space thread (`gchat:spaces/AAA`) and a Teams thread
+  (`teams:19:…@thread.tacv2`) is redeemed by the sign-in page and lands on
+  `/activity/<session>?call=…&thread=…` unchanged, with the dashboard bound to that target and the
+  call panel open. An exchange answer naming another origin (absolute or protocol-relative),
+  another query key, an encoded or raw control character, a value over 512 characters, a repeated
+  key, a fragment, another path or no destination leaves the page on `/activity/open` with the
+  expiry message and sends no request to the other origin.
 - [x] `test/activity.test.js`, `test/activity-passkeys.test.js`, `test/dashboard-viewers.test.ts`,
   `test/voice-calls.test.js`, `test/teams-reply-menu.test.js`, `test/googlechat-controls.test.js`
   and the other Activity suites: Slack behaviour unchanged.
@@ -2577,6 +2585,12 @@ Teams only; one private test conversation per chat system that A is a member of 
 - [ ] **Google Chat, command and buttons.** The same two cases in the Google Chat test space.
   Pass: the answer is a message or card marked visible only to A; nothing with a link is visible
   to another member.
+- [ ] **Call link through the sign-in page.** In a fresh private browser window (no Activity
+  session), A opens the link from `/call` typed in a thread of the Teams test channel, then the
+  one from `/call` in a thread of the Google Chat test space. Pass: each goes from "Opening your
+  private dashboard…" straight to the dashboard with the call panel open on that thread, and the
+  address bar shows `?call=teams%3A…` or `?call=gchat%3Aspaces%2F…`; before this fix both stopped
+  at "This private link expired or is unavailable".
 - [ ] **Not a member.** B (Teams) types `/call` in a Teams conversation B was removed from, and
   opens `…?call=<A's Teams conversation>` in B's own session. Pass: no link, and the call is
   refused.

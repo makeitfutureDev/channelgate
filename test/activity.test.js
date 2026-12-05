@@ -323,7 +323,7 @@ test("launch fragment is removed before reusable exchange; cookies, origin and e
   assert.doesNotMatch(html, /already used/i);
   const calls = [];
   await new Function("globalThis", `return ${script}`)({
-    location: { hash: new URL(url).hash, pathname: "/activity/open", replace: (value) => calls.push(value) },
+    location: { origin: f.base, hash: new URL(url).hash, pathname: "/activity/open", replace: (value) => calls.push(value) },
     history: { replaceState: () => calls.push("cleared") },
     fetch: async (path, init) => { assert.equal(calls[0], "cleared"); calls.push(path); return f.request(path, { ...init, headers: { ...init.headers, Origin: f.base } }); },
     document: { getElementById: (id) => id === "status" ? { textContent: "" } : null, querySelectorAll: () => [] },
