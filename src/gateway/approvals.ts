@@ -36,13 +36,13 @@ import { approvalLinkBase, approvalLinksMessage, buildApprovalLinks } from "../w
 import { slackAdapter } from "../platforms/slack.js";
 import { approvalDeliveryFor } from "../platforms/approval-delivery.js";
 import { platformOfConversation } from "../platforms/ids.js";
-import { platformOr } from "../platforms/registry.js";
+import { platformOr, platformSupports } from "../platforms/registry.js";
 import { postPrivately } from "../platforms/notify.js";
 import { slackThreadFor } from "../platforms/thread-keys.ts";
 import { postsWithoutThread } from "../platforms/conversation-threads.ts";
 import { INSTRUCTION_ACTION } from "./instruction-approvals.js";
 import { CHANNEL_ACCESS_ACTION } from "./channel-access-approvals.js";
-import { USER_APPROVAL_ACTION } from "./user-approval-requests.ts";
+import { REPLACED_CARD_NOTICE, USER_APPROVAL_ACTION, replacedCardNotice } from "./user-approval-requests.ts";
 import { isChannelWorker } from "./egress-hosts.js";
 import { SECRET_HOST_ACTION } from "./secret-host-approvals.js";
 
@@ -137,6 +137,7 @@ export type ApprovalCardOutcome =
   | { kind: "denied"; toolName?: string; reason: string }
   | { kind: "consumed"; toolName?: string; who: string; reason: string; completed?: unknown; message?: string; label?: string; jobId?: string }
   | { kind: "failed"; toolName?: string; who: string; error?: unknown }
+  | { kind: "replaced"; toolName?: string; notice: string }
   | { kind: "resolved"; toolName?: string; reason: string; approve: boolean; scope: string };
 
 export interface ApprovalCardOptions {
@@ -381,6 +382,33 @@ async function deliverApprovalLinks(
     return links;
   } catch {
     return []; // the buttons still work; a link is an addition, never a precondition
+  }
+}
+
+// A card that was retired while still pending (user-approval-requests.ts: the conversation it was
+// posted in is no longer served) keeps showing its buttons. Rewrite its message to say a newer
+// card replaced it, where the chat system can edit a message at all (the `messageEdit`
+// capability, never a platform id). Best effort: the agent may no longer reach that conversation.
+// True when an edit was sent.
+export async function replaceApprovalCard(record: ApprovalEntry | null | undefined, { client = null }: { client?: unknown } = {}): Promise<boolean> {
+  const channelId = String(record?.channelId || ""), cardTs = String(record?.msgTs || "");
+  if (!channelId || !cardTs) return false;
+  const adapter = platformOr(platformOfConversation(channelId));
+  if (!platformSupports(adapter.id, "messageEdit")) return false;
+  const toolName = record?.toolName || "Approval";
+  try {
+    const delivery = approvalDeliveryFor(channelId);
+    if (delivery) {
+      await delivery.update({ messageId: cardTs, title: "Replaced by a newer card", text: `${toolName}: ${REPLACED_CARD_NOTICE}` });
+      return true;
+    }
+    if (adapter.capabilities.richCards !== "block-kit" || !cardRenderer) return false;
+    const updating = cardRenderer.update(client || cardRenderer.client(), { channelId, cardTs, text: "Replaced by a newer card", blocks: decisionBlocks({ kind: "replaced", toolName, notice: REPLACED_CARD_NOTICE }) });
+    if (!updating) return false;
+    await updating;
+    return true;
+  } catch {
+    return false; // the conversation or the message is gone
   }
 }
 
@@ -855,8 +883,8 @@ export function approvalClickMatchesCard(entry: ApprovalEntry | null | undefined
 // Only verified platform invoke handlers may supply these transport-derived identity fields.
 export async function handlePlatformApproval({ id, conversationId, messageId, actorId, decision, scope = "once", comment = "" }: { id?: string; conversationId?: string; messageId?: string; actorId?: string; decision?: string; scope?: string; comment?: string } = {}): Promise<ApprovalDecisionResult> {
   if (!["approve", "deny"].includes(decision as string) || typeof comment !== "string" || comment.length > 4000) return { ok: false, code: 400, error: "Invalid approval decision" };
-  const { entry, durable, resolved } = lookupApproval(id);
-  if (!entry) return { ok: false, code: resolved ? 409 : 404, error: "Approval expired or already handled" };
+  const { entry, record, durable, resolved } = lookupApproval(id);
+  if (!entry) return { ok: false, code: resolved ? 409 : 404, error: replacedCardNotice(record) || "Approval expired or already handled" };
   if (!actorId || !messageId || entry.channelId !== conversationId || entry.msgTs !== messageId) return { ok: false, code: 403, error: "Approval does not belong to this message" };
   const meta = await getChannelMeta(entry.slug).catch(() => null);
   const admin = await isAdmin(actorId);

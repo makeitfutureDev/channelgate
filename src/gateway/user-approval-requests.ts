@@ -30,6 +30,13 @@ import { ACCESS_REQUEST_COOLDOWN_MS } from "./channel-access-approvals.js";
 import { logEvent } from "../util/logger.js";
 
 export const USER_APPROVAL_ACTION = "user_approval";
+// How a retired card's saved record is marked, and what its message and a click on it then say.
+export const RETIRED_CARD_PREFIX = "Retired:";
+export const REPLACED_CARD_NOTICE = "This request was replaced by a newer card and decides nothing any more. An organization admin can decide the newer card in the conversation where the person wrote last, or on the admin dashboard's Approvals page.";
+/** The words for a click on a card that was retired; "" for any other record. */
+export function replacedCardNotice(record: { status?: string; error?: string } | null | undefined): string {
+  return record?.status === "failed" && String(record.error || "").startsWith(RETIRED_CARD_PREFIX) ? REPLACED_CARD_NOTICE : "";
+}
 // What the admin dashboard's Approvals page decides as (web/routes/approvals.js): an admin session.
 const ADMIN_UI_DECIDER = "admin UI";
 
@@ -56,6 +63,14 @@ interface AccessMeta { isDM?: boolean; archived?: boolean; disabled?: boolean; [
 let registeredRequester: ApprovalRequester | null = null;
 export function setUserApprovalRequester(requester: ApprovalRequester | null | undefined): void {
   registeredRequester = typeof requester === "function" ? requester : null;
+}
+
+// Rewrites a retired card's message where its chat system can edit one (approvals.ts
+// replaceApprovalCard), registered by server.js like the poster above. Best effort.
+type CardReplacer = (record: Record<string, unknown>) => Promise<unknown>;
+let registeredReplacer: CardReplacer | null = null;
+export function setUserApprovalCardReplacer(replacer: CardReplacer | null | undefined): void {
+  registeredReplacer = typeof replacer === "function" ? replacer : null;
 }
 
 const label = (value: unknown, max = 120) => String(value || "").replace(/[\r\n\t]+/g, " ").trim().slice(0, max);
@@ -130,8 +145,11 @@ export async function requestUserApproval({ request = registeredRequester, chann
     if (existing && !(await cardConversationActive(existing))) {
       // Nobody can decide that card where it is any more; it must not answer for the person
       // forever (a durable request never expires). Not a decline: no cooling-off period starts.
-      if (transitionApprovalRequest(existing.id, "pending", "failed", { error: "Retired: the conversation this card was posted in is no longer active." })) {
+      if (transitionApprovalRequest(existing.id, "pending", "failed", { error: `${RETIRED_CARD_PREFIX} the conversation this card was posted in is no longer active.` })) {
         await logEvent("user_approval_request_retired", { channel: existing.channelId || "", slug: existing.slug || "", author: action.authorId }).catch(() => {});
+        // The old card still shows its buttons to whoever can see it. Say on it that a newer card
+        // replaced it, where its chat system can edit a message and still reaches the conversation.
+        await registeredReplacer?.(existing).catch(() => {});
       }
       existing = findPendingApproval(actionKey);
     }

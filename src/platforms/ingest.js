@@ -12,6 +12,7 @@ import { eligiblePendingMessage } from "./pending-activity.ts";
 import { dispatchIncomingMessage } from "../gateway/message-flow.ts";
 import { accessRequestReply, authorizationDenialReason } from "../gateway/modes.js";
 import { requestAccessOnRefusal } from "../gateway/access-requests.ts";
+import { markAgentPresent } from "../gateway/conversation-presence.ts";
 import { autoApproveUser } from "../gateway/user-auto-approval.js";
 import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, defaultChannelMeta, getUser, setUser } from "../config/store.js";
 import { getDefaultChannelAccess, applyChannelTemplate, getDefaultNudges, getEngineFallbackMode, voiceCallsAvailable } from "../config/settings.js";
@@ -154,6 +155,12 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       await logEvent("automated_turn_refused", { channel: message.conversationId, author: message.userId, origin: automation.origin, reason: "unknown-author", platform: adapter.id });
       return { skipped: "unknown-author" };
     }
+    // A message the chat system delivered from this conversation proves the agent is in it. A
+    // record archived because the agent was removed is restored before anything is set up: the
+    // "added" event that would have restored it can be missed, and the folder provisioner and the
+    // run resolver refuse an archived conversation. An automated turn is daemon-made and proves
+    // nothing (gateway/conversation-presence.ts).
+    if (!automated) await markAgentPresent(message.conversationId, { detail: "message", platform: adapter.id });
     let registered;
     try {
       registered = await ensureConversation(message, connector);

@@ -49,6 +49,15 @@
   also posted in conversations that have no threads (a Microsoft Teams group chat, a Google
   Chat conversation whose message carries no thread): they appear in the conversation itself.
   Before, the person was refused there and no card was posted.
+- **Microsoft Teams and Google Chat now record when the agent is removed from a conversation**,
+  as Slack always has: the conversation is marked Archived on the admin dashboard, its schedules
+  pause, turns there are refused, and it comes back when the agent is added again or a message
+  arrives from it (`conversation_archived` / `conversation_restored` in the Audit feed). Teams:
+  the bot removed, the app uninstalled, a channel or team deleted; Google Chat: the app removed
+  from a space. A team-wide Teams removal marks the team's own conversation and the channels
+  that have a Graph subscription. With this, a pending "approve this person" card left in a
+  conversation the agent was removed from is replaced by a new one on the person's next message
+  on every chat system, not only on Slack; the old card now says it was replaced.
 - Approving or un-approving a person on the dashboard's Users page is now in the Audit feed
   (`user_approved` / `user_unapproved`, with who decided), the same event the card writes.
 - The channel's own card ("Allow <name> to use the agent in this channel?") is now for approved

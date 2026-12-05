@@ -3,6 +3,7 @@
 // authority, durable kinds, expiry — is src/gateway/approvals.ts, shared by every chat system; this
 // module registers as its card renderer and calls it on a click.
 import { logEvent } from "../util/logger.js";
+import { replacedCardNotice } from "../gateway/user-approval-requests.ts";
 import { isApiPrincipal, isAgentPrincipal, agentPrincipalSlug } from "../gateway/modes.js";
 import { MODEL_REQUESTED_NOTE, MODEL_REQUESTED_REFUSAL, applyApprovalDecision, approvalClickMatchesCard, canResolveApproval, lookupApproval, setApprovalCardRenderer } from "../gateway/approvals.ts";
 import { isSlackTs } from "../platforms/thread-keys.ts";
@@ -134,6 +135,7 @@ function decisionBlocks(outcome) {
     }
     return blocks;
   }
+  if (outcome.kind === "replaced") return [{ type: "section", text: { type: "mrkdwn", text: `↪️ *${toolName}* — ${outcome.notice}` } }];
   if (outcome.kind === "failed") {
     return [
       { type: "section", text: { type: "mrkdwn", text: `⚠️ *${toolName}* was approved by ${who}, but the exact action could not complete: ${String(outcome.error || "unknown error").slice(0, 500)}` } },
@@ -165,13 +167,15 @@ setApprovalCardRenderer({
 export async function handleApprovalClick({ ack, body, action, client }) {
   await ack();
   const id = action?.value;
-  const { entry, durable } = lookupApproval(id);
+  const { entry, record, durable } = lookupApproval(id);
   const clicker = body?.user?.id;
   const channel = body?.channel?.id || body?.container?.channel_id;
   const ts = body?.message?.ts || body?.container?.message_ts;
   if (!entry) {
+    // A card that was retired for a newer one says so; it was not "handled" by anyone.
+    const replaced = replacedCardNotice(record);
     try {
-      await client.chat.update({ channel, ts, text: "Approval handled", blocks: [{ type: "section", text: { type: "mrkdwn", text: durable ? "✅ _This durable approval was already handled and cannot be used twice._" : "⏱ _This approval expired or was already handled._" } }] });
+      await client.chat.update({ channel, ts, text: replaced ? "Replaced by a newer card" : "Approval handled", blocks: [{ type: "section", text: { type: "mrkdwn", text: replaced ? `↪️ _${replaced}_` : durable ? "✅ _This durable approval was already handled and cannot be used twice._" : "⏱ _This approval expired or was already handled._" } }] });
     } catch {
       /* message gone */
     }

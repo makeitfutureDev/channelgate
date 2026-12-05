@@ -61,9 +61,13 @@ both intake paths call).
   conversation says the request is still waiting; one in another conversation says it waits
   where the person first wrote and that an admin can also decide it on the dashboard's
   Approvals page. A pending card whose conversation was archived (which is also what removing
-  the agent from it records), disabled or deleted can no longer be decided there: it is retired
-  (`user_approval_request_retired`, no cooling-off) and the person's next message posts a fresh
-  card where they write.
+  the agent from it records, on every chat system: see below), disabled or deleted can no
+  longer be decided there: it is retired (`user_approval_request_retired`, no cooling-off) and
+  the person's next message posts a fresh card where they write. The retired card's message is
+  rewritten to say a newer card replaced it, where the chat system can edit a message
+  (`messageEdit`) and the agent still reaches the conversation, and a click on it answers the
+  same ("This request was replaced by a newer card and decides nothing any more…") instead of
+  "already handled".
 - **An organization admin decides the card wherever it was posted**, on every chat system: also
   in a locked conversation that names the person and not the admin. Every other card there is
   still decided only by someone who may talk in that conversation.
@@ -108,6 +112,34 @@ stays until someone removes it and can always be removed. The Teams and Google C
 only admins, approved users and people already listed; the dashboard shows a listed person who
 is not approved as "listed, not admitted until an admin approves them as a user (untick to
 remove)", editable, and locks every other unapproved member.
+
+**The agent leaving a conversation is recorded the same way on every chat system.** Slack has
+always marked a conversation archived when its bot leaves or is removed. Microsoft Teams and
+Google Chat now record their own events through the same record change
+(`src/gateway/conversation-presence.ts`: `archived`, `archivedAt`, `archivedReason: "bot_removed"`,
+`botMembership: "absent"`; Slack's three sites apply the same builders inside their own ordered
+patches):
+
+- **Microsoft Teams**: the bot removed from a chat or team, the app uninstalled, a channel
+  deleted, a team deleted or archived. A team-wide event arrives once, in the team's own
+  conversation: that conversation is marked, and so is every other channel of the team the
+  gateway can name, which is the channels with a Microsoft Graph subscription (the only place a
+  channel's team is recorded). Other channels of that team keep their record until a message or
+  an "added" event says otherwise. The bot added again, or the app installed again, restores the
+  conversation the event names.
+- **Google Chat**: the app removed from a space; added again restores it. An event that names
+  its member counts only when the member is this app.
+- **A message is proof of presence.** The "added" event can be missed, so a message a chat
+  system delivers from a conversation archived this way restores the record before the turn is
+  set up (`platforms/ingest.js`); an automated turn proves nothing and restores nothing.
+- Events `conversation_archived` (with `detail`: the chat system's event) and
+  `conversation_restored`. Marking never registers a conversation and changes nobody's access.
+- What an archived conversation means is unchanged and now applies on all three: a turn there is
+  refused ("This channel is archived. Re-invite the bot before starting work."), its schedules
+  pause and resume when the agent is back, configuration updates are refused, Activity and the
+  dashboards do not list it, the admin dashboard shows it as Archived, and a pending user card
+  posted there is retired as described above. Slack additionally stops the conversation's
+  running turns when the bot leaves; the other two do not yet.
 
 **Unattended work stops with its author.** Work that runs later, with nobody typing, runs as
 the person stored on it, and that person must still be allowed to talk in the conversation when

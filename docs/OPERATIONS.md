@@ -62,6 +62,19 @@ users it admits whatever the setting.
   conversation's access settings (the dashboard marks them "listed, not admitted until an admin
   approves them as a user"). Nobody who is not an approved user can be added to a
   conversation's named members any more, on any settings surface.
+- **A conversation the agent was removed from.** On Slack, Microsoft Teams and Google Chat the
+  chat system's own event marks the conversation archived (`conversation_archived` in the Audit
+  feed, with the event as `detail`; the admin dashboard shows it as Archived). Turns there are
+  refused, its schedules pause, and a pending approval card posted there is retired so the
+  person's next message elsewhere posts a new one. Adding the agent again restores it
+  (`conversation_restored`), and so does any message the chat system delivers from it. On Teams
+  a team-wide removal marks the team's own conversation and the channels with a Graph
+  subscription; another channel of that team keeps its record until someone writes there. To
+  list what is marked:
+
+  ```sh
+  sqlite3 ~/.channelgate/gateway.db "SELECT slug, json_extract(data,'$.archivedAt') AS since FROM channel_meta WHERE json_extract(data,'$.archived')=1 AND json_extract(data,'$.archivedReason')='bot_removed';"
+  ```
 - **Automation stops with its author.** A schedule, reminder or loop fires as the person who
   created it, a background job and its continuation run as the person who launched it, and a
   message interrupted by a restart is replayed as its author. Each asks, when it starts, whether

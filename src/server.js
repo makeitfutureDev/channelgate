@@ -37,10 +37,10 @@ import { handleCodeChannelIpc } from "./slack/code-channel-kickoff.js";
 import { requestSkillSwap } from "./gateway/skill-runtime.js";
 import { CREDENTIAL_NOTICE_IPC, postCredentialNotice } from "./gateway/credential-tools.ts";
 import { BackgroundJobs, setActiveBackgroundJobs } from "./gateway/background.js";
-import { requestApproval, setDurableApprovalExecutor } from "./gateway/approvals.ts";
+import { replaceApprovalCard, requestApproval, setDurableApprovalExecutor } from "./gateway/approvals.ts";
 import { executeInstructionApproval, INSTRUCTION_ACTION } from "./gateway/instruction-approvals.js";
 import { executeChannelAccessApproval, CHANNEL_ACCESS_ACTION, setChannelAccessApprovalRequester } from "./gateway/channel-access-approvals.js";
-import { executeUserApproval, USER_APPROVAL_ACTION, setUserApprovalRequester } from "./gateway/user-approval-requests.ts";
+import { executeUserApproval, USER_APPROVAL_ACTION, setUserApprovalCardReplacer, setUserApprovalRequester } from "./gateway/user-approval-requests.ts";
 import { executeSecretHostApproval, SECRET_HOST_ACTION, setSecretHostApprovalRequester } from "./gateway/secret-host-approvals.js";
 import { createSecretHostContinuation } from "./gateway/secret-host-continuation.js";
 import { CONTROL_PLANE_ACTION, executeControlPlaneApproval, setControlPlaneInvoker } from "./gateway/control-plane-approvals.js";
@@ -438,6 +438,7 @@ async function main() {
   setSecretHostApprovalRequester((request) => requestApproval(slack, request));
   setChannelAccessApprovalRequester((request) => requestApproval(slack, request));
   setUserApprovalRequester((request) => requestApproval(slack, request));
+  setUserApprovalCardReplacer((record) => replaceApprovalCard(record, { client: slack?.getClient?.() || null }));
   const recoveredApprovals = recoverInterruptedApprovalExecutions();
   if (recoveredApprovals.consumed || recoveredApprovals.failed) {
     console.log(`[gateway] recovered durable approvals: ${recoveredApprovals.consumed} already started, ${recoveredApprovals.failed} failed closed`);

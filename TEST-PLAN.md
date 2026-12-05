@@ -96,6 +96,28 @@ Automated:
   thread are still refused there with nothing posted or saved; Slack refuses a user card
   without a thread; no private decision link is minted for a user card's requester (with a
   control showing the same requester does get one for a card they may decline).
+- [x] `test/conversation-presence.test.ts` (the agent leaving a conversation, on every chat
+  system):
+  - the record change itself: removed marks `archived` / `archivedAt` / `archivedReason
+    bot_removed` / `botMembership absent` and writes `conversation_archived` once, nothing else on
+    the record changes, a whole-record save cannot undo it, present restores it and writes
+    `conversation_restored`, an unknown conversation is never registered; Slack's own leave and
+    join handlers write exactly that change;
+  - Microsoft Teams through the real transport: bot removed from a group chat, app uninstalled,
+    a deleted channel (only that channel), bot removed from a team (its conversation and the
+    channels its Graph subscriptions name), a deleted team; bot added and app installed restore;
+    a person leaving changes nothing; an unknown conversation is not registered;
+  - Google Chat through the real transport: removed from a space in the endpoint's shape and the
+    legacy type, added restores, a membership event naming a person or another app changes
+    nothing, one naming this app archives, an unknown space is not registered;
+  - on Teams and on Google Chat, end to end: a person's card is posted in one conversation, a
+    message elsewhere points at it, the agent is removed from the first, the next message
+    elsewhere retires the old card and posts a new one there; the old card's message is rewritten
+    to "replaced by a newer card" and an admin's click on it answers 409 in those words and
+    approves nobody; "added" restores the conversation; with "added" missed, a delivered message
+    restores it before the turn runs;
+  - Slack: the retired card's message is rewritten once without buttons, and a click on it is
+    answered in the same words, never "already handled".
 - [x] Named members on each settings door: `test/access-settings.test.js` (Slack save refuses a
   current member who is not approved), `test/channel-members-admin.test.js` and
   `test/channel-members-platforms.test.js` (the dashboard's save answers 400 for one on Slack,
@@ -168,11 +190,22 @@ conversations who has no ChannelGate user record (N).
   ticked, editable, marked "listed, not admitted until an admin approves them as a user (untick
   to remove)". A, who is not named there, presses **Approve as a user** on the card (Slack,
   Teams, Google Chat with card clicks). Pass: accepted; G's next message there is answered.
-- [ ] ONE-USER-09 (one chat system): unapproved member N4 mentions the agent in `one-user`
-  (card posted), then remove the agent from `one-user` (or archive it), then N4 mentions the
+- [ ] ONE-USER-09 (each chat system; Not yet executed on Teams and Google Chat): unapproved
+  member N4 mentions the agent in `one-user` (card posted), then remove the agent from
+  `one-user` (Slack: remove the bot or archive the channel; Teams: remove the bot from the chat
+  or uninstall the app there; Google Chat: remove the app from the space), then N4 mentions the
   agent in `one-user-2`. Pass: a new card is posted in `one-user-2`, not "still waiting"; the
-  Audit feed has `user_approval_request_retired`; the old card's buttons answer that it was
-  already handled.
+  Audit feed has `conversation_archived` for `one-user` (Teams, Google Chat) and
+  `user_approval_request_retired`; the admin dashboard shows `one-user` as Archived; where the
+  old card is still visible (Slack after an archive) it reads "replaced by a newer card" and
+  its buttons, if a client still shows them, answer the same. Add the agent to `one-user`
+  again. Pass: `conversation_restored`, the dashboard no longer shows it as Archived, and an
+  approved member's message there is answered (Claude, then Codex).
+- [ ] ONE-USER-17 (Microsoft Teams, a team with two channels the agent serves, Graph
+  all-message events on and off; engine-independent. Not yet executed): remove the bot from the
+  team. Pass with Graph events on: both channels show Archived. Pass with them off: the team's
+  General channel shows Archived; record what the second channel shows (expected: unchanged
+  until a message or an "added" event; see FEATURES.md).
 - [ ] ONE-USER-10 (admin dashboard): on the Users page approve a person, save their form again
   unchanged, then un-approve them. Pass: the Audit feed has exactly one `user_approved` and one
   `user_unapproved` for them, each naming the admin UI.

@@ -7,6 +7,7 @@ import {
 } from "../config/store.js";
 import { ensureChannelFolder } from "../gateway/folders.js";
 import { confirmSlackMembership, revokeSlackMembership, slackMembershipEpoch } from "../gateway/channel-membership.js";
+import { agentPresentPatch, agentRemovedPatch } from "../gateway/conversation-presence.ts";
 
 let membershipActivity = 0;
 const latestBotEvents = new Map();
@@ -49,8 +50,8 @@ export async function handleBotJoinedChannel(event, deps) {
     let rejectedMeta;
     const meta = await deps.patchChannelMeta(entry.slug, (current) => {
       if (!currentBotEvent(event, marker, current)) { rejectedMeta = current; return null; }
-      return { ...(current ? {} : initialMeta), archived: false, archivedAt: null, archivedReason: null,
-        botMembership: "member", ...eventFields(marker) };
+      // The one record change every chat system writes (gateway/conversation-presence.ts).
+      return { ...(current ? {} : initialMeta), ...agentPresentPatch(), ...eventFields(marker) };
     });
     if (!meta) { restoreIgnoredEvent(event, marker, rejectedMeta); return null; }
     if (latestBotEvents.get(event.channel) !== marker) return null;
@@ -252,8 +253,7 @@ export async function handleMemberLeftChannel(event, deps = cleanupDeps) {
         let rejectedMeta;
         const next = await deps.patchChannelMeta(entry.slug, (current) => {
           if (!current || !currentBotEvent(event, marker, current)) { rejectedMeta = current; return null; }
-          return { archived: true, archivedAt: new Date().toISOString(), archivedReason: "bot_removed",
-            botMembership: "absent", ...eventFields(marker) };
+          return { ...agentRemovedPatch(), ...eventFields(marker) };
         });
         if (!next) restoreIgnoredEvent(event, marker, rejectedMeta);
         return Boolean(next);
