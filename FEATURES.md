@@ -87,6 +87,159 @@ commands start no harness):
   both are applied across every door by the runtime-rules slice of the settings layer. The
   Activity page, the voice agent and the gateway tools do not change a conversation's default yet.
   → TEST-PLAN: Typed /model, /license and /effort with the scope word.
+## A voice call shows and changes what the thread it is in runs on, after the caller's own yes (0.7.1, 2026-12-05)
+
+- **Two tools for the Gemini voice: `read_settings` and `change_setting`.** On a call, "which
+  model is this thread on?", "switch this thread to Codex", "use Opus here" or "set the effort
+  to high" is answered and done by the gateway itself through the settings layer
+  (`src/gateway/voice/settings-tools.ts`), with no task for the channel agent and no engine
+  started. It covers what the ONE thread the call is in runs on: harness, license (when the
+  harness has several here), model and effort; "the default" gives the thread back to the
+  conversation's choice. It works for a thread on Slack, Microsoft Teams and Google Chat and
+  whichever harness the thread runs on.
+- **A spoken change is never made on the voice model's word alone.** The tool has no "confirmed"
+  argument. Its first call changes nothing: the layer says what would change ("Change Effort
+  from default to high."), the plan is held on the call and the voice reads the sentence to the
+  caller. The second call with the same setting and value makes the change only when all of
+  this holds: the call is still in the very conversation the plan was prepared in; the plan is
+  less than two minutes old; the voice called no other tool in between; and the newest thing
+  the gateway's own transcript holds from the CALLER'S microphone, heard after the voice spoke
+  again, is a yes. A yes is a plain yes as the gateway's word list knows it
+  (`isSpokenYes` in `src/gateway/voice/request-check.ts`): in English, Romanian, German,
+  French, Spanish, Italian, Portuguese or Dutch ("yes", "okay", "go ahead", "da", "ja",
+  "oui", "sí" …), alone, with a please or thanks, or with the order repeated ("yes, change
+  it", "ja, mach das"). An answer that names anything else ("yes, but use medium") is not one,
+  and neither is a yes in a language the list does not know: the voice is then told which
+  words count and asks again. Held spoken requests keep their own narrower rule. A second call
+  that comes before the caller answered waits up to 1.5 seconds for the answer to be
+  recognised and otherwise says "I did not hear the caller say yes" and keeps waiting;
+  anything but a yes drops the plan.
+  Not a yes: one said before the read-back (also the end of the request recognised late), a
+  "yes" the voice says or reads out of a message, a thread message containing it. The plan is
+  used once, and a tool call the voice service delivers twice is answered once.
+- **Who acts is the caller, checked again at the write.** The door hands the layer the account
+  the caller holds on that conversation's chat system (the one the conversation service
+  admitted when the call moved there) as a trusted person on a shared surface, and as its
+  admission that same check asked again from nothing; the layer asks it directly before it
+  writes, so a caller who lost access after the read-back changes nothing. A plan is held on
+  everything the thread ran on when it was read back (harness, license, model and effort): when
+  somebody changed any of them in between, an effort planned alone included, it is refused as
+  stale. A value is taken as the listed choice it names before any other reading, so "none"
+  is the effort level where the harness has one and never another word for "the default". The
+  audit event is `thread_setting_changed` with door `voice`, source `voice` and that account.
+- **Accepted while the thread works, announced in the thread.** A change is not refused because
+  a request is running there: it finishes on what it started with and the next message uses the
+  new setting, which the voice says. One line is posted in the thread ("Settings changed for
+  this session: …"), because its people did not hear the call. A harness chosen by voice is the
+  thread's own choice like one chosen anywhere else: no cross-harness failover for that thread.
+- **Scope: only these settings, only one thread.** The setting the voice may name is a closed
+  list computed from the layer: every thread setting whose voice door is open (today the four
+  above). Mode, Auto and network are no settings of this door; the conversation's default is
+  not changed by voice; at a channel's top level, and in a call that is in no conversation,
+  both tools answer in words that a thread is needed.
+- **Approved limit: GPT-Live has no settings tools.** OpenAI's GPT-Live voice has no tools of
+  its own and the gateway's phrase router gets no settings step. There the same request reaches
+  the channel agent as a spoken task, and the agent changes the thread with its own
+  `change_setting` tool (same four settings, same thread, a turn the caller started), so the
+  result is the same without the gateway-side spoken confirmation.
+  → TEST-PLAN: A voice call shows and changes what its thread runs on.
+
+## The Activity page changes what one thread runs on: a Settings panel on every thread row (0.7.1, 2026-12-05)
+
+- **A Settings action on each thread of the Activity page.** Beside Open, Call, Done, Later, Pin
+  and Hide, every thread row has **Settings** (under **More** on tablets and phones). It opens a
+  panel with what that thread runs on: harness, license (only when the harness has several
+  licenses in this conversation), model and effort. Each row shows the thread's own choice or,
+  when it has none, the value it follows and where that comes from ("Default: Sonnet (from the
+  conversation)"); a setting that cannot be changed is shown disabled with the reason in words.
+  Choosing another harness loads the license, model and effort lists for it and puts back to the
+  default whatever no longer fits; taking the thread off its own harness clears its model and
+  effort with it. While another harness is chosen in the form, the default of a model or effort
+  reads "Default for <harness>" (the value the thread follows today belongs to its stored
+  harness), and choosing the thread's own harness again selects its own license again. The
+  Actions column is 224px wide by default with a 220px minimum for the seven desktop buttons; a
+  width a viewer saved under the earlier 188px minimum is raised to 220px and their other
+  column widths are kept. **Save** sends only what was moved. It works for threads on Slack, Microsoft
+  Teams and Google Chat and with Claude Code and with Codex (a save starts no harness).
+- **Who acts is the account the person holds on that conversation's chat system.** The page
+  supplies three facts and decides nothing else (`src/web/activity-thread-settings.ts`): the
+  signed-in session, the conversation opened by the dashboard's own conversation check (on the
+  signed-in account's chat system that account; on another one the account an administrator
+  linked, under that account's own approval, the conversation's access policy and its live
+  membership), and the person's part in the thread. That account is the one the settings layer
+  judges and the one the audit row names; the signed-in account's rank on another chat system
+  gives nothing. Somebody who is not in the thread gets 403 on every route, as do a person with
+  no linked account there and a chat system that is disconnected. The checks are made before
+  the layer is asked and again, from nothing, when the layer asks directly before it writes.
+  Every write needs the page's origin and the session's own token.
+- **A stale form never overwrites.** The panel reads the thread's four stored rows before it
+  fills the form and sends them back with the save. When the thread was changed somewhere else
+  in between (a typed `/model`, the agent's tool, a voice call), the save is refused, the form
+  is filled again from what is stored and the panel says so.
+- **Accepted while the thread works, announced in the thread.** A save is not refused because a
+  request is running: that request finishes on what it started with and the next message uses
+  the new setting, which the panel says. Because the people in the thread do not see the page,
+  one line is posted in the thread ("Settings changed for this session: Model is now …"). The
+  audit event is `thread_setting_changed` with door `activity`, source `activity` and the
+  acting account; a save of nothing writes and posts nothing.
+- **Scope: one thread.** The conversation's default is not offered on this page yet (the layer
+  refuses it for this door; a later slice opens it), and mode, Auto and network are not settings
+  of this door. Nothing in a request names an account, and the thread a request names is
+  checked against the session on every request.
+- **Internal.** The three JSON routes of the settings service (`src/web/settings-api.ts`) are
+  mounted for the first time, at `/activity/<session>/api/conversations/<conversation>/settings`
+  (`?thread=`), plus one read of the page's own, `settings/shown`, for the stored rows a form
+  was filled from. The panel is `src/web/activity-settings-panel.ts`, serialized into the page
+  like the Skills panel; its styles are emitted after the layout stylesheet (the Actions column
+  is 32px wider on desktop for the seventh action) so a pinned older layout still fits.
+  → TEST-PLAN: The Activity page changes what one thread runs on.
+
+## The agent can show and change what its thread runs on: `list_settings` and `change_setting` (0.7.1, 2026-12-05)
+
+- **Two new gateway tools, for the thread the turn runs in.** `list_settings` prints what the
+  thread runs on (its harness, its license when the harness has several here, its model and its
+  effort) with each setting's key, its current value, where an inherited value comes from and
+  the choices. `change_setting` takes one `key` (`runtime.harness`, `runtime.license`,
+  `runtime.model`, `runtime.effort`) and one `value`; `default` removes the thread's own choice.
+  A person can now write "use Codex for this thread", "switch this thread to the bigger model" or
+  "lower the effort here" in a message and the agent does it, on Slack, Microsoft Teams and
+  Google Chat and with Claude Code and with Codex. Both tools are listed for everyone who may
+  talk in the conversation (every full-surface tool list grows by two); they are not offered to
+  an SSH session, a memory review or the other reduced tool sets, which have no thread a person
+  is watching.
+- **Who may, and from where, is the settings layer's decision.** The tools are a door of
+  `src/gateway/settings/` (`src/mcp/tools/settings.ts`) and decide nothing themselves. They hand
+  the layer the author of the signed run capability, the kind of principal it makes them, the
+  run's signed origin and the capability's own conversation-access check, which the layer runs
+  again directly before it writes. A change is accepted from a turn a person started and is
+  watching (a chat message on any of the three chat systems, a run-API turn, a task spoken in a
+  voice call, a request sent from a person's direct message) by anyone allowed to talk there. It
+  is refused in words, with nothing changed, from a schedule, a background agent, a loop tick, a
+  memory review, an automation, a meeting-transcript summary or any other run nobody is
+  watching ("Settings can be changed only from a turn a person started and is watching, not from
+  scheduled or background work."), from another conversation's agent, from a run whose named
+  person the gateway did not vouch for, and when the person lost access to the conversation
+  between the turn's start and the call.
+- **The change is accepted while the thread works.** The turn that calls the tool is itself
+  running, so the tool does not refuse a busy thread: the running turn finishes on what it
+  started with, and the next message in the thread uses the new setting. The tool's answer says
+  so, and says that a harness set this way is a pin (the thread is no longer answered by the
+  other harness when this one fails).
+- **Scope: one thread, and nothing a caller chose.** The conversation and the thread come from
+  the signed capability. No argument names a conversation, a thread or a scope, so text the turn
+  read cannot aim the tool at another thread or at the conversation's default. The conversation's
+  default stays where it was (`/model` in chat, the channel's Settings, the admin page); these
+  tools open it in a later slice. Mode, Auto and network are not settings of this door.
+- **Audit, and no notice line.** A change writes one `thread_setting_changed` event naming the
+  person as the author, door `tool`, source `mcp` and each setting that moved with its value
+  before and after. A read, a refusal and a change of nothing write none. No extra line is
+  posted in the thread: the agent's own reply says what it changed.
+- **Approval cards.** `change_setting` is in the control-plane gate as automatic: none of the
+  four settings needs a card. A setting whose rule for this door asks for a card is refused by
+  the layer in the rule's own words and nothing is posted, because a saved card cannot be
+  applied through this door yet (the click is applied by a run with no origin of its own, which
+  the door refuses). The slice that first declares such a setting builds that path.
+  → TEST-PLAN: The agent can show and change what its thread runs on.
 
 ## A session's runtime change by typed command is audited; the settings layer, first slice (0.7.1, 2026-12-05)
 
@@ -4336,8 +4489,9 @@ viewer's account, never shown to anyone else and never posted to Slack or the ag
 matches comment text. Columns can be rearranged by dragging a header, or with **▤ Columns** in the
 footer (move left/right, Reset order and widths). They can be resized by dragging a header's edge;
 double-click the edge (or press Home on it) to reset a column, and ←/→ resize it from the
-keyboard. Actions is also resizable, defaults to 192px and has a 188px minimum so all six
-desktop buttons (including Call) fit on one line. The order and widths are saved per viewer, shared
+keyboard. Actions is also resizable, defaults to 224px and has a 220px minimum so all seven
+desktop buttons (including Call and the thread's Settings) fit on one line; a width saved under
+the earlier 188px minimum is raised to 220px. The order and widths are saved per viewer, shared
 by the Pinned and main tables, and follow the viewer across sessions, with one layout for computers
 and one for touch screens (see Activity on phones and tablets). Phones keep the stacked layout,
 with the comment on its own line.

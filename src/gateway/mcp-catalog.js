@@ -142,6 +142,12 @@ export const GATEWAY_TOOL_NAMES = [
   "set_channel_vpn",
   "set_channel_auto_mode",
   "set_channel_skill_swap",
+  // The settings layer's tool door (src/mcp/tools/settings.ts). "own-scope": both act on the thread
+  // of the signed capability only (no argument names a conversation, a thread or a scope), for
+  // the verified author of a turn a person started; the layer refuses every other principal and
+  // origin. `list_settings` changes nothing.
+  "list_settings",
+  "change_setting",
   "use_skill",
   "get_channel_workdir",
   "set_channel_workdir",

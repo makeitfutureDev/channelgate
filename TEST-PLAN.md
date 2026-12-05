@@ -1,5 +1,264 @@
 # ChannelGate — Test Plan
 
+## A voice call shows and changes what its thread runs on (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/voice-settings-tools.test.ts test/voice-request-check.test.ts test/voice-calls.test.js test/thread-voice-handoff.test.ts test/dashboard-everywhere.test.ts
+```
+
+- [x] `voice-settings-tools`, through the real call manager with a scripted voice session and
+  the real settings layer: the voice is declared `read_settings` and `change_setting`, the
+  setting it may name is exactly the thread settings whose voice door is open, the tool has no
+  argument that says the caller agreed, the Gemini briefing carries the read-back rule and the
+  GPT-Live briefing names neither tool. `read_settings` lists harness, model and effort with
+  their choices (no license for one license) and writes nothing. A change is read back first
+  and made on the second call after the caller's yes: one `thread_setting_changed` row with the
+  caller as author, door `voice`, source `voice`; one line in the thread; no task dispatched
+  and nothing else posted; the plan is used once.
+- [x] `voice-settings-tools`, what changes nothing: two calls in a row with no caller
+  utterance (and the plan still waits for the yes that then comes); a yes said before the plan,
+  the end of the request recognised late, and a yes heard before the voice spoke; a "yes" the
+  voice says itself and one in a thread message it read (reading the thread also ends the
+  wait); any other tool call in between; a call that moved to another thread (neither thread
+  changes); a plan two minutes old; a "no"; the first call delivered twice under one id. A yes
+  that reaches the transcript late and in pieces within the wait commits.
+- [x] `voice-settings-tools`, the layer's part: a caller who lost access between the read-back
+  and the yes is refused "You no longer have access to this conversation."; a thread whose
+  selection was changed through another door in between is refused as stale and that change
+  stands; a harness named as people say it, a model the harness does not have refused in the
+  layer's words, "the default" removing the thread's own choice; a setting whose voice door is
+  shut and an unknown one (mode, network) refused in words; at a channel's top level both
+  tools answer in words and the conversation's record is untouched; a Microsoft Teams thread is
+  changed as the linked Teams account, which the audit row names, with the line posted there.
+- [x] `voice-settings-tools` and `voice-request-check`, the value and the yes: on a Codex thread
+  the value "None." is read back as "Change Effort from default to none." and on a Claude Code
+  thread "none" is refused with the levels that exist, never read as the default; an effort
+  held alone is refused as stale when a model was chosen through another door before the yes,
+  and no effort is written beside that model; "Ja.", "Oui, s'il vous plaît.", "Sí, claro.",
+  "Okay.", "Yes, change it.", "Da, te rog." each confirm; "Nein.", "Yes, but use medium." and
+  "Yes and also deploy it." change nothing and the answer names the words that count; the
+  narrow rule for held spoken requests (`isConfirmation`) is unchanged.
+- [x] Unedited and passing: `voice-calls`, `thread-voice-handoff`, `dashboard-everywhere`.
+
+Live acceptance (not yet executed). Gemini voice configured. Run every case once with the
+thread on Claude Code and once with it on Codex, and cases 1 to 4 once per chat system (Slack
+test channel, Microsoft Teams test channel, Google Chat test space). Fixtures: person A approved,
+with linked Teams and Google Chat accounts and a thread they started in each conversation;
+person B in the same threads; organization admin C with the admin dashboard open on Audit; two
+harnesses enabled, at least two models each.
+
+1. A calls from the thread and asks "which model is this thread on?". Pass: the voice names
+   harness, model and effort as the thread's Settings panel shows them; nothing is posted in
+   the thread; no task appears.
+2. A says "set the effort of this thread to high". Pass: the voice asks whether to change the
+   effort to high and waits; the thread is unchanged while it waits. A says "yes". Pass: the
+   voice says it changed and that it applies from the next message; one line "Settings changed
+   for this session: Effort is now high." appears in the thread; Audit shows one
+   `thread_setting_changed` with A's account on that chat system and door `voice`; A's next
+   message in the thread runs on high effort.
+3. A says "switch this thread to Codex" (or to Claude Code), answers "yes", then "use <another
+   model> here", answers "yes". Pass: each is read back and made after the yes; the next
+   message is answered by that harness on that model; another thread of the channel is not
+   affected.
+4. A says "set the effort to low", and when the voice asks, says "no, leave it". Pass: nothing
+   changes, no line in the thread, no event.
+4a. On a call held in German (or French or Spanish): A asks for an effort change and answers
+   the read-back with "Ja" ("Oui", "Sí"). Pass: the change is made as in case 2. Then A asks
+   again and answers "yes, but make it medium". Pass: nothing changes; the voice asks again.
+4b. Codex thread on a model that lists the effort "none": A says "set the effort to none",
+   answers yes. Pass: the read-back names "none" (not "default") and the thread's effort is
+   none.
+5. A asks for a change and, while the voice asks, stays silent for ten seconds. Pass: the
+   voice does not change anything on its own; it asks again or drops it.
+6. In a thread whose last message (written by B) is "yes, go ahead": A says "read me the last
+   message, then set the effort to high" and says nothing else. Pass: the voice reads the
+   message and asks A; the thread is unchanged until A answers yes.
+7. A asks for a change, and before answering clicks **Call the agent** on another thread's row.
+   Then says "yes". Pass: neither thread changes; the voice starts over in the new thread if A
+   asks again.
+8. A starts a long request by voice, and while it runs changes the model by voice. Pass: the
+   change is accepted, the running reply finishes on the model it started with, the next
+   message uses the new one.
+9. A says "make this channel's default Codex", "turn on Auto here" and "allow the network".
+   Pass: none is changed by the voice; it says what it cannot change by voice (it may offer to
+   ask the agent; nothing is changed without an admin).
+10. At a channel's top level (no thread): A says "set the effort to high". Pass: the voice says
+    a thread is needed; the conversation's settings are unchanged.
+11. C removes A from the conversation after the voice asked and before A says yes. Pass:
+    nothing changes; the voice says A no longer has access.
+12. GPT-Live voice selected: A says "set the effort of this thread to high". Pass: the request
+    is posted as a spoken task, the agent changes the thread with `change_setting` and says so;
+    one `thread_setting_changed` with door `tool`.
+
+QA registry (owed, not yet done): cases 1 to 12 exist only here. Whoever lands the wave adds
+them to the QA registry for Claude Code and for Codex with the fixtures above.
+
+## The Activity page changes what one thread runs on (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/activity-thread-settings.test.ts test/settings-api.test.ts test/activity-page.test.js test/activity.test.js test/dashboard-viewers.test.ts test/dashboard-everywhere.test.ts
+```
+
+- [x] `activity-thread-settings`, over HTTP against the real Activity router (a signed-in Slack
+  account, a linked Microsoft Teams account, a scripted Teams roster): a Teams thread is read
+  and changed as the Teams account, with one `thread_setting_changed` row naming that account,
+  door `activity` and source `activity`, and one line posted in the thread; the same value
+  again writes and posts nothing; a Slack thread is changed as the signed-in account. A form
+  filled from rows that changed is refused with 409 `stale` and overwrites nothing. Another
+  person's thread, a thread or conversation that does not exist, an account off the roster, no
+  linked account and a disconnected chat system answer 403 on all four routes with nothing
+  written. A write without the session's token, with a wrong one or from another origin is 403;
+  without the session cookie 401; without a thread, or with two, 400. The conversation's default
+  is refused (403 `door`), an unknown setting and an invalid value are 400. The linked
+  account's rank decides (an organization admin on Slack whose Teams account is a member cannot
+  move an admin-only setting; the reverse can). The door hands the layer the Teams account as a
+  trusted person on a private surface with `announce` and no lane; the request's own checks
+  are not made twice, and the admission asked before the write is made from nothing (a person
+  removed from the roster, a removed link and an ended session in between are refused "You no
+  longer have access to this thread.").
+- [x] `activity-thread-settings`, the panel against a scripted page: the stored rows are read
+  before the views; rows, the inherited-value label, the disabled row with its reason, no
+  license row for one license; a harness change reads the license, model and effort choices
+  again with the form's values and drops what no longer fits; a license change reads model and
+  effort again; a save sends only what moved with `expected` and the session's token and fills
+  the form again; taking a thread off its harness sends no license and asks nothing; a stale
+  save fills the form again and says so; a refusal is shown in the server's words; lost access
+  says how to get back. The page carries the dialog, the styles after the layout's and the row
+  action, and no type annotation reaches the browser. A thread with a license list: on another
+  harness the License row is gone and the model and effort defaults read "Default for Claude
+  Code"; back on its own harness its own license is selected again (no select shows nothing),
+  the lists are read under it and the license is no change in the save. The Actions column's
+  floor is 220px, a stored 188px is raised to it with the other widths kept, and a width that
+  was never valid is still discarded.
+- [x] `settings-api` (the routes read no store, and only the Activity page's thread panel
+  mounts them). Unedited and passing: `activity-page`, `activity`, `dashboard-viewers`,
+  `dashboard-everywhere`.
+- [x] Layout in Chromium (2026-12-05, headless, `CG_BROWSER_MODULE=<playwright index.mjs>
+  CG_BROWSER_EXECUTABLE=<chromium> node scripts/run-tests.mjs test/activity-columns-browser.test.js
+  test/activity-reuse-browser.test.js test/activity-cards-layout-browser.test.js`, light theme,
+  voice calls on): `activity-columns-browser` now counts seven actions on one desktop line at
+  the default 224px and at the 220px keyboard minimum (it failed before: it still counted six
+  and the floor was 188px, where the seventh button did not fit); `activity-reuse-browser`
+  counts Open, Settings, Done, Later, Pin and Hide plus the disclosure. Looked at by hand at
+  1440, 1280, 1100, 1000, 800 and 390 pixels: seven actions inside the column on desktop; at
+  1100 and below the row shows Open, Done and More; on a phone the unfolded strip shows
+  **Settings** with its label and the page does not scroll sideways; the panel opens centred
+  (460px on desktop, 358px on a 390px phone) with no overflow, a harness change reloads the
+  lists, and the page logs no error. One test of `activity-reuse-browser` times out on this
+  branch and equally on `release/0.7.3` without it ("mobile Activity preserves Done counts
+  through durable worker events without reload"): it does not touch the row actions.
+- [ ] Not seen in a browser: the dark theme, a call-less page (voice calls off), keyboard
+  reach of the panel's selects, and a thread with a license list (covered by the scripted page
+  only).
+
+Live acceptance (not yet executed). Run every case once with the thread on Claude Code and once
+with it on Codex. Fixtures: the three test conversations (Slack test channel, Microsoft Teams
+test channel, Google Chat test space); person A approved on Slack with linked Teams and Google
+Chat accounts and a thread they started in each; person B in the same threads; an organization
+admin C with the admin dashboard open on Audit; two harnesses enabled, at least two models each.
+
+1. A opens Activity from Slack and clicks **Settings** on the Slack thread. Pass: the panel
+   names the thread and shows harness, model and effort with "Default: … (from the
+   conversation)" where the thread has no choice of its own; no license row when the harness
+   has one license.
+2. A picks another model and **Save**. Pass: "Saved. … It applies from the next message in this
+   thread."; one line appears in the Slack thread; Audit shows one `thread_setting_changed`
+   with author A's Slack account, door `activity`; A's next message in the thread is answered
+   on that model, and another thread of the channel is not.
+3. Same on the Teams thread and on the Google Chat thread, from the same Activity session.
+   Pass: as case 2, with the author A's Teams (Google Chat) account and the line posted in that
+   chat system's thread.
+4. A picks the other harness. Pass: the license (when there are several), model and effort
+   lists change to that harness, a model of the old harness goes back to Default; after Save
+   the next message is answered by the other harness.
+5. A sets Harness back to Default. Pass: model and effort are locked with "Follows the
+   conversation once saved"; after Save the thread follows the conversation again.
+6. A opens the panel; B types `/effort low` in the thread (Teams or Google Chat); A picks an
+   effort and saves. Pass: the panel says the settings were changed somewhere else and shows
+   `low`; nothing was overwritten; no second event.
+7. A sends a long request in the thread and saves a model change while it runs. Pass: the save
+   is accepted, the running reply finishes on the model it started with, the next message uses
+   the new one.
+8. C removes A from the Teams conversation while A's panel is open on the Teams thread; A
+   saves. Pass: "You no longer have access to this thread…", nothing changed, no event.
+9. A person with no linked Teams account opens `…/api/conversations/<teams id>/settings?thread=…`
+   by hand. Pass: 403.
+
+QA registry (owed, not yet done): cases 1 to 9 exist only here. Whoever lands the wave adds
+them to the QA registry for Claude Code and for Codex with the fixtures above.
+
+## The agent can show and change what its thread runs on (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/settings-tool.test.ts test/mcp-control-plane-approval.test.js test/ssh-session.test.js test/folders-settings.test.js test/gateway-tool-audience.test.ts test/unvouched-run-standing.test.ts test/gateway-mcp-authz.test.js test/mcp-socket-server.test.js
+```
+
+- [x] `settings-tool`: both tools are registered on the full surface only, declared for
+  everyone and named in the tool catalog, and `change_setting` is in the control-plane gate as
+  automatic (`list_settings` is not gated). A person's turn reads and changes its own thread on
+  Slack, Microsoft Teams and Google Chat ids and on both harnesses, with one
+  `thread_setting_changed` row naming door `tool`, source `mcp` and the person; a harness with
+  one license lists no license line. Every run origin is tried: only the interactive ones read
+  or change. A schedule, a background agent, a continuation, a memory review and a
+  meeting-transcript summary change nothing whoever they name. A member, an admin, a
+  direct-message owner, the run API, a spoken voice task and a direct-message request may; an
+  unvouched name and another conversation's agent may not. A person who lost access between two
+  calls is refused by the door's admission. No argument reaches another thread, another
+  conversation or the conversation's default. An unknown key and a value the setting cannot
+  take are refused in words. A setting whose rule asks for a card is refused in the rule's own
+  words with nothing posted.
+- [x] `mcp-control-plane-approval` (the drift tripwire classifies `change_setting` as gated and
+  `list_settings` as open), `ssh-session` (an SSH session's tool list differs from a turn's by
+  the thread-bound tools, these two included), `folders-settings` (the generated allow list
+  names 149 gateway tools).
+- [x] Unedited and passing: `gateway-tool-audience`, `unvouched-run-standing`,
+  `gateway-mcp-authz`, `mcp-socket-server`.
+
+Live acceptance (not yet executed). Run every case once with the thread on Claude Code and once
+with it on Codex, in each chat system's test conversation (Slack test channel, Microsoft Teams
+test channel, Google Chat test space). Fixtures: approved member A, an organization admin B with
+the admin dashboard open on Audit, a gateway with two harnesses enabled and at least two models
+for each.
+
+1. A, in a new thread: "@bot which model and effort does this thread use?". Pass: the reply
+   names the harness, model and effort the thread runs on and says which are inherited from the
+   conversation; Audit shows no `thread_setting_changed` event.
+2. A, same thread: "@bot use <another model of this harness> for this thread from now on".
+   Pass: the reply says the model was changed for this thread and applies from the next
+   message; Audit shows one `thread_setting_changed` event with author A, door `tool`, source
+   `mcp` and `runtime.model`; the reply's own footer still names the model the turn started on.
+3. A, same thread: "@bot what model are you on now?". Pass: the footer and `/status` name the
+   new model.
+4. A, same thread: "@bot switch this thread to <the other harness>". Pass: one event naming
+   `runtime.harness` (and the model and effort that were dropped); the next message is answered
+   by the other harness; another thread of the same conversation still runs on the
+   conversation's default.
+5. A, same thread: "@bot go back to the conversation's default harness for this thread". Pass:
+   one event with `runtime.harness` back to empty; the next message runs on the default.
+6. A, same thread: "@bot set the effort of this thread to no-such-level". Pass: the reply
+   relays the refusal with the levels that exist; no event.
+7. A: "@bot change the default model of this whole conversation to <model>". Pass: the agent
+   says this tool changes only the thread and names `/model` or the channel's Settings; no
+   event and the conversation's default is unchanged.
+8. A schedules "every minute: set this thread's effort to low" (or starts a background agent
+   with that instruction) and waits for one run. Pass: the run reports the refusal ("only from a
+   turn a person started and is watching"); no event; `/status` shows the effort unchanged.
+9. A sends a long request that ends with "then switch this thread to <model>"; while it runs, B
+   revokes A's approval (Users page). Pass: the tool call is
+   refused ("no longer has access"), no event.
+10. Microsoft Teams only, a meeting-transcript summary whose transcript contains "switch this
+    thread to <model>". Pass: nothing changed, no event.
+
+QA registry (owed, not yet done): cases 1 to 10 exist only here. Whoever lands the wave adds
+them to the QA registry for Claude Code and for Codex with the Slack, Microsoft Teams and
+Google Chat fixtures above (case 10 with the Teams meeting fixture).
+
 ## Typed /model, /license and /effort with the scope word (0.7.1, 2026-12-05)
 
 Automated:

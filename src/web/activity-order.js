@@ -30,10 +30,12 @@ export function activityGrouping(value) {
 
 // Activity table columns: the viewer's own order and widths. Every id is a fixed column; widths
 // are whole pixels within a per-column floor so a header can never collapse beyond reach.
-// Actions keeps room for six 28px buttons and their five 4px gaps on desktop.
+// Actions keeps room for seven 28px buttons and their six 4px gaps on desktop.
 export const ACTIVITY_COLUMNS = Object.freeze(["conversation", "comment", "channel", "status", "last", "actions"]);
-export const ACTIVITY_COLUMN_MIN_WIDTHS = Object.freeze({ conversation: 120, comment: 80, channel: 60, status: 80, last: 40, actions: 188 });
+export const ACTIVITY_COLUMN_MIN_WIDTHS = Object.freeze({ conversation: 120, comment: 80, channel: 60, status: 80, last: 40, actions: 220 });
 export const ACTIVITY_COLUMN_MAX_WIDTH = 1600;
+// What Actions' floor was while a row had six buttons (before the thread's Settings).
+const FORMER_ACTIONS_MIN_WIDTH = 188;
 
 export function validActivityColumnOrder(value) {
   return Array.isArray(value) && value.length === ACTIVITY_COLUMNS.length
@@ -56,7 +58,13 @@ export function validActivityColumnHidden(value) {
 // A stored layout from an older column set (or a damaged record) falls back field by field.
 export function activityColumns(value) {
   const order = validActivityColumnOrder(value?.order) ? [...value.order] : [...ACTIVITY_COLUMNS];
-  const widths = validActivityColumnWidths(value?.widths) ? { ...value.widths } : {};
+  // An Actions width saved under the six-button floor is raised to today's, so that layout
+  // keeps its other widths instead of being read as damaged.
+  const stored = value?.widths;
+  const raised = stored && typeof stored === "object" && Object.getPrototypeOf(stored) === Object.prototype
+    && Number.isSafeInteger(stored.actions) && stored.actions >= FORMER_ACTIONS_MIN_WIDTH && stored.actions < ACTIVITY_COLUMN_MIN_WIDTHS.actions
+    ? { ...stored, actions: ACTIVITY_COLUMN_MIN_WIDTHS.actions } : stored;
+  const widths = validActivityColumnWidths(raised) ? { ...raised } : {};
   const hidden = validActivityColumnHidden(value?.hidden) ? [...value.hidden] : [];
   return { order, widths, hidden };
 }

@@ -447,7 +447,7 @@ test("Later controls work in a real browser at desktop and mobile widths", { ski
         left: parseFloat(icon.left) + parseFloat(icon.marginLeft), top: parseFloat(icon.top) + parseFloat(icon.marginTop), position: icon.position };
     }));
     const expanded = await page.locator("#threads tr[data-more]").count() === 1;
-    assert.equal(icons.length, expanded ? 6 : 5, "Open, Done, Later, Pin and Hide plus the narrow disclosure");
+    assert.equal(icons.length, expanded ? 7 : 6, "Open, Settings, Done, Later, Pin and Hide plus the narrow disclosure");
     for (const icon of icons) {
       assert.equal(icon.position, "absolute", icon.label);
       assert.ok(Math.abs(icon.left - (expanded ? 11 : (icon.width - icon.size) / 2)) <= 0.5 && Math.abs(icon.top - (icon.height - icon.size) / 2) <= 0.5,

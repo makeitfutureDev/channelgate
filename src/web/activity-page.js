@@ -6,6 +6,7 @@ import { activityLayout } from "./activity-layout.ts";
 import { callsViewAssets, readCheckoutCalls } from "./calls-view-assets.ts";
 import { automationBoardBrowser, AUTOMATION_BOARD_CSS, AUTOMATION_BOARD_HTML, AUTOMATION_ROI_HTML } from "./automation-board.js";
 import { skillsBrowser, SKILLS_CSS, SKILLS_HTML } from "./skills-page.js";
+import { THREAD_SETTINGS_ACTION, THREAD_SETTINGS_CSS, THREAD_SETTINGS_HTML, threadSettingsBrowser } from "./activity-settings-panel.ts";
 import { getEmailAccountsEnabled, getLogoColor } from "../config/settings.js";
 import { channelGateLogo } from "../config/appearance.js";
 import { ACTIVITY_THEME_CSS } from "./activity-theme.js";
@@ -64,9 +65,10 @@ function themeBrowser(config, browser) {
 }
 
 // Kept as an ordinary function so the exact script served to browsers is testable without a bundler.
-function activityBrowser(config, browser, subscriptionUi, callUi) {
+function activityBrowser(config, browser, subscriptionUi, callUi, settingsUi) {
   "use strict";
   callUi = callUi || null;
+  settingsUi = settingsUi || null;
   const { base, csrf, defaultGroupOrder, defaultGrouping } = config;
   const voiceCalls = config.voiceCalls === true;
   const teamId = typeof config.teamId === "string" && /^[A-Z0-9]{2,32}$/.test(config.teamId) ? config.teamId : "";
@@ -646,6 +648,10 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
     const call = node("a", "call-link", "Call the agent");
     call.href = "#call";
     if (voiceCalls) links.append(call);
+    // What this thread runs on (web/activity-settings-panel.ts). Folded under More on narrow screens.
+    const settings = node("button", "toggle", config.threadSettings?.label || "Settings");
+    settings.type = "button"; settings.dataset.operation = config.threadSettings?.operation || "settings"; settings.dataset.state = config.threadSettings?.state || "settings";
+    if (settingsUi) links.append(settings);
     const hide = node("button", "toggle");
     hide.type = "button"; hide.dataset.key = rowKey; hide.dataset.operation = "hide";
     state.append(toggle, delay, pin, hide);
@@ -669,7 +675,7 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
     groupClose.type = "button"; groupClose.hidden = true;
     groupClose.addEventListener("click", () => { openChannelDone(groupClose.dataset.closeChannel, groupClose.dataset.closeName); });
     tr.append(groupOpen, groupClose);
-    const entry = { tr, cells, title, comment, saved: "", channel, channelPin, groupOpen, groupClose, pill, statusText, elapsed, time, open, call, toggle, delay, hide, pin, since: 0, stamp: 0 };
+    const entry = { tr, cells, title, comment, saved: "", channel, channelPin, groupOpen, groupClose, pill, statusText, elapsed, time, open, call, settings, toggle, delay, hide, pin, since: 0, stamp: 0 };
     comment.addEventListener("keydown", (event) => {
       if (event.key === "Enter") { event.preventDefault?.(); comment.blur?.(); }
       else if (event.key === "Escape") { comment.value = entry.saved; delete comment.dataset.state; commentFailed.delete(rowKey); comment.blur?.(); }
@@ -873,6 +879,11 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
         entry.call.title = "Call the agent about this conversation";
         entry.call.setAttribute("aria-label", "Call the agent: " + title);
       }
+      entry.settings.hidden = !(typeof row.channelId === "string" && row.channelId && typeof row.threadTs === "string" && row.threadTs);
+      entry.settings.dataset.settingsChannel = String(row.channelId || ""); entry.settings.dataset.settingsThread = String(row.threadTs || "");
+      entry.settings.dataset.settingsTitle = title;
+      entry.settings.title = "Thread settings: harness, model and effort";
+      entry.settings.setAttribute("aria-label", "Thread settings: " + title);
       const busy = pending.has(rowKey);
       entry.delay.hidden = row.status === "done" || row.canComplete === false || row.hidden;
       entry.toggle.hidden = row.canComplete === false || row.hidden;
@@ -1371,6 +1382,8 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
   applyColumns();
   search.addEventListener("input", render);
   function rowClick(event) {
+    const settingsButton = event.target.closest("button[data-settings-thread]");
+    if (settingsButton?.dataset.settingsThread) { void settingsUi?.open({ channelId: settingsButton.dataset.settingsChannel, threadTs: settingsButton.dataset.settingsThread, title: settingsButton.dataset.settingsTitle || "" }); return; }
     const channelButton = event.target.closest("button[data-channel-id]");
     if (channelButton?.dataset.channelId) { void pinChannel(channelButton.dataset.channelId); return; }
     const button = event.target.closest("button[data-key]");
@@ -1924,7 +1937,7 @@ export function activityPage({ sessionId, csrf, view = "activity", agent = "", t
   const plainId = (value) => typeof value === "string" && value.length <= 400 && !/[\u0000-\u0020\u007f]/.test(value);
   const launch = callTarget && callTarget.channelId && plainId(callTarget.channelId) && (!callTarget.threadTs || plainId(callTarget.threadTs))
     ? { channelId: callTarget.channelId, threadTs: String(callTarget.threadTs || "") } : null;
-  const config = JSON.stringify({ base, csrf, view, page: roiView ? "roi" : "", roiHref: `${base}/roi`, boardHref: `${base}/automations`, connectionsPage, connectionsNew, emailPage: emailPage && emailAccounts, emailAccounts: emailAccounts === true, themeColors: ACTIVITY_APP_COLORS, teamId: /^[A-Z0-9]{2,32}$/.test(String(teamId)) ? String(teamId) : "", defaultGroupOrder: DEFAULT_ACTIVITY_GROUP_ORDER, defaultGrouping: DEFAULT_ACTIVITY_GROUPING, columns: COLUMN_CONFIG, voiceCalls: voiceCalls === true,
+  const config = JSON.stringify({ base, csrf, view, page: roiView ? "roi" : "", roiHref: `${base}/roi`, boardHref: `${base}/automations`, connectionsPage, connectionsNew, emailPage: emailPage && emailAccounts, emailAccounts: emailAccounts === true, themeColors: ACTIVITY_APP_COLORS, teamId: /^[A-Z0-9]{2,32}$/.test(String(teamId)) ? String(teamId) : "", defaultGroupOrder: DEFAULT_ACTIVITY_GROUP_ORDER, defaultGrouping: DEFAULT_ACTIVITY_GROUPING, columns: COLUMN_CONFIG, threadSettings: THREAD_SETTINGS_ACTION, voiceCalls: voiceCalls === true,
     ...(voiceCalls ? { ...callOverlayConfig({ base, csrf, agent }), callTarget: launch } : {}) }).replaceAll("<", "\\u003c");
   const agentName = String(agent || "").trim() || "ChannelGate";
   const pinned = theme === "dark" || theme === "light" ? ` data-theme="${theme}"` : "";
@@ -1939,6 +1952,7 @@ ${AUTOMATION_BOARD_CSS}
 ${SKILLS_CSS}
 :root{--default-activity-columns:${DEFAULT_COLUMN_TEMPLATE}}
 ${layout.css}
+${THREAD_SETTINGS_CSS}
 ${voiceCalls ? CALL_OVERLAY_CSS : ""}
 </style></head><body>
 <header class="top"><div class="agent"><span class="agent-mark" aria-hidden="true">${channelGateLogo(logoColor)}</span><div><span class="agent-name">${escapeHtml(agentName)}</span>${settingsView || callsView || automationsView || skillsView ? "" : '<div id="connection" class="connection reconnecting" role="status"><span id="connection-text">Connecting…</span></div>'}</div></div>
@@ -1953,6 +1967,7 @@ ${skillsView ? skillsInSettings(base, emailAccounts) : roiView ? AUTOMATION_ROI_
 <dialog id="columns-dialog" class="order-dialog" aria-labelledby="columns-title" aria-describedby="columns-description"><h2 id="columns-title">Arrange columns</h2><p id="columns-description">Move columns up or down, or hide the ones you don’t need. On a computer you can also drag a column header to move it and drag its edge to resize it.</p><p id="columns-device" class="columns-device"></p><ol id="columns-list" class="order-list"></ol><button id="columns-reset" type="button">Reset order and widths</button><p id="columns-error" class="order-error" role="alert"></p><div class="order-footer"><button id="columns-cancel" type="button">Cancel</button><button id="columns-save" class="order-save" type="button">Save columns</button></div></dialog>
 <dialog id="all-done-dialog" class="order-dialog" aria-labelledby="all-done-title" aria-describedby="all-done-description"><h2 id="all-done-title">Mark all threads you started done?</h2><p id="all-done-description">This marks tracked agent threads you started done and removes them from your Active view across all channels, including threads outside the current filter, search, or page. Hidden threads and conversations started by someone else stay unchanged. Slack main messages get ✅; Google Chat and Teams completion is saved in Activity. Running work continues.</p><p id="all-done-error" class="order-error" role="alert"></p><div class="order-footer"><button id="all-done-cancel" type="button" autofocus>Cancel</button><button id="all-done-confirm" class="order-save" type="button">Mark All Done</button></div></dialog>
 <dialog id="channel-done-dialog" class="order-dialog" aria-labelledby="channel-done-title" aria-describedby="channel-done-description"><h2 id="channel-done-title"></h2><p id="channel-done-description"></p><p id="channel-done-error" class="order-error" role="alert"></p><div class="order-footer"><button id="channel-done-cancel" type="button" autofocus>Cancel</button><button id="channel-done-confirm" class="order-save" type="button">Close all</button></div></dialog>
+${THREAD_SETTINGS_HTML}
 <section aria-label="Conversations"><div class="bar"><div class="filter-pick"><label class="search-label" for="filter-select">Show conversations</label><select id="filter-select">${filters.map(([value, label]) => `<option value="${value}" data-label="${label}"${value === "active" ? " selected" : ""}>${label}</option>`).join("")}</select></div><div id="filters" class="filters" role="group" aria-label="Filter by status">${filters.map(([value, label]) => `<button type="button" class="s-${value}" data-filter="${value}" aria-pressed="${value === "active"}">${["working", "waiting", "error", "idle", "later", "done"].includes(value) ? '<i aria-hidden="true"></i>' : ""}${label}<span>0</span></button>`).join("")}</div>
 <div class="grouping"><label for="group-by">Group by</label><select id="group-by"><option id="group-none" value="none" hidden disabled>None</option><option value="channel">Channel</option><option value="status">Status</option></select></div>
 <button id="columns-quick" class="bar-button" type="button" aria-haspopup="dialog" title="Move, hide or resize columns">Columns</button>
@@ -1969,5 +1984,5 @@ ${skillsView ? skillsInSettings(base, emailAccounts) : roiView ? AUTOMATION_ROI_
 </div>`}
 </main>${voiceCalls && view === "activity" ? callOverlayMarkup({ agentName }) : ""}<script nonce="${nonce}">${skillsView ? `(${themeBrowser.toString()})(${config}, globalThis);(${skillsBrowser.toString()})(${config}, globalThis);` : automationsView ? `(${themeBrowser.toString()})(${config}, globalThis);(${automationBoardBrowser.toString()})(${config}, globalThis);` : callsView ? `(${themeBrowser.toString()})(${config}, globalThis);` : settingsView
     ? `(${settingsBrowser.toString()})(${config}, globalThis, (${themeBrowser.toString()})(${config}, globalThis), (${activityConnectionsBrowser.toString()})(${config}, globalThis));`
-    : `(${themeBrowser.toString()})(${config}, globalThis);(${activityBrowser.toString()})(${config}, globalThis, (${createSubscriptionUi.toString()})()${voiceCalls && view === "activity" ? `, (${callOverlayBrowser.toString()})(${config}, globalThis)` : ""});`}</script>${calls ? `<script nonce="${nonce}" src="/activity/assets/calls/${calls.revision}.js" data-activity-base="${base}"></script>` : ""}</body></html>` };
+    : `(${themeBrowser.toString()})(${config}, globalThis);(${activityBrowser.toString()})(${config}, globalThis, (${createSubscriptionUi.toString()})(), ${voiceCalls && view === "activity" ? `(${callOverlayBrowser.toString()})(${config}, globalThis)` : "null"}, (${threadSettingsBrowser.toString()})(${config}, globalThis));`}</script>${calls ? `<script nonce="${nonce}" src="/activity/assets/calls/${calls.revision}.js" data-activity-base="${base}"></script>` : ""}</body></html>` };
 }

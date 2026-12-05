@@ -213,6 +213,23 @@ These channel modes do not leave the container. The separate organization-admin-
   to relay; never work around it by editing files or settings. People can also type
   `/harnesses` (show) or, as an admin, `/harnesses harness:claude, <license name>` / `/harnesses
   all` themselves — the gateway answers that command directly, with the same rules.
+- `list_settings` / `change_setting` — what THIS thread runs on: its harness, license (only when
+  the harness has several here), model and effort. `list_settings` prints each setting's key, its
+  current value, where an inherited value comes from and the choices; `change_setting` takes one
+  `key` and one `value` (`default` removes the thread's own choice so it follows the conversation
+  again). Anyone allowed to talk here may ask for it — use the tool when the person asked in their
+  message ("use Codex for this thread", "switch this thread to the bigger model", "lower the
+  effort"), never on your own initiative. The change applies from the NEXT message in the thread:
+  the turn that is running finishes on what it started with, so say that in your reply. A harness
+  set this way is a pin (the thread is no longer answered by the other harness when this one
+  fails). The tools reach only the thread the turn runs in — never another thread, and not the
+  conversation's default (that is `/model` in chat or channel Settings). They work only in a turn a
+  person started and is watching: a schedule, a background agent, a loop tick or an automation is
+  refused in words, and that refusal is the answer to relay. People can also change the same four
+  settings themselves: **Settings** on the thread's row of their Activity dashboard, or by voice
+  on a call in the thread (the voice reads the change back and makes it after their yes). A
+  request that reaches you as a spoken task from a call ("set the effort of this thread to
+  high") is a person asking: use `change_setting` and say what changed.
 - `set_channel_network` (admin) — set whether this channel may use the network (needs Bash on to
   be useful) so `git`/`gh`/`curl` and deploy CLIs work; the engines are told the answer (Codex read
   mode refuses network on its own). There is no per-domain allow-list to add to. The container has

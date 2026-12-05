@@ -779,6 +779,7 @@ test("every registered gateway tool is consciously classified as gated or open (
 
     "add_channel_mcps", "remove_channel_mcps", "update_channel_instructions",
     "update_gateway", "restart_gateway", "update_gateway_guide", "reset_gateway_guide",
+    "change_setting", // this thread's own harness, license, model and effort; automatic, the settings layer decides who may
     "set_my_reply_mentions", // own verified preference; automatic, handler rejects untrusted principals
     "set_my_voice_auto_start", // own verified preference; same contract as reply mentions
     "set_my_composio_token", "clear_my_composio_token",
@@ -811,6 +812,7 @@ test("every registered gateway tool is consciously classified as gated or open (
     "get_channel_vpn_status", "query_channel_database", "list_available_mcps", "list_channel_mcps", "list_schedules", "get_schedule_runs", "list_folders",
     "get_channel_workdir", "list_channel_folders", "get_channel_drive_folder", "get_gateway_guide",
     "get_channel_approved_harnesses", // read-only; the full list of approvable entries is shown to admins only
+    "list_settings", // read-only: what this thread runs on, for the person whose turn it is
     "workspace_list", "workspace_read", "workspace_search", "search_agents", "continue_agent_conversation", // continuing a human-started exchange: open, like answering in a thread
     "search_channel_memory", "read_channel_memory", // channel-scoped read-only retrieval
     // the person's own direct message or a channel thread (the daemon decides the reach from the

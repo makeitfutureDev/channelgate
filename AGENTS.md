@@ -177,12 +177,18 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   decision that deletes it, never a branch on the door. `session-busy.ts`, `audit.ts`
   (`thread_setting_changed`), `wording.ts` and `refusal.ts` are its parts;
   `thread-engine.js` `changeThreadRuntime` is the one transaction a session's rows are written
-  in; `src/web/settings-api.ts` is the same service as JSON routes for a page to mount (no page
-  mounts it yet). Today only the typed `/model`, `/license` and `/effort`
-  (`runtime-commands.ts`: on every chat system, for one session and, with the scope word
-  `channel`, for the conversation's default; Slack's registered slash commands of the same names
-  reach them through `src/slack/runtime-slash.ts`) go through the layer; every other door still
-  writes through its own code until its slice re-points it. The layer never calls `isAuthorized` and imports no chat
+  in; `src/web/settings-api.ts` is the same service as JSON routes for a page to mount. Today
+  the typed `/model`, `/license` and `/effort` (`runtime-commands.ts`: on every chat system, for
+  one session and, with the scope word `channel`, for the conversation's default; Slack's
+  registered slash commands of the same names reach them through `src/slack/runtime-slash.ts`),
+  the agent's `list_settings` / `change_setting` (`src/mcp/tools/settings.ts`, the tool door: one
+  thread's runtime, from the signed capability alone), the Activity page's thread Settings panel
+  (`src/web/activity-thread-settings.ts` mounts the JSON routes under the page's own session,
+  conversation and thread checks and acts as the account the person holds on the conversation's
+  chat system; `src/web/activity-settings-panel.ts` is the browser side) and the Gemini voice's
+  `read_settings` / `change_setting` (`src/gateway/voice/settings-tools.ts`, the voice door:
+  the thread the call is in, as the account the conversation service admitted) go through the layer;
+  every other door still writes through its own code until its slice re-points it. The layer never calls `isAuthorized` and imports no chat
   system, nothing from `src/web/` and nothing from `src/mcp/`. A new setting is a definition and
   its writer's plan; a new door is a `DoorContext`, never a second copy of a rule.
 - `src/gateway/skills/` + `access-grants.js` + `plugin-runtime.js` + `run-grant-artifacts.js` —
@@ -260,7 +266,12 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   the voice's tools (list/search the caller's OWN Activity conversations, switch thread or
   channel with the segment transcript posted to the thread left behind, read, dispatch), a spoken
   task dispatched as a turn AUTHORED BY THE CALLER with origin `voice_call` (interactive, never
-  escalatable), the hang-up summary, the `gemini-live` usage row and one memory line in the
+  escalatable), `settings-tools.ts` (what the call's thread runs on, read and changed through
+  the settings layer: `change_setting` has no "confirmed" argument, its first call only reads
+  back, and the second commits only on a yes the gateway's own transcript holds from the
+  caller's microphone after that read-back, in the same conversation, within two minutes and
+  with no other tool call in between; GPT-Live has no tools, so there the request is a task),
+  the hang-up summary, the `gemini-live` usage row and one memory line in the
   caller's DM folder. The browser side is an overlay on the Activity dashboard
   (`src/web/activity.js` routes: SSE down, octet-stream POSTs up; no WebSocket server); the
   Gemini key is a write-only setting (`getVoiceCallConfig`).
@@ -404,7 +415,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   ProxyCommand helper — the set declared once in `src/runtimes/container/image-bundle.js` and
   digested into the `cg.image.bundle` label — never the checkout.
 - `src/mcp/` — `gateway-server.js` is a thin assembler over `tools/` (`background`,
-  `channel-admin`, `license`, `schedules`, `skills`, `slack-native`, `tokens`, `workspace-read`),
+  `channel-admin`, `license`, `schedules`, `settings`, `skills`, `slack-native`, `tokens`,
+  `workspace-read`),
   each registering its tools behind the verified capability. Every registration declares WHO the
   tool is listed for — `server.registerTool("name", audience("admin", {…}), handler)`
   (`tool-audience.ts`: `always`, `everyone`, `manager`, `admin`, `dm-owner`) — and the server

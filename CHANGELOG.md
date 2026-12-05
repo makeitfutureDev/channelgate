@@ -69,6 +69,42 @@
   is found by that name. Not changed here: a session's own pin is still refused while that
   session works.
 
+- Voice calls (Gemini voice): ask "which model is this thread on?" or say "switch this thread to
+  Codex", "use Opus here", "set the effort to high". The voice reads back what would change
+  and the gateway makes the change only after it heard **you** say yes after that read-back in
+  its own transcript of your microphone; the voice deciding on its own, a "yes" it reads out
+  of a message, or one you said earlier changes nothing. A plain yes counts in English,
+  Romanian, German, French, Spanish, Italian, Portuguese and Dutch ("yes", "okay", "da", "ja",
+  "oui", "sí", also "yes, change it"); a yes with a condition does not, and a thread somebody
+  changed while the voice was asking is left alone. It covers harness, license, model and
+  effort of the one thread the call is in, on Slack, Microsoft Teams and Google Chat; not the
+  conversation's default, mode, Auto or network. A change applies from the next message, posts
+  one line in the thread and writes `thread_setting_changed` with door `voice` and your
+  account on that chat system. With the GPT-Live voice, which has no tools, the same request
+  goes to the agent as a task and the agent changes the thread with its `change_setting` tool.
+- Activity: every thread row has a **Settings** action that shows and changes what that thread
+  runs on (harness, license when there are several, model, effort), for threads on Slack,
+  Microsoft Teams and Google Chat. A value the thread does not choose itself is shown with
+  where it comes from. A change applies from the next message in the thread (a request that is
+  running finishes on what it started with), one line is posted in the thread so the people
+  there see it, and the audit event `thread_setting_changed` names the account the person
+  holds on that chat system. The Actions column grew to fit the seventh button (224px by
+  default, 220px minimum; a narrower saved width is raised and the other saved widths are kept).
+  A form that went stale because the thread was changed somewhere
+  else is refused and filled again instead of overwriting. The conversation's default is not
+  changed from this page yet.
+- The agent can show and change what its own thread runs on. Two new gateway tools,
+  `list_settings` and `change_setting`, let a person write "use Codex for this thread", "switch
+  this thread to the bigger model" or "lower the effort here" in a message, on Slack, Microsoft
+  Teams and Google Chat and with Claude Code and Codex. Anyone allowed to talk in the
+  conversation may ask. The change applies from the next message in that thread (the turn that
+  is running finishes on what it started with) and writes one `thread_setting_changed` audit
+  event naming the person. The tools reach only the thread the turn runs in, never another
+  thread or the conversation's default, and work only in a turn a person started and is
+  watching: a schedule, a background agent, a loop tick, an automation or a meeting-transcript
+  summary is refused in words and changes nothing. Operators with a live override of the
+  manual's `references/administration.md`: merge the new `list_settings` / `change_setting`
+  entry, or reset the file.
 - The agent is offered only the gateway tools the person it is working for can use, on Slack,
   Microsoft Teams and Google Chat and with Claude Code and Codex. The 27 tools only an
   organization admin can run (restart and update the gateway, the license key, the working

@@ -52,11 +52,11 @@ test("Activity columns move, resize and keep comments in a real browser", { skip
   });
   assert.equal(await aligned(), true);
 
-  // All six Actions buttons fit on one desktop line, including the optional call link.
+  // All seven Actions buttons fit on one desktop line, including the optional call link and the thread's Settings.
   const actionsOnOneLine = () => page.locator("#threads tr:first-child .actions").evaluate((cell) => {
     const boxes = [...cell.querySelectorAll("a,button")].flatMap((button) => [...button.getClientRects()]);
     const bounds = cell.getBoundingClientRect();
-    return boxes.length === 6 && boxes.every((box) => Math.abs(box.top - boxes[0].top) < 1
+    return boxes.length === 7 && boxes.every((box) => Math.abs(box.top - boxes[0].top) < 1
       && box.left >= bounds.left && box.right <= bounds.right);
   });
   assert.equal(await actionsOnOneLine(), true, "default Actions width fits every button");
@@ -127,7 +127,7 @@ test("Activity columns move, resize and keep comments in a real browser", { skip
   const actionsMin = page.waitForResponse((response) => response.url().endsWith("/api/columns"));
   for (let i = 0; i < 10; i++) await actionsHandle.press("Shift+ArrowLeft");
   assert.equal((await actionsMin).status(), 200);
-  assert.equal((await getUser(ownerId)).activityColumns.widths.actions, 188);
+  assert.equal((await getUser(ownerId)).activityColumns.widths.actions, 220);
   assert.equal(await actionsOnOneLine(), true, "minimum width still fits every button");
   const actionsReset = page.waitForResponse((response) => response.url().endsWith("/api/columns"));
   await actionsHandle.press("Home");

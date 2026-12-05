@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { checkSpokenRequest, isConfirmation } = await import("../src/gateway/voice/request-check.ts");
+const { checkSpokenRequest, isConfirmation, isSpokenYes, SPOKEN_YES_EXAMPLES } = await import("../src/gateway/voice/request-check.ts");
 const { routeDelegation } = await import("../src/gateway/voice/delegation-router.ts");
 
 test("a remark that asks for nothing is recognised; a question or a request never is (CALL-SWITCH-01)", () => {
@@ -31,6 +31,18 @@ test("a request that stops mid-phrase is recognised as cut off", () => {
 test("a yes confirms a held request; anything more is a new request", () => {
   for (const text of ["Yes", "yes, send it", "OK yes", "Yeah go ahead", "Correct.", "Da, trimite", "That's right"]) assert.equal(isConfirmation(text), true, text);
   for (const text of ["No", "yes and also deploy it", "Reply with hello", "", "send the report"]) assert.equal(isConfirmation(text), false, text);
+  // Held requests keep their own narrow rule (GPT-Live): the wider yes below is not theirs.
+  for (const text of ["Ja.", "Oui", "okay", "yes, change it"]) assert.equal(isConfirmation(text), false, text);
+});
+
+test("an answer to a read-back is a yes in the caller's language, alone or with the order repeated; never with anything else in it", () => {
+  for (const text of ["Yes.", "Yes please", "sure, go ahead", "Okay", "OK, yes.", "Um, yeah.", "yes, change it", "Yes do that", "That's correct.", "Of course!",
+    "Da.", "Da, te rog", "Sigur, da", "De acord.", "Ja.", "Ja, bitte.", "Genau, mach das.", "In Ordnung", "Oui", "D'accord, merci.", "Bien sûr", "Vas-y",
+    "Sí", "Si, por favor", "Claro, sí", "Va bene, grazie", "Sim, obrigado", "Jazeker", "Doe maar", "Da, trimite"]) assert.equal(isSpokenYes(text), true, text);
+  for (const text of ["", "No", "Nein", "Non", "Nu", "No, leave it", "yes but use medium", "Yes, change it to medium", "yes and also deploy it", "Ja, aber nicht jetzt",
+    "okay what does that mean", "right now I am busy", "sure about that", "bitte", "please", "thanks", "what", "maybe", "set the effort to high", "Ye"]) assert.equal(isSpokenYes(text), false, text);
+  // Every word a refused caller is told to say is one that counts.
+  for (const word of SPOKEN_YES_EXAMPLES.split(", ")) assert.equal(isSpokenYes(word), true, word);
 });
 
 test("\"read me the last messages of <title>\" is a read of that conversation; of this thread, the current one (CONV-SERVICE-VOICE-01)", () => {
