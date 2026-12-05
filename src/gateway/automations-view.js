@@ -102,7 +102,7 @@ export async function automationChannels(access, userId, { viewers } = {}) {
   }
   await access.prefetch?.(candidates.filter((c) => c.rows).map((c) => c.entry));
   for (const { entry, rows } of candidates) {
-    const viewer = await who.in(entry);
+    const viewer = await who.in(entry, { list: true });
     if (!viewer) continue;
     const { shown, sources } = rows || rowsFor(viewer, entry);
     const count = shown.length + sources.length;
@@ -392,7 +392,7 @@ export async function automationBoard(access, userId, { days = 7, now = new Date
     let rows = viewer ? rowsFor(viewer) : null;
     if (rows ? !rows.shown.length && !rows.sources.length : !listForChannel(entry.channelId).length && !apiSourcesForChannel(entry.channelId, { isAdmin: true }).length) continue;
     if (!adminConsole && !isApi) {
-      viewer = await who.in(entry);
+      viewer = await who.in(entry, { list: true });
       if (!viewer) continue;
       rows = rows || rowsFor(viewer);
     }

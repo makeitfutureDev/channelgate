@@ -15,7 +15,18 @@ system's conversation surface: that account must be approved, the channel's acce
 admit it, and it must be on the conversation's member roster right now. Nothing is shown when
 there is no linked account on that chat system, when the chat system has no conversation surface
 or no member roster (`memberRoster` capability), when its transport is down, or when the roster
-could not be read. Another person's direct message is never listed.
+could not be read. Another person's direct message is never listed. The ROI page's skill uses
+and spend scope follow the same resolver as its automations, so the value and cost sides cover
+the same conversations.
+
+A list asks about every stored conversation, and each answer on another chat system is a live
+roster read. A list therefore reuses one account's decided membership of one conversation for up
+to 60 seconds (`LIST_MEMBERSHIP_TTL_MS`, the window Slack member lists are cached for); a read
+that failed is never kept. Only the chat system's membership is reused: the conversation's
+access policy, its disabled and bot-membership state and the account's approval are read on
+every list, so narrowing any of them hides it at once. Opening one conversation, and every write
+in it, always reads the roster again, so a person removed from a Teams or Google Chat
+conversation is refused on open immediately and drops out of the lists within the minute.
 
 A link gives reach and nothing else. Everything decided inside such a conversation uses the
 account that opened it, never the signed-in one: which automations are "mine" and may be edited,

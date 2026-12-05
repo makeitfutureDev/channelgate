@@ -7,7 +7,9 @@
   shown only to a person whose linked account on that chat system is approved, admitted by the
   channel's access policy and a current member; without a link, a readable member roster or a
   connected transport nothing is shown. Inside it, what you may see and change is what that
-  linked account may, not what your Slack account may.
+  linked account may, not what your Slack account may. The ROI page counts skill uses and spend
+  in the same conversations. The lists reuse a membership answer for up to a minute; opening a
+  conversation always checks it again.
 - Operating manual: Microsoft Teams and Google Chat agents are no longer handed the page about
   interactive question cards, a tool only Slack has, and the manual's index no longer lists pages
   (tables, charts, canvases, questions) that are not in their folder.

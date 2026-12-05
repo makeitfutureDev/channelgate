@@ -3,9 +3,13 @@
 // person holds THERE (an administrator's link), under that account's own approval, the channel's
 // access policy and its live membership. Proven against the real Microsoft Teams conversation
 // surface with a scripted roster: a member sees it, a non-member does not, and a chat system whose
-// roster cannot be read shows nothing.
+// roster cannot be read shows nothing. Also here: a list reuses a decided membership for a short
+// time while opening a conversation never does, a direct message on another chat system is only
+// its owner's, Google Chat through its own surface, the HTTP route with a Google Chat id, and the
+// ROI page's skill and spend scope.
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
+import express from "express";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
@@ -18,7 +22,9 @@ const { registerTransport, resetTransports } = await load("../src/platforms/live
 const automations = await load("../src/gateway/automations-view.js");
 const skills = await load("../src/gateway/skills-view.js");
 const tokens = await load("../src/gateway/api-tokens-view.js");
-const { conversationViewers } = await import("../src/gateway/dashboard-viewers.ts");
+const { conversationViewers, forgetListMemberships, LIST_MEMBERSHIP_TTL_MS } = await import("../src/gateway/dashboard-viewers.ts");
+const { roiOverview } = await load("../src/gateway/roi-view.js");
+const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests } = await load("../src/web/activity.js");
 
 const SLACK = "U_VIEWER", TEAMS = "29:viewer", OTHER = "29:other";
 const SLACK_CHANNEL = "CVIEW1", TEAMS_CHANNEL = "teams:19:view@thread.tacv2";
@@ -32,9 +38,10 @@ function slackAccess({ isAdmin = false } = {}) {
 
 let roster: string[] = [];
 let rosterDown = false;
+let rosterReads = 0;
 function connectTeams() {
   const connector = { platform: "msteams", ready: () => true, post: async () => ({}),
-    api: { listMembers: async () => { if (rosterDown) throw new Error("roster unavailable"); return roster.map((id) => ({ id })); } } };
+    api: { listMembers: async () => { rosterReads++; if (rosterDown) throw new Error("roster unavailable"); return roster.map((id) => ({ id })); } } };
   registerTransport("msteams", { getConnector: () => connector });
 }
 
@@ -66,9 +73,10 @@ async function listed(access: any) {
 }
 
 beforeEach(() => {
-  for (const table of ["channels", "channel_meta", "users", "schedules", "schedule_runs", "api_tokens"]) getDb().exec(`DELETE FROM ${table}`);
+  for (const table of ["channels", "channel_meta", "users", "schedules", "schedule_runs", "api_tokens", "skill_usage", "roi_assignments", "usage_components", "usage"]) getDb().exec(`DELETE FROM ${table}`);
   resetTransports();
-  roster = []; rosterDown = false;
+  forgetListMemberships();
+  roster = []; rosterDown = false; rosterReads = 0;
 });
 
 test("a member of a Teams conversation sees it on all three pages, opened as their Teams account", async () => {
@@ -182,4 +190,223 @@ test("the resolver: own chat system by the given rule, another one only by an ap
   // The signed-in rule refusing its own conversation is final: no linked account is tried for it.
   const refused = await conversationViewers({ ...access, allows: async () => false }, SLACK, { identities, accountAccess });
   assert.equal(await refused.in({ channelId: SLACK_CHANNEL }), null);
+});
+
+test("a list reuses a decided membership for a short time; opening a conversation always reads the roster again", async () => {
+  const f = await fixture();
+  connectTeams();
+  roster = [TEAMS, OTHER];
+  const both = [SLACK_CHANNEL, TEAMS_CHANNEL].sort();
+  // Four lists, one Teams conversation: one roster read, and none on the next pass.
+  assert.deepEqual(await listed(slackAccess()), { skills: both, tokens: both, automations: both, board: both });
+  assert.equal(rosterReads, 1);
+  assert.deepEqual(await listed(slackAccess()), { skills: both, tokens: both, automations: both, board: both });
+  assert.equal(rosterReads, 1, "the second list pass asks the chat system nothing");
+  // Opening it is never answered from a list's memory.
+  await automations.checkedConversation(slackAccess(), SLACK, TEAMS_CHANNEL);
+  await automations.checkedConversation(slackAccess(), SLACK, TEAMS_CHANNEL);
+  assert.equal(rosterReads, 3);
+
+  // The gateway's own rules are read on every pass: narrowing the conversation hides it at once,
+  // without a roster read, and widening it back shows it again.
+  await saveChannelMeta(f.teamsEntry.slug, { access: "admins" });
+  assert.deepEqual((await listed(slackAccess())).skills, [SLACK_CHANNEL]);
+  await saveChannelMeta(f.teamsEntry.slug, { access: "approved" });
+  await setUser(TEAMS, { approved: false });
+  assert.deepEqual((await listed(slackAccess())).tokens, [SLACK_CHANNEL]);
+  await setUser(TEAMS, { approved: true });
+  assert.deepEqual((await listed(slackAccess())).board, both);
+  assert.equal(rosterReads, 3);
+
+  // Removed from the Teams conversation: opening it is refused at once, and that answer is what
+  // the lists use from then on.
+  roster = [OTHER];
+  await assert.rejects(automations.checkedConversation(slackAccess(), SLACK, TEAMS_CHANNEL), { status: 403 });
+  assert.equal(rosterReads, 4);
+  assert.deepEqual(await listed(slackAccess()), { skills: [SLACK_CHANNEL], tokens: [SLACK_CHANNEL], automations: [SLACK_CHANNEL], board: [SLACK_CHANNEL] });
+  assert.equal(rosterReads, 4);
+});
+
+test("a roster read that failed is never remembered, and a remembered answer expires", async () => {
+  await fixture();
+  connectTeams();
+  roster = [TEAMS]; rosterDown = true;
+  assert.deepEqual((await listed(slackAccess())).skills, [SLACK_CHANNEL]);
+  const failed = rosterReads;
+  assert.ok(failed >= 1);
+  // The chat system answers again: the very next list asks, and shows the conversation.
+  rosterDown = false;
+  assert.deepEqual((await listed(slackAccess())).skills, [SLACK_CHANNEL, TEAMS_CHANNEL].sort());
+  assert.equal(rosterReads, failed + 1);
+
+  // The window, on the resolver alone with a scripted clock.
+  forgetListMemberships();
+  let clock = 1_000_000, asked = 0, member = true;
+  const identities = async () => [{ userId: SLACK, platform: "slack" }, { userId: TEAMS, platform: "msteams" }];
+  const accountAccess = async () => ({ user: { approved: true }, allows: async () => { asked++; return member; } });
+  const entry = { ...(await getChannelEntry(TEAMS_CHANNEL)), channelId: TEAMS_CHANNEL };
+  const pass = async (options?: { list?: boolean }) => (await conversationViewers(slackAccess(), SLACK, { identities, accountAccess, now: () => clock })).in(entry, options);
+  assert.equal((await pass({ list: true }))!.userId, TEAMS);
+  member = false;
+  clock += LIST_MEMBERSHIP_TTL_MS - 1;
+  assert.equal((await pass({ list: true }))!.userId, TEAMS, "inside the window a list reuses the answer");
+  assert.equal(asked, 1);
+  clock += 1;
+  assert.equal(await pass({ list: true }), null, "at the end of the window it asks again");
+  assert.equal(asked, 2);
+  // A refusal is remembered the same way, and only for a list.
+  member = true;
+  assert.equal(await pass({ list: true }), null);
+  assert.equal(asked, 2);
+  assert.equal((await pass())!.userId, TEAMS);
+  assert.equal(asked, 3);
+  // An access that could not reach its chat system gives no answer to keep.
+  forgetListMemberships();
+  const down = async () => ({ user: { approved: true }, unavailable: true, allows: async () => { asked++; return false; } });
+  const offline = async () => (await conversationViewers(slackAccess(), SLACK, { identities, accountAccess: down, now: () => clock })).in(entry, { list: true });
+  assert.equal(await offline(), null);
+  assert.equal(await offline(), null);
+  assert.equal(asked, 5);
+});
+
+test("a direct message on another chat system is shown to its owner only", async () => {
+  await fixture();
+  connectTeams();
+  roster = [TEAMS, OTHER];
+  const DM = "teams:a:1viewerdm";
+  await upsertChannelEntry(DM, { name: "dm", type: "im", isDM: true });
+  const dm = await getChannelEntry(DM);
+  addSchedule({ channelId: DM, slug: dm.slug, cron: "0 9 * * *", prompt: "p", description: "Personal", createdBy: TEAMS });
+  const everywhere = [SLACK_CHANNEL, TEAMS_CHANNEL, DM].sort();
+
+  // The linked account's own direct message.
+  await saveChannelMeta(dm.slug, { isDM: true, dmUserId: TEAMS });
+  assert.deepEqual(await listed(slackAccess()), { skills: everywhere, tokens: everywhere, automations: everywhere, board: everywhere });
+  const named = async () => [(await skills.skillChannels(slackAccess(), SLACK)), await tokens.apiTokenChannels(slackAccess(), SLACK), await automations.automationChannels(slackAccess(), SLACK), (await automations.automationBoard(slackAccess(), SLACK)).conversations]
+    .map((rows: any[]) => rows.find((row) => row.channelId === DM));
+  for (const row of await named()) { assert.equal(row.personal, true); assert.match(row.name, /^Your direct messages.* · Microsoft Teams$/); }
+  const opened = await automations.checkedConversation(slackAccess(), SLACK, DM);
+  assert.equal(opened.userId, TEAMS);
+  assert.deepEqual(automations.channelAutomations(opened.access, opened.userId, opened.entry).map((row: any) => row.title), ["Personal"]);
+
+  // Someone else's direct message, even one the roster would let the account into: the owner is
+  // compared with the account that opened it, never with the signed-in one.
+  forgetListMemberships();
+  for (const owner of [OTHER, SLACK]) {
+    await saveChannelMeta(dm.slug, { isDM: true, dmUserId: owner });
+    const without = [SLACK_CHANNEL, TEAMS_CHANNEL].sort();
+    assert.deepEqual(await listed(slackAccess()), { skills: without, tokens: without, automations: without, board: without }, owner);
+    await assert.rejects(automations.checkedConversation(slackAccess(), SLACK, DM), { status: 403 }, owner);
+    await assert.rejects(tokens.createDashboardApiToken(slackAccess(), SLACK, DM, "ci"), { status: 403 }, owner);
+  }
+});
+
+// Google Chat through its own conversation surface. The account is matched on the roster by its
+// Google Chat resource name, by its own id, or by its e-mail address.
+const GCHAT = "ana@example.com", GCHAT_NAME = "users/1234", SPACE = "gchat:spaces/AAA";
+let spaceMembers: Array<{ id: string; email?: string }> = [];
+async function googleChatFixture() {
+  await setUser(SLACK, { approved: true, isAdmin: false, name: "Viewer" });
+  await setUser(GCHAT, { approved: true, isAdmin: false, name: "Viewer", platform: "googlechat", googleChatUserName: GCHAT_NAME });
+  await setActivityIdentities(SLACK, [GCHAT]);
+  await upsertChannelEntry(SLACK_CHANNEL, { name: "general", type: "channel" });
+  await upsertChannelEntry(SPACE, { name: "launch", type: "channel" });
+  const space = await getChannelEntry(SPACE);
+  await saveChannelMeta((await getChannelEntry(SLACK_CHANNEL)).slug, { access: "approved" });
+  await saveChannelMeta(space.slug, { access: "approved" });
+  addSchedule({ channelId: SPACE, slug: space.slug, cron: "0 9 * * *", prompt: "p", description: "Standup notes", createdBy: GCHAT });
+  const asked: string[] = [];
+  const connector = { platform: "googlechat", ready: () => true, post: async () => ({}),
+    api: { listMembers: async (name: string) => { asked.push(name); return spaceMembers; } } };
+  registerTransport("googlechat", { getConnector: () => connector });
+  return { space, asked };
+}
+
+test("a member of a Google Chat space sees it, matched by resource name or e-mail; a non-member does not", async () => {
+  const f = await googleChatFixture();
+  // The fixture's only automation is in the space.
+  const both = [SLACK_CHANNEL, SPACE].sort(), shown = { skills: both, tokens: both, automations: [SPACE], board: [SPACE] };
+  for (const members of [[{ id: GCHAT_NAME }], [{ id: "users/777", email: GCHAT }], [{ id: GCHAT }]]) {
+    forgetListMemberships();
+    spaceMembers = [{ id: "users/1" }, ...members];
+    assert.deepEqual(await listed(slackAccess()), shown, JSON.stringify(members));
+    const opened = await automations.checkedConversation(slackAccess(), SLACK, SPACE);
+    assert.equal(opened.userId, GCHAT);
+    assert.deepEqual(automations.channelAutomations(opened.access, opened.userId, opened.entry).map((row: any) => [row.title, row.mine]), [["Standup notes", true]]);
+  }
+  assert.ok(f.asked.every((name) => name === "spaces/AAA"));
+  assert.equal((await skills.skillChannels(slackAccess(), SLACK)).find((row: any) => row.channelId === SPACE).name, "#launch · Google Chat");
+
+  forgetListMemberships();
+  spaceMembers = [{ id: "users/1" }, { id: "users/777", email: "someone@example.com" }];
+  assert.deepEqual(await listed(slackAccess()), { skills: [SLACK_CHANNEL], tokens: [SLACK_CHANNEL], automations: [], board: [] });
+  await assert.rejects(automations.checkedConversation(slackAccess(), SLACK, SPACE), { status: 403 });
+});
+
+test("the dashboard's routes take a Google Chat conversation id, and refuse it to a non-member", async (t) => {
+  await googleChatFixture();
+  resetActivityStateForTests();
+  let base = "";
+  const client = { auth: { test: async () => ({ user_id: "B_GATEWAY" }) }, conversations: { members: async () => ({ members: [] }) } };
+  const app = express();
+  app.use("/activity", createActivityRouter({ getClient: () => client, getTeamId: () => "T_WORK", getBaseUrl: () => base }));
+  const server: any = await new Promise((resolve) => { const listener = app.listen(0, "127.0.0.1", () => resolve(listener)); });
+  base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => { resetActivityStateForTests(); server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); });
+  const launch = createActivityGrantUrl({ baseUrl: base, ownerId: SLACK, teamId: "T_WORK", now: Date.now() });
+  const exchanged = await fetch(`${base}/activity/exchange`, { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ token: new URL(launch).hash.slice(1) }) });
+  assert.equal(exchanged.status, 200);
+  const { url } = await exchanged.json() as { url: string };
+  const cookie = exchanged.headers.get("set-cookie")!.split(";")[0];
+  const get = (path: string) => fetch(`${base}${url}${path}`, { headers: { cookie }, redirect: "manual" });
+
+  // "gchat:spaces/AAA" has a slash: it travels as %2F and is one path segment.
+  const encoded = encodeURIComponent(SPACE);
+  assert.match(encoded, /%2F/);
+  spaceMembers = [{ id: GCHAT_NAME }];
+  const picker = await get("/api/automations");
+  assert.equal(picker.status, 200);
+  assert.ok(JSON.stringify(await picker.json()).includes(SPACE));
+  const mine = await get(`/api/automations/${encoded}`);
+  assert.equal(mine.status, 200);
+  assert.deepEqual(((await mine.json()) as any).automations.map((row: any) => [row.title, row.mine]), [["Standup notes", true]]);
+  const page = await get(`/api/skills/${encoded}`);
+  assert.equal(page.status, 200);
+  assert.equal(((await page.json()) as any).kind, "channel");
+  // The same id with a raw slash is another path, never this conversation.
+  assert.notEqual((await get(`/api/automations/${SPACE}`)).status, 200);
+
+  spaceMembers = [{ id: "users/1" }];
+  assert.equal((await get(`/api/automations/${encoded}`)).status, 403);
+  assert.equal((await get(`/api/skills/${encoded}`)).status, 403);
+});
+
+test("the ROI page counts skill uses and spend in the same conversations as its automations", async () => {
+  const f = await fixture();
+  connectTeams();
+  roster = [TEAMS, OTHER];
+  // A second Teams conversation with no automation at all, and one the account is not allowed in.
+  const QUIET = "teams:19:quiet@thread.tacv2", CLOSED = "teams:19:closed@thread.tacv2";
+  await upsertChannelEntry(QUIET, { name: "quiet", type: "channel" });
+  await upsertChannelEntry(CLOSED, { name: "closed", type: "channel" });
+  const quiet = await getChannelEntry(QUIET), closed = await getChannelEntry(CLOSED);
+  await saveChannelMeta(quiet.slug, { access: "approved" });
+  await saveChannelMeta(closed.slug, { access: "admins" });
+  const at = new Date(Date.now() - 60_000).toISOString();
+  const use = (slug: string, user: string, run: string) => getDb().prepare("INSERT INTO skill_usage(ts, slug, channel_slug, user_id, run_id, signal) VALUES(?, 'invoice-check', ?, ?, ?, 'exact')").run(at, slug, user, run);
+  use(f.slackEntry.slug, SLACK, "r1"); use(f.teamsEntry.slug, TEAMS, "r2"); use(quiet.slug, OTHER, "r3"); use(closed.slug, OTHER, "r4");
+  const spend = (channel: string, cost: number) => getDb().prepare("INSERT INTO usage(channel_id, ts, cost_usd, task_kind) VALUES(?, ?, ?, 'interactive')").run(channel, at, cost);
+  spend(SLACK_CHANNEL, 1); spend(TEAMS_CHANNEL, 2); spend(QUIET, 4); spend(CLOSED, 8);
+
+  const overview = await roiOverview(slackAccess(), SLACK, { days: 30 });
+  assert.deepEqual(overview.automations.items.map((item: any) => item.title).sort(), ["Mine", "Slack task", "Theirs"]);
+  assert.deepEqual(overview.skills.items.map((item: any) => [item.id, item.runs, item.channels]), [["invoice-check", 3, 3]]);
+  assert.deepEqual([overview.totals.costUsd, overview.totals.cost.runs, overview.totals.cost.scope], [7, 3, "accessible"]);
+
+  // Out of the Teams conversations: both sides shrink to the signed-in account's own.
+  forgetListMemberships();
+  roster = [OTHER];
+  const alone = await roiOverview(slackAccess(), SLACK, { days: 30 });
+  assert.deepEqual(alone.skills.items.map((item: any) => [item.id, item.runs, item.channels]), [["invoice-check", 1, 1]]);
+  assert.deepEqual([alone.totals.costUsd, alone.totals.cost.runs], [1, 1]);
 });

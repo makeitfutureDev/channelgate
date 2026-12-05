@@ -37,7 +37,7 @@ export async function apiTokenChannels(access, userId, { viewers } = {}) {
   // Membership checks for private conversations are chat-system calls: a few at a time.
   for (let i = 0; i < entries.length; i += 8) {
     const batch = await Promise.all(entries.slice(i, i + 8).map(async (entry) => {
-      const viewer = await who.in(entry);
+      const viewer = await who.in(entry, { list: true });
       if (!viewer) return null;
       const dm = isDM(entry);
       if (dm) {

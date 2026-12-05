@@ -10,7 +10,16 @@ Automated:
   a non-member lists nothing and gets 403 on open, token create and skill save; a disconnected
   transport, a failed roster read and a chat system that cannot check an account list nothing;
   a Slack admin whose Teams account is not an admin sees no `/sudo` automation there; an
-  unapproved linked account and a removed link stop counting at once.
+  unapproved linked account and a removed link stop counting at once. Two list passes over all
+  four lists make ONE roster read while every open reads again; a narrowed access policy or a
+  withdrawn approval hides the conversation without a roster read; a refused open is what the
+  lists use next; a failed read is not remembered and a remembered answer expires after the
+  window. A Teams direct message is listed and opened only for the linked account that owns it
+  (another owner, or the signed-in Slack id as owner: hidden, 403). Google Chat through its own
+  surface: a member matched by resource name, by e-mail or by id sees the space, a non-member
+  does not. The HTTP routes answer `/api/automations/<gchat id with %2F>` and `/api/skills/…`
+  for a member and 403 for a non-member. The ROI page counts skill uses and spend in the Teams
+  conversations the linked account may open, and in none it may not.
 - [x] `test/activity-automations.test.js`, `test/activity-skills.test.js`,
   `test/api-tokens-ui.test.js`, `test/automation-roi.test.js`,
   `test/automation-health-board.test.js`, `test/api-run-outcomes.test.js`: Slack behaviour unchanged.
@@ -29,7 +38,12 @@ second Teams channel A is NOT a member of with one scheduled task.
   pages and its direct URL answers 403.
 - An admin removes the account link on the Users page. Pass: no Teams conversation is listed.
 - Disconnect the Teams transport and reload. Pass: no Teams conversation is listed, Slack ones are.
+- With the Teams channel listed, open Activity → ROI as A after one skill use in that channel.
+  Pass: the skill use is counted and the spend scope includes the channel.
 - Not executed in this change (no live Teams or Google Chat fixture was used): record as pending.
+- QA registry: the cases for this entry (engine-independent) are NOT yet in the registry. The
+  0.7.3 modularity programme works without registry or live-gateway access, so they are deferred
+  to the programme's landing step and must be added there before this entry counts as complete.
 
 ## The operating manual lists only the pages a chat system gets (0.7.1, 2026-12-05)
 
@@ -50,6 +64,8 @@ channel on Microsoft Teams and one on Google Chat (fresh thread), and a Slack te
 - Slack prompt: the same. Pass: the question arrives as an interactive card, and the manual has
   both pages.
 - Not executed in this change: record as pending.
+- QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; deferred to
+  the 0.7.3 programme's landing step for the same reason, and required before it is complete.
 
 ## A signed license can name the installation and key it is for (0.7.1, 2026-12-05)
 

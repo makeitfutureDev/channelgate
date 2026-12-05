@@ -13,9 +13,20 @@
 // It fails closed: no linked account there, a chat system without a conversation surface or
 // without a member roster, a transport that is down, or a roster that could not be read all mean
 // the conversation is not shown.
+//
+// A LIST asks about every stored conversation, and each answer on another chat system is a live
+// roster read. So a list pass (`in(entry, { list: true })`) reuses a decided answer for a short
+// time, the way the signed-in chat system caches its own member lists; a read that failed is
+// never kept. Only the chat system's MEMBERSHIP is what is reused: the gateway's own rules for
+// the conversation (still there, not disabled, the bot still in it, its access policy, the
+// account's approval) are read again on every pass, so narrowing any of them hides it at once.
+// Opening one conversation, and every write in it, asks without `list` and always reads the
+// roster again.
 import { platformOfConversation } from "../platforms/ids.js";
 import { platformLabel, platformSupports } from "../platforms/registry.js";
 import { conversationSurface, hasConversationSurface, type PersonAccess } from "../platforms/conversation-surface.ts";
+import { getChannelMeta } from "../config/store.js";
+import { isAuthorized } from "./modes.js";
 import { personIdentities, type PersonIdentity } from "./person-identities.ts";
 
 /** The account a conversation is opened with, and that account's own access. */
@@ -25,8 +36,11 @@ type Entry = { channelId: string; [field: string]: unknown };
 export interface ConversationViewers {
   /** The signed-in account when the conversation is on its own chat system (not yet checked), else null. */
   own(entry: Entry | null | undefined): Viewer | null;
-  /** The account that may open this conversation right now, or null. */
-  in(entry: Entry | null | undefined): Promise<Viewer | null>;
+  /**
+   * The account that may open this conversation right now, or null. `list: true` is a list pass:
+   * it may reuse a decided membership answer up to LIST_MEMBERSHIP_TTL_MS old.
+   */
+  in(entry: Entry | null | undefined, options?: { list?: boolean }): Promise<Viewer | null>;
   /** What a conversation's name carries when it is on another chat system (" · Microsoft Teams"), else "". */
   suffix(entry: Entry): string;
 }
@@ -35,7 +49,34 @@ export interface ViewerDeps {
   identities?: (userId: string) => Promise<PersonIdentity[]>;
   /** One account's access on its chat system; null when that chat system cannot answer. */
   accountAccess?: (identity: PersonIdentity) => Promise<PersonAccess | null>;
+  now?: () => number;
 }
+
+// How long a list reuses one account's decided membership of one conversation: the signed-in
+// chat system's own member-list window (src/slack/members.js).
+export const LIST_MEMBERSHIP_TTL_MS = 60 * 1000;
+const MAX_REMEMBERED = 5000;
+// "<linked account>\n<conversation>" → that account's last decided answer there.
+const remembered = new Map<string, { allowed: boolean; at: number }>();
+
+function remember(key: string, allowed: boolean, at: number) {
+  remembered.delete(key);
+  remembered.set(key, { allowed, at });
+  // Bounded: the oldest answers go first.
+  for (const oldest of remembered.keys()) { if (remembered.size <= MAX_REMEMBERED) break; remembered.delete(oldest); }
+}
+
+// The gateway's own rules for a conversation, for an account whose membership is remembered:
+// what every chat system's access check decides locally, before it asks for the roster.
+async function gatewayAdmits(entry: Entry, userId: string, user: PersonAccess["user"]): Promise<boolean> {
+  if (!entry.slug || entry.disabled || entry.archived || entry.deleted) return false;
+  const meta = await getChannelMeta(entry.slug);
+  if (!meta || meta.disabled || meta.archived || meta.deleted || (meta.botMembership && meta.botMembership !== "member")) return false;
+  return isAuthorized(meta, userId, Boolean(entry.isDM || meta.isDM), { isAdminUser: user?.isAdmin === true, isApprovedUser: user?.approved === true });
+}
+
+/** Drop every remembered list answer (tests, and a caller that knows memberships changed). */
+export function forgetListMemberships() { remembered.clear(); }
 
 async function surfaceAccess(identity: PersonIdentity): Promise<PersonAccess | null> {
   if (!hasConversationSurface(identity.platform) || !platformSupports(identity.platform, "memberRoster")) return null;
@@ -45,6 +86,7 @@ async function surfaceAccess(identity: PersonIdentity): Promise<PersonAccess | n
 export async function conversationViewers(access: PersonAccess, userId: string, deps: ViewerDeps = {}): Promise<ConversationViewers> {
   const group = await (deps.identities || personIdentities)(userId);
   const accountAccess = deps.accountAccess || surfaceAccess;
+  const now = deps.now || Date.now;
   // The asked account comes first, with its own chat system.
   const home = group[0]?.userId === userId ? group[0].platform : "";
   const signedIn: Viewer = { access, userId };
@@ -58,7 +100,7 @@ export async function conversationViewers(access: PersonAccess, userId: string, 
   return {
     own,
     suffix: (entry) => (own(entry) ? "" : ` · ${platformLabel(platformOfConversation(entry.channelId))}`),
-    async in(entry) {
+    async in(entry, { list = false } = {}) {
       if (!entry?.channelId) return null;
       if (own(entry)) return await access.allows(entry) ? signedIn : null;
       const platform = platformOfConversation(entry.channelId);
@@ -66,8 +108,21 @@ export async function conversationViewers(access: PersonAccess, userId: string, 
         if (identity.userId === userId || identity.platform !== platform) continue;
         const theirs = await accessOf(identity);
         if (!theirs || (theirs.user?.approved !== true && theirs.user?.isAdmin !== true)) continue;
-        try { if (await theirs.allows(entry)) return { access: theirs, userId: identity.userId }; }
-        catch { /* an access check that failed is not an answer: not shown */ }
+        const viewer = { access: theirs, userId: identity.userId };
+        const key = `${identity.userId}\n${entry.channelId}`;
+        const known = list ? remembered.get(key) : undefined;
+        if (known && now() - known.at >= 0 && now() - known.at < LIST_MEMBERSHIP_TTL_MS) {
+          if (known.allowed && await gatewayAdmits(entry, identity.userId, theirs.user).catch(() => false)) return viewer;
+          continue;
+        }
+        try {
+          const allowed = await theirs.allows(entry);
+          // A refusal is an answer only when nothing failed while reading: an access that could
+          // not reach its chat system says so, and that is asked again next time.
+          if (allowed || theirs.unavailable !== true) remember(key, allowed, now());
+          else remembered.delete(key);
+          if (allowed) return viewer;
+        } catch { remembered.delete(key); /* an access check that failed is not an answer: not shown */ }
       }
       return null;
     },
