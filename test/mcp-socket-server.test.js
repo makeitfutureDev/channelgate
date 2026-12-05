@@ -202,7 +202,9 @@ test("the hello frame's toolset is ignored whenever the capability carries a too
   assert.equal(signedToolset({ toolset: "ssh" }, "full"), "ssh");
   assert.equal(signedToolset({}, "memory-review"), "memory-review");
   assert.equal(signedToolset({ toolset: 7 }, "memory-review"), "memory-review", "a non-string claim never verifies; it is not a claim");
-  assert.equal(ctxFromClaims({ toolset: "" }, { toolset: "memory-review" }).toolset, "full");
+  // (For a person the gateway vouched for: an unvouched run's surface is narrowed separately,
+  // test/unvouched-run-standing.test.ts.)
+  assert.equal(ctxFromClaims({ toolset: "", authorId: "U_SOCKET_AUTHOR", principalTrusted: true }, { toolset: "memory-review" }).toolset, "full");
   assert.equal(ctxFromClaims({ toolset: "memory-review" }, { toolset: "full" }).toolset, "memory-review");
   assert.equal(ctxFromClaims({}, { toolset: "memory-review" }).toolset, "memory-review");
 });

@@ -117,10 +117,11 @@ test("admin-only MCP tools refuse a non-admin signed principal", async () => {
   });
 });
 
-// An HTTP run API capability names an author the API key never proved. The key is an admin
-// credential, so the run gets the channel's gateway tools like an admin's message — but it acts as
-// the fixed API principal: the named id is attribution only and never anybody's personal scope.
-function apiCapability(author = "U_MCP_API_SPOOF") {
+// An HTTP run API capability: the key is an admin credential, so the run gets the channel's
+// gateway tools like an admin's message — but it acts as the fixed API principal, which is the
+// author the daemon signs (gateway/api-runs.js); the `author` a request names is attribution only
+// and never reaches the capability. No person stands behind it: never anybody's personal scope.
+function apiCapability(author = "api") {
   return mintGatewayCapability({
     secret: "authz-test-secret",
     channelId: "C_MCP_CURRENT",
@@ -133,10 +134,30 @@ function apiCapability(author = "U_MCP_API_SPOOF") {
   });
 }
 
-test("an API run ranks as the admin API principal, never as the admin id it names, and has no personal scope", async () => {
+// Only that principal has that standing. A capability that names a PERSON without the gateway
+// vouching for them (a turn nobody typed, such as a meeting-transcript summary) used to be read as
+// the API principal and so as an admin; it is nobody (test/unvouched-run-standing.test.ts).
+test("a capability naming an admin the gateway did not vouch for gets neither the API principal's standing nor that admin's", async () => {
   await setUser("U_MCP_API_SPOOF", { approved: true, isAdmin: true, composioToken: "spoofed-unchanged" });
   ipcCalls.length = 0;
-  await withGateway({ author: "U_MCP_API_SPOOF", capability: apiCapability() }, async (client) => {
+  await withGateway({ capability: apiCapability("U_MCP_API_SPOOF") }, async (client) => {
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    for (const name of ["list_folders", "set_channel_admin_mode", "set_channel_network", "set_my_composio_token", "add_my_skills", "create_schedule", "run_agent_in_background"]) {
+      assert.ok(!names.includes(name), `${name} is not offered`);
+      const result = await client.callTool({ name, arguments: {} }).catch((error) => ({ isError: true, content: [{ type: "text", text: String(error?.message || error) }] }));
+      assert.equal(result.isError, true, name);
+      assert.match(resultText(result), /not found/i, name);
+    }
+    assert.ok(names.includes("update_channel_memory") && names.includes("permission_prompt"), "the channel's own tools stay");
+  });
+  assert.equal(ipcCalls.length, 0, "no approval card was asked for");
+  assert.equal((await getUser("U_MCP_API_SPOOF")).composioToken, "spoofed-unchanged");
+});
+
+test("an API run ranks as the admin API principal and has no personal scope", async () => {
+  await setUser("U_MCP_API_SPOOF", { approved: true, isAdmin: true, composioToken: "spoofed-unchanged" });
+  ipcCalls.length = 0;
+  await withGateway({ capability: apiCapability() }, async (client) => {
     // Admin tools work: the run API key is an admin credential.
     const folders = await client.callTool({ name: "list_folders", arguments: {} });
     assert.doesNotMatch(resultText(folders), /Only admins/i);
@@ -159,7 +180,7 @@ test("an API run ranks as the admin API principal, never as the admin id it name
 });
 
 test("an API run's gateway tools work like a member's (no blanket refusal)", async () => {
-  await withGateway({ author: "U_MCP_API_SPOOF", capability: apiCapability() }, async (client) => {
+  await withGateway({ capability: apiCapability() }, async (client) => {
     const tools = await client.listTools();
     for (const name of ["search_channel_memory", "read_channel_memory", "update_channel_memory", "permission_prompt", "create_schedule", "run_agent_in_background", "list_skills"]) {
       assert.ok(tools.tools.some((tool) => tool.name === name), `${name} is exposed to an API run`);
@@ -169,16 +190,16 @@ test("an API run's gateway tools work like a member's (no blanket refusal)", asy
   });
 });
 
-test("an API run's permission prompt asks on behalf of the API principal, never the named admin", async () => {
+test("an API run's permission prompt asks on behalf of the API principal", async () => {
   ipcCalls.length = 0;
-  await withGateway({ author: "U_MCP_API_SPOOF", capability: apiCapability() }, async (client) => {
+  await withGateway({ capability: apiCapability() }, async (client) => {
     const result = await client.callTool({ name: "permission_prompt", arguments: { tool_name: "Bash", input: { command: "true" } } });
     const decision = JSON.parse(resultText(result));
     assert.equal(decision.behavior, "allow", "the stub's decision is returned in the shape Claude Code parses");
   });
   const asked = ipcCalls.find((call) => call.path === "/internal/approval");
   assert.ok(asked, "the permission prompt reached the daemon's approval path");
-  assert.equal(asked.body.authorId, "api", "the approval path must not see the spoofed admin id (admin-mode auto-approval keys on it)");
+  assert.equal(asked.body.authorId, "api");
 });
 
 test("set_my_composio_token writes only the signed principal's record", async () => {
@@ -231,20 +252,21 @@ test("voice auto-start self-service only changes the verified person's preferenc
       authorId, principalTrusted, threadKey: "1.000", origin: "slack_foreground", engine: "claude" });
     await withGateway({ capability }, async (client) => {
       const result = await client.callTool({ name: "set_my_voice_auto_start", arguments: { enabled: true } });
-      assert.match(resultText(result), /No verified user context|not available|not allowed|denied/i);
+      // The agent's handler refuses; a named person the gateway did not vouch for is not offered the tool.
+      assert.match(resultText(result), /No verified user context|not available|not allowed|denied|not found/i);
     });
   }
   assert.equal((await getUser("U_MCP_OTHER")).voiceAutoStart, false);
 });
 
-test("untrusted API authors and agent principals cannot change personal reply mentions", async () => {
+test("unvouched authors and agent principals cannot change personal reply mentions", async () => {
   await setUser("U_MCP_OTHER", { replyMentions: false });
   for (const [authorId, principalTrusted] of [["U_MCP_OTHER", false], ["agent:source-channel", true]]) {
     const capability = mintGatewayCapability({ secret: "authz-test-secret", channelId: "C_MCP_CURRENT", slug: "mcp-authz-test",
       authorId, principalTrusted, threadKey: "1.000", origin: "slack_foreground", engine: "claude" });
     await withGateway({ capability }, async (client) => {
       const result = await client.callTool({ name: "set_my_reply_mentions", arguments: { enabled: true } });
-      assert.match(resultText(result), /No verified user context|not available|not allowed|denied/i);
+      assert.match(resultText(result), /No verified user context|not available|not allowed|denied|not found/i);
     });
   }
   assert.equal((await getUser("U_MCP_OTHER")).replyMentions, false);

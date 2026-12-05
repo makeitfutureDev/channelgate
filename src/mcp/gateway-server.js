@@ -22,7 +22,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { getChannelMeta, getUser, isAdmin, isApproved } from "../config/store.js";
 import { listForChannel } from "../config/schedules.js";
-import { API_PRINCIPAL, canManage, isApiPrincipal, isAgentPrincipal, isAuthorized } from "../gateway/modes.js";
+import { canManage, isApiPrincipal, isAgentPrincipal, isAuthorized } from "../gateway/modes.js";
 import { getEngine as getDefaultEngine } from "../config/settings.js";
 import { gatewayRoot } from "../config/paths.js";
 import { verifyGatewayCapability } from "../gateway/mcp-capability.js";
@@ -157,6 +157,12 @@ export function signedToolset(claims = {}, readerHint = "") {
   return typeof claims?.toolset === "string" ? claims.toolset : String(readerHint || "");
 }
 
+// The tool surface of a run with no standing (ctxFromClaims `unvouchedPrincipal`): the surfaces
+// that hold settings, schedules and background work narrow to the delivered agent message's.
+function unvouchedToolset(toolset, unvouched) {
+  return unvouched && (toolset === "full" || toolset === SSH_TOOLSET) ? AGENT_MESSAGE_TOOLSET : toolset;
+}
+
 /**
  * Build the shared tool ctx from VERIFIED capability claims.
  * `engine` / `toolset` / `progressReport` are the reader's own environment values; the signed
@@ -171,16 +177,23 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
   const origin = claims.origin || "";
   // A verified human (a Slack-authenticated author) versus the HTTP run API's admin key. Every tool
   // in an API run acts as the fixed API principal (config/api-principal.js): an admin of this
-  // channel with no personal scope. A capability that names any other author without vouching for
-  // it (principalTrusted false) maps there too, so a named id is never authority. Runs that API
-  // work later spawns (a schedule, a background agent) carry the principal as their author.
+  // channel with no personal scope. Only a run whose OWN author is that principal gets its
+  // standing: an API run names it, and so do the runs API work later spawns (a schedule, a
+  // background agent), which carry the principal as their author.
   // A delivered agent message (gateway/agent-mail.js) runs as `agent:<source slug>`: no person, no
   // rank — never the API principal's admin standing, never a member's. It keeps its own id so the
   // audit trail names the source channel, and every personal/admin/manager check refuses it.
+  // Any OTHER run the daemon did not vouch for (principalTrusted false) — a turn nobody typed,
+  // such as a meeting-transcript summary attributed to the organizer — has NO standing either. It
+  // used to be read as the API principal, an admin of the channel, so text inside a transcript
+  // could change the channel's settings. The person it names is attribution only: never an admin,
+  // never a manager, no personal scope, whatever that person's own rank. It keeps the id for the
+  // audit trail and gets the delivered agent message's tool surface (see `toolset` below).
   const agentPrincipal = isAgentPrincipal(claimedAuthor);
-  const apiPrincipal = !agentPrincipal && (claims.principalTrusted !== true || isApiPrincipal(claimedAuthor));
-  const principalTrusted = !apiPrincipal && !agentPrincipal;
-  const createdBy = agentPrincipal ? claimedAuthor : apiPrincipal ? (claimedAuthor ? API_PRINCIPAL : "") : claimedAuthor;
+  const apiPrincipal = !agentPrincipal && isApiPrincipal(claimedAuthor);
+  const unvouchedPrincipal = !agentPrincipal && !apiPrincipal && claims.principalTrusted !== true;
+  const principalTrusted = !apiPrincipal && !agentPrincipal && !unvouchedPrincipal;
+  const createdBy = claimedAuthor;
   const claimedEngine = ENGINE_CLAIMS.includes(claims.engine) ? claims.engine : "";
   const activeEngine = claimedEngine || (ENGINE_CLAIMS.includes(engine) ? engine : getDefaultEngine());
   // Which CLI the daemon SIGNED this run as (a harness id or one of its licenses; never the
@@ -195,9 +208,9 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
   // member / listed manager. The author comes only from the verified run capability.
   // The HTTP run API principal ranks as an admin: its key is an admin credential. Control-plane
   // changes still need a human click on their approval card, exactly as for an admin's message.
-  const requireAdmin = async () => Boolean(createdBy) && !agentPrincipal && (apiPrincipal || (await isAdmin(createdBy)));
+  const requireAdmin = async () => Boolean(createdBy) && !agentPrincipal && !unvouchedPrincipal && (apiPrincipal || (await isAdmin(createdBy)));
   const requireManage = async () => {
-    if (!createdBy || agentPrincipal) return false;
+    if (!createdBy || agentPrincipal || unvouchedPrincipal) return false;
     if (apiPrincipal) return true;
     const meta = await loadMeta();
     return canManage(meta || {}, {
@@ -214,6 +227,8 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
     // The daemon admitted the agent message on the requester's live access; the capability is
     // scoped to this channel.
     if (agentPrincipal) return Boolean(await loadMeta());
+    // A person, or the person an unvouched run names: the daemon admitted that turn on their
+    // access, and the channel's own tools keep working only while they still have it.
     const meta = await loadMeta();
     return Boolean(meta) && isAuthorized(meta, createdBy, meta.isDM, {
       isAdminUser: await isAdmin(createdBy), isApprovedUser: await isApproved(createdBy),
@@ -241,13 +256,18 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
     principalTrusted,
     apiPrincipal,
     agentPrincipal,
+    unvouchedPrincipal,
     // The SIGNED toolset fixes the tool surface, a blank one included (blank IS "full"). Every
     // capability this build mints carries the claim, so the reader's own value — the control
     // socket's hello frame, which a container writes, or CG_TOOLSET of the stdio entry — is read
     // only for a token minted before the claim existed. It used to be read whenever the claim was
     // blank: that let the caller trade the full surface for another toolset, harmless only while
     // every other toolset is a strict subset of it.
-    toolset: normalizeToolset(signedToolset(claims, toolset)),
+    // An unvouched run never gets more than the delivered agent message's surface: every tool
+    // beyond it changes settings, acts for a person, or leaves work behind (a schedule, a
+    // background agent, a saved approval) that would later run with the named person's rank and
+    // personal scope. A toolset that is already reduced stays as signed.
+    toolset: unvouchedToolset(normalizeToolset(signedToolset(claims, toolset)), unvouchedPrincipal),
     // Either source may switch the ack-only report_progress tool ON — the claim (new tokens) or
     // CG_PROGRESS_REPORT (the Codex path, which sets it as an argv-visible `-c` override rather
     // than through the capability). It grants no authority: the handler acknowledges a snapshot
@@ -664,8 +684,9 @@ export function createGatewayMcpServer(ctx) {
         return refuse(`🚫 Gateway capability rejected (${capability.reason}). Start a fresh run and try again.`);
       }
       // An HTTP run API capability is honoured like a channel member's: ctxFromClaims already
-      // mapped it to the API principal, so the author it names never becomes authority here —
-      // personal tools refuse it, admin tools refuse it, and approvals never auto-pass as an admin.
+      // read it as the API principal (and any other run the daemon did not vouch for as nobody),
+      // so an author a capability names never becomes authority here — personal tools refuse it,
+      // and approvals never auto-pass as an admin.
       let humanApproved = false;
       if (gate) {
         // Fail CLOSED at the chokepoint. The precheck mirrors the handler's own authz so an

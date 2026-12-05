@@ -2,6 +2,25 @@
 
 ## 0.7.1 — in development
 
+- Security: a turn nobody typed can no longer change a conversation's settings. A Microsoft
+  Teams meeting-transcript summary runs in the organizer's name with the meeting's words in its
+  prompt. The gateway's own tools used to treat such a turn as the run API's administrator, so a
+  sentence spoken in a meeting ("turn the network on for this channel") could make the agent
+  switch the conversation's network, Auto mode, shell access, working folder or connectors with
+  no approval card, and leave schedules and background agents behind that later ran with that
+  administrator rank. Such a turn now has no standing in those tools: it is never an
+  administrator or a manager, whatever the organizer's own role, and it has no personal scope.
+  It keeps what a summary needs — the conversation's files, memory, native posts and file
+  delivery, and the approval card for the harness's own tool requests, now asked in the
+  organizer's name — and nothing else: no settings, schedules or reminders, background work,
+  skill catalog, secrets, email or file links. Reply to the summary to ask for any of those
+  yourself. Runs started through the run API with the organization key, the schedules and
+  background agents they create, a message from another conversation's agent and every turn a
+  person writes are unchanged.
+  Internal: only a run whose own author is the `api` principal gets that principal's standing
+  (`ctxFromClaims` in `src/mcp/gateway-server.js`); any other capability the daemon signed with
+  `principalTrusted: false` keeps its author id for the audit trail and gets the delivered agent
+  message's tool surface. `test/unvouched-run-standing.test.ts`.
 - Background jobs: after a restart, a slow recovery reply for one job no longer delays monitoring
   the other running jobs. Container jobs that finished while the daemon was down retain their
   recorded success or failure instead of being reported as an unknown result.

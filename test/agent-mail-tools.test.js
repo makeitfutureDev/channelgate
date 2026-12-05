@@ -101,7 +101,7 @@ test("a daemon refusal and an unavailable transport are relayed without sending"
 test("only a verified human member may send: API runs and delivered agent turns are refused", async () => {
   const sends = [];
   const handlers = { approval: () => ({ allow: true }), "agent-mail": (body) => { sends.push(body); return { ok: true, id: "x" }; } };
-  for (const claims of [{ principalTrusted: false }, { authorId: "api" }, { authorId: "agent:sales", principalTrusted: false, origin: "agent_message" }]) {
+  for (const claims of [{ authorId: "api" }, { authorId: "agent:sales", principalTrusted: false, origin: "agent_message" }]) {
     await withClient("claude", async (client, _ctx, server) => {
       // Both the live call (behind the gate) and a replayed saved call refuse at the handler.
       const live = bodyText(await client.callTool({ name: "send_agent_message", arguments: { to: "C_SALES", message: "hi" } }));
@@ -109,6 +109,13 @@ test("only a verified human member may send: API runs and delivered agent turns 
       assert.match((await server.invokeApproved("send_agent_message", { to: "C_SALES", message: "hi" })).text, /authenticated conversation member/);
     }, { claims, handlers });
   }
+  // A run the gateway did not vouch for (a named person, nobody typed the turn) is not offered
+  // the tool at all: it has the delivered agent message's surface (unvouched-run-standing.test.ts).
+  await withClient("claude", async (client, ctx, server) => {
+    assert.equal(ctx.unvouchedPrincipal, true);
+    assert.ok(!(await client.listTools()).tools.some((tool) => tool.name === "send_agent_message"));
+    await assert.rejects(server.invokeApproved("send_agent_message", { to: "C_SALES", message: "hi" }), /unknown gateway tool/);
+  }, { claims: { principalTrusted: false }, handlers });
   assert.equal(sends.length, 0);
 });
 
@@ -124,11 +131,21 @@ test("a delivered agent message's context has no rank and is scoped to its regis
   assert.equal(await ctx.requireChannelAccess(), true);
   const unregistered = ctxFromClaims({ channelId: "C_NOPE", slug: "nope-slug", authorId: agentPrincipal("sales"), threadKey: thread, engine: "claude", origin: "agent_message", principalTrusted: false, toolset: AGENT_MESSAGE_TOOLSET }, { daemon: createDirectDaemonIpc({}) });
   assert.equal(await unregistered.requireChannelAccess(), false);
-  // An untrusted claim naming a real-looking person still maps to the API principal, as before.
-  const api = ctxFromClaims({ channelId: channel, slug, authorId: "U_SOMEONE", principalTrusted: false }, { daemon: createDirectDaemonIpc({}) });
+  // Only a run whose own author is the API principal has its standing…
+  const api = ctxFromClaims({ channelId: channel, slug, authorId: "api", principalTrusted: false }, { daemon: createDirectDaemonIpc({}) });
   assert.equal(api.createdBy, "api");
   assert.equal(api.apiPrincipal, true);
   assert.equal(api.agentPrincipal, false);
+  assert.equal(await api.requireAdmin(), true);
+  // …an unvouched claim naming a real-looking person is nobody: it keeps the id and gets no rank.
+  const named = ctxFromClaims({ channelId: channel, slug, authorId: "U_SOMEONE", principalTrusted: false }, { daemon: createDirectDaemonIpc({}) });
+  assert.equal(named.createdBy, "U_SOMEONE");
+  assert.equal(named.apiPrincipal, false);
+  assert.equal(named.agentPrincipal, false);
+  assert.equal(named.unvouchedPrincipal, true);
+  assert.equal(named.toolset, AGENT_MESSAGE_TOOLSET);
+  assert.equal(await named.requireAdmin(), false);
+  assert.equal(await named.requireManage(), false);
 });
 
 test("the agent-message toolset keeps the channel's knowledge and approvals but nothing that reaches beyond the thread", async () => {
