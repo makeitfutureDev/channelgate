@@ -219,7 +219,9 @@ test("Slack: an engine error the person is told about", async () => {
 test("Slack: a stopped turn", async () => {
   const s = await slackScene("STOP");
   const running = s.send("100.1", "CLAUDE_STUB_WAIT_FOR_CANCEL");
-  await until(() => s.client.trace.some((call: Row) => call.op === "reaction.add"), "the run to start");
+  // Stop once the run is really under way: its configuration is audited and the running marker is up.
+  await until(() => s.client.trace.some((call: Row) => call.op === "reaction.add")
+    && getDb().prepare("SELECT 1 FROM events WHERE event = 'run_config' AND channel = ?").get(s.channel), "the run to start");
   await delay(150);
   await stopRunsInChannel(s.client, s.channel, s.slug, s.user, "100.1");
   await running;
