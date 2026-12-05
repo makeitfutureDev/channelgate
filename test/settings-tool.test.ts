@@ -216,7 +216,7 @@ test("the principal decides: a person the gateway vouched for and the run API ma
   // The door hands over nothing that differs from the layer's own rules: no busy refusal (the
   // calling turn is itself running in the thread), no notice line, no approved card.
   const door = settingsToolDoor(ctx({ authorId: LISTING_MEMBER }));
-  assert.deepEqual([door.door, door.source, door.surface, door.preserve, door.lane, door.announce, door.cardApproved], ["tool", "mcp", "shared", undefined, undefined, undefined, undefined]);
+  assert.deepEqual([door.door, door.source, door.surface, door.lane, door.announce, door.cardApproved], ["tool", "mcp", "shared", undefined, undefined, undefined]);
 });
 
 test("a person who lost access to the conversation between two calls is refused by the door's own admission", async () => {

@@ -45,7 +45,7 @@ async function page(who: (req: Request) => { target: SettingTarget; door: DoorCo
     await new Promise((resolve) => server.close(resolve));
   }
 }
-const activity = (account: string, extra: Partial<DoorContext> = {}) => doorOf("activity", person(account), { source: "activity", preserve: { staleModelList: true }, ...extra });
+const activity = (account: string, extra: Partial<DoorContext> = {}) => doorOf("activity", person(account), { source: "activity", ...extra });
 
 test("GET settings and GET settings/options answer what the service shows this door", async () => {
   const at = await fx.channel({ memory: true, model: "sonnet" });

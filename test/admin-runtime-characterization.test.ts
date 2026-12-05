@@ -21,6 +21,8 @@ import path from "node:path";
 import { ensureTestEnv, testLicenseEnv } from "./helpers.js";
 
 ensureTestEnv();
+// The settings doors refresh a model list before offering it: keep this machine's own CLIs out of it.
+await import("./fixtures/shipped-model-lists.ts");
 const { createChannelsRouter } = await import("../src/web/routes/channels.js");
 const { upsertChannelEntry, saveChannelMeta, getChannelMeta, defaultChannelMeta } = await import("../src/config/store.js");
 const { saveSettings } = await import("../src/config/settings.js");

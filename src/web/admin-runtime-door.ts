@@ -17,33 +17,33 @@
 // record AS THAT SAVE HAS IT SO FAR: the approved-harness lock and the template a save changes in
 // the same request are what a license and a model are checked against, exactly as before.
 //
-// The rules the editor's save has always had are this door's own writer, kept as they were until
-// the owner decision named on DoorPreserve replaces them with the layer's (decision 15):
+// The save's order and its refusals are this door's own writer (a whole form saved in one write,
+// answering 400 or 403 in the editor's words); the RULES it applies to a model and an effort are
+// the layer's, judged against the license that will run (owner decision 15):
 //   - a license is checked for being switched on and configured only when the save names another
 //     one than is stored; a stored license that was since switched off can be saved again;
 //   - the licenses to move to are stored as sent once they are licenses of that harness; a new
 //     license without them drops the old ones;
-//   - a model is any name of a known shape or one some license lists (routes/helpers.js
-//     invalidModelOrEffort, before this door is asked). A NEW model the resulting license cannot
-//     serve is refused; a stored one a license change leaves behind is dropped; a stored one its
-//     own license cannot serve stays on a save that changes neither;
-//   - an effort is one of the fixed list (invalidModelOrEffort again) AND one the chosen model
-//     takes (owner decision 11: the rule the gateway Settings form already had for its default
-//     model and effort). A NEW pairing of model and effort is refused; a pairing that was already
-//     stored stays on a save that changes neither, as a stored model does. RECORDED LIMIT: with
-//     no model chosen the effort is judged against the harness's whole list, not against the
-//     model that will run (the layer's rule, runtime.ts planLevel), so one the running model
-//     does not take is still stored and ignored. The editor offers that list there, and the
-//     layer's effort choices cannot answer for a draft that clears the model, so closing it is
-//     the runtime-rules slice's (test/admin-runtime-reads.test.ts records it).
+//   - a NEW model must be one the resulting license can serve, and either a name of a known shape
+//     or one THAT license lists (a name only another license lists is refused; routes/helpers.js
+//     invalidModelOrEffort still refuses a name no license lists and no shape matches, first). A
+//     stored model a license change leaves behind is dropped; a stored one its own license cannot
+//     serve stays on a save that changes neither;
+//   - an effort is one of the fixed list (invalidModelOrEffort again) AND one the model that
+//     will run takes: the chosen model, else the one the conversation takes from its template,
+//     else the license's default (owner decision 11 made the pairing a rule; decision 15 closed
+//     the case of no model chosen, which was judged against the harness's whole list). A NEW
+//     pairing is refused; a pairing that was already stored stays on a save that changes neither,
+//     as a stored model does.
 // Everything else a refusal says, and whether it answers 400 or 403, is unchanged.
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { ADMIN_UI_ACTOR } from "../config/channel-audit.js";
 import type { ChannelSettings } from "../config/channel-settings.ts";
-import { ENGINES, getEngine } from "../config/settings.js";
+import { ENGINES, getDefaultModel, getEngine } from "../config/settings.js";
 import { getChannelEntry, getChannelMeta } from "../config/store.js";
 import { LICENSE_POOL_ANY, readLicensePool } from "../engines/license-state.js";
-import { effortBelongsToModel, engineLabel, harnessOf, modelBelongsToEngine } from "../engines/registry.js";
+import { isValidModel } from "../engines/model-shape.ts";
+import { effortBelongsToModel, engineLabel, harnessOf, isLicenseListedModel, modelBelongsToEngine } from "../engines/registry.js";
 import { assertEngineSelectable } from "../engines/selection.js";
 import { assertChannelEngineApproved } from "../gateway/channel-engines.js";
 import { effectiveMeta } from "../gateway/effective-meta.js";
@@ -52,7 +52,7 @@ import { refusalOf } from "../gateway/settings/refusal.ts";
 import { SETTINGS } from "../gateway/settings/registry.ts";
 import { RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } from "../gateway/settings/runtime.ts";
 import { createSettingsService, type OutcomeDiff, type SettingWriter, type WriterInput } from "../gateway/settings/service.ts";
-import type { DoorContext, DoorPreserve, SettingChange, SettingRefusal, SettingTarget } from "../gateway/settings/types.ts";
+import type { DoorContext, SettingChange, SettingRefusal, SettingTarget } from "../gateway/settings/types.ts";
 import { adminSession } from "./auth.js";
 import { settingsRoutes } from "./settings-api.ts";
 
@@ -65,6 +65,12 @@ const approved = assertChannelEngineApproved as (meta: Meta, engine: string) => 
 const runsOn = (meta: Meta): string => str((effectiveMeta as (meta: Meta) => Meta)(meta).engine) || (getEngine as () => string)();
 const modelBelongs = modelBelongsToEngine as (model: string, engine: string) => boolean;
 const effortFits = effortBelongsToModel as (effort: string, engine: string, model?: string) => boolean;
+const listedBy = isLicenseListedModel as (model: string, engine?: string) => boolean;
+/** The model a run of this record resolves to on `runs`: its own, else its template's, else the license's default. */
+const runsModel = (meta: Meta, runs: string): string => {
+  const own = str((effectiveMeta as (meta: Meta) => Meta)(meta).model);
+  return own && modelBelongs(own, runs) ? own : str((getDefaultModel as (engine: string) => string)(runs));
+};
 const labelOf = engineLabel as (engine: string) => string;
 const poolBeside = normalizeLicensePool as (value: unknown, engine: unknown) => "" | "any" | string[];
 const storedPool = readLicensePool as (value: unknown) => "" | "any" | string[];
@@ -88,13 +94,6 @@ export function adminDoor(actor = ""): DoorContext {
     actor: { accountId: actor === ADMIN_UI_ACTOR ? "" : actor, principal: "admin-console", trusted: true },
     // The admin router answers only a signed-in admin session: the request is the proof.
     admission: async () => {},
-    // The facts of this door as the layer names them. What READS them here is narrower: the save's
-    // rules are this door's own writer below (runtimePatch), not the layer's runtime writer, so
-    // only `effortCheck` switches anything on a write (and what it switches is this door's variant
-    // of "per-model": see the effort rule in runtimePatch), and `staleModelList` is read by the
-    // layer for the model choices. `modelCheck` describes the save and controls nothing: a rule
-    // change made in the layer's writer or on these fields does not reach it.
-    preserve: { effortCheck: "per-model", modelCheck: "shape-any-licence", staleModelList: true },
   };
 }
 
@@ -120,7 +119,7 @@ function sentOf(input: WriterInput): Sent {
  * move to (the conversation route's order); without it the caller judges it afterwards (the
  * direct-message route's).
  */
-function runtimePatch(record: Meta, sent: Sent, { checksLock, effortCheck }: { checksLock: boolean; effortCheck: DoorPreserve["effortCheck"] }): Partial<Meta> {
+function runtimePatch(record: Meta, sent: Sent, { checksLock }: { checksLock: boolean }): Partial<Meta> {
   const patch: Partial<Meta> = {};
   const next = (): Meta => ({ ...record, ...patch });
   const named = Object.hasOwn(sent, "engine");
@@ -143,21 +142,24 @@ function runtimePatch(record: Meta, sent: Sent, { checksLock, effortCheck }: { c
   // license cannot serve is refused; a stored one left behind by a license change in the same
   // request is dropped — a run would ignore it, and every picker would keep showing a stale value.
   const model = str(next().model), runs = runsOn(next());
-  if (model && engines.includes(runs) && !modelBelongs(model, runs)) {
-    if (sent.model !== undefined && sent.model.trim() !== str(record.model)) {
+  const newModel = sent.model !== undefined && sent.model.trim() !== str(record.model);
+  if (model && engines.includes(runs)) {
+    // The layer's rule for a new name: one that license can serve, of a known shape or on that
+    // license's own list.
+    if (newModel && (!modelBelongs(model, runs) || !(isValidModel(model) || listedBy(model, runs)))) {
       throw Object.assign(new Error(`model "${model}" is not a ${labelOf(runs)} model`), { status: 400, statusCode: 400 });
     }
-    if (moved) patch.model = "";
+    if (!modelBelongs(model, runs) && moved) patch.model = "";
   }
-  // An effort belongs to the model it was chosen for: the chosen model's own list, or the
-  // harness's where the model declares none (or none is chosen). The pairing a save that sends
-  // either of them leaves stored is judged together, as the gateway Settings form judges its
-  // defaults. A NEW pairing the model does not take is refused; one already stored stays on a
-  // save that changes neither side of it.
+  // An effort belongs to the model that will run: the chosen model, else the one a run of this
+  // record resolves to (its template's, else the license's default). The pairing a save that
+  // sends either of them leaves stored is judged together, as the gateway Settings form judges
+  // its defaults. A NEW pairing the model does not take is refused; one already stored stays on
+  // a save that changes neither side of it.
   const effort = str(next().effort), chosen = str(next().model);
-  const judged = effortCheck !== "listed" && (sent.effort !== undefined || sent.model !== undefined);
+  const judged = sent.effort !== undefined || sent.model !== undefined;
   const paired = effort !== str(record.effort) || chosen !== str(record.model) || moved;
-  if (judged && effort && paired && engines.includes(runs) && !effortFits(effort, runs, chosen)) {
+  if (judged && effort && paired && engines.includes(runs) && !effortFits(effort, runs, chosen || runsModel(next(), runs))) {
     throw Object.assign(new Error(`effort "${effort}" is not supported by the selected ${labelOf(runs)} model`), { status: 400, statusCode: 400 });
   }
   return patch;
@@ -181,7 +183,7 @@ function runtimeDiffs(before: Meta, after: Meta): OutcomeDiff[] {
 const adminRuntimeWriter = (checksLock: boolean): SettingWriter => ({
   async plan(input) {
     const sent = sentOf(input), meta = input.ctx.meta;
-    const rules = { checksLock, effortCheck: input.door.preserve?.effortCheck };
+    const rules = { checksLock };
     // Asked before anything else is validated, and only for a license other than the stored one.
     if (sent.engine && sent.engine !== meta?.engine) await selectable(sent.engine, { channelId: str(input.target.channelId), meta });
     const stored = meta || {};

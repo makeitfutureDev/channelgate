@@ -7049,40 +7049,13 @@
     "model": "",
     "effort": ""
    },
-   "thread": [
-    "model=haiku"
-   ],
-   "events": [
-    {
-     "event": "thread_setting_changed",
-     "channel": "C_RTD_X7A",
-     "author": "U_RTD_ADMIN",
-     "slug": "rtd-x7a",
-     "data": {
-      "thread": "1908000000.000700",
-      "door": "menu",
-      "source": "slack-runtime-picker",
-      "changed": [
-       {
-        "key": "runtime.model",
-        "from": "",
-        "to": "haiku"
-       }
-      ]
-     }
-    }
-   ],
+   "thread": [],
+   "events": [],
    "slack": {
-    "updates": [
-     {
-      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
-      "says": [
-       "*Choose reasoning effort* — for just this thread\nModel: `haiku` · Current effort: `default`"
-      ],
-      "blocks": "c70ad78938588db5"
-     }
+    "updates": [],
+    "ephemerals": [
+     "That model does not belong to the selected harness."
     ],
-    "ephemerals": [],
     "posted": [],
     "threadReplays": 0
    }
@@ -7096,8 +7069,7 @@
     "effort": ""
    },
    "thread": [
-    "effort=xhigh",
-    "model=haiku"
+    "effort=xhigh"
    ],
    "events": [
     {
@@ -7122,11 +7094,11 @@
    "slack": {
     "updates": [
      {
-      "text": "Runtime updated for just this thread. Harness: Claude Code. Model: haiku. Effort: xhigh.",
+      "text": "Runtime updated for just this thread. Harness: Claude Code. Model: default. Effort: xhigh.",
       "says": [
-       "✅ Runtime updated for just this thread\nHarness: *Claude Code* · Model: `haiku` · Effort: `xhigh`"
+       "✅ Runtime updated for just this thread\nHarness: *Claude Code* · Model: `default` · Effort: `xhigh`"
       ],
-      "blocks": "2b39fb97a6f677e6"
+      "blocks": "e60e5b095cdb85a7"
      }
     ],
     "ephemerals": [],
@@ -7173,11 +7145,6 @@
       "door": "menu",
       "source": "slack-runtime-picker",
       "changed": [
-       {
-        "key": "runtime.model",
-        "from": "haiku",
-        "to": ""
-       },
        {
         "key": "runtime.effort",
         "from": "xhigh",

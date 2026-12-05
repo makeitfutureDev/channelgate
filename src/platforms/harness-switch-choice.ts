@@ -35,7 +35,6 @@ import { isAuthorized } from "../gateway/modes.js";
 import { clearPendingRunChoice, getPendingRunChoice, listPendingRunChoices, recordPendingRunChoice } from "../gateway/active-runs.js";
 import { impliedLicensePool } from "../gateway/license-pool.js";
 import { changeSessionPin, resolvedChanges } from "../gateway/runtime-pick.ts";
-import type { DoorPreserve } from "../gateway/settings/types.ts";
 import { engineLabel } from "../engines/registry.js";
 import { plainFailureText } from "../util/process-outcome.js";
 import { logEvent } from "../util/logger.js";
@@ -274,12 +273,12 @@ export async function answerHarnessSwitchChoice({ action, data, conversationId, 
 }
 
 // "Switch": the thread continues on the chosen harness, with that harness's other sign-ins
-// (license-pool.js); a model or effort picked for the harness it leaves does not follow it.
+// (license-pool.js); a model or effort picked for the harness it leaves follows it only while it
+// still fits there (the settings layer's rule).
 // The pin is a change through the settings layer (src/gateway/settings/), which stores it and
 // writes its audit row. `actor` is the person whose message is re-run (the intake handling that
 // re-run admitted them) and `channelId` its conversation; the intake's own engine checks ran
 // before this is called. Throws the layer's refusal, in its own words.
-const KEPT: DoorPreserve = { effortKeep: "engine", engineCheck: "door" };
 export async function pinHarnessChoice({ slug, threadKey, engine, meta, actor, channelId }: { slug: string; threadKey: string; engine: string; meta: Record<string, unknown>; actor: string; channelId: string }) {
-  await changeSessionPin({ channelId, slug, threadKey, meta, actor }, resolvedChanges({ selection: { engine, licensePool: impliedLicensePool(engine, meta) } }), { door: "menu", source: "harness-switch-card", preserve: KEPT });
+  await changeSessionPin({ channelId, slug, threadKey, meta, actor }, resolvedChanges({ selection: { engine, licensePool: impliedLicensePool(engine, meta) } }), { door: "menu", source: "harness-switch-card" });
 }

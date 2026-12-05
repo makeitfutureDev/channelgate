@@ -12,13 +12,13 @@
 // src/slack/command-replies.ts).
 import { getChannelMeta } from "../config/store.js";
 import { harnessLabel, isHarnessId } from "../engines/license-state.js";
-import { effortsForModel, harnessOf, isEngineId, modelsForEngine } from "../engines/registry.js";
+import { effortsForModel, harnessOf, isEngineId, modelsForEngine, refreshEngineModels } from "../engines/registry.js";
 import type { CommandContext, CommandEmit, CommandReply, SessionKeeps, SessionLane } from "./commands.ts";
 import { licensePicker, selectableHarnesses } from "./license-pool.js";
 import { conversationSelection, sessionSelection } from "./session-selection.ts";
 import { RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } from "./settings/runtime.ts";
 import { changeSettings } from "./settings/service.ts";
-import type { DoorContext, DoorPreserve, LicenseOption, SessionFollowed, SettingChange, SettingRefusal } from "./settings/types.ts";
+import type { DoorContext, LicenseOption, SessionFollowed, SettingChange, SettingRefusal } from "./settings/types.ts";
 
 export type { LicenseOption };
 /** The license step of a native picker: "any" or the license to run on, and the ones to move to. */
@@ -41,18 +41,6 @@ export function readRuntimeScope(arg: string): { scope: RuntimeScope; value: str
   const match = /^channel(?:\s+([\s\S]*))?$/i.exec(text);
   return match ? { scope: "channel", value: (match[1] || "").trim() } : { scope: "thread", value: text };
 }
-
-// What the typed commands did before the layer where the other doors did something else. Each
-// field is deleted by the owner decision DoorPreserve names for it.
-const KEPT: Record<RuntimeCommand, DoorPreserve> = {
-  // A typed /model keeps the session's effort only when its license did not change.
-  model: { modelCheck: "belongs", staleModelList: true, effortKeep: "model-if-same-licence" },
-  license: { modelCheck: "belongs", staleModelList: true, effortKeep: "model" },
-  effort: { modelCheck: "belongs", staleModelList: true, effortKeep: "model" },
-};
-// The conversation's default by typed command: the same checks as the typed session commands and
-// an effort kept while it fits the model that will run.
-const KEPT_DEFAULT: DoorPreserve = { modelCheck: "belongs", staleModelList: true, effortKeep: "model" };
 
 /**
  * The intake that dispatched the command already admitted this message's author to the
@@ -127,6 +115,9 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
     // The license step exists only when this harness has several licenses usable here.
     const picker = (licensePicker as (input: Record<string, unknown>) => Picker)({ harness, meta, engine, pool });
     if (command === "model") {
+      // The list a person reads is the provider's current one, on every door (best effort: a
+      // discovery that fails leaves the list it had).
+      await (refreshEngineModels as (engine: string) => Promise<unknown>)(engine).catch(() => {});
       await emit({ kind: inSession ? "model" : "model-default", selection: shown.described(), model, harnesses: (selectableHarnesses(meta) as string[]).map((id) => ({ id, label: harnessLabel(id) as string })),
         models: (modelsForEngine(engine) as { value: string }[]).map((item) => item.value), licenseStep: picker.show });
     } else if (command === "license") await emit({ kind: inSession ? "license" : "license-default", selection: shown.described(), harness: harnessLabel(harness) as string, licenses: picker.show ? picker.licenses : null });
@@ -174,7 +165,6 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
     actor: { accountId: context.actor, principal: "person", trusted: true },
     admission: context.admission || admittedByIntake,
     lane: inSession ? lane : null,
-    preserve: inSession ? KEPT[command] : KEPT_DEFAULT,
   };
   if (!inSession) {
     // Every participant may change the conversation's default (the settings' own rule); the

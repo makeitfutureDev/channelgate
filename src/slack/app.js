@@ -50,7 +50,7 @@ import { applyChannelSkillSelection, channelSkillRows, skillSelectionDiff } from
 import { detachDmTemplateForSkills } from "../gateway/skills-view.js";
 import { personalSkillPicker } from "../gateway/user-settings.js";
 import { skillModelPreference } from "../gateway/skill-runtime.js";
-import { ENGINE_IDS, engineLabel, effortBelongsToModel, effortsForModel, harnessOf, isRemovedLicense, licenseLabel, modelBelongsToEngine, modelsForEngine, requireAdapter } from "../engines/registry.js";
+import { ENGINE_IDS, engineLabel, effortBelongsToModel, effortsForModel, harnessOf, isRemovedLicense, licenseLabel, modelBelongsToEngine, modelsForEngine, refreshEngineModels, requireAdapter } from "../engines/registry.js";
 import { HARNESS_IDS, harnessLabel } from "../engines/license-state.js";
 import { harnessChoices, licenseChoices, namedSelection, nextLicenseSelection, samePool, selectionLabel } from "./license-controls.js";
 import { persistedSelectionForEngine, selectionFieldForEngine } from "../gateway/mcp-discovery.js";
@@ -1462,6 +1462,10 @@ export async function runtimeScopes(slug, meta, snapshot, threadKey) {
   const channelPool = runtime.configuredEngineId ? effective.licensePool || "" : "";
   const channelEngine = runtime.effectiveEngineId;
   const channelModel = runtime.configuredModel || getDefaultModel(channelEngine) || "";
+  // The model lists the page offers are the provider's current ones, as on every door (best
+  // effort: a discovery that fails leaves the list it had).
+  const refreshModels = (id) => Promise.resolve().then(() => refreshEngineModels(id)).catch(() => {});
+  await refreshModels(channelEngine);
   const parent = inheritedChannelRuntime(meta);
   // An unset MODEL falls back to what the harness that actually runs this channel would use: its
   // template's model when that belongs to it, else THAT harness's gateway default. `parent.model`
@@ -1496,6 +1500,7 @@ export async function runtimeScopes(slug, meta, snapshot, threadKey) {
   ]);
   // A pinned harness cannot inherit the channel's model: the stored value becomes that engine's
   // --model flag, and run.js drops one that belongs to the other harness.
+  if (activeEngine !== channelEngine) await refreshModels(activeEngine);
   const inheritedModel = modelBelongsToEngine(channelModel, activeEngine) ? channelModel : getDefaultModel(activeEngine) || "";
   const inheritedEffort = effortBelongsToModel(runtime.configuredEffort, activeEngine, model || inheritedModel) ? runtime.configuredEffort : "";
   return {

@@ -62,36 +62,6 @@ export interface SettingLane {
   reset(): Promise<void>;
 }
 
-/**
- * The one visible list of differences between doors kept from before the layer. Each field names
- * the owner decision that deletes it. It never carries authority.
- */
-export interface DoorPreserve {
-  /** Deleted by owner decision 15. What a session's effort is kept against when its selection changes. */
-  effortKeep?: "engine" | "model" | "model-if-same-licence" | "replace";
-  /** Deleted by owner decision 15. How this door checks a model name. */
-  modelCheck?: "belongs" | "offered-and-shape" | "shape-any-licence";
-  /**
-   * Deleted by owner decision 11. Whether an effort is checked per model or against the harness's
-   * list. "door": the surface judged it itself, on the model that will run (its own form also
-   * counts the model a conversation takes from a template, which this layer's check does not),
-   * and it is stored as that surface handed it over.
-   */
-  effortCheck?: "per-model" | "listed" | "door";
-  /** No owner decision: "door" means the surface's own check ran (directive, switch card, shortcut). */
-  engineCheck?: "layer" | "door";
-  /**
-   * No owner decision. "door": the surface resolved the submitted pick into the selection to
-   * store itself, from the level above where it had to. A license list is then that result, the
-   * license to run on, then "any" or the ones to move to, and is stored as handed over: this
-   * layer has no pick that means "this license first, then any other", and resolving the pick a
-   * second time would trade the license a level took over for the harness's own.
-   */
-  selection?: "layer" | "door";
-  /** Deleted by owner decision 15. This door lists models without refreshing them. */
-  staleModelList?: boolean;
-}
-
 export interface DoorContext {
   door: SettingDoor;
   /** The audit label, exactly the string today's rows carry. */
@@ -112,7 +82,6 @@ export interface DoorContext {
   announce?: boolean;
   /** Set only by the saved-approval executor after a human click. */
   cardApproved?: boolean;
-  preserve?: DoorPreserve;
 }
 
 /**

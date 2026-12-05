@@ -19,6 +19,8 @@ import path from "node:path";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
+// The settings doors refresh a model list before offering it: keep this machine's own CLIs out of it.
+await import("./fixtures/shipped-model-lists.ts");
 const { buildTeamsSettings, createTeamsSettingsContext, handleTeamsSettings } = await import("../src/platforms/msteams/settings.js");
 const { handleGeneral, generalRuntimeScopes } = await import("../src/platforms/msteams/settings-general.js");
 const { createTeamsControls } = await import("../src/platforms/msteams/controls.js");

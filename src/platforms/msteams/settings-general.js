@@ -9,7 +9,7 @@ import { assertEngineSelectable } from "../../engines/selection.js";
 import { getEngine, getEnginePool, getDefaultModel } from '../../config/settings.js';
 import { channelAccessOf, manageAccessOf } from '../../config/channel-settings.ts';
 import { notApprovedUserIds } from '../../config/store.js';
-import { engineLabel, harnessOf, isEngineId, modelBelongsToEngine, effortBelongsToModel, modelsForEngine, effortsForModel } from '../../engines/registry.js';
+import { engineLabel, harnessOf, isEngineId, modelBelongsToEngine, effortBelongsToModel, modelsForEngine, effortsForModel, refreshEngineModels } from '../../engines/registry.js';
 import { harnessLabel, isHarnessId, storeLicensePool } from '../../engines/license-state.js';
 import { isChannelEngineApproved } from '../../gateway/channel-engines.js';
 import { LICENSE_POOL_ANY, describeSelectionText, harnessSelection, licensePicker, readLicensePool, resolveLicensePick, selectableHarnesses, selectableLicenses } from '../../gateway/license-pool.js';
@@ -80,11 +80,16 @@ export async function generalRuntimeScopes(ctx) {
     inherited: { engine: `Inherited default (${describe(meta, parent.engine, parent.pool)})`, model: inheritedModel ? `Inherited default (${inheritedModel})` : 'Engine default', effort: inheritedEffort && efforts.includes(inheritedEffort) ? `Inherited default (${inheritedEffort})` : 'Engine default' },
     harnesses,
   };
+  // The model lists the card offers are the provider's current ones, as on every door (best
+  // effort: a discovery that fails leaves the list it had).
+  const refreshModels = id => Promise.resolve().then(() => refreshEngineModels(id)).catch(() => {});
+  await refreshModels(engine);
   if (!ctx.sessionKey) return { channel, thread: null, locked };
   const [pin, pinModel, pinEffort, pinPool, activeEngine, mintedEngine] = await Promise.all([
     getThreadEngine(ctx.entry.slug, ctx.sessionKey), getThreadModel(ctx.entry.slug, ctx.sessionKey), getThreadEffort(ctx.entry.slug, ctx.sessionKey), getThreadLicensePool(ctx.entry.slug, ctx.sessionKey),
     resolveThreadEngine(ctx.entry.slug, ctx.sessionKey, effective), getSessionEngine(ctx.entry.slug, ctx.sessionKey),
   ]);
+  if (activeEngine !== engine) await refreshModels(activeEngine);
   const inheritedThreadModel = compatible([model, getDefaultModel(activeEngine)], activeEngine);
   const threadModel = compatible([pinModel, inheritedThreadModel], activeEngine);
   const threadEffort = effective.effort && effortBelongsToModel(effective.effort, activeEngine, threadModel) ? effective.effort : '';

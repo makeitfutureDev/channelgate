@@ -9,6 +9,8 @@ import path from "node:path";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
+// The settings doors refresh a model list before offering it: keep this machine's own CLIs out of it.
+await import("./fixtures/shipped-model-lists.ts");
 const { getDb } = await import("../src/db/index.js");
 const { saveSettings, getEngineEnabledMap } = await import("../src/config/settings.js");
 const { onConfigChange } = await import("../src/config/change-events.js");

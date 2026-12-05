@@ -5,18 +5,18 @@
 //
 // The engine (./settings-general.js) still reads the card and words every refusal itself: it
 // resolves what was submitted into the selection, model and effort to store, exactly as it did
-// before the layer, and hands over that result as explicit values. The layer then repeats its
-// own admission, compares what is stored with what the change was planned on, writes, and adds
-// the `thread_setting_changed` audit row a session's change never had from this door.
+// before the layer, and hands over that result as resolved (the layer's one hand-over). The layer
+// then repeats its own admission, applies its rules for a model and for what a level keeps,
+// compares what is stored with what the change was made on, writes, and adds the
+// `thread_setting_changed` audit row a session's change never had from this door.
 import type { ChannelSettings } from "../../config/channel-settings.ts";
-import { LICENSE_POOL_ANY, readLicensePool } from "../../engines/license-state.js";
-import { harnessOf } from "../../engines/registry.js";
 import { isAuthorized } from "../../gateway/modes.js";
 import { SettingProblem, refusalOf } from "../../gateway/settings/refusal.ts";
-import { RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } from "../../gateway/settings/runtime.ts";
+import { resolvedChanges } from "../../gateway/runtime-pick.ts";
+import { conversationRuntimeStored } from "../../gateway/settings/runtime.ts";
 import { changeSettings, prepareSettingsChange } from "../../gateway/settings/service.ts";
 import type { DoorContext, PreparedChange, SettingChange, SettingRefusal, SettingScope } from "../../gateway/settings/types.ts";
-import { StaleThreadSettings } from "../../gateway/thread-engine.js";
+import { StaleThreadSettings, threadRuntimeRows } from "../../gateway/thread-engine.js";
 
 /** A selection's further licenses: none, "any", the ids, or a session row's stored text of them. */
 type Pool = string | string[];
@@ -42,7 +42,6 @@ export interface RuntimeValues { engine: string; licensePool: Pool; model: strin
 
 export const SETTINGS_MOVED = "These settings changed. Reopen General before applying your changes.";
 const authorized = isAuthorized as (meta: ChannelSettings, userId: string, isDM: boolean, who: { authorId: string; isAdminUser: boolean; isApprovedUser: boolean }) => boolean;
-const readPool = readLicensePool as (value: unknown) => "" | "any" | string[];
 
 /** The person may talk in this conversation as its record stands; `ctx` carries their roles as last read. */
 export function assertCurrentAuthorized(ctx: SettingsDoorContext, meta: ChannelSettings = ctx.meta): void {
@@ -53,15 +52,11 @@ export function assertCurrentAuthorized(ctx: SettingsDoorContext, meta: ChannelS
 /**
  * This door, for the settings layer. Admission is the engine's own proof before every write: the
  * roster check, then the conversation's access as stored right then, each with its own words.
- * `preserve` names what this engine did before the layer where other doors do something else: a
- * change is saved while the session works and applies to its next turn, an effort is kept while
- * it fits the model that will run, a model must belong to the license, the model list is the
- * stored one, and three things the engine already did itself, before the layer, so each refusal
- * keeps its place and its words and what is stored is what it always stored: whether the license
- * can be selected, whether the effort fits the model that will run (the engine's form also counts
- * the model a direct message takes from its template, which the layer's own check does not), and
- * the selection a submitted harness and license step come to (a harness named with no license
- * step takes over the selection of the level above, which no pick of the layer names).
+ * The engine has no rule of its own about a model or about what a level keeps (owner decision
+ * 15: the layer's). It hands over the SELECTION it resolved (a harness named with no license step
+ * takes over the selection of the level above, which no pick of the layer names), having checked
+ * itself that the license can be selected, and the effort as it judged it (its form also counts
+ * the model a direct message takes from its template): `runtimeChanges` below.
  */
 export function settingsDoor(ctx: SettingsDoorContext): DoorContext {
   return admittedDoor(ctx).door;
@@ -84,28 +79,19 @@ function admittedDoor(ctx: SettingsDoorContext): { door: DoorContext; refused():
       thrown = null;
       try { assertCurrentAuthorized(await ctx.authorize()); } catch (error) { thrown = { error }; throw error; }
     },
-    preserve: { effortKeep: "model", modelCheck: "belongs", effortCheck: "door", engineCheck: "door", selection: "door", staleModelList: true },
   };
   return { door, refused: () => thrown };
 }
 
 /**
- * The selection the engine resolved, handed to the layer as it is (`selection: "door"`): no
- * license follows the level above; otherwise the license to run on, then "any" or the ones to
- * move to. The layer stores it as handed over, so a selection the scope already holds is written
- * back unchanged, a license that was since removed in its list included.
+ * The four runtime values the engine resolved, handed to the layer as resolved (the layer's one
+ * hand-over, runtime-pick.ts): the selection is stored as it is — no license follows the level
+ * above; otherwise the license to run on and "any" or the ones to move to, so a selection the
+ * scope already holds is written back unchanged, a license that was since removed in its list
+ * included — and the model and effort beside it by the layer's rule.
  */
-function selectionChanges(selection: { engine: string; licensePool: Pool }): SettingChange[] {
-  if (!selection.engine) return [{ key: RUNTIME_HARNESS, value: "" }];
-  const pool = readPool(selection.licensePool);
-  return [
-    { key: RUNTIME_HARNESS, value: (harnessOf as (engine: string) => string)(selection.engine) },
-    { key: RUNTIME_LICENSE, value: [selection.engine, ...(pool === LICENSE_POOL_ANY ? [LICENSE_POOL_ANY] : pool || [])] },
-  ];
-}
-/** The four runtime settings as explicit values: the selection, model and effort the engine resolved. */
 export const runtimeChanges = (next: RuntimeValues): SettingChange[] =>
-  [...selectionChanges(next), { key: RUNTIME_MODEL, value: next.model }, { key: RUNTIME_EFFORT, value: next.effort }];
+  resolvedChanges({ selection: { engine: next.engine, licensePool: next.engine ? next.licensePool : "" }, model: next.model, effort: next.effort });
 
 // The engine checked the submitted values before the layer saw them, so the layer refuses only
 // what changed in between or what the write itself finds; each refusal reads as this door's own.
@@ -138,11 +124,14 @@ function refusalError(refusal: SettingRefusal, scope: SettingScope, refused: { e
  */
 export async function storeThreadRuntime(ctx: SettingsDoorContext, change: { meta: ChannelSettings; changes: SettingChange[]; expected?: { engine: string; licensePool: string; model: string; effort: string } }): Promise<void> {
   const { door, refused } = admittedDoor(ctx);
+  // A hand-over is written beside whatever is stored by then, so the rows this write was made
+  // on are named: the ones the engine read for this Apply, else the ones stored right now.
+  const expected = change.expected || (threadRuntimeRows as (slug: string, key: string) => { engine: string; licensePool: string; model: string; effort: string })(ctx.entry.slug, String(ctx.sessionKey || ""));
   const result = await changeSettings({
     scope: "thread",
     target: { channelId: ctx.channelId, slug: ctx.entry.slug, sessionKey: ctx.sessionKey, meta: change.meta },
     changes: change.changes,
-    ...(change.expected ? { expected: change.expected } : {}),
+    expected,
   }, door);
   if (!result.ok) throw refusalError(result.refusal, "thread", refused());
 }
@@ -155,7 +144,9 @@ export async function storeThreadRuntime(ctx: SettingsDoorContext, change: { met
  */
 export async function prepareChannelRuntime(ctx: SettingsDoorContext, changes: SettingChange[]): Promise<PreparedChange> {
   const { door, refused } = admittedDoor(ctx);
-  const prepared = await prepareSettingsChange({ scope: "channel", target: { channelId: ctx.channelId, slug: ctx.entry.slug, meta: ctx.meta }, changes }, door);
+  // A hand-over is written beside whatever is stored by then, so the record this Apply was made
+  // on is named: a default somebody else changed since is refused as moved.
+  const prepared = await prepareSettingsChange({ scope: "channel", target: { channelId: ctx.channelId, slug: ctx.entry.slug, meta: ctx.meta }, changes, expected: conversationRuntimeStored(ctx.meta) }, door);
   if ("refusal" in prepared) throw refusalError(prepared.refusal, "channel", refused());
   return prepared;
 }
