@@ -27,7 +27,7 @@
   last starts it without a mention. On Teams it needs the app's channel-message permission (the
   all-message setup) and works in channel threads; on Google Chat it needs the Workspace Events
   setup and works in space threads. Never on top-level messages, in direct messages, when the
-  clip mentions someone, after another agent spoke, or for someone who may not talk there (on
+  clip mentions someone (another app included), for a video, after another agent spoke, or for someone who may not talk there (on
   Teams and Google Chat such a clip is not answered at all). The Activity setting says where it
   works. Slack is unchanged.
 - Changed: a conversation keeps one list of selected catalog connections ("Cloud MCP") for every

@@ -3,7 +3,7 @@
 // clip as a REPLY in a thread where this agent answered last, and the agent starts without an
 // @mention or a reaction, exactly as a mention would start it. Never on a top-level message (that
 // would answer every clip anyone posts), never in a direct message (it needs no mention), never
-// when the clip mentions a person (it is addressed to them), and never in a thread where another
+// when the clip mentions anyone (it is addressed to them), and never in a thread where another
 // agent spoke after this one: two agents in one thread must not both pick up the same clip.
 //
 // What differs between chat systems is declared on the adapter (contract.js): `voiceClips` (a
@@ -39,7 +39,7 @@ export interface VoiceClipFacts {
   isDM: boolean;
   /** A reply inside a thread, not the message that started it. */
   threadReply: boolean;
-  /** The message mentions a person (a mention of this agent would have started it already). */
+  /** The message mentions a person or another app (a mention of this agent would have started it already). */
   mentionsPerson: boolean;
   attachments: readonly VoiceClipAttachment[];
 }
@@ -64,9 +64,17 @@ export function voiceAutoStartAvailable(platform: string): boolean {
   return platformSupports(platform, "voiceClips") !== "none" && platformSupports(platform, "unmentionedThreadReplies") !== "none";
 }
 
+// Container extensions a screen recording or video shares with audio. Without an audio/* content
+// type (Teams channel files arrive as application/…) they are not taken for a voice clip, so a
+// video replied into the agent's thread does not start it on any chat system.
+const AMBIGUOUS_CONTAINER = /\.(mp4|webm|mpeg)$/i;
+
 /** Is any of these attachments a voice clip (an audio file, by content type or extension)? */
 export function hasVoiceClip(attachments: readonly VoiceClipAttachment[] | null | undefined): boolean {
-  return Array.isArray(attachments) && attachments.some((file) => Boolean(file) && isAudioFile({ name: file.name, mimetype: file.contentType }));
+  return Array.isArray(attachments) && attachments.some((file) => {
+    if (!file || !isAudioFile({ name: file.name, mimetype: file.contentType })) return false;
+    return /^audio\//i.test(String(file.contentType || "").trim()) || !AMBIGUOUS_CONTAINER.test(String(file.name || "").trim());
+  });
 }
 
 /**
@@ -128,7 +136,9 @@ export function inboundVoiceClipFacts(message: InboundVoiceMessage): VoiceClipFa
     newMessage: (message.trigger || "message") === "message",
     isDM: message.isDM === true,
     threadReply: message.threadReply === true && Boolean(message.threadKey),
-    mentionsPerson: (message.mentions || []).some((mention) => !mention?.bot),
+    // ANY mention: the intake asks this rule only when this agent was not mentioned, and a chat
+    // system may mark another app's mention `bot` too (Google Chat), as Slack refuses any <@U…>.
+    mentionsPerson: (message.mentions || []).length > 0,
     attachments: message.attachments || [],
   };
 }

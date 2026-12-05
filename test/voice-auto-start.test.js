@@ -81,6 +81,13 @@ test("the shared rule names every refusal, and reads the setting before anything
   assert.equal(voice.voiceClipRefusal(facts({ attachments: [{ name: "clip.mp4", contentType: "video/mp4" }] })), "no-voice-clip", "a video is not a voice clip");
   assert.equal(voice.voiceClipRefusal(facts({ attachments: [] })), "no-voice-clip");
   assert.equal(voice.voiceClipRefusal(facts({ attachments: [{ name: "memo.ogg", contentType: "application/octet-stream" }] })), null, "an audio extension is enough");
+  // A container a video shares with audio needs an audio/* type: Teams files arrive as application/….
+  for (const [name, contentType] of [["screen.mp4", "application/octet-stream"], ["screen.webm", "application/webm"], ["clip.mpeg", ""], ["x.MP4", "application/mp4"]]) {
+    assert.equal(voice.voiceClipRefusal(facts({ attachments: [{ name, contentType }] })), "no-voice-clip", `${name} (${contentType || "no type"})`);
+  }
+  assert.equal(voice.voiceClipRefusal(facts({ attachments: [{ name: "voice.mp4", contentType: "audio/mp4" }] })), null, "an audio type names the container");
+  assert.equal(voice.voiceClipRefusal(facts({ attachments: [{ name: "voice.webm", contentType: "AUDIO/webm" }] })), null);
+  assert.equal(voice.voiceClipRefusal(facts({ attachments: [{ name: "memo.m4a", contentType: "application/m4a" }] })), null, "an audio-only extension still counts");
   assert.equal(voice.voiceClipRefusal(null), "no-author");
 
   for (const user of [{ voiceAutoStart: false }, {}, null]) {
@@ -101,8 +108,11 @@ test("the shared rule names every refusal, and reads the setting before anything
 test("an inbound message is described in the rule's terms", () => {
   const message = { platform: "googlechat", conversationId: "gchat:spaces/V", isDM: false, trigger: "message", threadKey: "spaces/V/threads/T",
     threadReply: true, userId: "a@v.test", fromApp: false, mentions: [{ bot: true }], attachments: [clipFile()] };
-  assert.equal(voice.isVoiceClipCandidate(voice.inboundVoiceClipFacts(message)), true, "a mention of the agent is not a person");
+  assert.equal(voice.isVoiceClipCandidate(voice.inboundVoiceClipFacts({ ...message, mentions: [] })), true);
   assert.equal(voice.voiceClipRefusal(voice.inboundVoiceClipFacts({ ...message, mentions: [{ bot: false }] })), "mentions-person");
+  // The intake asks only when this agent was not mentioned, and Google Chat marks ANY app's
+  // mention `bot`: a clip addressed to another app is addressed to it, not to this agent.
+  assert.equal(voice.voiceClipRefusal(voice.inboundVoiceClipFacts(message)), "mentions-person", "another app's mention refuses");
   assert.equal(voice.voiceClipRefusal(voice.inboundVoiceClipFacts({ ...message, trigger: "edit" })), "not-a-new-message");
   assert.equal(voice.voiceClipRefusal(voice.inboundVoiceClipFacts({ ...message, threadKey: "" })), "top-level", "a reply needs a thread");
   assert.equal(voice.voiceClipRefusal(voice.inboundVoiceClipFacts({ ...message, threadReply: undefined })), "top-level");
@@ -117,6 +127,12 @@ test("the transports say whether a message is a thread reply and whether an app 
   assert.equal(normalizeActivity(activity({ conversation: { id: "a:1", conversationType: "personal" } }), { botId: "28:vas-bot" }).threadReply, false);
   assert.equal(normalizeActivity(activity(), { botId: "28:vas-bot" }).fromApp, false);
   assert.equal(normalizeActivity(activity({ from: { id: "28:other", role: "bot" } }), { botId: "28:vas-bot" }).fromApp, true);
+  // A Teams channel file carries no audio type, so a screen recording is not taken for a voice clip.
+  const file = (name) => voice.voiceClipRefusal(voice.inboundVoiceClipFacts(normalizeActivity(activity({
+    attachments: [{ contentType: "reference", name, contentUrl: "https://contoso.sharepoint.com/sites/x/Shared%20Documents/" + name }] }), { botId: "28:vas-bot" })));
+  assert.equal(file("screen.mp4"), "no-voice-clip", "a Teams .mp4 is a video");
+  assert.equal(file("screen.webm"), "no-voice-clip");
+  assert.equal(file("voice.m4a"), null, "a Teams audio file is a voice clip");
   const chat = (message, space = { name: "spaces/V", spaceType: "SPACE", displayName: "Room" }) => normalizeMessage({ message: { name: "spaces/V/messages/1", text: "", sender: { email: "a@v.test", type: "HUMAN" }, thread: { name: "spaces/V/threads/T" }, ...message }, space });
   assert.equal(chat({ threadReply: true }).threadReply, true);
   assert.equal(chat({ threadReply: false }).threadReply, false);
@@ -142,6 +158,26 @@ test("the gateway's own records say who spoke last in a thread, bounded and aged
   assert.equal(speakers.noteThreadSpeaker({ conversationId: "", threadKey: "1", self: true }), false);
   speakers.forgetThreadSpeakers(conversationId);
   assert.equal(speakers.agentSpokeLastInThread(conversationId, `t${speakers.THREAD_SPEAKER_LIMIT + 4}`, 20_000), false);
+});
+
+test("a conversation that went quiet loses its speaker record without another write to it", async () => {
+  const { metaGet } = await import("../src/db/index.js");
+  const quietId = `teams:19:${randomUUID()}@thread.tacv2`;
+  const liveId = `teams:19:${randomUUID()}@thread.tacv2`;
+  const base = 5_000_000;
+  speakers.noteThreadSpeaker({ conversationId: quietId, threadKey: "1", self: true, at: base });
+  speakers.noteThreadSpeaker({ conversationId: liveId, threadKey: "1", self: true, at: base + speakers.THREAD_SPEAKER_TTL_MS });
+  const later = base + speakers.THREAD_SPEAKER_TTL_MS + 1;
+  assert.ok(speakers.pruneThreadSpeakers(later) >= 1);
+  assert.equal(metaGet(`thread_speakers:${quietId}`), null, "the quiet conversation's key is deleted");
+  assert.notEqual(metaGet(`thread_speakers:${liveId}`), null, "a conversation inside the age bound keeps its record");
+  assert.equal(speakers.agentSpokeLastInThread(liveId, "1", later), true);
+  // A later write reaches the sweep on its own (at most every THREAD_SPEAKER_SWEEP_MS).
+  const farLater = later + speakers.THREAD_SPEAKER_TTL_MS + speakers.THREAD_SPEAKER_SWEEP_MS;
+  speakers.noteThreadSpeaker({ conversationId: `teams:19:${randomUUID()}@thread.tacv2`, threadKey: "1", self: true, at: farLater });
+  assert.equal(metaGet(`thread_speakers:${liveId}`), null, "the sweep ran from a write to another conversation");
+  speakers.forgetThreadSpeakers(liveId);
+  assert.equal(metaGet(`thread_speakers:${liveId}`), null);
 });
 
 // ── Microsoft Teams: the shared intake ──────────────────────────────────────────────────────
@@ -252,9 +288,9 @@ async function chatFixture() {
       reactionSubscriptions: { start() {}, stop() {}, reconcile() {}, status: { state: "active", active: 1, spaces: 1 } } },
   });
   const VOICER = { name: "users/vas-voicer", type: "HUMAN", displayName: "Voicer" };
-  const created = (id, { sender = VOICER, thread = "T1", threadReply = true, attachment = [{ contentName: "voice.m4a", contentType: "audio/mp4", attachmentDataRef: { resourceName: "r1" } }], text = "" } = {}) =>
+  const created = (id, { sender = VOICER, thread = "T1", threadReply = true, attachment = [{ contentName: "voice.m4a", contentType: "audio/mp4", attachmentDataRef: { resourceName: "r1" } }], text = "", annotations } = {}) =>
     transport.onEvent({ message: { name: `${space}/messages/${id}`, text, sender, thread: { name: `${space}/threads/${thread}` }, threadReply,
-      space: { name: space }, createTime: new Date().toISOString(), attachment } },
+      space: { name: space }, createTime: new Date().toISOString(), attachment, ...(annotations ? { annotations } : {}) } },
     { "ce-type": MESSAGE_CREATED, "ce-time": new Date().toISOString(), "ce-id": `ce-${Math.random()}` });
   const mentioned = (id, text) => transport.onEvent({ chat: { messagePayload: {
     message: { name: `${space}/messages/${id}`, text: `@Atlas ${text}`, argumentText: text, sender: { ...VOICER, email: "voicer@vas.test" }, thread: { name: `${space}/threads/T1` },
@@ -296,6 +332,30 @@ test("on Google Chat an opted-in person's voice-clip reply in the agent's thread
     await settle(() => f.delivered.length === handed + 1, "the clip reached the intake");
     await pause(30);
     assert.equal(f.runs.length, 2, "another agent spoke last");
+  } finally {
+    await setUser("voicer@vas.test", { voiceAutoStart: false });
+    await f.transport.stop?.();
+  }
+});
+
+test("on Google Chat a voice clip that mentions another app never starts this agent", async () => {
+  const f = await chatFixture();
+  const otherApp = [{ type: "USER_MENTION", startIndex: 0, length: 6, userMention: { user: { name: "users/other-app", type: "BOT", displayName: "Other" } } }];
+  try {
+    await f.mentioned("m1", "hello");
+    await settle(() => f.runs.length === 1, "the mention ran");
+    await settle(() => f.posts.length > 0, "the agent answered");
+    for (const on of [false, true]) {
+      await setUser("voicer@vas.test", { voiceAutoStart: on });
+      const handed = f.delivered.length;
+      await f.created(`o${on}`, { text: "@Other summarize", annotations: otherApp });
+      await pause(30);
+      for (const inbound of f.delivered.slice(handed)) assert.equal(inbound.mentionsBot, false, "another app's mention is not this agent's");
+      assert.equal(f.runs.length, 1, `setting ${on ? "on" : "off"}: no run`);
+    }
+    // The same clip without the other app's mention still starts it (the rule itself is intact).
+    await f.created("v1");
+    await settle(() => f.runs.length === 2, "an unaddressed clip starts the turn");
   } finally {
     await setUser("voicer@vas.test", { voiceAutoStart: false });
     await f.transport.stop?.();

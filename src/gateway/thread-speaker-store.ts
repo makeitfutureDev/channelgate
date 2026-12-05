@@ -8,25 +8,31 @@
 // another app counts only where the chat system shows the gateway that app's messages.
 //
 // Ids and times only, scoped to the qualified conversation, bounded per conversation and by age,
-// kept in the `_meta` key/value table like the own-post registry (no schema change).
+// kept in the `_meta` key/value table like the own-post registry (no schema change). A write
+// drops its own conversation's aged threads, and at most every THREAD_SPEAKER_SWEEP_MS a write
+// also deletes the keys of conversations that went quiet (pruneThreadSpeakers), so a conversation
+// nobody posts in again does not keep its record forever.
 import { getDb, metaGet, metaSet } from "../db/index.js";
 
 export const THREAD_SPEAKER_LIMIT = 500;
 export const THREAD_SPEAKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const THREAD_SPEAKER_SWEEP_MS = 6 * 60 * 60 * 1000;
+const KEY_PREFIX = "thread_speakers:";
+let lastSweep = 0;
 const ID = /^[^\s]{1,512}$/;
 
 interface ThreadSpeakers { thread: string; self: number; other: number }
 
-const metaKey = (conversationId: string): string => `thread_speakers:${conversationId}`;
+const metaKey = (conversationId: string): string => `${KEY_PREFIX}${conversationId}`;
 const id = (value: unknown): string => {
   const out = String(value ?? "").trim();
   return ID.test(out) ? out : "";
 };
 const time = (value: unknown): number => (Number.isSafeInteger(value) && Number(value) > 0 ? Number(value) : 0);
 
-function read(conversationId: string): ThreadSpeakers[] {
+function parse(value: string | null): ThreadSpeakers[] {
   let parsed: unknown;
-  try { parsed = JSON.parse(metaGet(metaKey(conversationId)) || "[]"); } catch { return []; }
+  try { parsed = JSON.parse(value || "[]"); } catch { return []; }
   if (!Array.isArray(parsed)) return [];
   const list: ThreadSpeakers[] = [];
   for (const raw of parsed) {
@@ -34,6 +40,10 @@ function read(conversationId: string): ThreadSpeakers[] {
     if (thread) list.push({ thread, self: time(raw.self), other: time(raw.other) });
   }
   return list;
+}
+
+function read(conversationId: string): ThreadSpeakers[] {
+  return parse(metaGet(metaKey(conversationId)));
 }
 
 /** Record that the gateway (`self`) or another app posted in a thread at `at`. */
@@ -54,11 +64,32 @@ export function noteThreadSpeaker({ conversationId, threadKey, self, at = Date.n
     const next = [...list.filter(item => item !== entry), entry].sort((a, b) => last(a) - last(b)).slice(-THREAD_SPEAKER_LIMIT);
     metaSet(metaKey(conversation), JSON.stringify(next));
     db.exec("COMMIT");
-    return true;
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
   }
+  if (when - lastSweep >= THREAD_SPEAKER_SWEEP_MS) {
+    lastSweep = when;
+    try { pruneThreadSpeakers(when); } catch { /* best effort: the next sweep retries */ }
+  }
+  return true;
+}
+
+/**
+ * Delete the record of every conversation whose newest thread entry is older than the age bound
+ * (or that holds nothing readable). Returns how many conversations were dropped.
+ */
+export function pruneThreadSpeakers(now = Date.now()): number {
+  const db = getDb();
+  const rows = db.prepare("SELECT key, value FROM _meta WHERE substr(key, 1, ?) = ?").all(KEY_PREFIX.length, KEY_PREFIX) as { key: string; value: string }[];
+  const remove = db.prepare("DELETE FROM _meta WHERE key = ? AND value = ?");
+  let dropped = 0;
+  for (const row of rows) {
+    const newest = parse(row.value).reduce((max, item) => Math.max(max, item.self, item.other), 0);
+    // `value = ?`: a write that landed since the read keeps its record.
+    if (now - newest > THREAD_SPEAKER_TTL_MS && Number(remove.run(row.key, row.value).changes) > 0) dropped++;
+  }
+  return dropped;
 }
 
 /** Did the gateway post in this thread, and more recently than any other app it saw there? */
@@ -70,5 +101,5 @@ export function agentSpokeLastInThread(conversationId: string, threadKey: string
 }
 
 export function forgetThreadSpeakers(conversationId: string): void {
-  metaSet(metaKey(conversationId), "[]");
+  getDb().prepare("DELETE FROM _meta WHERE key = ?").run(metaKey(conversationId));
 }

@@ -7,8 +7,11 @@ Microsoft Teams and Google Chat, with Claude Code and with Codex: a voice clip t
 a reply in a thread where this agent answered last starts a turn without an @mention or reaction,
 exactly as a mention would (same admission, transcription, transcript post, busy-thread choice and
 the person's own credentials; the event `voice_auto_start` is recorded). It never applies to a
-top-level message, a direct message (which needs no mention), a clip that mentions a person, a
-thread where another agent spoke after this one, or a person who may not talk in that
+top-level message, a direct message (which needs no mention), a clip that mentions anyone (a
+person or another app: on Google Chat another app's mention never counts as this agent's), a
+video (an `.mp4`, `.webm` or `.mpeg` file counts only with an audio content type, so a Teams
+screen recording, which arrives without one, does not start it), a thread where another agent
+spoke after this one, or a person who may not talk in that
 conversation or thread (an un-approved person, a narrowed channel, a `/sudo` thread for a
 non-admin). On Teams and Google Chat such a clip is simply not answered. On Slack the admission
 still runs right after the voice check, as it always has, so a person who may not talk there and
@@ -21,7 +24,7 @@ audio attachment, recognized by content type or extension) and `unmentionedThrea
 (`always` on Slack; `all-message-events` on Teams and Google Chat). "Answered last" comes from
 Slack's own thread replies on Slack, and on Teams and Google Chat from the gateway's own records
 (`src/gateway/thread-speaker-store.ts`: when the agent last posted in each thread, and when another
-app was seen posting there). The Activity dashboard's card, `/my voice-clips`, the
+app was seen posting there; a conversation quiet for 30 days loses its record on a later sweep). The Activity dashboard's card, `/my voice-clips`, the
 `set_my_voice_auto_start` tool and the operating manual say where it applies.
 
 **Recorded limits** (platform capabilities, not missing effort):

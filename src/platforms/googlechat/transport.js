@@ -154,6 +154,9 @@ export async function startGoogleChat({
     // opening request is addressed to the app by construction (only the daemon writes one).
     // Likewise a submitted question form (the app's own card).
     let message = event.edit ? { ...normalized, trigger: 'edit' } : event.fork || event.textTrigger || event.questionAnswer ? { ...normalized, mentionsBot: true } : normalized;
+    // A voice clip handed over unmentioned (Workspace Events): only a mention of THIS app counts.
+    // The loose annotation test reads any app's mention as ours, which would skip the voice rule.
+    if (event.voiceClip) message = { ...message, mentionsBot: mentionsApp(event.message, botId) };
     // A sender Google named only as users/NNN that the gateway cannot map to a person runs under a
     // synthetic id (`gchat:users/NNN`), never an e-mail it does not have.
     if (event.unrecognized) message = { ...message, userEmail: String(message.userId).includes('@') ? message.userEmail : '',
@@ -564,7 +567,7 @@ export async function startGoogleChat({
       if (voiceClip) {
         // Unmentioned, so no `textTrigger`: the intake's mention gate asks the voice rule.
         const message = { ...item.message, sender: { ...item.message.sender, email: who.userId, displayName: who.userName } };
-        const event = { type: 'message', message, space, ...(who.unrecognized ? { unrecognized: true } : {}) };
+        const event = { type: 'message', voiceClip: true, message, space, ...(who.unrecognized ? { unrecognized: true } : {}) };
         const normalized = normalizeMessage(event, { botUserId: selfId, seen: seenThreads, api });
         if (!isVoiceClipCandidate(inboundVoiceClipFacts(normalized))) continue;
         log.info?.(`[googlechat] voice clip reply in ${item.messageName}; handed to the intake`);

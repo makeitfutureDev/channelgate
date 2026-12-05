@@ -15,16 +15,20 @@ npm run check:static
   is read before any Slack call; a non-candidate costs no lookup; no bot id asks nothing).
 - [x] `voice-auto-start`: the declared capabilities (an undeclared adapter reads `none`, an unknown
   value is refused); every refusal of the shared rule (no author, app author, edit, direct
-  message, top-level, person mention, no audio, video, setting off, may not talk, agent not last)
+  message, top-level, person mention, another app's mention, no audio, video by type and a video
+  container without an audio type (a Teams `.mp4` reference file), setting off, may not talk,
+  agent not last)
   and that the setting is read before the thread and access ports; Teams and Google Chat
   normalization of `threadReply` and `fromApp`; the speaker records (per thread, another app
-  after, the agent again, age, bound); Teams intake with both engines: off → `not-mentioned` and
+  after, the agent again, age, bound, a quiet conversation's key deleted by the sweep); Teams intake with both engines: off → `not-mentioned` and
   nothing posted, on → the turn runs in the clip's thread, then top-level, unanswered thread, no
   audio, person mention, edit and an un-approved person each refused without any post, another
   app's post blocks the next clip until the agent answers again; a channel narrowed to admins
   refuses a member's clip silently; Google Chat through Workspace Events → transport → durable
   inbox → intake: off → handed in and not run, on → run with no pretended mention, top-level clip
-  and a reply without audio never handed in, another app's post blocks the next clip.
+  and a reply without audio never handed in, another app's post blocks the next clip; a clip whose
+  caption mentions another Chat app (annotation type `BOT`) never runs this agent, setting off or
+  on, and is never taken for a mention of it.
 - [x] `voice-auto-trigger` (unchanged): Slack intake with both fake engine CLIs.
 - [ ] Live — **not yet executed**. One owned private test conversation per chat system and engine
   (Claude Code and Codex separately), local Whisper installed and on, an approved member account
@@ -47,7 +51,9 @@ npm run check:static
      then `VOICE_AUTO_OK` in the thread. Post the clip as a new top-level message. Pass: no
      answer.
   4. **Every chat system:** with the setting on, add a caption mentioning a colleague to the
-     clip. Pass: no answer. In a thread where another agent app posted after this agent's
+     clip. Pass: no answer. Add instead a caption mentioning another agent app in the
+     conversation (setting off, then on). Pass: this agent never answers (only the other app may).
+     Reply in the thread with a short screen recording (`.mp4`). Pass: no answer. In a thread where another agent app posted after this agent's
      answer, send the clip. Pass: no answer (Teams: only where Teams delivered the other app's
      post).
   5. **Every chat system:** an account that is not an approved user turns the setting on (Slack
@@ -60,7 +66,8 @@ npm run check:static
      system in its description and lists where it works (Slack in any thread; Microsoft Teams and
      Google Chat once an administrator turned on delivery of messages that do not mention the
      app). `/my voice-clips` answers privately on each chat system.
-- QA registry (owed, not yet done): cases 1 to 7 exist only here. Whoever lands the wave adds
+- QA registry (owed, not yet done): cases 1 to 7 (case 4 with its other-app mention and video
+  steps) exist only here. Whoever lands the wave adds
   them to the QA registry for Claude Code and for Codex, once per chat system.
 
 ## A person's own settings: one writer on every door (0.7.1, 2026-12-05)
