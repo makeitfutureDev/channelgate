@@ -25,11 +25,12 @@ import { MODEL_WIZARD_SCOPE_CHANNEL_ACTION, MODEL_WIZARD_SCOPE_THREAD_ACTION, MO
 // Re-exported for existing importers (tests) — moved to slack/model-wizard.js.
 export { modelOptionsForEngine };
 import { getSessionMap } from "../gateway/sessions.js";
-import { getThreadEffort, getThreadEngine, getThreadLicensePool, getThreadModel, resolveThreadEngine, setThreadEffort, setThreadEngine, setThreadModel } from "../gateway/thread-engine.js";
+import { getThreadEffort, getThreadEngine, getThreadLicensePool, getThreadModel, resolveThreadEngine } from "../gateway/thread-engine.js";
 
 import { logEvent } from "../util/logger.js";
-import { nextRuntimeTriple, runtimeSettingsPatch } from "../gateway/runtime-settings.js";
-export { nextRuntimeTriple, runtimeSettingsPatch } from "../gateway/runtime-settings.js";
+import { nextRuntimeTriple, runtimeSettingsPatch } from "../gateway/settings/runtime.ts";
+export { nextRuntimeTriple, runtimeSettingsPatch } from "../gateway/settings/runtime.ts";
+import { slackRuntimeDoor, storeSlackRuntime } from "./runtime-door.ts";
 
 import { clearUpdateMarker, formatUpdateResult, readTerminalUpdateMarker } from "../gateway/updater.js";
 
@@ -1524,11 +1525,12 @@ function requireThread(state) {
   return threadTs;
 }
 
-async function clearThreadRuntime(slug, threadKey) {
-  await setThreadEngine(slug, threadKey, "");
-  await setThreadModel(slug, threadKey, "");
-  await setThreadEffort(slug, threadKey, "");
-}
+// The Settings page's runtime controls are a door of the settings layer (runtime-door.ts). The
+// page works out what a control stores, as it always did; the layer checks who is asking — the
+// handler's own check of the clicker (`admission`), made again right before the write — stores it
+// and writes its audit row. A caller that holds that proof for this very call passes none.
+const settingsRuntimeDoor = (actorId, admission) => slackRuntimeDoor("settings", { actor: actorId, admission });
+const EXPIRED_SETTINGS_VIEW = "This channel settings view expired. Open it again from a recent reply.";
 
 // Thread pins live in the thread-override store, never in the channel record, so they are not a
 // channel policy change and are not audited as one (the /model wizard draws the same line). The
@@ -1543,7 +1545,7 @@ function runtimeSelectionPick({ field, value, also, current, meta }) {
   return null;
 }
 
-export async function applyThreadRuntimeSelection({ entry, meta, state, actorId, field, value, also = [] }) {
+export async function applyThreadRuntimeSelection({ entry, meta, state, actorId, field, value, also = [], admission }) {
   const threadKey = requireThread(state);
   // A cleared thread field falls back to what this thread would run with no pin at all — the same
   // engine whose catalogs the dropdown just offered, not the channel's when a live session differs.
@@ -1562,9 +1564,10 @@ export async function applyThreadRuntimeSelection({ entry, meta, state, actorId,
   if (picked && patch.engine) await assertEngineSelectable(patch.engine, { meta });
   // The pool is stored beside the pin and rewritten with it; a model or effort pick leaves both.
   const licensePool = picked ? picked.licensePool : currentPool;
-  if (patch.engine !== current.engine || !samePool(licensePool, currentPool)) await setThreadEngine(entry.slug, threadKey, patch.engine, { licensePool });
-  if (patch.model !== current.model) await setThreadModel(entry.slug, threadKey, patch.model);
-  if (patch.effort !== current.effort) await setThreadEffort(entry.slug, threadKey, patch.effort);
+  const moved = patch.engine !== current.engine || !samePool(licensePool, currentPool);
+  await storeSlackRuntime(settingsRuntimeDoor(actorId, admission), { scope: "thread", channelId: state.channelId, slug: entry.slug, threadKey, meta }, {
+    ...(moved ? { selection: { engine: patch.engine, licensePool } } : {}), model: patch.model, effort: patch.effort,
+  });
   await logEvent("thread_runtime_updated", {
     channel: state.channelId, slug: entry.slug, thread: threadKey, engine: actualEngine,
     model: patch.model || "default", effort: patch.effort || "default", author: actorId,
@@ -1582,7 +1585,7 @@ function runtimeNotice(scope, { engine, model, effort, licensePool = "" }, resol
 
 // One channel-default runtime control of the Settings page, after channelSettingsContext admitted
 // the clicker. Returns the stored record and the page notice.
-export async function applyChannelRuntimeSelection({ entry, meta, state, actorId, field, value, also = [] }) {
+export async function applyChannelRuntimeSelection({ entry, meta, state, actorId, field, value, also = [], admission }) {
   // The channel's OWN stored triple, so a pick never materializes an inherited value into
   // the record — but validated against the engine an unset field really falls back to.
   const inheritedEngine = inheritedChannelRuntime(meta).engine;
@@ -1596,7 +1599,18 @@ export async function applyChannelRuntimeSelection({ entry, meta, state, actorId
   if (picked && patch.engine) await assertEngineSelectable(patch.engine, { meta });
   // The store keeps a pool beside whatever engine is saved, so a pick that names the
   // license always writes the pool that belongs to it — "" when there is none.
-  const saved = await patchAuditedChannelSettings(entry, actorId, picked ? { ...patch, licensePool: picked.licensePool } : patch);
+  try {
+    await storeSlackRuntime(settingsRuntimeDoor(actorId, admission), { scope: "channel", channelId: state.channelId, slug: entry.slug, meta }, {
+      ...(picked ? { selection: { engine: patch.engine, licensePool: picked.licensePool } } : {}), model: patch.model, effort: patch.effort,
+    });
+  } catch (error) {
+    // The conversation's record is gone: the page it was opened on no longer exists.
+    if (error?.refusal?.code === "not-applicable") throw new Error(EXPIRED_SETTINGS_VIEW);
+    throw error;
+  }
+  const saved = await getChannelMeta(entry.slug);
+  if (!saved) throw new Error(EXPIRED_SETTINGS_VIEW);
+  await ensureChannelFolder(entry.slug, effectiveMeta(saved));
   await logEvent("channel_runtime_updated", {
     channel: state.channelId, slug: entry.slug, engine: actualEngine,
     model: patch.model || "default", effort: patch.effort || "default", author: actorId,
@@ -1605,8 +1619,10 @@ export async function applyChannelRuntimeSelection({ entry, meta, state, actorId
 }
 
 // "Clear this thread's pins" on the Settings page: the thread follows the channel default again.
-export async function clearThreadRuntimeSelection({ entry, state, actorId }) {
-  await clearThreadRuntime(entry.slug, requireThread(state));
+export async function clearThreadRuntimeSelection({ entry, meta = {}, state, actorId, admission }) {
+  await storeSlackRuntime(settingsRuntimeDoor(actorId, admission), { scope: "thread", channelId: state.channelId, slug: entry.slug, threadKey: requireThread(state), meta }, {
+    selection: { engine: "", licensePool: "" }, model: "", effort: "",
+  });
   await logEvent("thread_runtime_updated", { channel: state.channelId, slug: entry.slug, thread: state.threadTs, cleared: true, author: actorId });
 }
 
@@ -1686,7 +1702,7 @@ async function patchAuditedChannelSettings(entry, actor, patch) {
 // The same write for a caller that also reports what a narrowing took off the named members.
 async function commitAuditedChannelSettings(entry, actor, patch) {
   const committed = await commitChannelSettingsChange({ channelId: entry.channelId, slug: entry.slug, actor, source: "slack-settings", patch });
-  if (!committed) throw new Error("This channel settings view expired. Open it again from a recent reply.");
+  if (!committed) throw new Error(EXPIRED_SETTINGS_VIEW);
   await committed.audit();
   await ensureChannelFolder(entry.slug, effectiveMeta(committed.settings));
   return committed;
@@ -2401,6 +2417,11 @@ async function connectAndWire(app) {
         channelId: state.channelId, userId: clicker, expectedSlug: state.slug, verifyMembership: true,
         cloudMcp: actionId.startsWith("cg_channel_settings_cloud_"),
       });
+      // The same check again, for a write the settings layer makes: it asks right before it
+      // stores, so a clicker who left the conversation since this page opened changes nothing.
+      const admitClicker = async () => {
+        await channelSettingsContext(client, { channelId: state.channelId, userId: clicker, expectedSlug: state.slug, verifyMembership: true });
+      };
       // The hash guards against replacing a view the user has already moved past. The runtime
       // dropdowns opt out: picking engine then model in quick succession makes the second click
       // carry the hash from before the first repaint, and each repaint is rebuilt from the store
@@ -2636,16 +2657,16 @@ async function connectAndWire(app) {
         const also = (action?.selected_options || []).map((entry) => String(entry?.value || "")).filter(Boolean);
         let notice;
         if (scope === "channel") {
-          ({ meta, notice } = await applyChannelRuntimeSelection({ entry, meta, state, actorId: clicker, field, value, also }));
+          ({ meta, notice } = await applyChannelRuntimeSelection({ entry, meta, state, actorId: clicker, field, value, also, admission: admitClicker }));
         } else {
-          notice = await applyThreadRuntimeSelection({ entry, meta, state, actorId: clicker, field, value, also });
+          notice = await applyThreadRuntimeSelection({ entry, meta, state, actorId: clicker, field, value, also, admission: admitClicker });
         }
         await updateCurrent(await settingsRootView(entry, meta, { ...state, tab: "agent" }, userIsAdmin, { tab: "agent", notice }), { guardHash: false });
         return;
       }
 
       if (actionId === CHANNEL_SETTINGS_THREAD_RESET_ACTION_ID) {
-        await clearThreadRuntimeSelection({ entry, state, actorId: clicker });
+        await clearThreadRuntimeSelection({ entry, meta, state, actorId: clicker, admission: admitClicker });
         await updateCurrent(await settingsRootView(entry, meta, { ...state, tab: "agent" }, userIsAdmin, {
           tab: "agent",
           notice: "🗑️ Cleared this thread's pins. It follows the channel default again.",

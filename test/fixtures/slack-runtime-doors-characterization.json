@@ -294,7 +294,40 @@
     "effort=low",
     "engine=codex"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w2",
+     "data": {
+      "thread": "1903000000.000100",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "claude",
+        "to": "codex"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "claude"
+        ],
+        "to": [
+         "codex"
+        ]
+       },
+       {
+        "key": "runtime.model",
+        "from": "haiku",
+        "to": ""
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [
      {
@@ -323,7 +356,26 @@
     "engine=codex",
     "model=gpt-6.2-astra"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w2",
+     "data": {
+      "thread": "1903000000.000100",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.model",
+        "from": "",
+        "to": "gpt-6.2-astra"
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [
      {
@@ -380,7 +432,26 @@
     "effort=low",
     "engine=codex"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w2",
+     "data": {
+      "thread": "1903000000.000100",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.model",
+        "from": "gpt-6.2-astra",
+        "to": ""
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [
      {
@@ -407,7 +478,26 @@
    "thread": [
     "engine=codex"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w2",
+     "data": {
+      "thread": "1903000000.000100",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.effort",
+        "from": "low",
+        "to": ""
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [
      {
@@ -459,7 +549,33 @@
     "effort": "medium"
    },
    "thread": [],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w2",
+     "data": {
+      "thread": "1903000000.000100",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "codex",
+        "to": ""
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "codex"
+        ],
+        "to": []
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [
      {
@@ -507,7 +623,26 @@
    "thread": [
     "model=gpt-6.2-astra"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W2B",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w2b",
+     "data": {
+      "thread": "1903000000.000150",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.model",
+        "from": "",
+        "to": "gpt-6.2-astra"
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [
      {
@@ -535,7 +670,26 @@
     "effort=low",
     "model=gpt-6.2-astra"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W2B",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w2b",
+     "data": {
+      "thread": "1903000000.000150",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.effort",
+        "from": "",
+        "to": "low"
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [
      {
@@ -588,6 +742,43 @@
        }
       }
      }
+    },
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w3",
+     "data": {
+      "thread": "1903000000.000200",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "claude",
+        "to": "codex"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "claude"
+        ],
+        "to": [
+         "codex"
+        ]
+       },
+       {
+        "key": "runtime.model",
+        "from": "haiku",
+        "to": ""
+       },
+       {
+        "key": "runtime.effort",
+        "from": "low",
+        "to": ""
+       }
+      ]
+     }
     }
    ],
    "slack": {
@@ -635,6 +826,29 @@
        }
       }
      }
+    },
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w3",
+     "data": {
+      "thread": "1903000000.000200",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.model",
+        "from": "gpt-6.2-astra",
+        "to": ""
+       },
+       {
+        "key": "runtime.effort",
+        "from": "low",
+        "to": ""
+       }
+      ]
+     }
     }
    ],
    "slack": {
@@ -681,6 +895,29 @@
         "to": "low"
        }
       }
+     }
+    },
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w3",
+     "data": {
+      "thread": "1903000000.000200",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.model",
+        "from": "gpt-6.2-astra",
+        "to": ""
+       },
+       {
+        "key": "runtime.effort",
+        "from": "low",
+        "to": ""
+       }
+      ]
      }
     }
    ],
@@ -737,6 +974,31 @@
        }
       }
      }
+    },
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w3",
+     "data": {
+      "thread": "1903000000.000200",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "codex",
+        "to": ""
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "codex"
+        ],
+        "to": []
+       }
+      ]
+     }
     }
    ],
    "slack": {
@@ -765,7 +1027,43 @@
     "effort": "medium"
    },
    "thread": [],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W4",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w4",
+     "data": {
+      "thread": "1903000000.000300",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "codex",
+        "to": ""
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "codex"
+        ],
+        "to": []
+       },
+       {
+        "key": "runtime.model",
+        "from": "gpt-6.2-astra",
+        "to": ""
+       },
+       {
+        "key": "runtime.effort",
+        "from": "low",
+        "to": ""
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [
      {
@@ -877,7 +1175,7 @@
    "step": "legacy model opusplan, conversation",
    "conversation": {
     "engine": "claude",
-    "licensePool": null,
+    "licensePool": "",
     "model": "opusplan",
     "effort": ""
    },
@@ -922,14 +1220,33 @@
    "step": "legacy model fable, thread",
    "conversation": {
     "engine": "claude",
-    "licensePool": null,
+    "licensePool": "",
     "model": "opusplan",
     "effort": ""
    },
    "thread": [
     "model=fable"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W5",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w5",
+     "data": {
+      "thread": "1903000000.000400",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.model",
+        "from": "",
+        "to": "fable"
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [
      {
@@ -949,7 +1266,7 @@
    "step": "a Codex model on a Claude conversation",
    "conversation": {
     "engine": "claude",
-    "licensePool": null,
+    "licensePool": "",
     "model": "opusplan",
     "effort": ""
    },
@@ -970,7 +1287,7 @@
    "step": "a Codex model on a Claude thread",
    "conversation": {
     "engine": "claude",
-    "licensePool": null,
+    "licensePool": "",
     "model": "opusplan",
     "effort": ""
    },
@@ -991,7 +1308,7 @@
    "step": "an effort nobody offers, conversation",
    "conversation": {
     "engine": "claude",
-    "licensePool": null,
+    "licensePool": "",
     "model": "opusplan",
     "effort": ""
    },
@@ -1012,7 +1329,7 @@
    "step": "an effort nobody offers, thread",
    "conversation": {
     "engine": "claude",
-    "licensePool": null,
+    "licensePool": "",
     "model": "opusplan",
     "effort": ""
    },
@@ -1033,7 +1350,7 @@
    "step": "an engine nobody ships",
    "conversation": {
     "engine": "claude",
-    "licensePool": null,
+    "licensePool": "",
     "model": "opusplan",
     "effort": ""
    },
@@ -1120,7 +1437,33 @@
    "thread": [
     "engine=claude"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W6",
+     "author": "U_RTD_MEMBER",
+     "slug": "rtd-w6",
+     "data": {
+      "thread": "1903000000.000500",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "",
+        "to": "claude"
+       },
+       {
+        "key": "runtime.license",
+        "from": [],
+        "to": [
+         "claude"
+        ]
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [
      {
@@ -1540,7 +1883,34 @@
     "engine=<work>",
     "license_pool=[\"<second>\"]"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W8",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w8",
+     "data": {
+      "thread": "1903000000.000600",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "",
+        "to": "codex"
+       },
+       {
+        "key": "runtime.license",
+        "from": [],
+        "to": [
+         "<work>",
+         "<second>"
+        ]
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [
      {
@@ -1570,7 +1940,31 @@
    "thread": [
     "engine=<second>"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W8",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w8",
+     "data": {
+      "thread": "1903000000.000600",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.license",
+        "from": [
+         "<work>",
+         "<second>"
+        ],
+        "to": [
+         "<second>"
+        ]
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [
      {
@@ -1601,7 +1995,31 @@
     "engine=<second>",
     "license_pool=[\"<work>\"]"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W8",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w8",
+     "data": {
+      "thread": "1903000000.000600",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.license",
+        "from": [
+         "<second>"
+        ],
+        "to": [
+         "<second>",
+         "<work>"
+        ]
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [
      {
@@ -1663,7 +2081,31 @@
     "engine=codex",
     "license_pool=any"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W8",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w8",
+     "data": {
+      "thread": "1903000000.000600",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.license",
+        "from": [
+         "<second>",
+         "<work>"
+        ],
+        "to": [
+         "any"
+        ]
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [
      {
@@ -1692,7 +2134,35 @@
    "thread": [
     "engine=claude"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W8",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w8",
+     "data": {
+      "thread": "1903000000.000600",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "codex",
+        "to": "claude"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "any"
+        ],
+        "to": [
+         "claude"
+        ]
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [
      {
@@ -1739,6 +2209,31 @@
         "to": "<work>"
        }
       }
+     }
+    },
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W9",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w9",
+     "data": {
+      "thread": "1903000000.000700",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "",
+        "to": "codex"
+       },
+       {
+        "key": "runtime.license",
+        "from": [],
+        "to": [
+         "<work>"
+        ]
+       }
+      ]
      }
     }
    ],
@@ -1800,6 +2295,29 @@
         ]
        }
       }
+     }
+    },
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_W9",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-w9",
+     "data": {
+      "thread": "1903000000.000700",
+      "door": "menu",
+      "source": "slack-runtime-picker",
+      "changed": [
+       {
+        "key": "runtime.license",
+        "from": [
+         "<work>"
+        ],
+        "to": [
+         "<work>",
+         "<second>"
+        ]
+       }
+      ]
      }
     }
    ],
@@ -1926,7 +2444,7 @@
    "result": "✅ Channel default: *Claude Code* · `sonnet` · `high`.",
    "conversation": {
     "engine": "claude",
-    "licensePool": null,
+    "licensePool": "",
     "model": "sonnet",
     "effort": "high"
    },
@@ -1934,7 +2452,7 @@
    "events": [
     {
      "event": "channel_meta_changed",
-     "channel": "",
+     "channel": "C_RTD_S1",
      "author": "U_RTD_ADMIN",
      "slug": "rtd-s1",
      "data": {
@@ -1969,7 +2487,7 @@
    "result": "✅ Channel default: *Claude Code* · `haiku` · `high`.",
    "conversation": {
     "engine": "claude",
-    "licensePool": null,
+    "licensePool": "",
     "model": "haiku",
     "effort": "high"
    },
@@ -1977,7 +2495,7 @@
    "events": [
     {
      "event": "channel_meta_changed",
-     "channel": "",
+     "channel": "C_RTD_S1",
      "author": "U_RTD_ADMIN",
      "slug": "rtd-s1",
      "data": {
@@ -2020,7 +2538,7 @@
    "events": [
     {
      "event": "channel_meta_changed",
-     "channel": "",
+     "channel": "C_RTD_S1",
      "author": "U_RTD_ADMIN",
      "slug": "rtd-s1",
      "data": {
@@ -2068,7 +2586,7 @@
    "events": [
     {
      "event": "channel_meta_changed",
-     "channel": "",
+     "channel": "C_RTD_S1",
      "author": "U_RTD_ADMIN",
      "slug": "rtd-s1",
      "data": {
@@ -2111,7 +2629,7 @@
    "events": [
     {
      "event": "channel_meta_changed",
-     "channel": "",
+     "channel": "C_RTD_S1",
      "author": "U_RTD_ADMIN",
      "slug": "rtd-s1",
      "data": {
@@ -2154,7 +2672,7 @@
    "events": [
     {
      "event": "channel_meta_changed",
-     "channel": "",
+     "channel": "C_RTD_S1",
      "author": "U_RTD_ADMIN",
      "slug": "rtd-s1",
      "data": {
@@ -2197,7 +2715,7 @@
    "events": [
     {
      "event": "channel_meta_changed",
-     "channel": "",
+     "channel": "C_RTD_S1",
      "author": "U_RTD_ADMIN",
      "slug": "rtd-s1",
      "data": {
@@ -2264,7 +2782,7 @@
    "events": [
     {
      "event": "channel_meta_changed",
-     "channel": "",
+     "channel": "C_RTD_S1",
      "author": "U_RTD_ADMIN",
      "slug": "rtd-s1",
      "data": {
@@ -2322,6 +2840,24 @@
    ],
    "events": [
     {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "door": "menu",
+      "source": "slack-settings",
+      "changed": [
+       {
+        "key": "runtime.effort",
+        "from": "",
+        "to": "high"
+       }
+      ]
+     }
+    },
+    {
      "event": "thread_runtime_updated",
      "channel": "C_RTD_S2",
      "author": "U_RTD_ADMIN",
@@ -2350,6 +2886,24 @@
    ],
    "events": [
     {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "door": "menu",
+      "source": "slack-settings",
+      "changed": [
+       {
+        "key": "runtime.model",
+        "from": "",
+        "to": "haiku"
+       }
+      ]
+     }
+    },
+    {
      "event": "thread_runtime_updated",
      "channel": "C_RTD_S2",
      "author": "U_RTD_ADMIN",
@@ -2377,6 +2931,36 @@
     "engine=codex"
    ],
    "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "door": "menu",
+      "source": "slack-settings",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "",
+        "to": "codex"
+       },
+       {
+        "key": "runtime.license",
+        "from": [],
+        "to": [
+         "codex"
+        ]
+       },
+       {
+        "key": "runtime.model",
+        "from": "haiku",
+        "to": ""
+       }
+      ]
+     }
+    },
     {
      "event": "thread_runtime_updated",
      "channel": "C_RTD_S2",
@@ -2407,6 +2991,24 @@
    ],
    "events": [
     {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "door": "menu",
+      "source": "slack-settings",
+      "changed": [
+       {
+        "key": "runtime.model",
+        "from": "",
+        "to": "gpt-6.2-astra"
+       }
+      ]
+     }
+    },
+    {
      "event": "thread_runtime_updated",
      "channel": "C_RTD_S2",
      "author": "U_RTD_ADMIN",
@@ -2436,6 +3038,24 @@
    ],
    "events": [
     {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "door": "menu",
+      "source": "slack-settings",
+      "changed": [
+       {
+        "key": "runtime.effort",
+        "from": "high",
+        "to": "low"
+       }
+      ]
+     }
+    },
+    {
      "event": "thread_runtime_updated",
      "channel": "C_RTD_S2",
      "author": "U_RTD_ADMIN",
@@ -2463,6 +3083,24 @@
     "engine=codex"
    ],
    "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "door": "menu",
+      "source": "slack-settings",
+      "changed": [
+       {
+        "key": "runtime.model",
+        "from": "gpt-6.2-astra",
+        "to": ""
+       }
+      ]
+     }
+    },
     {
      "event": "thread_runtime_updated",
      "channel": "C_RTD_S2",
@@ -2520,6 +3158,33 @@
    ],
    "events": [
     {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "door": "menu",
+      "source": "slack-settings",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "codex",
+        "to": "claude"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "codex"
+        ],
+        "to": [
+         "claude"
+        ]
+       }
+      ]
+     }
+    },
+    {
      "event": "thread_runtime_updated",
      "channel": "C_RTD_S2",
      "author": "U_RTD_ADMIN",
@@ -2547,6 +3212,31 @@
    ],
    "events": [
     {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "door": "menu",
+      "source": "slack-settings",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "claude",
+        "to": ""
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "claude"
+        ],
+        "to": []
+       }
+      ]
+     }
+    },
+    {
      "event": "thread_runtime_updated",
      "channel": "C_RTD_S2",
      "author": "U_RTD_ADMIN",
@@ -2570,6 +3260,41 @@
    },
    "thread": [],
    "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_S2",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s2",
+     "data": {
+      "thread": "1903000000.000800",
+      "door": "menu",
+      "source": "slack-settings",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "codex",
+        "to": ""
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "codex"
+        ],
+        "to": []
+       },
+       {
+        "key": "runtime.model",
+        "from": "gpt-6.2-astra",
+        "to": ""
+       },
+       {
+        "key": "runtime.effort",
+        "from": "low",
+        "to": ""
+       }
+      ]
+     }
+    },
     {
      "event": "thread_runtime_updated",
      "channel": "C_RTD_S2",
@@ -2621,7 +3346,7 @@
    "events": [
     {
      "event": "channel_meta_changed",
-     "channel": "",
+     "channel": "C_RTD_S3",
      "author": "U_RTD_ADMIN",
      "slug": "rtd-s3",
      "data": {
@@ -2664,7 +3389,7 @@
    "events": [
     {
      "event": "channel_meta_changed",
-     "channel": "",
+     "channel": "C_RTD_S3",
      "author": "U_RTD_ADMIN",
      "slug": "rtd-s3",
      "data": {
@@ -2710,7 +3435,7 @@
    "events": [
     {
      "event": "channel_meta_changed",
-     "channel": "",
+     "channel": "C_RTD_S3",
      "author": "U_RTD_ADMIN",
      "slug": "rtd-s3",
      "data": {
@@ -2761,6 +3486,33 @@
    ],
    "events": [
     {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_S3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "thread": "1903000000.000900",
+      "door": "menu",
+      "source": "slack-settings",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "",
+        "to": "codex"
+       },
+       {
+        "key": "runtime.license",
+        "from": [],
+        "to": [
+         "<work>",
+         "codex",
+         "<second>"
+        ]
+       }
+      ]
+     }
+    },
+    {
      "event": "thread_runtime_updated",
      "channel": "C_RTD_S3",
      "author": "U_RTD_ADMIN",
@@ -2791,6 +3543,31 @@
     "license_pool=[\"codex\"]"
    ],
    "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_S3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "thread": "1903000000.000900",
+      "door": "menu",
+      "source": "slack-settings",
+      "changed": [
+       {
+        "key": "runtime.license",
+        "from": [
+         "<work>",
+         "codex",
+         "<second>"
+        ],
+        "to": [
+         "<second>",
+         "codex"
+        ]
+       }
+      ]
+     }
+    },
     {
      "event": "thread_runtime_updated",
      "channel": "C_RTD_S3",
@@ -2823,6 +3600,30 @@
    ],
    "events": [
     {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_S3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "thread": "1903000000.000900",
+      "door": "menu",
+      "source": "slack-settings",
+      "changed": [
+       {
+        "key": "runtime.license",
+        "from": [
+         "<second>",
+         "codex"
+        ],
+        "to": [
+         "<second>",
+         "<work>"
+        ]
+       }
+      ]
+     }
+    },
+    {
      "event": "thread_runtime_updated",
      "channel": "C_RTD_S3",
      "author": "U_RTD_ADMIN",
@@ -2854,6 +3655,29 @@
    ],
    "events": [
     {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_S3",
+     "author": "U_RTD_ADMIN",
+     "slug": "rtd-s3",
+     "data": {
+      "thread": "1903000000.000900",
+      "door": "menu",
+      "source": "slack-settings",
+      "changed": [
+       {
+        "key": "runtime.license",
+        "from": [
+         "<second>",
+         "<work>"
+        ],
+        "to": [
+         "any"
+        ]
+       }
+      ]
+     }
+    },
+    {
      "event": "thread_runtime_updated",
      "channel": "C_RTD_S3",
      "author": "U_RTD_ADMIN",
@@ -2883,7 +3707,7 @@
    "events": [
     {
      "event": "channel_meta_changed",
-     "channel": "",
+     "channel": "C_RTD_S3",
      "author": "U_RTD_ADMIN",
      "slug": "rtd-s3",
      "data": {
@@ -2937,7 +3761,7 @@
    "events": [
     {
      "event": "channel_meta_changed",
-     "channel": "",
+     "channel": "C_RTD_S3",
      "author": "U_RTD_ADMIN",
      "slug": "rtd-s3",
      "data": {
@@ -2982,7 +3806,43 @@
     "engine=codex",
     "model=gpt-6.1-sol"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "D_RTD_P1",
+     "author": "U_RTD_MEMBER",
+     "slug": "rtd-p1",
+     "data": {
+      "thread": "1904.001",
+      "door": "command",
+      "source": "slack-shortcut",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "",
+        "to": "codex"
+       },
+       {
+        "key": "runtime.license",
+        "from": [],
+        "to": [
+         "codex"
+        ]
+       },
+       {
+        "key": "runtime.model",
+        "from": "",
+        "to": "gpt-6.1-sol"
+       },
+       {
+        "key": "runtime.effort",
+        "from": "",
+        "to": "low"
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [],
     "ephemerals": [],
@@ -3005,7 +3865,26 @@
     "engine=codex",
     "model=gpt-6.1-sol"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "D_RTD_P1",
+     "author": "U_RTD_MEMBER",
+     "slug": "rtd-p1",
+     "data": {
+      "thread": "1904.001",
+      "door": "command",
+      "source": "slack-shortcut",
+      "changed": [
+       {
+        "key": "runtime.effort",
+        "from": "low",
+        "to": "high"
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [],
     "ephemerals": [],
@@ -3033,7 +3912,26 @@
     "engine=codex",
     "model=gpt-6.1-sol"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "D_RTD_P1",
+     "author": "U_RTD_MEMBER",
+     "slug": "rtd-p1",
+     "data": {
+      "thread": "1904.001",
+      "door": "command",
+      "source": "slack-shortcut",
+      "changed": [
+       {
+        "key": "runtime.effort",
+        "from": "high",
+        "to": "medium"
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [],
     "ephemerals": [],
@@ -3061,7 +3959,26 @@
     "engine=codex",
     "model=gpt-6.1-sol"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "D_RTD_P1",
+     "author": "U_RTD_MEMBER",
+     "slug": "rtd-p1",
+     "data": {
+      "thread": "1904.001",
+      "door": "command",
+      "source": "slack-shortcut",
+      "changed": [
+       {
+        "key": "runtime.effort",
+        "from": "medium",
+        "to": "high"
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [],
     "ephemerals": [],
@@ -3083,7 +4000,45 @@
     "engine=claude",
     "model=claude-opus-5-5"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "D_RTD_P1",
+     "author": "U_RTD_MEMBER",
+     "slug": "rtd-p1",
+     "data": {
+      "thread": "1904.001",
+      "door": "command",
+      "source": "slack-shortcut",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "codex",
+        "to": "claude"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "codex"
+        ],
+        "to": [
+         "claude"
+        ]
+       },
+       {
+        "key": "runtime.model",
+        "from": "gpt-6.1-sol",
+        "to": "claude-opus-5-5"
+       },
+       {
+        "key": "runtime.effort",
+        "from": "high",
+        "to": ""
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [],
     "ephemerals": [],
@@ -3246,7 +4201,40 @@
     "effort=high",
     "engine=codex"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "D_RTD_P2",
+     "author": "U_RTD_MEMBER",
+     "slug": "rtd-p2",
+     "data": {
+      "thread": "1905.001",
+      "door": "menu",
+      "source": "harness-switch-card",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "claude",
+        "to": "codex"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "claude"
+        ],
+        "to": [
+         "codex"
+        ]
+       },
+       {
+        "key": "runtime.model",
+        "from": "claude-opus-5-5",
+        "to": ""
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [],
     "ephemerals": [],
@@ -3300,7 +4288,35 @@
     "effort=high",
     "engine=claude"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "D_RTD_P2",
+     "author": "U_RTD_MEMBER",
+     "slug": "rtd-p2",
+     "data": {
+      "thread": "1905.001",
+      "door": "command",
+      "source": "directive",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "codex",
+        "to": "claude"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "codex"
+        ],
+        "to": [
+         "claude"
+        ]
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [],
     "ephemerals": [],
@@ -3354,7 +4370,35 @@
     "effort=high",
     "engine=codex"
    ],
-   "events": [],
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "D_RTD_P2",
+     "author": "U_RTD_MEMBER",
+     "slug": "rtd-p2",
+     "data": {
+      "thread": "1905.001",
+      "door": "command",
+      "source": "directive",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "claude",
+        "to": "codex"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "claude"
+        ],
+        "to": [
+         "codex"
+        ]
+       }
+      ]
+     }
+    }
+   ],
    "slack": {
     "updates": [],
     "ephemerals": [],
@@ -3427,7 +4471,40 @@
     "effort=high",
     "engine=codex"
    ],
-   "events": []
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "teams:rtd-shared",
+     "author": "U_RTD_MEMBER",
+     "slug": "id-teams-rtd-shared",
+     "data": {
+      "thread": "rtd-thread",
+      "door": "menu",
+      "source": "harness-switch-card",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "claude",
+        "to": "codex"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "claude"
+        ],
+        "to": [
+         "codex"
+        ]
+       },
+       {
+        "key": "runtime.model",
+        "from": "claude-opus-5-5",
+        "to": ""
+       }
+      ]
+     }
+    }
+   ]
   },
   {
    "step": "Try again on Claude changes nothing",
@@ -3477,7 +4554,35 @@
     "effort=high",
     "engine=claude"
    ],
-   "events": []
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "teams:rtd-shared",
+     "author": "U_RTD_MEMBER",
+     "slug": "id-teams-rtd-shared",
+     "data": {
+      "thread": "rtd-thread",
+      "door": "command",
+      "source": "directive",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "codex",
+        "to": "claude"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "codex"
+        ],
+        "to": [
+         "claude"
+        ]
+       }
+      ]
+     }
+    }
+   ]
   },
   {
    "step": "directive: claude again, already pinned",
@@ -3561,7 +4666,42 @@
     "engine=codex",
     "license_pool=[\"<work>\",\"<second>\"]"
    ],
-   "events": []
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_F1",
+     "author": "U_RTD_MEMBER",
+     "slug": "rtd-f1",
+     "data": {
+      "thread": "1906.001",
+      "door": "menu",
+      "source": "harness-switch-card",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "claude",
+        "to": "codex"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "claude"
+        ],
+        "to": [
+         "codex",
+         "<work>",
+         "<second>"
+        ]
+       },
+       {
+        "key": "runtime.model",
+        "from": "claude-opus-5-5",
+        "to": ""
+       }
+      ]
+     }
+    }
+   ]
   },
   {
    "step": "switch pin onto a named license keeps what fits",
@@ -3578,7 +4718,32 @@
     "engine=<second>",
     "model=gpt-6.2-astra"
    ],
-   "events": []
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_F1",
+     "author": "U_RTD_MEMBER",
+     "slug": "rtd-f1",
+     "data": {
+      "thread": "1906.001",
+      "door": "menu",
+      "source": "harness-switch-card",
+      "changed": [
+       {
+        "key": "runtime.license",
+        "from": [
+         "codex",
+         "<work>",
+         "<second>"
+        ],
+        "to": [
+         "<second>"
+        ]
+       }
+      ]
+     }
+    }
+   ]
   },
   {
    "step": "switch pin onto Claude",
@@ -3594,7 +4759,40 @@
     "effort=low",
     "engine=claude"
    ],
-   "events": []
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_F1",
+     "author": "U_RTD_MEMBER",
+     "slug": "rtd-f1",
+     "data": {
+      "thread": "1906.001",
+      "door": "menu",
+      "source": "harness-switch-card",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "codex",
+        "to": "claude"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "<second>"
+        ],
+        "to": [
+         "claude"
+        ]
+       },
+       {
+        "key": "runtime.model",
+        "from": "gpt-6.2-astra",
+        "to": ""
+       }
+      ]
+     }
+    }
+   ]
   },
   {
    "step": "directive: codex takes the conversation's selection",
@@ -3620,7 +4818,36 @@
     "engine=<work>",
     "license_pool=[\"<second>\"]"
    ],
-   "events": []
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_F1",
+     "author": "U_RTD_MEMBER",
+     "slug": "rtd-f1",
+     "data": {
+      "thread": "1906.001",
+      "door": "command",
+      "source": "directive",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "claude",
+        "to": "codex"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "claude"
+        ],
+        "to": [
+         "<work>",
+         "<second>"
+        ]
+       }
+      ]
+     }
+    }
+   ]
   },
   {
    "step": "directive: codex again keeps the thread's own pin, model and effort",
@@ -3716,7 +4943,41 @@
     "effort=low",
     "engine=claude"
    ],
-   "events": []
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "C_RTD_F1",
+     "author": "U_RTD_MEMBER",
+     "slug": "rtd-f1",
+     "data": {
+      "thread": "1906.001",
+      "door": "command",
+      "source": "directive",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "codex",
+        "to": "claude"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "<work>",
+         "<second>"
+        ],
+        "to": [
+         "claude"
+        ]
+       },
+       {
+        "key": "runtime.model",
+        "from": "gpt-6.2-astra",
+        "to": ""
+       }
+      ]
+     }
+    }
+   ]
   },
   {
    "step": "no directive in the text",
@@ -3744,7 +5005,40 @@
     "effort=low",
     "engine=claude"
    ],
-   "events": []
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "D_RESUME_PINS_0",
+     "author": "U_RESUME_PINS",
+     "slug": "resume-pins-0",
+     "data": {
+      "thread": "1907.001",
+      "door": "command",
+      "source": "slack-resume",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "codex",
+        "to": "claude"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "codex"
+        ],
+        "to": [
+         "claude"
+        ]
+       },
+       {
+        "key": "runtime.model",
+        "from": "gpt-6.1-sol",
+        "to": ""
+       }
+      ]
+     }
+    }
+   ]
   },
   {
    "step": "a claude session into a thread pinned {\"engine\":\"claude\",\"model\":\"claude-opus-5-5\",\"effort\":\"high\"}",
@@ -3763,7 +5057,40 @@
     "effort=high",
     "engine=codex"
    ],
-   "events": []
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "D_RESUME_PINS_2",
+     "author": "U_RESUME_PINS",
+     "slug": "resume-pins-2",
+     "data": {
+      "thread": "1907.001",
+      "door": "command",
+      "source": "slack-resume",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "claude",
+        "to": "codex"
+       },
+       {
+        "key": "runtime.license",
+        "from": [
+         "claude"
+        ],
+        "to": [
+         "codex"
+        ]
+       },
+       {
+        "key": "runtime.model",
+        "from": "claude-opus-5-5",
+        "to": ""
+       }
+      ]
+     }
+    }
+   ]
   },
   {
    "step": "a codex session into a thread pinned {\"engine\":\"\",\"model\":\"\",\"effort\":\"\"}",
@@ -3771,7 +5098,33 @@
    "thread": [
     "engine=codex"
    ],
-   "events": []
+   "events": [
+    {
+     "event": "thread_setting_changed",
+     "channel": "D_RESUME_PINS_3",
+     "author": "U_RESUME_PINS",
+     "slug": "resume-pins-3",
+     "data": {
+      "thread": "1907.001",
+      "door": "command",
+      "source": "slack-resume",
+      "changed": [
+       {
+        "key": "runtime.harness",
+        "from": "",
+        "to": "codex"
+       },
+       {
+        "key": "runtime.license",
+        "from": [],
+        "to": [
+         "codex"
+        ]
+       }
+      ]
+     }
+    }
+   ]
   }
  ]
 }

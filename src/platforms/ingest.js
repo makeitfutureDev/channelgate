@@ -314,7 +314,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
           await assertEngineSelectable(harnessChoice.engine, { meta });
           const refusal = channelEngineRefusal(meta, harnessChoice.engine);
           if (refusal) { await reply(refusal); return { command: true }; }
-          await pinHarnessChoice({ slug: entry.slug, threadKey: sessionKey, engine: harnessChoice.engine, meta: effectiveMeta(meta) });
+          await pinHarnessChoice({ slug: entry.slug, threadKey: sessionKey, engine: harnessChoice.engine, meta: effectiveMeta(meta), actor: message.userId, channelId: message.conversationId });
         } catch (error) {
           await reply(error.message);
           return { command: true };
@@ -340,6 +340,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         let directive;
         try {
           directive = await applyEngineDirective({ text: message.text, slug: entry.slug, threadKey: sessionKey, meta: effectiveMeta(meta),
+            actor: message.userId, channelId: message.conversationId,
             validate: async engine => {
               await assertEngineSelectable(engine, { meta });
               const refusal = channelEngineRefusal(meta, engine);
