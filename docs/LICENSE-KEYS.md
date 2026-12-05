@@ -178,15 +178,30 @@ unreachable in both directions: it can neither raise nor lower a tier — but th
 platform's answer failed signature verification, not that the platform is unreachable.
 
 The cached license is only a copy of a signed answer, so it is checked against the license
-public key every time it is read. A cached license that does not verify (edited, or written into
-the database by hand) grants nothing: the no-key limits apply, the License card shows an error
-banner that says the cached license failed its signature check, and *Verify now* replaces it.
+public key every time it is read. The signature covers the license itself, not the time this
+gateway verified it, which is stamped locally. A cached license whose signature does not verify
+(the license edited, or written into the database by hand) grants nothing: the no-key limits
+apply, the License card shows an error banner that says the cached license failed its signature
+check, and *Verify now* replaces it. A cached license that says it was verified later than the
+current license time is refused the same way, with its own banner, so a restored row cannot keep
+itself inside the grace window. A verification made while the system clock ran ahead is
+therefore ignored once the clock is corrected, until the next check (*Verify now* at once). Only
+a platform-signed answer time could protect the verification time fully; the platform's answer
+carries none today.
 
 Every date in this table — a license's `expiresAt`, the 14-day grace window and the month
 boundary after it — is judged against the later of the system clock and the latest time this
-deployment has seen. That time is kept in the database and also raised by the `issuedAt` of a
-verified answer, so setting the system clock back does not keep an expired license or a lapsed
-grace window alive. A system clock more than a day behind it is logged.
+deployment has seen. That time is kept in the database (`license_clock_high_water` in `_meta`)
+and also raised by the `issuedAt` of a verified answer, so setting the system clock back does not
+keep an expired license or a lapsed grace window alive. A system clock more than a day behind it
+is logged.
+
+That latest time is never lowered, so a system clock that jumps more than a day ahead of it (a
+bad hardware clock after a reboot, a virtual machine restored with a wrong clock) is used while
+it lasts but only remembered once it has kept running for a full day of gateway uptime; a clock
+that is corrected sooner leaves no trace. If a wrong clock did hold for a day and expired the
+license, the log says the system clock is more than a day behind; stop the gateway, delete the
+`license_clock_high_water` row from the `_meta` table of `gateway.db`, and start it again.
 
 A rejected offline payload is named, never blamed on the network. The banner and the card's
 *Offline payload* line say whether it failed against the configured

@@ -14,7 +14,11 @@ stricter; key verification, the limits, the usage report and the admission stage
 - **The cached license is re-verified on every read** against the license public key (and its
   installation/key binding), memoized per stored bytes and public key. A row that does not verify
   resolves to the no-key limits (`grace` with reason "cached license failed signature
-  verification" and an error banner), and is logged once per distinct row.
+  verification" and an error banner), and is logged once per distinct row. The signature covers
+  the license, not the locally stamped `verifiedAt`, so a row whose `verifiedAt` is more than five
+  minutes after licence time is refused the same way (reason "cached license verification time is
+  in the future", its own banner, one log line); fully protecting that time needs a
+  platform-signed answer time, which the platform contract does not carry.
 - **The platform URL** the key is sent to must be `https://`, or `http://` to a loopback host
   (`localhost`, `127.0.0.1`, `[::1]`), with no credentials, query or fragment
   (`platformUrlProblem` in `src/ee/tiers.js`). `PUT /api/settings` refuses another one with a
@@ -28,7 +32,12 @@ stricter; key verification, the limits, the usage report and the admission stage
   once from a verified answer's signed `issuedAt`). Expiry, the grace window and its month
   fallback are judged against it, and verification times are stamped with it, so setting the
   clock back cannot revive an expired license or a lapsed grace window. A system clock more than a
-  day behind the mark is logged once per episode. The usage ledger's month is not changed here.
+  day behind the mark is logged once per episode, naming the recovery. The mark is never lowered,
+  so a system clock more than a day AHEAD of it is used but held, not remembered, until it has kept
+  pace with the process's monotonic clock for a day of uptime (a correction or another jump starts
+  over); a brief forward excursion therefore leaves no trace. A wrong clock that held for a day is
+  recovered by stopping the gateway and deleting `license_clock_high_water` from `_meta`. The usage
+  ledger's month is not changed here.
 Platform scope and harness scope: independent of both (the license gate runs before any chat
 reply and any engine).
 → TEST-PLAN: The license state cannot be talked back into a tier it does not hold.

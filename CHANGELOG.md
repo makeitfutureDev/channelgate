@@ -10,9 +10,12 @@
     the rest of that month. The cached license is now deleted with the refusal, and only a new
     valid signed answer or a different key ends it.
   - The cached license is checked against the license public key every time it is read. A cache
-    row that was edited or written by hand grants nothing: the no-key limits apply, the License
-    card shows an error banner ("The cached license … failed its signature check") and the log has
-    one line about it.
+    row whose license was edited or written by hand grants nothing: the no-key limits apply, the
+    License card shows an error banner ("The cached license … failed its signature check") and the
+    log has one line about it. The signature covers the license, not the local verification time,
+    so a row that says it was verified later than the current time is refused too (its own
+    banner); a check made while the system clock ran ahead is ignored once the clock is corrected,
+    until the next check.
   - The **platform URL** must be `https://` (plain `http://` only to `localhost`, `127.0.0.1` or
     `[::1]`), with no user name, password, query or fragment, because the license key is sent to
     it. Saving another one is refused with that sentence; one that arrives through
@@ -22,7 +25,10 @@
   - License dates (expiry, the 14-day grace window, the month fallback) are judged against the
     later of the system clock and the latest time the gateway has seen (kept in the database, and
     raised by the platform's signed `issuedAt`). Setting the clock back no longer keeps an expired
-    license valid; a clock more than a day behind is logged.
+    license valid; a clock more than a day behind is logged. A system clock more than a day ahead
+    of that time is only remembered after it has run for a day of uptime, so a brief jump forward
+    leaves no trace; if a wrong clock did hold that long, stop the gateway and delete the
+    `license_clock_high_water` row from `_meta` (docs/LICENSE-KEYS.md).
 - Contributors: `npm run test:security-coverage` has a `license-state` area over
   `src/ee/license.js`, `tiers.js`, `license-diagnostics.ts` and `license-public-key.js`.
 - Changed: one rule on every door for what a conversation or a thread runs on (harness,

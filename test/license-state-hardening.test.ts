@@ -22,7 +22,7 @@ const load = (name: string) => import(name);
 const { makeTestLicense } = await load("./helpers.js");
 const {
   verifyLicense, getLicenseStatus, getEffectiveLimits, readCache, readRefusal, resetLicenseAnnouncements, sha256Hex, licenseNow,
-  setLicenseKey, CACHED_LICENSE_REJECTED, licenseEvents, startLicenseVerification, stopLicenseVerification,
+  setLicenseKey, CACHED_LICENSE_REJECTED, CACHED_LICENSE_FROM_THE_FUTURE, resetLicenseClock, licenseEvents, startLicenseVerification, stopLicenseVerification,
 } = await load("../src/ee/license.js");
 const { NO_KEY_LIMITS, DEFAULT_PLATFORM_URL, platformUrlProblem, platformBaseUrl, configuredPlatformUrl, signupUrl } = await load("../src/ee/tiers.js");
 const { saveSettings } = await load("../src/config/settings.js");
@@ -207,6 +207,39 @@ test("a cache row verified against one public key is checked again when the publ
   assert.deepEqual(getEffectiveLimits(), UNLIMITED);
 });
 
+test("a genuine row restored with a verification time in the future grants nothing, even offline a year later", async () => {
+  networkMode();
+  const license = await verifiedEnterprise();
+  await verifyLicense({ fetchImpl: reply(403) });
+  assert.equal(getLicenseStatus().state, "revoked");
+  // Someone with write access to gateway.db restores the genuine signed row with an unsigned,
+  // far-future verifiedAt, drops the refusal, and keeps the platform out of reach.
+  const keyHash = sha256Hex(KEY);
+  const row = (verifiedAt: string) => JSON.stringify({ license, signature: signTestLicense(license), verifiedAt, keyHash });
+  metaSet("license_cache", row("2100-01-01T00:00:00.000Z"));
+  metaSet("license_refusal", "");
+  metaSet("license_last_check", JSON.stringify({ outcome: "unreachable", at: new Date().toISOString(), detail: "platform unreachable", keyHash }));
+  const warnings = captureWarnings();
+  try {
+    await verifyLicense({ fetchImpl: unreachable });
+    for (const at of [Date.now(), Date.now() + 365 * 24 * 60 * 60 * 1000]) {
+      const status = getLicenseStatus(at);
+      assert.equal(status.state, "grace");
+      assert.equal(status.tier, "none");
+      assert.equal(status.features.composioSdk, false);
+      assert.equal(status.reason, CACHED_LICENSE_FROM_THE_FUTURE);
+      assert.equal(status.banner.level, "error");
+      assert.match(status.banner.text, /verified later than the current time/);
+      assert.deepEqual(getEffectiveLimits(at), NO_KEY_LIMITS);
+    }
+  } finally { warnings.restore(); }
+  assert.equal(warnings.lines.filter((line) => line.includes("says it was verified at")).length, 1, "logged once per distinct row");
+  // A verification time a minute ahead (the batched mark between processes) is still accepted.
+  metaSet("license_cache", row(new Date(Date.now() + 60_000).toISOString()));
+  assert.equal(getLicenseStatus().state, "grace");
+  assert.deepEqual(getEffectiveLimits(), UNLIMITED);
+});
+
 // ── 3. The platform URL ─────────────────────────────────────────────────────────────────────
 
 test("the platform URL is https, or http only to loopback", () => {
@@ -359,4 +392,80 @@ test("a signed issuedAt raises the mark, and a clock more than a day behind it i
   // A verification made while the clock is behind is stamped with the later time.
   await verifiedEnterprise({ issuedAt: new Date(issuedAt).toISOString() });
   assert.ok(Date.parse(getLicenseStatus().verifiedAt) >= issuedAt);
+});
+
+// A forward excursion of the system clock must not be remembered for good: the mark is never
+// lowered, so remembering it would expire every licence permanently.
+test("a system clock that ran years ahead for a moment is used but not remembered", async () => {
+  networkMode();
+  metaSet("license_clock_high_water", "");
+  resetLicenseClock();
+  const base = licenseNow();
+  const markBefore = Number(metaGet("license_clock_high_water"));
+  const license = await verifiedEnterprise({ expiresAt: new Date(base + 365 * DAY).toISOString() });
+  const realNow = Date.now;
+  const warnings = captureWarnings();
+  try {
+    Date.now = () => realNow() + 3 * 365 * DAY;
+    assert.ok(licenseNow() >= base + 3 * 365 * DAY - DAY, "licence time is never behind the system clock");
+    assert.equal(getLicenseStatus().state, "expired", "while the clock is ahead, the licence is judged against it");
+  } finally {
+    Date.now = realNow;
+    warnings.restore();
+  }
+  assert.ok(warnings.lines.some((line) => line.includes("only remembered once it has held")));
+  assert.ok(Number(metaGet("license_clock_high_water")) < base + DAY, "the excursion was not written into the mark");
+  assert.ok(Number(metaGet("license_clock_high_water")) >= markBefore);
+  assert.ok(licenseNow() < base + DAY);
+  // The clock is corrected: a fresh valid signed answer restores the licence.
+  await verifyLicense({ fetchImpl: signedAnswer(license) });
+  assert.equal(getLicenseStatus().state, "valid");
+  assert.deepEqual(getEffectiveLimits(), UNLIMITED);
+});
+
+test("a clock that holds far ahead for a day of uptime is remembered, and deleting the mark recovers", async () => {
+  networkMode();
+  metaSet("license_clock_high_water", "");
+  let mono = 0;
+  resetLicenseClock({ monotonic: () => mono });
+  const base = licenseNow();
+  const license = await verifiedEnterprise({ expiresAt: new Date(base + 365 * DAY).toISOString() });
+  const realNow = Date.now;
+  let wall = base + 3 * 365 * DAY;
+  const stored = () => Number(metaGet("license_clock_high_water"));
+  const warnings = captureWarnings();
+  try {
+    Date.now = () => wall;
+    licenseNow();
+    mono += 12 * 60 * 60 * 1000; wall += 12 * 60 * 60 * 1000;
+    licenseNow();
+    assert.ok(stored() < base + DAY, "half a day is not enough");
+    // The wall clock jumps again (it no longer keeps pace with the monotonic clock): start over.
+    mono += 60_000; wall += DAY;
+    licenseNow();
+    mono += 23 * 60 * 60 * 1000; wall += 23 * 60 * 60 * 1000;
+    licenseNow();
+    assert.ok(stored() < base + DAY, "the day is counted from the last jump");
+    mono += 60 * 60 * 1000; wall += 60 * 60 * 1000;
+    licenseNow();
+    assert.equal(stored(), wall, "a clock that kept pace for a day of uptime is the latest time seen");
+  } finally {
+    Date.now = realNow;
+    warnings.restore();
+  }
+  assert.ok(warnings.lines.some((line) => line.includes("has held more than a day ahead")));
+  // The clock is put right afterwards: the remembered time stays, so the licence reads expired.
+  const behind = captureWarnings();
+  try {
+    resetLicenseClock({ monotonic: () => mono });
+    await verifyLicense({ fetchImpl: signedAnswer(license) });
+    assert.equal(getLicenseStatus().state, "expired");
+  } finally { behind.restore(); }
+  assert.ok(behind.lines.some((line) => line.includes("delete the license_clock_high_water row")), "the log line names the recovery");
+  // The documented recovery: stop the gateway (the in-process memory goes), delete the row.
+  metaSet("license_clock_high_water", "");
+  resetLicenseClock();
+  await verifyLicense({ fetchImpl: signedAnswer(license) });
+  assert.equal(getLicenseStatus().state, "valid");
+  assert.ok(stored() < base + DAY);
 });

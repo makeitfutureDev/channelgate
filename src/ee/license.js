@@ -51,10 +51,12 @@
 //
 // Two more rules keep the cached state honest:
 //  - The cached licence is re-verified against the public key on every read (memoized per stored
-//    bytes), so a row written into gateway.db by hand grants nothing.
+//    bytes), so a row written into gateway.db by hand grants nothing; a row whose (unsigned)
+//    verifiedAt is later than licence time is refused too.
 //  - Every date judgement (expiry, the grace window, the month fallback) uses licenseNow(): the
 //    later of the system clock and a persisted high-water mark of the latest time this install
-//    has seen, so setting the clock back cannot revive an expired licence or a lapsed grace.
+//    has seen, so setting the clock back cannot revive an expired licence or a lapsed grace. A
+//    jump of the system clock far ahead is only remembered once it has held (see the clock).
 // `expired` drops immediately for the same reason from the other direction: a licence that ran out
 // on its own terms is not a deployment that lost contact, and the term it was sold for is a date
 // the operator has known in advance.
@@ -263,10 +265,13 @@ export function readCache(now = Date.now()) {
   return readCacheVerdict(now).cache;
 }
 
-// The cached licence, re-checked: `{ cache }` when it may be used, `{ cache: null, rejected: true }`
-// when a stored licence for this key does not verify against the public key (or names another
-// installation or key). The cache is only a copy of a signed answer; trusting it without the
-// signature would let anyone who can write gateway.db grant themselves a tier.
+// The cached licence, re-checked: `{ cache }` when it may be used, `{ cache: null, rejected }`
+// with the reason when a stored licence for this key does not verify against the public key (or
+// names another installation or key), or claims to have been verified later than `now`. The cache
+// is only a copy of a signed answer; trusting it without the signature would let anyone who can
+// write gateway.db grant themselves a tier. The signature covers the licence, not `verifiedAt` —
+// that is stamped locally — so a verification time in the future is refused too: it would keep a
+// restored row inside the grace window for as long as the date is ahead.
 function readCacheVerdict(now = Date.now()) {
   const offline = offlineLicense(now);
   if (offline) return { cache: offline, rejected: false };
@@ -279,8 +284,25 @@ function readCacheVerdict(now = Date.now()) {
     cache = null;
   }
   if (!cache || !cache.license || !cache.verifiedAt || cache.keyHash !== currentKeyHash()) return { cache: null, rejected: false };
-  if (!cachedSignatureHolds(raw, cache) || licenseBindingProblem(cache.license)) return { cache: null, rejected: true };
+  if (!cachedSignatureHolds(raw, cache) || licenseBindingProblem(cache.license)) return { cache: null, rejected: CACHED_LICENSE_REJECTED };
+  if (cachedVerificationAhead(raw, cache, now)) return { cache: null, rejected: CACHED_LICENSE_FROM_THE_FUTURE };
   return { cache, rejected: false };
+}
+
+// How far a cached `verifiedAt` may sit ahead of licence time before it is refused. The daemon and
+// the MCP processes share one host clock and one stored mark; this only absorbs the up-to-a-minute
+// lag of the batched mark between them.
+const VERIFIED_AT_TOLERANCE_MS = 5 * 60 * 1000;
+let futureRowWarned = "";
+
+function cachedVerificationAhead(raw, cache, now) {
+  const at = Date.parse(cache.verifiedAt);
+  if (Number.isFinite(at) && at <= now + VERIFIED_AT_TOLERANCE_MS) return false;
+  if (futureRowWarned !== raw) {
+    futureRowWarned = raw;
+    console.warn(`[license] the cached license in the database says it was verified at ${cache.verifiedAt}, later than the current license time (${new Date(now).toISOString()}) — ignoring it; the no-key limits apply until the platform verifies the key again`);
+  }
+  return true;
 }
 
 // Verifying an Ed25519 signature on every turn's admission would be wasteful, so the verdict is
@@ -304,8 +326,9 @@ function cachedSignatureHolds(raw, cache) {
   return ok;
 }
 
-// The reason a resolution carries when the stored licence was rejected on read.
+// The reasons a resolution carries when the stored licence was rejected on read.
 export const CACHED_LICENSE_REJECTED = "cached license failed signature verification";
+export const CACHED_LICENSE_FROM_THE_FUTURE = "cached license verification time is in the future";
 
 export function readLastCheck(now = Date.now()) {
   if (offlineLicense(now)) return { outcome: "verified", at: new Date(now).toISOString(), detail: "offline payload", keyHash: "" };
@@ -390,10 +413,28 @@ export function licenseBindingProblem(license, { key = getLicenseKey(), installa
 // clock, and from the platform's signed `issuedAt` — and judges every date against the later of
 // the two. The mark lives in `_meta`, so it survives a restart; writes are batched to one a minute.
 // A system clock more than a day behind the mark is logged once per episode.
+//
+// The mark is never lowered, so the system clock must not be able to fling it into the future: a
+// clock that ran years ahead for a few minutes (a bad RTC or NTP after a reboot, a VM restored with
+// a wrong clock) would otherwise expire every licence for good. A system clock MORE than a day
+// ahead of the mark is therefore used as it is (licence time is never behind the system clock) but
+// only remembered once it has held: the wall clock kept advancing with this process's monotonic
+// clock for a full day of uptime. A clock that is corrected, or jumps again, in the meantime is
+// forgotten. This weakens nothing: the mark only lags after a gap the clock could already have been
+// set back across while the gateway was stopped, and a clock set back stays judged against it.
+// The hourly verification reads the clock, so a running gateway never sees a legitimate day-long
+// step. If a wrong clock did hold for a day, the recovery is to stop the gateway and delete the
+// `license_clock_high_water` row from `_meta` (docs/LICENSE-KEYS.md).
 const CLOCK_MARK_STEP_MS = 60 * 1000;
 const CLOCK_BEHIND_WARN_MS = 24 * 60 * 60 * 1000;
+const CLOCK_JUMP_MS = 24 * 60 * 60 * 1000; // a step further ahead than this is held, not remembered
+const CLOCK_JUMP_CONFIRM_MS = 24 * 60 * 60 * 1000; // …until it has kept pace for a day of uptime
+const CLOCK_JUMP_DRIFT_MS = 5 * 60 * 1000; // how far wall and monotonic time may disagree meanwhile
 let processClockMark = 0;
 let clockBehindWarned = false;
+let heldJump = null; // { wall, mono }: the first sighting of a system clock far ahead of the mark
+const processUptimeNow = () => performance.now();
+let monotonicNow = processUptimeNow;
 
 function storedClockMark() {
   try {
@@ -422,24 +463,60 @@ function observeSignedTime(license) {
   if (Number.isFinite(issuedAt)) raiseClockMark(issuedAt);
 }
 
+// One reading of the system clock against the mark: remember it, hold it, or confirm a held jump.
+function observeSystemClock(real, mark) {
+  if (real <= mark) {
+    heldJump = null;
+    return;
+  }
+  // A first mark (a new install, or one upgraded from before the mark existed) has nothing to be
+  // ahead of; an ordinary reading is within a day of it.
+  if (mark === 0 || real <= mark + CLOCK_JUMP_MS) {
+    heldJump = null;
+    raiseClockMark(real, { step: CLOCK_MARK_STEP_MS });
+    return;
+  }
+  const mono = monotonicNow();
+  if (heldJump && Math.abs(real - heldJump.wall - (mono - heldJump.mono)) <= CLOCK_JUMP_DRIFT_MS) {
+    if (mono - heldJump.mono < CLOCK_JUMP_CONFIRM_MS) return;
+    console.warn(`[license] the system clock (${new Date(real).toISOString()}) has held more than a day ahead of the latest time this gateway had seen (${new Date(mark).toISOString()}) for a day of uptime; it is now the latest time seen`);
+    heldJump = null;
+    raiseClockMark(real);
+    return;
+  }
+  if (!heldJump) {
+    console.warn(`[license] the system clock (${new Date(real).toISOString()}) is more than a day ahead of the latest time this gateway has seen (${new Date(mark).toISOString()}); license dates use it, but it is only remembered once it has held for a day of uptime`);
+  }
+  heldJump = { wall: real, mono };
+}
+
 // The time every licence judgement uses: the later of `clock` (the caller's "now", by default the
-// system clock) and the high-water mark. Only the REAL system clock raises the mark; a caller's
-// clock only takes part in the max, so a test's future date is not remembered as a time seen.
-// Exported for the usage ledger, whose month must not be movable by the clock either.
+// system clock), the system clock and the high-water mark. Only the REAL system clock raises the
+// mark; a caller's clock only takes part in the max, so a test's future date is not remembered as a
+// time seen. Exported for the usage ledger, whose month must not be movable by the clock either.
 export function licenseNow(clock = Date.now()) {
   const real = Date.now();
   const mark = Math.max(storedClockMark(), processClockMark);
   if (real + CLOCK_BEHIND_WARN_MS < mark) {
     if (!clockBehindWarned) {
       clockBehindWarned = true;
-      console.warn(`[license] the system clock (${new Date(real).toISOString()}) is more than a day behind the latest time this gateway has seen (${new Date(mark).toISOString()}); license dates are judged against the later time`);
+      console.warn(`[license] the system clock (${new Date(real).toISOString()}) is more than a day behind the latest time this gateway has seen (${new Date(mark).toISOString()}); license dates are judged against the later time. If that later time is wrong (the clock once ran ahead for a day or more), stop the gateway and delete the license_clock_high_water row from the _meta table of gateway.db`);
     }
   } else {
     clockBehindWarned = false;
   }
-  if (real > mark) raiseClockMark(real, { step: CLOCK_MARK_STEP_MS });
+  observeSystemClock(real, mark);
   const requested = Number(clock);
   return Math.max(Number.isFinite(requested) ? requested : real, real, mark);
+}
+
+// Test seam: forget the clock's in-process memory, as a restart would, and optionally replace the
+// monotonic source a held jump is measured with.
+export function resetLicenseClock({ monotonic = processUptimeNow } = {}) {
+  processClockMark = 0;
+  clockBehindWarned = false;
+  heldJump = null;
+  monotonicNow = monotonic;
 }
 
 // ── The state machine ─────────────────────────────────────────────────────────────────────────
@@ -475,8 +552,9 @@ function cachedLicenseExpired(cache, now) {
 // `refusal` (from readRefusal()) is the platform's last positive invalid/revoked answer; it holds
 // whatever an unreachable check said after it. A check that VERIFIES deletes it in the same
 // transaction (verifyLicense), so a refusal next to a verified last check means the records were
-// edited, and the refusal wins. `cacheRejected` says a stored licence was there but failed its
-// signature check, so the reason names that instead of an outage.
+// edited, and the refusal wins. `cacheRejected` says a stored licence was there but was refused on
+// read (true, or the reason: CACHED_LICENSE_REJECTED / CACHED_LICENSE_FROM_THE_FUTURE), so the
+// reason names that instead of an outage.
 export function resolveLicenseState({ keyPresent, cache, lastCheck, now = Date.now(), offlineRejection = null, refusal = null, cacheRejected = false } = {}) {
   if (!keyPresent) {
     if (offlineRejection) return payloadRejected(offlineRejection);
@@ -534,7 +612,7 @@ export function resolveLicenseState({ keyPresent, cache, lastCheck, now = Date.n
   // proxy outage is not a lockout; the banner says the check has not landed yet.
   if (!haveCache) {
     if (offlineRejection) return payloadRejected(offlineRejection);
-    return { state: "grace", limits: NO_KEY_LIMITS, license: null, verifiedAt: "", reason: cacheRejected ? CACHED_LICENSE_REJECTED : lastCheck?.detail || "never verified" };
+    return { state: "grace", limits: NO_KEY_LIMITS, license: null, verifiedAt: "", reason: cacheRejected ? (typeof cacheRejected === "string" ? cacheRejected : CACHED_LICENSE_REJECTED) : lastCheck?.detail || "never verified" };
   }
 
   const lastTier = normalizeLimits(cache.license.limits, cache.license.tier);
@@ -655,6 +733,9 @@ export function bannerFor(r) {
     case "grace":
       if (r.reason === CACHED_LICENSE_REJECTED) {
         return { level: "error", text: "The cached license in this gateway's database failed its signature check, so it was ignored. The no-key limits apply until the ChannelGate platform verifies the key again." };
+      }
+      if (r.reason === CACHED_LICENSE_FROM_THE_FUTURE) {
+        return { level: "error", text: "The cached license in this gateway's database says it was verified later than the current time, so it was ignored. The no-key limits apply until the ChannelGate platform verifies the key again." };
       }
       return rejectedAnswerGraceBanner(r.reason, Boolean(r.license)) || {
         level: "warn",

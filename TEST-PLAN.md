@@ -24,7 +24,15 @@ npm run test:security-coverage   # the license-state area
   and saves nothing; the licence clock never runs behind the system clock, is persisted, and is
   not raised by a supplied clock; a clock two days back still reads an expired license as
   `expired` and a lapsed grace as `expired_grace`; a signed `issuedAt` raises the mark and a clock
-  more than a day behind it is logged once; boot verification and the no-key and listener edges.
+  more than a day behind it is logged once; boot verification and the no-key and listener edges;
+  a genuine row restored after a revocation with `verifiedAt` 2100 and the platform unreachable
+  grants nothing now and a year later (reason "cached license verification time is in the
+  future", one log line) while a `verifiedAt` a minute ahead is accepted; a system clock three
+  years ahead for a moment expires the license while it lasts, is not written into the mark, and
+  a fresh signed answer after the correction is `valid`; a clock held far ahead is remembered only
+  after a full day of monotonic uptime (a further jump restarts the day), then reads `expired`
+  after the correction with a log line naming `license_clock_high_water`, and deleting that row
+  after a restart restores `valid`.
 - [x] `test/composio-entitlement.test.js`, `test/update-entitlement.test.js`,
   `test/cost-history.test.js`: their fixtures moved to future dates, because a supplied clock
   before the latest time seen now reads as that time.
@@ -49,7 +57,19 @@ engine starts and neither Claude nor Codex can affect it). None executed yet.
   until a staging platform is available; not a pass.
 - [ ] Clock behind (staging key pair, no platform): with an offline payload expiring in one day,
   raise `license_clock_high_water` in `_meta` to two days ahead and restart. Pass: the card shows
-  `expired`, and the journal has the "more than a day behind" line.
+  `expired`, and the journal has the "more than a day behind" line naming
+  `license_clock_high_water`. Stop the gateway, delete that row, start it. Pass: the card is
+  `valid` again.
+- [ ] Clock ahead for a moment (staging key pair, no platform; the testing host's clock may be
+  changed): with the same payload, set the system clock a year ahead, open the License card
+  (`expired`, and the journal has the "only remembered once it has held" line), set the clock
+  right again and reload. Pass: the card is `valid` and `license_clock_high_water` is not a year
+  ahead.
+- [ ] Future verification time (staging key pair, no platform; a test key configured): write a
+  `license_cache` row in `_meta` holding an Enterprise license signed with the staging key, the
+  key's hash and `verifiedAt` 2100, and a `license_last_check` row with outcome `unreachable`.
+  Pass: the License card shows the error banner "…says it was verified later than the current
+  time…" and the no-key limits; with `verifiedAt` set to now instead it shows `grace`.
 - QA registry: the cases for this entry are NOT yet in the registry. The 0.7.3 modularity
   programme works without registry or live-gateway access, so they are owed at the programme's
   landing step.
