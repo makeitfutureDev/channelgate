@@ -1,6 +1,9 @@
 // The voice agent's door to the settings layer (../settings/): `read_settings` and
-// `change_setting`, for the thread a call is in. Today those are what the thread runs on:
-// harness, license, model and effort. Only the Gemini voice has tools; GPT-Live has none, so a
+// `change_setting`, for the thread a call is in and for the default of the conversation it is in
+// (`scope`: thread or conversation; at the top level of a conversation, where no thread is open,
+// only the conversation's default). Today those are what a thread or a conversation runs on:
+// harness, license, model and effort. Who may change either is the layer's one rule, the same
+// on every door. Only the Gemini voice has tools; GPT-Live has none, so a
 // caller's request there goes to the channel agent as a task, whose own `change_setting` tool
 // (src/mcp/tools/settings.ts) changes the thread.
 //
@@ -54,6 +57,7 @@ interface HeldSetting {
   plan: PreparedChange;
   /** The exact binding the plan was prepared in: a call that moved holds another object. */
   bound: VoiceBinding;
+  scope: VoiceScope;
   asked: string;
   ms: number;
   /** The last line the transcript held when the plan was prepared (null when it was empty), and how long it was. */
@@ -74,32 +78,39 @@ export interface VoiceSettingsOptions {
 export const SETTING_PLAN_TTL_MS = 2 * 60_000;
 const MAX_ANSWERS_PER_CALL = 40;
 const NOT_IN_CONVERSATION = "The call is not in a conversation yet. Switch to one first (list_conversations, then switch_conversation).";
-const TOP_LEVEL = "The call is at the top level of this conversation, where no thread is open. By voice only one thread's settings can be read or changed: open a thread first, or send a first request. The conversation's default is not changed by voice.";
+const TOP_LEVEL = "The call is at the top level of this conversation, where no thread is open, so there is no thread whose settings could be read or changed. Here the conversation's default can be (scope conversation). For one thread's own settings, open that thread first, or send a first request.";
 const NO_ACCESS = "You no longer have access to this conversation.";
 const NOT_HEARD = "I did not hear the caller say yes. Nothing was changed. Ask them again, wait for their answer, then call change_setting again with the same setting and value.";
 const NOT_A_YES = `The caller did not say yes, so nothing was changed. The gateway acts only on a plain yes in the caller's own words (for example: ${SPOKEN_YES_EXAMPLES}), with nothing else in the answer. If they still want the change, call change_setting again with what they asked for, and ask them to answer with just a yes.`;
 const EXPIRED = "That change was no longer waiting for an answer (the call moved, something else happened in between, or two minutes passed). Nothing was changed.";
 
-/** The settings a caller can change by voice: every thread setting whose voice door is not shut. */
-export function voiceSettingKeys(registry: SettingsRegistry = SETTINGS): string[] {
+type VoiceScope = "thread" | "channel";
+/** The scope as the voice names it: the layer's `channel` is "conversation" to a caller. */
+const SCOPE_WORDS: Record<VoiceScope, string> = { thread: "thread", channel: "conversation" };
+/** The settings a caller can change by voice at a scope: every one whose voice door is not shut there. */
+export function voiceSettingKeys(registry: SettingsRegistry = SETTINGS, scope: VoiceScope | null = null): string[] {
   const door = { door: "voice" } as DoorContext;
-  return registry.all().filter((definition) => definition.scopes.includes("thread")
-    && !("excluded" in Object(doorRuleOf(definition, door, { scope: "thread", from: "", to: "" })))).map((definition) => definition.key);
+  const open = (definition: ReturnType<SettingsRegistry["all"]>[number], at: VoiceScope): boolean => definition.scopes.includes(at)
+    && !("excluded" in Object(doorRuleOf(definition, door, { scope: at, from: "", to: "" })));
+  return registry.all().filter((definition) => (scope ? open(definition, scope) : open(definition, "thread") || open(definition, "channel"))).map((definition) => definition.key);
 }
 
-export const VOICE_SETTINGS_RULE = "What the current thread runs on (its harness, meaning Claude Code or Codex, its license, model and effort) is read with read_settings and changed with change_setting, never through run_task. change_setting changes nothing on its first call: it answers with a sentence that says what would change. Say that sentence to the caller, wait until they have answered, and only after they said yes call change_setting again with the same setting and value. Never make the second call before the caller answered, and never say a setting changed unless the tool returned changed:true. By voice only these settings of the one thread the call is in can be changed: not the conversation's default, and not its mode, Auto or network.";
+export const VOICE_SETTINGS_RULE = "What the current thread runs on (its harness, meaning Claude Code or Codex, its license, model and effort) is read with read_settings and changed with change_setting, never through run_task. The same two tools read and change the DEFAULT of the conversation the call is in (scope conversation): what every thread there runs on unless it has a choice of its own. Use scope conversation only when the caller asked for the conversation, the channel or the default, and always at the top level of a conversation, where no thread is open; otherwise the change is for the thread. change_setting changes nothing on its first call: it answers with a sentence that says what would change. Say that sentence to the caller, wait until they have answered, and only after they said yes call change_setting again with the same scope, setting and value. Never make the second call before the caller answered, and never say a setting changed unless the tool returned changed:true. By voice only these settings can be changed: not a conversation's mode, Auto or network.";
 
 export function voiceSettingsTools(registry: SettingsRegistry = SETTINGS): readonly Record<string, unknown>[] {
   return Object.freeze([
     {
       name: "read_settings",
-      description: "Say what the thread the call is in runs on: its harness (Claude Code or Codex), its license when there are several, its model and its effort, each with the choices change_setting accepts. Use it when the caller asks which model, harness or effort this thread uses, and before change_setting. Changes nothing.",
-      parameters: { type: "object", properties: {} },
+      description: "Say what the thread the call is in runs on: its harness (Claude Code or Codex), its license when there are several, its model and its effort, each with the choices change_setting accepts. With scope conversation: the default of the conversation the call is in instead. Use it when the caller asks which model, harness or effort is used, and before change_setting. Changes nothing.",
+      parameters: { type: "object", properties: {
+        scope: { type: "string", enum: Object.values(SCOPE_WORDS), description: "thread (the thread the call is in; the usual one) or conversation (the conversation's default). At the top level of a conversation there is no thread: conversation is used." },
+      } },
     },
     {
       name: "change_setting",
-      description: "Change ONE setting of the thread the call is in, only when the caller asked for it. The FIRST call changes nothing: it returns `say`, a sentence telling what would change. Say it to the caller and wait for their answer. After they said yes, call change_setting AGAIN with the same setting and value: that call makes the change (changed:true). The value `default` removes the thread's own choice so it follows the conversation again. To move to another harness and one of its models, change the harness first, then the model.",
+      description: "Change ONE setting of the thread the call is in, or with scope conversation of the default of the conversation it is in, only when the caller asked for it. The FIRST call changes nothing: it returns `say`, a sentence telling what would change. Say it to the caller and wait for their answer. After they said yes, call change_setting AGAIN with the same scope, setting and value: that call makes the change (changed:true). The value `default` removes the thread's own choice so it follows the conversation again (for a conversation: so it follows the gateway default again). To move to another harness and one of its models, change the harness first, then the model.",
       parameters: { type: "object", properties: {
+        scope: { type: "string", enum: Object.values(SCOPE_WORDS), description: "thread (the thread the call is in; the usual one) or conversation (the default every thread of the conversation follows unless it has its own choice). At the top level of a conversation there is no thread: conversation is used." },
         setting: { type: "string", enum: voiceSettingKeys(registry), description: "Which setting: runtime.harness (Claude Code or Codex), runtime.license, runtime.model or runtime.effort." },
         value: { type: "string", description: "The new value as the caller said it or as read_settings lists it (a model or license name, an effort level, claude or codex), or default." },
       }, required: ["setting", "value"] },
@@ -144,28 +155,51 @@ export function createVoiceSettings(options: VoiceSettingsOptions) {
       },
     };
   }
-  /** Why the call has no thread whose settings could be reached, or null. */
-  const noThread = (call: VoiceSettingsCall): string | null => (!call.bound ? NOT_IN_CONVERSATION : !call.bound.threadTs ? TOP_LEVEL : null);
+  /**
+   * The scope a tool call is about: the one it named, else the thread the call is in, else (at
+   * the top level of a conversation) the conversation's default. Or why there is none.
+   */
+  function scopeOf(call: VoiceSettingsCall, named: unknown): { scope: VoiceScope } | { missing: string } {
+    if (!call.bound) return { missing: NOT_IN_CONVERSATION };
+    const word = typeof named === "string" ? plain(named) : "";
+    if (word && word !== "thread" && word !== "conversation" && word !== "channel") return { missing: "The scope is thread or conversation." };
+    const scope: VoiceScope = word ? (word === "thread" ? "thread" : "channel") : call.bound.threadTs ? "thread" : "channel";
+    return scope === "thread" && !call.bound.threadTs ? { missing: TOP_LEVEL } : { scope };
+  }
+  const WHAT: Record<VoiceScope, { here: string; none: string; note: string; changed: string; same: string; applies: string }> = {
+    thread: {
+      here: "this thread", none: "No setting of this thread can be read by voice.",
+      note: "These are the settings of this one thread. To change one, call change_setting with its setting and the value; `default` makes the thread follow the conversation again.",
+      changed: "Changed for this thread", same: "this thread already uses that",
+      applies: "It applies from the next message in this thread; a request that is running finishes on what it started with.",
+    },
+    channel: {
+      here: "this conversation", none: "No default of this conversation can be read by voice.",
+      note: "These are the conversation's defaults: every thread without a choice of its own follows them. To change one, call change_setting with scope conversation, its setting and the value; `default` makes the conversation follow the gateway default again.",
+      changed: "Changed for this conversation", same: "this conversation already uses that as its default",
+      applies: "It applies from the next message; a request that is running finishes on what it started with. Another thread with a choice of its own keeps it.",
+    },
+  };
   const choices = (view: SettingView): string[] => (view.options || []).map((option) => (option.label && option.label !== option.value ? `${option.label} (${option.value})` : option.value));
 
-  async function read(call: VoiceSettingsCall): Promise<Answer> {
-    const missing = noThread(call);
-    if (missing) return { error: missing };
-    const bound = call.bound!;
+  async function read(call: VoiceSettingsCall, args?: { scope?: unknown } | null): Promise<Answer> {
+    const at = scopeOf(call, args?.scope);
+    if ("missing" in at) return { error: at.missing };
+    const bound = call.bound!, scope = at.scope;
     let views: SettingView[];
     try {
-      views = await settings.describeSettings(targetOf(bound), doorOf(call, bound), { scope: "thread" });
+      views = await settings.describeSettings(targetOf(bound), doorOf(call, bound), { scope });
     } catch (error) {
       if (error instanceof settingsService.SettingsReadRefused) return { error: error.refusal.text };
       throw error;
     }
     // A setting that lists no choice has nothing to choose here (the license of a harness with one license).
     const shown = views.filter((view) => !(view.options && !view.options.length));
-    if (!shown.length) return { error: "No setting of this thread can be read by voice." };
+    if (!shown.length) return { error: WHAT[scope].none };
     return {
-      conversation: bound.channelName || "", ...(bound.title ? { title: bound.title } : {}),
+      conversation: bound.channelName || "", ...(scope === "thread" && bound.title ? { title: bound.title } : {}), scope: SCOPE_WORDS[scope],
       settings: shown.map((view) => ({ setting: view.key, now: view.said, ...(choices(view).length ? { choices: choices(view) } : {}), ...(view.editable ? {} : { notChangeable: view.reason }) })),
-      note: "These are the settings of this one thread. To change one, call change_setting with its setting and the value; `default` makes the thread follow the conversation again.",
+      note: WHAT[scope].note,
     };
   }
 
@@ -187,24 +221,24 @@ export function createVoiceSettings(options: VoiceSettingsOptions) {
     return isSpokenYes(newest.text) ? "yes" : newest.open ? "unsettled" : "other";
   }
 
-  async function prepare(call: VoiceSettingsCall, bound: VoiceBinding, key: string, said: string, asked: string): Promise<Answer> {
+  async function prepare(call: VoiceSettingsCall, bound: VoiceBinding, scope: VoiceScope, key: string, said: string, asked: string): Promise<Answer> {
     call.heldSetting = null;
     const door = doorOf(call, bound), target = targetOf(bound);
     let listed: SettingOption[] = [];
-    try { listed = await settings.settingOptions(key, "thread", target, door); } catch (error) {
+    try { listed = await settings.settingOptions(key, scope, target, door); } catch (error) {
       if (error instanceof settingsService.SettingsReadRefused) return { changed: false, say: error.refusal.text };
       throw error;
     }
-    const request = { target, scope: "thread" as const, changes: [{ key, value: chosenValue(said, listed) }] };
+    const request = { target, scope, changes: [{ key, value: chosenValue(said, listed) }] };
     let prepared = await settings.prepareSettingsChange(request, door);
-    // The plan that is held is one made on everything the thread holds now: whatever moves
-    // before the caller's yes makes the layer refuse it as stale.
+    // The plan that is held is one made on everything the thread (or the conversation) holds
+    // now: whatever moves before the caller's yes makes the layer refuse it as stale.
     if (!("refusal" in prepared) && prepared.outcomes.length) prepared = await settings.prepareSettingsChange({ ...request, expected: prepared.expected }, door);
     if ("refusal" in prepared) return { changed: false, say: prepared.refusal.text };
-    if (!prepared.outcomes.length) return { changed: false, say: "Nothing would change: this thread already uses that." };
+    if (!prepared.outcomes.length) return { changed: false, say: `Nothing would change: ${WHAT[scope].same}.` };
     if (call.ending || call.bound !== bound) return { changed: false, say: EXPIRED };
     const last = call.transcript.at(-1) || null;
-    call.heldSetting = { plan: prepared, bound, asked, ms: now(), after: last, afterLength: String(last?.text || "").length };
+    call.heldSetting = { plan: prepared, bound, scope, asked, ms: now(), after: last, afterLength: String(last?.text || "").length };
     return { changed: false, awaitingYes: true, say: prepared.readBack,
       note: "Nothing was changed yet. Say this to the caller as a question and wait for their answer. Only after they said yes, call change_setting again with the same setting and value." };
   }
@@ -225,20 +259,22 @@ export function createVoiceSettings(options: VoiceSettingsOptions) {
     if (heard !== "yes") return { changed: false, say: heard === "lost" ? EXPIRED : NOT_A_YES };
     const result = await held.plan.commit();
     if (!result.ok) return { changed: false, say: `${result.refusal.text} Nothing was changed.` };
-    if (!result.changed.length) return { changed: false, say: "Nothing changed: this thread already uses that." };
+    const what = WHAT[held.scope];
+    if (!result.changed.length) return { changed: false, say: `Nothing changed: ${what.same}.` };
     // When the thread was working the layer says so itself, in `notes`.
-    return { changed: true, say: [`Changed for this thread: ${result.changed.map((outcome) => outcome.said).join("; ")}.`, ...result.notes,
-      ...(result.working ? [] : ["It applies from the next message in this thread; a request that is running finishes on what it started with."])].join(" ") };
+    return { changed: true, say: [`${what.changed}: ${result.changed.map((outcome) => outcome.said).join("; ")}.`, ...result.notes,
+      ...(result.working ? [] : [what.applies])].join(" ") };
   }
 
-  async function change(call: VoiceSettingsCall, args: { setting?: unknown; value?: unknown } | null | undefined): Promise<Answer> {
-    const missing = noThread(call);
-    if (missing) { call.heldSetting = null; return { changed: false, say: missing }; }
+  async function change(call: VoiceSettingsCall, args: { scope?: unknown; setting?: unknown; value?: unknown } | null | undefined): Promise<Answer> {
+    const at = scopeOf(call, args?.scope);
+    if ("missing" in at) { call.heldSetting = null; return { changed: false, say: at.missing }; }
     const key = typeof args?.setting === "string" ? args.setting.trim() : "", said = typeof args?.value === "string" ? args.value : "";
     if (!key || !said.trim()) { call.heldSetting = null; return { changed: false, say: "Say which setting to change and to what." }; }
-    const asked = `${key}\n${plain(said)}`;
+    // The scope is part of what was asked: a yes to a thread's change never confirms the conversation's.
+    const asked = `${at.scope}\n${key}\n${plain(said)}`;
     const held = call.heldSetting;
-    return held && held.asked === asked ? confirm(call, held) : prepare(call, call.bound!, key, said, asked);
+    return held && held.asked === asked ? confirm(call, held) : prepare(call, call.bound!, at.scope, key, said, asked);
   }
 
   return {
@@ -248,7 +284,7 @@ export function createVoiceSettings(options: VoiceSettingsOptions) {
     forget(call: VoiceSettingsCall): void { call.heldSetting = null; },
     read,
     /** One answer per tool call id: a call the voice service delivers twice is answered once. */
-    change(call: VoiceSettingsCall, id: unknown, args: { setting?: unknown; value?: unknown } | null | undefined): Promise<Answer> {
+    change(call: VoiceSettingsCall, id: unknown, args: { scope?: unknown; setting?: unknown; value?: unknown } | null | undefined): Promise<Answer> {
       if (typeof id !== "string" || !id) return Promise.resolve({ changed: false, say: "A settings change needs its tool call id." });
       const answers = call.settingAnswers || (call.settingAnswers = new Map());
       if (!answers.has(id)) {

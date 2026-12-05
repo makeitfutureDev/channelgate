@@ -54,13 +54,14 @@ test("GET settings and GET settings/options answer what the service shows this d
     const all = await call("GET", "/settings");
     assert.equal(all.status, 200);
     const views = all.body.settings as Loose[];
-    // The session's runtime settings and the conversation's own; a conversation's default is not offered on this page yet.
-    assert.deepEqual(views.map((view) => `${view.scope}:${view.key}`), ["thread:runtime.harness", "thread:runtime.license", "thread:runtime.model", "thread:runtime.effort", `channel:${MEMORY}`, `channel:${TOOLBOX_KEY}`, "person:test.replyMentions"]);
+    // The session's runtime settings, the conversation's default and the conversation's own.
+    assert.deepEqual(views.map((view) => `${view.scope}:${view.key}`), ["thread:runtime.harness", "thread:runtime.license", "thread:runtime.model", "thread:runtime.effort",
+      "channel:runtime.harness", "channel:runtime.license", "channel:runtime.model", "channel:runtime.effort", `channel:${MEMORY}`, `channel:${TOOLBOX_KEY}`, "person:test.replyMentions"]);
     const model = views.find((view) => view.key === RUNTIME_MODEL)!;
     assert.deepEqual([model.value, model.effective, model.inheritedFrom, model.editable, model.said], ["", "sonnet", "channel", true, "Model: sonnet (from the conversation)"]);
 
     const filtered = await call("GET", `/settings?scope=channel&keys=${MEMORY},runtime.model`);
-    assert.deepEqual((filtered.body.settings as Loose[]).map((view) => [view.key, view.value]), [[MEMORY, true]]);
+    assert.deepEqual((filtered.body.settings as Loose[]).map((view) => [view.key, view.value]), [["runtime.model", "sonnet"], [MEMORY, true]]);
     assert.deepEqual(((await call("GET", "/settings?scope=thread&group=runtime")).body.settings as Loose[]).length, 4);
     assert.deepEqual((await call("GET", "/settings?group=policy")).body.settings, [views.find((view) => view.key === MEMORY)]);
 
@@ -68,8 +69,10 @@ test("GET settings and GET settings/options answer what the service shows this d
     assert.deepEqual([efforts.status, (efforts.body.options as Loose[]).map((option) => option.value)], [200, ["low", "medium", "high", "xhigh"]]);
     const drafted = await call("GET", `/settings/options?key=${RUNTIME_EFFORT}&scope=thread&draft=${encodeURIComponent(JSON.stringify({ "runtime.harness": "codex", "runtime.model": "gpt-6.2-sol" }))}`);
     assert.deepEqual((drafted.body.options as Loose[]).map((option) => option.value), ["low", "medium", "high", "xhigh", "max", "ultra"]);
-    // A setting this door does not offer has no options either.
-    assert.deepEqual((await call("GET", `/settings/options?key=${RUNTIME_EFFORT}&scope=channel`)).body, { options: [] });
+    // The conversation's default has its own choices on this page.
+    assert.deepEqual(((await call("GET", `/settings/options?key=${RUNTIME_EFFORT}&scope=channel`)).body.options as Loose[]).map((option) => option.value), ["low", "medium", "high", "xhigh"]);
+    // A setting at a scope it does not have offers nothing.
+    assert.deepEqual((await call("GET", `/settings/options?key=${MEMORY}&scope=thread`)).body, { options: [] });
 
     for (const route of ["/settings?scope=everything", "/settings?group=everything", "/settings/options?scope=thread", `/settings/options?key=${RUNTIME_EFFORT}`,
       `/settings/options?key=${RUNTIME_EFFORT}&scope=thread&draft=nonsense`, `/settings/options?key=${RUNTIME_EFFORT}&scope=thread&draft=[1]`]) {
@@ -103,7 +106,8 @@ test("POST settings changes through the service and answers a refusal with its c
       assert.deepEqual(await refused({ scope: "thread", changes: [{ key: "runtime.speed", value: "fast" }] }), [400, false, "unknown"]);
       assert.deepEqual(await refused({ scope: "thread", changes: [{ key: RUNTIME_EFFORT, value: "no-such-effort" }] }), [400, false, "invalid"]);
       assert.deepEqual(await refused({ scope: "thread", changes: [{ key: MEMORY, value: true }] }), [400, false, "not-applicable"]);
-      assert.deepEqual(await refused({ scope: "channel", changes: [{ key: RUNTIME_EFFORT, value: "high" }] }), [403, false, "door"]);
+      // A scope a door does not reach (the admin page changes no session).
+      assert.deepEqual(await refused({ scope: "thread", changes: [{ key: RUNTIME_EFFORT, value: "medium" }] }, { door: "admin" }), [403, false, "door"]);
       assert.deepEqual(await refused({ scope: "channel", changes: [{ key: MEMORY, value: true }] }), [403, false, "card"]);
       assert.deepEqual(await refused({ scope: "channel", changes: [{ key: MEMORY, value: true }] }, { cardApproved: true }, PEOPLE.member), [403, false, "authority"]);
       assert.deepEqual(await refused({ scope: "thread", changes: [{ key: RUNTIME_EFFORT, value: "medium" }], expected: { engine: "", model: "", effort: "xhigh" } }), [409, false, "stale"]);

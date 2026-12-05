@@ -194,17 +194,22 @@ export const RUNTIME_LICENSE = "runtime.license";
 export const RUNTIME_MODEL = "runtime.model";
 export const RUNTIME_EFFORT = "runtime.effort";
 
-/** Why the Activity page, the voice agent and a gateway tool do not change a conversation's default yet. */
-export const RUNTIME_CHANNEL_SCOPE_LATER = "opened by 073-settings-runtime-rules after owner decision 1";
+/**
+ * Why a gateway tool changes one thread and never a conversation's default: an agent acts in the
+ * thread it works in (owner decision 6), and a default every other thread follows is a person's
+ * to change. Said to the person the agent answers.
+ */
+export const RUNTIME_TOOL_THREAD_ONLY = "Through this tool only the thread the agent works in is changed. A conversation's default is changed by a person: in chat (/model, /license or /effort with the word channel), in the conversation's settings, on the Activity page or in a voice call.";
 const ADMIN_THREAD_SCOPE = "the admin dashboard changes what a conversation runs on, not one session";
-const threadOnly: DoorEntry = ({ scope }) => (scope === "thread" ? "open" : { excluded: RUNTIME_CHANNEL_SCOPE_LATER });
+// Who may change either scope is one rule on every door (everyParticipant below): whoever the
+// conversation admits. A door differs only in which scopes it reaches at all.
 const RUNTIME_DOORS = Object.freeze({
   command: "open",
   menu: "open",
   admin: ({ scope }) => (scope === "channel" ? "open" : { excluded: ADMIN_THREAD_SCOPE }),
-  activity: threadOnly,
-  voice: threadOnly,
-  tool: threadOnly,
+  activity: "open",
+  voice: "open",
+  tool: ({ scope }) => (scope === "thread" ? "open" : { excluded: RUNTIME_TOOL_THREAD_ONLY }),
 } satisfies SettingDefinition["doors"]);
 
 const metaOf = (ctx: ReadContext): Meta => ctx.meta || {};
@@ -563,6 +568,12 @@ const asSelection = (stored: ThreadRuntimeRows) => ({ engine: stored.engine, lic
 const threadOutcomes = (before: ThreadRuntimeRows, after: ThreadRuntimeRows) => selectionDiff(asSelection(before), asSelection(after));
 const ownOf = (record: ChannelSettings) => ({ engine: str(record.engine), licensePool: readPool(record.licensePool), model: str(record.model), effort: str(record.effort) });
 const channelOutcomes = (before: ChannelSettings, after: ChannelSettings) => selectionDiff(ownOf(before), ownOf(after));
+/**
+ * A conversation's own four stored fields, as a change at conversation scope compares them: what
+ * a door that shows a form sends back as `expected`, so a form filled before somebody else
+ * changed the default is refused as stale. (A session's are thread-engine.js threadRuntimeRows.)
+ */
+export const conversationRuntimeStored = (record: ChannelSettings | null | undefined): { engine: string; licensePool: Pool; model: string; effort: string } => ownOf(record || {});
 
 /** A named license can run, where the door did not check that itself. */
 async function admitResolved(input: WriterInput, selection: Selection | undefined): Promise<void> {

@@ -23,6 +23,7 @@ const { runRuntimeCommand } = await import("../src/gateway/runtime-commands.ts")
 const legacy = await import("../src/gateway/runtime-settings.js");
 const runtime = await import("../src/gateway/settings/runtime.ts");
 const { changeSettings, describeSettings, prepareSettingsChange, settingOptions } = await import("../src/gateway/settings/service.ts");
+const { mayChange, settingStanding } = await import("../src/gateway/settings/authority.ts");
 const { sessionBusy } = await import("../src/gateway/settings/session-busy.ts");
 const { StaleThreadSettings, changeThreadRuntime, setThreadRuntimeOverrides, threadRuntimeRowsAfter } = await import("../src/gateway/thread-engine.js");
 const slackUtil = await import("../src/slack/util.js");
@@ -497,7 +498,7 @@ test("a model alone leaves a conversation's default following the level above, o
   assert.equal((await changeThread(thread, [{ key: RUNTIME_MODEL, value: "gpt-6-sol" }])).ok, true);
   assert.equal(threadRows(thread.slug, "root").engine, licenses.work.id);
 });
-test("a conversation's default through a menu and the admin page; the doors that do not change it yet", async () => {
+test("a conversation's default through a menu and the admin page", async () => {
   reset();
   const at = await fx.channel();
   const stored = async () => { const meta = (await getChannelMeta(at.slug)) as Loose; return { engine: meta.engine, licensePool: meta.licensePool, model: meta.model, effort: meta.effort }; };
@@ -518,16 +519,58 @@ test("a conversation's default through a menu and the admin page; the doors that
   assert.deepEqual(await stored(), { engine: "", licensePool: "", model: "", effort: "" });
   assert.equal(audits().length, 2);
 
-  // The admin page changes a conversation, not one session; the others do not change a conversation yet.
+  // The admin page changes a conversation, not one session.
   const thread = refusalOf(await changeSettings({ scope: "thread", target: { ...at, sessionKey: "root" }, changes: [{ key: RUNTIME_EFFORT, value: "high" }] }, console_));
   assert.deepEqual([thread.code, thread.text], ["door", "the admin dashboard changes what a conversation runs on, not one session"]);
-  for (const door of [doorOf("activity", person(PEOPLE.admin)), doorOf("voice", person(PEOPLE.admin)), doorOf("tool", person(PEOPLE.admin, { origin: "slack_foreground" }))]) {
-    const refusal = refusalOf(await changeSettings({ scope: "channel", target: at, changes: [{ key: RUNTIME_EFFORT, value: "high" }] }, door));
-    assert.deepEqual([refusal.code, refusal.text], ["door", runtime.RUNTIME_CHANNEL_SCOPE_LATER], door.door);
-    assert.deepEqual(await describeSettings(at, door, { scope: "channel" }), [], door.door);
-  }
   assert.deepEqual(await stored(), { engine: "", licensePool: "", model: "", effort: "" });
   assert.deepEqual(threadRows(at.slug, "root"), {});
+});
+
+test("who may change a conversation's default is one rule on every door: whoever the conversation admits, manager or not", async () => {
+  reset();
+  const refused = "You no longer have access to this conversation.";
+  const shut = async () => { throw new Error(refused); };
+  const efforts = ["low", "medium", "high", "xhigh"];
+  // The doors a person reaches a conversation's default through, each as a member who does not manage it.
+  for (const [index, name] of (["command", "menu", "activity", "voice"] as const).entries()) {
+    const at = await fx.channel({ manageAccess: "admins" });
+    const stored = async () => ((await getChannelMeta(at.slug)) as Loose).effort;
+    const member = doorOf(name, person(PEOPLE.member));
+    assert.equal(mayChange("manager", await settingStanding(member.actor, at, (await getChannelMeta(at.slug)) as Loose), member.actor), false, "the member does not manage this conversation");
+    assert.deepEqual((await describeSettings(at, member, { scope: "channel" })).map((view) => [view.key, view.editable]), [[RUNTIME_HARNESS, true], [RUNTIME_LICENSE, true], [RUNTIME_MODEL, true], [RUNTIME_EFFORT, true]], name);
+    const saved = await changeSettings({ scope: "channel", target: at, changes: [{ key: RUNTIME_EFFORT, value: efforts[index] }] }, member);
+    assert.deepEqual(saved.ok && saved.changed.map(({ key, scope, to }) => [key, scope, to]), [[RUNTIME_EFFORT, "channel", efforts[index]]], name);
+    assert.equal(await stored(), efforts[index], name);
+    // A manager and an organization admin: the same rule, the same answer.
+    for (const who of [PEOPLE.manager, PEOPLE.admin]) assert.equal((await changeSettings({ scope: "channel", target: at, changes: [{ key: RUNTIME_EFFORT, value: "" }] }, doorOf(name, person(who)))).ok, true, name);
+    assert.equal((await changeSettings({ scope: "channel", target: at, changes: [{ key: RUNTIME_EFFORT, value: efforts[index] }] }, doorOf(name, person(PEOPLE.manager)))).ok, true, name);
+    // Somebody the door does not admit is refused in the door's own words, and nothing is stored.
+    const outside = refusalOf(await changeSettings({ scope: "channel", target: at, changes: [{ key: RUNTIME_EFFORT, value: "" }] }, doorOf(name, person(PEOPLE.member), { admission: shut })));
+    assert.deepEqual([outside.code, outside.text], ["authority", refused], name);
+    assert.equal(await stored(), efforts[index], name);
+    // Admitted when the change was prepared, no longer when it is written.
+    let asked = 0;
+    const leaving = doorOf(name, person(PEOPLE.member), { admission: async () => { if (++asked > 1) throw new Error(refused); } });
+    const late = refusalOf(await changeSettings({ scope: "channel", target: at, changes: [{ key: RUNTIME_EFFORT, value: "" }] }, leaving));
+    assert.deepEqual([late.code, late.text, await stored()], ["authority", refused, efforts[index]], name);
+  }
+
+  // A direct message: its owner changes its default on the same doors.
+  const dm = await fx.channel({ isDM: true, type: "im", dmUserId: PEOPLE.owner });
+  for (const name of ["command", "menu", "activity", "voice"] as const) {
+    assert.equal((await changeSettings({ scope: "channel", target: dm, changes: [{ key: RUNTIME_EFFORT, value: name === "menu" ? "high" : "low" }] }, doorOf(name, person(PEOPLE.owner)))).ok, true, name);
+  }
+
+  // A gateway tool changes the thread its agent works in and never a conversation's default,
+  // whoever the run is for: a manager, an organization admin, an agent's own run.
+  const at = await fx.channel();
+  for (const actor of [person(PEOPLE.member, { origin: "slack_foreground" }), person(PEOPLE.manager, { origin: "slack_foreground" }), person(PEOPLE.admin, { origin: "slack_foreground" })]) {
+    const tool = doorOf("tool", actor);
+    const refusal = refusalOf(await changeSettings({ scope: "channel", target: at, changes: [{ key: RUNTIME_EFFORT, value: "high" }] }, tool));
+    assert.deepEqual([refusal.code, refusal.text], ["door", runtime.RUNTIME_TOOL_THREAD_ONLY], actor.accountId);
+    assert.deepEqual(await describeSettings(at, tool, { scope: "channel" }), [], actor.accountId);
+  }
+  assert.equal(((await getChannelMeta(at.slug)) as Loose).effort ?? "", "");
 });
 
 test("clearing a conversation's default judges the model and effort sent with it on the license it is handed to", async () => {

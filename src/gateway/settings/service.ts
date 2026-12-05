@@ -551,7 +551,9 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       for (const plan of plans) await plan.effects?.();
       if (door.announce && changed.length && channelId) {
         // A notice that cannot be posted does not undo a stored change.
-        try { await post({ channelId, sessionKey: scope === "thread" ? sessionKey : "", text: changedNotice(changed, scope) }); } catch (error) { console.warn(`[settings] change notice not posted: ${messageOf(error)}`); }
+        // In the thread the change was made from, where the door knows it: a conversation's
+        // default changed from inside a thread is said there, like the typed command's answer.
+        try { await post({ channelId, sessionKey: scope === "thread" || scope === "channel" ? sessionKey : "", text: changedNotice(changed, scope) }); } catch (error) { console.warn(`[settings] change notice not posted: ${messageOf(error)}`); }
       }
       return changed;
     };
