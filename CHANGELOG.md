@@ -16,8 +16,9 @@
   While one chat system is disconnected its conversations are hidden and a session signed in
   from it is refused; the others keep working. Rows on the Automations board link to the run's
   thread on its own chat system.
-  Changed: a dashboard session or passkey that a Teams or Google Chat person obtained earlier
-  through the Slack workspace no longer works; open a fresh link from your own chat system.
+  A Teams or Google Chat person who already signed in through `/home` keeps their session,
+  passkeys and call history: one database migration (70) moves those rows to the account's own
+  chat system.
   On Teams and Google Chat the Dashboard and Call buttons under a reply work only for the person
   who asked (others type the command). On Google Chat the buttons need the HTTP endpoint
   connection; over Pub/Sub use the typed commands.

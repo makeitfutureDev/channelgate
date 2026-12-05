@@ -30,7 +30,17 @@ Automated:
   conversation; over HTTP a `?call=` link opens bound to the Teams thread, `call/start` works
   for a member's session, is 403 for a non-member and 400 for a malformed or unindexed target.
   The Automations board and run list carry the run's stored Teams thread link, and none (never
-  a Slack-shaped one) where no link is stored.
+  a Slack-shaped one) where no link is stored. A Teams and a Google Chat session open their own
+  conversation on Skills, Automations (list, runs, pause) and API tokens and save its skill
+  selection; a malformed id, another chat system's conversation and, once off the roster, every
+  one of those reads and writes are 403. With the session cookie and Origin but no `X-CG-CSRF`
+  header (or a wrong one, or the token in the body) a write is 403. The Teams reply card keeps
+  every action set at six or fewer with Dashboard, Call and five referenced files, and still
+  shows three file buttons.
+- [x] `test/migrations.test.js` (v70): workspace-bound sessions, passkey accounts and call
+  receipts of Teams and Google Chat accounts (by stored record or id shape) become
+  "@<chat system>", passkeys keep their account and counter, Slack rows and unknown ids are
+  untouched, and a second passkey account of one owner that cannot be re-bound is removed.
 - [x] `test/activity-owner-link.test.js`: no router, a disconnected chat system, plain HTTP, an
   unknown account and another chat system's account mint nothing.
 - [x] `test/command-registry.test.ts`: `/dashboard` and `/call` are control and personal commands
@@ -71,6 +81,17 @@ Teams only; one private test conversation per chat system that A is a member of 
   the link removes the other system's threads on the next refresh.
 - [ ] **Administrator actions.** A (not an administrator on Teams, administrator on Slack,
   linked) opens Settings in the Teams session. Pass: no organization default can be changed.
+- [ ] **Own conversation on the other pages.** In the Teams session, then the Google Chat one, A
+  opens the test conversation on Skills, Automations and Settings → API tokens, saves the skill
+  selection unchanged and opens an automation's runs. Pass: each page opens and saves; B's
+  session cannot open that conversation.
+- [ ] **Signed in before the update.** On a gateway still running the previous build, A opens
+  Activity from `/home` on Teams and saves a passkey; then update and restart. Pass: A's open
+  dashboard tab keeps working, A can sign in with the passkey, and the Calls page still lists
+  A's earlier calls.
+- [ ] **Teams reply with three files.** A asks for an answer that names three workspace files
+  with voice calls on. Pass: the reply shows Dashboard and Call in one row and Files, Variables,
+  Settings and all three file buttons in the other.
 
 ## Activity Skills, Automations and API tokens list Teams and Google Chat conversations (0.7.1, 2026-12-05)
 
@@ -888,8 +909,8 @@ node --test test/chat-home-pending.test.js test/activity-owner-link.test.js test
   replaces it in place). Nothing waiting is answered in the personal chat; an unreachable personal
   chat is refused in the room without content; an unapproved guest is told the list is for
   approved users. Google Chat in a space → one private message in place with the list and without
-  the ✅ instruction. `createOwnerActivityUrl` mints a fresh HTTPS grant only while an Activity router
-  serves a connected workspace.
+  the ✅ instruction. `createAccountActivityUrl` mints a fresh HTTPS grant only for an approved
+  account of exactly the chat system that asked, while that chat system is connected.
 
 Live acceptance (engine-independent: no engine runs for either command — mark each case so; run it
 on a conversation set to Claude and once on Codex only to confirm nothing reaches the engine):

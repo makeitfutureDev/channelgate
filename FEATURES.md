@@ -53,9 +53,24 @@ conversation service for the caller's own account, reaching it over its own conn
 
 Limits: on Google Chat the reply buttons need the HTTP endpoint connection (Pub/Sub delivers no
 clicks; the typed commands work on both). The agent's name on the page is still the Slack bot's
-when Slack is connected and a neutral one otherwise. A session or passkey a Teams or Google Chat
-person obtained before this change through the Slack workspace is refused: sign in again from
-your own chat system.
+when Slack is connected and a neutral one otherwise.
+
+**Sessions from before this change.** `/home` on Teams and Google Chat already issued a sign-in
+bound to the Slack workspace id, and a workspace-bound session of such an account is now refused.
+Migration 70 (`src/db/activity-binding-migration.ts`) rewrites those accounts' rows in
+`activity_sessions`, `activity_accounts` (passkeys) and `voice_calls` (call history) to
+"@<chat system>" once, so those people stay signed in and keep their passkeys and history. Slack
+accounts' rows are untouched; a passkey account that cannot be re-bound (the same owner under
+two workspace ids) is deleted with its passkeys.
+
+**Own conversations on the other pages.** A Teams or Google Chat session opens its own chat
+system's conversations on Skills, Automations and Settings → API tokens (`checkedConversation`):
+an id with a chat system's prefix is accepted when that system has a conversation surface, an
+id without one keeps Slack's fixed shape, and the account's access rule decides either way.
+
+**Teams reply card.** Dashboard and Call sit in their own row of the card's body, above Files ·
+Variables · Settings and the file buttons: Teams renders at most six actions in one set, and
+that set is full with three fixed buttons and three files.
 
 ## Activity Skills, Automations and API tokens list Teams and Google Chat conversations (0.7.1, 2026-12-05)
 
@@ -616,8 +631,9 @@ waiting on their decision. Teams and Google Chat had the scheduled digest but ne
   - *Your open conversations* — `conversationService().list()` (status open, 10), the Activity
     list for this person (linked accounts included), each with its thread link and status.
   - *Activity* — a fresh 10-minute sign-in link for this account
-    (`createOwnerActivityUrl`, `src/web/activity.js`; minted only while the Activity router
-    serves a connected workspace, otherwise "not available"). Open conversations and the link are
+    (`createAccountActivityUrl`, `src/web/activity.js`; minted only for an approved account of
+    exactly the chat system that asked, while that chat system is connected, otherwise "not
+    available"). Open conversations and the link are
     for approved users and admins; a guest sees only the conversations that admitted them.
 - **`/pending`** — `platformPendingFor` (the digest's own predicate), approved users and admins
   only, follow-up reminders on. Delivered into the person's direct message (asked there, or the

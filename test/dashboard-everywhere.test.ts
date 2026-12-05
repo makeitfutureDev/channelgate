@@ -29,6 +29,7 @@ const { recordPlatformThreadRequest } = await load("../src/gateway/platform-thre
 const { createCallManager } = await load("../src/gateway/voice/calls.js");
 const { createRunQueue } = await load("../src/slack/util.js");
 const { automationBoard } = await load("../src/gateway/automations-view.js");
+const { addSchedule, getSchedules } = await load("../src/config/schedules.js");
 const teamsMenu = await load("../src/platforms/msteams/reply-menu.js");
 const chatMenu = await load("../src/platforms/googlechat/reply-menu.js");
 const { createTeamsControls } = await load("../src/platforms/msteams/controls.js");
@@ -88,7 +89,7 @@ async function web(t: any, options: Record<string, unknown> = {}) {
     const page = await fetch(`${base}${url}`, { headers: { cookie } });
     const html = await page.text();
     const csrf = /"csrf":"([A-Za-z0-9_-]+)"/.exec(html)?.[1] || "";
-    return { url, html, status: page.status,
+    return { url, html, status: page.status, cookie, csrf,
       get: (path: string) => fetch(`${base}${url.split("?")[0]}${path}`, { headers: { cookie }, redirect: "manual" }),
       post: (path: string, body: unknown = {}) => fetch(`${base}${url.split("?")[0]}${path}`, { method: "POST", redirect: "manual",
         headers: { cookie, Origin: base, "Content-Type": "application/json", "X-CG-CSRF": csrf }, body: JSON.stringify(body) }) };
@@ -237,6 +238,41 @@ test("a person with no linked accounts sees only their own chat system; an unlin
   assert.deepEqual((await rows(slackSession)).rows.map((row) => row.channelId), [SLACK_CHANNEL]);
 });
 
+test("a Teams and a Google Chat session open, save and read runs of their own conversation on Skills, Automations and API tokens; a non-member is refused", async (t) => {
+  const entries = await people();
+  connectTeams(); connectChat();
+  const w = await web(t);
+  for (const [platform, userId, channel, slug] of [["msteams", TEAMS, TEAMS_CHANNEL, entries.teams.slug], ["googlechat", GCHAT, SPACE, entries.space.slug]]) {
+    const schedule = addSchedule({ channelId: channel, slug, cron: "0 9 * * *", prompt: "Summarize", description: "Morning summary", createdBy: userId });
+    const session = await w.signIn(await w.link(platform, userId));
+    const at = encodeURIComponent(channel);
+    for (const path of [`/api/skills/${at}`, `/api/api-tokens/${at}`]) assert.equal((await session.get(path)).status, 200, `${platform} ${path}`);
+    const opened = await session.get(`/api/automations/${at}`);
+    assert.equal(opened.status, 200, platform);
+    assert.deepEqual(((await opened.json()) as { automations: any[] }).automations.map((item) => [item.id, item.mine]), [[schedule.id, true]], platform);
+    const runs = await session.get(`/api/automations/${at}/${schedule.id}/runs`);
+    assert.equal(runs.status, 200, platform);
+    assert.deepEqual(((await runs.json()) as { runs: unknown[] }).runs, []);
+    const saved = await session.post(`/api/skills/${at}`, { selected: [] });
+    assert.equal(saved.status, 200, platform);
+    assert.match(((await saved.json()) as { notice: string }).notice, /skill/i);
+    assert.equal((await session.post(`/api/automations/${at}/${schedule.id}/update`, { enabled: false })).status, 200, platform);
+    assert.equal(getSchedules().find((item: any) => item.id === schedule.id).enabled, false, platform);
+    // An id of the session's own chat system that names nothing stored, or is only a prefix, opens nothing.
+    for (const bad of [`${channel}x`, channel.slice(0, channel.indexOf(":") + 1), "nope:x"]) assert.equal((await session.get(`/api/automations/${encodeURIComponent(bad)}`)).status, 403, `${platform} ${bad}`);
+    // Another chat system's conversation stays closed to an unlinked account.
+    assert.equal((await session.get(`/api/automations/${SLACK_CHANNEL}`)).status, 403, platform);
+    assert.equal((await session.get(`/api/automations/${encodeURIComponent(platform === "msteams" ? SPACE : TEAMS_CHANNEL)}`)).status, 403, platform);
+    // No longer a member: every route through the same check refuses, reads and writes alike.
+    teamsRoster = [TEAMS_OTHER]; spaceMembers = [];
+    for (const path of [`/api/skills/${at}`, `/api/api-tokens/${at}`, `/api/automations/${at}`, `/api/automations/${at}/${schedule.id}/runs`]) assert.equal((await session.get(path)).status, 403, `${platform} ${path} as a non-member`);
+    assert.equal((await session.post(`/api/skills/${at}`, { selected: [] })).status, 403, platform);
+    assert.equal((await session.post(`/api/automations/${at}/${schedule.id}/update`, { enabled: true })).status, 403, platform);
+    assert.equal(getSchedules().find((item: any) => item.id === schedule.id).enabled, false, platform);
+    teamsRoster = [TEAMS, TEAMS_OTHER]; spaceMembers = [{ id: GCHAT_NAME }];
+  }
+});
+
 test("an admin action uses the session account's own current role on every chat system; a link carries none", async (t) => {
   await people({ link: true });
   connectTeams(); connectChat();
@@ -251,8 +287,14 @@ test("an admin action uses the session account's own current role on every chat 
     const roi = await session.post("/api/automations/roi/default", { rate: 50 });
     assert.ok(roi.status === 403 || roi.status === 400, `roi ${roi.status}`);
     assert.notEqual(roi.status, 200);
-    // Without the header token nothing is changed, as on Slack.
-    assert.equal((await fetch(`${w.base}${session.url}/api/theme`, { method: "POST", headers: { Origin: w.base, "Content-Type": "application/json" }, body: "{}" })).status, 401);
+    // Without the header token nothing is changed, as on Slack: the session's own cookie and
+    // Origin are not enough, and a token in the body is not read.
+    const theme = (headers: Record<string, string>, body: unknown = { theme: "dark" }) => fetch(`${w.base}${session.url.split("?")[0]}/api/theme`, { method: "POST",
+      headers: { cookie: session.cookie, Origin: w.base, "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+    assert.equal((await theme({})).status, 403, platform);
+    assert.equal((await theme({}, { theme: "dark", csrf: session.csrf })).status, 403, platform);
+    assert.equal((await theme({ "X-CG-CSRF": "wrong" })).status, 403, platform);
+    assert.equal((await theme({ "X-CG-CSRF": session.csrf })).status, 200, platform);
   }
   // The role is re-read per request: promoted, the same session may; demoted, it may not again.
   const session = await w.signIn(await w.link("msteams", TEAMS));
@@ -334,13 +376,19 @@ test("the launch rule: approved accounts only, a call only for a conversation th
 
 test("Teams and Google Chat replies offer Dashboard and Call only when the turn asks, as sealed buttons that carry no link", async () => {
   const menu = { conversationId: TEAMS_RAW, sessionKey: THREAD, authorId: TEAMS };
-  const titles = (card: any) => (card.actions || []).map((item: any) => item.title);
-  assert.deepEqual(titles(teamsMenu.replyMenuCard({ menu })), ["📂 Files", "🔑 Variables", "⚙️ Settings"]);
-  assert.deepEqual(titles(teamsMenu.replyMenuCard({ menu: { ...menu, dashboard: true } })), ["📂 Files", "🔑 Variables", "⚙️ Settings", "📊 Dashboard"]);
-  const full = teamsMenu.replyMenuCard({ menu: { ...menu, dashboard: true, call: true, files: [{ name: "a.md", relative: "a.md" }] } });
-  assert.deepEqual(titles(full), ["📂 Files", "🔑 Variables", "⚙️ Settings", "📊 Dashboard", "📞 Call", "📄 a.md"]);
+  // Every set of buttons on the card, in order: the Dashboard/Call row of the body, then the card's own.
+  const sets = (card: any) => [...card.body.filter((item: any) => item.type === "ActionSet").map((item: any) => item.actions), card.actions || []];
+  const titles = (card: any) => sets(card).map((set: any[]) => set.map((item) => item.title));
+  assert.deepEqual(titles(teamsMenu.replyMenuCard({ menu })), [["📂 Files", "🔑 Variables", "⚙️ Settings"]]);
+  assert.deepEqual(titles(teamsMenu.replyMenuCard({ menu: { ...menu, dashboard: true } })), [["📊 Dashboard"], ["📂 Files", "🔑 Variables", "⚙️ Settings"]]);
+  // Teams renders at most six actions in one set: with Dashboard, Call and every file button
+  // the answer may carry, no set passes six and no file button is lost.
+  const files = Array.from({ length: 5 }, (_, i) => ({ name: `f${i}.md`, relative: `f${i}.md` }));
+  const full = teamsMenu.replyMenuCard({ menu: { ...menu, dashboard: true, call: true, files } });
+  assert.deepEqual(titles(full), [["📊 Dashboard", "📞 Call"], ["📂 Files", "🔑 Variables", "⚙️ Settings", "📄 f0.md", "📄 f1.md", "📄 f2.md"]]);
+  assert.ok(sets(full).every((set: any[]) => set.length <= 6));
   assert.doesNotMatch(JSON.stringify(full), GRANT);
-  const call = full.actions.find((item: any) => item.title === "📞 Call").data;
+  const call = sets(full).flat().find((item: any) => item.title === "📞 Call").data;
   assert.deepEqual(teamsMenu.verifyMenuAction(call.cgAction, call), { kind: "call", conversationId: TEAMS_RAW, sessionKey: THREAD, authorId: TEAMS, relative: "" });
   assert.equal(teamsMenu.verifyMenuAction("menu.dashboard", call), null, "a seal is for one kind");
   assert.equal(teamsMenu.verifyMenuAction(call.cgAction, { ...call, u: TEAMS_OTHER }), null);
