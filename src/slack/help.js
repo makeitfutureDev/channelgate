@@ -4,7 +4,7 @@ import { COMMANDS } from "../gateway/commands.ts";
 
 const GUIDE =
   "*How to use me*\n" +
-  "In a DM, just send your request. In a channel, write `@agent your request`; keep follow-ups in the thread and @mention me again there. For typed commands in a channel, use forms such as `@agent /help`. The registered `/menu`, `/secrets`, `/model`, `/status`, and `/stop` Slack commands run at conversation top level without a mention.\n\n" +
+  "In a DM, just send your request. In a channel, write `@agent your request`; keep follow-ups in the thread and @mention me again there. For typed commands in a channel, use forms such as `@agent /help`. The registered `/menu`, `/secrets`, `/model`, `/license`, `/effort`, `/status`, and `/stop` Slack commands run at conversation top level without a mention; typed there, `/model`, `/license` and `/effort` are about the conversation's default.\n\n" +
   "• *Ask another channel's agent:* `@agent ask #sales what is the Q4 pipeline?` sends your exact text to that channel's agent; it answers in a thread there and the reply comes back here. You must be a member of both channels.\n" +
   "• *Act on a message:* react with a configured activation emoji (default 🤖) to a new top-level message or a message in one of my threads. Administrators choose Slack’s own list in Settings → Agent defaults → Message activation reactions. In another bot's thread, @mention me instead.\n" +
   "• *Voice prompts:* attach a voice clip. In channels, @mention me or react 🤖 to start; DMs keep their normal behavior. When enabled and installed, audio is transcribed locally with Whisper large-v3-turbo; otherwise I use a completed Slack transcript. If none exists, click *Generate transcript* and trigger me again. Typed text stays as instructions, and raw audio is never sent to Claude or Codex.\n" +
@@ -40,6 +40,8 @@ const COMMAND_LIST = [
   "• `/pending` — threads where I'm waiting on your decision (alias `/followups`; bare `pending` / `my followups` work too)",
   "• `/home` — your overview, shown only to you: the conversations you can talk in, your open conversations, and a personal Activity sign-in link that expires in 10 minutes (in a channel thread use `@agent /home`; the App Home tab is unchanged)",
   { command: "model" },
+  { command: "license" },
+  { command: "effort" },
   { command: "harnesses" },
   { command: "compact" },
   { command: "tasks" },

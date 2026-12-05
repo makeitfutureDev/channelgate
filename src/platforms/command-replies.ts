@@ -3,7 +3,7 @@
 // only says it. Null: nothing to say.
 import { harnessLabel } from "../engines/license-state.js";
 import { harnessOf } from "../engines/registry.js";
-import type { CommandHelp, CommandReply } from "../gateway/commands.ts";
+import type { CommandHelp, CommandReply, SessionKeeps } from "../gateway/commands.ts";
 import { loopStopNotice } from "../gateway/loops.js";
 import type { LoopRow } from "../gateway/session-work-commands.ts";
 import { nextCronRun } from "../util/cron.js";
@@ -51,6 +51,33 @@ export function loopLines(rows: readonly LoopRow[], viewerId: string): string[] 
     const task = preview(row.loopReason || row.description || row.prompt);
     return `🔁 Loop (${cadence}): next tick ${nextTick(row)} · ${left} · ${owner}${task ? ` — “${task}”` : ""}.`;
   });
+}
+
+// The typed form of each runtime command for the conversation's default.
+const DEFAULT_USAGE = {
+  model: "/model channel [harness] [model|default]",
+  license: "/license channel [any|name[, name…]|default]",
+  effort: "/effort channel [level|default]",
+} as const;
+
+/**
+ * What the session a conversation default was changed from still runs on of its own, as the
+ * sentence that follows the answer ("" when the new default reaches it). `session` is the
+ * surface's word for a session (Slack: thread).
+ */
+export function sessionKeepsText(keeps: readonly SessionKeeps[], session = "session"): string {
+  if (!keeps.length) return "";
+  const kept = keeps.map((item) => `${item.setting} ${item.value} (${item.why === "pin" ? "its own pin" : "where it started"})`);
+  return ` This ${session} still runs on ${kept.join(" and ")}: send the command again without \`channel\` to change this ${session} too.`;
+}
+
+type DefaultSaved = Extract<CommandReply, { kind: "model-default-saved" | "license-default-saved" | "effort-default-saved" }>;
+/** A saved conversation default, in the words every chat system uses for it. */
+export function conversationDefaultSavedText(reply: DefaultSaved, session = "session"): string {
+  const keeps = sessionKeepsText(reply.keeps, session);
+  if (reply.kind === "model-default-saved") return `Conversation default harness: ${reply.selection}; model: ${reply.model || "inherited default"}.${keeps}`;
+  if (reply.kind === "license-default-saved") return `${reply.inherited ? `Conversation default license: inherited default (${reply.selection}).` : `Conversation default license: ${reply.selection}.`}${keeps}`;
+  return `Conversation default effort: ${reply.effort || "inherited default"}.${keeps}`;
 }
 
 const NO_LOOP = "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead.";
@@ -130,6 +157,21 @@ export function sessionCommandReplyText(reply: CommandReply): string | null {
       return `Choose an effort from: ${reply.available.join(", ")}, default.`;
     case "effort-saved":
       return `Session effort: ${reply.effort || "inherited default"}.`;
+    // The same commands with the word `channel`: the conversation's default.
+    case "model-default":
+      return `Conversation default harness: ${reply.selection}; model: ${reply.model || "engine default"}. Harnesses: ${reply.harnesses.map((item) => `${item.label} (${item.id})`).join(", ")}. Models: ${reply.models.join(", ")}. Change it with ${DEFAULT_USAGE.model}.${reply.licenseStep ? " Licenses: /license channel." : ""}`;
+    case "license-default":
+      return reply.licenses
+        ? `Conversation default license selection: ${reply.selection}. ${reply.harness} licenses here: ${licenseListText(reply.licenses)}. Use /license channel any, /license channel <name, id or number>[, <more to move to when it fails>…], or /license channel default. When a license cannot answer, the turn moves to the next one.`
+        : `Conversation default license selection: ${reply.selection}. ${reply.harness} has a single license here, so there is nothing to choose.`;
+    case "effort-default":
+      return `Conversation default effort: ${reply.effort || "engine default"}. Available: ${reply.available.join(", ")}. Change it with ${DEFAULT_USAGE.effort}.`;
+    case "model-default-saved":
+    case "license-default-saved":
+    case "effort-default-saved":
+      return conversationDefaultSavedText(reply);
+    case "runtime-needs-session":
+      return `Use ${DEFAULT_USAGE[reply.command]} to change this conversation’s default. Inside a session, the same command without \`channel\` changes that session.`;
     // The typed grammar is the answer on these surfaces; a native picker is a chat system's own.
     case "model-picker":
       return null;

@@ -364,19 +364,21 @@ test("what survives a switch", async () => {
   assert.deepEqual((await run(handed, "/license default", meta)).rows, { model: "gpt-6-sol", effort: "high" });
 });
 
-test("Slack's intake: /model is its own picker, and a typed /license or /effort is not a command there", async () => {
-  severalLicenses();
+test("Slack's intake: a bare /model is its own picker; text after it, /license and /effort are the shared grammar", async () => {
+  const { work } = severalLicenses();
   const slug = nextSlug(), meta = { engine: "codex" };
   const slack = { intake: "slack-pipeline", nativeRuntimePicker: true } as const;
-  // The surface answers with its wizard; nothing is read from the text and nothing is stored.
-  for (const text of ["/model", "/model claude", "/model not-a-model"]) {
-    assert.deepEqual(await run(slug, text, meta, slack), { handled: true, replies: [{ kind: "model-picker" }], said: [], rows: {} }, text);
-  }
-  for (const text of ["/license any", "/effort high"]) {
-    assert.deepEqual(await run(slug, text, meta, slack), { handled: false, replies: [], said: [], rows: {} }, text);
-  }
-  // Without a picker of its own the same intake runs the same grammar.
-  assert.deepEqual(await run(slug, "/model claude", meta, { intake: "slack-pipeline" }), one({ kind: "model-saved", selection: "Claude Code", model: "" },
+  // The surface answers a bare /model with its wizard; nothing is stored.
+  assert.deepEqual(await run(slug, "/model", meta, slack), { handled: true, replies: [{ kind: "model-picker" }], said: [], rows: {} });
+  // Text after the name is the grammar every chat system shares, picker or not.
+  assert.deepEqual(await run(slug, "/model not-a-model", meta, slack), one({ kind: "model-usage" }, USAGE, {}));
+  assert.deepEqual(await run(slug, "/model claude", meta, slack), one({ kind: "model-saved", selection: "Claude Code", model: "" },
     "Session harness: Claude Code; model: inherited default.", { engine: "claude" }));
-  assert.deepEqual(await run(slug, "/model not-a-model", meta, { intake: "slack-pipeline" }), one({ kind: "model-usage" }, USAGE, { engine: "claude" }));
+  assert.deepEqual(await run(slug, "/model codex gpt-6-sol", meta, slack), one({ kind: "model-saved", selection: "Codex · Default sign-in", model: "gpt-6-sol" },
+    "Session harness: Codex · Default sign-in; model: gpt-6-sol.", { engine: "codex", model: "gpt-6-sol" }));
+  assert.deepEqual(await run(slug, "/license Work", meta, slack), one({ kind: "license-saved", selection: "Codex · Work", inherited: false },
+    "Session license: Codex · Work.", { engine: work.id, model: "gpt-6-sol" }));
+  assert.deepEqual(await run(slug, "/effort high", meta, slack), one({ kind: "effort-saved", effort: "high" }, "Session effort: high.", { engine: work.id, model: "gpt-6-sol", effort: "high" }));
+  // Without a picker of its own the same intake shows the selection for a bare /model too.
+  assert.equal((await run(slug, "/model", meta, { intake: "slack-pipeline" })).replies[0]?.kind, "model");
 });

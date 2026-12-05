@@ -6,7 +6,8 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const { COMMANDS, createCommandRegistry, defineCommand, parseCommandText } = await import("../src/gateway/commands.ts");
-const { CONTROL_COMMAND, CONTROL_COMMAND_NAMES, CONTROL_COMMANDS, SESSION_SCOPED_CONTROL_COMMAND, commandPattern, controlCommandPattern } = await import("../src/gateway/command-names.ts");
+const { CONTROL_COMMAND, CONTROL_COMMAND_NAMES, CONTROL_COMMANDS, SESSION_SCOPED_CONTROL_COMMAND, SLACK_PIPELINE_COMMAND_NAMES, commandPattern, controlCommandPattern } = await import("../src/gateway/command-names.ts");
+const { parseSlashCommand } = await import("../src/slack/message-normalize.js");
 const { HOME_COMMAND, PENDING_COMMAND, PERSONAL_COMMAND } = await import("../src/gateway/personal-commands.ts");
 const { GOOGLE_CHAT_CONTROL_COMMAND, GOOGLE_CHAT_QUEUED_COMMAND } = await import("../src/platforms/googlechat/events.js");
 const { sessionCommandReplyText } = await import("../src/platforms/command-replies.ts");
@@ -30,12 +31,16 @@ test("the registry declares each migrated command once, with where it is served"
     ["stop", ["cancel"], true, "participant", ingest],
     ["clear", [], true, "participant", both],
     ["model", [], true, "participant", both],
-    ["license", [], true, "participant", ingest],
-    ["effort", [], true, "participant", ingest],
+    ["license", [], true, "participant", both],
+    ["effort", [], true, "participant", both],
     ["harnesses", [], true, "participant", both],
   ]);
   assert.deepEqual(COMMANDS.served("platform-ingest"), ["help", "status", "tasks", "context", "compact", "loop", "stop", "clear", "model", "license", "effort", "harnesses"]);
-  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "clear", "model", "harnesses"]);
+  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses"]);
+  // Slack tells a typed command from a prompt by name before the core is loaded: the list it
+  // reads is the one the registry is checked against when it loads (command-names.ts).
+  assert.deepEqual([...SLACK_PIPELINE_COMMAND_NAMES], COMMANDS.served("slack-pipeline"));
+  for (const name of SLACK_PIPELINE_COMMAND_NAMES) assert.deepEqual(parseSlashCommand(`/${name}`), { cmd: name, arg: "" }, name);
   assert.equal(COMMANDS.get("CANCEL"), COMMANDS.get("stop"), "an alias is the same declaration");
   for (const name of ["fork", "menu", "delete", "resume", "mode", "update", "sudo", "next", "clean", "engine", "files", "home", "pending", "dashboard", "call", "settings", "secrets", "sendfile", "jobs"]) {
     assert.equal(COMMANDS.get(name), null, `/${name} is still executed outside the registry`);
@@ -59,8 +64,10 @@ test("parsing is pure: a name in any case, the trimmed rest, and only commands t
   assert.equal(COMMANDS.parse("/contexts", "platform-ingest"), null);
   assert.deepEqual(COMMANDS.parse("/Model  claude   sonnet ", "platform-ingest"), { name: "model", arg: "claude   sonnet" });
   for (const intake of ["slack-pipeline", "platform-ingest"] as const) {
-    assert.equal(COMMANDS.parse("/license any", intake)?.name, intake === "platform-ingest" ? "license" : undefined);
-    assert.equal(COMMANDS.parse("/effort high", intake)?.name, intake === "platform-ingest" ? "effort" : undefined);
+    // The three runtime commands are one grammar on every chat system; the scope word is the handler's to read.
+    assert.deepEqual(COMMANDS.parse("/license any", intake), { name: "license", arg: "any" });
+    assert.deepEqual(COMMANDS.parse("/effort high", intake), { name: "effort", arg: "high" });
+    assert.deepEqual(COMMANDS.parse("/Model  Channel codex gpt-5.5 ", intake), { name: "model", arg: "Channel codex gpt-5.5" });
     // `/loop <interval> <task>` asks the harness for its own loop: the tail is bound by the one control list.
     for (const text of ["/loop", "/loop status", "/LOOP Stop", "/loop  stop  "]) assert.equal(COMMANDS.parse(text, intake)?.name, "loop", text);
     for (const text of ["/loop 5m check the deploy", "/loop stop now", "/loop stop the server every hour", "/looping"]) {

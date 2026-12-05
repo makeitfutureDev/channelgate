@@ -49,19 +49,19 @@
   ],
   "slack-member 8 | /model sonnet": [
     {
-      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
-      "blocks": true
+      "text": "Thread harness: Claude Code; model: sonnet.",
+      "blocks": false
     }
   ],
   "slack-member 9 | /MODEL claude default": [
     {
-      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
-      "blocks": true
+      "text": "Thread harness: Claude Code; model: inherited default.",
+      "blocks": false
     }
   ],
   "slack-member 10 | /effort high": [
     {
-      "text": "`/effort` was removed — `/model` now does it all: scope (channel or just this thread) → harness (Claude/Codex) → model → effort.",
+      "text": "Thread effort: high.",
       "blocks": false
     }
   ],
@@ -133,19 +133,19 @@
   ],
   "slack-admin 8 | /model sonnet": [
     {
-      "text": "Change the model: pick scope, then harness (Claude Code), then model, then effort.",
-      "blocks": true
+      "text": "Thread harness: Claude Code; model: sonnet.",
+      "blocks": false
     }
   ],
   "slack-admin 9 | /MODEL claude default": [
     {
-      "text": "Change the model: pick scope, then harness (Claude Code), then model, then effort.",
-      "blocks": true
+      "text": "Thread harness: Claude Code; model: inherited default.",
+      "blocks": false
     }
   ],
   "slack-admin 10 | /effort high": [
     {
-      "text": "`/effort` was removed — `/model` now does it all: scope (channel or just this thread) → harness (Claude/Codex) → model → effort.",
+      "text": "Thread effort: high.",
       "blocks": false
     }
   ],

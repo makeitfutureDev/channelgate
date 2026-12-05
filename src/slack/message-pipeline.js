@@ -189,7 +189,9 @@ function retireQuestionCards(client, records) {
 // late-finishing run would post its answer after the clear, auto-continue a warm death, or
 // saveSession its id right back over the tombstone clearSession writes (clearSession also bumps
 // the thread's clear-generation, so even a run that unwinds AFTER it cannot re-save over it).
-function threadLane(client, { channelId, slug, threadKey, actor }) {
+// Exported for Slack's native slash commands, which reach the same registry for the thread they
+// were typed in (runtime-slash.ts).
+export function threadLane(client, { channelId, slug, threadKey, actor }) {
   const runKey = `${slug}::${threadKey}`;
   // The first handle holds the thread; the rest wait behind it in the same queue.
   const view = (handle) => ({ author: handle.authorId || "", kind: handle.loop ? "loop" : "turn" });
@@ -1007,14 +1009,16 @@ const slackMessages = {
         (text) => client.chat.postMessage({ channel: event.channel, ...threadOpts, text }))) return;
     }
 
-    // In-thread control commands (/clear, /model, /effort, /context, /pending, /help, /compact).
+    // In-thread control commands (/clear, /model, /license, /effort, /context, /pending, /help, /compact).
     const parsedCommand = !syntheticFork && !sudo ? threadSlashCommand(prompt) : null;
     // Compaction remains a native history operation even with fresh attachments.
     const sc = files.length === 0 || parsedCommand?.cmd === "compact" ? parsedCommand : null;
     // The commands declared once in the registry (gateway/commands.ts): /help, /clear, /context,
-    // /tasks, /loop [status|stop], /harnesses, /model (the registry says "this surface's own
-    // picker" and the wizard below is that picker) and the /compact refusal. This path hands
-    // over the thread's lane and words the answers (command-replies.ts).
+    // /tasks, /loop [status|stop], /harnesses, /model, /license, /effort and the /compact
+    // refusal. For a bare /model the registry says "this surface's own picker" and the wizard
+    // below is that picker; `/model` with text after it, `/license` and `/effort` are the typed
+    // grammar every chat system shares. This path hands over the thread's lane and words the
+    // answers (command-replies.ts).
     const reply = (t) => client.chat.postMessage({ channel: event.channel, ...threadOpts, text: t });
     if (sc && await COMMANDS.dispatch({ name: sc.cmd, arg: sc.arg }, { intake: "slack-pipeline", channelId: event.channel, slug: entry.slug,
       sessionKey: threadKey, actor: event.user, isAdmin: authorIsAdmin, meta, nativeRuntimePicker: true,
@@ -1248,10 +1252,10 @@ const slackMessages = {
         // On-demand version of the twice-daily follow-up digest: the CALLER's own live list of
         // threads the AI is waiting on them for (same formatting, permalinks included).
         await reply(await buildPendingReportForUser(client, event.user, botUserId));
-      } else if (sc.cmd === "effort" || sc.cmd === "engine") {
-        // Retired — kept in SLASH_COMMANDS so the text answers with a pointer instead of being
-        // sent to the model as a prompt.
-        await reply(`\`/${sc.cmd}\` was removed — \`/model\` now does it all: scope (channel or just this thread) → harness (Claude/Codex) → model → effort.`);
+      } else if (sc.cmd === "engine") {
+        // Retired — kept among Slack's command names so the text answers with a pointer instead
+        // of being sent to the model as a prompt.
+        await reply("`/engine` was removed — `/model` now does it all: scope (channel or just this thread) → harness (Claude/Codex) → model → effort.");
       } else if (sc.cmd === "update") {
         if (!authorIsAdmin) {
           await reply("Only admins can update the gateway.");

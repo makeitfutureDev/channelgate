@@ -39,6 +39,13 @@ export const CONTROL_COMMANDS: readonly ControlCommandSpec[] = Object.freeze([
 
 export const CONTROL_COMMAND_NAMES: readonly string[] = Object.freeze(CONTROL_COMMANDS.map((command) => command.name));
 
+// Every name the command registry (commands.ts) answers on Slack's message pipeline. Slack tells
+// a typed command from a prompt by its name before the core is loaded
+// (src/slack/message-normalize.js), so the names are listed here, dependency-free; the registry
+// refuses to load when this list and its own declarations differ, so a command it serves on
+// Slack can never again be missing from Slack's names and reach the model as a prompt.
+export const SLACK_PIPELINE_COMMAND_NAMES: readonly string[] = Object.freeze(["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses"]);
+
 function alternative({ name, args }: ControlCommandSpec): string {
   if (args === "any") return `${name}(?:\\s|$)`;
   if (args === "none") return `${name}\\s*$`;

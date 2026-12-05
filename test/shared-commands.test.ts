@@ -123,9 +123,13 @@ test("Slack /context reports the thread's last turn, and /clear forgets it", asy
   assert.deepEqual(dispatched.mock.calls.map((call) => call.arguments[0].name), ["context", "context", "context", "clear", "context"]);
 });
 
-test("Slack serves the thread commands it has: a typed /stop, /status, /license or /effort is not one", () => {
-  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "clear", "model", "harnesses"]);
+test("Slack serves the thread commands it has, /license and /effort among them: a typed /stop or /status is not one", () => {
+  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses"]);
   for (const text of ["/stop", "/cancel", "/status"]) assert.equal(parseSlashCommand(text), null, text);
+  // Every name the registry serves on Slack is a command to Slack's own reader, never a prompt.
+  for (const name of COMMANDS.served("slack-pipeline")) assert.equal(parseSlashCommand(`/${name}`)?.cmd, name, name);
+  assert.deepEqual(parseSlashCommand("/license any"), { cmd: "license", arg: "any" });
+  assert.deepEqual(parseSlashCommand("/effort channel high"), { cmd: "effort", arg: "channel high" });
 });
 
 // ── Microsoft Teams and Google Chat (the shared ingest) ───────────────────────────────────────

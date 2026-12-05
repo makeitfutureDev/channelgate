@@ -56,8 +56,9 @@ test("the shared ingest answers every migrated command exactly as before the reg
   for (const [key, value] of Object.entries(expected)) assert.deepEqual(actual[key], value, key);
 });
 
-// The line the shared ingest answered `/help` with, verbatim from conversation-controls.js.
-const OLD_HELP_LINE = "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.";
+// The line the shared ingest answered `/help` with, verbatim from conversation-controls.js, with
+// the scope word the three runtime commands gained since.
+const OLD_HELP_LINE = "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.";
 
 test("the shared /help line is generated from the registry and reads as it did", () => {
   const served = COMMANDS.help("platform-ingest");
@@ -100,6 +101,16 @@ async function slackSay(channel: string, user: string, thread: string, text: str
 const NEW_SLACK_LINES = [
   "• `/tasks` — what is running and queued in this thread, and its loop",
   "• `/loop [status|stop]` — show this thread's loop, or end only the loop (`/loop 5m <task>` still asks Claude Code to start one)",
+  // The typed runtime commands Slack gained with the grammar every chat system shares.
+  "• `/license [channel] [any|name[, name…]|default]` — where a harness has several licenses: show them, or choose the one this thread (with `channel`: the conversation) runs on and the ones to move to when it fails",
+  "• `/effort [channel] [level|default]` — show or change the reasoning effort of this thread, or with `channel` of the conversation",
+];
+// What the same change reworded in the guide, as [now, before].
+const REWORDED_SLACK_TEXT = [
+  ["• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings); `/model [channel] [harness] [model|default]` sets it by typing: this thread's pin, or with `channel` the conversation's default",
+    "• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings)"],
+  ["The registered `/menu`, `/secrets`, `/model`, `/license`, `/effort`, `/status`, and `/stop` Slack commands run at conversation top level without a mention; typed there, `/model`, `/license` and `/effort` are about the conversation's default.",
+    "The registered `/menu`, `/secrets`, `/model`, `/status`, and `/stop` Slack commands run at conversation top level without a mention."],
 ];
 
 test("Slack answers every migrated thread command exactly as before the registry", async () => {
@@ -113,7 +124,7 @@ test("Slack answers every migrated thread command exactly as before the registry
       if (index === 1 && scenario.engine) await patchChannelMeta(entry.slug, () => ({ engine: scenario.engine }));
       const posted = await slackSay(channel, scenario.user, nextTs(), text);
       actual[`${scenario.id} ${index} | ${text}`] = posted.map((message) => ({
-        // The guide is compared on its own below: it gained the two commands Slack gained.
+        // The guide is compared on its own below: it gained the commands Slack gained.
         text: message.text === HELP_TEXT ? "<the Slack guide>" : String(message.text || ""), blocks: Array.isArray(message.blocks) ? message.blocks.length > 0 : false }));
     }
   }
@@ -121,10 +132,14 @@ test("Slack answers every migrated thread command exactly as before the registry
   for (const [key, value] of Object.entries(expected)) assert.deepEqual(actual[key], value, key);
 });
 
-test("the Slack guide is the one it was, plus the two commands Slack gained", () => {
+test("the Slack guide is the one it was, plus the commands Slack gained and the typed runtime grammar", () => {
   const lines = HELP_TEXT.split("\n");
   for (const line of NEW_SLACK_LINES) assert.equal(lines.filter((item) => item === line).length, 1, line);
-  const before = lines.filter((line) => !NEW_SLACK_LINES.includes(line)).join("\n");
+  let before = lines.filter((line) => !NEW_SLACK_LINES.includes(line)).join("\n");
+  for (const [now, was] of REWORDED_SLACK_TEXT) {
+    assert.equal(before.split(now).length, 2, now);
+    before = before.replace(now, was);
+  }
   // sha256 of HELP_TEXT as src/slack/help.js spelled it out by hand before its command list was generated.
   assert.equal(createHash("sha256").update(before).digest("hex"), "2d3a26bec27385a117825972682ed6f8e3a3f0786e5ccc2d87805f1e68484c49");
   assert.equal(slackCommandReplyText({ kind: "help", commands: COMMANDS.help("slack-pipeline") }), HELP_TEXT);
@@ -134,9 +149,12 @@ test("the Slack command list follows the registry: nothing it lacks, everything 
   const served = COMMANDS.help("slack-pipeline");
   const list = (text: string) => text.slice(text.indexOf("*Commands* (this thread/channel)\n")).split("\n").slice(1);
   for (const command of served) assert.ok(list(HELP_TEXT).includes(command.line || ""), `/${command.name} is listed with its declared line`);
-  // The registry's commands Slack does not serve have no registry line there. (`/status` and
-  // `/stop` on the list are Slack's own registered slash commands, worded as such.)
-  for (const name of ["license", "effort"]) assert.ok(list(HELP_TEXT).every((line) => !line.startsWith(`• \`/${name}`)), name);
+  // The registry's commands Slack does not serve have no registry line there: `/status` and
+  // `/stop` on the list are Slack's own registered slash commands, worded as such.
+  assert.deepEqual(served.map((command) => command.name).filter((name) => ["status", "stop"].includes(name)), []);
+  // The typed runtime commands sit together, in the order they are declared.
+  const at = (name: string) => list(HELP_TEXT).findIndex((line) => line.startsWith(`• \`/${name}`));
+  assert.deepEqual([at("license") - at("model"), at("effort") - at("model"), at("harnesses") - at("model")], [1, 2, 3]);
   const without = list(slackHelpText(served.filter((command) => command.name !== "compact")));
   assert.ok(without.every((line) => !line.includes("`/compact`")), "a command Slack stops serving leaves the list");
   assert.equal(without.length, list(HELP_TEXT).length - 1);
@@ -186,7 +204,8 @@ test("Slack /tasks and /loop [status|stop] answer in the thread; a loop request 
   assert.deepEqual(parseSlashCommand("/loop 5m check the deploy"), { cmd: "loop", arg: "5m check the deploy" });
   assert.equal(COMMANDS.declines({ name: "loop", arg: "5m check the deploy" }, "slack-pipeline"), true);
   assert.equal(COMMANDS.declines({ name: "loop", arg: "stop" }, "slack-pipeline"), false);
-  // The commands the Slack pipeline does not serve have no Slack wording.
-  assert.equal(slackCommandReplyText({ kind: "effort-saved", effort: "high" }), null);
+  // A command the Slack pipeline does not serve has no Slack wording; a typed runtime command reads "thread".
+  assert.equal(slackCommandReplyText({ kind: "stopped", work: true, loops: 0, questionsCancelled: false }), null);
+  assert.equal(slackCommandReplyText({ kind: "effort-saved", effort: "high" }), "Thread effort: high.");
   assert.equal(slackCommandReplyText({ kind: "model-picker" }), null, "the wizard is the answer; the pipeline opens it");
 });
