@@ -7018,6 +7018,14 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   followed immediately by an `@mention` carries that file forward, but intervening text prevents
   stale-file reuse. Ordinary files still land only in the confined channel `uploads/<thread>/`
   folder and enter the engine prompt as local paths (images render visually via the Read tool).
+  One shared note builds that list for every surface (`src/gateway/attachment-note.ts`: Slack,
+  Microsoft Teams, Google Chat and the HTTP run API). When a file is a video (`video/*`, or
+  `.mp4`/`.mov`/`.m4v`/`.webm`/`.mkv`/`.avi`) the note tells the engine to follow the
+  `gateway-usage` skill's `references/video-understanding.md` and run its built-in
+  `scripts/analyze_video.py` rather than installing tools or reading the binary. Teams and Google
+  Chat turns name their saved files (with type) in the prompt the same way; before this only Codex
+  saw an image there, through its native `-i` flag. → TEST-PLAN: Attached videos point the engine
+  at the built-in analyzer (ATT-01-VIDEO, 2026-12-05).
   Canonical/read failures preserve usable event files and text prompts, while missing download URLs
   produce an explicit skipped-file note.
 - **Attachments up to 500 MB, never held in memory.** One shared ceiling

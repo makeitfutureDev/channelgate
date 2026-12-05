@@ -32,7 +32,9 @@ what was said.
 
 ## Files
 Files attached to the message that triggered your run are downloaded into `uploads/` before the run
-starts and their paths are in your prompt — open them with **Read**. A file posted on an EARLIER
+starts and their paths are in your prompt — open them with **Read**. A video is the exception: never
+Read its binary or install tools for it — follow `references/video-understanding.md` and run this
+skill's built-in `scripts/analyze_video.py`. A file posted on an EARLIER
 message shows in `conversation_history` as `[file: name] (message <id>, thread <id>)`. When the
 administrator enabled Teams file access, fetch it with `gateway` → `conversation_download_file`
 (`message`, the `thread` shown with it, and `file` when the message has several); you get a local

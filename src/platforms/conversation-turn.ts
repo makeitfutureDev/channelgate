@@ -6,6 +6,7 @@ import { recordPlatformThreadMessage, recordPlatformThreadOutcome } from "../gat
 import { footerText } from "../gateway/reply-stats.js";
 import { createUsageBank } from "../gateway/usage.js";
 import { saveInboundAttachments } from "./attachments.js";
+import { attachmentNote } from "../gateway/attachment-note.ts";
 import path from "node:path";
 import { removeRegularFileWithin } from "../gateway/safe-fs.js";
 import { hydrateFreshThread, threadContextFetcher } from "./thread-hydration.js";
@@ -27,7 +28,7 @@ type Message = ReturnType<typeof makeInbound>;
 type Posted = { messageId: string; threadKey?: string; conversationId?: string };
 type Answer = { content?: string; engine?: string; cwd?: string; engineError?: unknown; isError?: boolean; error?: unknown; loopWakeup?: unknown };
 type VoicePrompt = Awaited<ReturnType<typeof prepareVoiceAttachments>>;
-type Prepared = { voicePrompt: VoicePrompt; skipped: string[]; threadContext: string };
+type Prepared = { voicePrompt: VoicePrompt; skipped: string[]; threadContext: string; filesNote: string };
 type Outcome = { result: Answer } | { skipped: string } | { error: unknown };
 type Lane = { signal: AbortSignal; progress: ReturnType<typeof createConversationProgress>; placeholder: Posted | null };
 type Turn = MessageTurn<undefined, Lane, Prepared, Answer, Outcome>;
@@ -170,15 +171,20 @@ export function conversationTurn({
       const threadContext = typeof fork?.replayContext === "string" ? fork.replayContext
         : await hydrateFreshThread({ connector, message, slug: entry.slug, sessionKey, log });
       signal.throwIfAborted();
-      return { voicePrompt, skipped: saved.skipped, threadContext };
+      // Name the saved files for the engine, exactly as Slack and the run API do (transcribed audio
+      // is withheld: its transcript is already in the prompt). Without this only Codex learned of
+      // an image (its native -i flag) and no engine learned of any other file.
+      const kept = new Set(voicePrompt.paths);
+      const filesNote = attachmentNote(saved.files.filter((file) => kept.has(file.path)));
+      return { voicePrompt, skipped: saved.skipped, threadContext, filesNote };
     },
 
-    run({ voicePrompt, threadContext }, { signal, progress }) {
+    run({ voicePrompt, threadContext, filesNote }, { signal, progress }) {
       signal.throwIfAborted();
       return run({
         channelId: message.conversationId,
         authorId: message.userId,
-        text: threadContext + voicePrompt.text,
+        text: threadContext + voicePrompt.text + filesNote,
         // A session healed, switched or failed over mid-turn replays the thread the same way,
         // unless this turn already carries it.
         getFallbackContext: threadContext ? null : threadContextFetcher({ connector, message, log }),
