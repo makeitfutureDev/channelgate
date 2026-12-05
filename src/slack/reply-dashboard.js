@@ -1,4 +1,4 @@
-import { LAUNCH_CALL_UNSURE, LAUNCH_DASHBOARD_DENIED, replyButtonAccess } from "../gateway/dashboard-launch.ts";
+import { LAUNCH_CALL_UNSURE, LAUNCH_DASHBOARD_DENIED, LAUNCH_GUEST_UNKNOWN, replyButtonAccess } from "../gateway/dashboard-launch.ts";
 import { createActivityGrantUrl } from "../web/activity.js";
 
 export const REPLY_DASHBOARD_ACTION_ID = "cg_reply_dashboard";
@@ -36,7 +36,7 @@ export async function handleReplyDashboardAction({ ack, body, action, client }, 
   } catch (error) {
     // Do not include API errors: the successful payload can contain a private launch credential.
     const text = ["This Dashboard button is unavailable. Open Activity from Slack Home.",
-      LAUNCH_DASHBOARD_DENIED, LAUNCH_CALL_UNSURE,
+      LAUNCH_DASHBOARD_DENIED, LAUNCH_CALL_UNSURE, LAUNCH_GUEST_UNKNOWN,
       "Activity needs a Public URL. Ask an administrator to configure it, or use Activity in Slack Home."]
       .includes(error.message) ? error.message : "Couldn't open Activity. Try again from Slack Home.";
     await client.chat.postEphemeral({ channel, user: userId, text });

@@ -133,7 +133,8 @@ function failingCount(schedules, sources, channelId) {
     sources.filter((src) => currentProblem(null, latest.get(src.id) || null)).length;
 }
 
-const visible = (s, access) => !s.sudo || access.user?.isAdmin === true;
+// A guest's access (activity-guests.ts, `ownedBy`) shows only the automations that guest created.
+const visible = (s, access) => (!s.sudo || access.user?.isAdmin === true) && (!access.ownedBy || s.createdBy === access.ownedBy);
 
 // Throws 403 unless the viewer may see this conversation right now. Returns the conversation and
 // the account that opened it: on the signed-in account's own chat system that is the caller's own
@@ -209,7 +210,8 @@ export function automationRuns(access, entry, scheduleId, userId = "") {
     if (!apiVisible(access, userId, entry, scheduleId)) throw Object.assign(new Error("Automation denied"), { status: 403 });
   } else {
     const s = listForChannel(entry.channelId).find((x) => x.id === scheduleId);
-    if (s && !visible(s, access)) throw Object.assign(new Error("Automation denied"), { status: 403 });
+    // A guest reads the runs of an automation that still exists and is theirs, nothing else.
+    if (s ? !visible(s, access) : Boolean(access.ownedBy)) throw Object.assign(new Error("Automation denied"), { status: 403 });
   }
   return listScheduleRuns({ scheduleId, channelId: entry.channelId, limit: 30 })
     .map((r) => visibleScheduleRun(r)).map((r) => ({ ...Object.fromEntries(RUN_FIELDS.map((k) => [k, r[k] ?? null])), thread: runThread(r) || null, problem: runProblem(r) }))

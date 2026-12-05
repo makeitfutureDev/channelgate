@@ -123,7 +123,7 @@ export async function homeOverviewText({ platform, userId, userName = "", connec
 
   // ── open conversations (the Activity list) ──
   lines.push("**Your open conversations**");
-  if (!member) lines.push("_Your open conversations and the Activity page are for approved users. An administrator can approve you._");
+  if (!member) lines.push("_Your open conversations are listed here for approved users. In a conversation that admitted you by name, send `/dashboard` to open your own Activity page._");
   else {
     try {
       const open = await deps.openConversations({ client: connector, userId, name: userName }, HOME_OPEN_CONVERSATIONS);

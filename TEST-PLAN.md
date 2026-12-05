@@ -1,5 +1,76 @@
 # ChannelGate — Test Plan
 
+## Activity for a conversation's guests (0.7.1, 2026-12-05)
+
+Automated:
+- [x] `test/activity-guests.test.ts`, the rule itself: named and on the roster admits; not
+  named, a direct message, an archived or disabled conversation, an exclusion, a conversation
+  open to everyone, a roster that cannot be read and a grant withdrawn during the roster read do
+  not; an approved account and an administrator are never narrowed; only the live feed's poll
+  reuses a membership answer, and a failed read forgets it.
+- [x] Same file, for Slack, Microsoft Teams and Google Chat each, over the real router and the
+  real conversation surfaces with scripted rosters:
+  - a guest gets a link from a granted conversation (typed `/dashboard`, the reply button) and
+    redeems it; a Call request, a conversation that does not name them, one open to everyone, no
+    conversation, another chat system's conversation, a member without a grant and an unknown
+    person are refused in words without a link; an unreadable roster says so; `/dashboard` with
+    no private path or a failed private post puts no link in the conversation; a link minted for
+    a stranger signs nobody in; a named guest with no account on record is told to write first
+    (reply button access, the launch and a typed request), no account is created by the click
+    and a link minted anyway is refused, and after the first message the same click works;
+  - the session lists only the granted conversation; with a second grant both and nothing else;
+    a grant revoked mid-session and a conversation left are gone from the next request; with
+    nothing left the session is refused; an unreadable roster shows nothing and answers 503
+    (thread list, settings, a pin that is not saved), and the same session works again
+    afterwards; one request (thread list, automations, a pin) reads each named conversation's
+    roster at most once and never a conversation that does not name the guest; an approved
+    person's session is unchanged;
+  - every refused route answers "not found" (calls, call history, devices, skills, API tokens,
+    ROI, subscriptions and its admin action, passkeys, history scan, "Close all"); another
+    conversation's thread by id (open, hide, pin, note, Done, Later), its pin and its automations
+    are refused; another person's automation is not listed, its runs, edit, run, acknowledge and
+    delete are refused; the guest's own automation is listed, edited and deleted; settings read
+    and change the guest's own record whatever the request names, and SSH, skills and voice
+    changes are refused; connections are asked for the session's account only.
+- [x] Same file: the live feed of a guest carries only granted conversations, stays open while
+  the roster cannot be read and closes when the last grant is withdrawn; a guest's session has
+  no passkey routes. One pass (`guestScope`) reads a roster once for the standing and every
+  view, refuses a grant withdrawn mid-pass without another read, and is never used for another
+  account.
+- [x] `test/activity-page.test.js`: a guest's page hides "Close all", "Mark All Done" and
+  "Load older threads"; anyone else's page shows them.
+- [x] `test/dashboard-everywhere.test.ts`, `test/activity.test.js`, `test/voice-calls.test.js`,
+  `test/activity-automations.test.js`, `test/activity-passkeys.test.js`: approved users' and
+  administrators' Activity, calls and automations pass unchanged.
+
+Live acceptance (engine-independent: Activity sign-in and its views run no harness; not yet
+executed). Fixture: a private test conversation `guest-activity` on each chat system with the
+agent in it, one approved member (M), one person who is NOT approved (G) and is a member, and a
+second conversation `guest-activity-2`; an administrator at the admin dashboard.
+- [ ] GUEST-ACTIVITY-01 (Slack, Teams, Google Chat): add G to `guest-activity`'s guest list. G
+  mentions the agent there, then sends `/dashboard`. Pass: G alone receives the link (nobody
+  else in the conversation sees it); it opens Activity showing G's thread in `guest-activity`
+  and no other conversation; the menu shows Activity, Automations and Settings only.
+- [ ] GUEST-ACTIVITY-02: G presses **📊 Dashboard** under M's reply in `guest-activity`. Pass: a
+  private link for G's own account. G presses **📞 Call**. Pass: a private refusal, no link.
+- [ ] GUEST-ACTIVITY-07 (Slack, Teams, Google Chat): add a member H who has never messaged the
+  agent to `guest-activity`'s guest list; H presses **📊 Dashboard** under M's reply. Pass: H
+  alone is told to mention the agent in a message there first, with no link. H mentions the
+  agent, then presses the button again. Pass: a private link that opens H's Activity.
+- [ ] GUEST-ACTIVITY-03: add G to `guest-activity-2` as well and let G start a thread there.
+  Pass: after a reload both conversations are listed and nothing else.
+- [ ] GUEST-ACTIVITY-04: with G's Activity open, the administrator removes G from
+  `guest-activity-2`. Pass: its threads are gone on the next refresh without signing in again.
+  Then G leaves `guest-activity` (or is removed from it in the chat system). Pass: the page
+  ends with the sign-in notice within 15 seconds, and `/dashboard` is refused in words.
+- [ ] GUEST-ACTIVITY-05: G asks the agent in `guest-activity` to schedule a daily task; M has
+  one there too. Pass: G's Automations page lists only G's; G can pause and delete it.
+- [ ] GUEST-ACTIVITY-06: in G's session open `/activity/<id>/skills`, `/subscriptions`, `/roi`
+  and `/calls` by address. Pass: each leads back to Activity; Settings shows General,
+  Connections, MCP servers and Variables (and Email accounts where enabled) only.
+- [ ] GUEST-ACTIVITY-07: a member of `guest-activity` who is neither approved nor on its guest
+  list sends `/dashboard`. Pass: the refusal, no link.
+
 ## Reply buttons for anyone with access, the harness named in an empty result, and who answered a form (0.7.1, 2026-12-05)
 
 Automated:
