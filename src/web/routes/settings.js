@@ -840,8 +840,14 @@ export function createSettingsRouter({
         patch.licenseKey = "";
         licenseKeyChanged = true;
       }
-      // Empty = the compiled-in default (src/ee/tiers.js). Staging points it elsewhere.
-      if (typeof body.platformUrl === "string") patch.platformUrl = body.platformUrl.trim().replace(/\/+$/, "");
+      // Empty = the compiled-in default (src/ee/tiers.js). Staging points it elsewhere, but only
+      // over https (or http to a loopback address): the license key is sent to it.
+      if (typeof body.platformUrl === "string") {
+        patch.platformUrl = body.platformUrl.trim().replace(/\/+$/, "");
+        const { platformUrlProblem } = await import("../../ee/tiers.js");
+        const problem = platformUrlProblem(patch.platformUrl);
+        if (problem) return res.status(400).json({ error: problem });
+      }
 
       // Validate against the complete candidate, so key + endpoint + default may be saved
       // together. An unchanged default stays explicit when its credential is removed.

@@ -8,6 +8,11 @@ const { sha256Hex } = await import("../src/ee/license.js");
 const { metaSet } = await import("../src/db/index.js");
 
 test("SDK entitlement requires Enterprise, honors expiry, and retains the published outage grace", () => {
+  // Future dates: licence dates are judged against the later of the supplied clock and the latest
+  // time this install has seen, so a fixture in the past would read as today.
+  const year = new Date().getUTCFullYear() + 1;
+  const at = (month, day) => Date.UTC(year, month - 1, day);
+  const iso = (month, day) => new Date(at(month, day)).toISOString();
   try {
     clearTestLicense();
     assert.equal(hasComposioSdkEntitlement(), false);
@@ -15,21 +20,21 @@ test("SDK entitlement requires Enterprise, honors expiry, and retains the publis
     assert.equal(hasComposioSdkEntitlement(), false);
     testLicenseEnv();
     assert.equal(hasComposioSdkEntitlement(), true);
-    testLicenseEnv({ expiresAt: "2026-02-01T00:00:00Z" });
-    assert.equal(hasComposioSdkEntitlement(Date.parse("2026-02-02T00:00:00Z")), false);
+    testLicenseEnv({ expiresAt: iso(2, 1) });
+    assert.equal(hasComposioSdkEntitlement(at(2, 2)), false);
 
     clearTestLicense();
     process.env.CHANNELGATE_LICENSE_KEY = "outage-test-key";
     const license = makeTestLicense();
     const keyHash = sha256Hex(process.env.CHANNELGATE_LICENSE_KEY);
-    metaSet("license_cache", JSON.stringify({ license, signature: signTestLicense(license), keyHash, verifiedAt: "2026-02-01T00:00:00Z" }));
-    metaSet("license_last_check", JSON.stringify({ outcome: "unreachable", keyHash, at: "2026-02-02T00:00:00Z", detail: "fixture outage" }));
-    assert.equal(hasComposioSdkEntitlement(Date.parse("2026-02-03T00:00:00Z")), true);
-    assert.equal(hasComposioSdkEntitlement(Date.parse("2026-02-20T00:00:00Z")), true);
-    assert.equal(hasComposioSdkEntitlement(Date.parse("2026-03-01T00:00:00Z")), false);
+    metaSet("license_cache", JSON.stringify({ license, signature: signTestLicense(license), keyHash, verifiedAt: iso(2, 1) }));
+    metaSet("license_last_check", JSON.stringify({ outcome: "unreachable", keyHash, at: iso(2, 2), detail: "fixture outage" }));
+    assert.equal(hasComposioSdkEntitlement(at(2, 3)), true);
+    assert.equal(hasComposioSdkEntitlement(at(2, 20)), true);
+    assert.equal(hasComposioSdkEntitlement(at(3, 1)), false);
     for (const outcome of ["invalid", "revoked"]) {
-      metaSet("license_last_check", JSON.stringify({ outcome, keyHash, at: "2026-02-02T00:00:00Z" }));
-      assert.equal(hasComposioSdkEntitlement(Date.parse("2026-02-03T00:00:00Z")), false, outcome);
+      metaSet("license_last_check", JSON.stringify({ outcome, keyHash, at: iso(2, 2) }));
+      assert.equal(hasComposioSdkEntitlement(at(2, 3)), false, outcome);
     }
   } finally { testLicenseEnv(); }
 });

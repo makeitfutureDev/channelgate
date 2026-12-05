@@ -44,6 +44,17 @@
 // `invalid`/`revoked` drop to the no-key limits immediately: the platform has positively said the
 // key is not valid, which is a §3.2 statement, not a network hiccup. Only the UNREACHABLE path
 // gets the month-boundary courtesy, because that failure is usually ours, not the operator's.
+// Such an answer is also STICKY: it deletes the cached licence in the same transaction and is kept
+// apart from the latest check, so a later check that cannot reach the platform (an outage, a
+// firewall, a platform URL pointed at nowhere) cannot bring a tier back. Only a new valid signed
+// answer, or a different key, ends it.
+//
+// Two more rules keep the cached state honest:
+//  - The cached licence is re-verified against the public key on every read (memoized per stored
+//    bytes), so a row written into gateway.db by hand grants nothing.
+//  - Every date judgement (expiry, the grace window, the month fallback) uses licenseNow(): the
+//    later of the system clock and a persisted high-water mark of the latest time this install
+//    has seen, so setting the clock back cannot revive an expired licence or a lapsed grace.
 // `expired` drops immediately for the same reason from the other direction: a licence that ran out
 // on its own terms is not a deployment that lost contact, and the term it was sold for is a date
 // the operator has known in advance.
@@ -63,6 +74,7 @@ import {
   TIERS,
   VERIFY_INTERVAL_MS,
   canonicalJson,
+  configuredPlatformUrl,
   normalizeLimits,
   platformBaseUrl,
   signupUrl,
@@ -75,6 +87,8 @@ const META_INSTALLATION_ID = "license_installation_id";
 const META_CACHE = "license_cache"; // { license, signature, verifiedAt, keyHash }
 const META_LAST_CHECK = "license_last_check"; // { outcome, at, detail, keyHash }
 const META_VERIFY_GENERATION = "license_verification_generation";
+const META_REFUSAL = "license_refusal"; // { outcome: "invalid"|"revoked", at, detail, keyHash } — sticky
+const META_CLOCK_MARK = "license_clock_high_water"; // ms since the epoch: the latest time seen
 
 export const LICENSE_STATES = Object.freeze(["no_key", "valid", "invalid", "revoked", "expired", "grace", "expired_grace", "payload_rejected"]);
 
@@ -123,6 +137,7 @@ export function onLicenseKeyChanged({ fetchImpl = globalThis.fetch, verify = tru
   if (!hasLicenseKey()) {
     metaSet(META_CACHE, "");
     metaSet(META_LAST_CHECK, "");
+    metaSet(META_REFUSAL, "");
   }
   const status = announceState();
   if (verify && hasLicenseKey()) {
@@ -245,12 +260,52 @@ export function offlineLicense(now = Date.now()) {
 }
 
 export function readCache(now = Date.now()) {
-  const offline = offlineLicense(now);
-  if (offline) return offline;
-  const cache = readJsonMeta(META_CACHE);
-  if (!cache || !cache.license || !cache.verifiedAt || cache.keyHash !== currentKeyHash()) return null;
-  return cache;
+  return readCacheVerdict(now).cache;
 }
+
+// The cached licence, re-checked: `{ cache }` when it may be used, `{ cache: null, rejected: true }`
+// when a stored licence for this key does not verify against the public key (or names another
+// installation or key). The cache is only a copy of a signed answer; trusting it without the
+// signature would let anyone who can write gateway.db grant themselves a tier.
+function readCacheVerdict(now = Date.now()) {
+  const offline = offlineLicense(now);
+  if (offline) return { cache: offline, rejected: false };
+  let raw = "";
+  let cache = null;
+  try {
+    raw = metaGet(META_CACHE) || "";
+    cache = raw ? JSON.parse(raw) : null;
+  } catch {
+    cache = null;
+  }
+  if (!cache || !cache.license || !cache.verifiedAt || cache.keyHash !== currentKeyHash()) return { cache: null, rejected: false };
+  if (!cachedSignatureHolds(raw, cache) || licenseBindingProblem(cache.license)) return { cache: null, rejected: true };
+  return { cache, rejected: false };
+}
+
+// Verifying an Ed25519 signature on every turn's admission would be wasteful, so the verdict is
+// memoized per (public key, stored bytes): any change to the row is a new entry and is verified
+// again. A rejected row is logged once per distinct bytes, not on every read.
+const cacheVerdicts = new Map();
+const CACHE_VERDICT_LIMIT = 32;
+
+function rememberCacheVerdict(raw, ok, pem = licensePublicKeyPem()) {
+  if (cacheVerdicts.size >= CACHE_VERDICT_LIMIT) cacheVerdicts.clear();
+  cacheVerdicts.set(`${pem}\n${raw}`, ok);
+}
+
+function cachedSignatureHolds(raw, cache) {
+  const pem = licensePublicKeyPem();
+  const known = cacheVerdicts.get(`${pem}\n${raw}`);
+  if (known !== undefined) return known;
+  const ok = isWellFormedLicense(cache.license) && verifySignature(cache.license, cache.signature, pem);
+  rememberCacheVerdict(raw, ok, pem);
+  if (!ok) console.warn("[license] the cached license in the database failed its signature check — ignoring it; the no-key limits apply until the platform verifies the key again");
+  return ok;
+}
+
+// The reason a resolution carries when the stored licence was rejected on read.
+export const CACHED_LICENSE_REJECTED = "cached license failed signature verification";
 
 export function readLastCheck(now = Date.now()) {
   if (offlineLicense(now)) return { outcome: "verified", at: new Date(now).toISOString(), detail: "offline payload", keyHash: "" };
@@ -263,6 +318,15 @@ function currentKeyHash() {
   return key ? sha256Hex(key) : "";
 }
 
+// The platform's last positive "this key is not valid" for the CURRENT key, or null. Kept apart
+// from the last check so a later unreachable check cannot overwrite it (see the header).
+export function readRefusal(now = Date.now()) {
+  if (offlineLicense(now)) return null;
+  const refusal = readJsonMeta(META_REFUSAL);
+  if (!refusal || !["invalid", "revoked"].includes(refusal.outcome)) return null;
+  return refusal.keyHash === currentKeyHash() ? refusal : null;
+}
+
 function clearCacheIfKeyChanged() {
   if (offlineLicense()) return; // the offline payload lives in the environment, not in _meta
   const key = getLicenseKey();
@@ -271,6 +335,8 @@ function clearCacheIfKeyChanged() {
   if (cache && cache.keyHash !== hash) metaSet(META_CACHE, "");
   const last = readJsonMeta(META_LAST_CHECK);
   if (last && last.keyHash !== hash) metaSet(META_LAST_CHECK, "");
+  const refusal = readJsonMeta(META_REFUSAL);
+  if (refusal && refusal.keyHash !== hash) metaSet(META_REFUSAL, "");
 }
 
 // ── Signature verification ────────────────────────────────────────────────────────────────────
@@ -317,6 +383,65 @@ export function licenseBindingProblem(license, { key = getLicenseKey(), installa
   return "";
 }
 
+// ── The licence clock ─────────────────────────────────────────────────────────────────────────
+// Expiry, the grace window and its month fallback are dates, and a date is only as honest as the
+// clock it is read against: setting the system clock back used to keep an expired licence valid.
+// The install therefore keeps a high-water mark of the latest time it has seen — from the system
+// clock, and from the platform's signed `issuedAt` — and judges every date against the later of
+// the two. The mark lives in `_meta`, so it survives a restart; writes are batched to one a minute.
+// A system clock more than a day behind the mark is logged once per episode.
+const CLOCK_MARK_STEP_MS = 60 * 1000;
+const CLOCK_BEHIND_WARN_MS = 24 * 60 * 60 * 1000;
+let processClockMark = 0;
+let clockBehindWarned = false;
+
+function storedClockMark() {
+  try {
+    const value = Number(metaGet(META_CLOCK_MARK));
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+// Raise the mark to `ts` (never lower it). `step` batches the routine clock observations; a signed
+// timestamp is written at once. Never throws: a failed write only leaves the in-process mark.
+function raiseClockMark(ts, { step = 0 } = {}) {
+  if (!Number.isFinite(ts) || ts <= 0) return;
+  processClockMark = Math.max(processClockMark, ts);
+  try {
+    const stored = storedClockMark();
+    if (ts > stored && ts >= stored + step) metaSet(META_CLOCK_MARK, String(Math.floor(ts)));
+  } catch {
+    /* the in-process mark still holds */
+  }
+}
+
+function observeSignedTime(license) {
+  const issuedAt = Date.parse(license?.issuedAt || "");
+  if (Number.isFinite(issuedAt)) raiseClockMark(issuedAt);
+}
+
+// The time every licence judgement uses: the later of `clock` (the caller's "now", by default the
+// system clock) and the high-water mark. Only the REAL system clock raises the mark; a caller's
+// clock only takes part in the max, so a test's future date is not remembered as a time seen.
+// Exported for the usage ledger, whose month must not be movable by the clock either.
+export function licenseNow(clock = Date.now()) {
+  const real = Date.now();
+  const mark = Math.max(storedClockMark(), processClockMark);
+  if (real + CLOCK_BEHIND_WARN_MS < mark) {
+    if (!clockBehindWarned) {
+      clockBehindWarned = true;
+      console.warn(`[license] the system clock (${new Date(real).toISOString()}) is more than a day behind the latest time this gateway has seen (${new Date(mark).toISOString()}); license dates are judged against the later time`);
+    }
+  } else {
+    clockBehindWarned = false;
+  }
+  if (real > mark) raiseClockMark(real, { step: CLOCK_MARK_STEP_MS });
+  const requested = Number(clock);
+  return Math.max(Number.isFinite(requested) ? requested : real, real, mark);
+}
+
 // ── The state machine ─────────────────────────────────────────────────────────────────────────
 export function utcMonth(at = Date.now()) {
   const d = new Date(at);
@@ -346,18 +471,29 @@ function cachedLicenseExpired(cache, now) {
 //
 // `offlineRejection` (from offlinePayloadRejection()) only renames the two resolutions that already
 // carry the no-key limits and no licence — see `payload_rejected` in the table above.
-export function resolveLicenseState({ keyPresent, cache, lastCheck, now = Date.now(), offlineRejection = null } = {}) {
+//
+// `refusal` (from readRefusal()) is the platform's last positive invalid/revoked answer; it holds
+// whatever an unreachable check said after it. A check that VERIFIES deletes it in the same
+// transaction (verifyLicense), so a refusal next to a verified last check means the records were
+// edited, and the refusal wins. `cacheRejected` says a stored licence was there but failed its
+// signature check, so the reason names that instead of an outage.
+export function resolveLicenseState({ keyPresent, cache, lastCheck, now = Date.now(), offlineRejection = null, refusal = null, cacheRejected = false } = {}) {
   if (!keyPresent) {
     if (offlineRejection) return payloadRejected(offlineRejection);
     return { state: "no_key", limits: NO_KEY_LIMITS, license: null, verifiedAt: "", reason: "" };
   }
 
-  const outcome = lastCheck?.outcome || "";
+  let outcome = lastCheck?.outcome || "";
+  let refusedBy = lastCheck;
+  if (outcome !== "invalid" && outcome !== "revoked" && ["invalid", "revoked"].includes(refusal?.outcome)) {
+    outcome = refusal.outcome;
+    refusedBy = refusal;
+  }
   if (outcome === "invalid") {
-    return { state: "invalid", limits: NO_KEY_LIMITS, license: null, verifiedAt: cache?.verifiedAt || "", reason: lastCheck?.detail || "invalid_key" };
+    return { state: "invalid", limits: NO_KEY_LIMITS, license: null, verifiedAt: cache?.verifiedAt || "", reason: refusedBy?.detail || "invalid_key" };
   }
   if (outcome === "revoked") {
-    return { state: "revoked", limits: NO_KEY_LIMITS, license: null, verifiedAt: cache?.verifiedAt || "", reason: lastCheck?.detail || "revoked" };
+    return { state: "revoked", limits: NO_KEY_LIMITS, license: null, verifiedAt: cache?.verifiedAt || "", reason: refusedBy?.detail || "revoked" };
   }
 
   const verifiedAtMs = cache?.verifiedAt ? Date.parse(cache.verifiedAt) : NaN;
@@ -398,7 +534,7 @@ export function resolveLicenseState({ keyPresent, cache, lastCheck, now = Date.n
   // proxy outage is not a lockout; the banner says the check has not landed yet.
   if (!haveCache) {
     if (offlineRejection) return payloadRejected(offlineRejection);
-    return { state: "grace", limits: NO_KEY_LIMITS, license: null, verifiedAt: "", reason: lastCheck?.detail || "never verified" };
+    return { state: "grace", limits: NO_KEY_LIMITS, license: null, verifiedAt: "", reason: cacheRejected ? CACHED_LICENSE_REJECTED : lastCheck?.detail || "never verified" };
   }
 
   const lastTier = normalizeLimits(cache.license.limits, cache.license.tier);
@@ -434,8 +570,14 @@ export function isLicensed(now = Date.now()) {
   return hasLicenseKey() || Boolean(offlineLicense(now));
 }
 
-function currentResolution(now = Date.now()) {
-  return resolveLicenseState({ keyPresent: isLicensed(now), cache: readCache(now), lastCheck: readLastCheck(now), now, offlineRejection: offlinePayloadRejection() });
+function currentResolution(clock = Date.now()) {
+  const now = licenseNow(clock);
+  const { cache, rejected } = readCacheVerdict(now);
+  if (cache) observeSignedTime(cache.license);
+  return resolveLicenseState({
+    keyPresent: isLicensed(now), cache, lastCheck: readLastCheck(now), now, offlineRejection: offlinePayloadRejection(),
+    refusal: readRefusal(now), cacheRejected: rejected,
+  });
 }
 
 // The one function the run gate calls. Reads only cached state — no network, no await on a check.
@@ -444,7 +586,8 @@ export function getEffectiveLimits(now = Date.now()) {
 }
 
 // Everything the admin UI and the MCP tools render.
-export function getLicenseStatus(now = Date.now()) {
+export function getLicenseStatus(clock = Date.now()) {
+  const now = licenseNow(clock);
   const r = currentResolution(now);
   const enterprise = r.license?.tier === "enterprise" && !r.fellBack && ["valid", "grace", "expired_grace"].includes(r.state);
   const lastCheck = readLastCheck();
@@ -485,7 +628,7 @@ export function getLicenseStatus(now = Date.now()) {
     fellBack: Boolean(r.fellBack),
     reason: r.reason || "",
     installationId: installationId(),
-    platformUrl: platformBaseUrl(),
+    platformUrl: configuredPlatformUrl(),
     signupUrl: signupUrl(),
     placeholderPublicKey: isPlaceholderKey(),
     banner: bannerFor(r),
@@ -510,6 +653,9 @@ export function bannerFor(r) {
     case "payload_rejected":
       return offlinePayloadBanner(r.offlineRejection);
     case "grace":
+      if (r.reason === CACHED_LICENSE_REJECTED) {
+        return { level: "error", text: "The cached license in this gateway's database failed its signature check, so it was ignored. The no-key limits apply until the ChannelGate platform verifies the key again." };
+      }
       return rejectedAnswerGraceBanner(r.reason, Boolean(r.license)) || {
         level: "warn",
         text: r.license
@@ -555,10 +701,11 @@ export function resetLicenseAnnouncements() {
 //                          is not evidence of anything, in either direction: caching it would let
 //                          a hostile network mint a tier, and treating it as `invalid` would let
 //                          the same network downgrade a paying deployment.
-//   401 invalid_key      → state `invalid`
-//   403 revoked          → state `revoked`
-//   anything else / throw/ timeout → unreachable (grace)
-export async function verifyLicense({ fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
+//   401 invalid_key      → state `invalid`, the cached licence deleted, the refusal kept (sticky)
+//   403 revoked          → state `revoked`, likewise
+//   anything else / throw/ timeout / refused platform URL → unreachable (grace, or the sticky refusal)
+export async function verifyLicense({ fetchImpl = globalThis.fetch, now: clock = () => Date.now() } = {}) {
+  const now = () => licenseNow(clock());
   // An offline payload is already a verified license. Never make the request — the whole point of
   // that mode is that this install has no route to the platform.
   if (offlineLicense(now())) return { ...announceState(now()), outcome: "verified", detail: "offline payload" };
@@ -606,6 +753,7 @@ export async function verifyLicense({ fetchImpl = globalThis.fetch, now = () => 
       } else {
         outcome = "verified";
         verifiedCache = { license: body.license, signature: body.signature, verifiedAt: at, keyHash };
+        observeSignedTime(body.license);
       }
     } else {
       detail = `HTTP ${res.status}`;
@@ -623,8 +771,26 @@ export async function verifyLicense({ fetchImpl = globalThis.fetch, now = () => 
   try {
     superseded = metaGet(META_VERIFY_GENERATION) !== generation || keyHash !== currentKeyHash() || Boolean(offlineLicense(now()));
     if (!superseded) {
-      if (verifiedCache) metaSet(META_CACHE, JSON.stringify(verifiedCache));
-      metaSet(META_LAST_CHECK, JSON.stringify({ outcome, at, detail, keyHash }));
+      const check = { outcome, at, detail, keyHash };
+      if (verifiedCache) {
+        // A new valid signed answer is the one thing that ends a refusal.
+        const raw = JSON.stringify(verifiedCache);
+        metaSet(META_CACHE, raw);
+        metaSet(META_REFUSAL, "");
+        rememberCacheVerdict(raw, true);
+      } else if (outcome === "invalid" || outcome === "revoked") {
+        metaSet(META_CACHE, "");
+        metaSet(META_REFUSAL, JSON.stringify(check));
+      } else {
+        // An install upgraded while its last check was already a refusal has no refusal record
+        // yet: carry that refusal over before this unreachable check replaces it.
+        const previous = readJsonMeta(META_LAST_CHECK);
+        if (["invalid", "revoked"].includes(previous?.outcome) && previous.keyHash === keyHash && !readJsonMeta(META_REFUSAL)) {
+          metaSet(META_CACHE, "");
+          metaSet(META_REFUSAL, JSON.stringify(previous));
+        }
+      }
+      metaSet(META_LAST_CHECK, JSON.stringify(check));
     }
     db.exec("COMMIT");
   } catch (error) {

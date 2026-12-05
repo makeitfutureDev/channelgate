@@ -125,8 +125,8 @@ const areas = [
   // are lines/branches/functions as this script runs the area). Read the three together, as the
   // settings-generator note above explains: a branch % that falls while lines and functions
   // climb is new code being reached. Raise a floor as tests appear; never lower one to pass.
-  // src/ee/ (the product license plane) is deliberately under no floor here: adding one is a
-  // change to that directory's rules and needs the owner.
+  // src/ee/ (the product license plane) has its own area below since the owner approved it
+  // (2026-12-05).
   //
   // The gate in front of every control-plane tool: who is offered a tool, who may call it, which
   // calls wait for a card and for whom. Measured 98.4/86.1/96.3.
@@ -200,6 +200,15 @@ const areas = [
     name: "chat-endpoints", floor: [96, 79, 80],
     include: ["src/platforms/msteams/verify.js", "src/platforms/googlechat/sender-pin.ts"],
     tests: ["test/platform-teams.test.js", "test/googlechat-webhook.test.js"],
+  },
+  // The product license state (src/ee/, owner-approved 2026-12-05): the key's verification, the
+  // sticky invalid/revoked answer, the cached licence re-verified on read, the licence clock and
+  // the platform URL the key is sent to. Measured 99.2/93.9/95.6 when added.
+  {
+    name: "license-state", floor: [99, 93, 95],
+    include: ["src/ee/license.js", "src/ee/tiers.js", "src/ee/license-diagnostics.ts", "src/ee/license-public-key.js"],
+    tests: ["test/license-state-hardening.test.ts", "test/license-verify.test.js", "test/license-state.test.js", "test/license-rejection-reason.test.ts", "test/license-admin-api.test.js",
+      "test/license-public-key.test.js", "test/license-mcp-tools.test.js", "test/composio-entitlement.test.js", "test/update-entitlement.test.js"],
   },
 ];
 
