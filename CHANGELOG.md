@@ -24,6 +24,11 @@
   Chat where only Slack was tested: the session audit row of a typed `/effort` and of the Teams
   Model card, stored-author refusals of schedules and loops, a conversation archived by a
   removal, reply buttons when the member list cannot be read, and the empty-result sentence.
+- Internal (tests): `npm run test:security-coverage` holds nine more areas to a coverage floor,
+  each set just under what was measured on 2026-12-05 (lines/branches/functions): control-plane
+  98/86/96, egress 89/80/88, approvals 89/63/74, run-api 63/69/62, unattended-authority
+  100/80/84, host-boundary 82/83/89, ssh 94/79/83, settings-layer 99/90/98, chat-endpoints
+  98/82/83. The product license plane (`src/ee/`) is under no floor: that is the owner's call.
 - Changed (admin dashboard): the conversation editor refuses an effort the chosen model does not
   take (`effort "none" is not supported by the selected Codex model`); such a pairing used to be
   stored and ignored when the conversation ran. With a model chosen the editor already offers
