@@ -79,7 +79,9 @@ test("Apply with a harness, a model and an effort writes one row for the harness
   assert.deepEqual(after[2].changed.map((change: Row) => [change.key, change.from, change.to]), [["runtime.effort", "high", "low"]]);
 });
 
-test("Apply while a turn is running in that session stores nothing and writes no row", async () => {
+test("Apply while a turn is running in that session is stored and audited, and says when it applies", async () => {
+  // Owner decision of 2026-12-05: a runtime change while the session works is accepted on every
+  // door; the running request finishes on what it started with.
   const f = card();
   let start = () => {}, finish = () => {};
   const started = new Promise<void>((resolve) => { start = resolve; });
@@ -87,12 +89,9 @@ test("Apply while a turn is running in that session stores nothing and writes no
   const running = f.controls.execute({ message: f.args.message, sessionKey: SESSION, queued: async () => {}, work: async () => { start(); await done; } });
   await started;
   try {
-    assert.match(await f.apply("codex", { model: "gpt-6-sol", effort: "high" }), /Wait for this session/);
-    assert.deepEqual(await f.pins(), ["", "", ""]);
-    assert.deepEqual(f.rows(), []);
+    const answer = await f.apply("codex", { model: "gpt-6-sol", effort: "high" });
+    assert.doesNotMatch(answer, /Wait for this session/);
+    assert.deepEqual(await f.pins(), ["codex", "gpt-6-sol", "high"]);
+    assert.equal(f.rows().length, 2);
   } finally { finish(); await running; }
-  // The turn is over: the same Apply is stored and audited.
-  await f.apply("codex", { model: "gpt-6-sol", effort: "high" });
-  assert.deepEqual(await f.pins(), ["codex", "gpt-6-sol", "high"]);
-  assert.equal(f.rows().length, 2);
 });
