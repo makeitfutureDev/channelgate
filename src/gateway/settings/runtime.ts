@@ -310,8 +310,9 @@ const effort: SettingDefinition<string> = {
     const chosen = str(draft[RUNTIME_MODEL]);
     return effortsFor(engine, chosen && modelBelongs(chosen, engine) ? chosen : resolvedModel([current, defaultModel(engine)], engine)).map((value) => ({ value, label: value }));
   },
-  // An effort is matched in lower case; `Default` is therefore an effort nobody offers.
-  parse: (raw) => orDefault(typed(raw)).toLowerCase(),
+  // An effort is matched in lower case; `Default` is therefore an effort nobody offers. One the
+  // door judged itself is stored as it judged it, in the letters it was handed over in.
+  parse: (raw, ctx) => (ctx.door.preserve?.effortCheck === "door" ? orDefault(typed(raw)) : orDefault(typed(raw)).toLowerCase()),
 };
 
 export const RUNTIME_SETTINGS: readonly SettingDefinition[] = Object.freeze([harness, license, model, effort].map((definition) => Object.freeze(definition) as unknown as SettingDefinition));
@@ -400,7 +401,13 @@ async function planLevel(input: WriterInput, level: Level): Promise<(Selection &
 
   let next: Selection;
   const picked = Array.isArray(asked.license) && asked.license.length ? asked.license : null;
-  if (asked.harness) {
+  if (preserve.selection === "door" && picked) {
+    // The door resolved the pick itself: the license to run on, then "any" or the ones to move
+    // to. Stored as handed over, never resolved a second time.
+    const [first, ...rest] = picked;
+    if (!engineId(first)) throw invalid("That harness is not one this conversation can run on.");
+    next = { engine: first, licensePool: rest.length === 1 && rest[0] === LICENSE_POOL_ANY ? LICENSE_POOL_ANY : rest.length ? rest : "" };
+  } else if (asked.harness) {
     const wanted = asked.harness;
     if (isHarnessId(wanted)) {
       if (!usableLicenses(wanted, meta).length) {
