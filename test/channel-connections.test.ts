@@ -226,7 +226,13 @@ test("private browser settings: the shared connection form and Disconnect button
     return { html, page, post };
   };
 
-  for (const role of ROLES) {
+  // A person who is not an approved user is not admitted to the conversation, so the settings
+  // page does not open for them at all (a listed id is no longer a guest).
+  const refused = await fetch(createConversationSettingsGrantUrl({ baseUrl: base, channelId: c.channelId, slug: c.entry.slug, ownerId: c.people.guest }), { redirect: "manual" });
+  assert.equal(refused.status, 403);
+  const ADMITTED = ROLES.filter((role) => role !== "guest");
+
+  for (const role of ADMITTED) {
     const { html } = await open(role);
     assert.equal(html.includes('name="action" value="settings.connections.save"'), MAY[role], `${role}: the shared connection form`);
     assert.equal(html.includes('name="action" value="settings.connections.remove"'), MAY[role], `${role}: Disconnect`);
@@ -236,7 +242,7 @@ test("private browser settings: the shared connection form and Disconnect button
   }
 
   // A hand-built POST from someone who was offered no form is refused and stores nothing.
-  for (const role of ["member", "guest"] as Role[]) {
+  for (const role of ["member"] as Role[]) {
     const session = await open(role);
     assert.equal((await session.post({ action: "settings.connections.save", composioToken: `ck_${role}_secret_123456` })).status, 303);
     assert.equal((await session.post({ action: "settings.connections.remove", connection: "composio" })).status, 303);

@@ -18,7 +18,7 @@ import { isAdminAuthorNow } from "./principal.ts";
 import { effectiveMeta } from "./run.js";
 import { postureAutoApproves, postureAllowsRememberedApproval } from "./approval-posture.ts";
 import { permissionRequestedDirectly } from "./direct-permission-requests.ts";
-import { canManage, isApiPrincipal, isAgentPrincipal, isAuthorized, isIndividuallyAuthorized } from "./modes.js";
+import { canManage, isApiPrincipal, isAgentPrincipal, isAuthorized } from "./modes.js";
 import { CONTROL_PLANE_ACTION, splitControlPlaneSecrets, stashControlPlaneSecrets } from "./control-plane-approvals.js";
 import { toolTarget } from "../engines/stream.js";
 import {
@@ -36,11 +36,13 @@ import { approvalLinkBase, approvalLinksMessage, buildApprovalLinks } from "../w
 import { slackAdapter } from "../platforms/slack.js";
 import { approvalDeliveryFor } from "../platforms/approval-delivery.js";
 import { platformOfConversation } from "../platforms/ids.js";
-import { platformOr } from "../platforms/registry.js";
+import { platformOr, platformSupports } from "../platforms/registry.js";
 import { postPrivately } from "../platforms/notify.js";
 import { slackThreadFor } from "../platforms/thread-keys.ts";
+import { postsWithoutThread } from "../platforms/conversation-threads.ts";
 import { INSTRUCTION_ACTION } from "./instruction-approvals.js";
 import { CHANNEL_ACCESS_ACTION } from "./channel-access-approvals.js";
+import { REPLACED_CARD_NOTICE, USER_APPROVAL_ACTION, replacedCardNotice } from "./user-approval-requests.ts";
 import { isChannelWorker } from "./egress-hosts.js";
 import { SECRET_HOST_ACTION } from "./secret-host-approvals.js";
 
@@ -135,6 +137,7 @@ export type ApprovalCardOutcome =
   | { kind: "denied"; toolName?: string; reason: string }
   | { kind: "consumed"; toolName?: string; who: string; reason: string; completed?: unknown; message?: string; label?: string; jobId?: string }
   | { kind: "failed"; toolName?: string; who: string; error?: unknown }
+  | { kind: "replaced"; toolName?: string; notice: string }
   | { kind: "resolved"; toolName?: string; reason: string; approve: boolean; scope: string };
 
 export interface ApprovalCardOptions {
@@ -277,6 +280,17 @@ function rememberResolved(id: string | undefined, info: { decision?: string; sco
   }
 }
 
+// The two access cards are decided by someone other than the person they are about: no decision
+// link is ever minted for them (approvalLinkChoices: the requester cannot resolve them). Where a
+// chat connection shows no approval buttons (Google Chat over Pub/Sub) the request is therefore
+// saved and announced with this note, and the admin dashboard's Approvals page decides it, rather
+// than refused for want of links it could never have had.
+const DECIDED_ELSEWHERE_KINDS: unknown[] = [USER_APPROVAL_ACTION, CHANNEL_ACCESS_ACTION];
+// The cards about a person's access to the agent: posted for the person, not for a thread's work.
+const ACCESS_CARD_KINDS: unknown[] = [USER_APPROVAL_ACTION, CHANNEL_ACCESS_ACTION];
+const NO_BUTTONS_NOTE = "This chat connection shows no approval buttons: an organization admin decides this on the admin dashboard's Approvals page.";
+const decidedElsewhereNote = (action: { kind?: unknown } | null | undefined) => DECIDED_ELSEWHERE_KINDS.includes(action?.kind) ? NO_BUTTONS_NOTE : "";
+
 // Post one approval card and return the message ts the decision is anchored to. `threadTs` null
 // posts TOP-LEVEL, which is what turns a synthetic session key into a real, replyable thread.
 // Fails loudly when Slack answers without a usable ts: an un-updatable card is a request nobody
@@ -371,6 +385,33 @@ async function deliverApprovalLinks(
   }
 }
 
+// A card that was retired while still pending (user-approval-requests.ts: the conversation it was
+// posted in is no longer served) keeps showing its buttons. Rewrite its message to say a newer
+// card replaced it, where the chat system can edit a message at all (the `messageEdit`
+// capability, never a platform id). Best effort: the agent may no longer reach that conversation.
+// True when an edit was sent.
+export async function replaceApprovalCard(record: ApprovalEntry | null | undefined, { client = null }: { client?: unknown } = {}): Promise<boolean> {
+  const channelId = String(record?.channelId || ""), cardTs = String(record?.msgTs || "");
+  if (!channelId || !cardTs) return false;
+  const adapter = platformOr(platformOfConversation(channelId));
+  if (!platformSupports(adapter.id, "messageEdit")) return false;
+  const toolName = record?.toolName || "Approval";
+  try {
+    const delivery = approvalDeliveryFor(channelId);
+    if (delivery) {
+      await delivery.update({ messageId: cardTs, title: "Replaced by a newer card", text: `${toolName}: ${REPLACED_CARD_NOTICE}` });
+      return true;
+    }
+    if (adapter.capabilities.richCards !== "block-kit" || !cardRenderer) return false;
+    const updating = cardRenderer.update(client || cardRenderer.client(), { channelId, cardTs, text: "Replaced by a newer card", blocks: decisionBlocks({ kind: "replaced", toolName, notice: REPLACED_CARD_NOTICE }) });
+    if (!updating) return false;
+    await updating;
+    return true;
+  } catch {
+    return false; // the conversation or the message is gone
+  }
+}
+
 // Called by the daemon's /internal/approval route. Posts buttons, returns { allow, reason } once
 // resolved (click or timeout). Pre-approves via the per-thread cache without re-asking.
 // `slack` is the Block Kit surface's connection manager (its live client), as before the move.
@@ -382,7 +423,7 @@ export async function requestApproval(
   const delivery = approvalDeliveryFor(channelId);
   const client: CardClient | null = delivery ? { approvalDelivery: delivery } : adapter.capabilities.richCards === "block-kit" ? ((slack?.getClient?.() || cardRenderer?.client()) as CardClient | null) : null;
   const cardThread = (key: string | undefined) => delivery ? key : slackThreadFor(key);
-  const durable = (["background_shell", INSTRUCTION_ACTION, SECRET_HOST_ACTION, CONTROL_PLANE_ACTION, "thread_forks", CHANNEL_ACCESS_ACTION] as unknown[]).includes(durableAction?.kind);
+  const durable = (["background_shell", INSTRUCTION_ACTION, SECRET_HOST_ACTION, CONTROL_PLANE_ACTION, "thread_forks", CHANNEL_ACCESS_ACTION, USER_APPROVAL_ACTION] as unknown[]).includes(durableAction?.kind);
   if (durableAction && !durable) return { allow: false, reason: "unsupported durable approval action" };
   // A saved control-plane call never persists an argument that is a secret (a peer gateway's
   // token): it is held in daemon memory under the approval id until the click.
@@ -392,8 +433,16 @@ export async function requestApproval(
     durableAction = split.action;
     heldSecrets = split.secrets;
   }
-  if (!channelId || !threadKey) return { allow: false, reason: `gateway can't reach ${adapter.label} to ask for approval` };
-  const runKey = `${slug}::${threadKey}`;
+  // An approval belongs to the thread that asked for it, and one that names none cannot be
+  // addressed. The two cards about a PERSON's access are the exception: they are about the
+  // person, not a piece of work, and the message that caused them may have no thread to carry (a
+  // Teams group chat has no reply chains). They are posted at the conversation's top level where
+  // the surface has thread-less conversations (platforms/conversation-threads.ts); every other
+  // kind, and every surface whose conversations are all threaded, is refused as before.
+  const topLevel = !threadKey && Boolean(channelId) && ACCESS_CARD_KINDS.includes(durableAction?.kind) && postsWithoutThread(channelId);
+  if (!channelId || (!threadKey && !topLevel)) return { allow: false, reason: `gateway can't reach ${adapter.label} to ask for approval` };
+  // The card's own stable key where there is no thread: per person, never a session's key.
+  const runKey = `${slug}::${threadKey || `access-request:${authorId || ""}`}`;
   // Auto mode → approve without asking; tools "approved forever" here → likewise. Still sandboxed.
   if (approvalType === "permission") {
     let reuseRemembered = runPosture === undefined || runPosture === null;
@@ -445,7 +494,7 @@ export async function requestApproval(
           const ts = await postApprovalCard(client, {
             channelId: existing.channelId,
             threadTs: cardThread(existing.action?.threadKey || threadKey),
-            approval: { id: existing.id, title: existing.toolName, target: existing.target, authorId: existing.authorId, approvalType: existing.approvalType, scopes: approvalScopesFor({ approvalType: existing.approvalType, durable: true }), approveText: existing.approveText || "", denyText: existing.denyText || "" },
+            approval: { id: existing.id, title: existing.toolName, target: existing.target, authorId: existing.authorId, approvalType: existing.approvalType, scopes: approvalScopesFor({ approvalType: existing.approvalType, durable: true }), approveText: existing.approveText || "", denyText: existing.denyText || "", decidedElsewhere: decidedElsewhereNote(existing.action) },
             text: `Approval requested: ${existing.toolName}`,
             blocks: requestBlocks(existing.id, existing.toolName, existing.target, existing.authorId, {
               approvalType: existing.approvalType,
@@ -498,7 +547,7 @@ export async function requestApproval(
       const ts = await postApprovalCard(client, {
         channelId,
         threadTs: cardThread(threadKey),
-        approval: { id, title: toolName, target, authorId, approvalType, scopes: approvalScopesFor({ approvalType, durable }), approveText, denyText },
+        approval: { id, title: toolName, target, authorId, approvalType, scopes: approvalScopesFor({ approvalType, durable }), approveText, denyText, decidedElsewhere: decidedElsewhereNote(durableAction) },
         text: `Approval requested: ${toolName}`,
         blocks: requestBlocks(id, toolName, target, authorId, { approvalType, approveText, denyText, durable: true, requiredTier }),
         context: { approvalId: id, toolName, slug },
@@ -509,7 +558,9 @@ export async function requestApproval(
       deleteApprovalRequest(id);
       return { allow: false, reason: `couldn't post the approval prompt: ${(error as Error).message}` };
     }
-    const deliveredLinks = await deliverApprovalLinks(client, { channelId, slug, authorId, toolName, approvalType, requiredTier }, {
+    // `action` is what the link rule reads to keep the user card an admin's decision
+    // (canResolveApproval): without it a requester the conversation admits would be minted a link.
+    const deliveredLinks = await deliverApprovalLinks(client, { channelId, slug, authorId, toolName, approvalType, requiredTier, action: durableAction || undefined }, {
       id,
       threadKey,
       durable: true,
@@ -791,17 +842,16 @@ export async function canResolveApproval(entry: ApprovalEntry, clicker: string |
   const clickerIsApproved = await isApproved(clicker);
   const m = await getChannelMeta(entry.slug).catch(() => null);
   const roles = { isAdminUser: clickerIsAdmin, isApprovedUser: clickerIsApproved };
-  // Someone admitted only because the channel is open to everyone may answer their OWN untiered
-  // request (the tool prompt of the run they started), never decide for anyone else.
-  const openOnly = Boolean(m) && isAuthorized(m, clicker, Boolean(m.isDM), roles) && !isIndividuallyAuthorized(m, clicker, Boolean(m.isDM), roles);
+  // Making a person a ChannelGate user is an organization admin's decision in BOTH directions:
+  // a member's Deny would start the person's cooling-off period for the whole gateway.
+  const adminOnly = entry.action?.kind === USER_APPROVAL_ACTION;
   const allowed =
     clickerIsAdmin ||
-    (m ? isIndividuallyAuthorized(m, clicker, Boolean(m.isDM), roles) : false) ||
-    (openOnly && !entry.requiredTier && Boolean(clicker) && clicker === entry.authorId);
+    (!adminOnly && (m ? isAuthorized(m, clicker, Boolean(m.isDM), roles) : false));
   // The gated action's authority tier. Being eligible to click is NOT the same as being allowed
   // to APPROVE: an admin-tier control-plane change (or an unsandboxed shell job) must get its
   // human factor from someone who could have authorized the action themselves — never from a
-  // bystander member or per-channel guest, and never via the author's own click.
+  // bystander member, and never via the author's own click.
   const tier = entry.requiredTier || "";
   const clickerCanManage = clickerIsAdmin || canManage(m || {}, { authorId: clicker, isAdminUser: clickerIsAdmin, isApprovedUser: clickerIsApproved });
   const meetsTier =
@@ -833,13 +883,18 @@ export function approvalClickMatchesCard(entry: ApprovalEntry | null | undefined
 // Only verified platform invoke handlers may supply these transport-derived identity fields.
 export async function handlePlatformApproval({ id, conversationId, messageId, actorId, decision, scope = "once", comment = "" }: { id?: string; conversationId?: string; messageId?: string; actorId?: string; decision?: string; scope?: string; comment?: string } = {}): Promise<ApprovalDecisionResult> {
   if (!["approve", "deny"].includes(decision as string) || typeof comment !== "string" || comment.length > 4000) return { ok: false, code: 400, error: "Invalid approval decision" };
-  const { entry, durable, resolved } = lookupApproval(id);
-  if (!entry) return { ok: false, code: resolved ? 409 : 404, error: "Approval expired or already handled" };
+  const { entry, record, durable, resolved } = lookupApproval(id);
+  if (!entry) return { ok: false, code: resolved ? 409 : 404, error: replacedCardNotice(record) || "Approval expired or already handled" };
   if (!actorId || !messageId || entry.channelId !== conversationId || entry.msgTs !== messageId) return { ok: false, code: 403, error: "Approval does not belong to this message" };
   const meta = await getChannelMeta(entry.slug).catch(() => null);
   const admin = await isAdmin(actorId);
   const approved = await isApproved(actorId);
-  if (!meta || !isAuthorized(meta, actorId, Boolean(meta.isDM), { isAdminUser: admin, isApprovedUser: approved })) return { ok: false, code: 403, error: "You are not authorized for this conversation" };
+  // Approving a person as a ChannelGate user is an organization admin's decision about the
+  // gateway, not about this conversation: an admin decides its card wherever it was posted, a
+  // locked conversation that does not name them included, as on the Block Kit surface. Everything
+  // else is decided only by someone who may talk in the conversation.
+  const adminDecidesUser = admin && entry.action?.kind === USER_APPROVAL_ACTION;
+  if (!meta || (!adminDecidesUser && !isAuthorized(meta, actorId, Boolean(meta.isDM), { isAdminUser: admin, isApprovedUser: approved }))) return { ok: false, code: 403, error: "You are not authorized for this conversation" };
   const authority = await canResolveApproval(entry, actorId);
   if (!authority.allowed || (decision === "approve" && !comment && (!authority.meetsTier || (scope === "forever" && !authority.canApproveForever)))) return { ok: false, code: 403, error: "You cannot approve this action at the requested scope" };
   return applyApprovalDecision({ id, entry, durable, decision, scope, comment, actorId, actorLabel: actorId });

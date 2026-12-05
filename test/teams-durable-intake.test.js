@@ -543,7 +543,7 @@ test("legacy Graph dispatch scheduling keys recover into the same authorized pen
   await until(() => busyBodies.every(body => row(busyApp, body)?.status === "done"));
 });
 
-test("native command state pending callbacks recheck current guest grants after the card was opened", async t => {
+test("native command state pending callbacks recheck the author's current admission after the card was opened", async t => {
   const appId = randomUUID(), held = heldRuns();
   let nativeState;
   const { current } = await integratedTransport(appId, held.run, {
@@ -558,7 +558,8 @@ test("native command state pending callbacks recheck current guest grants after 
   await current.handler(request(appId, first), response());
   await until(() => held.seen.length === 1);
   const entry = await getChannelEntry(`teams:${nativeId}`);
-  await patchChannelMeta(entry.slug, () => ({ allowedUsers: ["29:temporary-guest"] }));
+  // An approved user the conversation admits now, and excludes afterwards.
+  await setUser("29:temporary-guest", { approved: true });
   const guest = mentioned(appId, nativeId, "root", "guest queued prompt", "29:temporary-guest");
   await current.handler(request(appId, guest), response());
   const open = mentioned(appId, nativeId, "root", "/model");
@@ -566,8 +567,8 @@ test("native command state pending callbacks recheck current guest grants after 
   await until(() => Boolean(nativeState));
   const scope = { conversationId: `teams:${nativeId}`, sessionKey: "root" };
   assert.equal((await nativeState.pendingForSession(scope)).count, 1);
-  await patchChannelMeta(entry.slug, () => ({ allowedUsers: [] }));
-  assert.equal((await nativeState.pendingForSession(scope)).count, 0, "the native state must not retain its opening guest authorization");
+  await patchChannelMeta(entry.slug, () => ({ excludedUsers: ["29:temporary-guest"] }));
+  assert.equal((await nativeState.pendingForSession(scope)).count, 0, "the native state must not retain its opening authorization");
   const stop = mentioned(appId, nativeId, "root", "/stop");
   await current.handler(request(appId, stop), response());
   await until(() => row(appId, stop, true)?.status === "done" && row(appId, first)?.status === "done");

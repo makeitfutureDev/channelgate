@@ -1,6 +1,6 @@
 import { NETWORK_ADVISORY_NOTE, networkEnforcedFor } from "../engines/network-policy.js";
 import { authorizeSudoRuntime } from "../runtimes/sudo-authority.js";
-import { manageAccessOf } from "../config/channel-settings.ts";
+import { channelAccessOf, manageAccessOf } from "../config/channel-settings.ts";
 
 // A channel's capability "mode" is a friendly name over the underlying flags (adminMode,
 // allowBash, autoMode). One mode = one canonical flag combination. `allowNetwork` is orthogonal
@@ -155,49 +155,39 @@ export function channelProfile(meta = {}) {
 
 // ── Who may talk ──────────────────────────────────────────────────────────────
 // Authorization model (moved here from slack/app.js so it sits beside canManage — "who may talk"
-// and "who may change settings" in one place):
-//  - An explicit per-channel grant (meta.allowedUsers) always allows — the manual override, and the
-//    escape hatch for an otherwise-restricted channel. Never applies to DMs.
-//  - DMs: admins + approved users only (the channel access policy is channel-scoped).
-//  - Channels honor the channel's access policy (meta.access, captured from the gateway default at
-//    join; missing = "approved" for back-compat):
+// and "who may change settings" in one place). There are two kinds of people only: organization
+// admins and approved users. Nobody else talks to the agent anywhere, whatever a channel's policy
+// or list says; a person who is neither gets an admin-only card asking to approve them as a user
+// (user-approval-requests.ts).
+//  - DMs: admins + approved users (the channel access policy is channel-scoped).
+//  - Channels honor the channel's access policy (channelAccessOf: meta.access, captured from the
+//    gateway default at join; missing = "approved" for back-compat, and the retired "everyone"
+//    reads as "approved"):
 //      "approved" → admins + approved users   ·   "admins" → admins only   ·   "none" → nobody
-//      "everyone" → every human member of the conversation, including people the gateway has never
-//                   approved and members from outside the organization (external / guest accounts)
-//    ("none" is dormant: only the explicit allowedUsers grant above gets in — even admins must be
-//    added there.) "everyone" admits a person to TALK only: whatever needs a standing identity —
-//    admin powers, personal scope, SSH, managing — keeps its own admin/approved check
-//    (isIndividuallyAuthorized below is the variant for those).
+//    ("none" is locked: only the named members below get in — even admins must be named.)
+//  - The channel's NAMED MEMBERS (meta.allowedUsers — the stored name predates this model) have
+//    ONE meaning: an admin or approved user on the list may use the agent in this channel whatever
+//    its policy — the way into an "admins" or "none" channel. Under "approved" it changes nothing.
+//    It never admits a person who is not an approved user. Never applies to DMs.
+//  - A per-channel exclusion (meta.excludedUsers) takes a non-admin out of THIS channel, whatever
+//    the list says.
 // The HTTP run API's principal (an admin with no personal scope) — see config/api-principal.js.
 export { API_PRINCIPAL, isApiPrincipal, agentPrincipal, isAgentPrincipal, agentPrincipalSlug } from "../config/api-principal.js";
 
 export function isAuthorized(meta, authorId, isDM, { isAdminUser = false, isApprovedUser = false } = {}) {
   if (meta.workspaceLink) isDM = meta.workspaceLink.isDM === true;
   else if (typeof meta.workspacePolicyIsDM === "boolean") isDM = meta.workspacePolicyIsDM;
+  // No policy and no list admits anyone who is neither an admin nor an approved user.
+  if (!isAdminUser && !isApprovedUser) return false;
+  if (isDM) return true;
   // A per-channel exclusion (meta.excludedUsers, the unticked "Use" box on Settings → Access) takes
   // an approved member out of THIS channel. Admins cannot be excluded, and a DM has no list.
-  if (!isDM && !isAdminUser && Array.isArray(meta.excludedUsers) && meta.excludedUsers.includes(authorId)) return false;
-  if (!isDM && Array.isArray(meta.allowedUsers) && meta.allowedUsers.includes(authorId)) return true;
-  if (isDM) return isAdminUser || isApprovedUser;
-  const access = meta.access || "approved";
+  if (!isAdminUser && Array.isArray(meta.excludedUsers) && meta.excludedUsers.includes(authorId)) return false;
+  if (Array.isArray(meta.allowedUsers) && meta.allowedUsers.includes(authorId)) return true;
+  const access = channelAccessOf(meta);
   if (access === "none") return false;
   if (access === "admins") return isAdminUser;
-  if (access === "everyone") return Boolean(authorId);
-  return isAdminUser || isApprovedUser;
-}
-
-// Who may talk because of WHO THEY ARE rather than because the channel is open: the same rules as
-// isAuthorized with "everyone" read as "approved". For grants that outlive a turn and hand over the
-// channel's whole runtime (SSH into its container): an open channel lets a stranger ask the agent
-// something, never take a shell. A named guest (allowedUsers) is an individual grant and qualifies.
-export function isIndividuallyAuthorized(meta, authorId, isDM, roles = {}) {
-  const policy = meta?.access === "everyone" ? { ...meta, access: "approved" } : meta;
-  return isAuthorized(policy, authorId, isDM, roles);
-}
-
-// True when an author is admitted ONLY because the channel is open to everyone.
-export function admittedByOpenAccess(meta, authorId, isDM, roles = {}) {
-  return isAuthorized(meta, authorId, isDM, roles) && !isIndividuallyAuthorized(meta, authorId, isDM, roles);
+  return true;
 }
 
 // Explain a failed authorization gate without confusing a channel restriction with the
@@ -206,15 +196,25 @@ export function authorizationDenialReason(meta, isDM) {
   if (meta.workspaceLink) isDM = meta.workspaceLink.isDM === true;
   else if (typeof meta.workspacePolicyIsDM === "boolean") isDM = meta.workspacePolicyIsDM;
   if (!isDM && meta.access === "admins") return "this conversation is restricted to admins. Ask an admin to review its Access settings.";
-  if (!isDM && meta.access === "none") return "this conversation is restricted to named users. Ask an admin to grant you access in its Access settings.";
+  if (!isDM && meta.access === "none") return "this conversation is restricted to named members. Ask an admin to add you in its Access settings.";
   return "you're not approved to use ChannelGate yet. An admin can approve you in the Users settings.";
 }
 
-// The reply when an access request card was (or already is) posted for the author: the card, not
-// the Users page, is how a person gets into a channel they were refused in. `denied` = a manager
-// already refused a recent request, so no new card was posted.
-export function accessRequestReply(name, { posted = false, pending = false, denied = false } = {}) {
+// The reply when a card was (or already is) posted for a refused author (access-requests.ts): the
+// card is how they get in. `kind` "user" = the admin-only card that makes a person a ChannelGate
+// user; otherwise the channel's own card for an approved user its policy does not admit. `denied`
+// = a recent request was declined, so no new card was posted. `elsewhere` = the one pending card
+// for this person waits in another conversation, so the reply says where it can be decided.
+export function accessRequestReply(name, { kind = "", posted = false, pending = false, denied = false, elsewhere = false } = {}) {
   const who = name ? `${name}, ` : "";
+  if (kind === "user") {
+    if (denied) return `Sorry ${who}an admin recently declined a request to approve you as a ChannelGate user. Ask an admin directly if this was a mistake.`;
+    const waiting = !pending ? "" : elsewhere
+      ? " (the request is still waiting in the conversation where you first wrote to me; an organization admin can also decide it on the admin dashboard's Approvals page)"
+      : " (the request is still waiting)";
+    if (posted || pending) return `Sorry ${who}you're not a ChannelGate user yet. I've asked the organization's admins to approve you${waiting}. Send your message again once they approve it.`;
+    return "";
+  }
   if (denied) return `Sorry ${who}a channel manager recently declined your access request here. Ask them directly if this was a mistake.`;
   if (posted || pending) return `Sorry ${who}you're not allowed to use the agent in this channel yet. I've asked this channel's admins and managers to approve you${pending ? " (the request is still waiting)" : ""}. Send your message again once they approve it.`;
   return "";

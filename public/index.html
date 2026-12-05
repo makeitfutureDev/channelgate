@@ -1203,10 +1203,9 @@
                     <select id="set-channel-access">
                       <option value="approved">Approved members already in the channel + admins (default)</option>
                       <option value="admins">Admins only</option>
-                      <option value="none">No one — dormant until you add users manually</option>
-                      <option value="everyone">Everyone in the channel, including unapproved and external members</option>
+                      <option value="none">Locked — nobody until you name members</option>
                     </select>
-                    <em class="state">Approved members must belong to the channel. “No one” blocks admins too until allowed users are added.</em>
+                    <em class="state">Only admins and approved users can ever use the bot. “Locked” blocks admins too until they are named on the channel's members list.</em>
                   </label>
                 </article>
                 <article class="setcard">
@@ -1366,7 +1365,7 @@
                     <span class="saved" id="reset-channel-runtime-saved"></span>
                   </div>
                   <div class="dz-row">
-                    <span class="t">Reset every channel's access to default<small>Resets who-can-use (→ default) and who-can-manage (→ org admins only) on every channel, and clears custom guest &amp; manager lists. Profiles, skills, connectors and tokens are left untouched. Can't be undone.</small></span>
+                    <span class="t">Reset every channel's access to default<small>Resets who-can-use (→ default) and who-can-manage (→ org admins only) on every channel, and clears named-member &amp; manager lists. Profiles, skills, connectors and tokens are left untouched. Can't be undone.</small></span>
                     <button type="button" id="reset-access" class="dz-btn">Reset all…</button>
                     <span class="saved" id="reset-access-saved"></span>
                   </div>
@@ -1507,8 +1506,7 @@
               <select class="ch-access">
                 <option value="approved">Approved members</option>
                 <option value="admins">Admins only</option>
-                <option value="none">Locked (only people you list)</option>
-                <option value="everyone">Everyone in this channel (including unapproved and external members)</option>
+                <option value="none">Locked (only the members you name)</option>
               </select>
               <em class="state ch-access-help"></em>
             </label>
@@ -1539,9 +1537,9 @@
             <button type="button" class="btn ch-vpn-refresh">Refresh VPN status</button>
           </div>
 
-          <p class="fldlab" style="margin-top:20px">Guest access — named users</p>
+          <p class="fldlab" style="margin-top:20px">Named members</p>
           <div class="ch-users checks"></div>
-          <em class="state ch-users-help">Only current human members of this conversation are shown, including external guests.</em>
+          <em class="state ch-users-help">Only current human members of this conversation are shown. A ticked admin or approved user can use the bot here whatever the setting above; someone who is not an approved user cannot be named.</em>
           <p class="state ch-users-notes" role="status" hidden></p>
 
           <div class="ch-approved" style="font-size:12px;color:var(--muted);margin:12px 0 0"></div>

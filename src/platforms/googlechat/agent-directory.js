@@ -38,7 +38,7 @@ async function defaultLoadUsers() {
 }
 
 // users/NNN → gateway user id, for resource names that belong to exactly one recorded user. Shared
-// with the dashboard roster (member-roster.ts), so a guest grant is the id a message is checked as.
+// with the dashboard roster (member-roster.ts), so a named member is the id a message is checked as.
 export function googleChatIdentityMap(users = {}) {
   const map = new Map();
   const ambiguous = new Set();

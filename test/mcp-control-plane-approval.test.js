@@ -712,19 +712,17 @@ test("both engine contexts: a non-manager's own SSH access waits for a manager's
       });
       assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
 
-      // ── A named guest may ask, in a member-managed channel too; a guest is never a manager.
+      // ── A person on the channel's list who is not an approved user is not admitted, so they
+      // cannot even ask: no card is posted and nothing is granted.
       approvalRequests.length = 0;
       approvalResponse = { allow: false, pending: true, approvalId: `ssh-guest-${engine}` };
       await saveChannelMeta(SLUG, { ...original, sshUsers: [], manageAccess: "members", allowedUsers: [GUEST] });
       await withGateway({ author: GUEST, engine }, async client => {
-        assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: {} })), awaitingCard);
+        assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: {} })), /You are not allowed in this channel\. No approval card was posted and nothing was changed/);
       });
-      assert.equal(approvalRequests.length, 1);
-      assert.match(approvalRequests[0].body.toolInput.details, /^Give Ctrl Guest SSH access/);
+      assert.equal(approvalRequests.length, 0);
       assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
-      // There an approved member IS a manager: their click applies it, and their own access is immediate.
-      assert.equal((await applySaved(approvalRequests[0].body, "U_CTRL_MEMBER")).ok, true);
-      assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, [GUEST]);
+      // There an approved member IS a manager: their own access is immediate.
       approvalRequests.length = 0;
       approvalResponse = { allow: false, reason: "a manager's own access must not ask" };
       await withGateway({ author: "U_CTRL_MEMBER", engine }, async client => {

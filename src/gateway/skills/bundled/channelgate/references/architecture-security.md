@@ -34,7 +34,7 @@ the daemon's `.env`/`service.env`, and the operator's Claude `.credentials.json`
 `auth.json` (their session histories stay visible). It does not mount the whole host filesystem or
 grant host root.
 
-Non-admin members and guests run in a separate project container with only their resolved project
+Non-admin members run in a separate project container with only their resolved project
 mounts, including in an Admin channel; they receive no operator-home mount. Admin tool bypass is
 a separate permission decision, and with the gateway switch off Admin mode adds no home mount.
 The switch is a boolean, never a path, and changes the container fingerprint for recreation at the
@@ -86,8 +86,11 @@ variant only for the authorized turn.
 ## Authorization
 
 An author may talk when they are an admin or approved member, including in their DM. An unknown or
-unapproved author is denied everywhere unless a non-DM conversation explicitly grants them guest
-access. Posting proves channel membership but does not replace approval. Outside DMs the bot also
+unapproved author is denied everywhere: there is no per-conversation guest and no conversation open
+to everyone. Their first message in a channel posts one card asking an organization admin to
+approve them as a user. A conversation narrows who may talk (approved members, admins only, or
+locked to its named members) and never widens it. Posting proves channel membership but does not
+replace approval. Outside DMs the bot also
 requires an explicit mention. Dangerous permissions require both an admin author and an admin-mode
 conversation.
 

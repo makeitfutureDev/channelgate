@@ -1,6 +1,6 @@
 // Channel access editor. Personal admin status and gateway-wide settings are never writable here.
 import { canManage, isAuthorized, modeSettingsPatch, channelMode } from "../gateway/modes.js";
-import { manageAccessOf } from "../config/channel-settings.ts";
+import { channelAccessOf, manageAccessOf } from "../config/channel-settings.ts";
 
 // Retained only for a Settings view opened before the access controls moved onto the page itself:
 // the button repaints instead of pushing an editor, and a form left open answers with where its
@@ -12,12 +12,12 @@ export const ACCESS_CALLBACK_ID = "cg_channel_settings_access_form";
 export const ACCESS_FIELD_PREFIX = "cg_channel_settings_access_field_";
 const selects = {
   mode: [["Read-only", "read"], ["Worker", "worker"], ["Admin (full access)", "admin"]],
-  access: [["Approved members", "approved"], ["Admins only", "admins"], ["Locked — named users only", "none"], ["Everyone in this channel (including unapproved and external members)", "everyone"]],
+  access: [["Approved members", "approved"], ["Admins only", "admins"], ["Locked — named members only", "none"]],
   manageAccess: [["Org admins only", "admins"], ["Approved channel members", "members"], ["Named managers", "custom"]],
 };
 const labels = { mode: "Mode", access: "Who can use it here", manageAccess: "Who can manage this channel" };
 const flags = [["Auto — automatically approve tool requests", "autoMode"], ["Lean — bare model without skills or connectors", "cleanMode"], ["Network — tell the engine network use is allowed", "allowNetwork"], ["Skill model swap — a skill's preferred engine/model may take over the turn", "skillRuntimeSwap"]];
-const userLists = [["allowedUsers", "Guest access — named users"], ["managers", "Named managers (when selected above)"]];
+const userLists = [["allowedUsers", "Named members — approved users who can use it whatever the setting above"], ["managers", "Named managers (when selected above)"]];
 
 // The catalogs the Settings page renders its rows from. Exported rather than duplicated there so
 // the options a user is offered and the values accessSettingsPatch accepts can never drift.
@@ -75,7 +75,7 @@ export function accessSettingsSnapshot(meta = {}) {
     mode: channelMode(meta),
     autoMode: Boolean(meta.autoMode), cleanMode: Boolean(meta.cleanMode), allowNetwork: Boolean(meta.allowNetwork),
     skillRuntimeSwap: Boolean(meta.skillRuntimeSwap),
-    access: meta.access || "approved", manageAccess: manageAccessOf(meta),
+    access: channelAccessOf(meta), manageAccess: manageAccessOf(meta),
     allowedUsers: meta.allowedUsers || [], managers: meta.managers || [],
     excludedUsers: meta.excludedUsers || [],
   };
@@ -84,10 +84,11 @@ export function accessSettingsSnapshot(meta = {}) {
 // One member row on Settings → Access: tick or untick Use / Manage for ONE person, returning the
 // access form the save path validates. "Use" is the effective answer to "can this person talk to
 // the agent here": ticking removes an exclusion and, when the channel's policy would not already
-// admit them, adds a guest grant; unticking removes a guest grant and, when the policy would still
-// admit them (an approved member of an "approved" channel), records an exclusion. Admins are never
-// excluded. "Manage" is the named-managers list. `who` is the member's { isAdminUser,
-// isApprovedUser } from the user store.
+// admit them, names them on the channel's members list; unticking removes them from it and, when
+// the policy would still admit them (an approved member of an "approved" channel), records an
+// exclusion. Admins are never excluded. Only an admin or approved user can be ticked: no list
+// admits anyone else, and making a person a user is an organization admin's decision. "Manage" is
+// the named-managers list. `who` is the member's { isAdminUser, isApprovedUser } from the user store.
 export function memberAccessForm(meta = {}, userId, { use, manage } = {}, who = {}) {
   const form = accessSettingsSnapshot(meta);
   const without = (list) => list.filter((id) => id !== userId);
@@ -95,6 +96,9 @@ export function memberAccessForm(meta = {}, userId, { use, manage } = {}, who = 
     form.allowedUsers = without(form.allowedUsers);
     form.excludedUsers = without(form.excludedUsers);
     const policyAdmits = isAuthorized({ ...meta, allowedUsers: [], excludedUsers: [] }, userId, false, who);
+    if (use && !who.isAdminUser && !who.isApprovedUser) {
+      throw new Error("This person is not a ChannelGate user yet, so no channel setting can let them in. An organization admin approves users (admin dashboard → Users, or the approval card posted when they write to the agent).");
+    }
     if (use && !policyAdmits) form.allowedUsers.push(userId);
     if (!use && policyAdmits && !who.isAdminUser) form.excludedUsers.push(userId);
   }
@@ -110,27 +114,8 @@ export function memberCanUse(meta = {}, userId, who = {}) {
   return isAuthorized(meta, userId, false, who);
 }
 
-// Narrowing the use policy must actually narrow it. Under the "approved" policy every approved
-// member of the channel is seeded into `allowedUsers` (message-pipeline.js syncAllowedFromMembers)
-// so the Access page can show them; `isAuthorized` honours that list before the policy, so a later
-// switch to "admins" or "none" would leave every seeded member admitted. When a save moves the
-// policy from "approved" to a narrower one, drop the approved NON-admin users (the seed) from the
-// list and keep the un-approved ones — an explicit guest grant is the one deliberate way into a
-// restricted channel and must survive — and the admins: under "admins" their role admits them
-// anyway, and under "none" (where even admins need a grant) the admin who locks the channel must
-// not lock themselves out of its Slack controls. Returns null when nothing is to be dropped.
-// `users` is the user store map (read before the metadata transaction; approval does not change
-// inside it).
-export function restrictedAccessAllowedUsers(current = {}, patch = {}, users = {}) {
-  const before = current.access || "approved";
-  const after = patch.access || before;
-  if (before !== "approved" || !["admins", "none"].includes(after)) return null;
-  const list = Array.isArray(patch.allowedUsers) ? patch.allowedUsers : Array.isArray(current.allowedUsers) ? current.allowedUsers : [];
-  const seededMember = (id) => Boolean(users?.[id]?.approved) && !users?.[id]?.isAdmin;
-  const kept = list.filter((id) => !seededMember(id));
-  if (kept.length === list.length) return null;
-  return { allowedUsers: kept, dropped: list.length - kept.length };
-}
+// Who stays named when the use policy is narrowed is the audited write's rule, the same on every
+// chat system and the dashboard: config/named-members.ts narrowedNamedMembers.
 
 export function assertAccessManager(meta, actor) {
   if (meta.isDM || !isAuthorized(meta, actor.authorId, false, actor) || !canManage(meta, actor)) {

@@ -229,7 +229,9 @@ test("the HTTP run API principal is one fixed id that no real author can match",
   assert.equal(isAuthorized({}, API_PRINCIPAL, false), false);
   assert.equal(isAuthorized({ access: "admins" }, API_PRINCIPAL, false, { isApprovedUser: true }), false);
   assert.equal(isAuthorized({ access: "none" }, API_PRINCIPAL, false, { isApprovedUser: true }), false);
-  assert.equal(isAuthorized({ access: "none", allowedUsers: [API_PRINCIPAL] }, API_PRINCIPAL, false), true);
+  // A named member is admitted only as an admin or approved user: the list alone admits nobody.
+  assert.equal(isAuthorized({ access: "none", allowedUsers: [API_PRINCIPAL] }, API_PRINCIPAL, false), false);
+  assert.equal(isAuthorized({ access: "none", allowedUsers: [API_PRINCIPAL] }, API_PRINCIPAL, false, { isApprovedUser: true }), true);
   assert.equal(isAuthorized({ allowedUsers: [API_PRINCIPAL] }, API_PRINCIPAL, true), false, "a guest grant never opens a DM");
   assert.equal(isAuthorized({}, API_PRINCIPAL, true, { isApprovedUser: true }), true);
   assert.equal(canManage({ manageAccess: "admins" }, { authorId: API_PRINCIPAL, isApprovedUser: true }), false);

@@ -529,7 +529,7 @@ test("credential snapshots retain only a safe tail", () => {
   assert.deepEqual(maskedCredential(""), { configured: false, last4: "" });
 });
 
-test("Settings and secrets admit authorized members and guests, but Cloud MCP requires a current admin", async () => {
+test("Settings and secrets admit authorized members, never a listed person who is not approved; Cloud MCP requires a current admin", async () => {
   const { saveSettings } = await import("../src/config/settings.js");
   await store.ensureRoot();
   const entry = await store.upsertChannelEntry("C_SETTINGS_AUTH", {
@@ -580,7 +580,7 @@ test("Settings and secrets admit authorized members and guests, but Cloud MCP re
       canManageCustomMcp: false, canEditAccess: false,
     });
     // The shared Composio account and the Make toolbox follow the channel's managers: a listed
-    // manager and an admin may change them, a plain member or guest may not.
+    // manager and an admin may change them, a plain member may not.
     assert.equal(channelSettingsEditOptions({ ...base, ...flags }, false, { authorId: "U_SETTINGS_MEMBER", isApprovedUser: true }).canManageConnections, false);
     assert.equal(channelSettingsEditOptions({ ...base, ...flags }, false, { authorId: "U_SETTINGS_MANAGER", isApprovedUser: true }).canManageConnections, true);
     assert.equal(channelSettingsEditOptions({ ...base, ...flags }, true).canManageConnections, true);
@@ -589,12 +589,13 @@ test("Settings and secrets admit authorized members and guests, but Cloud MCP re
   }
   await store.setUser(args.userId, { approved: false });
   await store.saveChannelMeta(entry.slug, { ...base, managers: [], allowedUsers: [args.userId] });
-  assert.equal((await channelSettingsContext(memberClient, args)).entry.slug, entry.slug);
-  assert.equal((await secretsContext(memberClient, args)).mayEdit, true);
+  // A place on the channel's list admits nobody who is not an approved user.
+  await assert.rejects(() => channelSettingsContext(memberClient, args), /not authorized to view this channel's settings/i);
+  await assert.rejects(() => secretsContext(memberClient, args), /not authorized/);
   await store.setUser(args.userId, { isAdmin: true });
   assert.equal((await channelSettingsContext(memberClient, { ...args, cloudMcp: true })).userIsAdmin, true);
   await store.setUser(args.userId, { isAdmin: false });
-  await assert.rejects(() => channelSettingsContext(memberClient, { ...args, cloudMcp: true }), /Only administrators/);
+  await assert.rejects(() => channelSettingsContext(memberClient, { ...args, cloudMcp: true }), /not authorized/);
   await store.saveChannelMeta(entry.slug, { ...base, managers: [] });
   await assert.rejects(
     () => channelSettingsContext(memberClient, {

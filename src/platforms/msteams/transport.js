@@ -5,6 +5,7 @@
 // to prove the outbound credentials work before reporting itself connected.
 import { pendingActivityReader } from "../pending-activity.ts";
 import { notifyThreadChanged } from "../../gateway/thread-changes.js";
+import { markAgentPresent, markAgentRemoved } from "../../gateway/conversation-presence.ts";
 import { isStopActiveCommand } from "../stop-active-command.ts";
 import { createTeamsFileResolver } from "./files.js";
 import { createTeamsHistory } from "./history.js";
@@ -375,11 +376,35 @@ export async function startTeams({
       } catch (error) { log.warn?.(`[msteams] conversation metadata refresh failed: ${error?.message || error}`); }
       await recordInstaller(event);
       await (deps.recordLifecycle || recordLifecycle)(event, slug);
+      // The agent's presence, recorded as Slack records its own (gateway/conversation-presence.ts):
+      // a conversation the bot can no longer post in is marked archived, and restored when the
+      // bot is back. Known conversations only; nothing is registered here.
+      if (retiresSubscriptions(event)) {
+        for (const conversationId of await conversationsLeft(activity, event)) await markAgentRemoved(conversationId, { detail: event.kind, platform: "msteams" });
+      } else if (["bot-added", "installed"].includes(event.kind)) {
+        await markAgentPresent(event.conversationId, { detail: event.kind, platform: "msteams" });
+      }
       if (trustedService && wantsWelcome(event)) {
         const outcome = await (deps.sendWelcome || sendWelcome)(event, { appId, post: message => postNotice(connector, message) });
         if (outcome === "failed") log.warn?.("[msteams] welcome message could not be delivered; the next install event retries");
       }
     } catch (error) { log.warn?.(`[msteams] membership event handling failed: ${error?.message || error}`); }
+  }
+  // The conversations a removal event takes the bot out of. A deleted channel is only itself;
+  // losing the bot is the conversation the event arrived in and, for a team, every channel of
+  // that team the gateway can name: Teams reports a team-wide removal once, in the team's own
+  // conversation, and the only place a channel's team is recorded is its Graph subscription.
+  async function conversationsLeft(activity, event) {
+    const affected = new Set([event.conversationId]);
+    const removedTeam = activity.channelData?.team || {};
+    if (eventStore && retiresTeam(event) && (removedTeam.id || removedTeam.aadGroupId)) {
+      for (const row of await eventStore.list()) {
+        const savedTeam = row.context?.channelData?.team;
+        if (savedTeam && (removedTeam.id && savedTeam.id === removedTeam.id
+          || removedTeam.aadGroupId && savedTeam.aadGroupId === removedTeam.aadGroupId)) affected.add(row.conversationId);
+      }
+    }
+    return affected;
   }
   async function onActivity(activity) {
     const trustedService = validateServiceUrl(activity.serviceUrl);
@@ -391,18 +416,9 @@ export async function startTeams({
     const activityTenant = activity.channelData?.tenant?.id || activity.conversation?.tenantId;
     if (!nativeId || !isConversationId(nativeId) || !trustedService || activityTenant !== tenantId) return;
     if (retiresSubscriptions(lifecycle)) {
-      const removedTeam = activity.channelData?.team || {};
       // A deleted channel retires only its own subscription; losing the bot retires the
       // conversation it arrived in and, for a team, every channel of that team.
-      const affected = new Set([lifecycle.kind === "channel-deleted" ? lifecycle.conversationId : `teams:${nativeId}`]);
-      if (retiresTeam(lifecycle) && (removedTeam.id || removedTeam.aadGroupId)) {
-        for (const row of await eventStore.list()) {
-          const savedTeam = row.context?.channelData?.team;
-          if (savedTeam && (removedTeam.id && savedTeam.id === removedTeam.id
-            || removedTeam.aadGroupId && savedTeam.aadGroupId === removedTeam.aadGroupId)) affected.add(row.conversationId);
-        }
-      }
-      for (const conversationId of affected) await graph.remove(conversationId);
+      for (const conversationId of await conversationsLeft(activity, lifecycle)) await graph.remove(conversationId);
       return;
     }
     const kind = activity.conversation?.conversationType;

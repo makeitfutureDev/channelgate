@@ -511,7 +511,7 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
     // Personal keys are self-service. A person's OWN SSH grant is automatic for an admin, the
     // channel's managers and a direct message's owner; anyone else's is saved and one of the
     // channel's managers clicks it (security review 2026-12-05, recommendation 7: an interactive
-    // shell in the container is never one unapproved sentence away for a member or guest). A grant
+    // shell in the container is never one unapproved sentence away for a member). A grant
     // for ANOTHER person is a manager's own call and automatic for them; removing access only
     // reduces.
     ["grant_channel_ssh", { authz: args => ownSsh(args) ? "any" : "manage", tier: SSH_SELF_GRANT_TIER,

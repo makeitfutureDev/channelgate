@@ -14,6 +14,7 @@ import { ensureSharedDir, readSharedFile } from "./shared-files.ts";
 import path from "node:path";
 import { getChannelEntry, getChannelMeta, defaultChannelMeta } from "../config/store.js";
 import { isAdminAuthorNow } from "./principal.ts";
+import { storedAuthorRefused } from "./stored-author.ts";
 import { buildShellEnv, serviceSecretValues } from "../engines/child-env.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { newRunId, runtimeSupports } from "../runtimes/contract.js";
@@ -349,6 +350,12 @@ export class BackgroundJobs {
       (await getChannelMeta(entry.slug)) ??
         defaultChannelMeta({ channelId, name: entry.name, type: entry.type, isDM: entry.isDM })
     );
+    // Background work runs as its stored author, later and unattended: an approval card can be
+    // clicked days after the request was saved. Ask again whether that person may talk here (the
+    // typed door's own rule, stored-author.ts) before anything is persisted or spawned.
+    if (await storedAuthorRefused({ channelId, authorId, origin: isAgent ? "background_agent" : "background_job" })) {
+      return { ok: false, error: `Background work was not started: the person it would run as is no longer allowed to use the agent in this conversation.` };
+    }
     const sudoThread = await getThreadSudo(entry.slug, threadKey);
     if (sudoThread) {
       if (!(await isAdminAuthorNow(authorId))) {
@@ -920,6 +927,11 @@ export class BackgroundJobs {
       } else if (pending.continuationStarted) {
         await postNotice(client, { conversationId: rec.channelId, threadKey: deliveryThread,
           text: `⚠️ ${what} *${rec.label}* finished, but its continuation was interrupted. Its external actions are unknown. Check the result before explicitly continuing; it was not run again.` });
+      } else if (await storedAuthorRefused({ channelId: rec.channelId, authorId: rec.authorId, origin: "continuation", id: rec.id })) {
+        // The continuation is an engine turn as the person who launched the job. They may no
+        // longer talk here, so that turn does not start; the thread is told once, in plain words.
+        await postNotice(client, { conversationId: rec.channelId, threadKey: deliveryThread,
+          text: `⚠️ ${what} *${rec.label}* ${status}, but its result was not continued: the person who launched it is no longer allowed to use the agent in this conversation. A current user can pick it up from the job's output.` });
       } else {
         // Shell output and failed/incomplete agent runs still need interpretation. Their
         // continuation is a real turn in a real Slack thread, so it takes the SAME per-thread

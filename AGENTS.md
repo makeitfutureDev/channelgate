@@ -39,7 +39,7 @@ Chat surface: Slack (Socket Mode, @slack/bolt) · Google Chat (Pub/Sub pull) · 
   ▼
 Gateway daemon
   │  gate: DM → no mention needed · elsewhere → explicit @bot mention
-  │  authz: isAuthorized() — admin or approved user, the channel's access policy, per-channel guest grant
+  │  authz: isAuthorized() — admin or approved user only, within the channel's access policy
   │  license admission (src/ee/limits.js), then provision ~/ChannelGate/<platform>/<slug>/
   │    (.claude/settings.json lockdown, managed CLAUDE.md block, gateway-usage + channel-memory skills,
   │     granted catalog skills)
@@ -587,7 +587,7 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   home — a tmpfs over a directory, a read-only `/dev/null` bind over a file, and for the two
   login files (replaced by rename on every refresh) a tmpfs over their directory with its other
   entries bound back — and `ensureUp` rebuilds a running container whose mask a host-side rename
-  detached. Non-admin members and guests use a separate project
+  detached. Non-admin members use a separate project
   container, retain Worker with the selected Auto/Lean options, and cannot read the operator
   home, other channels or admin engine histories. The daemon checks the author's current role
   when resolving each foreground or background spawn; metadata, prompt text and a stored job's
@@ -761,12 +761,24 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   through the `permission_prompt` approval card (or Auto mode); headless can't answer interactive
   prompts.
 - **Authorization (who may talk)** is `isAuthorized()` in `src/gateway/modes.js`, checked before
-  anything else runs on every surface: a user is allowed if they are an **admin** or **approved**
-  (`approved` = approved by the deployment operator). Approved users may talk in their DM and in
-  any channel whose access policy is the default `approved` (membership is implied by posting);
-  a channel may narrow that to `admins` or to `none`. Unknown/un-approved users are denied
-  **everywhere, including DMs** — the only exception is an explicit per-channel guest grant
-  (`meta.allowedUsers`, channels only, constrained to current members). Who may change a channel's
+  anything else runs on every surface. There is **one kind of user**: a person is allowed only if
+  they are an **admin** or **approved** (`approved` = approved by an organization admin). Approved
+  users may talk in their DM and in any channel whose access policy is the default `approved`
+  (membership is implied by posting); a channel may narrow that to `admins` or to `none` (locked),
+  and never widen it. Unknown/un-approved users are denied **everywhere, including DMs**: there is
+  no per-channel guest and no "everyone" mode (a stored `everyone` reads as `approved` through
+  `channelAccessOf()` and is rewritten on the record's next save). A channel's **named members**
+  (`meta.allowedUsers`, channels only, constrained to current members) are admins and approved
+  users the channel admits whatever its policy — the way into an `admins` or locked channel; the
+  list never admits anyone who is not approved, and the audited settings write
+  (`src/config/channel-settings-service.ts`) refuses to add one. An un-approved person's message in a channel
+  posts ONE durable card per person gateway-wide, "Approve <name> as a ChannelGate user?"
+  (`src/gateway/user-approval-requests.ts`): only an organization admin decides it, approving
+  is the same write and audit event as the Users page (`setManualUserApproval` in
+  `src/config/user-approval.ts`), and a decline starts a
+  24-hour cooling-off period. An approved user a narrowed channel leaves out gets the channel's
+  own card for its managers instead (`channel-access-approvals.js`;
+  `src/gateway/access-requests.ts` picks). Who may change a channel's
   access settings is `canManage()` (`meta.manageAccess`: admins, members, or a named list). This
   is authorization only; dangerous permissions still require an admin author **and** an admin-mode
   channel, and the run-API caller's `author` is never trusted for either (the run API KEY is: its

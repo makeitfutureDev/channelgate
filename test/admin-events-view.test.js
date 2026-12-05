@@ -52,6 +52,12 @@ test("an unknown kind is still readable, and still renders", () => {
   assert.equal(eventLabel("some_future_event"), "some future event", "a new kind must not render blank");
   assert.equal(isAdminEvent({ event: "some_future_event" }), false, 'it is simply not in the default "admin & security" slice');
   assert.equal(isAdminEvent({ event: "channel_meta_changed" }), true);
+  // Who became (or stopped being) a user, with what it meant for restricted conversations.
+  assert.equal(isAdminEvent({ event: "user_approved" }), true);
+  assert.equal(isAdminEvent({ event: "user_unapproved" }), true);
+  assert.equal(isAdminEvent({ event: "channel_access_members_evicted" }), true);
+  assert.equal(describeEvent({ event: "user_approved", author: "U1", decidedBy: "U2", source: "approval_card", namedIn: ["C1", "C2"] }), "decidedBy: U2 · source: approval_card · namedIn: C1, C2");
+  assert.equal(describeEvent({ event: "user_unapproved", author: "U1", decidedBy: "admin UI", source: "admin_ui", removedFrom: [] }), "decidedBy: admin UI · source: admin_ui · removedFrom: (none)");
   // Prototype keys must not masquerade as labelled kinds.
   assert.equal(isAdminEvent({ event: "constructor" }), false);
   assert.equal(eventLabel("constructor"), "constructor");

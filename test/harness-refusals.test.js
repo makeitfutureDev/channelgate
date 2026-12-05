@@ -7,7 +7,7 @@ ensureTestEnv();
 const { useFakeRuntime } = await import("./runtime-fake.js");
 const backend = await useFakeRuntime();
 const { saveSettings } = await import("../src/config/settings.js");
-const { upsertChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
+const { upsertChannelEntry, saveChannelMeta, setUser } = await import("../src/config/store.js");
 const { getDb } = await import("../src/db/index.js");
 const { ENGINE_IDS } = await import("../src/engines/registry.js");
 const { assertChannelEngineApproved, channelEngineRefusal } = await import("../src/gateway/channel-engines.js");
@@ -21,6 +21,8 @@ const directions = [
 ];
 const expectedRefusal = ({ label, approvedLabel }) => `${label} is not approved for this conversation. Approved here: ${approvedLabel} (any license). Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings.`;
 let sequence = 0;
+// Background work starts only for an author who may talk in the conversation.
+await setUser("U_REFUSAL", { name: "Refusal Fixture", approved: true });
 async function fixture(direction) {
   saveSettings({ engine: "claude", engineEnabled: Object.fromEntries(ENGINE_IDS.map(id => [id, true])), composioMode: "personal" });
   const channelId = `C_HARNESS_REFUSAL_${++sequence}`;

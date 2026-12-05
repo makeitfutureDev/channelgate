@@ -10,6 +10,12 @@
 // remembers to extend this map.
 export const EVENT_LABELS = Object.freeze({
   channel_meta_changed: "Channel settings changed",
+  // Who is a user, and what that decision did to conversations' named members: `namedIn` (the
+  // restricted conversations that already named an approved person and admit them from then on)
+  // and `removedFrom` (the lists a person who stopped being a user was taken off).
+  user_approved: "User approved",
+  user_unapproved: "User un-approved",
+  channel_access_members_evicted: "Named members removed (conversation restricted)",
   channel_env_set: "Channel secret set",
   channel_env_removed: "Channel secret removed",
   user_env_set: "Personal secret set",

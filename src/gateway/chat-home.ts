@@ -96,7 +96,7 @@ export async function homeOverviewText({ platform, userId, userName = "", connec
   const isAdminUser = user.isAdmin === true, isApprovedUser = user.approved === true;
   const member = isAdminUser || isApprovedUser;
   const lines = [`🏠 **Your ChannelGate home** · ${platformLabel(platform)}`,
-    `Access: ${isAdminUser ? "organization administrator" : isApprovedUser ? "approved user" : "guest — only the conversations that admitted you by name"}.`];
+    `Access: ${isAdminUser ? "organization administrator" : isApprovedUser ? "approved user" : "not an approved ChannelGate user yet — an organization admin approves users"}.`];
 
   // ── conversations this person may talk in ──
   const own = (await deps.channels()).filter((c) => platformOfConversation(c.channelId) === platform);
@@ -123,7 +123,7 @@ export async function homeOverviewText({ platform, userId, userName = "", connec
 
   // ── open conversations (the Activity list) ──
   lines.push("**Your open conversations**");
-  if (!member) lines.push("_Your open conversations are listed here for approved users. In a conversation that admitted you by name, send `/dashboard` to open your own Activity page._");
+  if (!member) lines.push("_Your open conversations and the Activity page are for approved users. An administrator can approve you._");
   else {
     try {
       const open = await deps.openConversations({ client: connector, userId, name: userName }, HOME_OPEN_CONVERSATIONS);

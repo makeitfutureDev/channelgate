@@ -622,13 +622,18 @@ terse catalog of what exists lives in `FEATURES.md`; this is the argument for it
 
 #### Approval-based user authorization (fail-closed)
 - **What:** only admins and approved users may talk to the bot — in channels *and* DMs; unknown
-  users are denied everywhere, recorded pending admin approval; per-channel guest grants are the
-  only exception.
+  users are denied everywhere, recorded pending admin approval, with no exception: there is one
+  kind of user. A channel can narrow who may talk (admins only, or only its named members) and
+  never widen it. A person who is not approved and writes to the bot in a channel gets one card
+  posted for the organization's admins, "Approve <name> as a ChannelGate user?".
 - **Value:** workspace membership ≠ AI access; contractors and multi-tenant Slack realities don't
   silently expand who can spend tokens and reach org tools.
 - **Reason:** fail-closed with an explicit approve step is the only stance that survives a
-  security review; the guest mechanism handles the "one external collaborator in one channel"
-  case without widening the default.
+  security review. The earlier per-channel guest (an unapproved person admitted to one channel)
+  and the "everyone in this channel" mode were removed in 0.7.x: both let a channel setting
+  decide who spends tokens and reaches the organization's tools, and two kinds of people made
+  every later rule (personal connections, the dashboard, SSH, approvals) need a second answer.
+  The "one external collaborator" case is now an approved user in a locked channel that names them.
 
 ### 6.4 Performance
 

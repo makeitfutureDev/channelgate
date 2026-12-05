@@ -53,7 +53,7 @@ const response = (data, status = 200) => ({ status, ok: status >= 200 && status 
 function row(status = "working", title = "Fixture thread", url = "/activity/session/open/C1/1.1") {
   return { channelId: "C1", threadTs: "1.1", dismissed: status === "done", title, channelName: "Engineering", status, lastMessageMs: 1_800_000_000_000, url };
 }
-function browser(fetchImpl = async () => response({ rows: [] }), csrf = "fixture-csrf", subscriptions = false, { prefersLight = false, teamId = "TWORK", touch = false, responsive = false, guest = false } = {}) {
+function browser(fetchImpl = async () => response({ rows: [] }), csrf = "fixture-csrf", subscriptions = false, { prefersLight = false, teamId = "TWORK", touch = false, responsive = false } = {}) {
   const elements = Object.fromEntries(["pinned-channels", "pinned-section", "pinned-count", "pinned-threads", "group-by", "theme-toggle", "load-history", "threads", "search", "filters", "connection", "connection-text", "updated", "notice", "summary", "table", "empty", "empty-title", "empty-copy", "result-count", "group-order", "order-dialog", "order-list", "order-save", "order-cancel", "order-reset", "order-error", "mark-all-done", "all-done-dialog", "all-done-confirm", "all-done-cancel", "all-done-error", "channel-done-dialog", "channel-done-title", "channel-done-description", "channel-done-confirm", "channel-done-cancel", "channel-done-error", "columns-button", "columns-dialog", "columns-list", "columns-save", "columns-cancel", "columns-reset", "columns-error", "table", "pinned-table"].map((id) => [id, new Element()]));
   for (const filter of ["active", "working", "waiting", "error", "idle", "later", "done", "open"]) {
     const button = new Element("button"); button.dataset.filter = filter; button.append(new Element("span")); elements.filters.append(button);
@@ -72,7 +72,7 @@ function browser(fetchImpl = async () => response({ rows: [] }), csrf = "fixture
     snapshot(rows, extra = {}) { this.fire("threads", { data: JSON.stringify({ rows, ...extra }) }); }
   }
   const requests = [], timers = [], timeoutDelays = [], browserListeners = {}, opened = [];
-  const page = activityPage({ sessionId: "session", csrf, teamId, guest });
+  const page = activityPage({ sessionId: "session", csrf, teamId });
   const script = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(page.html)?.[1];
   assert.ok(script);
   vm.runInNewContext(script, {
@@ -815,17 +815,6 @@ test("channel cards offer Close all, confirm with the server's thread count and 
   assert.equal(e["channel-done-dialog"].open, false);
   assert.equal(e.notice.textContent, "Closed 4 threads in Alpha. 1 skipped. 0 failed.");
   assert.deepEqual(e.threads.children.map((tr) => tr.children[0].textContent), ["beta theirs"]);
-});
-
-test("a guest's page does not offer Close all, Mark All Done or the older-history scan", async () => {
-  const fixtures = [{ ...row("idle", "alpha one"), channelId: "C1", channelName: "Alpha", threadTs: "1" }, { ...row("idle", "alpha two"), channelId: "C1", channelName: "Alpha", threadTs: "2" }];
-  const closes = (e) => e.threads.children.filter((tr) => tr.dataset.group !== undefined).map((tr) => tr.children.find((c) => c.className === "group-close").hidden);
-  for (const guest of [true, false]) {
-    const { elements: e, stream } = browser(async () => response({ rows: fixtures }), "fixture-csrf", false, { guest });
-    await flush();
-    stream.snapshot(fixtures, { groupBy: "channel", groupByVersion: 1 });
-    assert.deepEqual([closes(e), Boolean(e["mark-all-done"].hidden), Boolean(e["load-history"].hidden)], guest ? [[true], true, true] : [[false], false, false], `guest ${guest}`);
-  }
 });
 
 test("Close all skips pinned conversations: no button on the Pinned card or for a fully pinned channel", async () => {

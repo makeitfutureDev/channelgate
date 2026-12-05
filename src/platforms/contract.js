@@ -135,9 +135,9 @@ export const CAPABILITY_SPEC = Object.freeze({
   homeOverview: { default: "none", values: ["none", "app-home", "command"] },
   // Live metadata and complete membership proof for audience-scoped specialist discovery.
   agentDirectory: { default: false },
-  // The live people of one conversation for the admin dashboard's guest picker and the server
-  // check that keeps a guest grant (`meta.allowedUsers`) to current members: the connector's
-  // `memberRoster` provider (src/platforms/member-roster.ts). Without it guest access is not
+  // The live people of one conversation for the admin dashboard's named-members picker and the
+  // server check that keeps a channel's named members (`meta.allowedUsers`) to current members: the
+  // connector's `memberRoster` provider (src/platforms/member-roster.ts). Without it the list is not
   // editable from the dashboard — never answered from an organization-wide user list.
   memberRoster: { default: false },
   // Dedicated one-task conversations opened from a channel thread (`open_code_channel`):

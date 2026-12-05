@@ -1,75 +1,306 @@
 # ChannelGate — Test Plan
 
-## Activity for a conversation's guests (0.7.1, 2026-12-05)
+## One kind of user (0.7.1, 2026-12-05)
 
 Automated:
-- [x] `test/activity-guests.test.ts`, the rule itself: named and on the roster admits; not
-  named, a direct message, an archived or disabled conversation, an exclusion, a conversation
-  open to everyone, a roster that cannot be read and a grant withdrawn during the roster read do
-  not; an approved account and an administrator are never narrowed; only the live feed's poll
-  reuses a membership answer, and a failed read forgets it.
-- [x] Same file, for Slack, Microsoft Teams and Google Chat each, over the real router and the
-  real conversation surfaces with scripted rosters:
-  - a guest gets a link from a granted conversation (typed `/dashboard`, the reply button) and
-    redeems it; a Call request, a conversation that does not name them, one open to everyone, no
-    conversation, another chat system's conversation, a member without a grant and an unknown
-    person are refused in words without a link; an unreadable roster says so; `/dashboard` with
-    no private path or a failed private post puts no link in the conversation; a link minted for
-    a stranger signs nobody in; a named guest with no account on record is told to write first
-    (reply button access, the launch and a typed request), no account is created by the click
-    and a link minted anyway is refused, and after the first message the same click works;
-  - the session lists only the granted conversation; with a second grant both and nothing else;
-    a grant revoked mid-session and a conversation left are gone from the next request; with
-    nothing left the session is refused; an unreadable roster shows nothing and answers 503
-    (thread list, settings, a pin that is not saved), and the same session works again
-    afterwards; one request (thread list, automations, a pin) reads each named conversation's
-    roster at most once and never a conversation that does not name the guest; an approved
-    person's session is unchanged;
-  - every refused route answers "not found" (calls, call history, devices, skills, API tokens,
-    ROI, subscriptions and its admin action, passkeys, history scan, "Close all"); another
-    conversation's thread by id (open, hide, pin, note, Done, Later), its pin and its automations
-    are refused; another person's automation is not listed, its runs, edit, run, acknowledge and
-    delete are refused; the guest's own automation is listed, edited and deleted; settings read
-    and change the guest's own record whatever the request names, and SSH, skills and voice
-    changes are refused; connections are asked for the session's account only.
-- [x] Same file: the live feed of a guest carries only granted conversations, stays open while
-  the roster cannot be read and closes when the last grant is withdrawn; a guest's session has
-  no passkey routes. One pass (`guestScope`) reads a roster once for the standing and every
-  view, refuses a grant withdrawn mid-pass without another read, and is never used for another
-  account.
-- [x] `test/activity-page.test.js`: a guest's page hides "Close all", "Mark All Done" and
-  "Load older threads"; anyone else's page shows them.
-- [x] `test/dashboard-everywhere.test.ts`, `test/activity.test.js`, `test/voice-calls.test.js`,
-  `test/activity-automations.test.js`, `test/activity-passkeys.test.js`: approved users' and
-  administrators' Activity, calls and automations pass unchanged.
+- [x] `test/one-kind-of-user.test.ts`:
+  - the full truth table of `isAuthorized()` (access unset / approved / admins / none / the
+    retired `everyone` / an unknown value, each with and without the person named and excluded,
+    for an admin, an approved user and a person who is neither, in a channel and in a direct
+    message); the two removed variants are no longer exported;
+  - a stored `everyone` reads as `approved` (a conversation and the gateway default), admits no
+    stranger and no former guest, and the stored record is rewritten on its next save;
+  - which card a refusal posts: the admin's for a person who is not a user where approval would
+    let them in (an open conversation, an admins-only or locked one that names them), none in a
+    direct message, an archived conversation, a conversation whose policy would still refuse
+    them, or for someone already approved; a delivery failure never throws;
+  - Slack, through the shared refusal entry and the real click handler: one card per person
+    across conversations and threads; the person themself and a channel manager who is not an
+    admin can neither approve nor decline; a click carried from another conversation or message
+    decides nothing; an admin's click creates the user record approved (the Users page's record
+    change), writes `user_approved` naming the decider, admits them in that conversation, another
+    open one and their direct message, and not in a locked one; the card is single-use; the
+    approved person then gets the channel's own managers' card in a locked conversation;
+  - the executor: a manager, the requester, an unknown id, a demoted admin and a non-person
+    decider are refused; a record naming another person, conversation, kind or state applies
+    nothing and creates nobody; the admin dashboard's decision applies; a repeat is idempotent;
+    the channel's card executor refuses a requester who is not approved;
+  - declining creates and changes nothing; no new card for 24 hours in any conversation; a new
+    one after that;
+  - Microsoft Teams and Google Chat end to end through the shared intake (`platforms/ingest.js`)
+    and the verified card callback (`handlePlatformApproval`): refusal text, one card, the
+    pending reply in the same and another conversation, a direct message refused without a card,
+    manager / requester / forged callbacks refused with 403, an admin's approval, a stale card
+    answered 409, and the person's next message admitted there, in another conversation and in
+    their direct message;
+  - the card counts the other restricted conversations that name the person (not an excluded,
+    archived or open one); a pending card whose conversation was archived is retired without a
+    cooling-off period, the next message posts a fresh card where the person writes, the retired
+    card decides nothing, and approval then admits the person to the restricted conversations
+    that named them;
+  - Google Chat without card clicks: one notice with the card's full text and where it is
+    decided (no promise of private links), the request saved and listed for the dashboard, no
+    second notice on later messages, the dashboard's decision approving the person and
+    replacing the notice; the channel's own card behaves the same there;
+  - Microsoft Teams and Google Chat: an organization admin decides the user card in a locked
+    conversation that names a former guest and not the admin, a named member who is no admin
+    cannot, and the admin still cannot decide that conversation's own card there;
+  - the channel's own card (ported from the retired open-channel tests to the new model):
+    posted for an approved user with tier `manage`, once per person per channel; none for a
+    direct message, an excluded person, an archived channel or a person who is not a user; the
+    executor refuses a member who cannot manage, a manager who is not admitted to the channel,
+    the requester, an unknown id and a non-person decider, accepts a manager, an admin and the
+    dashboard, is idempotent, applies nothing for a forged record, an excluded or un-approved
+    person, an archived channel or a direct message; on Slack a manager's decline starts that
+    channel's own 24-hour cooling-off and another channel is asked on its own;
+  - the audited settings write refuses adding a person who is not an approved user to the named
+    members (status 400, nothing saved), leaves a stored entry alone on unrelated saves, lets it
+    be removed and not added back, and accepts the person once approved;
+  - the Users page route and the card write the same record through `setManualUserApproval`:
+    one `user_approved` per actual change (not per save), `user_unapproved` on un-approve.
+  The file is also the `access-requests` area of `npm run test:security-coverage`
+  (`src/gateway/user-approval-requests.ts`, `access-requests.ts`, `channel-access-approvals.js`,
+  `src/config/user-approval.ts`).
+- [x] `test/stored-author-automation.test.ts` (unattended work stops with its author):
+  - the helper answers exactly as the typed door does for the same person and conversation (an
+    approved user, an admin, admins-only with and without the person named, a locked
+    conversation, an excluded user, an un-approved person, a person with no record, a direct
+    message); the run API's principal, another conversation's agent and a row with no author are
+    not asked; a conversation with no live record is left to the run;
+  - schedules owned by those three principals run as before, also in a locked conversation;
+  - an approved creator's schedule runs; after they are un-approved the next fire does not run,
+    the row is disabled with the paused status, one `automated_turn_refused` (origin `schedule`)
+    and one `schedule_paused` (reason `creator_not_allowed`) are written, the run record is
+    `skipped` / `creator_access`, exactly one notice is posted, later minutes and days do nothing
+    more, re-approval alone does not resume it and a manual resume does;
+  - a creator taken off an admins-only conversation's named members: the task and a reminder are
+    both paused, one notice each, the reminder text is not posted;
+  - a former guest's schedule (no user record, a stored `everyone` conversation) is paused at
+    its next fire;
+  - a loop tick of an un-approved creator does not run and the notice is in the loop's thread;
+  - background agent and shell starts and the durable approval's executor are refused for an
+    un-approved author without persisting a job; a finished job's continuation is not run for
+    one (one notice in the thread, the row retired) and is run for a current user;
+  - Slack's replay after a restart: not run for an author who lost approval (one notice, no
+    "picking it back up" announcement, the row retired, `automated_turn_refused` with origin
+    `recovery`), run for a current user.
+  `test/slack-recovery-characterization.test.ts` records the same replay end to end (trace
+  `author-lost-access`, re-recorded: the audit event and the one notice, no run, no usage row).
+  `test/api-tokens.test.js` already covers a channel token whose owner is no longer a user.
+- [x] `test/access-card-top-level.test.ts`: in a Microsoft Teams group chat and in a Google Chat
+  space whose message carries no thread, through the shared intake: the user card is posted at
+  the conversation's top level, saved once, a second message says it is waiting, a member and
+  the person cannot decide it, an admin's click approves and the person's next message runs;
+  the channel's own card is posted the same way and an admin's click names the person; a
+  permission request, an agent approval and a durable background-shell approval without a
+  thread are still refused there with nothing posted or saved; Slack refuses a user card
+  without a thread; no private decision link is minted for a user card's requester (with a
+  control showing the same requester does get one for a card they may decline).
+- [x] `test/named-members-upkeep.test.ts` (named members stay people somebody chose):
+  - the narrowing rule as a function: from Approved members (or a stored `everyone`) to Admins
+    only or Locked, only admins and ids on the save's list that the stored list lacks stay; an
+    id the list already held is not a tick; nothing happens on a widening, on Admins only to
+    Locked, or on an unrelated save;
+  - every door applies it and writes `channel_access_members_evicted` once: the audited write
+    called directly, the admin dashboard's channel save, Slack's Access page (count returned
+    for its notice), the Google Chat settings card (the admin who locks keeps their grant) and
+    the Microsoft Teams settings window's Apply; a person left on a list by an earlier release
+    is not admitted there after a later approval;
+  - un-approving removes the person from every conversation that names them (open, admins-only
+    and locked), one `channel_meta_changed` per changed conversation with only `allowedUsers`
+    and `source: user_unapproved`, `user_unapproved` lists them, managers entries stay, a
+    conversation that did not name them gets no row, re-approving restores nothing, an admin
+    who is merely un-approved keeps their entries until the admin role goes too, an unchanged
+    save reports nothing, and the Users page's answer names the conversations;
+  - the count: the card says "2 did when this card was posted"; one conversation drops the
+    person before the admin clicks; the result says 1 admits them now and names no other
+    conversation; `user_approved` lists exactly that one; the Users page's Approve returns and
+    audits the same list;
+  - the seed adds approved users and admins only, leaves stored entries alone, writes no audit
+    row, adds nothing to a conversation narrowed since the caller read it (Slack's roster seed
+    handed a stale record included) and nothing to an unknown conversation;
+  - the channel's own card adds its person through the audited write: one audit row with
+    `source: access_request`, idempotent, and a person who is no longer a user is refused in
+    words without a throw.
+  `test/access-settings.test.js`, `test/access-policy-eviction-web.test.js` and
+  `test/admin-events-view.test.js` carry the changed expectations (un-approved ids are dropped
+  on narrowing; the approval events are in the Activity page's default view).
+- [x] `test/conversation-presence.test.ts` (the agent leaving a conversation, on every chat
+  system):
+  - the record change itself: removed marks `archived` / `archivedAt` / `archivedReason
+    bot_removed` / `botMembership absent` and writes `conversation_archived` once, nothing else on
+    the record changes, a whole-record save cannot undo it, present restores it and writes
+    `conversation_restored`, an unknown conversation is never registered; Slack's own leave and
+    join handlers write exactly that change;
+  - Microsoft Teams through the real transport: bot removed from a group chat, app uninstalled,
+    a deleted channel (only that channel), bot removed from a team (its conversation and the
+    channels its Graph subscriptions name), a deleted team; bot added and app installed restore;
+    a person leaving changes nothing; an unknown conversation is not registered;
+  - Google Chat through the real transport: removed from a space in the endpoint's shape and the
+    legacy type, added restores, a membership event naming a person or another app changes
+    nothing, one naming this app archives, an unknown space is not registered;
+  - on Teams and on Google Chat, end to end: a person's card is posted in one conversation, a
+    message elsewhere points at it, the agent is removed from the first, the next message
+    elsewhere retires the old card and posts a new one there; the old card's message is rewritten
+    to "replaced by a newer card" and an admin's click on it answers 409 in those words and
+    approves nobody; "added" restores the conversation; with "added" missed, a delivered message
+    restores it before the turn runs;
+  - Slack: the retired card's message is rewritten once without buttons, and a click on it is
+    answered in the same words, never "already handled".
+- [x] Named members on each settings door: `test/access-settings.test.js` (Slack save refuses a
+  current member who is not approved), `test/channel-members-admin.test.js` and
+  `test/channel-members-platforms.test.js` (the dashboard's save answers 400 for one on Slack,
+  Google Chat and Teams, and saves once the person is approved), `test/googlechat-settings.test.js`
+  (the settings card does not offer one as a named member and a forged submission is refused),
+  `test/channel-members-ui.test.js` (a listed person who is not approved can be unticked and is
+  locked again after the save).
+- [x] `test/authorization.test.js`, `test/modes.test.js`, `test/access-settings.test.js`,
+  `test/access-policy-eviction-web.test.js`, `test/channel-members-ui.test.js`,
+  `test/channel-members-platforms.test.js`, `test/channel-connections.test.ts`,
+  `test/channel-settings-modal.test.js`, `test/chat-home-pending.test.js`,
+  `test/run-control-auth.test.js`, `test/ssh-access.test.js`, `test/ssh-broker.test.js`,
+  `test/ssh-self-grant.test.ts` (Slack, Teams and Google Chat with Claude and Codex),
+  `test/mcp-control-plane-approval.test.js`, `test/teams-durable-intake.test.js`,
+  `test/googlechat-text-triggers.test.js`, `test/message-flow.test.ts`: a person named on a
+  conversation's list who is not an approved user is refused on every surface that asks the rule
+  (messages, run controls, Settings, connections, SSH keys, grants and attach, control-plane
+  cards); an approved user named in a locked conversation is admitted on each.
 
-Live acceptance (engine-independent: Activity sign-in and its views run no harness; not yet
-executed). Fixture: a private test conversation `guest-activity` on each chat system with the
-agent in it, one approved member (M), one person who is NOT approved (G) and is a member, and a
-second conversation `guest-activity-2`; an administrator at the admin dashboard.
-- [ ] GUEST-ACTIVITY-01 (Slack, Teams, Google Chat): add G to `guest-activity`'s guest list. G
-  mentions the agent there, then sends `/dashboard`. Pass: G alone receives the link (nobody
-  else in the conversation sees it); it opens Activity showing G's thread in `guest-activity`
-  and no other conversation; the menu shows Activity, Automations and Settings only.
-- [ ] GUEST-ACTIVITY-02: G presses **📊 Dashboard** under M's reply in `guest-activity`. Pass: a
-  private link for G's own account. G presses **📞 Call**. Pass: a private refusal, no link.
-- [ ] GUEST-ACTIVITY-07 (Slack, Teams, Google Chat): add a member H who has never messaged the
-  agent to `guest-activity`'s guest list; H presses **📊 Dashboard** under M's reply. Pass: H
-  alone is told to mention the agent in a message there first, with no link. H mentions the
-  agent, then presses the button again. Pass: a private link that opens H's Activity.
-- [ ] GUEST-ACTIVITY-03: add G to `guest-activity-2` as well and let G start a thread there.
-  Pass: after a reload both conversations are listed and nothing else.
-- [ ] GUEST-ACTIVITY-04: with G's Activity open, the administrator removes G from
-  `guest-activity-2`. Pass: its threads are gone on the next refresh without signing in again.
-  Then G leaves `guest-activity` (or is removed from it in the chat system). Pass: the page
-  ends with the sign-in notice within 15 seconds, and `/dashboard` is refused in words.
-- [ ] GUEST-ACTIVITY-05: G asks the agent in `guest-activity` to schedule a daily task; M has
-  one there too. Pass: G's Automations page lists only G's; G can pause and delete it.
-- [ ] GUEST-ACTIVITY-06: in G's session open `/activity/<id>/skills`, `/subscriptions`, `/roi`
-  and `/calls` by address. Pass: each leads back to Activity; Settings shows General,
-  Connections, MCP servers and Variables (and Email accounts where enabled) only.
-- [ ] GUEST-ACTIVITY-07: a member of `guest-activity` who is neither approved nor on its guest
-  list sends `/dashboard`. Pass: the refusal, no link.
+Live acceptance (engine-independent: the gate, the card and the user record are decided before
+any harness is chosen and no harness can affect them; the final "their next message is answered"
+step of ONE-USER-01 is run once with Claude and once with Codex as the conversation's engine.
+Not yet executed). Fixture on each chat system: a private test conversation `one-user` with the
+agent in it and access *Approved members*, a second one `one-user-2`, an organization admin (A),
+an approved member who manages `one-user` and is not an admin (M), and a member of both
+conversations who has no ChannelGate user record (N).
+- [ ] ONE-USER-01 (Slack, Teams, Google Chat with card clicks): N mentions the agent in
+  `one-user`. Pass: N is told they are not a ChannelGate user yet and that the admins were
+  asked; one card "Approve N as a ChannelGate user?" appears in that thread; no run starts. M
+  presses Approve, then Decline. Pass: both refused, the card stays. A presses **Approve as a
+  user**. Pass: the card closes naming A; the Users page shows N approved (manual); N sends the
+  message again and is answered (Claude, then Codex); N's direct message to the agent is
+  answered; N is answered in `one-user-2`.
+- [ ] ONE-USER-02 (each chat system): a second unapproved member N2 mentions the agent in
+  `one-user`, then in `one-user-2`. Pass: one card only, in `one-user`; the second reply says
+  the request is still waiting in the conversation where N2 first wrote and that an admin can
+  also decide it on the admin dashboard's Approvals page. A presses **Decline**. Pass: no user record for N2; N2's next
+  mention says an admin recently declined, with no new card.
+- [ ] ONE-USER-03 (each chat system): N2 sends the agent a direct message. Pass: the "not
+  approved" refusal, no card anywhere.
+- [ ] ONE-USER-04 (each chat system): set `one-user` to *Admins only*; an unapproved member N3
+  mentions the agent. Pass: a plain refusal, no card. Open the access setting on that chat
+  system (Slack Settings → Access, the Teams settings card, Google Chat `/settings access`) and
+  on the admin dashboard. Pass: three choices only, none of them "Everyone".
+- [ ] ONE-USER-05 (each chat system and the admin dashboard): try to name N3 a member of
+  `one-user`. Pass: Slack refuses the tick in words; the Teams and Google Chat settings cards do
+  not offer N3 as a named member and say how many members are not offered; the dashboard shows
+  N3 as not selectable; a direct `PUT /api/channels/<id>/meta` naming N3 answers 400 "N3 is not
+  an approved ChannelGate user…" and saves nothing.
+- [ ] ONE-USER-06 (upgrade, one chat system): on a scratch gateway running the previous build,
+  set a conversation to "Everyone in this channel" and name an unapproved member a guest of
+  another; upgrade. Pass: the first conversation shows *Approved members* and refuses an
+  unapproved member with the card; the former guest is refused with the card in the second;
+  both queries in `docs/OPERATIONS.md` list them before, and the first lists nothing after the
+  conversation is next saved.
+- [ ] ONE-USER-07 (Google Chat over Pub/Sub, no card clicks): N mentions the app twice. Pass:
+  after the first message the space shows exactly one notice, "Approval requested: ChannelGate
+  user approval", then "Approve N as a ChannelGate user?" with what approval grants, ending "This
+  chat connection shows no approval buttons: an organization admin decides this on the admin
+  dashboard's Approvals page.", and no mention of a private chat or links; then the refusal
+  saying the admins were asked. The second message gets only the refusal with "(the request is
+  still waiting)". The request is listed on the dashboard's Approvals page; A approves it there.
+  Pass: the notice is replaced by the outcome, the Users page shows N approved, the Audit feed
+  has `user_approved` decided by the admin UI, and N's next message is answered.
+- [ ] ONE-USER-08 (upgrade data, each chat system): on a scratch gateway, with the database,
+  name an unapproved member G on a *Locked* conversation `one-user-locked` that names no admin
+  (the state an earlier release left a guest in). G mentions the agent there. Pass: the card is
+  posted and says "A restricted conversation whose named members already include them admits
+  them too (none did when this card was posted; the count is taken again when you decide)". On
+  the admin dashboard, open `one-user-locked`. Pass: G is shown
+  ticked, editable, marked "listed, not admitted until an admin approves them as a user (untick
+  to remove)". A, who is not named there, presses **Approve as a user** on the card (Slack,
+  Teams, Google Chat with card clicks). Pass: accepted; G's next message there is answered.
+- [ ] ONE-USER-09 (each chat system; Not yet executed on Teams and Google Chat): unapproved
+  member N4 mentions the agent in `one-user` (card posted), then remove the agent from
+  `one-user` (Slack: remove the bot or archive the channel; Teams: remove the bot from the chat
+  or uninstall the app there; Google Chat: remove the app from the space), then N4 mentions the
+  agent in `one-user-2`. Pass: a new card is posted in `one-user-2`, not "still waiting"; the
+  Audit feed has `conversation_archived` for `one-user` (Teams, Google Chat) and
+  `user_approval_request_retired`; the admin dashboard shows `one-user` as Archived; where the
+  old card is still visible (Slack after an archive) it reads "replaced by a newer card" and
+  its buttons, if a client still shows them, answer the same. Add the agent to `one-user`
+  again. Pass: `conversation_restored`, the dashboard no longer shows it as Archived, and an
+  approved member's message there is answered (Claude, then Codex).
+- [ ] ONE-USER-17 (Microsoft Teams, a team with two channels the agent serves, Graph
+  all-message events on and off; engine-independent. Not yet executed): remove the bot from the
+  team. Pass with Graph events on: both channels show Archived. Pass with them off: the team's
+  General channel shows Archived; record what the second channel shows (expected: unchanged
+  until a message or an "added" event; see FEATURES.md).
+- [ ] ONE-USER-10 (admin dashboard): on the Users page approve a person, save their form again
+  unchanged, then un-approve them. Pass: the Audit feed has exactly one `user_approved` and one
+  `user_unapproved` for them, each naming the admin UI.
+- [ ] ONE-USER-16 (Microsoft Teams group chat, and a Google Chat group conversation;
+  engine-independent. Not yet executed): add the agent to a group chat with A and N; N mentions
+  it. Pass: N is refused in words and one card "Approve N as a ChannelGate user?" appears in the
+  chat itself; A presses **Approve as a user**; N's next message is answered. Then set the chat
+  to *Admins only* and have approved member M mention the agent. Pass: the card "Allow M to use
+  the agent in this channel?" appears in the chat and A can decide it.
+- [ ] ONE-USER-11 (each chat system; Claude, then Codex as the conversation's engine. Not yet
+  executed): approved member S creates a recurring schedule in `one-user` ("every 5 minutes say
+  the time") and lets it fire once. Pass: it runs. A un-approves S on the Users page. Pass at
+  the next due minute: no run, no "Running" announcement; one notice in `one-user` that the
+  scheduled task was paused because the person who created it is no longer allowed to use the
+  agent in this conversation, that a current user can create it again or an admin can approve
+  its creator again and resume it; the schedule shows paused (disabled) on the Automations page
+  with status "paused: its creator is no longer allowed to use the agent here"; the Audit feed
+  has `automated_turn_refused` (origin `schedule`) and `schedule_paused`
+  (`creator_not_allowed`); nothing more is posted on later minutes. A approves S again. Pass:
+  still paused. S (or A) resumes it. Pass: it runs at its next due minute.
+- [ ] ONE-USER-12 (each chat system; Claude, then Codex. Not yet executed): approved member S
+  starts a loop in a thread of `one-user` (`/loop 5m check the time`), A un-approves S before
+  the next tick. Pass: no tick runs; one notice in that thread that the loop was paused for the
+  same reason.
+- [ ] ONE-USER-13 (one chat system; Claude, then Codex. Not yet executed): in a Worker + Auto
+  conversation approved member S asks the agent to run `sleep 120; echo done` in the background;
+  A un-approves S while it runs. Pass when it ends: the thread gets the "completed" line and one
+  notice that its result was not continued because the person who launched it is no longer
+  allowed to use the agent in this conversation; no engine turn starts (no `run_config` for S
+  after the un-approval); the Audit feed has `automated_turn_refused` (origin `continuation`).
+- [ ] ONE-USER-14 (Slack; engine-independent, the check runs before a harness is chosen. Not
+  yet executed): approved member S sends a long-running request, the gateway is restarted while
+  it runs and A un-approves S before it is back (with the database: set `approved` to 0, or use
+  a second admin session on a scratch gateway). Pass after the restart: one notice in the
+  thread, "The message that a gateway restart interrupted was not resumed: its author is no
+  longer allowed to use the agent in this conversation."; no "picking it back up" line and no
+  run.
+- [ ] ONE-USER-15 (upgrade, one chat system; engine-independent. Not yet executed): on a scratch
+  gateway running the previous build, a channel guest creates a recurring schedule; upgrade.
+  Pass: its next fire is paused with the notice, and the query in `docs/OPERATIONS.md` (Paused
+  schedules of people who are no longer users) lists it.
+- [ ] ONE-USER-18 (Slack, Microsoft Teams, Google Chat and the admin dashboard;
+  engine-independent, no turn runs. Not yet executed): on a scratch gateway, with the database,
+  put an unapproved member G and an approved member M on the named members of an *Approved
+  members* conversation `one-user-narrow` that an admin A is also named on. On the chat
+  system's own settings surface set it to *Admins only*. Pass: the list shows only A; the
+  Activity page has one "Named members removed (conversation restricted)" row with count 2.
+  Approve G on the Users page. Pass: the "saved" line names no conversation and G's message in
+  `one-user-narrow` is refused with the channel's own access card. Repeat on the dashboard's
+  channel save, ticking M in the same save as the switch to *Locked*. Pass: A and M are named.
+- [ ] ONE-USER-19 (admin dashboard, then each chat system; Claude, then Codex as the
+  conversation's engine. Not yet executed): approved member P is a named member of a *Locked*
+  conversation `one-user-named` and of an open one. Un-approve P on the Users page. Pass: the
+  "saved" line says P was removed from the named members of 2 conversations and names them; the
+  Activity page shows "User un-approved" with both in `removedFrom` and one channel settings
+  change per conversation. Approve P again. Pass: the "saved" line names no conversation; P's
+  message in `one-user-named` is refused with the channel's own access card; in the open
+  conversation P is answered (run once with each engine).
+- [ ] ONE-USER-20 (one chat system with card clicks; engine-independent. Not yet executed):
+  with the database, name unapproved member G on two *Locked* conversations. G mentions the
+  agent in an open conversation. Pass: the card says "2 did when this card was posted". Untick
+  G in one of the two. A presses **Approve as a user**. Pass: the card's result says "1
+  restricted conversation that already named them admits them now" and names none; the Activity
+  page's "User approved" row lists that one conversation in `namedIn`.
+
 ## Slack's restart recovery runs through the shared turn lifecycle (0.7.1, 2026-12-05)
 
 Automated:
@@ -78,7 +309,8 @@ Automated:
   rows, durable row and saved-answer state of a replay, run with the real recovery and the real
   run on the stub CLIs, for a clean answer, a failed run, an empty result, a stopped turn, a
   harness process death, a final answer that could not be posted (and its outbox delivery), a
-  failure notice that could not be posted, an author who lost approval, and a sudo thread with a
+  failure notice that could not be posted, an author who lost approval (not replayed since "One
+  kind of user": one notice, no run), and a sudo thread with a
   member and with an admin author (that row runs the stub CLI on the real host backend and
   asserts every resolved target of the replay is the host). The traces were recorded on the
   recovery's own lifecycle first; the move changed these rows: `run_done` after a delivered
@@ -1136,17 +1368,17 @@ Live acceptance (not executed from the development host):
      C's "@bot stop active" on A's running turn → "Only the run author or an organization admin can
      stop this turn." (unchanged, as on Slack).
 
-## Channel access "Everyone", access request cards and Google Chat text triggers (0.7.1, 2026-12-03)
+## Channel access request cards and Google Chat text triggers (0.7.1, 2026-12-03)
 
-Automated fixtures: `test/channel-access-everyone.test.js` (isAuthorized "everyone" for approved,
-unapproved, external, unrecognized, excluded and DM authors; isIndividuallyAuthorized /
-admittedByOpenAccess; default access for new channels incl. invalid values; refusal replies; card
-posting, dedupe, DM/excluded skips, delivery failure; approval by admin vs non-manager, idempotence,
-forged record, exclusion), `test/googlechat-text-triggers.test.js` (trigger parsing, defaults,
+The "Everyone in this channel" mode this section first covered is withdrawn, and the access
+request card is now for approved users only: see "One kind of user" above, whose
+`test/one-kind-of-user.test.ts` replaces `test/channel-access-everyone.test.js`.
+
+Automated fixtures: `test/googlechat-text-triggers.test.js` (trigger parsing, defaults,
 whole-word matching and stripping; Workspace Events vs interaction payloads; message.created in the
 subscription and DMs skipped; plain-text run once as the sender, real mention not run twice, bots,
 self, stale, non-trigger and DM ignored; outside member identified by Google e-mail and refused;
-unrecognized member admitted when the channel is open), and the updated `googlechat-reactions` /
+an unrecognized member refused where the stored default is the retired "everyone"), and the updated `googlechat-reactions` /
 `googlechat-edits` suites (unrecognized reactors and editors reach the gate as their own synthetic
 identity). Engine-independent for the gate and the trigger detection; the run itself is covered by
 the live cases below for Claude and Codex.
@@ -1157,13 +1389,9 @@ Live (pending — Atlas's Google admin approval became effective 2026-12-03; not
       and again after switching the channel to Codex; the answer does not contain the trigger word.
 - [ ] Same with `#atlas summarize this thread`. Then a real @mention: exactly one run.
 - [ ] Atlas status line after Connect: `reactions N/M spaces` counts only group spaces (no DM errors).
-- [ ] An external member of an external space types `@atlas hi`: refused with the access request
-      reply; admins/managers see the card. Approve → the person re-sends → runs (Claude and Codex).
-- [ ] Set the channel to *Everyone in this channel*: an external member's `@atlas` and 🤖 reaction
-      run without a card; the run has no `composio-user` and no personal secrets.
-- [ ] Slack and Teams: a non-approved member mentions the bot in a channel → access request card;
-      approve → re-send runs. Set *Everyone* → a non-approved member runs immediately. DM from a
-      non-approved person still refused without a card.
+- [ ] An external member of an external space types `@atlas hi`: refused, and the admins see the
+      card that approves them as a user (ONE-USER-01 above replaces the earlier guest and
+      *Everyone* cases of this section).
 
 ## First SSH session publishes a protected host key (0.7.1, 2026-12-02)
 

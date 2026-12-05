@@ -34,7 +34,17 @@ const areas = [
     include: ["src/gateway/plugin-runtime.js", "src/gateway/skills/plugin-package.js"],
     tests: ["test/plugin-runtime.test.js", "test/plugin-grant-integration.test.js", "test/skills-plugin-import.test.js"],
   },
-  { name: "authorization", floor: [95, 95, 95], include: ["src/gateway/modes.js"], tests: ["test/authorization.test.js", "test/modes.test.js", "test/channel-access-everyone.test.js"] },
+  { name: "authorization", floor: [95, 95, 95], include: ["src/gateway/modes.js"], tests: ["test/authorization.test.js", "test/modes.test.js", "test/one-kind-of-user.test.ts"] },
+  // Who becomes a ChannelGate user, and who is let into a restricted conversation: the two access
+  // cards (their request rules and their executors' authority re-checks), the one entry both
+  // intake paths call, and the one approval write the Users page shares with the card.
+  // Function coverage counts the `.catch(() => {})` guards on audit rows; lines and branches are
+  // the meaningful floors. Set just under measured reality when added (99/86/76 on 2026-12-05).
+  {
+    name: "access-requests", floor: [95, 82, 72],
+    include: ["src/gateway/user-approval-requests.ts", "src/gateway/access-requests.ts", "src/gateway/channel-access-approvals.js", "src/config/user-approval.ts", "src/config/named-members.ts"],
+    tests: ["test/one-kind-of-user.test.ts", "test/named-members-upkeep.test.ts", "test/access-card-top-level.test.ts", "test/conversation-presence.test.ts"],
+  },
   {
     name: "access-grants",
     floor: [95, 75, 70],

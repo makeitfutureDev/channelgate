@@ -7,7 +7,8 @@ import { assertEngineSelectable } from "../../engines/selection.js";
 // `<scope>_also`, and exists only while the harness has several licenses usable here. What is
 // stored is unchanged: the first license as `engine`, the rest as `licensePool` beside it.
 import { getEngine, getEnginePool, getDefaultModel } from '../../config/settings.js';
-import { manageAccessOf } from '../../config/channel-settings.ts';
+import { channelAccessOf, manageAccessOf } from '../../config/channel-settings.ts';
+import { notApprovedUserIds } from '../../config/store.js';
 import { engineLabel, harnessOf, isEngineId, modelBelongsToEngine, effortBelongsToModel, modelsForEngine, effortsForModel } from '../../engines/registry.js';
 import { harnessLabel, isHarnessId, storeLicensePool } from '../../engines/license-state.js';
 import { isChannelEngineApproved } from '../../gateway/channel-engines.js';
@@ -26,10 +27,10 @@ import { logEvent } from '../../util/logger.js';
 
 const accessChoices = {
   mode: [{ label: 'Read-only', value: 'read' }, { label: 'Worker', value: 'worker' }, { label: 'Admin (full access)', value: 'admin' }],
-  access: [{ label: 'Approved members', value: 'approved' }, { label: 'Admins only', value: 'admins' }, { label: 'Locked — named users only', value: 'none' }, { label: 'Everyone in this channel (including unapproved and external members)', value: 'everyone' }],
+  access: [{ label: 'Approved members', value: 'approved' }, { label: 'Admins only', value: 'admins' }, { label: 'Locked — named members only', value: 'none' }],
   manageAccess: [{ label: 'Org admins only', value: 'admins' }, { label: 'Approved channel members', value: 'members' }, { label: 'Named managers', value: 'custom' }],
 };
-const labels = { mode: 'Mode', access: 'Who can use it here', manageAccess: 'Who can manage this channel', autoMode: 'Auto — automatically approve tool requests', cleanMode: 'Lean — bare model without skills or connectors', allowNetwork: 'Allow network', skillRuntimeSwap: 'Skill model swap — a skill’s preferred engine/model may take over the turn', allowedUsers: 'Guest access — named users', managers: 'Named managers' };
+const labels = { mode: 'Mode', access: 'Who can use it here', manageAccess: 'Who can manage this channel', autoMode: 'Auto — automatically approve tool requests', cleanMode: 'Lean — bare model without skills or connectors', allowNetwork: 'Allow network', skillRuntimeSwap: 'Skill model swap — a skill’s preferred engine/model may take over the turn', allowedUsers: 'Named members — approved users who can use it whatever the setting above', managers: 'Named managers' };
 const flagFields = ['autoMode', 'cleanMode', 'allowNetwork', 'skillRuntimeSwap'];
 const namedFields = ['allowedUsers', 'managers'];
 // Full rosters are repeated for two native multi-selects. Bound this to keep the entire card
@@ -189,7 +190,7 @@ function accessValueOf(meta, field, members = null) {
     return [...new Set(members ? ids.filter(id => members.some(member => member.id === id)) : ids)].sort().join(',');
   }
   if (field === 'mode') return channelMode(effective);
-  if (field === 'access') return effective.access || 'approved';
+  if (field === 'access') return channelAccessOf(effective);
   if (field === 'manageAccess') return manageAccessOf(effective);
   return effective[field] ? 'on' : 'off';
 }
@@ -339,7 +340,7 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
     const fields = (ctx.meta.isDM ? ['mode', ...flagFields.filter(field => field !== 'allowNetwork')] : [...Object.keys(accessChoices), ...flagFields])
       .filter(field => policy.includes(field) ? access : agent);
     for (const field of fields) {
-      const value = field === 'mode' ? channelMode(meta) : field === 'access' ? meta.access || 'approved' : field === 'manageAccess' ? manageAccessOf(meta) : meta[field] ? 'on' : 'off';
+      const value = field === 'mode' ? channelMode(meta) : field === 'access' ? channelAccessOf(meta) : field === 'manageAccess' ? manageAccessOf(meta) : meta[field] ? 'on' : 'off';
       const choices = accessChoices[field] || [{ label: 'On', value: 'on' }, { label: 'Off', value: 'off' }];
       if (batch) {
         ctx.state.accessBaseline[field] = value;
@@ -360,14 +361,20 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
           if (selected.some(id => !members.some(member => member.id === id))) namedRows.push(ui.text(`${labels[field]} includes former members. Applying this field replaces it with the current members selected below.`));
           const current = [...new Set(selected.filter(id => members.some(member => member.id === id)))].sort().join(',');
           if (batch) ctx.state.accessBaseline[field] = current;
-          namedRows.push({ type: 'Input.ChoiceSet', id: `access_${field}`, label: labels[field], isMultiSelect: true, style: 'compact', value: (batch && ctx.state.generalDraft?.inputs?.[`access_${field}`]) ?? current, choices: members.map(member => ({ title: String(member.name || member.email || member.id).slice(0, 80), value: member.id })) });
+          // Named members are admins and approved users: nobody else is offered, and the shared
+          // write refuses one (config/channel-settings-service.ts). A person already on the list
+          // who is not approved stays offered, so the list can be cleared of them.
+          const unapproved = field === 'allowedUsers' ? notApprovedUserIds(members.map(member => member.id)) : [];
+          const offered = members.filter(member => !unapproved.includes(member.id) || selected.includes(member.id));
+          if (offered.length < members.length) namedRows.push(ui.text(`${members.length - offered.length} member(s) who are not approved ChannelGate users are not offered as named members. An organization admin approves users first.`));
+          namedRows.push({ type: 'Input.ChoiceSet', id: `access_${field}`, label: labels[field], isMultiSelect: true, style: 'compact', value: (batch && ctx.state.generalDraft?.inputs?.[`access_${field}`]) ?? current, choices: offered.map(member => ({ title: String(member.name || member.email || member.id).slice(0, 80), value: member.id })) });
           if (!batch) namedRows.push(ui.buttons([ui.execute(`Apply ${labels[field]}`, 'settings.access', { field })]));
         }
         if (Buffer.byteLength(JSON.stringify([...body, ...namedRows])) <= MAX_GENERAL_BODY_BYTES) body.push(...namedRows);
         else if (batch) {
           for (const field of namedFields) delete ctx.state.accessBaseline[field];
-          body.push(ui.text('The complete member selectors are too large for this conversation card. Edit guest access and named managers in the authenticated channel settings website. All saved selections remain unchanged.'));
-        } else body.push(ui.text('The complete member selectors are too large for this conversation card. Edit guest access and named managers in the authenticated channel settings website. All saved selections remain unchanged.'));
+          body.push(ui.text('The complete member selectors are too large for this conversation card. Edit named members and named managers in the authenticated channel settings website. All saved selections remain unchanged.'));
+        } else body.push(ui.text('The complete member selectors are too large for this conversation card. Edit named members and named managers in the authenticated channel settings website. All saved selections remain unchanged.'));
       } catch { body.push(ui.text('Named users cannot be edited until current conversation membership is available.')); }
     }
   } else if (part === 'access') {

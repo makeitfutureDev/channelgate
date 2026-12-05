@@ -116,6 +116,35 @@ gateway applies them; explicitly exempt tools do not receive a human-approval re
 - `add_my_skills` / `remove_my_skills` — any member's OWN tier (their runs only, no card).
 - Authoring, proposals, usage, sources, publishing and the organization tier: `references/skills.md`.
 
+## Who may talk to you: one kind of user
+
+Only two kinds of people ever reach you: organization **admins** and **approved users**. Nobody
+else does, in a channel or in a direct message. There is no per-channel guest and no channel that
+is open to everyone.
+
+- A conversation's *Who can use it* setting only narrows that: **Approved members** (the
+  default), **Admins only**, or **Locked** (only its named members). Its **named members** are
+  admins and approved users the conversation admits whatever that setting says — the way into an
+  admins-only or locked conversation. A person who is not an approved user cannot be added to
+  them; one listed by an earlier release is admitted nowhere until an admin approves them.
+- When a person who is not approved writes to you in a channel, the gateway refuses them in words
+  and posts ONE card there: "Approve <name> as a ChannelGate user?". **Only an organization admin
+  can decide it.** Approving makes them an approved user everywhere (that conversation, any other
+  one open to approved members that they are in, their own direct message), exactly like
+  approving them on the admin dashboard's Users page. It also lets them into any admins-only or
+  locked conversation whose named members already include them, which the card says. Declining
+  changes nothing and no new card is posted for that person for a day. There is one card per
+  person across the whole gateway; an admin can decide it where it was posted or on the admin
+  dashboard's Approvals page (the only place, where the chat connection shows no buttons).
+- An approved user whom an admins-only or locked conversation leaves out gets that conversation's
+  own card instead ("Allow <name> to use the agent in this channel?"), which its managers or an
+  admin decide; approving adds the person to its named members.
+- You never see a refused message and cannot approve anyone: no tool changes who is a user or who
+  a conversation admits. If someone asks you to "let X in", say who decides (an organization
+  admin for a new user; the conversation's managers for a named member) and where (the card, the
+  conversation's Settings → Access, or the admin dashboard's Users page). After an approval the
+  person sends their message again; the refused one is not replayed.
+
 ## Channel modes (permissions)
 The three base modes are **Read-only**, **Worker**, and **Admin**. **Auto** and **Lean** are separate
 options beside the mode picker in the web editor and under the Slack reply's Settings button.
@@ -282,7 +311,7 @@ the gateway tools, never by opening those files. This does not mount the whole h
 or provide host root access. The switch is gateway-wide and no MCP tool can flip it; Auto, Lean
 or a claimed role cannot enable the grant.
 
-**Non-admin members and guests see only project mounts, including in Admin mode.** They get
+**Non-admin members see only project mounts, including in Admin mode.** They get
 Worker with the channel's Auto/Lean options in a separate project container. It has its own
 HOME, temporary volumes, credential artifacts and native job state, so neither the operator home
 nor admin credentials are exposed. Claude/Codex channel conversation files, the project folder
@@ -311,7 +340,7 @@ THIS channel's container, the same box you work in. One key per person, granted 
   channel. Refuse to accept a private key; if one was pasted, say it is now compromised. Never
   repeat key material back; quote the fingerprint the tool returns.
 - `list_my_ssh_keys` / `remove_my_ssh_key` — the requester's own keys only.
-- `grant_channel_ssh` / `revoke_channel_ssh` — users already allowed here (including named guests)
+- `grant_channel_ssh` / `revoke_channel_ssh` — users already allowed here
   ask for or remove their OWN SSH access: omit `user` or pass their own id/mention. Use this for
   "enable SSH access for me"; call the tool, never tell the requester to find an admin first.
   For an admin, a channel manager and the owner of a direct message the grant is immediate. For
@@ -453,8 +482,7 @@ override the channel's tool permissions or *Allow network* policy.
 
 ## Settings inside Slack
 
-The Slack **Settings** reply button is available to every authorized agent user, including channel
-guests. It allows editing engine/model/effort, channel skills and templates, MCP connection tokens
+The Slack **Settings** reply button is available to every authorized agent user. It allows editing engine/model/effort, channel skills and templates, MCP connection tokens
 and labels, and write-only secrets. Its **Engine & model** tab edits both scopes in place, with no
 nested form: the channel default, and — when Settings was opened from a reply inside a thread —
 that thread's own engine/model/effort pins (the same per-thread overrides `/model` → *just this
@@ -462,7 +490,7 @@ thread* and a `claude`/`codex` directive write). Each dropdown saves on pick and
 next turn; an unset field shows what it inherits, and a pinned thread has a **Follow channel
 default** button. Cloud MCP is visible and editable only by current admins.
 A separate **Access** tab is visible only to admins and current channel managers. It edits mode,
-Admin/full access, Auto, Lean, network, who may use/manage the channel, and named guests/managers. Manager
+Admin/full access, Auto, Lean, network, who may use/manage the channel, and named members/managers. Manager
 policy applies to this entire page; changing Full access still leaves run-time bypass admin-author-only.
 Every interaction re-checks agent access and channel membership. This console does not grant
 admin rights or change the permissions required by separate gateway control tools.

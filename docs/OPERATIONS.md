@@ -19,12 +19,7 @@ With the gateway's **Public URL** set to its reachable HTTPS origin, approved us
 dashboard from their own chat system: on Slack **Home → Activity → Open live dashboard**, and on
 Slack, Microsoft Teams and Google Chat the typed `/dashboard` (or `/home`), answered privately.
 A session belongs to the one account that asked and needs that account's chat system connected;
-Slack does not have to be. A person who is not approved but is on a conversation's guest list
-(Settings → Access) and is a current member of it can ask too, from that conversation only
-(`/dashboard` there, or the Dashboard button under a reply): their Activity shows only such
-conversations, their own settings and connections and the automations they created there, and
-ends when the last such grant or membership does. Voice calls, Skills, API tokens, ROI and
-Subscriptions stay with approved users. This is served by the existing daemon and does not
+Slack does not have to be. This is served by the existing daemon and does not
 require administrator login, a new service or Slack OAuth setup. HTTP is accepted only on loopback
 for local development. Forward `/activity/*` to the daemon; preserve Host and Origin, disable
 proxy buffering for `/activity/*/stream`, and allow long-lived SSE connections. The bare
@@ -37,6 +32,100 @@ No thread history or admin credentials are exposed to the frontend. Private memb
 revalidated every snapshot and at least every 15 seconds while connected; transient Slack failures
 hide unverifiable rows. Done/Reopen shares Slack completion/reminder state. Working → Idle means
 the agent finished replying; explicit completion is still required to hide the thread.
+
+## Who may use the agent: one kind of user
+
+Only organization admins and approved users talk to the agent, in channels and direct messages
+alike. A conversation's access setting (**Approved members**, **Admins only**, **Locked — named
+members only**) narrows that and never widens it; its **named members** are admins and approved
+users it admits whatever the setting.
+
+- **Approving a person.** Either on the admin dashboard's Users page, or from the card the
+  gateway posts when a person who is not approved writes to the agent in a channel ("Approve
+  <name> as a ChannelGate user?"). Only an organization admin can decide the card, in whichever
+  conversation it was posted. Both write the same record change and the same audit event:
+  `user_approved` naming who decided (`decidedBy`) and the door (`source`: `admin_ui` or
+  `approval_card`); un-approving on the Users page writes `user_unapproved`; the request is
+  `user_approval_requested`. One card per person across the gateway; a decline starts a 24-hour
+  cooling-off period for that person. A pending card is also on the dashboard's Approvals page,
+  and a message the person sends in another conversation says so. A card left in a conversation
+  that was archived or that the agent was removed from is retired
+  (`user_approval_request_retired`) and the person's next message posts a new one.
+  The card is posted only where approval is what the person lacks: not in a direct message, and
+  not in an admins-only or locked conversation that does not name them. On a chat connection
+  that delivers no card clicks (Google Chat over Pub/Sub) the request is saved and announced
+  once in the conversation without buttons: decide it on the dashboard's Approvals page (or
+  approve the person on the Users page).
+- **Restricted conversations that already name the person.** Approval also lets the person into
+  every admins-only or locked conversation whose named members include them. The card gives the
+  number as of its posting; it is counted again when the admin decides: the card's result gives
+  the number, `user_approved` lists the conversations (`namedIn`, shown on the Activity page
+  under Admin & security events), and the Users page names them when the approval is made
+  there. To review them first, use the second query below, or untick the person on the
+  conversation's access settings (the dashboard marks them "listed, not admitted until an admin
+  approves them as a user"). Nobody who is not an approved user can be added to a
+  conversation's named members any more, on any settings surface.
+- **Named members are kept to people somebody chose.** Switching a conversation from Approved
+  members to Admins only or Locked clears its named members down to the organization admins and
+  the people ticked in that save, on every settings surface (`channel_access_members_evicted`,
+  count only, beside the `channel_meta_changed` row that shows the list before and after).
+  Un-approving a person, or taking the admin role from a person who is not approved, removes
+  them from every conversation's named members: one `channel_meta_changed` per conversation
+  with `source: user_unapproved`, and `user_unapproved` lists them in `removedFrom`. Neither is
+  undone by approving the person again. Conversations narrowed BEFORE this release can still
+  name people who are not users; the second upgrade query below lists them.
+- **A conversation the agent was removed from.** On Slack, Microsoft Teams and Google Chat the
+  chat system's own event marks the conversation archived (`conversation_archived` in the Audit
+  feed, with the event as `detail`; the admin dashboard shows it as Archived). Turns there are
+  refused, its schedules pause, and a pending approval card posted there is retired so the
+  person's next message elsewhere posts a new one. Adding the agent again restores it
+  (`conversation_restored`), and so does any message the chat system delivers from it. On Teams
+  a team-wide removal marks the team's own conversation and the channels with a Graph
+  subscription; another channel of that team keeps its record until someone writes there. To
+  list what is marked:
+
+  ```sh
+  sqlite3 ~/.channelgate/gateway.db "SELECT slug, json_extract(data,'$.archivedAt') AS since FROM channel_meta WHERE json_extract(data,'$.archived')=1 AND json_extract(data,'$.archivedReason')='bot_removed';"
+  ```
+- **Automation stops with its author.** A schedule, reminder or loop fires as the person who
+  created it, a background job and its continuation run as the person who launched it, and a
+  message interrupted by a restart is replayed as its author. Each asks, when it starts, whether
+  that person may still use the agent in the conversation (the rule a typed message meets). If
+  not, it does not start: the Audit feed gets `automated_turn_refused` (`origin`: `schedule`,
+  `background_agent`, `background_job`, `continuation` or `recovery`), and the thread or
+  conversation gets one notice. A schedule is also **paused**: disabled, with the status
+  `paused: its creator is no longer allowed to use the agent here` and a `schedule_paused` event
+  (`reason: creator_not_allowed`). It stays paused when its creator is approved again; resume it
+  on the Automations page (or `update_schedule`), or have a current user create it again.
+  Schedules owned by the run API (`api`), by another conversation's agent (`agent:<slug>`) or by
+  no author are not affected. To find the paused ones, and the ones that will pause at their
+  next fire because their creator is not a user:
+
+  ```sh
+  # Paused schedules of people who are no longer users
+  sqlite3 ~/.channelgate/gateway.db "SELECT json_extract(data,'$.id') AS id, channel_id, json_extract(data,'$.createdBy') AS creator, json_extract(data,'$.description') AS title FROM schedules WHERE json_extract(data,'$.lastStatus') LIKE 'paused: its creator%';"
+  # Enabled schedules whose creator is not an approved user or admin (they pause at their next fire)
+  sqlite3 ~/.channelgate/gateway.db "SELECT json_extract(s.data,'$.id') AS id, s.channel_id, json_extract(s.data,'$.createdBy') AS creator FROM schedules s LEFT JOIN users u ON u.user_id = json_extract(s.data,'$.createdBy') WHERE s.enabled = 1 AND json_extract(s.data,'$.createdBy') NOT IN ('', 'api') AND json_extract(s.data,'$.createdBy') NOT LIKE 'agent:%' AND (u.user_id IS NULL OR (COALESCE(json_extract(u.data,'$.approved'),0)=0 AND COALESCE(json_extract(u.data,'$.isAdmin'),0)=0));"
+  ```
+
+  The second query covers approval only; a creator who is approved but no longer admitted by a
+  restricted conversation (taken off its named members, or excluded) pauses the same way.
+- **Upgrading from a release with channel guests or "Everyone in this channel".** Both are gone.
+  A conversation stored with access `everyone` behaves as **Approved members** from the first
+  start and its record is rewritten on its next save. A person named on a conversation's list who
+  is not an approved user is no longer admitted; nobody is approved by the upgrade. Their next
+  message there posts the approval card (in a conversation open to approved members or one that
+  names them). To see who is affected before or after upgrading, with the daemon's database:
+
+  ```sh
+  # Conversations stored with the retired "everyone" mode
+  sqlite3 ~/.channelgate/gateway.db "SELECT slug FROM channel_meta WHERE json_extract(data,'$.access')='everyone';"
+  # People named on a conversation's list who are not approved users (the former guests)
+  sqlite3 ~/.channelgate/gateway.db "SELECT m.slug, j.value AS person FROM channel_meta m, json_each(m.data,'$.allowedUsers') j LEFT JOIN users u ON u.user_id = j.value WHERE u.user_id IS NULL OR (COALESCE(json_extract(u.data,'$.approved'),0)=0 AND COALESCE(json_extract(u.data,'$.isAdmin'),0)=0);"
+  ```
+
+  Approve the ones who should keep working on the Users page; leave the rest. The lists
+  themselves are not edited by the upgrade, so an approved person stays a named member.
 
 ## Dashboard users, passkeys and recovery
 
@@ -684,7 +773,7 @@ so before each turn the daemon checks a running admin container's masks through
 that need those files (the DR scripts' `config/dr/`, `npm run restore`) run on the host or in a
 `/sudo` thread. The grant does not provide host root access or the host's process namespace.
 
-Non-admin members and guests use a separate project container even when this switch is on.
+Non-admin members use a separate project container even when this switch is on.
 They keep Worker with the channel's Auto/Lean options and cannot read outside the declared
 project mounts. The daemon checks the author's current admin role at each spawn, including
 background work; revocation removes the grant on the next resolved run. Memory reviews always

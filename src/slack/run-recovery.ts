@@ -23,12 +23,13 @@
 //
 // What is NOT repeated, and why:
 //  - the mention gate, registration and the admission gate (`dispatchIncomingMessage`): the
-//    message passed them when it was accepted. The replay has never asked the channel's access
-//    policy about the stored author again and still does not; what it does re-check is unchanged
-//    and happens where it did: a question form's requester (`assertQuestionAccess`) and a
-//    delegated request's account (`canResumeDelegated`) right before the run, and the author's
-//    CURRENT rank inside the run (a sudo thread refuses a non-admin, an Admin channel escalates
-//    only for a current admin), because the run resolves the author itself;
+//    message passed them when it was accepted. What IS asked again, right before the run, is
+//    whether the stored author may still talk in the conversation (`storedAuthorRefused`, the
+//    typed door's own rule: a person un-approved or taken off the conversation's list while the
+//    daemon was down is not run as, and the thread is told once), a question form's requester
+//    (`assertQuestionAccess`) and a delegated request's account (`canResumeDelegated`); and the
+//    author's CURRENT rank inside the run (a sudo thread refuses a non-admin, an Admin channel
+//    escalates only for a current admin), because the run resolves the author itself;
 //  - `run_start`: it was audited when the message was accepted; the replay is `run_recover`;
 //  - the membership hold: the coordinator below waits for the channel's verification BEFORE a
 //    survivor is replayed, so the turn itself never holds;
@@ -43,6 +44,7 @@ import { footerText } from "../gateway/reply-stats.js";
 import { runMessage, isEmptyResult } from "../gateway/run.js";
 import { runAdmissionRefusalKind } from "../gateway/run-admission-result.js";
 import { getSessionMap } from "../gateway/sessions.js";
+import { storedAuthorRefused } from "../gateway/stored-author.ts";
 import { isForceStopping } from "../gateway/shutdown.js";
 import { recordSlackThreadOutcome } from "../gateway/slack-threads.js";
 import type { StoppableWork } from "../gateway/stopped-turn-context.ts";
@@ -257,7 +259,7 @@ export async function recoverRuns(stale: StoredRun[] | null | undefined, options
 }
 
 // One survivor: the ends that need no turn (another workspace's request, a saved answer, a stop
-// while it waited, the attempt cap), then the replay.
+// while it waited, an author who may no longer talk here, the attempt cap), then the replay.
 async function recoverRun(entry: Reservation, client: SlackClient, options: RecoveryOptions) {
   const { rec, id, runKey, handle } = entry;
   const connection = options.slack?.snapshot?.() || {};
@@ -270,6 +272,24 @@ async function recoverRun(entry: Reservation, client: SlackClient, options: Reco
   if (rec.replySaved || hasSavedTurnAnswer(id) || handle.aborted || handle.controller.signal.aborted) {
     finishActiveRun(id);
     runQueue.release(runKey, handle);
+    return;
+  }
+  // The message was admitted before the restart; its author may have stopped being allowed to talk
+  // here since (un-approved, taken off the conversation's named members, excluded). The replay is
+  // an engine turn as that stored author, so the typed door's own rule is asked again
+  // (gateway/stored-author.ts) and a refused replay ends here, before anything is announced, with
+  // one plain notice. A delegated request re-checks its acting account by its own rule
+  // (`canResumeDelegated`), and a queued /fork re-enters the command path, which asks the door.
+  if (!isDelegatedOrigin(rec.origin) && !rec.queuedFork
+    && await storedAuthorRefused({ channelId: rec.channelId, authorId: rec.authorId, origin: "recovery", threadKey: rec.threadKey })) {
+    finishActiveRun(id);
+    runQueue.release(runKey, handle);
+    try {
+      await notice(client, { conversationId: rec.channelId, threadKey: rec.threadKey,
+        text: "The message that a gateway restart interrupted was not resumed: its author is no longer allowed to use the agent in this conversation." });
+    } catch {
+      /* the refusal is audited; the notice is best-effort */
+    }
     return;
   }
   const attempts = (rec.attempts || 0) + 1;

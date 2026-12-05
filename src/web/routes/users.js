@@ -5,6 +5,7 @@ import { assertNewMcpSelections } from "../../gateway/mcp-selection.js";
 // URL is unchanged.
 import { Router } from "express";
 import { getUsers, getUser, setUser } from "../../config/store.js";
+import { setManualUserApproval } from "../../config/user-approval.ts";
 import { getDefaultNudges, userNudgesEnabled } from "../../config/settings.js";
 import { userReplyMentionsEnabled } from "../../config/user-preferences.js";
 import { logEvent } from "../../util/logger.js";
@@ -311,12 +312,6 @@ export function createUsersRouter({ slack, composioInventory = loadComposioInven
       const patch = {};
       if (typeof body.name === "string") patch.name = body.name;
       if (typeof body.isAdmin === "boolean") patch.isAdmin = body.isAdmin;
-      if (typeof body.approved === "boolean") {
-        patch.approved = body.approved;
-        patch.autoApprovalBlocked = !body.approved;
-        patch.approvalSource = "manual";
-        patch.approvalDomain = "";
-      }
       if (typeof body.nudges === "boolean") patch.nudges = body.nudges;
       if (typeof body.replyMentions === "boolean") patch.replyMentions = body.replyMentions;
       // Only overwrite tokens when a non-empty value is sent (write-only fields).
@@ -349,7 +344,11 @@ export function createUsersRouter({ slack, composioInventory = loadComposioInven
           return res.status(401).json({ error: "Administrator access changed. Sign in again before saving this user." });
         }
       }
-      const saved = await setUser(userId, patch);
+      // An approval decided here is the same write, with the same audit event, as the admin's
+      // approval card (config/user-approval.ts).
+      const saved = typeof body.approved === "boolean"
+        ? await setManualUserApproval(userId, { approved: body.approved, decidedBy: USER_SECRET_ACTOR, source: "admin_ui", patch })
+        : await setUser(userId, patch);
       // Clearing a personal Composio token also revokes its in-flight container relays.
       if (patch.composioToken === "") revokeRemoteMcpsForAuthor(userId);
       res.json({
@@ -363,6 +362,12 @@ export function createUsersRouter({ slack, composioInventory = loadComposioInven
           hasComposioToken: Boolean(saved.composioToken),
           ...cleanAccessGrants(saved),
         },
+        // What the approval decision meant for conversations' named members, for the page to say:
+        // the lists a person who stopped being a user was taken off, and on an approval the
+        // restricted conversations that already named them and admit them from now on.
+        removedNamedMembers: saved.removedNamedMembers || [],
+        namedMemberRemovalErrors: saved.namedMemberRemovalErrors || [],
+        namedIn: saved.namedIn || [],
       });
     } catch (e) {
       next(e);

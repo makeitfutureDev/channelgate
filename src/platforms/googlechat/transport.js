@@ -2,6 +2,8 @@
 import { notifyInboxThread } from "../inbox-thread-change.ts";
 import { pendingActivityReader } from "../pending-activity.ts";
 import { notifyThreadChanged } from "../../gateway/thread-changes.js";
+import { markAgentPresent, markAgentRemoved } from "../../gateway/conversation-presence.ts";
+import { qualifyConversationId } from "../ids.js";
 import { isStopActiveCommand } from "../stop-active-command.ts";
 import { createHash } from "node:crypto";
 import { forkSessionHolds } from "../fork-session-holds.ts";
@@ -556,6 +558,21 @@ export async function startGoogleChat({
     }
   }
 
+  // The agent's presence in a space, recorded as Slack records its own
+  // (gateway/conversation-presence.ts). The endpoint's added/removed payloads and the legacy
+  // types are only ever about the app itself and name no member; an event that does name its
+  // member counts only when that member is this app (another member leaving says nothing).
+  async function recordPresence(event, present) {
+    const spaceName = String(event.space?.name || "");
+    if (!isSpaceName(spaceName)) return;
+    const member = event.membership?.member;
+    if (member?.name && !(member.type === "BOT" && selfId && member.name === selfId)) return;
+    const conversationId = qualifyConversationId("googlechat", spaceName);
+    try {
+      if (present) await markAgentPresent(conversationId, { detail: "added-to-space", platform: "googlechat" });
+      else await markAgentRemoved(conversationId, { detail: "removed-from-space", platform: "googlechat" });
+    } catch (error) { log.warn?.(`[googlechat] presence not recorded for ${spaceName}: ${error?.message || error}`); }
+  }
   async function onEvent(envelope, attributes, metadata = {}) {
     const ceType = String(attributes?.["ce-type"] || "");
     if (isReactionEventType(ceType)) return onReactionEvent(envelope, attributes);
@@ -582,10 +599,11 @@ export async function startGoogleChat({
         learnSelf(member.name, "added to a space");
         if (member.name === selfId && member.displayName) learnSelfName(member.displayName);
       }
+      await recordPresence(event, true);
       subscriptions?.reconcile();
       return;
     }
-    if (event.type === "membership.removed") { subscriptions?.reconcile(); return; }
+    if (event.type === "membership.removed") { await recordPresence(event, false); subscriptions?.reconcile(); return; }
     if (event.type === 'card' && event.isDialogEvent) return handleDialog(event, envelope, attributes, metadata);
     if (event.type === 'card') {
       const card = normalizeCardEvent(event);

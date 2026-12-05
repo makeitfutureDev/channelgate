@@ -205,7 +205,7 @@ test("ambiguous hard kills and explicit Stop never auto-continue", () => {
 
 test("channel access denials name the channel policy without mislabeling approved users", async () => {
   const { upsertChannelEntry, saveChannelMeta, defaultChannelMeta } = await import("../src/config/store.js");
-  for (const [access, expected] of [["admins", /restricted to admins/i], ["none", /restricted to named users/i]]) {
+  for (const [access, expected] of [["admins", /restricted to admins/i], ["none", /restricted to named members/i]]) {
     const user = "U_E2E_POLICY_" + access;
     await setUser(user, { name: "Approved policy test user", approved: true, isAdmin: false });
     const channel = "C_E2E_POLICY_" + access;

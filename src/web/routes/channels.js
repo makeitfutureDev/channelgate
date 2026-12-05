@@ -53,7 +53,6 @@ import {
 } from "../../config/settings.js";
 import { testChannelSync, syncChannelNow, driveSyncStatus } from "../../gateway/drivesync.js";
 import { PROFILE_FLAGS, BASE_MODE_FLAGS, modeSettingsPatch } from "../../gateway/modes.js";
-import { restrictedAccessAllowedUsers } from "../../slack/access-settings.js";
 // Two forms on purpose. normalizeStoredDomains is TOLERANT and belongs on the read/spawn path (a
 // hand-edited config must degrade to "no extras", never break run startup). An admin SAVE is the
 // opposite: silently dropping the whole list because one entry has a typo destroyed every
@@ -65,8 +64,8 @@ import {
   resolveMakeToolboxUpdate,
 } from "../../gateway/make-toolbox.js";
 import { withChannelMembershipLock } from "../../slack/members.js";
-// The live people of a conversation, on every chat system, through its connector (guest picker +
-// grant validation). Never the organization-wide user list.
+// The live people of a conversation, on every chat system, through its connector (the named-members
+// picker and its validation). Never the organization-wide user list.
 import { conversationGuestIds, conversationMemberRoster } from "../../platforms/member-roster.ts";
 import { liveConnector } from "../../platforms/live.js";
 import { platformOfConversation } from "../../platforms/ids.js";
@@ -515,10 +514,9 @@ export function createChannelsRouter({
         if (Array.isArray(body.allowedUsers)) {
           allowedUsersPatch = await validatedChannelGuests(channelId, body.allowedUsers);
         }
-        // Read before the transaction (the callback below is synchronous): narrowing the use policy
-        // evicts the approved members seeded into allowedUsers under "approved", exactly as the
-        // Slack Access control does (src/slack/access-settings.js restrictedAccessAllowedUsers).
-        const users = CHANNEL_ACCESS_MODES.includes(body.access) && body.access !== "approved" ? await getUsers() : null;
+        // Narrowing the use policy takes the members the open policy admitted off the named
+        // members. That is the audited write's own rule, the same on every door
+        // (config/named-members.ts narrowedNamedMembers).
         const admit = (existing) => existing ?? defaultChannelMeta({ channelId, name: entry.name, type: entry.type, isDM: entry.isDM });
         return commitChannelSettingsChange({ channelId, slug: entry.slug, actor: ADMIN_UI_ACTOR, admit, patch: (current) => {
           const spendingPatch = Object.hasOwn(body, "monthlySpendingLimitUSD")
@@ -594,10 +592,6 @@ export function createChannelsRouter({
           if (out.skillTemplate && out.skillTemplate !== current.skillTemplate) requireEnterpriseFeature("skillTemplates");
           if (out.syncDriveFolder && out.syncDriveFolder !== current.syncDriveFolder) requireEnterpriseFeature("driveSync");
           if (out.skillTemplate === "__unknown__") throw Object.assign(new Error(`unknown skill template "${String(body.skillTemplate).trim()}"`), { statusCode: 400 });
-          if (users) {
-            const narrowed = restrictedAccessAllowedUsers(current, out, users);
-            if (narrowed) out.allowedUsers = narrowed.allowedUsers;
-          }
           return out;
         } });
       };
@@ -701,7 +695,7 @@ export function createChannelsRouter({
   });
 
   // Reset every channel's ACCESS to the org defaults: who-can-use → the org default access policy,
-  // who-can-manage → org admins only, custom manager + guest lists cleared. Capability profile,
+  // who-can-manage → org admins only, custom manager + named-member lists cleared. Capability profile,
   // skills, connectors and tokens are deliberately left untouched (this is an access reset only).
   // Destructive → the UI confirms first; audit-logged. DMs are skipped (governed by user approval).
   router.post("/channels/reset-access", async (_req, res, next) => {

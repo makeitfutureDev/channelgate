@@ -22,6 +22,7 @@ import { SHARED_PERSONAL_COMMAND } from "../gateway/personal-commands.ts";
 import { privateReplyFor } from "../platforms/private-reply.ts";
 import { asConnector } from "../platforms/notify.js";
 import { getChannelEntry, upsertChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUser, getUsers, setUser, isAdmin, isApproved } from "../config/store.js";
+import { seedNamedMembers } from "../config/named-members.ts";
 import { engineSupports, engineLabel, harnessOf, ENGINE_IDS } from "../engines/registry.js";
 import { HARNESS_IDS } from "../engines/license-state.js";
 import { selectionLabel } from "./license-controls.js";
@@ -32,7 +33,7 @@ import { ensureChannelFolder, effectiveWorkDir } from "../gateway/folders.js";
 import { adoptConversationName } from "../gateway/conversation-name.ts";
 import { runMessage, isEmptyResult, effectiveMeta } from "../gateway/run.js";
 import { modeLabel, modeNetworkGuidance, MODES, modeSettingsPatch, canManage, isAuthorized, authorizationDenialReason, accessRequestReply } from "../gateway/modes.js";
-import { requestChannelAccess } from "../gateway/channel-access-approvals.js";
+import { requestAccessOnRefusal } from "../gateway/access-requests.ts";
 
 import { postModelWizard } from "./model-wizard.js";
 import { getSession, getSessionMap, clearSession, hasThreadSession, getSessionEngine, getSessionRuntime, saveSession } from "../gateway/sessions.js";
@@ -44,6 +45,7 @@ import { logEvent } from "../util/logger.js";
 import { removeRegularFileWithin } from "../gateway/safe-fs.js";
 // A typed `/mode` is a channel POLICY change like any admin-UI save — audited the same way.
 import { logChannelPolicyChange } from "../config/channel-audit.js";
+import { channelAccessOf } from "../config/channel-settings.ts";
 import { forgetSessionContext } from "../gateway/session-context.ts";
 import { COMMANDS } from "../gateway/commands.ts";
 import { slackCommandReplyText } from "./command-replies.ts";
@@ -641,7 +643,7 @@ export async function syncAllowedFromMembers(client, channelId, slug, meta) {
   // Only seed the approved-member roster when the channel actually grants approved members access
   // (the "approved" policy). Under "admins"/"none", seeding would defeat the restriction — leave
   // allowedUsers as the explicit manual-grant list only.
-  if ((meta.access || "approved") !== "approved") return meta;
+  if (channelAccessOf(meta) !== "approved") return meta;
   let members;
   try {
     members = await listConversationMemberIds(client, channelId);
@@ -650,21 +652,18 @@ export async function syncAllowedFromMembers(client, channelId, slug, meta) {
     return meta;
   }
   const users = await getUsers();
-  const set = new Set(meta.allowedUsers || []);
-  let added = 0;
-  for (const id of members) {
-    if (users[id]?.approved && !set.has(id)) {
-      set.add(id);
-      added++;
-    }
-  }
-  if (!added) return meta;
-  const next = await patchChannelMeta(slug, (current) => ({
-    allowedUsers: [...new Set([...(current?.allowedUsers || []), ...set])],
-  }));
-  await ensureChannelFolder(slug, next);
-  console.log(`[slack] ${slug}: added ${added} MakeItFuture member(s) to allowedUsers`);
-  return next;
+  const listed = new Set(meta.allowedUsers || []);
+  const fresh = members.filter((id) => users[id]?.approved && !listed.has(id));
+  if (!fresh.length) return meta;
+  // The shared seed (config/named-members.ts) decides again inside the write, against the policy
+  // and each person's approval as stored at that instant: the record handed in here was read
+  // before the roster call, and a conversation narrowed (or a person un-approved) since then must
+  // not be seeded. It adds users only and never throws for anyone else.
+  const seeded = await seedNamedMembers(slug, fresh);
+  if (!seeded) return meta;
+  await ensureChannelFolder(slug, seeded.meta);
+  console.log(`[slack] ${slug}: added ${seeded.added.length} MakeItFuture member(s) to allowedUsers`);
+  return seeded.meta;
 }
 
 // Is this Slack conversation a registered code channel? Read-only; used by the mention gate for
@@ -788,9 +787,10 @@ export async function processMessageEvent(event, client, options = {}) {
           console.log(`[slack] access denied for author ${event.user} in ${entry.slug} — ignoring`);
           // The same audit event a refused Teams or Google Chat message leaves (platforms/ingest.js).
           await logUnauthorizedMessage({ channelId: event.channel, authorId: event.user, slug: entry.slug }, "slack");
-          // In a channel, the refusal also asks the channel's admins/managers to let this person in
-          // (one durable card per person per channel). A DM stays governed by user approval.
-          const asked = isDM ? {} : await requestChannelAccess({
+          // In a channel, the refusal also posts the card that lets this person in: an admin's, to
+          // approve them as a user, or the channel managers' for an approved user its policy leaves
+          // out (gateway/access-requests.ts). A direct message gets no card.
+          const asked = isDM ? {} : await requestAccessOnRefusal({
             channelId: event.channel, slug: entry.slug, meta, isDM, threadKey,
             requesterId: event.user, requesterName: (await getUser(event.user))?.name || "",
           });

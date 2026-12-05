@@ -116,7 +116,7 @@ export const CHANNEL_SETTINGS_FIELDS: readonly Readonly<ChannelSettingField>[] =
   // null = unlimited; admin UI only, per UTC calendar month
   { name: "monthlySpendingLimitUSD", type: "number", default: () => null, audited: true },
   // who can USE the channel: "approved" | "admins" | "none" (set from the gateway default at join).
-  // Governs who's auto-granted in a channel; allowedUsers is the manual override.
+  // Read through channelAccessOf below. Only approved users and admins are ever admitted.
   { name: "access", type: "string", default: () => "approved", audited: true },
   // Who can MANAGE this channel (modes, network, MCP servers, secrets' modes) from chat:
   // "admins" | "members" | "custom". Approved members by default (operator decision 2026-10-07:
@@ -129,7 +129,8 @@ export const CHANNEL_SETTINGS_FIELDS: readonly Readonly<ChannelSettingField>[] =
   // capability preset: read|worker|auto|full|lean|custom (see modes.js); expands to the flags below
   // on save. undefined/legacy channels derive it from the flags.
   { name: "profile", type: "string", default: (who) => (who.isDM ? undefined : "read"), audited: true },
-  // empty = nobody until configured (fail closed). DMs auto-allow the peer.
+  // The channel's NAMED MEMBERS (the stored name predates the model): admins and approved users
+  // who may use the agent here whatever the policy. It never admits an unapproved person.
   { name: "allowedUsers", type: "list", default: () => [], audited: true },
   // Claude catalog entries; both built-in Composio identities are separate.
   { name: "allowedMcps", type: "list", default: () => [], audited: true },
@@ -275,6 +276,16 @@ export function projectedListingFields(
 export const LEGACY_MANAGE_ACCESS = "admins";
 
 /** A record's manage policy: its stored value, or the legacy default when it holds none. */
+// Who can USE a conversation, as the one normalising reader of `access`. A record without the
+// field reads "approved". So does a stored "everyone": that mode (every member, approved or not)
+// was retired when unapproved people stopped being admitted anywhere, and the store rewrites it on
+// the record's next read or write (config/store.js).
+export const CHANNEL_ACCESS_MODES: readonly string[] = Object.freeze(["approved", "admins", "none"]);
+export function channelAccessOf(meta: ChannelSettings | null | undefined): string {
+  const access = meta?.access;
+  return typeof access === "string" && CHANNEL_ACCESS_MODES.includes(access) ? access : "approved";
+}
+
 export function manageAccessOf(meta: ChannelSettings | null | undefined): string {
   return meta?.manageAccess || LEGACY_MANAGE_ACCESS;
 }

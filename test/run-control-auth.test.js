@@ -37,11 +37,12 @@ test("approved users and admins may control runs; unknown users may not", async 
   assert.equal(await authorizedControlEntry("C_CTRL", "U_NEVER_SEEN"), null);
 });
 
-test("a channel guest grant admits an otherwise-unknown user to run controls", async () => {
-  const entry = await registerChannel("C_CTRL_GUEST", "ctrl-guest", { allowedUsers: ["U_CTRL_GUEST"] });
+test("a place on a channel's list admits nobody who is not approved to run controls; a named approved user of a locked channel is admitted", async () => {
+  const entry = await registerChannel("C_CTRL_GUEST", "ctrl-guest", { access: "none", allowedUsers: ["U_CTRL_GUEST", "U_CTRL_OK"] });
   await store.setUser("U_CTRL_GUEST", { name: "Guest", approved: false, isAdmin: false });
 
-  assert.equal((await authorizedControlEntry("C_CTRL_GUEST", "U_CTRL_GUEST"))?.slug, entry.slug);
+  assert.equal(await authorizedControlEntry("C_CTRL_GUEST", "U_CTRL_GUEST"), null);
+  assert.equal((await authorizedControlEntry("C_CTRL_GUEST", "U_CTRL_OK"))?.slug, entry.slug);
 });
 
 test("an unregistered channel yields no control entry", async () => {

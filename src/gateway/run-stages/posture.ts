@@ -25,7 +25,7 @@ export async function resolvePosture(ctx: AfterIntegrations): Promise<PostureFac
   //
   // Home guard (CTR-30): while this channel's container mounts the operator home, the mount is
   // read-write for EVERY process in it, so a run that is not an admin author's — a member's turn,
-  // a guest's, their background agents — is held to reading: Claude gets home-guard settings
+  // their background agents — is held to reading: Claude gets home-guard settings
   // (shell and file writes denied, not asked — see folders.js buildSettings), Codex its read-only
   // sandbox with no auto-approved escalation.
   const homeGuarded = seams.homeGuardRequired({ target, dangerouslySkip, adminUnattended });

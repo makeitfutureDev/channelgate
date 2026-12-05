@@ -254,7 +254,9 @@ test("the default admission follows Slack membership and nothing else", async ()
 });
 
 test("boot order: a Slack-channel survivor is replayed after the real membership pass, never during it", async (t) => {
-  const { upsertChannelEntry, saveChannelMeta, getChannelMeta } = await import("../src/config/store.js");
+  const { upsertChannelEntry, saveChannelMeta, getChannelMeta, setUser } = await import("../src/config/store.js");
+  // A replay runs only for an author who may still talk in the conversation.
+  await setUser("U_RECOVERY", { name: "Recovery Author", approved: true });
   const { createBotMembershipRecovery } = await import("../src/slack/bot-membership.js");
   const { assertChannelMembership } = await import("../src/gateway/channel-membership.js");
   const entry = await upsertChannelEntry("C_RACE", { name: "membership-race", type: "channel", platform: "slack" });

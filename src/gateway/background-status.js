@@ -45,7 +45,7 @@ export function backgroundJobStatus({ jobId, slug, jobs = getActiveBackgroundJob
 }
 
 // Who may see a conversation's background work: the same gate as Slack's button and /status — an
-// admin, an approved user, or an explicit guest of THIS conversation. `conversationId` must come
+// admin or an approved user this conversation admits. `conversationId` must come
 // from the surface's verified envelope, never from card data. Returns the conversation's entry.
 export async function backgroundAccessEntry(conversationId, userId) {
   const entry = await getChannelEntry(conversationId);

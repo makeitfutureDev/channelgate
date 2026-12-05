@@ -213,7 +213,7 @@ agent acts on a person's behalf, so it may message exactly the channels that per
 A send is admitted when BOTH:
 
 1. the requesting person passes `isAuthorized()` on the target channel (admin or approved, the
-   target's access policy, a guest grant), AND
+   target's access policy and named members), AND
 2. the requesting person is a live member of the target conversation AND of the asking one
    (admin status does not skip this; a person who cannot open the target thread may not have an
    agent write there).

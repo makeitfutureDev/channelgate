@@ -2,7 +2,7 @@
 // control-plane gate; neither Auto mode nor an engine can approve this mutation.
 import { getChannelEntry, getChannelMeta, isAdminPrincipal, isApproved, patchChannelMeta } from "../config/store.js";
 import { logChannelPolicyChange } from "../config/channel-audit.js";
-import { channelMode, isIndividuallyAuthorized } from "./modes.js";
+import { channelMode, isAuthorized } from "./modes.js";
 import { checkDestination, isValidDestinationHost } from "./egress/policy.js";
 import { normalizeHost } from "./egress/rules.js";
 import { assertValidEgressRawHosts } from "./egress/catalog-rules.js";
@@ -18,8 +18,7 @@ export async function isChannelWorker(channelId, slug, userId) {
   const entry = await getChannelEntry(channelId);
   const meta = await getChannelMeta(slug);
   if (!entry || entry.slug !== slug || !meta || meta.channelId !== channelId || channelMode(meta) === "read") return false;
-  // A channel open to everyone admits strangers to talk, never to widen its network.
-  return isIndividuallyAuthorized(meta, userId, Boolean(entry.isDM), {
+  return isAuthorized(meta, userId, Boolean(entry.isDM), {
     isAdminUser: await isAdminPrincipal(userId), isApprovedUser: await isApproved(userId),
   });
 }

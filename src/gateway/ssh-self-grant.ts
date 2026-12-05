@@ -3,7 +3,7 @@
 //
 // SSH is not another chat turn. It hands the person an interactive shell as the conversation —
 // its files, its CLI logins, Claude and Codex, its network — in a session nobody else reads. Until
-// 2026-12 anyone admitted to a conversation, a named guest included, could enable that for
+// 2026-12 anyone admitted to a conversation could enable that for
 // themselves with one sentence and no human in between. The rule now:
 //
 //   • an admin, one of the conversation's managers (`canManage`) and the owner of a direct message
@@ -19,7 +19,7 @@
 //
 // The control-plane gate (mcp/gateway-server.js) asks this rule to decide whether to post the
 // card; the tool (mcp/tools/ssh-access.js) asks it again where the grant is written.
-import { canManage, isIndividuallyAuthorized, ownsDirectMessage } from "./modes.js";
+import { canManage, isAuthorized, ownsDirectMessage } from "./modes.js";
 import { sshUsersOf } from "./ssh-access.js";
 
 export interface SshGrantRoles { isAdminUser?: boolean; isApprovedUser?: boolean }
@@ -44,7 +44,7 @@ export function sshSelfGrantIsAutomatic(meta: SshGrantMeta | null | undefined, u
  */
 export function sshSelfGrantProblem(meta: SshGrantMeta | null | undefined, userId: string, roles: SshGrantRoles = {}): string {
   if (!meta) return "This channel isn't set up yet: send a normal message first.";
-  if (!userId || !isIndividuallyAuthorized(meta, userId, Boolean(meta.isDM), roles)) return "You are not allowed in this channel.";
+  if (!userId || !isAuthorized(meta, userId, Boolean(meta.isDM), roles)) return "You are not allowed in this channel.";
   return "";
 }
 

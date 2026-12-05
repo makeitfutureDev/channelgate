@@ -16,7 +16,7 @@
 //     find and — by an explicit action — approve them.
 //
 // Membership NEVER grants anything. Being added to a team, installing the app or being a member
-// of a chat does not approve a person, add a guest or change a channel's access; authorization
+// of a chat does not approve a person, name a member or change a channel's access; authorization
 // stays `isAuthorized()` on every message.
 import { getChannelEntry, getChannelMeta, getUser, patchChannelMeta, setUser, upsertChannelEntry } from "../../config/store.js";
 import { getDefaultNudges } from "../../config/settings.js";

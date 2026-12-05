@@ -23,7 +23,7 @@ export { PERSON_REQUEST_EVENT, slackPersonaPayload, slackPersonRequestAuthor } f
 // Slack's answers when the app may not post under a custom name and picture.
 const PERSONA_REFUSALS = new Set(["missing_scope", "not_allowed_token_type", "invalid_arguments", "restricted_action"]);
 
-// The conversation roster for the dashboard's guest picker (src/platforms/member-roster.ts):
+// The conversation roster for the dashboard's named-members picker (src/platforms/member-roster.ts):
 // current human members, external guests marked, bots and deleted accounts dropped. Complete by
 // construction (conversations.members pages to the end). Loaded on first use: members.js reaches
 // the store and the folder provisioner, which load this adapter through the platform registry.
@@ -173,8 +173,8 @@ export const slackAdapter = validatePlatformAdapter({
     privateReplies: "ephemeral",
     homeOverview: "command", // typed `/home` (message-pipeline.js), answered ephemerally; the App Home tab is separate and unchanged
     agentDirectory: true,
-    // conversations.members + users.list/users.info (src/slack/members.js): the dashboard's guest
-    // picker and its grant check (src/platforms/member-roster.ts).
+    // conversations.members + users.list/users.info (src/slack/members.js): the dashboard's named-members
+    // picker and its check (src/platforms/member-roster.ts).
     memberRoster: true,
     codeChannels: "native",
     threadForks: true,

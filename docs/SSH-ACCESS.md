@@ -124,13 +124,12 @@ yet, and `show_channel_ssh` names the installer.
    belong to one account only.
 2. **Ask for your own access**: say "enable SSH access for me" in that channel
    (`grant_channel_ssh` with no `user` argument, or your own id/mention). Anyone already allowed
-   there may ask, a named guest included. What happens next depends on who you are there
+   there may ask. What happens next depends on who you are there
    (since 2026-12-05):
    - an **admin**, one of the channel's **managers** (Settings → Access → who may manage: an
      approved member where the channel is managed by its members, a listed person where it is
      managed by a list) and the **owner of a direct message** get it at once;
-   - **anyone else** — a member of a channel only admins or a list manage, and every named
-     guest — is told the request is *awaiting approval*. The exact call is saved with no
+   - **anyone else** — a member of a channel only admins or a list manage — is told the request is *awaiting approval*. The exact call is saved with no
      deadline and survives a restart; an approval card is posted in the thread, and the gateway
      applies the grant when one of the channel's managers (or an admin) approves it. The
      requester's own click does not count, Auto mode never answers it, and the grant is refused
@@ -170,7 +169,7 @@ Inside, you are user `agent` in the channel's work folder (an interactive login 
 image spec 1.5.1), with the same environment an engine turn gets and the channel's persistent
 `/home/agent` for their runtime scope (installed tools, `gh`/`vercel`/`supabase` logins, Claude and
 Codex history). Current organization admins use the admin container and legacy HOME (`cg-…`);
-members and guests use the separate project container and HOME (`cgp2-…`). The work folder is
+members use the separate project container and HOME (`cgp2-…`). The work folder is
 shared, and Claude/Codex conversation files are shared across both roles. CLI logins, settings,
 MCP payloads and native background-job databases stay separate. "Show SSH access" names the
 requester's scope. SSH rechecks roles while connected; a scope change disconnects the session
@@ -353,8 +352,8 @@ none of this applies: values are real, and the network is the container's own.
 ## What the daemon checks on every connection
 
 - the presented key is registered (unknown keys are refused before anything else is looked up);
-- the channel exists and admits that user (`isAuthorized()`: the channel's access policy, guest
-  grants, DM peer);
+- the channel exists and admits that user (`isAuthorized()`: an admin or approved user, within the
+  channel's access policy and named members; DM peer);
 - the user is on the channel's `sshUsers` grant list;
 - the channel would **not** mount the operator's home: while a channel is in Admin mode and the
   gateway's `containerFullAccessHome` switch is on, SSH is refused with that reason. That mount

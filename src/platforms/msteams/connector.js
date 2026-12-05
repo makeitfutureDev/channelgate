@@ -85,7 +85,7 @@ export function createTeamsConnector({ auth, capabilities, api = null, apiForSer
     api: teams,
     conversationName: createTeamsConversationNameResolver({ auth, apiForServiceUrl }),
     botId,
-    // The conversation's people for the dashboard's guest picker (member-roster.ts).
+    // The conversation's people for the dashboard's named-members picker (member-roster.ts).
     ...(typeof defaultApi.listMembers === "function" ? { memberRoster: createTeamsMemberRoster({ listMembers: id => teams.listMembers(id), botId, tenantId }) } : {}),
 
     // `mentions` is the entity array the Teams formatter produced alongside this chunk's text. Text
