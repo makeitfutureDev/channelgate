@@ -10248,6 +10248,11 @@ are retired, bullet by bullet; everything else stands.
 - **Conversations → Templates** edits new-channel, user DM and admin DM defaults with a separate
   Save for each. **Skills → Organization** manages shared skills and connectors, **Skills →
   Templates** manages skill templates, and **Variables** manages deployment-wide variables.
+  A successful effective template change records `conversation_template_changed` with the
+  `channel`, `user` or `admin` template, changed field names and verified admin account (the
+  shared `admin-ui` principal for local-open or legacy sessions), never template values.
+  Restores count as changes; no-op, invalid and stale saves do not. The event precedes downstream
+  reconnect/sync work so a failure there does not conceal an already-persisted change.
 - A reusable **new-channel template** is copied into a channel's metadata only when the bot first
   registers it. It defaults to Autonomous mode with approved-domain network egress; edits affect
   future joins without silently changing existing channels.

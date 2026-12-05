@@ -16887,6 +16887,16 @@ none` for its cases and live gates. Kept as history.
       across DMs; a per-DM custom config overrides.
 - [ ] The new-channel template defaults to Autonomous + approved-domain network, persists with the
       global Settings save, is copied on first registration, and never overwrites an existing channel.
+- [x] Template audit route regression (`test/settings-template-audit.test.js`): successful saves
+      and restores emit one `conversation_template_changed` per changed channel/user/admin
+      template, naming only changed fields and the verified session actor; forged body identities
+      and values never appear. No-op, unrelated, invalid or stale saves emit no template mutation.
+      A later reconnect failure still leaves the committed change audited. Local-open saves use
+      the shared `admin-ui` actor.
+- [ ] Live `MODE-BASE-OPTIONS-01`, Claude and Codex: save and reopen the default template through
+      Conversations → Templates, restore it exactly, and verify both effective changes in Audit
+      with the correct template, changed field names and signed-in account; include desktop and
+      narrow-screen evidence. Unit coverage does not replace this live acceptance gate.
 - [ ] Setting an admin password gates the UI (login required); "Remove password" reopens it;
       `/api/health` stays reachable without a session.
 
