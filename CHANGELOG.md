@@ -2,6 +2,15 @@
 
 ## 0.7.1 — in development
 
+- Activity: every thread row has a **Settings** action that shows and changes what that thread
+  runs on (harness, license when there are several, model, effort), for threads on Slack,
+  Microsoft Teams and Google Chat. A value the thread does not choose itself is shown with
+  where it comes from. A change applies from the next message in the thread (a request that is
+  running finishes on what it started with), one line is posted in the thread so the people
+  there see it, and the audit event `thread_setting_changed` names the account the person
+  holds on that chat system. A form that went stale because the thread was changed somewhere
+  else is refused and filled again instead of overwriting. The conversation's default is not
+  changed from this page yet.
 - The agent can show and change what its own thread runs on. Two new gateway tools,
   `list_settings` and `change_setting`, let a person write "use Codex for this thread", "switch
   this thread to the bigger model" or "lower the effort here" in a message, on Slack, Microsoft

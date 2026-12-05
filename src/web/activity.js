@@ -55,6 +55,7 @@ import { DEFAULT_PLATFORM, isPlatformId, platformLabel } from '../platforms/regi
 import { accountPlatform, personIdentities } from '../gateway/person-identities.ts';
 import { accountBinding, activityCallPath, bindingPlatform, callTarget as parseCallTarget, validActivityNext } from './activity-launch.ts';
 import { platformActivityAccess, platformActivityThread, platformActivitySnapshot } from './activity-platforms.js';
+import { activityThreadSettings } from './activity-thread-settings.ts';
 import { listPlatformThreadsForUser, isPlatformThreadParticipant, setPlatformThreadHidden, setPlatformThreadDone, setPlatformThreadLater, platformThreadUrl, platformThreadIsLive } from '../gateway/platform-threads.js';
 
 // The access rule and the list of a person's own conversations are the ones a voice call and the
@@ -256,6 +257,8 @@ export function createActivityRouter({
   now = Date.now, pollMs = 1000, accessRefreshMs = 15_000, maxStreams = 100, drainTimeoutMs = 30_000,
   calls = /** @type {object | null} */ (null), voiceAvailable = voiceCallsAvailable, incoming = /** @type {ReturnType<typeof incomingCalls> | null} */ (null),
   connectionServices = {},
+  // The settings service the thread Settings panel is served by (a test hands over its own).
+  settingsService = /** @type {any} */ (undefined),
 } = {}) {
   const callsFor = () => calls || defaultCallManager();
   const incomingFor = () => incoming || incomingCalls();
@@ -759,6 +762,13 @@ export function createActivityRouter({
   router.get("/:id/automations", serveDashboard);
   router.get("/:id/roi", serveDashboard);
   router.get("/:id/skills", serveDashboard);
+  // One thread's Settings panel: what the thread runs on, through the settings layer. The page
+  // supplies its own checks and nothing else (activity-thread-settings.ts): this session, the
+  // conversation as the account the person holds on its chat system, their part in the thread.
+  router.use("/:id/api/conversations/:channelId", activityThreadSettings({
+    context, csrfOk, unavailable, thread: recheckParticipant,
+    conversation: async (session, client, channelId) => checkedConversation(await homeAccess(session, client), session.ownerId, channelId),
+  }, settingsService));
   // Skills: the same access rule as Automations, re-derived from the session owner on every
   // request; a channel id from the browser only narrows what that access already allows.
   router.get("/:id/api/skills", async (req, res) => {

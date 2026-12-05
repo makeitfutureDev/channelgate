@@ -1,6 +1,7 @@
 // Settings as JSON (src/web/settings-api.ts): the three routes a browser page mounts over the
 // settings service. The router decides nothing: who is asking and about what comes from the
-// mounting page's `resolve`, and every rule is the service's. Not mounted by any page yet.
+// mounting page's `resolve`, and every rule is the service's. Mounted by the Activity page's
+// thread Settings panel (src/web/activity-thread-settings.ts, test/activity-thread-settings.test.ts).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -212,13 +213,14 @@ test("a secret's value is in no answer: not a view, an outcome or a refusal", as
   assert.equal((await metaOf(at.slug)).makeToolboxKey, NEW);
 });
 
-test("the routes read no store themselves and no page mounts them yet", () => {
+test("the routes read no store themselves, and only the Activity page's thread panel mounts them", () => {
   const source = readFileSync(new URL("../src/web/settings-api.ts", import.meta.url), "utf8");
   assert.equal(source.includes(".prepare("), false);
   assert.deepEqual([...source.matchAll(/from "(\.[^"]+)"/g)].map((match) => match[1]).sort(), ["../gateway/settings/service.ts", "../gateway/settings/types.ts"]);
   for (const file of ["../src/web/app.js", "../src/web/activity.js", "../src/web/routes/admin.js"]) {
     assert.equal(readFileSync(new URL(file, import.meta.url), "utf8").includes("settings-api"), false, file);
   }
+  assert.ok(readFileSync(new URL("../src/web/activity-thread-settings.ts", import.meta.url), "utf8").includes('from "./settings-api.ts"'));
 });
 
 async function metaOf(slug: string): Promise<Loose> { return (await getChannelMeta(slug)) as Loose; }

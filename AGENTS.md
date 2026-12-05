@@ -177,12 +177,14 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   decision that deletes it, never a branch on the door. `session-busy.ts`, `audit.ts`
   (`thread_setting_changed`), `wording.ts` and `refusal.ts` are its parts;
   `thread-engine.js` `changeThreadRuntime` is the one transaction a session's rows are written
-  in; `src/web/settings-api.ts` is the same service as JSON routes for a page to mount (no page
-  mounts it yet). Today the typed `/model`, `/license` and `/effort`
-  (`runtime-commands.ts`) and the agent's `list_settings` / `change_setting`
-  (`src/mcp/tools/settings.ts`, the tool door: one thread's runtime, from the signed capability
-  alone) go through the layer; every other door still writes through its own
-  code until its slice re-points it. The layer never calls `isAuthorized` and imports no chat
+  in; `src/web/settings-api.ts` is the same service as JSON routes for a page to mount. Today
+  the typed `/model`, `/license` and `/effort` (`runtime-commands.ts`), the agent's
+  `list_settings` / `change_setting` (`src/mcp/tools/settings.ts`, the tool door: one thread's
+  runtime, from the signed capability alone) and the Activity page's thread Settings panel
+  (`src/web/activity-thread-settings.ts` mounts the JSON routes under the page's own session,
+  conversation and thread checks and acts as the account the person holds on the conversation's
+  chat system; `src/web/activity-settings-panel.ts` is the browser side) go through the layer;
+  every other door still writes through its own code until its slice re-points it. The layer never calls `isAuthorized` and imports no chat
   system, nothing from `src/web/` and nothing from `src/mcp/`. A new setting is a definition and
   its writer's plan; a new door is a `DoorContext`, never a second copy of a rule.
 - `src/gateway/skills/` + `access-grants.js` + `plugin-runtime.js` + `run-grant-artifacts.js` —

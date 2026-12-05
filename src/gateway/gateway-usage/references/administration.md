@@ -222,7 +222,8 @@ These channel modes do not leave the container. The separate organization-admin-
   fails). The tools reach only the thread the turn runs in — never another thread, and not the
   conversation's default (that is `/model` in chat or channel Settings). They work only in a turn a
   person started and is watching: a schedule, a background agent, a loop tick or an automation is
-  refused in words, and that refusal is the answer to relay.
+  refused in words, and that refusal is the answer to relay. People can also change the same four
+  settings themselves: **Settings** on the thread's row of their Activity dashboard.
 - `set_channel_network` (admin) — set whether this channel may use the network (needs Bash on to
   be useful) so `git`/`gh`/`curl` and deploy CLIs work; the engines are told the answer (Codex read
   mode refuses network on its own). There is no per-domain allow-list to add to. The container has

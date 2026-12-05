@@ -1,5 +1,50 @@
 # ChannelGate — Features
 
+## The Activity page changes what one thread runs on: a Settings panel on every thread row (0.7.1, 2026-12-05)
+
+- **A Settings action on each thread of the Activity page.** Beside Open, Call, Done, Later, Pin
+  and Hide, every thread row has **Settings** (under **More** on tablets and phones). It opens a
+  panel with what that thread runs on: harness, license (only when the harness has several
+  licenses in this conversation), model and effort. Each row shows the thread's own choice or,
+  when it has none, the value it follows and where that comes from ("Default: Sonnet (from the
+  conversation)"); a setting that cannot be changed is shown disabled with the reason in words.
+  Choosing another harness loads the license, model and effort lists for it and puts back to the
+  default whatever no longer fits; taking the thread off its own harness clears its model and
+  effort with it. **Save** sends only what was moved. It works for threads on Slack, Microsoft
+  Teams and Google Chat and with Claude Code and with Codex (a save starts no harness).
+- **Who acts is the account the person holds on that conversation's chat system.** The page
+  supplies three facts and decides nothing else (`src/web/activity-thread-settings.ts`): the
+  signed-in session, the conversation opened by the dashboard's own conversation check (on the
+  signed-in account's chat system that account; on another one the account an administrator
+  linked, under that account's own approval, the conversation's access policy and its live
+  membership), and the person's part in the thread. That account is the one the settings layer
+  judges and the one the audit row names; the signed-in account's rank on another chat system
+  gives nothing. Somebody who is not in the thread gets 403 on every route, as do a person with
+  no linked account there and a chat system that is disconnected. The checks are made before
+  the layer is asked and again, from nothing, when the layer asks directly before it writes.
+  Every write needs the page's origin and the session's own token.
+- **A stale form never overwrites.** The panel reads the thread's four stored rows before it
+  fills the form and sends them back with the save. When the thread was changed somewhere else
+  in between (a typed `/model`, the agent's tool, a voice call), the save is refused, the form
+  is filled again from what is stored and the panel says so.
+- **Accepted while the thread works, announced in the thread.** A save is not refused because a
+  request is running: that request finishes on what it started with and the next message uses
+  the new setting, which the panel says. Because the people in the thread do not see the page,
+  one line is posted in the thread ("Settings changed for this session: Model is now …"). The
+  audit event is `thread_setting_changed` with door `activity`, source `activity` and the
+  acting account; a save of nothing writes and posts nothing.
+- **Scope: one thread.** The conversation's default is not offered on this page yet (the layer
+  refuses it for this door; a later slice opens it), and mode, Auto and network are not settings
+  of this door. Nothing in a request names an account, and the thread a request names is
+  checked against the session on every request.
+- **Internal.** The three JSON routes of the settings service (`src/web/settings-api.ts`) are
+  mounted for the first time, at `/activity/<session>/api/conversations/<conversation>/settings`
+  (`?thread=`), plus one read of the page's own, `settings/shown`, for the stored rows a form
+  was filled from. The panel is `src/web/activity-settings-panel.ts`, serialized into the page
+  like the Skills panel; its styles are emitted after the layout stylesheet (the Actions column
+  is 32px wider on desktop for the seventh action) so a pinned older layout still fits.
+  → TEST-PLAN: The Activity page changes what one thread runs on.
+
 ## The agent can show and change what its thread runs on: `list_settings` and `change_setting` (0.7.1, 2026-12-05)
 
 - **Two new gateway tools, for the thread the turn runs in.** `list_settings` prints what the

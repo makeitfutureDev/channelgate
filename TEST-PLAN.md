@@ -1,5 +1,84 @@
 # ChannelGate — Test Plan
 
+## The Activity page changes what one thread runs on (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/activity-thread-settings.test.ts test/settings-api.test.ts test/activity-page.test.js test/activity.test.js test/dashboard-viewers.test.ts test/dashboard-everywhere.test.ts
+```
+
+- [x] `activity-thread-settings`, over HTTP against the real Activity router (a signed-in Slack
+  account, a linked Microsoft Teams account, a scripted Teams roster): a Teams thread is read
+  and changed as the Teams account, with one `thread_setting_changed` row naming that account,
+  door `activity` and source `activity`, and one line posted in the thread; the same value
+  again writes and posts nothing; a Slack thread is changed as the signed-in account. A form
+  filled from rows that changed is refused with 409 `stale` and overwrites nothing. Another
+  person's thread, a thread or conversation that does not exist, an account off the roster, no
+  linked account and a disconnected chat system answer 403 on all four routes with nothing
+  written. A write without the session's token, with a wrong one or from another origin is 403;
+  without the session cookie 401; without a thread, or with two, 400. The conversation's default
+  is refused (403 `door`), an unknown setting and an invalid value are 400. The linked
+  account's rank decides (an organization admin on Slack whose Teams account is a member cannot
+  move an admin-only setting; the reverse can). The door hands the layer the Teams account as a
+  trusted person on a private surface with `announce` and no lane; the request's own checks
+  are not made twice, and the admission asked before the write is made from nothing (a person
+  removed from the roster, a removed link and an ended session in between are refused "You no
+  longer have access to this thread.").
+- [x] `activity-thread-settings`, the panel against a scripted page: the stored rows are read
+  before the views; rows, the inherited-value label, the disabled row with its reason, no
+  license row for one license; a harness change reads the license, model and effort choices
+  again with the form's values and drops what no longer fits; a license change reads model and
+  effort again; a save sends only what moved with `expected` and the session's token and fills
+  the form again; taking a thread off its harness sends no license and asks nothing; a stale
+  save fills the form again and says so; a refusal is shown in the server's words; lost access
+  says how to get back. The page carries the dialog, the styles after the layout's and the row
+  action, and no type annotation reaches the browser.
+- [x] `settings-api` (the routes read no store, and only the Activity page's thread panel
+  mounts them). Unedited and passing: `activity-page`, `activity`, `dashboard-viewers`,
+  `dashboard-everywhere`.
+- [ ] Layout in a browser (not executed: this host has no Chromium for the `*-browser` tests).
+  At 1440, 1100, 768 and 390 pixels wide, light and dark, with voice calls on and off: the
+  seven row actions stay on one line on desktop and line up across rows; on narrow screens the
+  row shows Open, Done and More, and Settings appears in the unfolded strip with its label; the
+  panel opens centred, its selects are reachable by keyboard and Escape closes it.
+
+Live acceptance (not yet executed). Run every case once with the thread on Claude Code and once
+with it on Codex. Fixtures: the three test conversations (Slack test channel, Microsoft Teams
+test channel, Google Chat test space); person A approved on Slack with linked Teams and Google
+Chat accounts and a thread they started in each; person B in the same threads; an organization
+admin C with the admin dashboard open on Audit; two harnesses enabled, at least two models each.
+
+1. A opens Activity from Slack and clicks **Settings** on the Slack thread. Pass: the panel
+   names the thread and shows harness, model and effort with "Default: … (from the
+   conversation)" where the thread has no choice of its own; no license row when the harness
+   has one license.
+2. A picks another model and **Save**. Pass: "Saved. … It applies from the next message in this
+   thread."; one line appears in the Slack thread; Audit shows one `thread_setting_changed`
+   with author A's Slack account, door `activity`; A's next message in the thread is answered
+   on that model, and another thread of the channel is not.
+3. Same on the Teams thread and on the Google Chat thread, from the same Activity session.
+   Pass: as case 2, with the author A's Teams (Google Chat) account and the line posted in that
+   chat system's thread.
+4. A picks the other harness. Pass: the license (when there are several), model and effort
+   lists change to that harness, a model of the old harness goes back to Default; after Save
+   the next message is answered by the other harness.
+5. A sets Harness back to Default. Pass: model and effort are locked with "Follows the
+   conversation once saved"; after Save the thread follows the conversation again.
+6. A opens the panel; B types `/effort low` in the thread (Teams or Google Chat); A picks an
+   effort and saves. Pass: the panel says the settings were changed somewhere else and shows
+   `low`; nothing was overwritten; no second event.
+7. A sends a long request in the thread and saves a model change while it runs. Pass: the save
+   is accepted, the running reply finishes on the model it started with, the next message uses
+   the new one.
+8. C removes A from the Teams conversation while A's panel is open on the Teams thread; A
+   saves. Pass: "You no longer have access to this thread…", nothing changed, no event.
+9. A person with no linked Teams account opens `…/api/conversations/<teams id>/settings?thread=…`
+   by hand. Pass: 403.
+
+QA registry (owed, not yet done): cases 1 to 9 exist only here. Whoever lands the wave adds
+them to the QA registry for Claude Code and for Codex with the fixtures above.
+
 ## The agent can show and change what its thread runs on (0.7.1, 2026-12-05)
 
 Automated:
