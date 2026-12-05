@@ -16,6 +16,8 @@ import { findSecretArtifactWrites } from "./static-secret-writes.mjs";
 import { findSharedPathCalls } from "./static-shared-paths.mjs";
 import { BASELINE_FILE, compareWithBaseline, findLayerCrossings, readBaseline } from "./static-layer-imports.mjs";
 import * as guardRails from "./static-guard-rails.mjs";
+import { scanUiBoundary } from "./static-ui-boundary.mjs";
+import { checkUiRelease } from "./check-ui-release.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const roots = ["src", "scripts", "test", "public", "ui"];
@@ -47,7 +49,7 @@ function undeclaredIdentifiers(file, source) {
   const out = [];
   for (const found of detectGlobals(ast)) {
     if (RUNTIME_GLOBALS.has(found.name)) continue;
-    if ((file.startsWith("public/") || file.startsWith("ui/admin/")) && BROWSER_GLOBALS.has(found.name)) continue;
+    if ((file.startsWith("public/") || file.startsWith("ui/")) && BROWSER_GLOBALS.has(found.name)) continue;
     for (const node of found.nodes) {
       // typeof probes are a legitimate feature-detection idiom, never a crash.
       if (node.parents?.some?.((p) => p.type === "UnaryExpression" && p.operator === "typeof")) continue;
@@ -124,9 +126,16 @@ try {
   errors.push(`${guardRails.BASELINE_FILE}: ${e.message}`);
 }
 
+// The versioned dashboard: its boundary rules (scripts/static-ui-boundary.mjs explains them) and
+// the committed release, validated as the store and the updater validate it.
+errors.push(...scanUiBoundary(root));
+const uiRelease = checkUiRelease(root);
+errors.push(...uiRelease.err);
+
 if (errors.length) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
 console.log(`Static check passed: ${files.length} JavaScript/TypeScript files parse, no undeclared identifiers, no secret written under an artifact dir, no plain file call on a path under one, no new import of a chat system from outside it; whitespace is clean.`);
 console.log(guardRails.summaryLines(guardRailScan).join("\n"));
+console.log(["UI boundary check passed.", ...uiRelease.out].join("\n"));

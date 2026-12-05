@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "public/activity/**/*.ts", "ui/admin/**/*.ts", "scripts/build-admin.ts", "scripts/run-browser-tests.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "public/activity/**/*.ts", "ui/**/*.ts", "scripts/build-admin.ts", "scripts/build-ui.ts", "scripts/run-browser-tests.ts"]
 }

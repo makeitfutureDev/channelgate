@@ -4504,6 +4504,34 @@ Live, on the testing gateway (not yet executed):
 3. Land a release whose `release.json` lowers `securityEpoch`, then run the updater. Pass: the
    update state records `dashboardSkipReason` naming the security epoch and the full path runs.
 
+### Dashboard release build and boundary (`npm run build:ui`)
+
+Engine-independent: build tooling and static checks that run before any gateway or engine does.
+
+Automated: `node scripts/run-tests.mjs test/ui-build.test.ts test/ui-boundary-static.test.ts`,
+then `npm run check:types` and `npm run check:static`. Pass: every file and both commands pass.
+Covered: the build writes each module with its marker, rewrites relative `.ts` imports and erases
+types; `release.json` lists every file's hash and each page's entry, and its stylesheets are
+`kit/kit.css` first, then the sibling stylesheets of the static import closure, dependencies
+first, each once (a dynamic import does not count); `--check` fails on an edited source, a
+missing module, a changed stylesheet and an orphaned generated module, which the build removes; a
+hand-written module is never overwritten and nothing is written when the build refuses; a page
+declaration must name its own view, list its requirements and have its module, and the store's
+rules (unknown gate, reserved path) refuse it. The boundary fails, one fixture each, for server
+code importing `ui/` (statically, dynamically, or as a type outside `ui/contracts/`); a computed,
+schemed, absolute, bare or `cg-ui/` import in a release source; `innerHTML`, `outerHTML`,
+`insertAdjacentHTML`, `document.write`, `eval`, `new Function`, `setAttribute` of `onclick` or
+`style`; `localStorage`, `sessionStorage`, `indexedDB`, `caches`, `document.cookie` and
+service workers; `Worker`, `SharedWorker` and `new URL(…, import.meta.url)`; a `slack`,
+`Google Chat`, `msteams`, `Microsoft Teams` or Slack-host string in code, a type or a page
+declaration; `@import` in a release stylesheet and `</style` in a release file; a hand-written or
+sourceless release module; a changed frozen legacy module. It passes `import type` from
+`ui/contracts/` in `src/`, the kit's own loader, and `cg-ui/<path>.js` in the admin dashboard for
+a module the release has. This checkout passes both.
+
+Live: none beyond step 1 of the release store above, which this commit now satisfies with its
+empty release (not yet executed).
+
 ## Running Slack thread reaction
 
 - Automated coverage in `test/thread-running-reaction.test.ts` checks the root target, overlap and terminal cleanup, delayed requests, transient errors and restart reconciliation.
