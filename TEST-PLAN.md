@@ -21309,9 +21309,9 @@ companion skill; every change is announced in the reply.
       `cleanWorkspaceFolder` all carry the platform component, and omitting the platform yields the
       Slack folder (`test/channelgate-rename.test.js`).
 - [x] Unit: a Teams channel's generated `.claude/settings.json` sits under
-      `channels/teams/<slug>/`, its sandbox `allowWrite` names `<workspace>/teams/<slug>`, the
-      runtime root is still read-denied wholesale, and no pre-rename root appears anywhere in the
-      file (`test/channelgate-rename.test.js`).
+      `channels/teams/<slug>/` and its work folder under `<workspace>/teams/<slug>`; the settings
+      file has no `sandbox` key and names no host path (not the work folder, not the runtime
+      root), and no pre-rename root appears anywhere in it (`test/channelgate-rename.test.js`).
 - [x] Unit: a channel that materialised the bundled lockdown skill under the OLD name gets the
       folder renamed to `channelgate` on its next message, a grant still stored under the old name
       resolves to the new one, and an unmarked (hand-made) folder with the old name is never
@@ -21630,7 +21630,7 @@ the suite runs as an enterprise deployment because it holds a license it actuall
 - Both Claude and Codex fixtures: configure each login, invoke the internal authenticated update smoke route, require exact CG_UPDATE_SMOKE_OK responses per engine. Verify the synthetic channel has a bound ID and is live only during the probe so the Codex relay can swap through the egress proxy; its relay must not receive a `channel-idle` refusal. Verify isolated target, no bypass/MCP injection, no host engine child, and removal of the ephemeral container, HOME volume and work folders. Invalid configured credentials must fail; absent credentials must be explicitly skipped; zero probes fails.
 - Image recovery: build old pins, change the desired Codex pin without changing imageSpecVersion, make the first build fail, then run Update again on the same checkout revision. Require retry and matching built/desired source digest; a build exiting zero with stale labels fails verification. Existing channels retain HOME and adopt the new image when idle.
 - Admin container status: require actual built and desired Claude/Codex versions, rebuild-needed status, and count of containers awaiting adoption. A custom image reference must never report a successful default-image rebuild.
-- Live acceptance fixtures: private disposable `update-smoke-<uuid>` container per gateway; authenticated local IPC only, no Slack posting. Run both engine cases on each deployment. Airtable cases must mirror these actions and exact pass evidence using the requester's personal connection.
+- Live acceptance fixtures: private disposable `update-smoke-<uuid>` container per gateway; authenticated local IPC only, no Slack posting. Run both engine cases on each deployment. QA registry cases must mirror these actions and exact pass evidence.
 
 ## Real project skill synchronization and workspace reset
 
