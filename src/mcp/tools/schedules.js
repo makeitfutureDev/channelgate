@@ -40,6 +40,12 @@ export function scheduleNextRun(schedule, now) {
 
 export function register(server, ctx) {
   const { channelId, slug, createdBy, text } = ctx;
+  // A run the gateway did not vouch for (ctxFromClaims `unvouchedPrincipal`) names a person who
+  // did not write the turn. A schedule it created or edited would later fire as that person,
+  // with their rank and personal scope. The control server does not register these tools for
+  // such a run; this is the second refusal behind that.
+  const unvouched = ctx.unvouchedPrincipal === true;
+  const UNVOUCHED = "Schedules can only be created or changed from a message a person wrote in this conversation; this turn was started by the gateway.";
 
   // ── Scheduling (any allowed user) ──────────────────────────────────────────────
   server.registerTool(
@@ -107,6 +113,7 @@ export function register(server, ctx) {
     },
     async ({ execution_visibility, result_policy, failure_notify, sudo, delivery_thread, cron, interval_days, in_minutes, run_at, prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, notify, notify_user, delivery, match_prefix, kind, ack, ack_escalate_minutes, ack_dm_minutes }) => {
       if (!channelId) return text("No channel context — cannot schedule here.");
+      if (unvouched) return text(UNVOUCHED);
       // A raw provider mention token saved here would be replayed verbatim by the run and posted
       // as escaped text; save the sanctioned "@Name" form the outbound resolver turns into a ping.
       prompt = await nameConversationMentions(prompt, channelId);
@@ -236,6 +243,7 @@ export function register(server, ctx) {
     inputSchema: { id: z.string(), prompt: z.string().optional(), expected_prompt: z.string().optional(), description: z.string().optional(), success_criteria: z.string().max(2000).optional(), roi_minutes_saved: z.number().min(0).max(ROI_MAX_MINUTES).optional(), roi_hourly_rate: z.number().min(0).max(ROI_MAX_RATE).optional(), execution_visibility: z.enum(["visible", "silent"]).optional(), result_policy: z.enum(["always", "on-result", "on-failure"]).optional(), failure_notify: z.boolean().optional(),
       delivery: z.enum(["standard", "daily-thread", "channel", "dm-on-match", "thread"]).optional(), delivery_thread: z.string().optional(), sudo: z.boolean().optional() },
   }, async ({ id, prompt, expected_prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, ...options }) => {
+    if (unvouched) return text(UNVOUCHED);
     const current = listForChannel(channelId).find((s) => s.id === id);
     if (!channelId || !current) return text("No schedule in this channel.");
     const editingSudo = current.sudo === true || options.sudo !== undefined;
@@ -276,6 +284,7 @@ export function register(server, ctx) {
     "delete_schedule",
     { description: "Delete a scheduled task in this channel by its id.", inputSchema: { id: z.string() } },
     async ({ id }) => {
+      if (unvouched) return text(UNVOUCHED);
       const ok = deleteSchedule(id, channelId);
       return text(ok ? `🗑️ Deleted schedule ${id}.` : `No schedule ${id} in this channel.`);
     }

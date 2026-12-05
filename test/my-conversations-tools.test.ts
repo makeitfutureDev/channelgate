@@ -126,7 +126,7 @@ test("every refusal is an error result, and no card is ever posted", async () =>
 test("only the verified person reaches the daemon: API runs, unverified principals and agent messages are refused in the tool", async () => {
   const calls: any[] = [];
   const handlers: Handlers = { approval: () => ({ allow: true }), [CONVERSATIONS_IPC]: (body) => { calls.push(body); return { ok: true, conversations: [] }; } };
-  for (const claims of [{ principalTrusted: false }, { authorId: "api" }]) {
+  for (const claims of [{ authorId: "api" }]) {
     await withClient("claude", async (client) => {
       const out = await client.callTool({ name: "list_my_conversations", arguments: {} });
       assert.equal(out.isError, true);
@@ -136,13 +136,15 @@ test("only the verified person reaches the daemon: API runs, unverified principa
     }, { claims, handlers });
   }
   assert.equal(calls.length, 0);
-  // Reduced toolsets never see the tools at all.
-  for (const claims of [{ toolset: "memory-review" }, { authorId: "agent:sales", principalTrusted: false, origin: "agent_message", toolset: AGENT_MESSAGE_TOOLSET }]) {
+  // Reduced toolsets never see the tools at all, and neither does a run the gateway did not vouch
+  // for (a named person with `principalTrusted: false`), whose surface is the agent message's.
+  for (const claims of [{ toolset: "memory-review" }, { authorId: "agent:sales", principalTrusted: false, origin: "agent_message", toolset: AGENT_MESSAGE_TOOLSET }, { principalTrusted: false }]) {
     await withClient("claude", async (client) => {
       const names = (await client.listTools()).tools.map((tool: any) => tool.name);
-      for (const tool of TOOLS) assert.ok(!names.includes(tool), `${tool} withheld from ${claims.toolset}`);
+      for (const tool of TOOLS) assert.ok(!names.includes(tool), `${tool} withheld from ${JSON.stringify(claims)}`);
     }, { claims, handlers });
   }
+  assert.equal(calls.length, 0);
 });
 
 test("the host transport reaches the same handler behind the internal secret, with only the named fields", async () => {
