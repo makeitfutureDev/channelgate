@@ -80,6 +80,7 @@ export function prepareDashboardUpdate(repo: string, _oldRevision: string, targe
   if (served.refused) return skip(`The gateway refused its pinned dashboard: ${served.error || "unknown reason"}`);
   const session = served.session, boot = health.revision ?? "";
   if (!boot || !surfaces.every(name => health[name]?.session === session)) return skip("The dashboard surfaces do not report one serving session.");
+  if (served.anchor === targetRevision) return skip("The gateway already serves the target commit's dashboards.");
   const changes = dashboardChanges(repo, served.anchor, targetRevision);
   if (!changes) return skip("The update changes more than the served dashboards.");
   if (!changes.calls && !changes.admin && !changes.layout) return skip("The update changes no served dashboard.");

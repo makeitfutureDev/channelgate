@@ -279,7 +279,9 @@ test("a served anchor older than an up-to-date HEAD takes the dashboard path", a
   assert.equal(result.result, "updated");
   assert.equal(f.health().dashboard.anchor, head);
   assert.equal(f.served().html, "<div>B</div>");
-  assert.equal(prepareDashboardUpdate(f.repo, head, head, f.health()), null, "nothing is left to ship");
+  const reasons: string[] = [];
+  assert.equal(prepareDashboardUpdate(f.repo, head, head, f.health(), f.root, reason => reasons.push(reason)), null, "nothing is left to ship");
+  assert.deepEqual(reasons, ["The gateway already serves the target commit's dashboards."]);
 });
 
 test("the last four served anchors persist, and a restarted store still answers their versions", t => {
