@@ -42,6 +42,8 @@ import { automationChannels, checkedConversation, channelAutomations, automation
 import { roiOverview, setSkillRoi, setDefaultRate } from "../gateway/roi-view.js";
 import { PERSONAL_SKILLS_ID, channelSkillsView, personalSkillsView, saveSkillSelection, skillChannels } from "../gateway/skills-view.js";
 import { listCallHistory, readCallHistory } from "../gateway/voice/history.js";
+import { linkedCallThreadUrl } from "../gateway/call-thread-links.ts";
+import { conversationViewers } from "../gateway/dashboard-viewers.ts";
 import { apiTokenChannels, apiTokenChannelView, createDashboardApiToken, revokeDashboardApiToken } from "../gateway/api-tokens-view.js";
 import { ApiTokenError } from "../gateway/api-tokens.js";
 import { voiceCallsAvailable } from "../config/settings.js";
@@ -894,12 +896,16 @@ export function createActivityRouter({
       if (!call) return unavailable(res, 404);
       // The receipt proves the caller visited each thread, not that they may open it today:
       // project current channel access so a thread they lost is shown, but never as a link.
+      // A thread on another chat system is opened as the account the caller holds there
+      // (gateway/call-thread-links.ts); without one, or while it cannot be checked, it is no link.
       const access = await accessContext(client, session.ownerId);
+      const who = await conversationViewers(access, session.ownerId);
       const threads = await Promise.all(call.threads.map(async (thread) => {
         let accessible = false;
         try {
           const entry = await getChannelEntry(thread.channelId);
-          accessible = Boolean(entry && await access.allows({ ...entry, channelId: thread.channelId }, thread.threadTs));
+          accessible = who.own(thread) ? Boolean(entry && await access.allows({ ...entry, channelId: thread.channelId }, thread.threadTs))
+            : Boolean(await linkedCallThreadUrl({ client, userId: session.ownerId, workspaceId: session.teamId }, thread));
         } catch { accessible = false; }
         return { ...thread, accessible };
       }));
@@ -919,6 +925,15 @@ export function createActivityRouter({
       const index = Number(req.params.index);
       const thread = Number.isSafeInteger(index) && index >= 0 ? call?.threads[index] : null;
       if (!thread) return unavailable(res, 404);
+      if (!(await conversationViewers(await accessContext(client, session.ownerId), session.ownerId)).own(thread)) {
+        // Another chat system: its own stored thread link, for the account the caller holds there.
+        const version = configVersion;
+        const target = await linkedCallThreadUrl({ client, userId: session.ownerId, workspaceId: session.teamId }, thread);
+        if (!target) return unavailable(res, 403);
+        await context(req);
+        if (version !== configVersion) return unavailable(res, 403);
+        return res.redirect(303, target);
+      }
       const check = async () => {
         const entry = await getChannelEntry(thread.channelId);
         const access = await accessContext(client, session.ownerId);

@@ -34,6 +34,23 @@ run or deleted, whether `/sudo` automations are visible (only when THAT account 
 who manages the channel's API tokens, and who a new token belongs to (`checkedConversation` in
 `src/gateway/automations-view.js` returns the conversation with that account). The admin
 console's Automations board is unchanged: it already showed every chat system.
+
+The **Calls** page follows the same rule for a thread a voice call visited on another chat
+system. It was always shown as "no longer accessible"; it is now a link when the account the
+person holds there may open the thread right now, by the rule the call's own move there used
+(their own thread, or an agent thread of a conversation they can see), and it opens that chat
+system's own stored thread link (`src/gateway/call-thread-links.ts`, through the conversation
+service). No linked account, a chat system that is down, a roster that could not be read or a
+thread without a stored link leave it as plain text, and the link route answers 403.
+
+Still Slack-only on the Activity dashboard after this change (each needs a decision or a port
+of its own, none is a hidden conversation): signing in at all (a dashboard session belongs to a
+Slack account and needs the live Slack connection; Teams and Google Chat hand out no Dashboard
+link), starting or moving a voice call from a thread row or a `?call=` link (the browser and
+`callTarget` accept Slack ids only; a call still reaches other chat systems by voice), the
+"Open in Slack" links of an automation and its runs on the Automations board, the channel-name
+link of a thread card, and "Load older threads" (a scan of Slack history; other chat
+systems' threads come from the gateway's own index, which is already complete).
 → TEST-PLAN: Activity Skills, Automations and API tokens list Teams and Google Chat conversations.
 
 ## The operating manual lists only the pages a chat system gets (0.7.1, 2026-12-05)

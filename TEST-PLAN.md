@@ -19,7 +19,16 @@ Automated:
   surface: a member matched by resource name, by e-mail or by id sees the space, a non-member
   does not. The HTTP routes answer `/api/automations/<gchat id with %2F>` and `/api/skills/…`
   for a member and 403 for a non-member. The ROI page counts skill uses and spend in the Teams
-  conversations the linked account may open, and in none it may not.
+  conversations the linked account may open, and in none it may not. Over HTTP, for a Teams
+  conversation: the five lists (skills, API tokens, automations, board, ROI), the four views and
+  the eight writes (skills save, token create and revoke, automation update, acknowledge, ROI,
+  run, delete) show nothing and answer 403 for a non-member, with no linked account, with an
+  unreadable roster and with Teams disconnected, and work for a member (the minted token belongs
+  to the Teams account; another account's automation there is not changed). The Calls page marks
+  a visited Teams thread accessible and redirects (303) to its `teams.microsoft.com` link for a
+  member only, and 403 in each of the four other states; `linkedCallThreadUrl` returns nothing
+  for an unindexed thread, an unregistered conversation, a narrowed access policy or a link that
+  is not plain https.
 - [x] `test/activity-automations.test.js`, `test/activity-skills.test.js`,
   `test/api-tokens-ui.test.js`, `test/automation-roi.test.js`,
   `test/automation-health-board.test.js`, `test/api-run-outcomes.test.js`: Slack behaviour unchanged.
@@ -40,6 +49,10 @@ second Teams channel A is NOT a member of with one scheduled task.
 - Disconnect the Teams transport and reload. Pass: no Teams conversation is listed, Slack ones are.
 - With the Teams channel listed, open Activity → ROI as A after one skill use in that channel.
   Pass: the skill use is counted and the spend scope includes the channel.
+- With voice calls enabled, A starts a call from the dashboard and says "switch to my thread in
+  <the Teams channel>", then hangs up and opens Activity → Calls → that call. Pass: the Teams
+  thread is a link and opens the thread in Microsoft Teams. An admin removes A from the Teams
+  channel; A reloads. Pass: the thread reads "no longer accessible" and its old link answers 403.
 - Not executed in this change (no live Teams or Google Chat fixture was used): record as pending.
 - QA registry: the cases for this entry (engine-independent) are NOT yet in the registry. The
   0.7.3 modularity programme works without registry or live-gateway access, so they are deferred

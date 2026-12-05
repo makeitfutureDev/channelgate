@@ -5,8 +5,10 @@
 // surface with a scripted roster: a member sees it, a non-member does not, and a chat system whose
 // roster cannot be read shows nothing. Also here: a list reuses a decided membership for a short
 // time while opening a conversation never does, a direct message on another chat system is only
-// its owner's, Google Chat through its own surface, the HTTP route with a Google Chat id, and the
-// ROI page's skill and spend scope.
+// its owner's, Google Chat through its own surface, the HTTP route with a Google Chat id, the
+// ROI page's skill and spend scope, and every dashboard route that takes such a conversation
+// (lists, views, writes, the Calls page's thread links) for a member, a non-member, a person
+// with no linked account, an unreadable roster and a disconnected chat system.
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import express from "express";
@@ -25,6 +27,9 @@ const tokens = await load("../src/gateway/api-tokens-view.js");
 const { conversationViewers, forgetListMemberships, LIST_MEMBERSHIP_TTL_MS } = await import("../src/gateway/dashboard-viewers.ts");
 const { roiOverview } = await load("../src/gateway/roi-view.js");
 const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests } = await load("../src/web/activity.js");
+const { saveCallHistory } = await load("../src/gateway/voice/history.js");
+const { recordPlatformThreadRequest } = await load("../src/gateway/platform-threads.js");
+const { linkedCallThreadUrl } = await import("../src/gateway/call-thread-links.ts");
 
 const SLACK = "U_VIEWER", TEAMS = "29:viewer", OTHER = "29:other";
 const SLACK_CHANNEL = "CVIEW1", TEAMS_CHANNEL = "teams:19:view@thread.tacv2";
@@ -73,7 +78,7 @@ async function listed(access: any) {
 }
 
 beforeEach(() => {
-  for (const table of ["channels", "channel_meta", "users", "schedules", "schedule_runs", "api_tokens", "skill_usage", "roi_assignments", "usage_components", "usage"]) getDb().exec(`DELETE FROM ${table}`);
+  for (const table of ["channels", "channel_meta", "users", "schedules", "schedule_runs", "api_tokens", "skill_usage", "roi_assignments", "usage_components", "usage", "platform_threads", "voice_calls"]) getDb().exec(`DELETE FROM ${table}`);
   resetTransports();
   forgetListMemberships();
   roster = []; rosterDown = false; rosterReads = 0;
@@ -409,4 +414,127 @@ test("the ROI page counts skill uses and spend in the same conversations as its 
   const alone = await roiOverview(slackAccess(), SLACK, { days: 30 });
   assert.deepEqual(alone.skills.items.map((item: any) => [item.id, item.runs, item.channels]), [["invoice-check", 1, 1]]);
   assert.deepEqual([alone.totals.costUsd, alone.totals.cost.runs], [1, 1]);
+});
+
+// One signed-in dashboard session over HTTP, as the Slack account.
+async function dashboard(t: any) {
+  resetActivityStateForTests();
+  let base = "";
+  const client = { auth: { test: async () => ({ user_id: "B_GATEWAY" }) }, conversations: { members: async () => ({ members: [] }) } };
+  const app = express();
+  app.use("/activity", createActivityRouter({ getClient: () => client, getTeamId: () => "T_WORK", getBaseUrl: () => base, voiceAvailable: () => false }));
+  const server: any = await new Promise((resolve) => { const listener = app.listen(0, "127.0.0.1", () => resolve(listener)); });
+  base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => { resetActivityStateForTests(); server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); });
+  const launch = createActivityGrantUrl({ baseUrl: base, ownerId: SLACK, teamId: "T_WORK", now: Date.now() });
+  const exchanged = await fetch(`${base}/activity/exchange`, { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ token: new URL(launch).hash.slice(1) }) });
+  assert.equal(exchanged.status, 200);
+  const { url } = await exchanged.json() as { url: string };
+  const cookie = exchanged.headers.get("set-cookie")!.split(";")[0];
+  const csrf = /"csrf":"([A-Za-z0-9_-]+)"/.exec(await (await fetch(`${base}${url}`, { headers: { cookie } })).text())?.[1];
+  assert.ok(csrf);
+  return {
+    get: (path: string) => fetch(`${base}${url}${path}`, { headers: { cookie }, redirect: "manual" }),
+    post: (path: string, body: unknown = {}) => fetch(`${base}${url}${path}`, { method: "POST", redirect: "manual",
+      headers: { cookie, Origin: base, "Content-Type": "application/json", "X-CG-CSRF": csrf! }, body: JSON.stringify(body) }),
+  };
+}
+
+const THREAD = "1700000000000";
+test("every dashboard route answers a Teams conversation to a member only, and fails closed otherwise", async (t) => {
+  const f = await fixture();
+  const at = new Date(Date.now() - 60_000).toISOString();
+  getDb().prepare("INSERT INTO skill_usage(ts, slug, channel_slug, user_id, run_id, signal) VALUES(?, 'invoice-check', ?, ?, 'r1', 'exact')").run(at, f.teamsEntry.slug, TEAMS);
+  // A thread the account wrote in on Teams, which one of the person's voice calls visited.
+  assert.ok(recordPlatformThreadRequest({ channelId: TEAMS_CHANNEL, slug: f.teamsEntry.slug, threadKey: THREAD, messageId: THREAD, userId: TEAMS, title: "Budget", opened: true, threaded: true }));
+  const startedMs = Date.now();
+  saveCallHistory({ id: "call-1", ownerId: SLACK, teamId: "T_WORK", startedMs, endedMs: startedMs + 1000, durationMs: 1000, costUSD: 0, model: "m", summary: "s", reason: "r",
+    threads: [{ channelId: TEAMS_CHANNEL, channelName: "finance", threadTs: THREAD, title: "Budget", durationMs: 1000 }] });
+  const web = await dashboard(t);
+  const channel = encodeURIComponent(TEAMS_CHANNEL);
+  const lists = ["/api/skills", "/api/api-tokens", "/api/automations", "/api/automations/board", "/api/automations/roi"];
+  const views = [`/api/skills/${channel}`, `/api/api-tokens/${channel}`, `/api/automations/${channel}`, `/api/automations/${channel}/${f.mine.id}/runs`];
+  const writes: Array<[string, unknown]> = [
+    [`/api/skills/${channel}`, { selected: [] }],
+    [`/api/api-tokens/${channel}`, { name: "ci" }],
+    [`/api/api-tokens/${channel}/tok_missing/revoke`, {}],
+    [`/api/automations/${channel}/${f.mine.id}/update`, { enabled: false }],
+    [`/api/automations/${channel}/${f.mine.id}/acknowledge`, {}],
+    [`/api/automations/${channel}/${f.mine.id}/roi`, { minutesSaved: 5, hourlyRate: 60 }],
+    [`/api/automations/${channel}/${f.mine.id}/run`, {}],
+    [`/api/automations/${channel}/${f.mine.id}/delete`, {}],
+  ];
+  const visited = async () => ((await (await web.get("/api/calls/call-1")).json()) as any).threads.map((thread: any) => thread.accessible);
+
+  // Refused: not on the roster, no linked account, a roster that cannot be read, Teams disconnected.
+  const refusals: Array<[string, () => Promise<void> | void]> = [
+    ["not a member", () => { connectTeams(); roster = [OTHER]; }],
+    ["no linked account", async () => { roster = [TEAMS, OTHER]; await setActivityIdentities(SLACK, []); }],
+    ["roster unavailable", async () => { await setActivityIdentities(SLACK, [TEAMS]); rosterDown = true; }],
+    ["Teams disconnected", () => { rosterDown = false; resetTransports(); }],
+  ];
+  for (const [state, arrange] of refusals) {
+    await arrange();
+    forgetListMemberships();
+    for (const path of lists) {
+      const response = await web.get(path);
+      assert.equal(response.status, 200, `${state}: ${path}`);
+      const body = JSON.stringify(await response.json());
+      assert.ok(!body.includes(TEAMS_CHANNEL) && !body.includes("Mine") && !body.includes("invoice-check"), `${state}: ${path} shows nothing of it`);
+    }
+    for (const path of views) assert.equal((await web.get(path)).status, 403, `${state}: ${path}`);
+    for (const [path, body] of writes) assert.equal((await web.post(path, body)).status, 403, `${state}: ${path}`);
+    assert.deepEqual(await visited(), [false], `${state}: the visited thread is not a link`);
+    assert.equal((await web.get("/calls/call-1/thread/0")).status, 403, state);
+  }
+  assert.equal(getDb().prepare("SELECT count(*) AS n FROM api_tokens").get().n, 0);
+  assert.equal(getDb().prepare("SELECT count(*) AS n FROM schedules").get().n, 4, "nothing was deleted");
+
+  // A member, through the linked Teams account.
+  connectTeams();
+  roster = [TEAMS, OTHER];
+  forgetListMemberships();
+  for (const path of lists) {
+    const response = await web.get(path);
+    assert.equal(response.status, 200, path);
+    assert.ok(JSON.stringify(await response.json()).includes(path === "/api/automations/roi" ? "invoice-check" : TEAMS_CHANNEL), path);
+  }
+  for (const path of views) assert.equal((await web.get(path)).status, 200, path);
+  assert.deepEqual(await visited(), [true]);
+  const opened = await web.get("/calls/call-1/thread/0");
+  assert.equal(opened.status, 303);
+  assert.match(opened.headers.get("location")!, /^https:\/\/teams\.microsoft\.com\/l\/message\//);
+  const minted = await web.post(`/api/api-tokens/${channel}`, { name: "ci" });
+  assert.equal(minted.status, 200);
+  const record = ((await minted.json()) as any).record;
+  assert.equal(getDb().prepare("SELECT created_by FROM api_tokens").get().created_by, TEAMS, "the token belongs to the Teams account");
+  assert.equal((await web.post(`/api/api-tokens/${channel}/${record.id}/revoke`)).status, 200);
+  assert.equal((await web.post(`/api/skills/${channel}`, { selected: [] })).status, 200);
+  assert.equal((await web.post(`/api/automations/${channel}/${f.mine.id}/update`, { enabled: false })).status, 200);
+  assert.equal((await web.post(`/api/automations/${channel}/${f.mine.id}/roi`, { minutesSaved: 5, hourlyRate: 60 })).status, 200);
+  assert.equal((await web.post(`/api/automations/${channel}/${f.mine.id}/acknowledge`)).status, 200);
+  // Another account's automation there stays that account's: seen, never changed.
+  assert.notEqual((await web.post(`/api/automations/${channel}/${f.theirs.id}/update`, { enabled: false })).status, 200);
+  assert.notEqual((await web.post(`/api/automations/${channel}/${f.theirs.id}/delete`)).status, 200);
+  assert.equal((await web.post(`/api/automations/${channel}/${f.mine.id}/delete`)).status, 200);
+  assert.equal(getDb().prepare("SELECT count(*) AS n FROM schedules").get().n, 3);
+});
+
+test("a visited thread on another chat system links only for the account that may open it", async () => {
+  const f = await fixture();
+  connectTeams();
+  roster = [TEAMS, OTHER];
+  assert.ok(recordPlatformThreadRequest({ channelId: TEAMS_CHANNEL, slug: f.teamsEntry.slug, threadKey: THREAD, messageId: THREAD, userId: TEAMS, title: "Budget", opened: true, threaded: true }));
+  const person = { client: {}, userId: SLACK };
+  assert.match(await linkedCallThreadUrl(person, { channelId: TEAMS_CHANNEL, threadTs: THREAD }), /^https:\/\/teams\.microsoft\.com\//);
+  // A thread that is not indexed, a conversation that is not registered, and a missing thread key.
+  assert.equal(await linkedCallThreadUrl(person, { channelId: TEAMS_CHANNEL, threadTs: "1700000000999" }), "");
+  assert.equal(await linkedCallThreadUrl(person, { channelId: "teams:19:gone@thread.tacv2", threadTs: THREAD }), "");
+  assert.equal(await linkedCallThreadUrl(person, { channelId: TEAMS_CHANNEL }), "");
+  // The channel narrowed to admins: the linked account is no longer admitted.
+  await saveChannelMeta(f.teamsEntry.slug, { access: "admins" });
+  assert.equal(await linkedCallThreadUrl(person, { channelId: TEAMS_CHANNEL, threadTs: THREAD }), "");
+  // Only a plain https link is ever handed out.
+  const service = { admit: async () => ({ actor: person }), link: async () => "javascript:alert(1)" } as any;
+  assert.equal(await linkedCallThreadUrl(person, { channelId: TEAMS_CHANNEL, threadTs: THREAD }, service), "");
 });

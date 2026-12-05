@@ -9,7 +9,8 @@
   connected transport nothing is shown. Inside it, what you may see and change is what that
   linked account may, not what your Slack account may. The ROI page counts skill uses and spend
   in the same conversations. The lists reuse a membership answer for up to a minute; opening a
-  conversation always checks it again.
+  conversation always checks it again. On the Calls page a thread a call visited on Microsoft
+  Teams or Google Chat is now a link to that thread when your linked account may still open it.
 - Operating manual: on Microsoft Teams and Google Chat the manual's index no longer lists pages
   that are not in the agent's folder (tables, charts, canvases; the questions page too on a
   Google Chat connection that cannot show a question form).
