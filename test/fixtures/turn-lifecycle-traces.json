@@ -1,0 +1,873 @@
+{
+  "slack/success": {
+    "calls": [
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": "Stub engine reply (resume=no; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      }
+    ],
+    "events": [
+      [
+        "run_start",
+        "U_TLC_OK",
+        {
+          "files": "0"
+        }
+      ],
+      [
+        "slack_session_title_write",
+        null,
+        {
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_config",
+        "U_TLC_OK",
+        {
+          "engine": "claude",
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_done",
+        "U_TLC_OK",
+        {}
+      ]
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "U_TLC_OK"
+      }
+    ],
+    "activeRuns": 0,
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "slack/process-death-auto-resume": {
+    "calls": [
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "⚠️ _Claude failed because it reported a general error: stub failure detail — resuming automatically where it left off…_"
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      }
+    ],
+    "events": [
+      [
+        "run_start",
+        "U_TLC_DEATH",
+        {
+          "files": "0"
+        }
+      ],
+      [
+        "slack_session_title_write",
+        null,
+        {
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_config",
+        "U_TLC_DEATH",
+        {
+          "engine": "claude",
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_auto_resume",
+        "U_TLC_DEATH",
+        {
+          "error": "Claude failed because it reported a general error: stub failure detail",
+          "mode": "continue",
+          "engine": "claude"
+        }
+      ],
+      [
+        "run_config",
+        "U_TLC_DEATH",
+        {
+          "engine": "claude",
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_done",
+        "U_TLC_DEATH",
+        {}
+      ]
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "U_TLC_DEATH"
+      }
+    ],
+    "activeRuns": 0,
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "slack/engine-error": {
+    "calls": [
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": ""
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "⚠️ Something went wrong running that. (Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up)",
+        "blocks": [
+          "section:⚠️ Something went wrong running that. (Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up)",
+          "actions:cg_channel_files,cg_channel_secrets,cg_channel_settings,cg_reply_dashboard"
+        ]
+      }
+    ],
+    "events": [
+      [
+        "run_start",
+        "U_TLC_ERR",
+        {
+          "files": "0"
+        }
+      ],
+      [
+        "slack_session_title_write",
+        null,
+        {
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_config",
+        "U_TLC_ERR",
+        {
+          "engine": "claude",
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_transient_retry",
+        "U_TLC_ERR",
+        {
+          "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded",
+          "engine": "claude",
+          "kind": "availability",
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_transient_retry",
+        "U_TLC_ERR",
+        {
+          "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded",
+          "engine": "claude",
+          "kind": "availability",
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_error",
+        "U_TLC_ERR",
+        {
+          "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up",
+          "engine": "claude"
+        }
+      ]
+    ],
+    "usage": [],
+    "activeRuns": 0,
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "slack/stop": {
+    "calls": [
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "🛑 Stopped.",
+        "blocks": [
+          "section:🛑 Stopped.",
+          "actions:cg_channel_files,cg_channel_secrets,cg_channel_settings,cg_reply_dashboard"
+        ]
+      }
+    ],
+    "events": [
+      [
+        "run_start",
+        "U_TLC_STOP",
+        {
+          "files": "0"
+        }
+      ],
+      [
+        "slack_session_title_write",
+        null,
+        {
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_config",
+        "U_TLC_STOP",
+        {
+          "engine": "claude",
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_stopped",
+        "U_TLC_STOP",
+        {
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_stop_requested",
+        "U_TLC_STOP",
+        {
+          "threadKey": "100.1"
+        }
+      ]
+    ],
+    "usage": [],
+    "activeRuns": 0,
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "slack/queued-then-steer": {
+    "calls": [
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "Your message is already queued and will run automatically — no action needed. Added to queue closes this card; Steer and Cancel remain available while it waits.",
+        "blocks": [
+          "section:⏳ Your message is queued (position 1). I’ll pick it up automatically — no action needed. “Added to queue” closes this card. You can also steer the conversation or cancel this queued message while it waits.",
+          "actions:cg_busy_thread_queue,cg_busy_thread_steer,cg_busy_thread_cancel"
+        ]
+      },
+      {
+        "op": "update",
+        "ts": "bot.choice",
+        "text": "↪️ Steering — interrupting the current run to pick up your queued message next…",
+        "blocks": []
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      }
+    ],
+    "events": [
+      [
+        "run_start",
+        "U_TLC_STEER",
+        {
+          "files": "0"
+        }
+      ],
+      [
+        "slack_session_title_write",
+        null,
+        {
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_config",
+        "U_TLC_STEER",
+        {
+          "engine": "claude",
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_start",
+        "U_TLC_STEER",
+        {
+          "files": "0"
+        }
+      ],
+      [
+        "run_config",
+        "U_TLC_STEER",
+        {
+          "engine": "claude",
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_done",
+        "U_TLC_STEER",
+        {}
+      ]
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "U_TLC_STEER"
+      }
+    ],
+    "activeRuns": 0,
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "slack/ask-switch": {
+    "calls": [
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "⚠️ Claude hit its usage limit. Nothing ran for your message. Switch this thread to Codex, or try Claude again?",
+        "blocks": [
+          "section:⚠️ Claude hit its usage limit. Nothing ran for your message. Switch this thread to Codex, or try Claude again?",
+          "actions:cg_engine_switch,cg_engine_retry"
+        ]
+      }
+    ],
+    "events": [
+      [
+        "run_start",
+        "U_TLC_ASK",
+        {
+          "files": "0"
+        }
+      ],
+      [
+        "slack_session_title_write",
+        null,
+        {
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_config",
+        "U_TLC_ASK",
+        {
+          "engine": "claude",
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_ask_switch",
+        "U_TLC_ASK",
+        {
+          "error": "Claude usage limit reached: Session limit reached; resets at 6am",
+          "engine": "claude",
+          "to": "codex",
+          "kind": "usage_limit",
+          "bothFailed": "false",
+          "threadKey": "100.1"
+        }
+      ]
+    ],
+    "usage": [],
+    "activeRuns": 0,
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "slack/attachment-failure": {
+    "calls": [
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": "Stub engine reply (resume=no; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      }
+    ],
+    "events": [
+      [
+        "attachment_failed",
+        "U_TLC_FILE",
+        {
+          "reasons": "Slack did not provide a private download URL after canonical message and files.info recovery"
+        }
+      ],
+      [
+        "run_start",
+        "U_TLC_FILE",
+        {
+          "files": "1"
+        }
+      ],
+      [
+        "slack_session_title_write",
+        null,
+        {
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_config",
+        "U_TLC_FILE",
+        {
+          "engine": "claude",
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_done",
+        "U_TLC_FILE",
+        {}
+      ]
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "U_TLC_FILE"
+      }
+    ],
+    "activeRuns": 0,
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "googlechat/success": {
+    "calls": [
+      {
+        "op": "post",
+        "text": "_Working on it…_"
+      },
+      {
+        "op": "edit",
+        "messageId": "spaces/TLC_OK/messages/post-1",
+        "text": "answer to first"
+      },
+      {
+        "op": "hook:memory-review",
+        "threadKey": "spaces/TLC_OK/threads/work",
+        "savedInTurn": false
+      }
+    ],
+    "events": [
+      [
+        "run_start",
+        "tlc-ana@example.com",
+        {
+          "files": "0"
+        }
+      ],
+      [
+        "run_done",
+        "tlc-ana@example.com",
+        {}
+      ]
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "tlc-ana@example.com"
+      }
+    ],
+    "inbox": [
+      "in-1:done"
+    ],
+    "context": false,
+    "followups": 1,
+    "runs": 1
+  },
+  "googlechat/engine-error": {
+    "calls": [
+      {
+        "op": "post",
+        "text": "_Working on it…_"
+      },
+      {
+        "op": "edit",
+        "messageId": "spaces/TLC_ERR/messages/post-1",
+        "text": "⚠️ provider unavailable"
+      },
+      {
+        "op": "hook:diagnose",
+        "threadKey": "spaces/TLC_ERR/threads/work",
+        "error": "provider unavailable"
+      }
+    ],
+    "events": [
+      [
+        "run_start",
+        "tlc-ana@example.com",
+        {
+          "files": "0"
+        }
+      ],
+      [
+        "run_error",
+        "tlc-ana@example.com",
+        {
+          "error": "provider unavailable",
+          "engine": "claude"
+        }
+      ]
+    ],
+    "usage": [],
+    "inbox": [
+      "in-1:done"
+    ],
+    "context": false,
+    "followups": 1,
+    "runs": 1
+  },
+  "googlechat/stop": {
+    "calls": [
+      {
+        "op": "post",
+        "text": "_Working on it…_"
+      },
+      {
+        "op": "post",
+        "text": "Stop requested for this session’s active and queued work."
+      },
+      {
+        "op": "edit",
+        "messageId": "spaces/TLC_STOP/messages/post-1",
+        "text": "Stopped."
+      }
+    ],
+    "events": [
+      [
+        "run_start",
+        "tlc-ana@example.com",
+        {
+          "files": "0"
+        }
+      ]
+    ],
+    "usage": [],
+    "inbox": [
+      "in-1:done"
+    ],
+    "context": false,
+    "followups": 1,
+    "runs": 1
+  },
+  "googlechat/queued-then-steer": {
+    "calls": [
+      {
+        "op": "post",
+        "text": "_Working on it…_"
+      },
+      {
+        "op": "card",
+        "text": "Queued in this session (position 1).",
+        "card": "⏳ Waiting behind work in this session"
+      },
+      {
+        "op": "card.update",
+        "messageId": "spaces/TLC_STEER/messages/card-1",
+        "text": "↪️ Steering — interrupting your current run to answer this message next."
+      },
+      {
+        "op": "edit",
+        "messageId": "spaces/TLC_STEER/messages/post-1",
+        "text": "↪️ Interrupted to answer your newer message, which runs next in this session."
+      },
+      {
+        "op": "post",
+        "text": "_Working on it…_"
+      },
+      {
+        "op": "edit",
+        "messageId": "spaces/TLC_STEER/messages/post-2",
+        "text": "answer to second"
+      },
+      {
+        "op": "hook:memory-review",
+        "threadKey": "spaces/TLC_STEER/threads/work",
+        "savedInTurn": false
+      }
+    ],
+    "events": [
+      [
+        "run_start",
+        "tlc-ana@example.com",
+        {
+          "files": "0"
+        }
+      ],
+      [
+        "googlechat_queue_choice",
+        "tlc-ana@example.com",
+        {}
+      ],
+      [
+        "run_start",
+        "tlc-ana@example.com",
+        {
+          "files": "0"
+        }
+      ],
+      [
+        "run_done",
+        "tlc-ana@example.com",
+        {}
+      ]
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "tlc-ana@example.com"
+      }
+    ],
+    "inbox": [
+      "in-1:done",
+      "in-2:done"
+    ],
+    "context": false,
+    "followups": 1,
+    "runs": 2
+  },
+  "googlechat/ask-switch": {
+    "calls": [
+      {
+        "op": "post",
+        "text": "_Working on it…_"
+      },
+      {
+        "op": "card",
+        "text": "⚠️ Claude hit its usage limit. Nothing ran for your message. Switch this thread to Codex, or try Claude again?",
+        "card": "⚠️ Nothing ran for your message"
+      },
+      {
+        "op": "remove",
+        "messageId": "spaces/TLC_ASK/messages/post-1"
+      }
+    ],
+    "events": [
+      [
+        "run_start",
+        "tlc-ana@example.com",
+        {
+          "files": "0"
+        }
+      ],
+      [
+        "run_ask_switch",
+        "tlc-ana@example.com",
+        {
+          "error": "Claude usage limit reached",
+          "engine": "claude",
+          "to": "codex",
+          "kind": "usage_limit",
+          "bothFailed": "false",
+          "platform": "googlechat",
+          "threadKey": "spaces/TLC_ASK/threads/work"
+        }
+      ]
+    ],
+    "usage": [],
+    "inbox": [
+      "in-1:done"
+    ],
+    "context": false,
+    "followups": 1,
+    "runs": 1
+  },
+  "googlechat/attachment-failure": {
+    "calls": [
+      {
+        "op": "post",
+        "text": "_Working on it…_"
+      },
+      {
+        "op": "edit",
+        "messageId": "spaces/TLC_FILE/messages/post-1",
+        "text": "answer to read the plan\n\n_Couldn't read 1 attachment(s): plan.txt — this surface only hands the bot files it uploaded directly._"
+      },
+      {
+        "op": "hook:memory-review",
+        "savedInTurn": false
+      }
+    ],
+    "events": [
+      [
+        "run_start",
+        "tlc-ana@example.com",
+        {
+          "files": "0"
+        }
+      ],
+      [
+        "run_done",
+        "tlc-ana@example.com",
+        {}
+      ]
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "tlc-ana@example.com"
+      }
+    ],
+    "prompt": "read the plan",
+    "attachments": [],
+    "answered": "answer to read the plan"
+  },
+  "slack/forced-exit": {
+    "calls": [
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      }
+    ],
+    "events": [
+      [
+        "run_start",
+        "U_TLC_EXIT",
+        {
+          "files": "0"
+        }
+      ],
+      [
+        "slack_session_title_write",
+        null,
+        {
+          "threadKey": "100.1"
+        }
+      ],
+      [
+        "run_config",
+        "U_TLC_EXIT",
+        {
+          "engine": "claude",
+          "threadKey": "100.1"
+        }
+      ]
+    ],
+    "usage": [],
+    "activeRuns": 1,
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "googlechat/forced-exit": {
+    "calls": [
+      {
+        "op": "post",
+        "text": "_Working on it…_"
+      }
+    ],
+    "events": [
+      [
+        "run_start",
+        "tlc-ana@example.com",
+        {
+          "files": "0"
+        }
+      ]
+    ],
+    "usage": [],
+    "inbox": [
+      "in-1:running"
+    ],
+    "context": false,
+    "followups": 1,
+    "runs": 1
+  }
+}

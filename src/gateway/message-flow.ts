@@ -3,6 +3,7 @@
 import { isAdmin, isApproved } from "../config/store.js";
 import { isAuthorized } from "./modes.js";
 import { getThreadSudo } from "./thread-engine.js";
+import { auditTurnStart, createTurnUsageBank, deliverTurn, settleRunError, type TurnAnswer, type TurnFacts, type TurnStart, type TurnSurface } from "./turn-lifecycle.ts";
 
 type Awaitable<T> = T | Promise<T>;
 type Denial = "unauthorized" | "sudo-admin-only";
@@ -38,7 +39,7 @@ export async function checkMessageAdmission(scope: MessageScope): Promise<Admiss
 // A preparation stage can answer directly, for example when transcription produced no usable
 // prompt. A tagged result distinguishes that case from ordinary (including empty) stage data.
 const handled = Symbol("handled message");
-interface Handled<T> { [handled]: true; value: T }
+export interface Handled<T> { [handled]: true; value: T }
 export function handledMessage(): Handled<undefined>;
 export function handledMessage<T>(value: T): Handled<T>;
 export function handledMessage<T>(value?: T): Handled<T | undefined> {
@@ -48,37 +49,55 @@ function wasHandled<T, R>(value: T | Handled<R>): value is Handled<R> {
   return typeof value === "object" && value !== null && handled in value;
 }
 
-// Slack snapshots downloaded inputs in its durable queue row. The other connectors download
-// under the queue owner's cancellation signal. In either case, ownership spans execution and
-// final delivery. Adapters supply native queue handles, file access and reply rendering.
-export interface MessageTurn<Before, Lane, Prepared, Answer, Result> {
+// One admitted turn, as a chat system describes it. The stages are the surface's own intake:
+// Slack snapshots downloaded inputs in its durable queue row, the other connectors download
+// under the queue owner's cancellation signal, and in either case ownership spans execution and
+// final delivery. Everything AROUND the run is the shared lifecycle (turn-lifecycle.ts), which
+// this flow drives through the ports `surface` returns for the turn's queue lane: the run audit
+// events, what a failed run becomes, usage, the durable delivery and what a delivered answer
+// starts.
+export interface MessageTurn<Before, Lane, Prepared, Answer extends TurnAnswer, Result> {
+  // Who and where the turn is filed under; fixed before anything is queued.
+  facts: TurnFacts;
+  // When this surface audits `run_start`, and what it counts.
+  start?: TurnStart<Before, Prepared>;
   prepareForQueue?: () => Awaitable<Before | Handled<Result>>;
   withQueue: (before: Before, start: (lane: Lane) => Promise<Result>) => Awaitable<Result>;
   prepareForRun?: (before: Before, lane: Lane) => Awaitable<Prepared | Handled<Result>>;
   run: (prepared: Prepared, lane: Lane, before: Before) => Awaitable<Answer>;
-  deliver: (answer: Answer, prepared: Prepared, lane: Lane, before: Before) => Awaitable<Result>;
-  onRunError?: (error: unknown, lane: Lane, before: Before) => Awaitable<Result>;
+  surface: (lane: Lane, before: Before) => TurnSurface<Prepared, Answer, Result>;
 }
 
-async function processTurn<Before = undefined, Lane = undefined, Prepared = undefined, Answer = unknown, Result = unknown>(
+async function processTurn<Before = undefined, Lane = undefined, Prepared = undefined, Answer extends TurnAnswer = TurnAnswer, Result = unknown>(
   turn: MessageTurn<Before, Lane, Prepared, Answer, Result>,
 ): Promise<Result> {
   const before = await turn.prepareForQueue?.();
   if (wasHandled(before)) return before.value;
+  await auditTurnStart(turn.facts, turn.start, "accepted", before as Before);
   return turn.withQueue(before as Before, async lane => {
-    let prepared;
+    const surface = turn.surface(lane, before as Before);
+    const bankUsage = createTurnUsageBank<Answer>(turn.facts);
     let answer;
+    let delivery;
     try {
-      prepared = await turn.prepareForRun?.(before as Before, lane);
+      const prepared = await turn.prepareForRun?.(before as Before, lane);
       if (wasHandled(prepared)) return prepared.value;
+      await auditTurnStart(turn.facts, turn.start, "running", before as Before, prepared as Prepared);
       answer = await turn.run(prepared as Prepared, lane, before as Before);
+      delivery = await surface.answer(answer, prepared as Prepared, bankUsage);
+      if (wasHandled(delivery)) return delivery.value;
     } catch (error) {
-      if (turn.onRunError) return turn.onRunError(error, lane, before as Before);
-      throw error;
+      return settleRunError(error, turn.facts, surface);
     }
     // A transport failure while posting a final answer must retain the caller's delivery/retry
-    // semantics. Passing it through onRunError could produce a second, misleading answer.
-    return turn.deliver(answer, prepared as Prepared, lane, before as Before);
+    // semantics unless the surface reports it as a failed run itself: passing it through the
+    // error path could produce a second, misleading answer.
+    if (!surface.deliveryFailureIsRunFailure) return deliverTurn(answer, delivery, turn.facts, surface, bankUsage);
+    try {
+      return await deliverTurn(answer, delivery, turn.facts, surface, bankUsage);
+    } catch (error) {
+      return settleRunError(error, turn.facts, surface);
+    }
   });
 }
 

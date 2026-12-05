@@ -1,9 +1,9 @@
 // What every foreground chat turn records and starts around its run, written ONCE for every chat
-// system: the run audit events the admin Audit feed reads (`run_start`, `run_done`, `run_error`),
-// the `unauthorized_message` event of a refused message, the background memory review a
-// delivered answer may queue, and the self-diagnosis a failed run may open. Slack's pipeline (src/slack/message-pipeline.js) and the Teams and
-// Google Chat turn (src/platforms/conversation-turn.ts) both call in here, so a surface cannot
-// drift from the others by forgetting one of them.
+// system: the run audit events the admin Audit feed reads (`run_start`, `run_done`, `run_error`,
+// `run_ask_switch`), the `unauthorized_message` event of a refused message, the background memory
+// review a delivered answer may queue, and the self-diagnosis a failed run may open. The shared
+// turn lifecycle (gateway/turn-lifecycle.ts) calls in here for every chat system, so a surface
+// cannot drift from the others by forgetting one of them.
 //
 // Nothing here knows a chat system: the caller hands in its own ids, the connector (or Slack
 // client) the review's notice is posted through, and how to read the thread back as a transcript.
@@ -11,6 +11,7 @@ import { logEvent } from "../util/logger.js";
 import { runFailureDiagnostics } from "../util/process-outcome.js";
 import { maybeQueueMemoryReview } from "./memory-review.js";
 import { maybeDiagnoseRunError } from "./diagnosis.js";
+import type { HarnessSwitchAsk } from "../platforms/harness-switch-choice.ts";
 
 // The conversation, person and folder every event of a turn is filed under. `channelId` is the
 // stored conversation id (bare on Slack, namespaced elsewhere).
@@ -38,6 +39,14 @@ export function logRunDone(turn: TurnIdentity, result: { costUSD?: unknown; dura
 export function logRunError(turn: TurnIdentity, error: unknown, log: EventLog = logEvent) {
   const message = error && typeof error === "object" && "message" in error ? error.message : undefined;
   return log("run_error", { ...where(turn), error: message, ...runFailureDiagnostics(error) });
+}
+
+// The run failed on something a person must decide: the "ask before switching harness" card is
+// up and nothing ran. `platform` is recorded where a surface has always recorded one.
+export function logRunAskSwitch(turn: TurnIdentity, { threadKey, platform, ask, error }: { threadKey: string; platform?: string; ask: HarnessSwitchAsk; error: unknown }, log: EventLog = logEvent) {
+  const message = error && typeof error === "object" && "message" in error ? error.message : "";
+  return log("run_ask_switch", { ...where(turn), threadKey, ...(platform ? { platform } : {}), engine: ask.failedEngine, to: ask.otherEngine, kind: ask.kind,
+    transientRetries: ask.transientRetries, bothFailed: ask.bothFailed, error: String(message || "").slice(0, 300) });
 }
 
 // A message from someone who may not talk here was refused before anything ran.
