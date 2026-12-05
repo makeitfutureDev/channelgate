@@ -8574,9 +8574,11 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   needs none, anywhere else must address the bot), the same authorization rules as Slack, channel
   registration with the surface stamped on it, attachments written into the gated folder with the
   same no-follow discipline, `runMessage`, the usage ledger, and one answer that replaces its own
-  "working on it" placeholder. Both surfaces get their own run origin, and NEITHER is escalatable:
-  escalation needs an interactive permission prompt the author can answer, and until a surface has
-  one its runs use the folder allowlist like every other run.
+  "working on it" placeholder. Both surfaces get their own run origin. Neither escalates to the
+  permission bypass, because neither proves who typed a message as strongly as Slack's connection
+  does (*Admin turns on every chat system* under Conversation gateway): an admin's own turn in an
+  Admin-mode conversation runs at the admin tier, with no approval card, and everyone else's uses
+  the folder allowlist and the approval cards like every other run.
 - **Google Chat's DM threading quirk is handled explicitly**: Chat mints a fresh thread per
   top-level DM message, so a first-seen DM thread is the main flow (one continuous session, reply at
   top level) and a thread the user replies into is a real side thread. A threaded reply always
@@ -8762,6 +8764,36 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   turns (A2), untrusted API principals never qualify, non-admin authors keep the normal floor,
   and the surviving control-plane ("agent"-type) cards still require a human click. The `/mode admin`
   confirmation spells the split out. → TEST-PLAN: Background jobs, Security checks.
+- Admin turns on every chat system (0.7.1, 2026-12-05): in an Admin-mode conversation an
+  organization admin's own live turn runs without tool-permission cards on Slack, Microsoft Teams
+  and Google Chat, with Claude Code and with Codex (the gateway's own control-plane approval
+  cards — a settings change, a background shell command — still ask, on every chat system, as
+  before). Whether that turn also gets the permission bypass
+  (Claude `--dangerously-skip-permissions`, Codex `--dangerously-bypass-approvals-and-sandbox`)
+  is decided once in the core (`src/gateway/author-proof.ts`, `run.js mayEscalate`) from the
+  run's origin and the chat system's declared `authorProof` capability
+  (`src/platforms/contract.js`), never from a chat system's name: only a chat system whose every
+  event reaches the daemon over a connection the daemon dialled and authenticated (`"connection"`,
+  Slack Socket Mode) gets it; every other one, and any new chat system that declares nothing,
+  gets the admin tier above (no bypass flag; Claude's permission prompts are answered by the
+  gateway without a card, Codex runs with a writable sandbox and its own automatic reviewer).
+  The author's rank is read from the gateway's user store at every spawn for THAT account — an
+  account linked to an admin's on another chat system has only its own rank — and a Slack origin
+  aimed at another chat system's conversation is refused. Never escalated, on any chat system:
+  schedules (except the separately approved sudo schedule), background agents, loop ticks,
+  continuations, restart replays, diagnosis, memory review, agent mail, a delegated or
+  voice-dispatched turn, a Teams meeting-transcript summary or any other run the gateway did not
+  vouch for. Members in the same conversation keep the approval cards, and a card decides once.
+  **Recorded limit (Teams, Google Chat): no permission bypass.** A Teams activity's author is a
+  field of an unsigned body behind a Bot Framework token that is reused for about an hour, so
+  whoever reads one request at the public endpoint's TLS terminator can post another naming any
+  sender. A Google Chat event's sender is a field of a payload anyone allowed to publish to the
+  operator's Pub/Sub topic can write (on the HTTP endpoint, the token vouches for Google Chat, not
+  for the one event), and the gateway ranks a Google Chat account by the email the event names,
+  which a message read back from the Chat API does not carry. Both are enough for authorization,
+  which every turn asks again, and one party weaker than Slack's connection, so an admin there
+  keeps the admin tier: actions the channel's deny list refuses stay refused, and Codex's reviewer
+  may decline one. → TEST-PLAN: Admin turns on every chat system.
 - Deterministic Codex MCP startup: Codex does not block a turn while its MCP servers come up — it
   takes whichever finished before it builds the first request, and a resumed turn reaches that
   point far sooner than a fresh one. So every header-bearing remote MCP (both Composio identities,

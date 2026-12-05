@@ -1025,11 +1025,18 @@ request's thread or quote it):
 | Composio SDK identities (Enterprise) | ✅ | ✅ | ✅ |
 | Native tables / charts / Lists / canvases | ✅ | ❌ | ❌ |
 | Code channels (`open_code_channel`) | ✅ Slack Code (tabs, context bar) | a new space per task, after admin scope approval (setup step 10) | ❌ |
-| Escalation to full-access in an admin-mode channel | ✅ | ❌ | ❌ |
+| An admin's own turn in an admin-mode channel without tool-permission cards | ✅ | ✅ | ✅ |
+| Escalation to full-access (permission bypass) in an admin-mode channel | ✅ | ❌ | ❌ |
 
-The last row is not an oversight. Escalation requires an interactive permission prompt the author
-can answer; until a surface has one, a run there uses the channel folder's permission allowlist like
-every other run — which fails closed.
+The last row is a recorded limit, not an oversight. The bypass needs proof that the admin typed the
+message: on Slack every event arrives over the Socket Mode connection the daemon dialled. A Teams
+activity's author is a field of an unsigned body behind a Bot Framework token that is reused for
+about an hour, and a Google Chat event's sender is a field of a payload anyone allowed to publish
+to the operator's topic (or holding a valid endpoint token) can write. So on Teams and Google Chat
+an admin's own turn in an admin-mode channel runs at the admin tier: Claude's permission prompts
+are answered by the gateway without a card, Codex runs with a writable sandbox and its own
+automatic reviewer, and the channel's deny list still applies. Everyone else gets the approval
+cards. The decision is the platform capability `authorProof` (`src/platforms/contract.js`).
 
 **Approvals use native controls or private links.** Slack's Block Kit buttons are the primary control and
 are unchanged. Alongside them, each approval card and each busy-thread card is also minted as

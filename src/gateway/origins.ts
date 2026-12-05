@@ -24,7 +24,11 @@ export type OriginFacts = {
   readonly principalKind: OriginPrincipalKind;
   /** Waits in the interactive lane of the run slots, never behind the background backlog. */
   readonly interactive: boolean;
-  /** May run with bypass for an admin author in an Admin channel (gateway/run.js mayEscalate). */
+  /**
+   * May run with bypass for an admin author in an Admin channel (gateway/run.js mayEscalate). A
+   * chat system's own foreground turn additionally needs that chat system's declared author proof
+   * (gateway/author-proof.ts), so `true` on such a row grants nothing by itself.
+   */
   readonly escalatable: boolean;
   /** The chat system whose own watched, authenticated foreground turn this is, else null. */
   readonly foregroundOf: string | null;
@@ -39,12 +43,14 @@ export type OriginFacts = {
 // Row order is the order RUN_ORIGINS lists the origins in (runMessage's refusal message).
 const TABLE = {
   slack_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: "slack", automated: false, delegated: false, runTaskKind: "interactive" },
-  // A Google Chat / Teams turn is authored by a human the platform authenticated for us, exactly
-  // like a Slack one. It is a separate origin rather than a shared "chat_foreground" so the audit
-  // trail says which surface a run came from, and so escalation stays a per-surface decision
-  // instead of one a new platform inherits by naming itself.
-  googlechat_foreground: { principalKind: "user", interactive: true, escalatable: false, foregroundOf: "googlechat", automated: false, delegated: false, runTaskKind: "interactive" },
-  msteams_foreground: { principalKind: "user", interactive: true, escalatable: false, foregroundOf: "msteams", automated: false, delegated: false, runTaskKind: "interactive" },
+  // A Google Chat / Teams turn is a person's own live turn, like a Slack one. It is a separate
+  // origin rather than a shared "chat_foreground" so the audit trail says which surface a run came
+  // from. Every chat system's foreground turn is escalatable HERE; whether one actually escalates
+  // is decided by the proof its chat system declares for who typed a message (platforms/contract.js
+  // `authorProof`, default "none"; gateway/author-proof.ts). Neither of these two declares one
+  // today, so neither escalates, and a new chat system inherits nothing by naming itself.
+  googlechat_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: "googlechat", automated: false, delegated: false, runTaskKind: "interactive" },
+  msteams_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: "msteams", automated: false, delegated: false, runTaskKind: "interactive" },
   // A Teams meeting transcript summary (platforms/msteams/meeting-transcripts.ts): attributed to the
   // meeting organizer, but started by Graph delivering a transcript nobody typed, so it always runs
   // as an untrusted principal — no admin tier, no personal scope, never escalatable.

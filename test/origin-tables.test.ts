@@ -45,7 +45,10 @@ test("the origins that queue in the interactive lane", () => {
 
 test("the origins that may escalate", () => {
   assert.ok(run.ESCALATABLE_ORIGINS instanceof Set);
-  assert.deepEqual(sorted(run.ESCALATABLE_ORIGINS), ["api_foreground", "slack_foreground"]);
+  // Every chat system's foreground turn is escalatable in the table since the decision moved to
+  // the chat system's declared author proof (src/gateway/author-proof.ts). Which origins actually
+  // escalate, below, is unchanged: Teams and Google Chat declare no proof.
+  assert.deepEqual(sorted(run.ESCALATABLE_ORIGINS), ["api_foreground", "googlechat_foreground", "msteams_foreground", "slack_foreground"]);
   const admin = { meta: { adminMode: true }, isAdminAuthor: true };
   const escalating = contract.RUN_ORIGINS.filter((origin: string) => run.mayEscalate({ ...admin, origin }));
   assert.deepEqual(escalating, ["slack_foreground", "api_foreground"]);

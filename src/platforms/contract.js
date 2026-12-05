@@ -102,6 +102,19 @@ export const CAPABILITY_SPEC = Object.freeze({
   // message prefixed with the person's name.
   personaPosts: { default: false },
 
+  // ── Identity ──────────────────────────────────────────────────────────────
+  // What proves WHO typed a foreground message. A SECURITY capability: it is the only thing that
+  // lets an organization admin's own live turn in an Admin-mode conversation run with the
+  // permission bypass (src/gateway/author-proof.ts). It never decides who may talk; that is
+  // `isAuthorized`, on every surface. Static only: a running connection cannot widen it.
+  //   "none"       — the author is a field of a payload the daemon cannot attribute to the chat
+  //                  system alone: a bearer token that vouches for the sending service over an
+  //                  unsigned body on a public endpoint, or a queue others can publish to. No turn
+  //                  escalates; an admin's own turn keeps the admin tier (run.js adminUnattendedTier).
+  //   "connection" — every event arrives over a connection the daemon dialled and authenticated
+  //                  to the chat system, which nothing else can write to (Slack Socket Mode).
+  authorProof: { default: "none", values: ["none", "connection"] },
+
   // ── Mentions ──────────────────────────────────────────────────────────────
   mentionSyntax: { default: "none", values: ["none", "slack", "gchat", "teams"] },
   mentionByEmail: { default: false },

@@ -163,6 +163,10 @@ export const slackAdapter = validatePlatformAdapter({
     attachmentsIn: "full",
     seesUnmentionedMessages: true,
     ownPostReplies: false,
+    // Socket Mode: the daemon dials Slack and authenticates with the app-level token; events
+    // arrive only on that connection and nothing listens for them. Whoever Slack names as the
+    // author of an event is the author (contract.js `authorProof`).
+    authorProof: "connection",
     personaPosts: true, // chat:write.customize; a refused override falls back to the plain line
     mentionSyntax: "slack",
     mentionByEmail: false,

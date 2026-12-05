@@ -56,7 +56,8 @@ exec in the resolved runtime (Claude, cold):
          --setting-sources "" --settings <lockdown> --append-system-prompt-file <CLAUDE.md>
          [--model M] [--effort E] (--session-id <new> | -r <id>) --mcp-config <file> --strict-mcp-config
          --permission-prompt-tool mcp__gateway__permission_prompt [--plugin-dir …]
-         [--dangerously-skip-permissions   ← admin author in an Admin channel only]
+         [--dangerously-skip-permissions   ← admin author in an Admin channel only, on a chat
+                                             system that proves its author (Slack) or the run API]
   warm pool: the same flags, prompt over stdin with --input-format stream-json
   Codex: codex exec [resume <id>] --json -c … (sandbox, MCP, approval policy as -c overrides)
   │  parse NDJSON → deltas/events → progress card, final text, tokens/cost
@@ -498,8 +499,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
 - `src/platforms/` — the CHAT-SURFACE layer, to chat platforms what `src/engines/` is to engines.
   `contract.js` (the closed capability spec + fail-closed adapter validation), `registry.js` +
   `adapters.js` + `slack.js`/`googlechat.js`/`msteams.js` (per-platform FACTS: what renders, what
-  streams, edit budget, threading, native artifacts, mention syntax, attachment reach,
-  `folderName`, `guideDrop`, GA/Beta status), `ids.js` (namespaced conversation ids; Slack's stay
+  streams, edit budget, threading, native artifacts, mention syntax, attachment reach, the
+  `authorProof` that decides the permission bypass, `folderName`, `guideDrop`, GA/Beta status), `ids.js` (namespaced conversation ids; Slack's stay
   bare), `format/` (`degrade.js` capability-driven Markdown degradation, `mentions.js` the shared
   matcher, `gchat.js`, `teams.js`), `connector.js` + `notify.js` (`postNotice`/`postDirectMessage`,
   the ONE path unattended posts take), `inbound.js` (the one message shape every transport
@@ -886,11 +887,19 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   hosts only, and the daemon renews the real login with a cheap ephemeral `codex exec` in the
   login's own `CODEX_HOME`. It is written by rename, never through a mount. Only the legacy bridge
   mode and an API-key login keep the shared read-write file mount.
-- **Only admins get `--dangerously-skip-permissions`**, and only in an Admin-mode channel (a live
-  Slack turn by an admin author, or a live HTTP run API turn, whose key is an admin credential
-  acting as the `api` principal — `src/config/api-principal.js`). Everyone else runs with the folder's `permissions.allow` allowlist and answers tool requests
-  through the `permission_prompt` approval card (or Auto mode); headless can't answer interactive
-  prompts.
+- **Only admins get `--dangerously-skip-permissions`** (Codex: `--dangerously-bypass-approvals-and-sandbox`),
+  and only in an Admin-mode channel: a live foreground turn by an author who is an organization
+  admin at that spawn, on a chat system whose declared `authorProof` is `"connection"` (today Slack
+  only), or a live HTTP run API turn, whose key is an admin credential acting as the `api`
+  principal — `src/config/api-principal.js`. The decision is made once, in
+  `src/gateway/author-proof.ts` + `run.js mayEscalate`, from the origin table and the platform
+  capability, never from a chat system's id; a foreground origin counts only in its own chat
+  system's conversations, a linked account on another chat system lends no rank, and an undeclared
+  capability means no bypass. On Teams and Google Chat (no proof declared: their message author is
+  a field of an unsigned payload) an admin's own turn in an Admin-mode channel gets the admin tier
+  instead (`adminUnattendedTier`: prompts answered without a card, no bypass flag). Everyone else
+  runs with the folder's `permissions.allow` allowlist and answers tool requests through the
+  `permission_prompt` approval card (or Auto mode); headless can't answer interactive prompts.
 - **Authorization (who may talk)** is `isAuthorized()` in `src/gateway/modes.js`, checked before
   anything else runs on every surface. There is **one kind of user**: a person is allowed only if
   they are an **admin** or **approved** (`approved` = approved by an organization admin). Approved
