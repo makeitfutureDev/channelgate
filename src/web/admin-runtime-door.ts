@@ -16,7 +16,7 @@
 // the same request are what a license and a model are checked against, exactly as before.
 //
 // The rules the editor's save has always had are this door's own writer, kept as they were until
-// the owner decisions named on DoorPreserve replace them with the layer's (decisions 11 and 15):
+// the owner decision named on DoorPreserve replaces them with the layer's (decision 15):
 //   - a license is checked for being switched on and configured only when the save names another
 //     one than is stored; a stored license that was since switched off can be saved again;
 //   - the licenses to move to are stored as sent once they are licenses of that harness; a new
@@ -25,14 +25,17 @@
 //     invalidModelOrEffort, before this door is asked). A NEW model the resulting license cannot
 //     serve is refused; a stored one a license change leaves behind is dropped; a stored one its
 //     own license cannot serve stays on a save that changes neither;
-//   - an effort is any of one fixed list (invalidModelOrEffort again), whatever the model.
-// Everything a refusal says, and whether it answers 400 or 403, is unchanged.
+//   - an effort is one of the fixed list (invalidModelOrEffort again) AND one the chosen model
+//     takes (owner decision 11: the rule the gateway Settings form already had for its default
+//     model and effort). A NEW pairing of model and effort is refused; a pairing that was already
+//     stored stays on a save that changes neither, as a stored model does.
+// Everything else a refusal says, and whether it answers 400 or 403, is unchanged.
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { ChannelSettings } from "../config/channel-settings.ts";
 import { ENGINES, getEngine } from "../config/settings.js";
 import { getChannelEntry, getChannelMeta } from "../config/store.js";
 import { LICENSE_POOL_ANY, readLicensePool } from "../engines/license-state.js";
-import { engineLabel, harnessOf, modelBelongsToEngine } from "../engines/registry.js";
+import { effortBelongsToModel, engineLabel, harnessOf, modelBelongsToEngine } from "../engines/registry.js";
 import { assertEngineSelectable } from "../engines/selection.js";
 import { assertChannelEngineApproved } from "../gateway/channel-engines.js";
 import { effectiveMeta } from "../gateway/effective-meta.js";
@@ -41,7 +44,7 @@ import { refusalOf } from "../gateway/settings/refusal.ts";
 import { SETTINGS } from "../gateway/settings/registry.ts";
 import { RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } from "../gateway/settings/runtime.ts";
 import { createSettingsService, type OutcomeDiff, type SettingWriter, type WriterInput } from "../gateway/settings/service.ts";
-import type { DoorContext, SettingChange, SettingRefusal, SettingTarget } from "../gateway/settings/types.ts";
+import type { DoorContext, DoorPreserve, SettingChange, SettingRefusal, SettingTarget } from "../gateway/settings/types.ts";
 import { settingsRoutes } from "./settings-api.ts";
 
 type Meta = ChannelSettings;
@@ -52,6 +55,8 @@ const selectable = assertEngineSelectable as (engine: unknown, where: { channelI
 const approved = assertChannelEngineApproved as (meta: Meta, engine: string) => void;
 const runsOn = (meta: Meta): string => str((effectiveMeta as (meta: Meta) => Meta)(meta).engine) || (getEngine as () => string)();
 const modelBelongs = modelBelongsToEngine as (model: string, engine: string) => boolean;
+const effortFits = effortBelongsToModel as (effort: string, engine: string, model?: string) => boolean;
+const labelOf = engineLabel as (engine: string) => string;
 const poolBeside = normalizeLicensePool as (value: unknown, engine: unknown) => "" | "any" | string[];
 const storedPool = readLicensePool as (value: unknown) => "" | "any" | string[];
 
@@ -64,7 +69,7 @@ export function adminDoor(): DoorContext {
     actor: { accountId: "", principal: "admin-console", trusted: true },
     // The admin router answers only a signed-in admin session: the request is the proof.
     admission: async () => {},
-    preserve: { whenBusy: "next-turn", effortCheck: "listed", modelCheck: "shape-any-licence", staleModelList: true },
+    preserve: { whenBusy: "next-turn", effortCheck: "per-model", modelCheck: "shape-any-licence", staleModelList: true },
   };
 }
 
@@ -90,7 +95,7 @@ function sentOf(input: WriterInput): Sent {
  * move to (the conversation route's order); without it the caller judges it afterwards (the
  * direct-message route's).
  */
-function runtimePatch(record: Meta, sent: Sent, checksLock: boolean): Partial<Meta> {
+function runtimePatch(record: Meta, sent: Sent, { checksLock, effortCheck }: { checksLock: boolean; effortCheck: DoorPreserve["effortCheck"] }): Partial<Meta> {
   const patch: Partial<Meta> = {};
   const next = (): Meta => ({ ...record, ...patch });
   const named = Object.hasOwn(sent, "engine");
@@ -115,9 +120,20 @@ function runtimePatch(record: Meta, sent: Sent, checksLock: boolean): Partial<Me
   const model = str(next().model), runs = runsOn(next());
   if (model && engines.includes(runs) && !modelBelongs(model, runs)) {
     if (sent.model !== undefined && sent.model.trim() !== str(record.model)) {
-      throw Object.assign(new Error(`model "${model}" is not a ${(engineLabel as (engine: string) => string)(runs)} model`), { status: 400, statusCode: 400 });
+      throw Object.assign(new Error(`model "${model}" is not a ${labelOf(runs)} model`), { status: 400, statusCode: 400 });
     }
     if (moved) patch.model = "";
+  }
+  // An effort belongs to the model it was chosen for: the chosen model's own list, or the
+  // harness's where the model declares none (or none is chosen). The pairing a save that sends
+  // either of them leaves stored is judged together, as the gateway Settings form judges its
+  // defaults. A NEW pairing the model does not take is refused; one already stored stays on a
+  // save that changes neither side of it.
+  const effort = str(next().effort), chosen = str(next().model);
+  const judged = effortCheck !== "listed" && (sent.effort !== undefined || sent.model !== undefined);
+  const paired = effort !== str(record.effort) || chosen !== str(record.model) || moved;
+  if (judged && effort && paired && engines.includes(runs) && !effortFits(effort, runs, chosen)) {
+    throw Object.assign(new Error(`effort "${effort}" is not supported by the selected ${labelOf(runs)} model`), { status: 400, statusCode: 400 });
   }
   return patch;
 }
@@ -140,13 +156,14 @@ function runtimeDiffs(before: Meta, after: Meta): OutcomeDiff[] {
 const adminRuntimeWriter = (checksLock: boolean): SettingWriter => ({
   async plan(input) {
     const sent = sentOf(input), meta = input.ctx.meta;
+    const rules = { checksLock, effortCheck: input.door.preserve?.effortCheck };
     // Asked before anything else is validated, and only for a license other than the stored one.
     if (sent.engine && sent.engine !== meta?.engine) await selectable(sent.engine, { channelId: str(input.target.channelId), meta });
     const stored = meta || {};
     // What the change would do to the stored record alone. The save decides on the record it
     // writes (see the head of this file), so a refusal is the write's to make, in its own order.
     let preview: OutcomeDiff[] = [];
-    try { preview = runtimeDiffs(stored, { ...stored, ...runtimePatch(stored, sent, checksLock) }); } catch { /* refused at the write */ }
+    try { preview = runtimeDiffs(stored, { ...stored, ...runtimePatch(stored, sent, rules) }); } catch { /* refused at the write */ }
     return {
       stored: [
         { field: "engine", setting: RUNTIME_HARNESS, value: str(stored.engine) },
@@ -157,7 +174,7 @@ const adminRuntimeWriter = (checksLock: boolean): SettingWriter => ({
       // One form, one save: it replaces what is stored, as every other field of the editor does.
       comparesStored: false,
       preview,
-      channel: { patch: (record) => runtimePatch(record, sent, checksLock), outcomes: runtimeDiffs },
+      channel: { patch: (record) => runtimePatch(record, sent, rules), outcomes: runtimeDiffs },
     };
   },
 });

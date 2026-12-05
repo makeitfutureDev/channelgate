@@ -87,6 +87,7 @@ import { invalidateAllSessions, authEnabled, adminSession, requireRecentAdminAut
 import { readSecret } from "../secrets.js";
 // The shared admin principal — one password, no personal identity behind an admin-UI action.
 import { ADMIN_UI_ACTOR } from "../../config/channel-audit.js";
+import { makeDefaultLicense } from "../../gateway/default-license.ts";
 import { invalidModelOrEffort, cleanConversationTemplate, cleanDmTemplate, cleanAccessGrants } from "./helpers.js";
 import { engineLabel, engineUiManifest, isGatewayWideLicense, isRemovedLicense, refreshEngineModels } from "../../engines/registry.js";
 // The Anthropic-compatible provider table — one settings card, one credential pair, per entry.
@@ -874,6 +875,7 @@ export function createSettingsRouter({
       if (patch.publicUrl !== undefined && normalizePublicUrl(patch.publicUrl) !== normalizePublicUrl(getSettings().publicUrl) && passkeysConfigured() && !requireRecentAdminAuth(req)) {
         return res.status(403).json({ error: "Verify your passkey before changing the gateway URL.", code: "reauth_required" });
       }
+      const defaultBefore = getEngine();
       try {
         saveSettings(patch, { expectVersion });
       } catch (e) {
@@ -898,6 +900,12 @@ export function createSettingsRouter({
       if (slack && wantConnect && hasSlackConfig()) {
         slackSnap = await slack.connect(resolveSlackConfig());
       }
+
+      // A new gateway default moves everything that follows it, as "Make default" does
+      // (gateway/default-license.ts): every unpinned thread of a conversation without a license
+      // of its own moves on its next turn, and the change is logged. The default itself was
+      // stored above, with the rest of this form.
+      if (patch.engine && patch.engine !== defaultBefore) await makeDefaultLicense(patch.engine, { author: ADMIN_UI_ACTOR, replaced: defaultBefore });
 
       const workspaceSync = patch.accessGrants
         ? await syncWorkspaceSkillsOrThrow()

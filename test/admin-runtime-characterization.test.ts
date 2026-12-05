@@ -1,6 +1,8 @@
 // What the admin dashboard's conversation editor stores for the four runtime keys of its save
 // (`engine`, `licensePool`, `model`, `effort`), recorded before those keys moved behind the
-// settings layer (src/web/admin-runtime-door.ts) and unchanged by the move.
+// settings layer (src/web/admin-runtime-door.ts) and unchanged by the move. One rule changed
+// afterwards, deliberately (owner decision 11): an effort is checked against the chosen model,
+// so the effort cases below were recorded again and nothing else moved.
 //
 // Every case is one PUT against a fresh conversation, on both save routes: a channel
 // (PUT /channels/:channelId/meta) and a direct message (PUT /dms/:channelId). RECORDED holds, per
@@ -83,9 +85,16 @@ const CASES: Case[] = [
   { name: "a model a license lists is accepted on that license", body: { engine: "<server>", model: "team-large" } },
   { name: "a model of no known shape", body: { engine: "claude", model: "not a model" } },
   { name: "the word default is not a model", body: { engine: "codex", model: "default" } },
-  // Effort: one fixed list, whatever the model or the harness.
-  { name: "an effort the model does not support is stored", body: { engine: "codex", model: "gpt-6.2-astra", effort: "none" } },
-  { name: "an effort the harness does not list is stored", body: { engine: "claude", effort: "ultra" } },
+  // Effort: one of the fixed list, and one the chosen model takes (owner decision 11; before it
+  // the first two were stored, and ignored when the conversation ran).
+  { name: "an effort the chosen model does not support", body: { engine: "codex", model: "gpt-6.2-astra", effort: "none" } },
+  { name: "an effort the harness does not list, with no model chosen", body: { engine: "claude", effort: "ultra" } },
+  { name: "an effort the chosen model takes", body: { engine: "codex", model: "gpt-6-luna", effort: "none" } },
+  { name: "an effort of the harness's list, with no model chosen", body: { engine: "codex", effort: "none" } },
+  { name: "a new model beside a stored effort it does not support", stored: { engine: "codex", model: "gpt-6-luna", effort: "none" }, body: { model: "gpt-6.2-astra" } },
+  { name: "a new model with the effort cleared", stored: { engine: "codex", model: "gpt-6-luna", effort: "none" }, body: { model: "gpt-6.2-astra", effort: "" } },
+  { name: "a stored effort its model does not support stays when sent back unchanged", stored: { engine: "codex", model: "gpt-6.2-astra", effort: "none" }, body: { engine: "codex", model: "gpt-6.2-astra", effort: "none", licensePool: "" } },
+  { name: "a stored effort its model does not support stays on an unrelated save", stored: { engine: "codex", model: "gpt-6.2-astra", effort: "none" }, body: { licensePool: ["<work>"] } },
   { name: "an effort outside the fixed list", body: { engine: "claude", effort: "extreme" } },
   { name: "an effort in another case", body: { engine: "claude", effort: "High" } },
   // The license and the licenses to move to.
@@ -225,13 +234,37 @@ const RECORDED = {
     channel: {"status":400,"body":{"error":"unrecognized model \"default\""},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
     dm: {"status":400,"body":{"error":"unrecognized model \"default\""},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
   },
-  "an effort the model does not support is stored": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6.2-astra","effort":"none"}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.2-astra","effort":"none"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model","effort"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6.2-astra"},"effort":{"from":"","to":"none"}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.2-astra","effort":"none"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model","effort"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6.2-astra"},"effort":{"from":"","to":"none"}}}]},
+  "an effort the chosen model does not support": {
+    channel: {"status":400,"body":{"error":"effort \"none\" is not supported by the selected Codex model"},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
+    dm: {"status":400,"body":{"error":"effort \"none\" is not supported by the selected Codex model"},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
   },
-  "an effort the harness does not list is stored": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"claude","licensePool":"","model":"","effort":"ultra"}},"stored":{"engine":"claude","licensePool":"","model":"","effort":"ultra"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","effort"],"changes":{"engine":{"from":"","to":"claude"},"effort":{"from":"","to":"ultra"}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"claude","licensePool":"","model":"","effort":"ultra"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","effort"],"changes":{"engine":{"from":"","to":"claude"},"effort":{"from":"","to":"ultra"}}}]},
+  "an effort the harness does not list, with no model chosen": {
+    channel: {"status":400,"body":{"error":"effort \"ultra\" is not supported by the selected Claude model"},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
+    dm: {"status":400,"body":{"error":"effort \"ultra\" is not supported by the selected Claude model"},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
+  },
+  "an effort the chosen model takes": {
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":"none"}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":"none"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model","effort"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6-luna"},"effort":{"from":"","to":"none"}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":"none"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model","effort"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6-luna"},"effort":{"from":"","to":"none"}}}]},
+  },
+  "an effort of the harness's list, with no model chosen": {
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"","effort":"none"}},"stored":{"engine":"codex","licensePool":"","model":"","effort":"none"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","effort"],"changes":{"engine":{"from":"","to":"codex"},"effort":{"from":"","to":"none"}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"","effort":"none"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","effort"],"changes":{"engine":{"from":"","to":"codex"},"effort":{"from":"","to":"none"}}}]},
+  },
+  "a new model beside a stored effort it does not support": {
+    channel: {"status":400,"body":{"error":"effort \"none\" is not supported by the selected Codex model"},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":"none"},"events":[]},
+    dm: {"status":400,"body":{"error":"effort \"none\" is not supported by the selected Codex model"},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-luna","effort":"none"},"events":[]},
+  },
+  "a new model with the effort cleared": {
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6.2-astra","effort":""}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.2-astra","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model","effort"],"changes":{"model":{"from":"gpt-6-luna","to":"gpt-6.2-astra"},"effort":{"from":"none","to":""}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.2-astra","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model","effort"],"changes":{"model":{"from":"gpt-6-luna","to":"gpt-6.2-astra"},"effort":{"from":"none","to":""}}}]},
+  },
+  "a stored effort its model does not support stays when sent back unchanged": {
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6.2-astra","effort":"none"}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.2-astra","effort":"none"},"events":[]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6.2-astra","effort":"none"},"events":[]},
+  },
+  "a stored effort its model does not support stays on an unrelated save": {
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":["<work>"],"model":"gpt-6.2-astra","effort":"none"}},"stored":{"engine":"codex","licensePool":["<work>"],"model":"gpt-6.2-astra","effort":"none"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["licensePool"],"changes":{"licensePool":{"from":null,"to":["<work>"]}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":["<work>"],"model":"gpt-6.2-astra","effort":"none"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["licensePool"],"changes":{"licensePool":{"from":null,"to":["<work>"]}}}]},
   },
   "an effort outside the fixed list": {
     channel: {"status":400,"body":{"error":"effort must be one of: none, low, medium, high, xhigh, max, ultra (or empty)"},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},

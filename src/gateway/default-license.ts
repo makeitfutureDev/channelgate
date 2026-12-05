@@ -96,19 +96,24 @@ export async function licenseDefaultFacts(): Promise<{ engine: string; licenses:
 }
 
 // Make `engine` the gateway default and move every conversation that follows the default onto it.
-export async function makeDefaultLicense(engine: string, { author = "admin-ui" }: { author?: string } = {}) {
+// `replaced`: for a caller that stored the new default itself, in a save of its own (the Settings
+// form writes it with the rest of its form in one compare-and-swap) — the default that save
+// replaced. Nothing is written to the settings then; the conversations move and the event names
+// the default they moved from.
+export async function makeDefaultLicense(engine: string, { author = "admin-ui", replaced }: { author?: string; replaced?: string } = {}) {
   const why = defaultRefusal(engine);
   if (why) throw new DefaultLicenseError(why);
   try { await assertEngineSelectable(engine); }
   catch (error) { throw new DefaultLicenseError(error instanceof Error ? error.message : "That license cannot be selected."); }
-  const previous = getEngine();
+  const current = getEngine();
+  const previous = replaced ?? current;
   const fromVersion = getSettingsVersion();
-  if (previous !== engine) {
+  if (current !== engine) {
     // The default's further licenses belong to its harness: kept (minus this one) when the harness
     // stays, dropped when it changes — exactly what the Settings form stores for the same pick.
     const stored = getEnginePool();
     let pool: unknown = "";
-    if (harnessOf(previous) === harnessOf(engine) && stored) {
+    if (harnessOf(current) === harnessOf(engine) && stored) {
       try { pool = normalizeLicensePool(readLicensePool(stored), engine); } catch { pool = ""; }
       if (Array.isArray(pool)) pool = pool.filter((id) => isGatewayWideLicense(id));
       if (Array.isArray(pool) && !pool.length) pool = "";
