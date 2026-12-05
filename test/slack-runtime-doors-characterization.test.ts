@@ -26,8 +26,8 @@ process.env.SESSION_KEEPALIVE = "0";
 process.env.PROGRESS_VIEW = "shimmer";
 
 const { getDb } = await import("../src/db/index.js");
-const { saveSettings } = await import("../src/config/settings.js");
-const { createLicense } = await import("../src/config/engine-licenses.js");
+const { saveSettings, getEngineEnabledMap } = await import("../src/config/settings.js");
+const { createLicense, deleteLicense }: any = await import("../src/config/engine-licenses.js");
 const { licenseLoginHome } = await import("../src/engines/license-state.js");
 const { effortsForModel } = await import("../src/engines/registry.js");
 const store: any = await import("../src/config/store.js");
@@ -329,13 +329,15 @@ scenario("wizard, conversation default picked inside a thread whose live session
 
 // ── The Settings page ────────────────────────────────────────────────────────────────────────
 const page = (channelId: string, slug: string, threadTs = "") => ({ channelId, slug, threadTs, ownerId: ADMIN });
+// The handler's own check of the clicker, which these calls stand in for.
+const admitted = async () => {};
 const onChannel = async (entry: any, channelId: string, field: string, value: string, also: string[] = []) => {
   const meta = await store.getChannelMeta(entry.slug);
-  return (await slackApp.applyChannelRuntimeSelection({ entry, meta, state: page(channelId, entry.slug), actorId: ADMIN, field, value, also })).notice;
+  return (await slackApp.applyChannelRuntimeSelection({ entry, meta, state: page(channelId, entry.slug), actorId: ADMIN, field, value, also, admission: admitted })).notice;
 };
 const onThread = async (entry: any, channelId: string, thread: string, field: string, value: string, also: string[] = []) => {
   const meta = await store.getChannelMeta(entry.slug);
-  return slackApp.applyThreadRuntimeSelection({ entry, meta, state: page(channelId, entry.slug, thread), actorId: ADMIN, field, value, also });
+  return slackApp.applyThreadRuntimeSelection({ entry, meta, state: page(channelId, entry.slug, thread), actorId: ADMIN, field, value, also, admission: admitted });
 };
 
 scenario("Settings page, conversation controls", async steps => {
@@ -372,7 +374,7 @@ scenario("Settings page, thread controls and the thread reset", async steps => {
   await step(steps, "harness claude", scene, () => onThread(entry, "C_RTD_S2", thread, "engine", "claude"));
   await step(steps, "harness inherited", scene, () => onThread(entry, "C_RTD_S2", thread, "engine", ""));
   await pin(entry.slug, thread, "codex", model, effort);
-  await step(steps, "thread reset", scene, () => slackApp.clearThreadRuntimeSelection({ entry, state: page("C_RTD_S2", entry.slug, thread), actorId: ADMIN }));
+  await step(steps, "thread reset", scene, () => slackApp.clearThreadRuntimeSelection({ entry, state: page("C_RTD_S2", entry.slug, thread), actorId: ADMIN, admission: admitted }));
   await step(steps, "a thread control with no thread", { slug: entry.slug, thread: "" }, () => onThread(entry, "C_RTD_S2", "", "engine", "codex"));
   const locked = await conversation("C_RTD_S2B", "rtd-s2b", { approvedEngines: ["claude"] });
   await step(steps, "a harness the conversation does not admit", { slug: locked.slug, thread }, () => onThread(locked, "C_RTD_S2B", thread, "engine", "codex"));
@@ -491,6 +493,213 @@ scenario("pinHarnessChoice and applyEngineDirective: what survives the move", as
   await step(steps, "directive: selection skipped for a card retry", scene, () => directive("claude: please", { skipSelection: true }));
   await step(steps, "directive: claude", scene, () => directive("use claude for this"));
   await step(steps, "no directive in the text", scene, () => directive("explain how to switch to codex in a script"));
+});
+
+// ── What a door meets after an administrator changed what can run ────────────────────────────
+// A stored default, a pin or a pool can name something that was switched off, removed or passed
+// over since it was stored. The doors met those states with their own checks and wrote what they
+// had resolved; these scenarios record exactly that.
+const switchOff = (...ids: string[]) => saveSettings({ engineEnabled: { ...getEngineEnabledMap(), ...Object.fromEntries(ids.map(id => [id, false])) } });
+
+scenario("a conversation whose stored harness was switched off since", async steps => {
+  settings();
+  const thread = "1908000000.000100";
+  const model = firstModel("codex"), effort = firstEffort("codex", model);
+  const stored = { engine: "codex", model, effort };
+  const top = await conversation("C_RTD_X1A", "rtd-x1a", stored);
+  const inside = await conversation("C_RTD_X1B", "rtd-x1b", stored);
+  await pin(inside.slug, thread, "codex", model, effort);
+  const moved = await conversation("C_RTD_X1C", "rtd-x1c", stored);
+  const picks = await conversation("C_RTD_X1D", "rtd-x1d", stored);
+  const paged = await conversation("C_RTD_X1E", "rtd-x1e", stored);
+  const fields = await conversation("C_RTD_X1F", "rtd-x1f", stored);
+  switchOff("codex");
+  const client = slack();
+  await step(steps, "wizard: use defaults", { slug: top.slug, thread: "", client }, () => click(client, "C_RTD_X1A", { action_id: "cg_mw_engine_reset", value: state("c", "") }));
+  await step(steps, "wizard: use defaults from inside a thread pinned to it", { slug: inside.slug, thread, client }, () => click(client, "C_RTD_X1B", { action_id: "cg_mw_engine_reset", value: state("c", thread) }));
+  await step(steps, "wizard: harness claude", { slug: moved.slug, thread: "", client }, () => click(client, "C_RTD_X1C", { action_id: "cg_mw_engine_claude", value: state("c", "") }));
+  await step(steps, "wizard: model default", { slug: picks.slug, thread: "", client }, () => click(client, "C_RTD_X1D", { action_id: "cg_model_pick_0", value: state("c", "", "__default__") }));
+  await step(steps, "wizard: effort default", { slug: picks.slug, thread: "", client }, () => click(client, "C_RTD_X1D", { action_id: "cg_effort_pick_0", value: state("c", "", "__default__") }));
+  await step(steps, "Settings: harness inherited", { slug: paged.slug, thread: "" }, () => onChannel(paged, "C_RTD_X1E", "engine", ""));
+  await step(steps, "Settings: model inherited", { slug: fields.slug, thread: "" }, () => onChannel(fields, "C_RTD_X1F", "model", ""));
+  await step(steps, "Settings: effort inherited", { slug: fields.slug, thread: "" }, () => onChannel(fields, "C_RTD_X1F", "effort", ""));
+  settings();
+});
+
+scenario("a thread pinned to a harness that was switched off since", async steps => {
+  settings();
+  const thread = "1908000000.000200";
+  const model = firstModel("codex"), effort = firstEffort("codex", model);
+  const other = (effortsForModel("codex", model) as string[])[1];
+  const make = async (id: string, name: string) => {
+    const entry = await conversation(id, name, { model: "sonnet", effort: "medium" });
+    await pin(entry.slug, thread, "codex", model, effort);
+    return entry;
+  };
+  const a = await make("C_RTD_X2A", "rtd-x2a"), b = await make("C_RTD_X2B", "rtd-x2b"), c = await make("C_RTD_X2C", "rtd-x2c"), d = await make("C_RTD_X2D", "rtd-x2d");
+  const dm = await conversation("D_RTD_X2E", "rtd-x2e");
+  await pin(dm.slug, "1908.201", "codex", model, effort);
+  switchOff("codex");
+  const client = slack();
+  const sceneA = { slug: a.slug, thread, client };
+  await step(steps, "wizard: conversation model picked inside the thread", sceneA, () => click(client, "C_RTD_X2A", { action_id: "cg_model_pick_1", value: state("c", thread, "haiku") }));
+  await step(steps, "wizard: conversation effort picked inside the thread", sceneA, () => click(client, "C_RTD_X2A", { action_id: "cg_effort_pick_1", value: state("c", thread, "low") }));
+  const sceneB = { slug: b.slug, thread, client };
+  await step(steps, "wizard: thread model", sceneB, () => click(client, "C_RTD_X2B", { action_id: "cg_model_pick_1", value: state("t", thread, firstModel("codex")) }));
+  await step(steps, "wizard: thread effort", sceneB, () => click(client, "C_RTD_X2B", { action_id: "cg_effort_pick_1", value: state("t", thread, other) }));
+  await step(steps, "wizard: thread model default", sceneB, () => click(client, "C_RTD_X2B", { action_id: "cg_model_pick_0", value: state("t", thread, "__default__") }));
+  await step(steps, "wizard: thread harness codex", sceneB, () => click(client, "C_RTD_X2B", { action_id: "cg_mw_engine_codex", value: state("t", thread) }));
+  await step(steps, "wizard: thread use defaults", sceneB, () => click(client, "C_RTD_X2B", { action_id: "cg_mw_engine_reset", value: state("t", thread) }));
+  const sceneC = { slug: c.slug, thread };
+  await step(steps, "Settings: thread effort", sceneC, () => onThread(c, "C_RTD_X2C", thread, "effort", other));
+  await step(steps, "Settings: thread model inherited", sceneC, () => onThread(c, "C_RTD_X2C", thread, "model", ""));
+  await step(steps, "Settings: thread harness inherited", sceneC, () => onThread(c, "C_RTD_X2C", thread, "engine", ""));
+  await step(steps, "Settings: thread reset", { slug: d.slug, thread }, () => slackApp.clearThreadRuntimeSelection({ entry: d, state: page("C_RTD_X2D", d.slug, thread), actorId: ADMIN, admission: admitted }));
+  const sceneE = { slug: dm.slug, thread: "1908.201", client };
+  await step(steps, "effort shortcut alone", sceneE, () => say(client, "D_RTD_X2E", "1908.201", "1908.202", `<@${BOT}> :${other}`));
+  await step(steps, "directive: codex", sceneE, () => say(client, "D_RTD_X2E", "1908.201", "1908.203", "codex"));
+  settings();
+});
+
+scenario("Any license beside a license that is not the harness's own sign-in", async steps => {
+  const { work } = twoLicenses();
+  const thread = "1908000000.000300";
+  const any = { engine: work, licensePool: "any" };
+  const client = slack();
+  const a = await conversation("C_RTD_X3A", "rtd-x3a", any);
+  const sceneA = { slug: a.slug, thread, client };
+  await step(steps, "wizard: harness codex at conversation scope", sceneA, () => click(client, "C_RTD_X3A", { action_id: "cg_mw_engine_codex", value: state("c", "") }));
+  await step(steps, "wizard: harness codex at thread scope takes the conversation's selection", sceneA, () => click(client, "C_RTD_X3A", { action_id: "cg_mw_engine_codex", value: state("t", thread) }));
+  await step(steps, "wizard: harness codex again keeps the thread's own selection", sceneA, () => click(client, "C_RTD_X3A", { action_id: "cg_mw_engine_codex", value: state("t", thread) }));
+  const b = await conversation("C_RTD_X3B", "rtd-x3b", any);
+  const sceneB = { slug: b.slug, thread, client };
+  await saveSession(b.slug, thread, "rtd-session-claude-x3", "claude");
+  await step(steps, "wizard: harness codex at conversation scope, inside a thread whose live session is on Claude", sceneB, () => click(client, "C_RTD_X3B", { action_id: "cg_mw_engine_codex", value: state("c", thread) }));
+  const c = await conversation("C_RTD_X3C", "rtd-x3c", any);
+  const sceneC = { slug: c.slug, thread };
+  await step(steps, "Settings: thread harness codex", sceneC, () => onThread(c, "C_RTD_X3C", thread, "engine", "codex"));
+  await step(steps, "Settings: thread model", sceneC, () => onThread(c, "C_RTD_X3C", thread, "model", firstModel("codex")));
+  await step(steps, "Settings: conversation harness codex", sceneC, () => onChannel(c, "C_RTD_X3C", "engine", "codex"));
+  await step(steps, "Settings: conversation license any", sceneC, () => onChannel(c, "C_RTD_X3C", "license", "any"));
+  const d = await conversation("C_RTD_X3D", "rtd-x3d", any);
+  const sceneD = { slug: d.slug, thread };
+  const meta = effectiveMeta(await store.getChannelMeta(d.slug));
+  const who = { actor: MEMBER, channelId: "C_RTD_X3D" };
+  await pin(d.slug, thread, work, "", "", "any");
+  await step(steps, "directive: codex keeps the thread on its license with Any license", sceneD, () => applyEngineDirective({ text: "codex: go", slug: d.slug, threadKey: thread, meta, validate: async () => true, ...who }));
+  await step(steps, "switch pin onto the Codex sign-in", sceneD, () => pinHarnessChoice({ slug: d.slug, threadKey: thread, engine: "codex", meta, ...who }));
+  await step(steps, "switch pin onto the license", sceneD, () => pinHarnessChoice({ slug: d.slug, threadKey: thread, engine: work, meta, ...who }));
+});
+
+scenario("Any license stored where the harness has a single license", async steps => {
+  settings();
+  const thread = "1908.301";
+  const entry = await conversation("D_RTD_X4", "rtd-x4", { engine: "codex", licensePool: "any" });
+  const client = slack();
+  const scene = { slug: entry.slug, thread, client };
+  const meta = effectiveMeta(await store.getChannelMeta(entry.slug));
+  await step(steps, "switch pin onto Codex", scene, () => pinHarnessChoice({ slug: entry.slug, threadKey: thread, engine: "codex", meta, actor: MEMBER, channelId: "D_RTD_X4" }));
+  await step(steps, "model shortcut alone", { slug: entry.slug, thread: "1908.311", client }, () => say(client, "D_RTD_X4", "1908.311", "1908.311", `<@${BOT}> :sol`));
+  await step(steps, "wizard: harness codex at thread scope", { slug: entry.slug, thread: "1908.321", client }, () => click(client, "D_RTD_X4", { action_id: "cg_mw_engine_codex", value: state("t", "1908.321") }));
+  await step(steps, "wizard: harness codex at conversation scope", { slug: entry.slug, thread: "", client }, () => click(client, "D_RTD_X4", { action_id: "cg_mw_engine_codex", value: state("c", "") }));
+  await step(steps, "Settings: thread harness codex", { slug: entry.slug, thread: "1908.331" }, () => onThread(entry, "D_RTD_X4", "1908.331", "engine", "codex"));
+});
+
+scenario("a pool that names a license switched off since", async steps => {
+  const { work, second } = twoLicenses();
+  const thread = "1908000000.000500";
+  const pooled = { engine: work, licensePool: [second] };
+  const client = slack();
+  const make = async (id: string, name: string) => {
+    const entry = await conversation(id, name, pooled);
+    await pin(entry.slug, thread, work, "", "", [second]);
+    return entry;
+  };
+  const a = await make("C_RTD_X5A", "rtd-x5a"), b = await make("C_RTD_X5B", "rtd-x5b"), c = await make("C_RTD_X5C", "rtd-x5c");
+  switchOff(second);
+  const sceneA = { slug: a.slug, thread, client };
+  await step(steps, "wizard: harness codex at thread scope", sceneA, () => click(client, "C_RTD_X5A", { action_id: "cg_mw_engine_codex", value: state("t", thread) }));
+  await step(steps, "wizard: harness codex at conversation scope", sceneA, () => click(client, "C_RTD_X5A", { action_id: "cg_mw_engine_codex", value: state("c", "") }));
+  const sceneB = { slug: b.slug, thread };
+  await step(steps, "Settings: thread model", sceneB, () => onThread(b, "C_RTD_X5B", thread, "model", firstModel("codex")));
+  await step(steps, "Settings: thread harness codex", sceneB, () => onThread(b, "C_RTD_X5B", thread, "engine", "codex"));
+  await step(steps, "Settings: conversation effort", sceneB, () => onChannel(b, "C_RTD_X5B", "effort", firstEffort("codex", firstModel("codex"))));
+  await step(steps, "Settings: conversation harness codex", sceneB, () => onChannel(b, "C_RTD_X5B", "engine", "codex"));
+  const sceneC = { slug: c.slug, thread };
+  const meta = effectiveMeta(await store.getChannelMeta(c.slug));
+  const who = { actor: MEMBER, channelId: "C_RTD_X5C" };
+  await step(steps, "directive: codex", sceneC, () => applyEngineDirective({ text: "codex: go", slug: c.slug, threadKey: thread, meta, validate: async () => true, ...who }));
+  await step(steps, "switch pin onto the license", sceneC, () => pinHarnessChoice({ slug: c.slug, threadKey: thread, engine: work, meta, ...who }));
+  await step(steps, "switch pin onto the Codex sign-in", sceneC, () => pinHarnessChoice({ slug: c.slug, threadKey: thread, engine: "codex", meta, ...who }));
+});
+
+scenario("a conversation default and a pin that name a license removed since", async steps => {
+  const { second } = twoLicenses();
+  const thread = "1908000000.000600";
+  const model = firstModel("codex"), effort = firstEffort("codex", model);
+  const make = async (id: string, name: string) => {
+    const entry = await conversation(id, name, { engine: second, licensePool: "", model, effort });
+    await pin(entry.slug, thread, second, model, effort);
+    return entry;
+  };
+  const a = await make("C_RTD_X6A", "rtd-x6a"), b = await make("C_RTD_X6B", "rtd-x6b"), c = await make("C_RTD_X6C", "rtd-x6c"), d = await make("C_RTD_X6D", "rtd-x6d");
+  await deleteLicense(second);
+  const client = slack();
+  const sceneA = { slug: a.slug, thread, client };
+  await step(steps, "wizard: conversation effort", sceneA, () => click(client, "C_RTD_X6A", { action_id: "cg_effort_pick_1", value: state("c", "", "low") }));
+  await step(steps, "wizard: conversation model", sceneA, () => click(client, "C_RTD_X6A", { action_id: "cg_model_pick_1", value: state("c", "", "haiku") }));
+  await step(steps, "wizard: thread effort", sceneA, () => click(client, "C_RTD_X6A", { action_id: "cg_effort_pick_1", value: state("t", thread, "low") }));
+  await step(steps, "wizard: thread model", sceneA, () => click(client, "C_RTD_X6A", { action_id: "cg_model_pick_1", value: state("t", thread, "haiku") }));
+  await step(steps, "wizard: thread use defaults", sceneA, () => click(client, "C_RTD_X6A", { action_id: "cg_mw_engine_reset", value: state("t", thread) }));
+  await step(steps, "wizard: conversation use defaults", sceneA, () => click(client, "C_RTD_X6A", { action_id: "cg_mw_engine_reset", value: state("c", "") }));
+  const sceneB = { slug: b.slug, thread, client };
+  await step(steps, "wizard: conversation harness claude from inside the thread", sceneB, () => click(client, "C_RTD_X6B", { action_id: "cg_mw_engine_claude", value: state("c", thread) }));
+  const sceneC = { slug: c.slug, thread };
+  await step(steps, "Settings: conversation effort", sceneC, () => onChannel(c, "C_RTD_X6C", "effort", "low"));
+  await step(steps, "Settings: conversation model", sceneC, () => onChannel(c, "C_RTD_X6C", "model", "haiku"));
+  await step(steps, "Settings: thread effort", sceneC, () => onThread(c, "C_RTD_X6C", thread, "effort", "low"));
+  await step(steps, "Settings: thread model", sceneC, () => onThread(c, "C_RTD_X6C", thread, "model", "haiku"));
+  await step(steps, "Settings: thread harness inherited", sceneC, () => onThread(c, "C_RTD_X6C", thread, "engine", ""));
+  await step(steps, "Settings: conversation harness inherited", sceneC, () => onChannel(c, "C_RTD_X6C", "engine", ""));
+  await step(steps, "Settings: thread reset", { slug: d.slug, thread }, () => slackApp.clearThreadRuntimeSelection({ entry: d, state: page("C_RTD_X6D", d.slug, thread), actorId: ADMIN, admission: admitted }));
+});
+
+scenario("a thread with no pin whose live session is on the other harness", async steps => {
+  settings();
+  const thread = "1908000000.000700";
+  const client = slack();
+  const a = await conversation("C_RTD_X7A", "rtd-x7a"), b = await conversation("C_RTD_X7B", "rtd-x7b");
+  await saveSession(a.slug, thread, "rtd-session-codex-x7a", "codex");
+  await saveSession(b.slug, thread, "rtd-session-codex-x7b", "codex");
+  const sceneA = { slug: a.slug, thread, client };
+  await step(steps, "wizard: thread model", sceneA, () => click(client, "C_RTD_X7A", { action_id: "cg_model_pick_1", value: state("t", thread, "haiku") }));
+  await step(steps, "wizard: thread effort", sceneA, () => click(client, "C_RTD_X7A", { action_id: "cg_effort_pick_1", value: state("t", thread, "xhigh") }));
+  await step(steps, "wizard: conversation model picked inside the thread", sceneA, () => click(client, "C_RTD_X7A", { action_id: "cg_model_pick_1", value: state("c", thread, "haiku") }));
+  await step(steps, "wizard: conversation effort picked inside the thread", sceneA, () => click(client, "C_RTD_X7A", { action_id: "cg_effort_pick_1", value: state("c", thread, "low") }));
+  const sceneB = { slug: b.slug, thread };
+  for (const [field, value] of [["model", firstModel("codex")], ["effort", "max"], ["model", "haiku"], ["engine", "claude"], ["effort", "xhigh"], ["engine", ""]]) {
+    await step(steps, `Settings: thread ${field} ${value || "inherited"}`, sceneB, () => onThread(b, "C_RTD_X7B", thread, field, value));
+  }
+});
+
+scenario("a direct message that follows the organization's template", async steps => {
+  settings({ dmTemplates: { user: { engine: "codex", model: firstModel("codex"), effort: "max" } } });
+  await people();
+  const thread = "1908.701";
+  const entry = await store.upsertChannelEntry("D_RTD_X8", { name: "rtd-x8", type: "im", isDM: true });
+  await store.saveChannelMeta(entry.slug, { channelId: "D_RTD_X8", name: entry.name, type: "im", isDM: true, template: "user", engine: "", model: "", effort: "", dmUserId: MEMBER });
+  const client = slack();
+  const scene = { slug: entry.slug, thread, client };
+  const model = (wizard.modelOptionsForEngine("codex", "") as any[]).map(option => option.value).filter(value => value !== "__default__")[1] as string;
+  const press = (action: Record<string, unknown>) => click(client, "D_RTD_X8", action, MEMBER);
+  await step(steps, "wizard: effort at conversation scope", scene, () => press({ action_id: "cg_effort_pick_1", value: state("c", "", "high") }));
+  await step(steps, `wizard: model ${model} at conversation scope`, scene, () => press({ action_id: "cg_model_pick_1", value: state("c", "", model) }));
+  await step(steps, "wizard: thread model", scene, () => press({ action_id: "cg_model_pick_1", value: state("t", thread, model) }));
+  await step(steps, "wizard: thread effort", scene, () => press({ action_id: "cg_effort_pick_1", value: state("t", thread, "low") }));
+  await step(steps, "wizard: harness claude at conversation scope", scene, () => press({ action_id: "cg_mw_engine_claude", value: state("c", "") }));
+  await step(steps, "wizard: harness codex at conversation scope", scene, () => press({ action_id: "cg_mw_engine_codex", value: state("c", "") }));
+  await step(steps, "wizard: use defaults", scene, () => press({ action_id: "cg_mw_engine_reset", value: state("c", "") }));
+  settings();
 });
 
 // ── /resume ──────────────────────────────────────────────────────────────────────────────────

@@ -1,40 +1,38 @@
 // A runtime pick a door already resolved, handed to the settings layer (src/gateway/settings/).
 //
-// Some doors decide for themselves which license a pick means before anything is stored: a
-// picker with a license step behind its harness button, the Settings page's License and "also
-// use" controls, a model shortcut, the harness-switch card, `/resume`. What they hand over is a
-// SELECTION — the license to run on and the licenses a turn may move to — and the layer stores
-// it: this file words that selection as the changes the layer reads (`selectionChanges`) and
-// turns the layer's refusal into an error for doors that answer with one (`changeRuntime`).
-// Nothing here decides who may change what, or what is kept beside the selection: that is the
-// layer's, under the door's own DoorPreserve.
-import { isHarnessId, readLicensePool } from "../engines/license-state.js";
-import { harnessOf } from "../engines/registry.js";
-import { LICENSE_POOL_ANY } from "./license-pool.js";
-import { RUNTIME_HARNESS, RUNTIME_LICENSE } from "./settings/runtime.ts";
+// Some doors decide for themselves what a pick stores before anything is written: a picker with
+// a license step behind its harness button, the Settings page's License and "also use" controls,
+// a model shortcut, the harness-switch card, the `claude` / `codex` directive, `/resume`. What
+// they hand over is what they resolved — a SELECTION (the license to run on and the licenses a
+// turn may move to), a model, an effort — and the layer stores exactly that
+// (settings/runtime.ts `resolvedByDoor`): this file words it as the changes the layer reads
+// (`resolvedChanges`) and turns the layer's refusal into an error for doors that answer with one
+// (`changeRuntime`). Nothing here decides who may change what: that is the layer's.
+import { RUNTIME_EFFORT, RUNTIME_LICENSE, RUNTIME_MODEL, resolvedByDoor } from "./settings/runtime.ts";
 import { changeSettings } from "./settings/service.ts";
 import type { DoorContext, DoorPreserve, SettingChange, SettingDoor, SettingOutcome, SettingRefusal, SettingsChangeRequest } from "./settings/types.ts";
 
 /** What a level stores as its selection: `engine` "" follows the level above. */
 export type RuntimeSelection = { engine: string; licensePool?: unknown };
+/** What one pick stores: only what it names is handed over, and only that is written. */
+export type RuntimePick = { selection?: RuntimeSelection; model?: string; effort?: string };
 
 /**
- * A resolved selection as the harness and license changes that store exactly it.
- *   no license          → no pin: the level follows the one above;
- *   "any"               → the harness with Any license;
- *   a harness's license → the harness, that license first and the ones to move to after it;
- *   any other engine id → named where the harness goes: exactly that license, nothing to move to.
+ * What a door resolved, as the changes that store exactly it. A selection goes where the license
+ * goes, whole: its license and its pool as the door resolved them — Any license beside a license
+ * that is not the harness's first, a pool naming a license that cannot run right now — never
+ * read again against what is usable at this moment. A model or an effort that is not named
+ * beside a selection stays while it still fits (the door's own `effortKeep`).
  */
-export function selectionChanges(selection: RuntimeSelection): SettingChange[] {
-  const engine = String(selection.engine || "");
-  if (!engine) return [{ key: RUNTIME_HARNESS, value: "" }];
-  const pool = (readLicensePool as (value: unknown) => "" | "any" | string[])(selection.licensePool);
-  const harness = (harnessOf as (engine: string) => string)(engine);
-  if (!isHarnessId(harness) || (!pool && !isHarnessId(engine))) return [{ key: RUNTIME_HARNESS, value: engine }];
-  return [
-    { key: RUNTIME_HARNESS, value: harness },
-    { key: RUNTIME_LICENSE, value: pool === LICENSE_POOL_ANY ? [LICENSE_POOL_ANY] : [engine, ...pool] },
-  ];
+export function resolvedChanges(picked: RuntimePick): SettingChange[] {
+  const changes: SettingChange[] = [];
+  if (picked.selection) {
+    const engine = String(picked.selection.engine || "");
+    changes.push({ key: RUNTIME_LICENSE, value: resolvedByDoor({ engine, licensePool: engine ? picked.selection.licensePool ?? "" : "" }) });
+  }
+  if (picked.model !== undefined) changes.push({ key: RUNTIME_MODEL, value: resolvedByDoor(String(picked.model || "")) });
+  if (picked.effort !== undefined) changes.push({ key: RUNTIME_EFFORT, value: resolvedByDoor(String(picked.effort || "")) });
+  return changes;
 }
 
 /** The layer refused a change: `message` is the refusal's own text, to be shown as it is. */

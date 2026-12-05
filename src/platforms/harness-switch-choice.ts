@@ -34,7 +34,7 @@ import { getChannelEntry, getChannelMeta, isAdmin } from "../config/store.js";
 import { isAuthorized } from "../gateway/modes.js";
 import { clearPendingRunChoice, getPendingRunChoice, listPendingRunChoices, recordPendingRunChoice } from "../gateway/active-runs.js";
 import { impliedLicensePool } from "../gateway/license-pool.js";
-import { changeSessionPin, selectionChanges } from "../gateway/runtime-pick.ts";
+import { changeSessionPin, resolvedChanges } from "../gateway/runtime-pick.ts";
 import type { DoorPreserve } from "../gateway/settings/types.ts";
 import { engineLabel } from "../engines/registry.js";
 import { plainFailureText } from "../util/process-outcome.js";
@@ -281,5 +281,5 @@ export async function answerHarnessSwitchChoice({ action, data, conversationId, 
 // before this is called. Throws the layer's refusal, in its own words.
 const KEPT: DoorPreserve = { whenBusy: "next-turn", effortKeep: "engine", engineCheck: "door" };
 export async function pinHarnessChoice({ slug, threadKey, engine, meta, actor, channelId }: { slug: string; threadKey: string; engine: string; meta: Record<string, unknown>; actor: string; channelId: string }) {
-  await changeSessionPin({ channelId, slug, threadKey, meta, actor }, selectionChanges({ engine, licensePool: impliedLicensePool(engine, meta) }), { door: "menu", source: "harness-switch-card", preserve: KEPT });
+  await changeSessionPin({ channelId, slug, threadKey, meta, actor }, resolvedChanges({ selection: { engine, licensePool: impliedLicensePool(engine, meta) } }), { door: "menu", source: "harness-switch-card", preserve: KEPT });
 }

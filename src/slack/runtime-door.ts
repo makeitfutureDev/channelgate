@@ -7,27 +7,29 @@
 // layer's. (The harness-switch card and the `claude` / `codex` directive are the same on every
 // chat system: src/platforms/harness-switch-choice.ts, src/gateway/engine-directive.ts.)
 import { effectiveMeta } from "../gateway/effective-meta.js";
-import { admittedByIntake, changeRuntime, selectionChanges, type RuntimeSelection } from "../gateway/runtime-pick.ts";
-import { RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_MODEL } from "../gateway/settings/runtime.ts";
-import type { DoorContext, DoorPreserve, SettingChange, SettingDoor, SettingOutcome } from "../gateway/settings/types.ts";
-import { getThreadEngine } from "../gateway/thread-engine.js";
+import { admittedByIntake, changeRuntime, resolvedChanges, type RuntimePick } from "../gateway/runtime-pick.ts";
+import type { DoorContext, DoorPreserve, SettingDoor, SettingOutcome } from "../gateway/settings/types.ts";
 
 export type SlackRuntimeDoor = "wizard" | "settings" | "shortcut" | "resume";
 
 // What each Slack door did before the layer where another door did something else. Every field
 // is deleted by the owner decision DoorPreserve names for it. On all of them a change made while
-// the session works applies from its next turn. The wizard and the Settings page check a pick
-// against the list they offered before they hand it over, so the layer's own effort check is the
-// harness's list: it never refuses a level those doors accepted.
+// the session works applies from its next turn, and the check that a named license can run is
+// the door's own, made before the pick is handed over (the wizard and the Settings page whenever
+// a pick names a license, the pipeline for a shortcut, the session lookup for `/resume`): the
+// layer runs no second one, so a pick that names none — a model or an effort on a thread whose
+// pin was switched off since — is stored as it always was.
+// Every one of these doors hands over what it resolved (runtime-pick.ts): `modelCheck`,
+// `effortCheck` and `staleModelList` name the checks the door itself makes of a model and an
+// effort and the list it offers, which the layer therefore does not make again.
 const KEPT: Record<SlackRuntimeDoor, DoorPreserve> = {
   // The wizard keeps a session's effort while the harness knows it, and takes a model that is
   // one the license lists or a name of a known shape.
-  wizard: { whenBusy: "next-turn", effortKeep: "engine", modelCheck: "offered-and-shape", effortCheck: "listed" },
+  wizard: { whenBusy: "next-turn", effortKeep: "engine", modelCheck: "offered-and-shape", effortCheck: "listed", engineCheck: "door" },
   // The Settings page keeps an effort while it fits the model that will run, and lists models
   // without refreshing them.
-  settings: { whenBusy: "next-turn", effortKeep: "model", modelCheck: "belongs", effortCheck: "listed", staleModelList: true },
-  // A shortcut names its own model and effort: nothing is kept. The pipeline's own engine check
-  // ran before the pick was handed over.
+  settings: { whenBusy: "next-turn", effortKeep: "model", modelCheck: "belongs", effortCheck: "listed", engineCheck: "door", staleModelList: true },
+  // A shortcut names its own model and effort: nothing is kept.
   shortcut: { whenBusy: "next-turn", effortKeep: "replace", modelCheck: "belongs", engineCheck: "door", staleModelList: true },
   // `/resume` pins the license whose directory holds the adopted session, found by the lookup.
   resume: { whenBusy: "next-turn", effortKeep: "engine", modelCheck: "belongs", engineCheck: "door", staleModelList: true },
@@ -40,45 +42,48 @@ const DOORS: Record<SlackRuntimeDoor, { door: SettingDoor; source: string; surfa
   resume: { door: "command", source: "slack-resume", surface: "shared" },
 };
 
+type Admission = () => Promise<void>;
+/** A click: the door's own check of the clicker, repeated by the layer right before it writes. */
+type Clicked = { actor: string; admission: Admission; ephemeral?: boolean };
+/** A message: its author was admitted by the intake that is handling it, in the same call. */
+type Typed = { actor: string };
+
 /**
- * The context of one Slack door. `admission` is that door's own check of the acting person,
- * repeated by the layer right before it writes; the doors a message opens were admitted by the
- * intake that is handling that message. `ephemeral`: the wizard as only its owner sees it.
+ * The context of one Slack door. A door a click opens (the wizard, the Settings page) must hand
+ * over its own check of the clicking person: there is no default, because nothing else has
+ * admitted them. A door a message opens was admitted by the intake that is handling that
+ * message. `ephemeral`: the wizard as only its owner sees it.
  */
-export function slackRuntimeDoor(kind: SlackRuntimeDoor, who: { actor: string; admission?: () => Promise<void>; ephemeral?: boolean }): DoorContext {
+export function slackRuntimeDoor(kind: "wizard" | "settings", who: Clicked): DoorContext;
+export function slackRuntimeDoor(kind: "shortcut" | "resume", who: Typed): DoorContext;
+export function slackRuntimeDoor(kind: SlackRuntimeDoor, who: Typed & Partial<Clicked>): DoorContext {
+  const clicked = kind === "wizard" || kind === "settings";
+  if (clicked && typeof who.admission !== "function") throw new TypeError(`The Slack ${kind} door needs its own admission of the clicking person.`);
   return {
     ...DOORS[kind],
     ...(who.ephemeral ? { surface: "private" as const } : {}),
     actor: { accountId: who.actor, principal: "person", trusted: true },
-    admission: who.admission || admittedByIntake,
+    admission: clicked ? who.admission as Admission : admittedByIntake,
     preserve: KEPT[kind],
   };
 }
 
 type Where = { scope: "thread" | "channel"; channelId: string; slug: string; threadKey?: string; meta: Record<string, unknown> };
-/** What one click or message stores: only what it names is handed over. */
-type Picked = { selection?: RuntimeSelection; model?: string; effort?: string };
 
 /**
- * Store what a Slack door picked. `selection` replaces the level's license selection; a model or
- * an effort named beside it is stored as named. Without a selection the level keeps its own: a
- * conversation its stored default, a thread its pin — and a thread with no pin stays without
- * one (a model picked there must not pin the harness the thread happens to run on).
- * Throws RuntimeChangeRefused with the layer's own words.
+ * Store what a Slack door picked, exactly as the door resolved it (runtime-pick.ts): a selection
+ * replaces the level's license selection, a model or an effort is stored as named, and what the
+ * pick does not name is not written — a model picked on a thread with no pin leaves it without
+ * one. Throws RuntimeChangeRefused with the layer's own words.
  */
-export async function storeSlackRuntime(door: DoorContext, at: Where, picked: Picked): Promise<SettingOutcome[]> {
+export async function storeSlackRuntime(door: DoorContext, at: Where, picked: RuntimePick): Promise<SettingOutcome[]> {
   const thread = at.scope === "thread";
-  const changes: SettingChange[] = [];
-  if (picked.selection) changes.push(...selectionChanges(picked.selection));
-  else if (thread && picked.model !== undefined && !(await (getThreadEngine as (slug: string, key: string) => Promise<string>)(at.slug, String(at.threadKey || "")))) changes.push({ key: RUNTIME_HARNESS, value: "" });
-  if (picked.model !== undefined) changes.push({ key: RUNTIME_MODEL, value: picked.model });
-  if (picked.effort !== undefined) changes.push({ key: RUNTIME_EFFORT, value: picked.effort });
   return changeRuntime({
     scope: at.scope,
     // A thread is read against what its conversation runs on, the way its turns read it (a
     // template-managed direct message takes its default from the template). The conversation's
     // own default is read from its stored record by the layer.
     target: { channelId: at.channelId, slug: at.slug, ...(thread ? { sessionKey: String(at.threadKey || ""), meta: (effectiveMeta as (meta: unknown) => Record<string, unknown>)(at.meta) } : {}) },
-    changes,
+    changes: resolvedChanges(picked),
   }, door);
 }

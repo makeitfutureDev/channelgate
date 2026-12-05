@@ -1526,10 +1526,34 @@ function requireThread(state) {
 }
 
 // The Settings page's runtime controls are a door of the settings layer (runtime-door.ts). The
-// page works out what a control stores, as it always did; the layer checks who is asking — the
-// handler's own check of the clicker (`admission`), made again right before the write — stores it
-// and writes its audit row. A caller that holds that proof for this very call passes none.
+// page works out what a control stores, as it always did, and hands that over as resolved; the
+// layer checks who is asking — the handler's own check of the clicker (`admission`), made again
+// right before the write — stores it and writes its audit row.
 const settingsRuntimeDoor = (actorId, admission) => slackRuntimeDoor("settings", { actor: actorId, admission });
+// A Settings write names who admitted the clicker: the conversation's default and the thread
+// reset have no caller but the handler, so they refuse to run without its check.
+function requireAdmission(admission, what) {
+  if (typeof admission !== "function") throw new TypeError(`${what} needs the caller's own admission of the acting person.`);
+  return admission;
+}
+/**
+ * The admission a Settings click hands the layer, for a handler that has just made `recheck`
+ * itself for this very click. The layer asks twice — when it starts on a change and again right
+ * before it stores — and the first of those is the handler's own check moments ago, so only what
+ * follows it lists the conversation's members again: a click costs one more listing, not two,
+ * and the check at the write is always made.
+ */
+export function settingsClickAdmission(recheck) {
+  let justChecked = true;
+  return async () => {
+    if (justChecked) { justChecked = false; return; }
+    await recheck();
+  };
+}
+// applyThreadRuntimeSelection predates the door and is also called directly, with no Slack
+// client to ask, by callers that vouch for the actor themselves (the handler below never does:
+// it always hands its check over).
+const admittedByCaller = async () => {};
 const EXPIRED_SETTINGS_VIEW = "This channel settings view expired. Open it again from a recent reply.";
 
 // Thread pins live in the thread-override store, never in the channel record, so they are not a
@@ -1565,7 +1589,7 @@ export async function applyThreadRuntimeSelection({ entry, meta, state, actorId,
   // The pool is stored beside the pin and rewritten with it; a model or effort pick leaves both.
   const licensePool = picked ? picked.licensePool : currentPool;
   const moved = patch.engine !== current.engine || !samePool(licensePool, currentPool);
-  await storeSlackRuntime(settingsRuntimeDoor(actorId, admission), { scope: "thread", channelId: state.channelId, slug: entry.slug, threadKey, meta }, {
+  await storeSlackRuntime(settingsRuntimeDoor(actorId, admission || admittedByCaller), { scope: "thread", channelId: state.channelId, slug: entry.slug, threadKey, meta }, {
     ...(moved ? { selection: { engine: patch.engine, licensePool } } : {}), model: patch.model, effort: patch.effort,
   });
   await logEvent("thread_runtime_updated", {
@@ -1586,6 +1610,7 @@ function runtimeNotice(scope, { engine, model, effort, licensePool = "" }, resol
 // One channel-default runtime control of the Settings page, after channelSettingsContext admitted
 // the clicker. Returns the stored record and the page notice.
 export async function applyChannelRuntimeSelection({ entry, meta, state, actorId, field, value, also = [], admission }) {
+  const door = settingsRuntimeDoor(actorId, requireAdmission(admission, "A conversation's runtime default"));
   // The channel's OWN stored triple, so a pick never materializes an inherited value into
   // the record — but validated against the engine an unset field really falls back to.
   const inheritedEngine = inheritedChannelRuntime(meta).engine;
@@ -1600,7 +1625,7 @@ export async function applyChannelRuntimeSelection({ entry, meta, state, actorId
   // The store keeps a pool beside whatever engine is saved, so a pick that names the
   // license always writes the pool that belongs to it — "" when there is none.
   try {
-    await storeSlackRuntime(settingsRuntimeDoor(actorId, admission), { scope: "channel", channelId: state.channelId, slug: entry.slug, meta }, {
+    await storeSlackRuntime(door, { scope: "channel", channelId: state.channelId, slug: entry.slug, meta }, {
       ...(picked ? { selection: { engine: patch.engine, licensePool: picked.licensePool } } : {}), model: patch.model, effort: patch.effort,
     });
   } catch (error) {
@@ -1620,7 +1645,8 @@ export async function applyChannelRuntimeSelection({ entry, meta, state, actorId
 
 // "Clear this thread's pins" on the Settings page: the thread follows the channel default again.
 export async function clearThreadRuntimeSelection({ entry, meta = {}, state, actorId, admission }) {
-  await storeSlackRuntime(settingsRuntimeDoor(actorId, admission), { scope: "thread", channelId: state.channelId, slug: entry.slug, threadKey: requireThread(state), meta }, {
+  const door = settingsRuntimeDoor(actorId, requireAdmission(admission, "A thread's runtime reset"));
+  await storeSlackRuntime(door, { scope: "thread", channelId: state.channelId, slug: entry.slug, threadKey: requireThread(state), meta }, {
     selection: { engine: "", licensePool: "" }, model: "", effort: "",
   });
   await logEvent("thread_runtime_updated", { channel: state.channelId, slug: entry.slug, thread: state.threadTs, cleared: true, author: actorId });
@@ -2417,11 +2443,11 @@ async function connectAndWire(app) {
         channelId: state.channelId, userId: clicker, expectedSlug: state.slug, verifyMembership: true,
         cloudMcp: actionId.startsWith("cg_channel_settings_cloud_"),
       });
-      // The same check again, for a write the settings layer makes: it asks right before it
-      // stores, so a clicker who left the conversation since this page opened changes nothing.
-      const admitClicker = async () => {
+      // The same check for a write the settings layer makes, right before it stores: a clicker
+      // who left the conversation while the click was being handled changes nothing.
+      const admitClicker = settingsClickAdmission(async () => {
         await channelSettingsContext(client, { channelId: state.channelId, userId: clicker, expectedSlug: state.slug, verifyMembership: true });
-      };
+      });
       // The hash guards against replacing a view the user has already moved past. The runtime
       // dropdowns opt out: picking engine then model in quick succession makes the second click
       // carry the hash from before the first repaint, and each repaint is rebuilt from the store

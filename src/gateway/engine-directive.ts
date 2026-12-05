@@ -2,8 +2,7 @@ import { adapterFor, ENGINE_IDS, harnessOf } from "../engines/registry.js";
 import { HARNESS_IDS, isLicenseShapedId } from "../engines/license-state.js";
 import { isEngineEnabled } from "../config/settings.js";
 import { harnessSelection, selectableLicenses } from "./license-pool.js";
-import { changeSessionPin } from "./runtime-pick.ts";
-import { RUNTIME_HARNESS } from "./settings/runtime.ts";
+import { changeSessionPin, resolvedChanges } from "./runtime-pick.ts";
 import type { DoorPreserve } from "./settings/types.ts";
 import { getThreadEngine, getThreadLicensePool } from "./thread-engine.js";
 
@@ -60,10 +59,9 @@ export async function applyEngineDirective({ text, slug, threadKey, meta, actor,
   if (!skipSelection) {
     if (!await validate(picked.engine)) return { refused: true as const };
     switched = (await getThreadEngine(slug, threadKey)) !== picked.engine;
-    // The word is handed over as typed: the layer reads a harness word the way `picked` was read
-    // above (the session's own usable pin, else what the conversation runs that harness on), keeps
-    // the model and effort that still fit, stores the pin and writes its audit row.
-    await changeSessionPin({ channelId, slug, threadKey, meta, actor }, [{ key: RUNTIME_HARNESS, value: word }], { door: "command", source: "directive", preserve: KEPT });
+    // `picked` is what is stored, so the pin is the selection this call answers with; the layer
+    // keeps the model and effort that still fit, stores the pin and writes its audit row.
+    await changeSessionPin({ channelId, slug, threadKey, meta, actor }, resolvedChanges({ selection: picked }), { door: "command", source: "directive", preserve: KEPT });
   }
   return { refused: false as const, ...picked, text: task, switched };
 }
