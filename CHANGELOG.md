@@ -2,6 +2,20 @@
 
 ## 0.7.1 — in development
 
+- Activity dashboard: the Skills, Automations and Settings → API tokens pages now list Microsoft
+  Teams and Google Chat conversations too, named with their chat system. A conversation there is
+  shown only to a person whose linked account on that chat system is approved, admitted by the
+  channel's access policy and a current member; without a link, a readable member roster or a
+  connected transport nothing is shown. Inside it, what you may see and change is what that
+  linked account may, not what your Slack account may. The ROI page counts skill uses and spend
+  in the same conversations. The lists reuse a membership answer for up to a minute; opening a
+  conversation always checks it again. On the Calls page a thread a call visited on Microsoft
+  Teams or Google Chat is now a link to that thread when your linked account may still open it.
+- Operating manual: on Microsoft Teams and Google Chat the manual's index no longer lists pages
+  that are not in the agent's folder (tables, charts, canvases; the questions page too on a
+  Google Chat connection that cannot show a question form).
+- Internal: the usage ledger's task kind of an automated Teams or Google Chat turn is derived
+  from the turn's origin (today's meeting-transcript value is unchanged).
 - Questions: the agent can now ask its clarification questions as a form on Microsoft Teams and
   on Google Chat, as it already did on Slack. One card in the thread holds every question (pick
   one, pick several, or write an answer) with Submit answers and Cancel; after Submit the agent

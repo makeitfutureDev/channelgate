@@ -7,11 +7,11 @@
 import { listChannels, getChannelMeta, getChannelEntry, getUser, patchChannelMeta } from "../config/store.js";
 import { getOrgAccessGrants } from "../config/settings.js";
 import { logChannelPolicyChange } from "../config/channel-audit.js";
-import { platformOfConversation } from "../platforms/ids.js";
 import { activityChannelName } from "../slack/home-threads.js";
 import { logEvent } from "../util/logger.js";
 import { sharedSkillGrants } from "./access-grants.js";
-import { checkedChannel } from "./automations-view.js";
+import { checkedConversation } from "./automations-view.js";
+import { conversationViewers } from "./dashboard-viewers.ts";
 import { effectiveMeta } from "./effective-meta.js";
 import { ensureChannelFolder } from "./folders.js";
 import { getSkill, listProposals } from "./skills/catalog.js";
@@ -80,21 +80,26 @@ export async function pendingSkillApprovals({ channelSlug = "", channelId = "", 
   }));
 }
 
-/** Every Slack conversation the viewer may configure: "Only me", their own DM, then channels. */
-export async function skillChannels(access, userId) {
+/**
+ * Every conversation the viewer may configure: "Only me", their own DM, then channels. One on
+ * another chat system is opened by the account the viewer holds there (dashboard-viewers.ts).
+ */
+export async function skillChannels(access, userId, { viewers } = {}) {
   const rows = [];
   const waiting = pendingRows();
   const waitingFor = (entry) => waiting.filter(({ row, decidedIn }) => row.channelSlug === entry.slug || decidedIn === entry.channelId).length;
-  const entries = (await listChannels()).filter((entry) => platformOfConversation(entry.channelId) === "slack");
-  // Membership checks for private conversations are Slack calls: a few at a time.
+  const who = viewers || await conversationViewers(access, userId);
+  const entries = await listChannels();
+  // Membership checks for private conversations are chat-system calls: a few at a time.
   for (let i = 0; i < entries.length; i += 8) {
     const batch = await Promise.all(entries.slice(i, i + 8).map(async (entry) => {
-      if (!await access.allows(entry)) return null;
+      const viewer = await who.in(entry, { list: true });
+      if (!viewer) return null;
       const meta = await getChannelMeta(entry.slug);
       const dm = isDM(entry);
-      if (dm && meta?.dmUserId && meta.dmUserId !== userId) return null; // only the viewer's OWN DM
+      if (dm && meta?.dmUserId && meta.dmUserId !== viewer.userId) return null; // only the viewer's OWN DM
       const effective = effectiveMeta({ ...meta, channelId: entry.channelId });
-      const name = dm ? "Your direct messages" : `#${String(await activityChannelName(entry)).replace(/^#+/, "")}`;
+      const name = `${dm ? "Your direct messages" : `#${String(await activityChannelName(entry)).replace(/^#+/, "")}`}${who.suffix(entry)}`;
       return { channelId: entry.channelId, name, personal: dm, count: channelSkillGrants(effective).length, linked: Boolean(meta?.workspaceLink), pending: waitingFor(entry) };
     }));
     rows.push(...batch.filter(Boolean));
@@ -112,7 +117,7 @@ function sourceOf(row) {
   return "";
 }
 
-/** The rows the page renders for one conversation the viewer may open (checkedChannel). */
+/** The rows the page renders for one conversation, for the account that opened it (checkedConversation). */
 export async function channelSkillsView(access, userId, entry) {
   const stored = (await getChannelMeta(entry.slug)) || {};
   const meta = { ...effectiveMeta(stored), channelId: entry.channelId };
@@ -156,14 +161,18 @@ const refuse = (message, status = 400) => Object.assign(new Error(message), { st
  * `selected` lists the skills that should be on and directly added; locked rows (organization,
  * template) are ignored. `authorize` re-checks the session right before writing.
  */
-export async function saveSkillSelection(access, userId, channelId, selected, { authorize = async () => {} } = {}) {
+export async function saveSkillSelection(access, userId, channelId, selected, { authorize = async () => {}, viewers } = {}) {
   if (!Array.isArray(selected) || selected.length > MAX_SELECTED || !selected.every((slug) => typeof slug === "string" && slug.length <= 200)) throw refuse("Choose skills from the list.");
-  const isAdmin = access.user?.isAdmin === true;
   if (channelId === PERSONAL_SKILLS_ID) {
-    const { added, removed } = await savePersonalSkills(userId, isAdmin, selected, { authorize, via: "activity_skills" }).catch((error) => { throw error instanceof UserSettingsError ? refuse(error.message, error.status) : error; });
+    const { added, removed } = await savePersonalSkills(userId, access.user?.isAdmin === true, selected, { authorize, via: "activity_skills" }).catch((error) => { throw error instanceof UserSettingsError ? refuse(error.message, error.status) : error; });
     return { added, removed };
   }
-  const entry = await checkedChannel(access, userId, channelId);
+  // From here on the editor is the account that opened the conversation (the viewer's own on
+  // another chat system), with that account's rank.
+  const opened = await checkedConversation(access, userId, channelId, { viewers });
+  const entry = opened.entry;
+  userId = opened.userId;
+  const isAdmin = opened.access.user?.isAdmin === true;
   let meta = await getChannelMeta(entry.slug);
   if (!meta) throw refuse("This conversation isn't registered with the gateway yet.", 404);
   if (meta.workspaceLink) throw refuse("This conversation shares another conversation's setup. Change its skills there.", 409);

@@ -2,12 +2,14 @@
 // gave it (minutes saved per successful run or use, hourly rate) and what they add up to in the
 // window. Scope is the Automations board's own (automationBoard) for automations and API
 // sources; skill uses follow the same conversations — every one for an admin, otherwise only
-// those the viewer may open. Skill inputs and the default hourly rate are organization-wide, so
+// those the viewer may open, on another chat system as the account the viewer holds there
+// (dashboard-viewers.ts). Skill inputs and the default hourly rate are organization-wide, so
 // on this board only an admin sets them (a skill's own editors also set its inputs through
 // create_skill / update_skill — src/mcp/tools/skills.js).
 import { listChannels, getChannelMeta } from "../config/store.js";
 import { logEvent } from "../util/logger.js";
 import { automationBoard } from "./automations-view.js";
+import { conversationViewers } from "./dashboard-viewers.ts";
 import { getSkill } from "./skills/catalog.js";
 import { gatewaySpend } from "./usage.js";
 import { ROI_WINDOWS, roiOf, roiTotals, exactCostUsd, roiAssignments, setRoiAssignment, setDefaultRoiRate, roiMinutes, roiRate, skillUsesSince, skillUsageSlugsSince } from "./roi.js";
@@ -17,16 +19,17 @@ const SKILL_SLUG = /^[a-z0-9][a-z0-9._:-]{0,127}$/i;
 
 // The conversations (by slug) whose skill uses a non-admin viewer may count: the ones that had a
 // skill use in the window and that the viewer may open — their own DM, never someone else's.
-async function viewerSlugs(access, userId, sinceIso) {
+async function viewerSlugs(access, who, sinceIso) {
   const used = new Set(skillUsageSlugsSince(sinceIso));
   const candidates = (await listChannels()).filter((entry) => used.has(entry.slug));
-  await access.prefetch?.(candidates);
+  await access.prefetch?.(candidates.filter((entry) => who.own(entry)));
   const out = [];
   for (const entry of candidates) {
-    if (!await access.allows(entry)) continue;
+    const viewer = await who.in(entry, { list: true });
+    if (!viewer) continue;
     if (isDM(entry)) {
       const meta = await getChannelMeta(entry.slug);
-      if (meta?.dmUserId && meta.dmUserId !== userId) continue;
+      if (meta?.dmUserId && meta.dmUserId !== viewer.userId) continue;
     }
     out.push(entry.slug);
   }
@@ -36,15 +39,17 @@ async function viewerSlugs(access, userId, sinceIso) {
 const section = (items) => ({ totals: roiTotals(items.map((i) => i.roi)), items });
 const byValue = (a, b) => b.roi.valueUsd - a.roi.valueUsd || b.roi.counted - a.roi.counted || a.title.localeCompare(b.title);
 
-export async function roiOverview(access, userId, { days = 30, now = new Date(), adminConsole = false } = {}) {
-  const board = await automationBoard(access, userId, { days: ROI_WINDOWS.includes(Number(days)) ? Number(days) : 30, now, adminConsole, windows: ROI_WINDOWS });
+export async function roiOverview(access, userId, { days = 30, now = new Date(), adminConsole = false, viewers } = {}) {
   const everything = adminConsole || access.user?.isAdmin === true;
+  // One resolver for the board and for the skill and spend scope, so all three cover the same conversations.
+  const who = adminConsole ? null : viewers || await conversationViewers(access, userId);
+  const board = await automationBoard(access, userId, { days: ROI_WINDOWS.includes(Number(days)) ? Number(days) : 30, now, adminConsole, windows: ROI_WINDOWS, viewers: who || undefined });
   const row = (a) => ({ channelId: a.channelId, id: a.id, title: a.title, kind: a.kind, conversation: a.conversation, createdByName: a.createdByName, enabled: a.enabled, canEditRoi: a.canEditRoi, runs: a.stats.runs, roi: a.roi });
   const automations = board.automations.filter((a) => a.trigger !== "api").map(row).sort(byValue);
   const api = board.automations.filter((a) => a.trigger === "api").map(row).sort(byValue);
   const since = board.roi.since;
   const inputs = roiAssignments("skill");
-  const uses = skillUsesSince(since, everything ? null : await viewerSlugs(access, userId, since));
+  const uses = skillUsesSince(since, everything ? null : await viewerSlugs(access, who, since));
   const seen = new Set(uses.map((u) => u.slug));
   // A skill with inputs but no use in the window still shows: its inputs are what an admin edits.
   if (everything) for (const key of inputs.keys()) { const slug = key.slice(1); if (!seen.has(slug)) uses.push({ slug, uses: 0, people: 0, channels: 0, lastUsedAt: null }); }
@@ -63,7 +68,7 @@ export async function roiOverview(access, userId, { days = 30, now = new Date(),
   // to any item. Every automation/API run is itself in that ledger; the attributed figure is a floor
   // only for a ledger that is missing rows.
   const attributed = [...automations, ...api].reduce((n, i) => n + exactCostUsd(i.roi), 0);
-  const channelIds = everything ? null : await viewerChannelIds(access, userId, [...automations, ...api]);
+  const channelIds = everything ? null : await viewerChannelIds(access, who, [...automations, ...api]);
   const spend = gatewaySpend({ start: since, end: now.toISOString(), channelIds });
   const cost = Math.max(spend.costUsd, attributed);
   const value = worked.reduce((n, t) => n + t.valueUsd, 0) + sections.skills.totals.valueUsd;
@@ -81,15 +86,17 @@ export async function roiOverview(access, userId, { days = 30, now = new Date(),
 
 // The conversations (by id) whose spend a non-admin viewer's ROI counts: every conversation they
 // may open (their own DM only), plus the ones the automations and API sources they see run in.
-async function viewerChannelIds(access, userId, items) {
+async function viewerChannelIds(access, who, items) {
   const ids = new Set(items.map((i) => i.channelId).filter(Boolean));
   const candidates = await listChannels();
-  await access.prefetch?.(candidates);
+  await access.prefetch?.(candidates.filter((entry) => who.own(entry)));
   for (const entry of candidates) {
-    if (ids.has(entry.channelId) || !await access.allows(entry)) continue;
+    if (ids.has(entry.channelId)) continue;
+    const viewer = await who.in(entry, { list: true });
+    if (!viewer) continue;
     if (isDM(entry)) {
       const meta = await getChannelMeta(entry.slug);
-      if (meta?.dmUserId && meta.dmUserId !== userId) continue;
+      if (meta?.dmUserId && meta.dmUserId !== viewer.userId) continue;
     }
     ids.add(entry.channelId);
   }
