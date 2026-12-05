@@ -17,6 +17,8 @@ const { metaGet } = await import("../src/db/index.js");
 const { noteBotReply, sweepNudges } = await import("../src/gateway/nudges.js");
 const threads = await import("../src/gateway/platform-threads.js");
 const { platformSupports } = await import("../src/platforms/registry.js");
+// Delivered answers queue the background memory review; these fixtures are not about it.
+(await import("../src/config/settings.js")).saveSettings({ memoryReviewEvery: 0 });
 
 const log = { warn() {}, error() {}, info() {} };
 const BOT = "28:fu-bot";

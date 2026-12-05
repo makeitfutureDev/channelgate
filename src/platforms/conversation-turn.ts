@@ -8,7 +8,7 @@ import { createUsageBank } from "../gateway/usage.js";
 import { saveInboundAttachments } from "./attachments.js";
 import path from "node:path";
 import { removeRegularFileWithin } from "../gateway/safe-fs.js";
-import { hydrateFreshThread, threadContextFetcher } from "./thread-hydration.js";
+import { hydrateFreshThread, threadContextFetcher, threadExcerpt } from "./thread-hydration.js";
 import { voiceTranscriptReplies } from "../gateway/voice-transcript-replies.js";
 import { createConversationProgress } from "./conversation-progress.js";
 import { hasVoiceAttachments, type prepareVoiceAttachments } from "./voice.js";
@@ -22,12 +22,16 @@ import type { createConversationControls } from "./conversation-controls.js";
 import { armSessionLoop, recordSessionContext } from "./session-controls.ts";
 import { recordPlatformFollowupAnswer } from "../gateway/platform-followups.ts";
 import { noteBotReply } from "../gateway/nudges.js";
+import { logRunDone, logRunError, logRunStart, queueTurnMemoryReview } from "../gateway/turn-hooks.ts";
+import { isMemorySaveTool } from "../gateway/channel-memory.js";
+import { isCodeChannelMeta } from "../gateway/code-channels.js";
+import { getThreadClean } from "../gateway/thread-engine.js";
 
 type Message = ReturnType<typeof makeInbound>;
 type Posted = { messageId: string; threadKey?: string; conversationId?: string };
-type Answer = { content?: string; engine?: string; cwd?: string; engineError?: unknown; isError?: boolean; error?: unknown; loopWakeup?: unknown };
+type Answer = { content?: string; engine?: string; cwd?: string; engineError?: unknown; isError?: boolean; error?: unknown; loopWakeup?: unknown; costUSD?: unknown; durationMs?: unknown };
 type VoicePrompt = Awaited<ReturnType<typeof prepareVoiceAttachments>>;
-type Prepared = { voicePrompt: VoicePrompt; skipped: string[]; threadContext: string };
+type Prepared = { voicePrompt: VoicePrompt; skipped: string[]; threadContext: string; savedMemory: () => boolean; noteEvent: (event: { kind: string; name?: unknown }) => void };
 type Outcome = { result: Answer } | { skipped: string } | { error: unknown };
 type Lane = { signal: AbortSignal; progress: ReturnType<typeof createConversationProgress>; placeholder: Posted | null };
 type Turn = MessageTurn<undefined, Lane, Prepared, Answer, Outcome>;
@@ -59,25 +63,53 @@ type TurnOptions = {
   rememberReply: (posted: Posted) => void;
   replyMenu: (result?: Answer) => object | null;
   reply: (text: string) => Promise<unknown>;
+  // Tests replace the background memory review's queue (gateway/memory-review.js).
+  queueMemoryReview?: ((args: Record<string, unknown>) => unknown) | null;
 };
+const earlierMessages = threadExcerpt as (options: { connector: Connector; message: Message; log: Console }) => Promise<string>;
 const STEERED_TEXT = "↪️ Interrupted to answer your newer message, which runs next in this session.";
 const detail = (error: unknown) => String(error && typeof error === "object" && "message" in error ? error.message || error : error);
 
 // Teams and Google Chat share queue controls, attachment preparation and editable final replies.
 export function conversationTurn({
   connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
-  onWorking, rememberReply, replyMenu, reply,
+  onWorking, rememberReply, replyMenu, reply, queueMemoryReview,
 }: TurnOptions): Turn {
   const bankUsage = createUsageBank();
   const origin = automation ? automation.origin : `${adapter.id}_foreground`;
+  // What the run audit events of this turn are filed under (gateway/turn-hooks.ts).
+  const identity = { channelId: message.conversationId, authorId: message.userId, slug: entry.slug };
   function noteWorking(placeholder: Posted) {
     try { onWorking?.(placeholder); }
     catch (error) { log.warn?.(`[${adapter.id}] working message not recorded: ${detail(error)}`); }
   }
   // What a delivered answer starts, on every surface this turn serves. A stopped, steered,
   // deferred or duplicate answer reaches none of it.
-  async function afterDelivered(result: Answer) {
+  async function afterDelivered(result: Answer, { voicePrompt, savedMemory }: Prepared) {
     recordSessionContext(message.conversationId, sessionKey, result);
+    await logRunDone(identity, result);
+    // Background memory review, as on Slack: a reviewer pass that saves what the model did not.
+    // Fire-and-forget. Nobody typed an automated turn, so it teaches the channel nothing to keep.
+    if (!automation) {
+      try {
+        const userText = String(voicePrompt.text || "");
+        queueTurnMemoryReview({
+          ...identity,
+          client: connector,
+          threadKey: sessionKey,
+          // The notice lands where the answer did; a session root is not always a reply address.
+          noticeThreadKey: message.threadKey || "",
+          meta,
+          threadClean: Boolean(await getThreadClean(entry.slug, sessionKey)),
+          codeChannel: isCodeChannelMeta(meta),
+          replyThreadKey: message.threadKey || "",
+          userText,
+          savedInTurn: savedMemory(),
+          // The thread's earlier messages where the connector can read them, then this exchange.
+          fetchTranscript: async () => `${await earlierMessages({ connector, message, log })}${message.userName || "User"}: ${userText}\n\nAssistant:\n${result.content || ""}`,
+        }, queueMemoryReview);
+      } catch (error) { log.warn?.(`[${adapter.id}] memory review not queued: ${detail(error)}`); }
+    }
     // Native `/loop`: the harness paced itself with ScheduleWakeup/CronCreate, whose timers died
     // with this turn. Adopt that decision durably for THIS session (or clear its loop when the
     // model stopped).
@@ -170,10 +202,16 @@ export function conversationTurn({
       const threadContext = typeof fork?.replayContext === "string" ? fork.replayContext
         : await hydrateFreshThread({ connector, message, slug: entry.slug, sessionKey, log });
       signal.throwIfAborted();
-      return { voicePrompt, skipped: saved.skipped, threadContext };
+      await logRunStart(identity, { files: saved.paths.length });
+      // A turn in which the model saved memory itself needs no reviewer pass.
+      let memorySaves = 0;
+      const noteEvent = (event: { kind: string; name?: unknown }) => {
+        if (event?.kind === "tool_use" && isMemorySaveTool(event.name)) memorySaves += 1;
+      };
+      return { voicePrompt, skipped: saved.skipped, threadContext, savedMemory: () => memorySaves > 0, noteEvent };
     },
 
-    run({ voicePrompt, threadContext }, { signal, progress }) {
+    run({ voicePrompt, threadContext, noteEvent }, { signal, progress }) {
       signal.throwIfAborted();
       return run({
         channelId: message.conversationId,
@@ -191,7 +229,7 @@ export function conversationTurn({
         } : {}),
         attachments: voicePrompt.paths,
         signal,
-        ...turnReplyCallbacks(signal, { onDelta: progress.activity, onEvent: progress.event, onRuntimeResolved: progress.runtime }),
+        ...turnReplyCallbacks(signal, { onDelta: progress.activity, onEvent: (event) => { noteEvent(event); return progress.event(event); }, onRuntimeResolved: progress.runtime }),
         progressReport: false,
         // Permission escalation is bound to the authenticated surface.
         origin,
@@ -204,11 +242,14 @@ export function conversationTurn({
       try { recordPlatformThreadOutcome(message.conversationId, sessionKey, { status: signal.aborted ? "idle" : "error" }); } catch { /* Activity cannot replace the answer */ }
       log.error?.(`[${adapter.id}] run failed in ${entry.slug}: ${detail(err)}`);
       await progress.stop();
+      // A stop or a steer is not a failure: only an error the person is shown is audited as one.
+      if (!signal.aborted) await logRunError(identity, err);
       await deliver(connector, message, placeholder, wasSteered(signal) ? STEERED_TEXT : signal.aborted ? "Stopped." : `⚠️ ${detail(err)}`, rememberReply, "", replyMenu());
       return wasSteered(signal) ? { skipped: "steered" } : { error: err };
     },
 
-    async deliver(result, { voicePrompt, skipped }, { signal, progress, placeholder }) {
+    async deliver(result, prepared, { signal, progress, placeholder }) {
+      const { voicePrompt, skipped } = prepared;
       try { recordPlatformThreadOutcome(message.conversationId, sessionKey, { status: runAdmissionRefusalKind(result) || result?.engineError || result?.isError || result?.error ? "error" : "idle" }); } catch { /* best effort */ }
       let text = String(result.content || "").trim() || "_(no output)_";
       if (voicePrompt.failureNotice) text += `\n\n${voicePrompt.failureNotice}`;
@@ -234,7 +275,7 @@ export function conversationTurn({
         await deliver(connector, message, placeholder, steered ? STEERED_TEXT : "Stopped.", rememberReply, "", replyMenu());
         return { skipped: steered ? "steered" : "cancelled" };
       }
-      if (outcome === "delivered") await afterDelivered(result);
+      if (outcome === "delivered") await afterDelivered(result, prepared);
       return { result };
     },
   };

@@ -142,6 +142,47 @@ test("E2E: a 'nothing to save' review stays silent and a second review for the s
   assert.equal(client.posted.length, 0, "no notice when nothing was saved");
 });
 
+// A Teams or Google Chat turn queues the same review (gateway/turn-hooks.ts): the conversation id is
+// namespaced, the notice goes through the platform connector into the thread the answer landed in
+// (a flat chat's session root is not a reply address), and the reviewer is told which chat system.
+test("a Google Chat conversation is reviewed and told through its connector, in the answer's thread", async () => {
+  review.resetMemoryReviewState();
+  saveSettings({ agentMemory: true, memoryReviewEvery: 1, memoryReviewNotify: true });
+  const channelId = "gchat:spaces/MEMREVIEW";
+  await setUser("ana@example.com", { name: "Ana Pop", approved: true });
+  const entry = await upsertChannelEntry(channelId, { name: "mem-review-chat", type: "channel", platform: "googlechat" });
+  const meta = { channelId, name: "mem-review-chat", type: "channel", platform: "googlechat", template: "custom", engine: "claude", cleanMode: false, allowNetwork: false, memory: true };
+  await saveChannelMeta(entry.slug, meta);
+  await mkdir(effectiveWorkDir(entry.slug, meta), { recursive: true });
+  const posted = [];
+  const { googleChatAdapter } = await import("../src/platforms/googlechat.js");
+  const connector = { platform: "googlechat", capabilities: googleChatAdapter.capabilities,
+    post: async (payload) => { posted.push(payload); return { messageId: "m1", conversationId: payload.conversationId, threadKey: payload.threadKey || "" }; } };
+  let seen = null;
+  const out = await review.maybeQueueMemoryReview({
+    client: connector, channelId, slug: entry.slug, threadKey: "flat-session-root", noticeThreadKey: "spaces/MEMREVIEW/threads/T",
+    authorId: "ana@example.com", meta, resolveTarget,
+    userText: "from now on keep replies short",
+    fetchTranscript: async () => "Ana Pop: from now on keep replies short\n\nAssistant:\nUnderstood.",
+    run: async (options) => {
+      seen = options;
+      options.onEvent({ kind: "tool_use", name: "mcp__gateway__update_channel_memory" });
+      return { content: "Saved: Ana prefers short replies.", durationMs: 1, costUSD: 0, usage: {} };
+    },
+  });
+  assert.equal(out.saved, 1);
+  assert.match(seen.prompt, /reviewer for the Google Chat conversation "mem-review-chat"/);
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].conversationId, channelId);
+  assert.equal(posted[0].threadKey, "spaces/MEMREVIEW/threads/T", "the notice goes where the answer did, not to the session root");
+  assert.match(posted[0].text, /^🧠 Memory updated — Ana prefers short replies\.$/);
+  const ev = readEvents({ limit: 50 }).find((e) => e.event === "memory_review" && e.slug === entry.slug);
+  assert.equal(ev.channel, channelId);
+  assert.equal(ev.saved, 1);
+  // Slack's wording is unchanged.
+  assert.match(review.buildMemoryReviewPrompt({ snapshot: null, transcript: "x", channelName: "ops" }), /reviewer for the Slack conversation "ops"/);
+});
+
 // Egress liveness: a review is live work in its channel (the relay placeholder may swap while it
 // runs) but carries NO personal environment, so it is marked ownerless — it must neither wake the
 // author's personal grants nor pause another author's.

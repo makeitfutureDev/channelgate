@@ -18,6 +18,7 @@ import { adoptConversationName } from "../gateway/conversation-name.ts";
 import { runMessage, effectiveMeta } from "../gateway/run.js";
 import { referencedWorkspaceFiles } from "../gateway/reply-files.js";
 import { logEvent } from "../util/logger.js";
+import { logUnauthorizedMessage } from "../gateway/turn-hooks.ts";
 import { platformOr, platformSupports } from "./registry.js";
 import { deliverConversationAnswer as deliver } from "./answer-delivery.js";
 import { sessionKeyForMessage, rememberReplySession } from "./reply-sessions.js";
@@ -97,7 +98,7 @@ async function ensureUserKnown(message) {
 
 // `controls` may be shared with the surface's native controls (Teams queue cards steer the live
 // lanes they own); `queueNotice` lets a surface answer a queued message with its own controls.
-export function createIngest({ connector, log = console, run = runMessage, onCommand = null, voice = prepareVoiceAttachments, controls = createConversationControls(), queueNotice = null } = {}) {
+export function createIngest({ connector, log = console, run = runMessage, onCommand = null, voice = prepareVoiceAttachments, controls = createConversationControls(), queueNotice = null, queueMemoryReview = null } = {}) {
   const adapter = platformOr(connector?.platform);
 
   // `fork` is set only by the daemon's own fork runner (a thread fork's opening request, authored
@@ -201,10 +202,8 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
             : `Sorry ${message.userName || "there"}, ${authorizationDenialReason(meta, message.isDM)}`)
           : "⛔ This is a sudo thread. Only organization admins can send messages or run work here.",
       }).catch(() => {});
-      await logEvent(unauthorized ? "unauthorized_message" : "sudo_thread_message_rejected", {
-        channel: message.conversationId, author: message.userId, slug: entry.slug, platform: adapter.id,
-        ...(!unauthorized && { threadKey }),
-      });
+      if (unauthorized) await logUnauthorizedMessage({ channelId: message.conversationId, authorId: message.userId, slug: entry.slug }, adapter.id);
+      else await logEvent("sudo_thread_message_rejected", { channel: message.conversationId, author: message.userId, slug: entry.slug, platform: adapter.id, threadKey });
       return { skipped: reason };
     }
 
@@ -322,7 +321,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       }
       return processTurn(conversationTurn({
         connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation, onWorking,
-        rememberReply, replyMenu, reply,
+        rememberReply, replyMenu, reply, queueMemoryReview,
       }));
     }
   };

@@ -57,7 +57,7 @@ import { assertQuestionAccess } from "../gateway/question-access.js";
 import { refreshQuestionCard } from "./questions.js";
 import { clearStoppedTurn, formatStoppedTurnContext, saveStoppedTurn, takeStoppedTurn } from "../gateway/stopped-turns.js";
 import { isMemorySaveTool } from "../gateway/channel-memory.js";
-import { maybeQueueMemoryReview } from "../gateway/memory-review.js";
+import { logRunDone, logRunError, logRunStart, logUnauthorizedMessage, queueTurnMemoryReview } from "../gateway/turn-hooks.ts";
 import { maybeDiagnoseRunError } from "../gateway/diagnosis.js";
 import { composeVoicePrompt, isAudioFile, resolveAudioTranscripts } from "../gateway/transcribe.js";
 import { postVoiceTranscripts } from "./voice-transcripts.js";
@@ -761,6 +761,8 @@ export async function processMessageEvent(event, client, options = {}) {
       denied: async (reason) => {
         if (reason === "unauthorized") {
           console.log(`[slack] access denied for author ${event.user} in ${entry.slug} — ignoring`);
+          // The same audit event a refused Teams or Google Chat message leaves (platforms/ingest.js).
+          await logUnauthorizedMessage({ channelId: event.channel, authorId: event.user, slug: entry.slug }, "slack");
           // In a channel, the refusal also asks the channel's admins/managers to let this person in
           // (one durable card per person per channel). A DM stays governed by user approval.
           const asked = isDM ? {} : await requestChannelAccess({
@@ -1690,13 +1692,7 @@ const slackMessages = {
     // downloads nothing, and the audit feed must not claim otherwise. `carried` keeps that
     // difference visible — how many of the event's files were carried in from the root.
     const carriedFromRoot = files.filter((f) => f?.carriedFrom === "root").length;
-    await logEvent("run_start", {
-      channel: event.channel,
-      author: event.user,
-      slug: entry.slug,
-      files: wantedFiles.length,
-      ...(carriedFromRoot ? { carried: carriedFromRoot } : {}),
-    });
+    await logRunStart({ channelId: event.channel, authorId: event.user, slug: entry.slug }, { files: wantedFiles.length, carried: carriedFromRoot });
     // Agent UX: title each NEW DM/agent thread from its first message so the Messages-tab timeline
     // reads well. Only on the thread's root turn (no thread_ts) and only in a DM — the agent
     // surface is the bot's DM; setTitle no-ops elsewhere anyway.
@@ -1917,7 +1913,7 @@ const slackMessages = {
             authorId: event.user,
           });
           markTerminal();
-          await logEvent("run_error", { channel: event.channel, author: event.user, slug: entry.slug, error: err.message, ...runFailureDiagnostics(err) });
+          await logRunError({ channelId: event.channel, authorId: event.user, slug: entry.slug }, err);
           // Self-diagnosis (Settings → errorDiagnosisChannel): open a thread in the dev channel
           // asking Claude to root-cause this failure. Fire-and-forget — it must never delay or
           // fail the error path; the module itself rate-limits and refuses recursion.
@@ -2177,30 +2173,25 @@ const slackMessages = {
     // as the footer), never the run's summed input.
     const ctxUsage = contextUsageFor(result);
     if (ctxUsage.tokens) lastCtx.set(runKey, { input: ctxUsage.tokens, pct: ctxUsage.percent, window: ctxUsage.window, model: result.model || "" });
-    await logEvent("run_done", {
-      channel: event.channel,
-      author: event.user,
-      slug: entry.slug,
-      costUSD: result.costUSD,
-      durationMs: result.durationMs,
-    });
+    await logRunDone({ channelId: event.channel, authorId: event.user, slug: entry.slug }, result);
     // The bot just answered → track this thread against the requester's personal nudge setting.
     noteBotReply(event.channel, entry.slug, threadKey, event.user);
     // ...and against the follow-up digest: the bot's own post is dropped by Bolt's ignoreSelf
     // before the passive observer sees it, so record "the AI spoke last" here, at delivery.
     if (replyTs) recordGatewayReply({ channelId: event.channel, slug: entry.slug, channelName: entry.name, threadTs: replyTs, botUserId, isDM: Boolean(meta.isDM) || entry.type === "mpim" || entry.type === "im" });
-    // Background memory review (gateway/memory-review.js): after the answer is delivered, decide
+    // Background memory review (gateway/turn-hooks.ts): after the answer is delivered, decide
     // whether this thread deserves a reviewer pass that saves what the model itself did not.
     // Fire-and-forget — it must never delay or fail the turn; the module rate-limits itself.
-    if (!codeChannel || replyTs) maybeQueueMemoryReview({
+    queueTurnMemoryReview({
       client,
       channelId: event.channel,
       slug: entry.slug,
       threadKey,
       authorId: event.user,
-      // A /clean thread runs with channel-cleanMode semantics (run.js resolves it the same way) —
-      // clean = memory off, so it must not be reviewed either.
-      meta: threadClean ? { ...meta, cleanMode: true } : meta,
+      meta,
+      threadClean,
+      codeChannel,
+      replyThreadKey: replyTs || "",
       userText: promptForClaude,
       savedInTurn: savedMemory(),
       fetchTranscript: () => fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: Number.MAX_SAFE_INTEGER, botUserId, raw: true }),
