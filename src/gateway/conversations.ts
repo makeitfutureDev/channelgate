@@ -35,6 +35,8 @@ import { isForceStopping } from "./shutdown.js";
 import { runQueue } from "./thread-turn-owner.ts";
 import { deliverTurnAnswer } from "./turn-answer.ts";
 import { turnReplyCallbacks } from "./turn-replies.ts";
+import type { DelegatedOrigin } from "./origins.ts";
+import type { TurnRequest } from "./turn-request.ts";
 import { recordUsage } from "./usage.js";
 
 export const INITIAL_CONVERSATIONS = 8;
@@ -89,7 +91,7 @@ type Reservation = { handle: any; acquired: Promise<unknown> };
 type Surface = ReturnType<typeof conversationSurface>;
 type Posted = { messageId?: string; threadKey?: string; conversationId?: string } | null | undefined;
 type Deps = {
-  runner: (args: Record<string, unknown>) => Promise<any>; queue: typeof runQueue;
+  runner: (args: TurnRequest) => Promise<any>; queue: typeof runQueue;
   record: (row: Record<string, unknown>) => Promise<unknown>;
   post: (client: unknown, message: { conversationId: string; threadKey?: string; text: string; persona?: Persona | null }) => Promise<Posted>;
   loadEntry: (channelId: string) => Promise<any>; loadUser: (userId: string) => Promise<any>; channels: () => Promise<any[]>; now: () => number;
@@ -504,7 +506,9 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
           channelId, authorId: userId, workspaceId: person.workspaceId || "", threadKey,
           text: typeof request.text === "function" ? request.text() : request.text,
           ...(request.overrides ? { overrides: request.overrides } : {}),
-          origin: request.origin, signal: controller.signal, progressReport: Boolean(status),
+          // A delegated origin by construction: reserve() admitted the request through
+          // reserveDelegatedTurn, which refuses every other one, and runMessage checks it again.
+          origin: request.origin as DelegatedOrigin, signal: controller.signal, progressReport: Boolean(status),
           ...turnReplyCallbacks(controller.signal, {
             onDelta: status?.onDelta, onRuntimeResolved: status?.onRuntimeResolved,
             onEvent: (event) => { hooks.onEvent?.(event); return status?.onEvent?.(event); },
