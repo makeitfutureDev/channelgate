@@ -2,6 +2,24 @@
 
 ## 0.7.1 — in development
 
+- The agent is offered only the gateway tools the person it is working for can use, on Slack,
+  Microsoft Teams and Google Chat and with Claude Code and Codex. The 27 tools only an
+  organization admin can run (restart and update the gateway, the license key, the working
+  folder, network, admin mode, skill sources and organization skills, the operating manual) and
+  the 8 only a conversation's managers can run (its MCP servers, Bash, Auto, VPN, agent profile,
+  skill publishing) are no longer listed for anyone else: a member's turn sees 35 fewer tools
+  (on Slack 101 instead of 136), a manager's 27 fewer, an admin's the same as before. Asked for
+  one of them by a member, the agent now says it needs an admin (or a manager) instead of
+  calling the tool and relaying its refusal. Nothing about who MAY do what changed: every tool's
+  own check and the approval gate are untouched, and a tool that is not listed still refuses in
+  words when called by name. A person promoted or demoted gets the matching list on their next
+  message (an open SSH session: when its harness is started again). What members can ask for
+  is unchanged too: a skill or template request is still filed with `propose_skill_change`.
+  Operators with a live override of the manual's `SKILL.md`: merge the two reworded routing
+  rows and the new "lists only the tools the requester may use" paragraph, or reset the file.
+  Internal: one audience declaration beside each of the 150 registrations
+  (`src/mcp/tool-audience.ts`); a registration without one throws. No tool was renamed, merged
+  or removed.
 - Internal (no behavior change): the chat systems and the web layer no longer prepare SQL. The
   74 statements in 17 files under `src/slack/`, `src/platforms/msteams/`,
   `src/platforms/googlechat/` and `src/web/` moved, text and order unchanged, behind store

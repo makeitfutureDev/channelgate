@@ -217,8 +217,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   person's OWN direct message working with that person's conversations (`list_my_conversations`,
   `read_my_conversation`, `send_to_my_conversation`, `mark_my_conversation_done`). The tools
   carry only the verified run identity over the `conversations` daemon IPC; the daemon handler
-  decides — the turn must be in a direct message whose stored owner (`meta.dmUserId`) is the
-  author, on any chat system — and then calls the conversation service. A request is a durable delegated turn with
+  decides — in a direct message its stored owner (`meta.dmUserId`) must be the author, and the
+  scope is everything of theirs; in a channel thread the author must be allowed there, and the
+  scope is that channel's threads; on any chat system — and then calls the conversation service. A request is a durable delegated turn with
   origin `dm_request` (a user principal, interactive, never escalatable), sent without a
   confirmation card because the person's own message in their direct message is the approval,
   authored by them, and reported back into the direct message thread (`reportDelegatedResult`).
@@ -374,7 +375,15 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   digested into the `cg.image.bundle` label — never the checkout.
 - `src/mcp/` — `gateway-server.js` is a thin assembler over `tools/` (`background`,
   `channel-admin`, `license`, `schedules`, `skills`, `slack-native`, `tokens`, `workspace-read`),
-  each registering its tools behind the verified capability; `socket-server.js` serves it on the
+  each registering its tools behind the verified capability. Every registration declares WHO the
+  tool is listed for — `server.registerTool("name", audience("admin", {…}), handler)`
+  (`tool-audience.ts`: `always`, `everyone`, `manager`, `admin`, `dm-owner`) — and the server
+  answers `tools/list` with the tools the caller belongs to, read from `ctx.requireAdmin` /
+  `ctx.requireManage` when the list is asked for (`toolAudienceFacts`). The audience is derived
+  from what the handler and the control-plane gate already enforce and replaces neither: a tool
+  that is not listed stays registered and refuses in its own words when called by name. A
+  registration without an audience throws; `GATEWAY_TOOL_NAMES` (the settings allow list) stays
+  the full list. `socket-server.js` serves it on the
   daemon side over `~/.channelgate/run/mcp.sock` (bind-mounted read-only at `/run/channelgate`, no
   DB mount, no port), `socket-bridge.js` is the container-side stdio↔socket pipe copied into the
   image verbatim, `secret-env-bridge.js` launches credentialed stdio MCPs from a 0600 bundle so a

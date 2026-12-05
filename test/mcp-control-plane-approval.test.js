@@ -1155,7 +1155,8 @@ test("the approved-result wrapper preserves mixed content, structured data, meta
   });
   // The public-link card is the one gated call still answered inline (the model needs the URL).
   const { z } = await import("zod");
-  server.registerTool("create_public_file_link", { inputSchema: { path: z.string(), purpose: z.string(), minutes: z.number() } }, async () => original);
+  const { audience } = await import("../src/mcp/tool-audience.ts");
+  server.registerTool("create_public_file_link", audience("everyone", { inputSchema: { path: z.string(), purpose: z.string(), minutes: z.number() } }), async () => original);
   const client = new Client({ name: "receipt-contract", version: "1" }, { capabilities: {} });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   try {

@@ -13,6 +13,7 @@ import { daemonTimeZone, isUtcZone, zonedStamp } from "../../util/timezone.js";
 import { getScheduleMinIntervalMinutes, getScheduleMaxPerChannel } from "../../config/settings.js";
 import { roiMinutes, roiRate, ROI_MAX_MINUTES, ROI_MAX_RATE } from "../../gateway/roi.js";
 import { nameConversationMentions } from "../../platforms/automation-mentions.ts";
+import { audience } from "../tool-audience.ts";
 
 // Every schedule time in this file is the DAEMON's wall clock (the scheduler tick evaluates crons
 // against it). The zone has to travel WITH the time or it gets relabelled on the way to the user:
@@ -44,7 +45,7 @@ export function register(server, ctx) {
   // ── Scheduling (any allowed user) ──────────────────────────────────────────────
   server.registerTool(
     "create_schedule",
-    {
+    audience("everyone", {
       description:
         "Schedule a task in THIS channel — either RECURRING (cron) or ONE-TIME (run once, then it " +
         "auto-deletes). For a fixed interval, pass `interval_days` (1–365; first run after that many days). " +
@@ -104,7 +105,7 @@ export function register(server, ctx) {
         ack_escalate_minutes: z.number().optional(),
         ack_dm_minutes: z.number().optional(),
       },
-    },
+    }),
     async ({ execution_visibility, result_policy, failure_notify, sudo, delivery_thread, cron, interval_days, in_minutes, run_at, prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, notify, notify_user, delivery, match_prefix, kind, ack, ack_escalate_minutes, ack_dm_minutes }) => {
       if (!channelId) return text("No channel context — cannot schedule here.");
       // A raw provider mention token saved here would be replayed verbatim by the run and posted
@@ -185,7 +186,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "list_schedules",
-    { description: "List the scheduled tasks in this channel, with read-time next-run previews in the gateway timezone. Pass id to read one task's complete prompt and configuration before updating it; nextRun (UTC ISO) and nextRunLocal are derived, not stored. Disabled or unresolvable schedules have null previews; one-time/interval previews retain the stored due time, including overdue times. A preview is not a delivery guarantee.", inputSchema: { id: z.string().optional() } },
+    audience("everyone", { description: "List the scheduled tasks in this channel, with read-time next-run previews in the gateway timezone. Pass id to read one task's complete prompt and configuration before updating it; nextRun (UTC ISO) and nextRunLocal are derived, not stored. Disabled or unresolvable schedules have null previews; one-time/interval previews retain the stored due time, including overdue times. A preview is not a delivery guarantee.", inputSchema: { id: z.string().optional() } }),
     async ({ id } = {}) => {
       const list = listForChannel(channelId);
       const now = new Date();
@@ -211,10 +212,10 @@ export function register(server, ctx) {
   );
 
 
-  server.registerTool("get_schedule_runs", {
+  server.registerTool("get_schedule_runs", audience("everyone", {
     description: "Read this channel's automation health history and logs (including deleted/one-time schedules). Engine facts and agent-reported task/connection outcomes are separate. Operational history is retained for 90 days; structured costs follow the plan cost-history window. No historical backfill.",
     inputSchema: { schedule_id: z.string().optional(), run_id: z.string().optional(), limit: z.number().int().min(1).max(100).optional(), before: z.string().optional() },
-  }, async ({ schedule_id, run_id, limit, before }) => {
+  }), async ({ schedule_id, run_id, limit, before }) => {
     if (!channelId) return text("No channel context.");
     const historyStart = costHistoryStart();
     // HTTP API runs share this ledger but keep their own visibility rule: an organization
@@ -231,11 +232,11 @@ export function register(server, ctx) {
     return text(JSON.stringify({ summary: scheduleRunSummary(schedule_id, channelId, historyStart, { scheduledOnly }), runs: listScheduleRuns({ scheduleId: schedule_id, channelId, limit, before, scheduledOnly }).map((run) => visibleScheduleRun(run, historyStart)) }));
   });
 
-  server.registerTool("update_schedule", {
+  server.registerTool("update_schedule", audience("everyone", {
     description: "Update an existing task in THIS channel. To change its instructions, first read list_schedules with id, then pass the complete replacement prompt and expected_prompt (the exact old prompt); preserve unrelated instructions. Prompt/title/success_criteria changes require the creator or a gateway admin and apply to future fires. Never delete/recreate the task to edit its prompt. Visibility, result filtering, error notifications and delivery can also be changed. roi_minutes_saved / roi_hourly_rate set the ROI inputs (creator or admin; 0 clears). sudo:true opts an admin-owned ordinary task into gateway-host execution with permission bypass and an admin approval; sudo:false returns it to the container. Sudo configuration and edits require an admin. Supply expected_prompt for every edit that leaves sudo enabled. Sessions remain fresh per fire.",
     inputSchema: { id: z.string(), prompt: z.string().optional(), expected_prompt: z.string().optional(), description: z.string().optional(), success_criteria: z.string().max(2000).optional(), roi_minutes_saved: z.number().min(0).max(ROI_MAX_MINUTES).optional(), roi_hourly_rate: z.number().min(0).max(ROI_MAX_RATE).optional(), execution_visibility: z.enum(["visible", "silent"]).optional(), result_policy: z.enum(["always", "on-result", "on-failure"]).optional(), failure_notify: z.boolean().optional(),
       delivery: z.enum(["standard", "daily-thread", "channel", "dm-on-match", "thread"]).optional(), delivery_thread: z.string().optional(), sudo: z.boolean().optional() },
-  }, async ({ id, prompt, expected_prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, ...options }) => {
+  }), async ({ id, prompt, expected_prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, ...options }) => {
     const current = listForChannel(channelId).find((s) => s.id === id);
     if (!channelId || !current) return text("No schedule in this channel.");
     const editingSudo = current.sudo === true || options.sudo !== undefined;
@@ -274,7 +275,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "delete_schedule",
-    { description: "Delete a scheduled task in this channel by its id.", inputSchema: { id: z.string() } },
+    audience("everyone", { description: "Delete a scheduled task in this channel by its id.", inputSchema: { id: z.string() } }),
     async ({ id }) => {
       const ok = deleteSchedule(id, channelId);
       return text(ok ? `🗑️ Deleted schedule ${id}.` : `No schedule ${id} in this channel.`);

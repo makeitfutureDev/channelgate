@@ -64,6 +64,10 @@ import { prepareThreadForkApproval, describeThreadForks } from "../gateway/threa
 import { prepareInstructionApproval } from "../gateway/instruction-approvals.js";
 import { buildControlPlaneAction, describeControlPlaneTier } from "../gateway/control-plane-approvals.js";
 import { CREDENTIAL_NOTICE_IPC } from "../gateway/credential-tools.ts";
+import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { ownsDirectMessage } from "../gateway/modes.js";
+import { NO_STANDING, audienceOf, audienceStamp, offeredTo } from "./tool-audience.ts";
+import { logEvent } from "../util/logger.js";
 
 export const text = (t) => ({ content: [{ type: "text", text: t }] });
 
@@ -576,11 +580,24 @@ export const DM_ASK_ROUTING = "Reaching another channel: in the person's OWN dir
   + "(agent mail, approval card) is only for an answer YOUR task needs or an explicit \"check with the agent in #sales and tell me\". "
   + "From a channel thread, another channel is reached only with send_agent_message.";
 
+/**
+ * What a missing tool means, where a deferring engine reads it. The list is the requester's own
+ * (./tool-audience.ts): without this a member's "restart the gateway" ends in "no such tool",
+ * with it in "that needs an admin". The first sentence ends inside the namespace-line window. What
+ * it rules out is working around a rank, never asking: a member's request path (the skill
+ * proposal) is listed for everyone and is named, so the rule cannot be read as forbidding it.
+ */
+export const LISTED_FOR_REQUESTER = "Only tools this requester may use are listed. A tool for organization admins or for this conversation's managers "
+  + "is listed for them alone: when one is absent, say who can ask for it; do not call it anyway or work around the rank with a shell command. "
+  + "A request path that is listed still applies: propose_skill_change files a skill or template request for an admin to decide.";
+
 export function gatewayServerInstructions(ctx) {
   const full = ctx.toolset === "full";
   const parts = ["ChannelGate control plane."];
   if (ctx.progressReport && full) parts.push("`report_progress` (live progress plan) is available this turn.");
   parts.push("Tools here may be deferred: search this namespace by name before calling one unavailable.");
+  // The two toolsets that register admin and manager tools.
+  if (full || ctx.toolset === SSH_TOOLSET) parts.push(LISTED_FOR_REQUESTER);
   if (full) {
     parts.push("Also: Slack/Teams posting, schedules, background work, approvals, memory, settings, skills.");
     // Claude Code defers these tools: before a ToolSearch it sees only their NAMES, so the routing
@@ -594,6 +611,55 @@ export function gatewayServerInstructions(ctx) {
   return parts.join(" ");
 }
 
+// ── Who is offered which tool ─────────────────────────────────────────────────────────────────
+// `tools/list` answers with the tools the CALLER can use; each tool declares its audience next to
+// its registration (./tool-audience.ts). The facts are read when a client asks for the list, from
+// the same live sources a handler and the gate read at a call — ctx.requireAdmin, ctx.requireManage
+// and the stored conversation — never from a claim: a capability names its author, not the
+// author's rank. The run API principal therefore ranks here exactly as it does at a call, and an
+// agent principal has no standing. A caller whose standing cannot be read is offered what everyone
+// is offered and nothing more — after one more try, and on the record (`tool_listing_no_standing`):
+// a warm engine process keeps the list it read when it connected, so an admin whose one read
+// failed would otherwise be told, with nothing to show why, that an admin tool is not theirs
+// until that process is retired. `at` says which read fell back: the list or the warm stamp.
+async function readAudienceFacts(ctx) {
+  const [admin, manager, meta] = await Promise.all([ctx.requireAdmin(), ctx.requireManage(), ctx.loadMeta()]);
+  return {
+    admin: admin === true,
+    manager: manager === true,
+    dmOwner: ctx.principalTrusted === true && ownsDirectMessage(meta, ctx.createdBy),
+  };
+}
+
+export async function toolAudienceFacts(ctx, at = "list") {
+  let failure;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await readAudienceFacts(ctx);
+    } catch (error) {
+      failure = error;
+    }
+  }
+  // Ids and the reason only; logEvent never throws.
+  await logEvent("tool_listing_no_standing", {
+    channel: ctx?.channelId, slug: ctx?.slug, author: ctx?.createdBy, at, error: String(failure?.message || failure).slice(0, 200),
+  });
+  return NO_STANDING;
+}
+
+/**
+ * The listing stamp of the run whose capability carries these claims: one short value that changes
+ * exactly when that author's tool list would. A warm engine process keeps the list it read when it
+ * connected, so the stamp is part of the warm pool's fingerprint (gateway/run-engine-mcp.js).
+ */
+export async function toolAudienceStampFor(claims) {
+  try {
+    return audienceStamp(await toolAudienceFacts(ctxFromClaims(claims), "stamp"));
+  } catch {
+    return audienceStamp(NO_STANDING);
+  }
+}
+
 /**
  * The shared factory. One McpServer per run (host) or per socket connection (container), with the
  * capability chokepoint and the control-plane approval gate wrapped around every registration.
@@ -601,6 +667,25 @@ export function gatewayServerInstructions(ctx) {
 export function createGatewayMcpServer(ctx) {
   const server = new McpServer({ name: "channelgate", version: "1.0.0" }, { instructions: gatewayServerInstructions(ctx) });
   const CONTROL_PLANE = buildControlPlane(ctx);
+
+  // Listing by audience. The SDK installs its own `tools/list` handler at the first registration;
+  // it is wrapped as it is installed, so the answer keeps the SDK's exact shape and only loses the
+  // tools this caller is not offered. Nothing else changes: a tool that is not listed is still
+  // registered, so a call by name reaches the chokepoint, the gate and the handler below and is
+  // refused there in their own words ("Only admins can …"). Hiding is never the authorization.
+  const audiences = new Map();
+  server.toolAudiences = audiences;
+  let listingByAudience = false;
+  const protocol = server.server;
+  const setRequestHandler = protocol.setRequestHandler.bind(protocol);
+  protocol.setRequestHandler = (schema, handler) => {
+    if (schema !== ListToolsRequestSchema) return setRequestHandler(schema, handler);
+    listingByAudience = true;
+    return setRequestHandler(schema, async (request, extra) => {
+      const [listed, facts] = await Promise.all([handler(request, extra), toolAudienceFacts(ctx)]);
+      return { ...listed, tools: listed.tools.filter((tool) => offeredTo(audiences.get(tool.name), facts)) };
+    });
+  };
 
   async function passesAuthzPrecheck(authz) {
     if (authz === "worker") return ctx.principalTrusted && isChannelWorker(ctx.channelId, ctx.slug, ctx.createdBy);
@@ -651,6 +736,11 @@ export function createGatewayMcpServer(ctx) {
     return { ok: result?.isError !== true, text: message };
   };
   server.registerTool = (name, def, handler) => {
+    // No default: a tool that is listed for everyone by omission is how a new admin tool would
+    // end up offered to members again.
+    const who = audienceOf(def);
+    if (!who) throw new Error(`gateway tool "${name}" declares no audience: wrap its definition in audience(…) (src/mcp/tool-audience.ts)`);
+    audiences.set(name, who);
     const gate = CONTROL_PLANE.get(name);
     rawHandlers.set(name, handler);
     return realRegisterTool(name, def, async (args, extra) => {
@@ -792,6 +882,9 @@ export function createGatewayMcpServer(ctx) {
   } else {
     registerMemoryTool(server, ctx);
   }
+  // Fail closed if an SDK change ever installs the listing some other way: every tool listed for
+  // every caller must be a failed start, never a silent return to the old surface.
+  if (!listingByAudience) throw new Error("the gateway tool listing is not filtered by audience");
   return server;
 }
 

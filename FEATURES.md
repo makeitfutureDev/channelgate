@@ -1,5 +1,114 @@
 # ChannelGate — Features
 
+## The gateway lists only the tools the caller can use (0.7.1, 2026-12-05)
+
+The gateway's control server registers 147 tools. Until now it listed every one of them to every
+run, so a member's agent was offered some thirty tools that could only refuse that member, and
+the model had to learn the rule by calling them. Step 1 of the tool cleanup: the list a run gets
+is the list its requester can use. No tool was renamed, merged or removed.
+
+- **One audience per tool, declared beside its registration.**
+  `server.registerTool("restart_gateway", audience("admin", {…}), handler)`
+  (`src/mcp/tool-audience.ts`). The audiences are `always` (never hidden: the harness or the
+  daemon calls the tool by name — `permission_prompt`, `report_progress`), `everyone` (anyone the
+  conversation admits; rank, where it matters, is decided per call), `manager` (the
+  conversation's managers, `ctx.requireManage`), `admin` (organization admins,
+  `ctx.requireAdmin`) and `dm-owner` (the owner of a direct message, in it). A registration
+  without an audience throws when the server is built.
+- **The audience is derived, never chosen.** It is the set of callers the tool's handler and its
+  control-plane gate entry do not refuse for who they are. A fixed `admin` tier in the gate is
+  the `admin` audience (25 tools) and a fixed `manage` tier the `manager` audience (8); two
+  read-only tools with no gate entry are `admin` because their handler's first line is the admin
+  check (`list_folders`, `list_skill_sources`). A tool whose tier depends on the call stays
+  listed for everyone: `create_schedule` (admin only with `sudo`), `set_secret` (admin only for
+  the organization's), `decide_skill_proposal` (a channel decides edits of its own skill).
+  - admin (27): `set_channel_admin_mode`, `set_channel_network`,
+    `set_channel_approved_harnesses`, `set_channel_workdir`, `clear_channel_workdir`,
+    `add_channel_folder`, `remove_channel_folder`, `list_folders`, `set_channel_drive_folder`,
+    `clear_channel_drive_folder`, `update_gateway`, `restart_gateway`, `update_gateway_guide`,
+    `reset_gateway_guide`, `update_skill_template`, `set_skill_scope`, `add_org_skills`,
+    `remove_org_skills`, `set_skill_governance`, `list_skill_sources`, `add_skill_source`,
+    `set_skill_source`, `remove_skill_source`, `set_skill_excluded`, `sync_skill_sources`,
+    `set_license_key`, `clear_license_key`;
+  - manager (8): `add_channel_mcps`, `remove_channel_mcps`, `set_channel_bash`,
+    `set_channel_auto_mode`, `set_channel_skill_swap`, `set_channel_vpn`,
+    `set_channel_agent_profile`, `publish_skill`;
+  - dm-owner (0): no shipped tool. The four own-conversation tools (`list_my_conversations`,
+    `read_my_conversation`, `send_to_my_conversation`, `mark_my_conversation_done`) also serve a
+    thread of a channel, scoped to that channel (`src/gateway/dm-conversations.ts`), so hiding
+    them outside a direct message would remove something that works. They are `everyone`.
+- **Listing is not authorization.** Only the `tools/list` answer is filtered. Every tool stays
+  registered, and a call by name runs the same capability check, gate and handler as before:
+  "🚫 Only admins can run `restart_gateway`. Nothing was changed.", "🚫 Only this channel's
+  managers (or an admin) can run `set_channel_auto_mode`. Nothing was changed.", "Only admins can
+  browse the host filesystem." No handler and
+  no gate entry was changed, and nothing reads an audience to decide a call. A saved approval is
+  still applied through its tool when the requester is no longer offered it (the handler's own
+  refusal answers a requester demoted before the click).
+- **Whose facts.** The caller's standing is read from the same live sources the handlers read
+  (`ctx.requireAdmin`, `ctx.requireManage`, the conversation's stored record), each time the
+  list is asked for; the capability carries no rank and none is trusted from it. A caller whose
+  standing cannot be read is offered what everyone is offered: the read is tried once more
+  first, and the fallback is recorded as a `tool_listing_no_standing` event (conversation,
+  author, which read fell back — the list or the warm stamp — and the reason), so an admin who
+  is told an admin tool is not theirs can be traced to it. A run the handlers treat as the
+  run API's admin principal is listed as one, exactly as it is served.
+- **A connection never outlives the standing its list was read for.**
+  - cold Claude Code (`claude -p`) and Codex (`codex exec`): one process and one connection per
+    turn, so the list is read for that turn's author;
+  - container socket bridge: one server per socket connection, built from the signed capability
+    of the turn that opened it; the author is fixed for the connection and the facts are read
+    when the engine lists;
+  - warm Claude Code process: reused across turns of one thread only while its fingerprint is
+    unchanged. The fingerprint already carried the author, so a member never inherits a process
+    launched for an admin; it now also carries the author's standing (`toolAudience`, from
+    `toolAudienceStampFor`), so a person promoted or demoted gets a new process, and with it the
+    matching list, on their next message. This is the smallest correct option: the alternative,
+    a `tools/list_changed` notification, would need a standing watcher per open connection and a
+    harness that re-lists mid-turn;
+  - SSH session: the developer's own harness process holds the connection for as long as it
+    runs. Its list is read when the harness asks, so a change of rank shows when the harness is
+    started again. The handlers refuse a demoted person in the meantime.
+- **What the agent is told.** The server instructions of the full and SSH tool sets say that
+  only the requester's tools are listed and that the answer to a missing admin or manager tool
+  is who can ask for it, without calling it anyway or working around the rank with a shell
+  command. The rule forbids a way AROUND the rank, never asking: the request path members have
+  for the hidden skill and template tools (`propose_skill_change`, listed for everyone) is
+  named in the same sentence, so "add this skill to the Sales template" from a member is still
+  filed as a proposal an admin decides. The operating manual (`gateway-usage`) is one manual
+  for every role: it states the rule once in the overview and in
+  `references/administration.md`, and every passage that names an admin or manager tool says
+  whose it is (a test reads every page). The manual change is in the shipped default files; a
+  gateway with a live override of `SKILL.md` keeps its own text until an admin merges the new
+  rows and paragraph in or resets the file (TEST-PLAN setup).
+- **The settings allow list is unchanged.** `GATEWAY_TOOL_NAMES` and the generated
+  `.claude/settings.json` still name every tool: the file is per channel, not per person, and
+  naming a tool a caller is not offered admits nothing.
+
+Measured, built with the two calls the daemon makes for a connection and read over an in-memory
+MCP connection (test fixture: no live Teams or Google Chat connector, email accounts off, the
+progress plan on; "before" is every registered tool, which is what the list used to return):
+
+| Caller | Slack | Microsoft Teams | Google Chat |
+| --- | --- | --- | --- |
+| Admin in a channel | 136 → 136 | 121 → 121 | 123 → 123 |
+| Manager in a channel | 136 → 109 | 121 → 94 | 123 → 96 |
+| Member in a channel | 136 → 101 | 121 → 86 | 123 → 88 |
+| Member in their own direct message | 136 → 101 | 121 → 86 | 123 → 88 |
+| SSH session, admin | 124 → 124 | 109 → 109 | 112 → 112 |
+| SSH session, member | 124 → 89 | 109 → 74 | 112 → 77 |
+| Agent message (reduced set) | 20 → 20 | 8 → 8 | 8 → 8 |
+| Memory review (reduced set) | 1 → 1 | 1 → 1 | 1 → 1 |
+
+Platform scope: the listing is the shared core's, the same on Slack, Microsoft Teams and Google
+Chat. Harness scope: Claude Code and Codex both read the list from the server, so both get the
+caller's list. Limits, recorded: a member in their own direct message is offered the same list
+as in a channel (no shipped tool is for the owner of a direct message alone); tools that act for
+a verified person (`set_my_*`, own skills, own tokens) are still listed for a run API turn,
+which their handlers refuse; the code-channel tools are still listed in a direct message; an
+open SSH session keeps its list until its harness is started again.
+→ TEST-PLAN: The gateway lists only the tools the caller can use (2026-12-05).
+
 ## One kind of user: no channel guests, no "everyone" channels, an admin's card to approve a person (0.7.1, 2026-12-05)
 
 There are organization **admins** and **approved users**, and nobody else talks to the agent, in

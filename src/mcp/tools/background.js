@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { progressReportInputSchema } from "../../engines/progress-report.js";
 import { requestedToolName } from "../../gateway/direct-permission-requests.ts";
+import { audience } from "../tool-audience.ts";
 
 export function register(server, ctx) {
   const { channelId, slug, createdBy, threadKey, admissionThreadKey = threadKey, text, daemon } = ctx;
@@ -16,7 +17,7 @@ export function register(server, ctx) {
   // you in this same thread (your session resumes with full context) to continue automatically.
   server.registerTool(
     "run_in_background",
-    {
+    audience("everyone", {
       description:
         "Run a long-running shell COMMAND in the background and CONTINUE AUTOMATICALLY when it finishes. " +
         "The gateway daemon owns the job (not your turn), so you MUST end your turn right after calling " +
@@ -34,7 +35,7 @@ export function register(server, ctx) {
         "run_agent_in_background is the alternative when the work can run as a normal confined agent (every mode). " +
         "In either case, STOP and end your turn.",
       inputSchema: { command: z.string(), label: z.string().optional() },
-    },
+    }),
     async ({ command, label }) => {
       if (!channelId) return text("No channel context — can't run a background job here.");
       if (!daemon.available("background")) return text("Background jobs are unavailable right now.");
@@ -65,7 +66,7 @@ export function register(server, ctx) {
   // channel's folder and posts the self-contained agent report directly when it finishes.
   server.registerTool(
     "run_agent_in_background",
-    {
+    audience("everyone", {
       description:
         "Launch a BACKGROUND AGENT: the gateway daemon runs a separate engine session (Claude or Codex, " +
         "same channel folder/lockdown/mode) on the given TASK and POSTS ITS FINAL REPORT DIRECTLY into " +
@@ -88,7 +89,7 @@ export function register(server, ctx) {
         engine: z.string().optional().describe("Run the agent on this engine (e.g. \"claude\", \"codex\") instead of the conversation's"),
         model: z.string().optional().describe("Run the agent with this model (must belong to the chosen/current engine)"),
       },
-    },
+    }),
     async ({ task, label, engine, model }) => {
       if (!channelId) return text("No channel context — can't run a background agent here.");
       if (!daemon.available("background")) return text("Background agents are unavailable right now.");
@@ -111,7 +112,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "request_approval",
-    {
+    audience("everyone", {
       description:
         "Ask the Slack user to approve a plan or proposed action before continuing. Use this instead " +
         "of ending your reply with a plain approval question. The gateway posts a visual Slack approval " +
@@ -124,7 +125,7 @@ export function register(server, ctx) {
         approve_label: z.string().optional(),
         deny_label: z.string().optional(),
       },
-    },
+    }),
     async ({ title, details, approve_label, deny_label }) => {
       if (!channelId) return text(JSON.stringify({ approved: false, feedback: "No channel context — cannot request Slack approval.", decided_by: "" }));
       if (!daemon.available("approval")) return text(JSON.stringify({ approved: false, feedback: "Approvals are unavailable right now.", decided_by: "" }));
@@ -153,7 +154,7 @@ export function register(server, ctx) {
   if (ctx.progressReport) {
     server.registerTool(
       "report_progress",
-      {
+      audience("always", {
         description:
           "Publish a progress-report snapshot for long work with known stages. Call this " +
           "before substantive work, then send the full authoritative snapshot at stage boundaries. " +
@@ -162,7 +163,7 @@ export function register(server, ctx) {
           "failed stages as error. This is distinct from the automatic tool-call trace: it communicates " +
           "the work's meaningful stages, while the daemon renders the snapshot in Slack.",
         inputSchema: progressReportInputSchema,
-      },
+      }),
       async () => text("Foreground Slack Plan accepted.")
     );
   }
@@ -197,13 +198,13 @@ export function registerPermissionPrompt(server, ctx) {
   }
   server.registerTool(
     "permission_prompt",
-    {
+    audience("always", {
       description:
         "Internal — Claude Code's permission-prompt target. Routes a tool-permission request to " +
         "Slack approval buttons and returns allow/deny. Not meant to be called directly.",
       // Accept whatever Claude sends (field names vary across versions); unknown keys are dropped.
       inputSchema: { tool_name: z.string().optional(), input: z.any().optional(), tool_input: z.any().optional(), tool_use_id: z.string().optional() },
-    },
+    }),
     async (args) => {
       const toolName = requestedToolName(args);
       const toolInput = args?.input ?? args?.tool_input ?? {};

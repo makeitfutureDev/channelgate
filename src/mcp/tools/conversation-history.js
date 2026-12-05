@@ -10,6 +10,7 @@ import { platformOfConversation } from "../../platforms/ids.js";
 import { liveConnector } from "../../platforms/live.js";
 import { platformOr } from "../../platforms/registry.js";
 import { saveInboundAttachments } from "../../platforms/attachments.js";
+import { audience } from "../tool-audience.ts";
 
 const MAX_TEXT = 2_000;
 
@@ -44,7 +45,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "conversation_history",
-    {
+    audience("everyone", {
       description:
         `Read earlier messages of THIS ${label} conversation (the one you're replying in). You only receive ` +
         "the messages addressed to you, so when you are mentioned in the middle of a thread, or asked to " +
@@ -56,7 +57,7 @@ export function register(server, ctx) {
         thread: z.string().optional().describe('"current", a thread name, or omit for the whole conversation.'),
         limit: z.number().optional(),
       },
-    },
+    }),
     async ({ thread, limit }) => {
       try {
         if (ctx.requireChannelAccess && !await ctx.requireChannelAccess()) return text("You are no longer allowed to use this conversation.");
@@ -84,7 +85,7 @@ export function register(server, ctx) {
   if (typeof connector.historyFile !== "function") return;
   server.registerTool(
     "conversation_download_file",
-    {
+    audience("everyone", {
       description:
         `Download a file that was posted on an earlier message of THIS ${label} conversation into this thread's ` +
         "uploads/ folder and return its local path. Pass the `message` id shown under the file in a " +
@@ -97,7 +98,7 @@ export function register(server, ctx) {
         thread: z.string().optional().describe("The thread id shown with a reply's file, if any."),
         file: z.string().optional().describe("The file name, when the message has several files."),
       },
-    },
+    }),
     async ({ message, thread, file }) => {
       try {
         if (ctx.requireChannelAccess && !await ctx.requireChannelAccess()) return text("You are no longer allowed to use this conversation.");
