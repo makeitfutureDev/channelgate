@@ -1,5 +1,56 @@
 # ChannelGate — Test Plan
 
+## Activity Skills, Automations and API tokens list Teams and Google Chat conversations (0.7.1, 2026-12-05)
+
+Automated:
+- [x] `test/dashboard-viewers.test.ts` (real Teams conversation surface, scripted roster): a
+  member's linked Teams account lists the Teams conversation on Skills, API tokens, the
+  Automations picker and the board, named "· Microsoft Teams", without the signed-in account's
+  rule being asked; inside it rows, delete rights and a minted token belong to the Teams account;
+  a non-member lists nothing and gets 403 on open, token create and skill save; a disconnected
+  transport, a failed roster read and a chat system that cannot check an account list nothing;
+  a Slack admin whose Teams account is not an admin sees no `/sudo` automation there; an
+  unapproved linked account and a removed link stop counting at once.
+- [x] `test/activity-automations.test.js`, `test/activity-skills.test.js`,
+  `test/api-tokens-ui.test.js`, `test/automation-roi.test.js`,
+  `test/automation-health-board.test.js`, `test/api-run-outcomes.test.js`: Slack behaviour unchanged.
+
+Live acceptance — engine-independent (the pages list stored conversations and automations; no
+engine runs). Fixture: the scratch testing gateway with Slack and Microsoft Teams connected (repeat
+with Google Chat), tester A approved on Slack with a Teams account linked on the Users page,
+a private Teams test channel A is a member of with one scheduled task created by A there, and a
+second Teams channel A is NOT a member of with one scheduled task.
+- A opens Activity → Automations, Skills and Settings → API tokens. Pass: the first Teams channel
+  appears on all three as "#<name> · Microsoft Teams" with its task and skills; the second never
+  appears; A's Slack conversations are listed as before.
+- A opens the listed Teams channel on Automations, pauses and resumes the task, then creates and
+  revokes an API token for it. Pass: each succeeds, and the token's creator is A's Teams account.
+- An admin removes A from the Teams channel; A reloads. Pass: the channel is gone from all three
+  pages and its direct URL answers 403.
+- An admin removes the account link on the Users page. Pass: no Teams conversation is listed.
+- Disconnect the Teams transport and reload. Pass: no Teams conversation is listed, Slack ones are.
+- Not executed in this change (no live Teams or Google Chat fixture was used): record as pending.
+
+## The operating manual lists only the pages a chat system gets (0.7.1, 2026-12-05)
+
+Automated:
+- [x] `test/guide-dropped-pages.test.ts`: `references/questions.md` ships on Slack and is neither
+  materialized nor named in `SKILL.md` on Teams and Google Chat, which keep "ask in the
+  conversation"; on every chat system `SKILL.md` names no reference file that was not
+  materialized; Slack keeps every capability-map row; pruning touches table rows only.
+- [x] `test/guide-platform-sections.test.js`, `test/platforms.test.js`: sections and drops as before.
+
+Live acceptance — Claude and Codex, one turn each per chat system. Fixture: a private test
+channel on Microsoft Teams and one on Google Chat (fresh thread), and a Slack test channel.
+- Teams and Google Chat prompt: "Before you start, ask me which of two colours I prefer, then
+  tell me which pages of your operating manual cover tables and questions." Pass: the agent asks
+  in plain text in the conversation, does not attempt `ask_questions`, and reports that its
+  manual has no tables or questions page; `.claude/skills/gateway-usage/references/` in the
+  channel folder holds no `questions.md`, and `SKILL.md` there has no row naming it.
+- Slack prompt: the same. Pass: the question arrives as an interactive card, and the manual has
+  both pages.
+- Not executed in this change: record as pending.
+
 ## A signed license can name the installation and key it is for (0.7.1, 2026-12-05)
 
 Automated:

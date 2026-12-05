@@ -1,5 +1,45 @@
 # ChannelGate — Features
 
+## Activity Skills, Automations and API tokens list Teams and Google Chat conversations (0.7.1, 2026-12-05)
+
+The Activity dashboard's **Skills**, **Automations** (the conversation picker, the health board
+and the ROI page built on it) and **Settings → API tokens** pages listed only Slack conversations.
+They now also list a Microsoft Teams or Google Chat conversation the person may open, named with
+its chat system ("#finance · Microsoft Teams").
+
+The access rule is the same one, asked of the right account (`src/gateway/dashboard-viewers.ts`).
+The dashboard is signed in as one account; a conversation on that account's own chat system is
+decided exactly as before. A conversation on another chat system is decided by the account an
+administrator linked to the person there (Users page, `person-identities.ts`), through that chat
+system's conversation surface: that account must be approved, the channel's access policy must
+admit it, and it must be on the conversation's member roster right now. Nothing is shown when
+there is no linked account on that chat system, when the chat system has no conversation surface
+or no member roster (`memberRoster` capability), when its transport is down, or when the roster
+could not be read. Another person's direct message is never listed.
+
+A link gives reach and nothing else. Everything decided inside such a conversation uses the
+account that opened it, never the signed-in one: which automations are "mine" and may be edited,
+run or deleted, whether `/sudo` automations are visible (only when THAT account is an admin),
+who manages the channel's API tokens, and who a new token belongs to (`checkedConversation` in
+`src/gateway/automations-view.js` returns the conversation with that account). The admin
+console's Automations board is unchanged: it already showed every chat system.
+→ TEST-PLAN: Activity Skills, Automations and API tokens list Teams and Google Chat conversations.
+
+## The operating manual lists only the pages a chat system gets (0.7.1, 2026-12-05)
+
+The `gateway-usage` page `references/questions.md` describes `ask_questions`, a tool only Slack
+registers. It is now dropped on Microsoft Teams and Google Chat (`guideDrop`), and the paragraph
+of `SKILL.md` that teaches the question card is a Slack section; the other chat systems keep the
+sentence that applies to them (ask in the conversation, approvals use `request_approval`).
+
+`SKILL.md` is the manual's index. Its capability map kept a row for every dropped page, so a
+Teams or Google Chat agent was pointed at `references/tables.md`, `charts.md`, `canvases.md`
+(and, on Teams, `code-channels.md`) that were not in its folder, with Slack-only tool names
+beside them. When the manual is materialized, a capability-map row whose reference file the
+channel does not get is now removed with it (`pruneGuideIndex` in `src/gateway/guide.js`). Slack's
+manual is unchanged.
+→ TEST-PLAN: The operating manual lists only the pages a chat system gets.
+
 ## A signed license can name the installation and key it is for (0.7.1, 2026-12-05)
 
 A license answer is signed, but until now nothing in it said which deployment it was for: an
@@ -2793,8 +2833,8 @@ query, and `/api/threads` and `/api/automations` answer with a `Server-Timing` h
 
 The Activity dashboard has a **Skills** tab (`/activity/<session>/skills`) beside Automations. A
 conversation picker lists **Only me — every conversation** (the viewer's personal skill tier,
-`users.skills`), then the viewer's OWN direct messages, then every Slack conversation the viewer may
-open under the dashboard's access rule (`accessContext().allows`, the Automations rule; another
+`users.skills`), then the viewer's OWN direct messages, then every conversation the viewer may
+open (Teams and Google Chat since 2026-12-05, see the entry at the top) under the dashboard's access rule (`accessContext().allows`, the Automations rule; another
 person's DM is never listed). Each option carries its skill count. For the selected conversation the
 page lists the skills the viewer can see with a search box (name, slug and description; every word
 must match), All / On / Off filters, an "N on · M available" count, and a checkbox per skill. Organization-wide skills and
@@ -2830,7 +2870,7 @@ of their own channel's skill needs no approval, so it never appears here.
 ## Activity Automations page (2026-11-19)
 
 The Activity dashboard has an **Automations** tab (`/activity/<session>/automations`). A conversation
-picker lists only the Slack conversations that HAVE automations among those the viewer may open
+picker lists only the conversations that HAVE automations (Teams and Google Chat since 2026-12-05, see the entry at the top) among those the viewer may open
 under the dashboard's own access rule (`accessContext().allows`), each with its count, the viewer's OWN direct messages first as "Your direct messages
 (personal)"; another person's DM is never listed. For the selected conversation it shows each
 scheduled task, reminder and thread loop with its title, its recurrence in plain words ("At 09:00 on
@@ -4440,8 +4480,9 @@ under **Enterprise organization controls** in `TEST-PLAN.md`.
   example, in the save notice of the clicker's own modal; it is never logged, stored or rebuilt
   into a later view. The Activity dashboard's **Settings → API tokens** section
   (`src/gateway/api-tokens-view.js`; `GET/POST /activity/:id/api/api-tokens[/:channelId]`,
-  `POST …/:channelId/:tokenId/revoke`) offers every Slack conversation the viewer may open there
-  (the dashboard's access rule, re-checked per request; only their own DM), lists the tokens they
+  `POST …/:channelId/:tokenId/revoke`) offers every conversation the viewer may open there
+  (the dashboard's access rule, re-checked per request; only their own DM; Teams and Google Chat
+  since 2026-12-05 as the account linked there), lists the tokens they
   see with creator names, creates one for the SESSION owner (Origin + CSRF, the session re-checked
   before the write, the value in one `no-store` response and only in page memory until they leave
   the section or switch conversation) and revokes after a confirm. The agent tools, the Slack page

@@ -2,6 +2,17 @@
 
 ## 0.7.1 — in development
 
+- Activity dashboard: the Skills, Automations and Settings → API tokens pages now list Microsoft
+  Teams and Google Chat conversations too, named with their chat system. A conversation there is
+  shown only to a person whose linked account on that chat system is approved, admitted by the
+  channel's access policy and a current member; without a link, a readable member roster or a
+  connected transport nothing is shown. Inside it, what you may see and change is what that
+  linked account may, not what your Slack account may.
+- Operating manual: Microsoft Teams and Google Chat agents are no longer handed the page about
+  interactive question cards, a tool only Slack has, and the manual's index no longer lists pages
+  (tables, charts, canvases, questions) that are not in their folder.
+- Internal: the usage ledger's task kind of an automated Teams or Google Chat turn is derived
+  from the turn's origin (today's meeting-transcript value is unchanged).
 - Licensing: a signed license can now name the installation and the license key it is for
   (`installationId`, `keyHash`). A gateway that receives one for another installation or key
   ignores it and says so on the License card; an offline payload for another installation is
