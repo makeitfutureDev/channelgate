@@ -24,6 +24,8 @@ import { isApiPrincipal } from "./api-principal.js";
 // Retired integrations' fields are dropped on the way IN, so a record can never be re-saved with
 // one and no listing has to remember to mask it (see ./dead-fields.js).
 import { foldRetiredConnectionLists, stripDeadFields } from "./dead-fields.js";
+import { CONNECTION_LIST_KEY, retiredConnectionLists } from "./connection-list.ts";
+import { logChannelPolicyChange } from "./channel-audit.js";
 import { isRetiredEngineId } from "../engines/retired.js";
 import { coherentLicensePool } from "../engines/registry.js";
 import { emitConfigChange } from "./change-events.js";
@@ -430,6 +432,29 @@ function snapshotWorkspaceFollowers(db, slug, current, next, rows, effectiveWork
   return changed;
 }
 
+// A write that stores a record in the retired two-list shape as ONE list (./connection-list.ts)
+// names both old lists in a `channel_meta_changed` row of its own, whichever writer it was: a
+// membership sync, a rename and a registration rewrite the record as surely as a settings save,
+// and after that write the retired list is gone. The row diffs only the connection lists (the
+// writer's own change is its own business, audited where it is audited), with actor "system".
+// A caller that takes the stored row (`onStored`) names the fold in its own audit row instead
+// (config/channel-settings-service.ts), so the fold is never named twice. A conversation that
+// follows another one's work-folder setup read the owner's list, not its own: nothing to name.
+export const CONNECTION_LIST_FOLD_ACTOR = "system";
+export const CONNECTION_LIST_FOLD_SOURCE = "connection-list-fold";
+function connectionListFoldAudit(slug, stored, next, linked) {
+  const retired = stored && !linked ? retiredConnectionLists(stored) : null;
+  if (!retired) return null;
+  return () => logChannelPolicyChange({
+    channelId: String(next?.channelId || stored.channelId || ""),
+    slug,
+    actor: CONNECTION_LIST_FOLD_ACTOR,
+    before: retired,
+    after: { [CONNECTION_LIST_KEY]: Array.isArray(next?.[CONNECTION_LIST_KEY]) ? next[CONNECTION_LIST_KEY] : [] },
+    source: CONNECTION_LIST_FOLD_SOURCE,
+  }).catch((error) => console.warn(`[store] could not audit the connection list fold for ${slug}: ${error?.message || error}`));
+}
+
 // Gate policy writes at the store boundary so internal callers and tools share the same rules.
 function validateChannelPolicy(current, next) {
   if (!Object.hasOwn(next, "monthlySpendingLimitUSD") && Object.hasOwn(current || {}, "monthlySpendingLimitUSD")) {
@@ -489,11 +514,13 @@ export async function saveChannelMeta(slug, meta) {
     }
     const record = validateChannelPolicy(current, prepareWorkspaceSave(slug, current, stripDeadFields(stripRetiredChannelFields(input)), rows, effectiveWorkDir, channelScopedSkills));
     const followers = snapshotWorkspaceFollowers(db, slug, current, record, rows, effectiveWorkDir, channelScopedSkills);
+    const foldAudit = connectionListFoldAudit(slug, current, record, Boolean(current && workspaceProjection(slug, stripRetiredChannelFields(current), rows, effectiveWorkDir).workspaceLink));
     db.prepare("INSERT INTO channel_meta(slug, data) VALUES(?, ?) ON CONFLICT(slug) DO UPDATE SET data = excluded.data")
       .run(slug, toJson(record));
     db.exec("COMMIT");
     emitConfigChange("channel-meta", { slug });
     for (const follower of followers) emitConfigChange("channel-meta", { slug: follower });
+    if (foldAudit) await foldAudit();
     return getChannelMeta(slug);
   } catch (error) {
     try { db.exec("ROLLBACK"); } catch { /* transaction already gone */ }
@@ -513,6 +540,8 @@ export async function saveChannelMeta(slug, meta) {
 // `onStored`, when given, is handed the row exactly as it is stored (before any retired field is
 // folded or dropped), inside the transaction and before the patch runs. The audited write uses it
 // to name what a rewrite retired (config/channel-settings-service.ts); it must not change the row.
+// Without it, a write that folds the retired connection list logs the fold itself
+// (connectionListFoldAudit above).
 export async function patchChannelMeta(slug, patch, { onStored = null } = {}) {
   const { channelScopedSkills } = await import("../gateway/skills/templates.js");
   const { createWorkDirResolver } = await import("../gateway/folders.js");
@@ -538,10 +567,12 @@ export async function patchChannelMeta(slug, patch, { onStored = null } = {}) {
     }
     const next = validateChannelPolicy(current, prepareWorkspaceSave(slug, current, stripDeadFields(stripRetiredChannelFields({ ...(base || {}), ...partial })), rows, effectiveWorkDir, channelScopedSkills));
     const followers = snapshotWorkspaceFollowers(db, slug, current, next, rows, effectiveWorkDir, channelScopedSkills);
+    const foldAudit = onStored ? null : connectionListFoldAudit(slug, stored, next, Boolean(effectiveCurrent?.workspaceLink));
     db.prepare("INSERT INTO channel_meta(slug, data) VALUES(?, ?) ON CONFLICT(slug) DO UPDATE SET data = excluded.data").run(slug, toJson(next));
     db.exec("COMMIT");
     emitConfigChange("channel-meta", { slug });
     for (const follower of followers) emitConfigChange("channel-meta", { slug: follower });
+    if (foldAudit) await foldAudit();
     return getChannelMeta(slug);
   } catch (e) {
     try {
