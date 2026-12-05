@@ -1580,6 +1580,36 @@ function runtimeNotice(scope, { engine, model, effort, licensePool = "" }, resol
   return `✅ ${where}: *${engineText}* · \`${model || "inherited model"}\` · \`${effort || "inherited effort"}\`.`;
 }
 
+// One channel-default runtime control of the Settings page, after channelSettingsContext admitted
+// the clicker. Returns the stored record and the page notice.
+export async function applyChannelRuntimeSelection({ entry, meta, state, actorId, field, value, also = [] }) {
+  // The channel's OWN stored triple, so a pick never materializes an inherited value into
+  // the record — but validated against the engine an unset field really falls back to.
+  const inheritedEngine = inheritedChannelRuntime(meta).engine;
+  const stored = { engine: meta.engine, model: meta.model, effort: meta.effort };
+  const effective = effectiveMeta(meta);
+  // A harness or license pick is an engine change for the model and effort beside it.
+  const picked = runtimeSelectionPick({ field, value, also, current: { engine: effective.engine || "", licensePool: effective.licensePool || "" }, meta });
+  const next = picked ? nextRuntimeTriple(stored, "engine", picked.engine, inheritedEngine) : nextRuntimeTriple(stored, field, value, inheritedEngine);
+  const { patch, actualEngine } = runtimeSettingsPatch(next, { gatewayEngine: inheritedEngine });
+  assertChannelEngineApproved(meta, actualEngine);
+  if (picked && patch.engine) await assertEngineSelectable(patch.engine, { meta });
+  // The store keeps a pool beside whatever engine is saved, so a pick that names the
+  // license always writes the pool that belongs to it — "" when there is none.
+  const saved = await patchAuditedChannelSettings(entry, actorId, picked ? { ...patch, licensePool: picked.licensePool } : patch);
+  await logEvent("channel_runtime_updated", {
+    channel: state.channelId, slug: entry.slug, engine: actualEngine,
+    model: patch.model || "default", effort: patch.effort || "default", author: actorId,
+  });
+  return { meta: saved, notice: runtimeNotice("channel", { ...patch, licensePool: picked ? picked.licensePool : effective.licensePool || "" }, actualEngine, saved) };
+}
+
+// "Clear this thread's pins" on the Settings page: the thread follows the channel default again.
+export async function clearThreadRuntimeSelection({ entry, state, actorId }) {
+  await clearThreadRuntime(entry.slug, requireThread(state));
+  await logEvent("thread_runtime_updated", { channel: state.channelId, slug: entry.slug, thread: state.threadTs, cleared: true, author: actorId });
+}
+
 export function connectionSettingsPatch(current = {}, form = {}) {
   const errors = {};
   if (form.composioToken && form.composioToken.length < 6) errors[CONNECTION_COMPOSIO_BLOCK_ID] = "That doesn't look like a valid Composio token.";
@@ -2606,25 +2636,7 @@ async function connectAndWire(app) {
         const also = (action?.selected_options || []).map((entry) => String(entry?.value || "")).filter(Boolean);
         let notice;
         if (scope === "channel") {
-          // The channel's OWN stored triple, so a pick never materializes an inherited value into
-          // the record — but validated against the engine an unset field really falls back to.
-          const inheritedEngine = inheritedChannelRuntime(meta).engine;
-          const stored = { engine: meta.engine, model: meta.model, effort: meta.effort };
-          const effective = effectiveMeta(meta);
-          // A harness or license pick is an engine change for the model and effort beside it.
-          const picked = runtimeSelectionPick({ field, value, also, current: { engine: effective.engine || "", licensePool: effective.licensePool || "" }, meta });
-          const next = picked ? nextRuntimeTriple(stored, "engine", picked.engine, inheritedEngine) : nextRuntimeTriple(stored, field, value, inheritedEngine);
-          const { patch, actualEngine } = runtimeSettingsPatch(next, { gatewayEngine: inheritedEngine });
-          assertChannelEngineApproved(meta, actualEngine);
-          if (picked && patch.engine) await assertEngineSelectable(patch.engine, { meta });
-          // The store keeps a pool beside whatever engine is saved, so a pick that names the
-          // license always writes the pool that belongs to it — "" when there is none.
-          meta = await patchAuditedChannelSettings(entry, clicker, picked ? { ...patch, licensePool: picked.licensePool } : patch);
-          await logEvent("channel_runtime_updated", {
-            channel: state.channelId, slug: entry.slug, engine: actualEngine,
-            model: patch.model || "default", effort: patch.effort || "default", author: clicker,
-          });
-          notice = runtimeNotice(scope, { ...patch, licensePool: picked ? picked.licensePool : effective.licensePool || "" }, actualEngine, meta);
+          ({ meta, notice } = await applyChannelRuntimeSelection({ entry, meta, state, actorId: clicker, field, value, also }));
         } else {
           notice = await applyThreadRuntimeSelection({ entry, meta, state, actorId: clicker, field, value, also });
         }
@@ -2633,8 +2645,7 @@ async function connectAndWire(app) {
       }
 
       if (actionId === CHANNEL_SETTINGS_THREAD_RESET_ACTION_ID) {
-        await clearThreadRuntime(entry.slug, requireThread(state));
-        await logEvent("thread_runtime_updated", { channel: state.channelId, slug: entry.slug, thread: state.threadTs, cleared: true, author: clicker });
+        await clearThreadRuntimeSelection({ entry, state, actorId: clicker });
         await updateCurrent(await settingsRootView(entry, meta, { ...state, tab: "agent" }, userIsAdmin, {
           tab: "agent",
           notice: "🗑️ Cleared this thread's pins. It follows the channel default again.",
