@@ -110,5 +110,12 @@ test("adapterOr requires the caller to state its fallback explicitly", () => {
 test("the settings key for a default model is per engine", () => {
   assert.equal(adapterFor("claude").defaultModelKey, "defaultClaudeModel");
   assert.equal(adapterFor("codex").defaultModelKey, "defaultCodexModel");
-  assert.notEqual(adapterFor("claude").mcpMetaKey, adapterFor("codex").mcpMetaKey);
+});
+
+test("every harness reads the conversation's one list of selected connections", () => {
+  // One list per conversation (src/config/connection-list.ts): a harness switch or a failover
+  // never reads another list. Only the channel's own Codex account keeps its own catalog.
+  assert.equal(adapterFor("claude").mcpMetaKey, "allowedMcps");
+  assert.equal(adapterFor("codex").mcpMetaKey, "allowedMcps");
+  assert.equal(adapterFor("codex-channel").mcpMetaKey, "allowedChannelCodexMcps");
 });
