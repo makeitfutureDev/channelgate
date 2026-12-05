@@ -1027,17 +1027,29 @@ request's thread or quote it):
 | Native tables / charts / Lists / canvases | ✅ | ❌ | ❌ |
 | Code channels (`open_code_channel`) | ✅ Slack Code (tabs, context bar) | a new space per task, after admin scope approval (setup step 10) | ❌ |
 | An admin's own turn in an admin-mode channel without tool-permission cards | ✅ | ✅ | ✅ |
-| Escalation to full-access (permission bypass) in an admin-mode channel | ✅ | ❌ | ❌ |
+| Escalation to full-access (permission bypass) in an admin-mode channel | ✅ | ✅ (recorded limit below) | ✅ (recorded limit below) |
 
-The last row is a recorded limit, not an oversight. The bypass needs proof that the admin typed the
-message: on Slack every event arrives over the Socket Mode connection the daemon dialled. A Teams
-activity's author is a field of an unsigned body behind a Bot Framework token that is reused for
-about an hour, and a Google Chat event's sender is a field of a payload anyone allowed to publish
-to the operator's topic (or holding a valid endpoint token) can write. So on Teams and Google Chat
-an admin's own turn in an admin-mode channel runs at the admin tier: Claude's permission prompts
-are answered by the gateway without a card, Codex runs with a writable sandbox and its own
-automatic reviewer, and the channel's deny list still applies. Everyone else gets the approval
-cards. The decision is the platform capability `authorProof` (`src/platforms/contract.js`).
+Admins are the same on every chat system: who is an admin is decided only by the gateway's own
+user records (Settings → Users, role admin), and an admin's own turn in an admin-mode channel
+runs with the permission bypass on Slack, Teams and Google Chat alike (Claude
+`--dangerously-skip-permissions`, Codex full access). Everyone else gets the approval cards, and
+schedules, background agents, restart replays (the one re-run of a turn a restart interrupted runs
+as the daemon's `recovery` on every chat system), delegated and voice-dispatched turns never get the
+bypass on any chat system. The decision is the origin's `escalatable` fact
+(`src/gateway/origins.ts`, read by `run.js` `mayEscalate`), bound to a conversation of the
+origin's own chat system.
+
+The last row carries a recorded limit, accepted by the owner: on Teams and Google Chat the sender an
+inbound message names is taken as delivered. On Slack every event arrives over the Socket Mode
+connection the daemon dialled. A Teams activity's author is a field of a body the Bot Framework
+token (verified against Microsoft's keys) does not bind, and the token is reused for about an hour,
+so someone who captured one request could replay the token with an activity naming an admin. A
+Google Chat event's sender is a field of a payload anyone allowed to publish to the operator's
+Pub/Sub topic (or holding a valid HTTP endpoint token) can write. Such a party receives admin
+standing. Restrict publish rights on the Pub/Sub topic to Google's own service accounts
+(`chat-api-push@system.gserviceaccount.com`, and for a Workspace add-on its
+`gcp-sa-gsuiteaddons` service account, as in the setup steps above): no person or other workload
+needs them. Keep the Teams endpoint's TLS termination under your control.
 
 **Approvals use native controls or private links.** Slack's Block Kit buttons are the primary control and
 are unchanged. Alongside them, each approval card and each busy-thread card is also minted as

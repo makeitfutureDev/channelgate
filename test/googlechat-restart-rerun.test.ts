@@ -27,7 +27,7 @@ async function until(predicate: () => boolean, what: string) {
   assert.ok(predicate(), `Google Chat intake did not reach: ${what}`);
 }
 type Post = { text: string; threadKey?: string; conversationId?: string; ephemeralTo?: string };
-type Run = { text: string; threadKey: string };
+type Run = { text: string; threadKey: string; origin: string; channelId: string; untrustedPrincipal?: boolean };
 type Row = { status: string; data: string };
 
 // One space and one subscription; each start() stands for one daemon process on the same database.
@@ -94,6 +94,17 @@ test("a Google Chat turn interrupted by a restart is re-run once in its own sess
   assert.equal(f.seen.length, 2, "the interrupted turn runs again");
   assert.equal(f.seen[1].threadKey, f.seen[0].threadKey, "in the same session, so the engine resumes it");
   assert.equal(f.seen[1].text, f.seen[0].text);
+  // The re-run resends a prompt nobody is watching: it runs as the daemon's `recovery`, as Slack's
+  // restart replay does, so an admin author's re-run in an Admin-mode conversation keeps the admin
+  // tier and never the bypass (what it spawns with: test/admin-turn-spawn-flags.test.ts).
+  assert.equal(f.seen[0].origin, "googlechat_foreground");
+  assert.equal(f.seen[1].origin, "recovery");
+  assert.ok(!f.seen[1].untrustedPrincipal, "the person's own rank still applies");
+  const { mayEscalate, adminUnattendedTier } = await import("../src/gateway/run.js");
+  const admin = { meta: { adminMode: true }, isAdminAuthor: true };
+  assert.equal(mayEscalate({ ...admin, origin: f.seen[0].origin, channelId: f.seen[0].channelId }), true, "the live turn escalates");
+  assert.equal(mayEscalate({ ...admin, origin: f.seen[1].origin, channelId: f.seen[1].channelId }), false, "its re-run does not");
+  assert.equal(adminUnattendedTier({ ...admin, dangerouslySkip: false }), true);
   assert.match(second.posted[0].text, RERUN);
   assert.equal(second.posted[0].threadKey, f.thread);
   assert.ok(second.said().some(text => /answer 2/.test(text)), "its answer is delivered");

@@ -45,13 +45,13 @@ test("the origins that queue in the interactive lane", () => {
 
 test("the origins that may escalate", () => {
   assert.ok(run.ESCALATABLE_ORIGINS instanceof Set);
-  // Every chat system's foreground turn is escalatable in the table since the decision moved to
-  // the chat system's declared author proof (src/gateway/author-proof.ts). Which origins actually
-  // escalate, below, is unchanged: Teams and Google Chat declare no proof.
+  // Admins are the same on every chat system: every chat system's foreground turn escalates for an
+  // admin author in an Admin-mode conversation of its own chat system (gateway/run.js mayEscalate).
   assert.deepEqual(sorted(run.ESCALATABLE_ORIGINS), ["api_foreground", "googlechat_foreground", "msteams_foreground", "slack_foreground"]);
   const admin = { meta: { adminMode: true }, isAdminAuthor: true };
-  const escalating = contract.RUN_ORIGINS.filter((origin: string) => run.mayEscalate({ ...admin, origin }));
-  assert.deepEqual(escalating, ["slack_foreground", "api_foreground"]);
+  const conversation: Record<string, string> = { slack_foreground: "C0ORIGINS", msteams_foreground: "teams:19:origins@thread.tacv2", googlechat_foreground: "gchat:spaces/ORIGINS" };
+  const escalating = contract.RUN_ORIGINS.filter((origin: string) => run.mayEscalate({ ...admin, origin, channelId: conversation[origin] || "" }));
+  assert.deepEqual(sorted(escalating), ["api_foreground", "googlechat_foreground", "msteams_foreground", "slack_foreground"]);
   assert.equal(run.mayEscalate({ ...admin, origin: "" }), false);
   assert.equal(run.mayEscalate({ ...admin, origin: "toString" }), false);
 });

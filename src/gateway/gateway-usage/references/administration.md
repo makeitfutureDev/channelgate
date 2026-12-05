@@ -192,7 +192,8 @@ retry another way.
   this same session on the preferred model (sticky for the thread, below a person's `/model` pin),
   "delegate" means `run_agent_in_background` with the given `engine`/`model`. Off by default.
 - `set_channel_admin_mode` (admin) — for **admin authors**, every tool without prompts
-  (`--dangerously-skip-permissions`). Non-admin authors get Worker with the selected Auto/Lean options. Still inside the
+  (`--dangerously-skip-permissions`; Codex full access), on Slack, Teams and Google Chat alike: who
+  is an admin is decided only by the gateway's user records. Non-admin authors get Worker with the selected Auto/Lean options. Still inside the
   container — see "Admin access & the container" below.
 - `query_channel_database` — read the current channel's database through its prepared VPN.
   First check `get_channel_vpn_status`; the service must be connected and Network on. Operations:

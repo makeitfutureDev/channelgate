@@ -515,12 +515,105 @@ disposable test user to add. Run every case once with **Claude Code** and once w
 - [ ] **Slack unchanged [Claude] [Codex]**: rerun the "Slack channel membership approvals" live
   case; the card text is the one it was before this change.
 
-## Admin turns on every chat system (0.7.1, 2026-12-05)
+## Admins are the same on every chat system (0.7.3, 2026-12-06)
+
+Who is an admin is decided only by the gateway's user records, and an organization admin's own
+live turn in an Admin-mode conversation runs with the permission bypass on Slack, Microsoft Teams
+and Google Chat alike. The `authorProof` platform capability and `src/gateway/author-proof.ts` are
+gone; `run.js` `originMayEscalate` decides from the origin's `escalatable` fact and binds a chat
+system's foreground origin to a conversation of its own chat system. Supersedes the Teams and
+Google Chat expectations of the 0.7.1 section below. Recorded limit (FEATURES.md *Admin turns on
+every chat system*): on Teams and Google Chat the sender an inbound message names is taken as
+delivered.
 
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/author-proof.test.ts test/admin-turn-spawn-flags.test.ts test/admin-turn-approval-cards.test.ts test/origin-tables.test.ts test/run-escalation.test.js
+node scripts/run-tests.mjs test/admin-escalation.test.ts test/admin-turn-spawn-flags.test.ts test/admin-turn-approval-cards.test.ts test/origin-tables.test.ts test/run-escalation.test.js test/origins.test.ts test/schedule-sudo.test.js test/voice-calls.test.js test/teams-durable-intake.test.js test/googlechat-restart-rerun.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `admin-escalation` (replaces `author-proof`): no chat system declares an `authorProof`
+  capability and an adapter that declares one refuses to register (unknown key). The full matrix
+  origin x chat system's conversation x admin x Admin mode x unvouched: every chat system's
+  foreground origin escalates for an admin author in an Admin-mode conversation of its own chat
+  system, and the run API key; a foreground origin in another chat system's conversation, or with
+  no conversation, does not; no schedule, background agent, agent mail, continuation, recovery,
+  diagnosis, memory review, SSH session, delegated (`dm_request`), voice-dispatched,
+  meeting-transcript or unknown origin does, on any chat system; the sudo schedule exception is
+  unchanged; the admin's unattended runs keep the admin tier, a member's and an unvouched run's
+  get no tier.
+- [x] `admin-turn-spawn-flags` (real turns through `runMessage`, the fake container backend and
+  the fake `claude` / `codex` CLIs, argv and `run_config` read back): in an Admin-mode
+  conversation the admin's own turn on Slack, Teams and Google Chat gets
+  `--dangerously-skip-permissions` and no `--permission-prompt-tool` (Claude) and
+  `--dangerously-bypass-approvals-and-sandbox` with `approval_policy="never"` (Codex),
+  `run_config` `dangerouslySkip: true`; a member's turn gets neither; outside Admin mode nobody
+  does; a restart replay (`recovery`) of a current admin's turn gets the admin tier on every chat
+  system, never the bypass; a demoted author, a linked account of an admin, an unvouched run and
+  a meeting-transcript summary get neither; every chat system's foreground origin aimed at
+  another chat system's conversation does not escalate.
+- [x] `teams-durable-intake`, `googlechat-restart-rerun` (the real transports, durable intake and
+  shared ingest): the one re-run of a turn a restart interrupted reaches the run with origin
+  `recovery`, not the chat system's foreground origin, and no untrusted-principal flag, so an
+  admin author's re-run in an Admin-mode conversation keeps the admin tier and never escalates
+  (as Slack's restart replay); the live turn before it carries the foreground origin and would.
+- [x] `admin-turn-approval-cards`, `origin-tables`, `run-escalation` updated to the same rule;
+  `origins`, `schedule-sudo`, `voice-calls`, `platforms`, `platform-teams`,
+  `platform-googlechat`, `platform-ingest`, `platform-approvals`, `run-approval-posture`,
+  `runtime-integration-run`, `unvouched-run-standing`, `stored-author-*`, `one-kind-of-user`,
+  `gateway-tool-audience` unchanged and passing.
+
+Live acceptance (not yet executed). Run every case once with the conversation on Claude Code and
+once on Codex. Fixtures: a Slack test channel, a Microsoft Teams test channel, a Google Chat test
+space on the HTTP endpoint connection and one on the Pub/Sub connection, each with the bot added,
+set to **Admin** mode with Auto off, network on, and no remembered tool approvals; organization
+admin A (role admin on the Users page) on every chat system; approved member B (role member) on
+every chat system; the admin dashboard open on Audit (`run_config`). The request uses a web
+fetch, which Admin mode does not pre-allow for members; if Claude does not ask B about it, name
+another tool the conversation does not pre-allow. Codex has no permission card: on Codex each case
+is judged on `run_config`.
+
+1. Slack (reference), A: "@bot fetch https://example.com and tell me its page title." Pass: the
+   title comes back, no permission card, `run_config` `dangerouslySkip: true`.
+2. Teams, A: the same request. Pass: as case 1.
+3. Google Chat HTTP endpoint, A: the same request. Pass: as case 1.
+4. Google Chat Pub/Sub, A: the same request. Pass: as case 1.
+5. Each of the four conversations, B: the same request. Pass with Claude Code: a permission card
+   appears, B approves it once and the title comes back, `run_config` `dangerouslySkip: false`;
+   with Codex: `dangerouslySkip: false`, `adminUnattended: false`.
+6. Teams and Google Chat: switch the conversation to Worker mode, A repeats the request. Pass:
+   `dangerouslySkip: false` (Claude asks with a card).
+7. Teams: an organization admin sets A's Teams account to member (Users page) and A repeats case
+   2. Pass: as case 5. Restore the role afterwards.
+8. Google Chat: A schedules "in two minutes, fetch https://example.com and post its title" in the
+   space. Pass: the scheduled run's `run_config` has origin `schedule`, `dangerouslySkip: false`,
+   `adminUnattended: true`.
+9. Teams and Google Chat (HTTP endpoint and Pub/Sub), A, Admin mode: "@bot run `sleep 90` in the
+   shell, then tell me the date." While the turn runs, the operator restarts the gateway
+   (`systemctl --user restart channelgate.service` on a test deployment). Pass: after the restart
+   the thread says the turn was interrupted by a gateway restart and is being picked back up, the
+   answer arrives, and the re-run's `run_config` has origin `recovery`, `dangerouslySkip: false`,
+   `adminUnattended: true` (Claude: no permission card for the shell; Codex: no card either). The
+   same case on Slack (reference) gives the same `run_config`.
+
+Pass rule: every case passes on Claude Code and on Codex, on every chat system it names.
+
+QA registry: owed (cases 1 to 9, for Claude Code and Codex): this branch does not write to the
+registry; the cases are added before the 0.7.3 release campaign.
+
+## Admin turns on every chat system (0.7.1, 2026-12-05)
+
+**Superseded in part (2026-12-06)** by *Admins are the same on every chat system (0.7.3)* above:
+the `author-proof` test became `admin-escalation`, and every expectation that a Teams or Google
+Chat admin's own turn gets the admin tier instead of the bypass (the automated bullets on
+`author-proof` and `admin-turn-spawn-flags`, live cases 2 and 3) now expects the bypass, as on
+Slack. The other cases stand.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/admin-escalation.test.ts test/admin-turn-spawn-flags.test.ts test/admin-turn-approval-cards.test.ts test/origin-tables.test.ts test/run-escalation.test.js
 npm run check:types && npm run check:static
 ```
 
