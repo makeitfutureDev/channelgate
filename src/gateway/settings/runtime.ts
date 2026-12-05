@@ -362,7 +362,7 @@ function modelAccepted(name: string, engine: string, check: DoorPreserve["modelC
   return modelBelongs(name, engine);
 }
 const effortAccepted = (level: string, engine: string, modelName: string, check: DoorPreserve["effortCheck"] = "per-model"): boolean =>
-  (check === "listed" ? effortFitsHarness(level, engine) : effortFitsModel(level, engine, modelName));
+  check === "door" || (check === "listed" ? effortFitsHarness(level, engine) : effortFitsModel(level, engine, modelName));
 
 type Level = {
   /** The license that runs here now, and the selection it runs under. */
@@ -516,8 +516,10 @@ async function planChannel(input: WriterInput): Promise<WriterPlan> {
   // The same last check every settings form makes of the triple it is about to store, against
   // the license that will run it: a default that names none is judged on the one it is handed to,
   // never on the one it is leaving.
-  const { patch } = runtimeSettingsPatch(next, { gatewayEngine: next.engine || await follows() });
-  const stored = { ...patch, licensePool: patch.engine ? next.licensePool : "" as Pool };
+  // An effort the door judged itself is stored as it judged it.
+  const doorsEffort = input.door.preserve?.effortCheck === "door";
+  const { patch } = runtimeSettingsPatch(doorsEffort ? { ...next, effort: "" } : next, { gatewayEngine: next.engine || await follows() });
+  const stored = { ...patch, ...(doorsEffort ? { effort: clean(next.effort) } : {}), licensePool: patch.engine ? next.licensePool : "" as Pool };
   const own = (record: ChannelSettings) => ({ engine: str(record.engine), licensePool: readPool(record.licensePool), model: str(record.model), effort: str(record.effort) });
   const outcomes = (before: ChannelSettings, after: ChannelSettings) => selectionDiff(own(before), own(after));
   // Written as decided here: the service refuses the write as stale when the conversation's four

@@ -578,6 +578,31 @@ test("clearing a conversation's default judges the model and effort sent with it
   assert.equal(((await getChannelMeta(at.slug)) as Loose).engine, "codex");
 });
 
+test("a door that judged the effort itself has it stored as judged, at both levels; every other check still runs", async () => {
+  // The default Codex model takes no "none"; the door judged it on the model that will run (a
+  // direct message's template names it, which this layer's own check does not read).
+  reset();
+  saveSettings({ defaultCodexModel: "gpt-6.2-sol" });
+  const judged = { effortCheck: "door" as const };
+  const at = await fx.channel();
+  await patchChannelMeta(at.slug, { engine: "codex", model: "", effort: "" });
+  const named = { ...at, meta: (await getChannelMeta(at.slug)) as Loose };
+  const none = [{ key: RUNTIME_MODEL, value: "" }, { key: RUNTIME_EFFORT, value: "none" }];
+  assert.equal(refusalOf(await changeSettings({ scope: "channel", target: named, changes: none }, menu())).detail?.kind, "effort-unknown");
+  assert.equal((await changeSettings({ scope: "channel", target: named, changes: none }, menu(judged))).ok, true);
+  const after = (await getChannelMeta(at.slug)) as Loose;
+  assert.deepEqual([after.engine, after.model, after.effort], ["codex", "", "none"]);
+  // The model is still the layer's to refuse.
+  const stored = { ...at, meta: after };
+  assert.deepEqual(refusalOf(await changeSettings({ scope: "channel", target: stored, changes: [{ key: RUNTIME_MODEL, value: "opus" }, { key: RUNTIME_EFFORT, value: "none" }] }, menu(judged))).detail, { kind: "model-usage" });
+
+  const thread = session({ engine: "codex", licensePool: "" });
+  assert.equal(refusalOf(await changeThread(thread, [{ key: RUNTIME_EFFORT, value: "none" }])).detail?.kind, "effort-unknown");
+  assert.equal((await changeThread(thread, [{ key: RUNTIME_EFFORT, value: "none" }], judged)).ok, true);
+  assert.deepEqual(threadRows(thread.slug, "root"), { effort: "none" });
+  reset();
+});
+
 // ── The typed commands as a door ──────────────────────────────────────────────────────────────
 test("a typed /model, /license or /effort writes one `thread_setting_changed` row; a read or a refusal writes none", async () => {
   const { work, spare } = severalLicenses();

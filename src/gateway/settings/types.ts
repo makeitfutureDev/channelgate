@@ -73,8 +73,12 @@ export interface DoorPreserve {
   effortKeep?: "engine" | "model" | "model-if-same-licence" | "replace";
   /** Deleted by owner decision 15. How this door checks a model name. */
   modelCheck?: "belongs" | "offered-and-shape" | "shape-any-licence";
-  /** Deleted by owner decision 11. Whether an effort is checked per model or against the harness's list. */
-  effortCheck?: "per-model" | "listed";
+  /**
+   * Deleted by owner decision 11. Whether an effort is checked per model or against the harness's
+   * list. "door": the surface judged it itself, on the model that will run (its own form also
+   * counts the model a conversation takes from a template, which this layer's check does not).
+   */
+  effortCheck?: "per-model" | "listed" | "door";
   /** No owner decision: "door" means the surface's own check ran (directive, switch card, shortcut). */
   engineCheck?: "layer" | "door";
   /** Deleted by owner decision 15. This door lists models without refreshing them. */
