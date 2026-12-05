@@ -21,7 +21,7 @@ import { recordSelectionMove } from "../selection-session.ts";
 import { getSession, promoteFallbackSession } from "../sessions.js";
 import { runAttempt } from "./attempt.ts";
 import type { HandOver } from "./attempt.ts";
-import { decideWalkStep, labelList, walkOrder } from "./failover.ts";
+import { decideWalkStep, labelList, mayRunOnModel, walkOrder } from "./failover.ts";
 import { assembleTakeoverResult } from "./post-run.ts";
 import { transientRetryNote, withTransientRetry } from "./transient-retry.ts";
 import type { AttemptLoopTurn, AttemptResult, TriedCandidate, TurnError } from "./types.ts";
@@ -76,6 +76,27 @@ async function takeOver(turn: AttemptLoopTurn, fallbackEngine: string, note: str
   const sameHarnessMove: boolean = sameHarness(engine, fallbackEngine);
   assertChannelEngineApproved((await getChannelMeta(entry.slug)) ?? channelMeta, fallbackEngine);
   const fallbackAdapter: Record<string, any> = requireAdapter(fallbackEngine);
+  // This turn runs on the FALLBACK engine. Another license of the same harness keeps the turn's
+  // model and effort when it can serve them. Another harness cannot use the resolved `model`
+  // (picked for the engine that just failed) — it gets the channel's own override only if that
+  // belongs to its model family (a Claude model would be rejected by `codex -m`, and vice versa),
+  // else its gateway default.
+  // A default the license no longer lists (its model list was edited) is no default at all.
+  const fallbackGatewayDefaultModel: string = [getDefaultModel(fallbackEngine)].find((m) => m && modelBelongsToEngine(m, fallbackEngine)) || "";
+  // "The turn's model" is one somebody picked, or — when the license has no default of its own —
+  // the default the turn was already running on.
+  const keepsTurnModel = sameHarnessMove && Boolean(model) && modelBelongsToEngine(model, fallbackEngine)
+    && (Boolean(failover.pickedModel) || !fallbackGatewayDefaultModel);
+  let fallbackModel: string = keepsTurnModel ? model
+    : meta.model && modelBelongsToEngine(meta.model, fallbackEngine) ? meta.model : fallbackGatewayDefaultModel;
+  // The pinned-model rule (./failover.ts): a license that would run the turn on another model
+  // than the one a person picked does not take it. The queue only holds licenses that served
+  // that model when the turn started (./candidates.ts); this asks the license as it is now,
+  // before anything is minted for it, and the walk goes on to the next one.
+  const modelPin = { modelPinnedByUser: failover.modelPinnedByUser, model };
+  if (!mayRunOnModel(modelPin, fallbackModel)) {
+    throw Object.assign(new Error(`${engineLabel(fallbackEngine)} cannot run ${model}, the model picked for this turn`), { details: { engine: fallbackEngine, pinnedModel: model } });
+  }
   // Same fail-closed check the turn's own license gets: an isolated runtime that cannot
   // authenticate the fallback harness either must say so, not spawn a CLI that will die on its
   // first call.
@@ -110,19 +131,6 @@ async function takeOver(turn: AttemptLoopTurn, fallbackEngine: string, note: str
     return context ? { context, from: engineLabel(engine), reason: failureContext } : null;
   })());
   if (!prior) await handOver();
-  // This turn runs on the FALLBACK engine. Another license of the same harness keeps the turn's
-  // model and effort when it can serve them. Another harness cannot use the resolved `model`
-  // (picked for the engine that just failed) — it gets the channel's own override only if that
-  // belongs to its model family (a Claude model would be rejected by `codex -m`, and vice versa),
-  // else its gateway default.
-  // A default the license no longer lists (its model list was edited) is no default at all.
-  const fallbackGatewayDefaultModel: string = [getDefaultModel(fallbackEngine)].find((m) => m && modelBelongsToEngine(m, fallbackEngine)) || "";
-  // "The turn's model" is one somebody picked, or — when the license has no default of its own —
-  // the default the turn was already running on.
-  const keepsTurnModel = sameHarnessMove && Boolean(model) && modelBelongsToEngine(model, fallbackEngine)
-    && (Boolean(failover.pickedModel) || !fallbackGatewayDefaultModel);
-  let fallbackModel: string = keepsTurnModel ? model
-    : meta.model && modelBelongsToEngine(meta.model, fallbackEngine) ? meta.model : fallbackGatewayDefaultModel;
   let fallbackModelNote = "";
   const fallbackDefaultEffort: string = (keepsTurnModel && effortForModel(model)) || getDefaultEffort(fallbackEngine);
   const effortFor = (forModel: string): string => (fallbackDefaultEffort && effortBelongsToModel(fallbackDefaultEffort, fallbackEngine, forModel) ? fallbackDefaultEffort : fallbackEffortFor(fallbackEngine, forModel));
@@ -189,12 +197,12 @@ async function takeOver(turn: AttemptLoopTurn, fallbackEngine: string, note: str
     cx = await execWithSessionHeal(fallbackModel);
   } catch (caught) {
     const err = caught as TurnError;
-    const defaultModel = sameHarnessMove && failover.modelPinnedByUser ? "" : seams.replaySafeGatewayDefaultModel(err, {
+    const defaultModel = seams.replaySafeGatewayDefaultModel(err, {
       engine: fallbackEngine,
       model: fallbackModel,
       defaultModel: fallbackGatewayDefaultModel,
     });
-    if (!defaultModel) throw err;
+    if (!defaultModel || !mayRunOnModel(modelPin, defaultModel)) throw err;
     const rejectedModel = fallbackModel;
     console.warn(`[gateway] ${fallbackEngine} fallback rejected model ${rejectedModel} before execution in ${entry.slug} — retrying with gateway default ${defaultModel}`);
     await logEvent("run_model_fallback", {

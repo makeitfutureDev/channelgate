@@ -32,7 +32,7 @@ import {
   prepareGrantArtifacts, resolvePreambles,
 } from "./run-stages/index.ts";
 import {
-  ownAttempt, runAttempt, resolveTurnFailover, askAfterFailedWalk, decideFailureAction, decideLimitedAnswer, failoverWording,
+  ownAttempt, runAttempt, resolveTurnFailover, askAfterFailedWalk, capacityContinuationModel, decideFailureAction, decideLimitedAnswer, failoverWording,
   fallbackEndsTurn, labelList, assembleOwnResult, baseResultFacts, recordFailedTurn, settleOwnSession,
   bringRuntimeUp as bringTurnRuntimeUp, walkFallbackQueue, parkForRetry, resumeFromRetry, transientRetryNote,
   withTransientRetry as retryTransient,
@@ -129,12 +129,13 @@ export function codexCapacityContinuation(error) {
     && /selected model is at capacity/i.test(String(error.message || ""));
 }
 
-function capacityContinuationModel(current, pinned) {
-  if (pinned) return current;
+// Another catalog model a capacity continuation may move to ("" when the catalog has none).
+// Whether the turn moves to it is the ladder's call (run-attempts/failover.ts).
+function capacityAlternativeModel(current) {
   const alternatives = modelsForEngine("codex")
     .map((entry) => String(entry.value || ""))
     .filter((value) => value && value !== "codex" && value !== current);
-  return alternatives[0] || current;
+  return alternatives[0] || "";
 }
 
 // The turn the orchestrator starts after a skill's preferred model took over (skill-runtime.js):
@@ -232,8 +233,8 @@ async function rememberAuthFailure(engine) {
 }
 
 // One line for a turn the user pinned: nothing was switched, and here is how to switch it. Kept
-// next to the failover state it explains — the Slack layer renders the same fact for a THROWN
-// failure through engineSwitchHint (message-pipeline.js).
+// next to the failover state it explains — a THROWN failure says the same fact on every chat
+// system through gateway/runtime-switch-hint.ts.
 export function pinnedNoFailoverNote(engine, other = "") {
   const move = other ? ` — say \`${other}\` in this thread to move it` : "";
   return `⚠️ _This thread is pinned to ${engineLabel(engine)}, so it was not switched to another harness${move}._\n\n`;
@@ -1277,7 +1278,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
         // A user-pinned model stays pinned; otherwise try a different catalog model as the
         // provider's capacity verdict requests. Bound recovery to one continuation.
         const continuationId = err.details.sessionId;
-        const continuationModel = capacityContinuationModel(state.model, modelPinnedByUser);
+        const continuationModel = capacityContinuationModel({ modelPinnedByUser, model: state.model }, capacityAlternativeModel(state.model));
         const delayMs = transientRetryDelayMs();
         const note = continuationModel === state.model
           ? `⚠️ _Codex's selected model was at capacity; continuing the same session._\n\n`

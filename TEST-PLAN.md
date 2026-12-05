@@ -1,5 +1,77 @@
 # ChannelGate — Test Plan
 
+## Automatic recovery never changes a model a person picked (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/pinned-model-ladder.test.ts test/pinned-model-recovery.test.ts test/run-failover-ladder.test.ts test/model-default-fallback.test.js test/engine-licenses-failover.test.js test/transient-retry.test.js test/skill-runtime.test.js test/engine-failover.test.js
+npm run check:types
+```
+
+- [x] `pinned-model-ladder` (pure, `src/gateway/run-attempts/failover.ts`): every error class
+  the ladder tells apart (model rejected, capacity after tools, usage limit, authentication,
+  transient with and without retries left, fork refused, session gone, an unclassified provider
+  failure, the gateway's own error, the spending limit, the harness's own `/compact`) against a
+  pinned model, a pinned harness and nothing pinned, with and without another license of the
+  harness, under each switch policy (`""`, `auto`, `ask`). With a pinned model no decision runs
+  the turn on another model; a pinned harness still recovers on a default model; with nothing
+  pinned the default-model retry, the other catalog model at capacity, the other harness and the
+  card work as before. `mayRunOnModel`, `capacityContinuationModel` and `licensesKeepingModel`
+  on their own.
+- [x] `pinned-model-recovery` (the real orchestrator on the stub CLIs): for Codex and Claude
+  Code, a thread pin and a per-run model, a usage limit with only a pool license that cannot
+  serve the model ends with the harness's own error stamped `runtimePinned` and `pinnedModel`,
+  the hint, one spawn and only the pinned model resolved. Codex: a pool with a license that
+  cannot serve the model and one that can moves to the second on the pinned model; when that
+  one fails too the error names only it and is pinned; a conversation default still moves; a
+  capacity continuation keeps a per-run model. Both harnesses: a switched-off license with only
+  a stand-in that cannot serve the pinned model is refused with the sentence naming the model
+  (thread and run), nothing spawned; Codex moves to a stand-in that serves it, on that model;
+  Claude with nothing pinned still moves. The hint as Slack, Microsoft Teams and Google Chat say
+  it through the shared turn lifecycle, an ordinary failure unadorned there, and the words it
+  names (`/model` on both intake paths, the harness words as engine directives).
+- [x] Unchanged and passing: `model-default-fallback` (a thread- or run-pinned rejected model
+  keeps the native error, both harnesses), `engine-licenses-failover` (a model pin survives a
+  pool move), `transient-retry` (a thread-pinned capacity continuation), `skill-runtime` (a
+  pinned thread refuses a skill's model), `engine-failover` (Slack's hint wording).
+
+QA registry: owed.
+
+Live acceptance (not yet executed). Testing gateway (`channelgate-testing`, port 4749); a
+private test channel on Slack, one on Microsoft Teams and one on Google Chat where the bot is a
+member; tester A an approved member; an admin with access to Settings → Engines.
+Run every case once with Claude Code and once with Codex as the channel's harness, on each of
+the three chat systems unless the case says otherwise. "Pin the model" means `/model <harness>
+<model>` in the thread (Slack: the wizard's "just this thread" or the same typed command).
+- [ ] **A rejected pinned model is not replaced.** Pin a model the harness's account cannot run
+  (Claude: a model id the account lacks, e.g. `claude-opus-0-0`; Codex: a model the ChatGPT plan
+  does not include). A: "@bot say hello". Pass: one failure line with the provider's own
+  rejection and the line "This thread/session is pinned to <Harness> · `<model>`, so it was not
+  switched automatically — say `<other harness>` to move it, or /model to repin it."; no
+  "using gateway default" note; the Audit feed has no `run_model_fallback` for the thread. Then
+  in an unpinned thread with the same model as the channel's default: the answer starts with
+  "… was rejected before the turn started — using gateway default …" (defaults still recover).
+- [ ] **A switched-off license keeps the pinned model or refuses.** Admin adds a second license
+  of the harness whose model list does not include the pinned model (a custom server or Azure
+  deployment license listing one other model), approves it for the channel, then switches the
+  harness's own sign-in off. A pins a model the second license does not list and sends "@bot
+  say hello". Pass: "<license> is disabled in gateway Settings and no other <Harness> license
+  can run `<model>`, the model picked for this thread. Enable it, or pick another model or
+  harness."; no engine started (no progress line). Then add a third license of the harness that
+  serves the model (a second sign-in): the same message is answered, and the footer / `/status`
+  names the third license and the pinned model.
+- [ ] **A pool license that cannot serve the pinned model is skipped** (Codex, where the stub
+  equivalent is a usage limit: use a ChatGPT seat that is out of quota as the first license).
+  Channel selection: the limited seat, then a license without the pinned model, then a seat
+  with quota. Pin the model, "@bot say hello". Pass: the answer starts "… hit its usage limit
+  before any tool call — using <third license>", runs on the pinned model, and never names the
+  second license.
+- [ ] **The hint on Teams and Google Chat.** On the Teams and Google Chat channels, repeat the
+  first case. Pass: the failure message ends with the italic sentence starting "This session is
+  pinned to …", and typing the harness word it names in the same thread runs the request on that
+  harness.
+
 ## One rule on every door for what a conversation or a thread runs on (0.7.1, 2026-12-05)
 
 Automated:

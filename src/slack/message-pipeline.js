@@ -1,4 +1,5 @@
 import { applyEngineDirective } from "../gateway/engine-directive.ts";
+import { runtimeSwitchHint } from "../gateway/runtime-switch-hint.ts";
 export { engineIdAlternation, engineIdOfWord } from "../gateway/engine-directive.ts";
 import { renderInboundMentions } from "../platforms/inbound-mentions.ts";
 import { slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
@@ -23,8 +24,7 @@ import { privateReplyFor } from "../platforms/private-reply.ts";
 import { asConnector } from "../platforms/notify.js";
 import { getChannelEntry, upsertChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUser, getUsers, setUser, isAdmin, isApproved } from "../config/store.js";
 import { seedNamedMembers } from "../config/named-members.ts";
-import { engineSupports, engineLabel, harnessOf, ENGINE_IDS } from "../engines/registry.js";
-import { HARNESS_IDS } from "../engines/license-state.js";
+import { engineSupports, engineLabel, ENGINE_IDS } from "../engines/registry.js";
 import { selectionLabel } from "./license-controls.js";
 import { impliedLicensePool } from "../gateway/license-pool.js";
 import { channelEngineRefusal } from "../gateway/channel-engines.js";
@@ -331,28 +331,13 @@ export function fallbackContextFetcher({ threadContext = "", threadClean = false
   return threadContext || threadClean ? null : fetcher;
 }
 
-// When a turn dies on a provider limit/credential failure that automatic failover could NOT cover
-// (the other harness is off, failover is disabled, the thread is PINNED to this harness, or the
-// fallback failed too), the generic "something went wrong" line leaves the user with no move. Name
-// the manual one: every thread can switch harness by asking for it. A pinned thread says so
-// explicitly — the user chose that harness, and silence about it reads as a broken failover
-// rather than a respected choice. Returns "" for any other failure so ordinary errors stay
-// unadorned.
-// The words offered are the other HARNESSES — a license of the same harness is moved to
-// automatically when the selection names it, and is never something to type. `engines` narrows
-// the offer to an explicit id list (tests).
+// What a failed turn says about moving it by hand: one sentence for every chat system
+// (gateway/runtime-switch-hint.ts), here in Slack's words and as a line under the error. Returns
+// "" for any other failure so ordinary errors stay unadorned. `engines` narrows the offer to an
+// explicit id list (tests).
 export function engineSwitchHint(err, { engines } = {}) {
-  const details = err?.details || {};
-  if (details.providerError !== true && !(details.runtimeCredential === true && details.runtimePinned)) return "";
-  if (!details.runtimePinned && details.providerKind !== "usage_limit" && details.providerKind !== "authentication") return "";
-  const other = engines ? engines.filter((id) => id !== details.engine) : HARNESS_IDS.filter((id) => id !== harnessOf(details.engine));
-  if (!other.length) return "";
-  const names = other.map((id) => `\`${id}\``).join(" or ");
-  if (details.runtimePinned) {
-    const pin = details.pinnedModel ? `${engineLabel(details.engine)} · \`${details.pinnedModel}\`` : engineLabel(details.engine);
-    return `\n_This thread is pinned to ${pin}, so it was not switched automatically — say ${names} to move it, or /model to repin it._`;
-  }
-  return `\n_${engineLabel(details.engine)} is unavailable right now — say ${names} in this thread to run it on the other harness._`;
+  const hint = runtimeSwitchHint(err, { session: "thread", engines });
+  return hint ? `\n_${hint}_` : "";
 }
 
 // A model the provider refuses is a SETTING that is wrong, not a run that was unlucky: retrying

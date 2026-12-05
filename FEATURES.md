@@ -1,5 +1,42 @@
 # ChannelGate — Features
 
+## Automatic recovery never changes a model a person picked (0.7.1, 2026-12-05)
+
+- **The rule.** When the model of a turn was chosen by a person for this thread or this run (a
+  thread pin from `/model`, typed or through its picker, or from any other door of the settings
+  layer at thread scope, or a per-run API `model`), no automatic recovery step runs the turn on
+  another model. The turn ends with the
+  harness's own error and the manual-switch hint, as a pinned harness always did. It is decided
+  once, `mayRunOnModel` in `src/gateway/run-attempts/failover.ts`, which every step asks.
+  Moving to another license of the same harness that serves the SAME model is still allowed; a
+  license that cannot serve it is skipped, and when none can, the turn fails as above. A
+  conversation default and the gateway default are not pins: recovery moves them as before.
+  Both harnesses (Claude Code and Codex), every chat system.
+- **What already held, now tested against the one rule.** The retry on the gateway default
+  after the provider rejects a model, the capacity continuation (Codex), a skill's preferred
+  model, the license pool walk (candidates are filtered by the picked model,
+  `run-attempts/candidates.ts`), the takeover's own default-model retry and the move to the
+  other harness (a pinned turn has none). The runners pass the model once and retry on no other
+  (no fallback-model flag).
+- **New: a switched-off license is not stood in for by one that cannot serve the pinned model.**
+  When the license a pinned thread runs on is switched off in Settings, the stand-in is the next
+  license of the same harness that serves the pinned model, and the turn runs on that model.
+  With none, the turn is refused before anything starts: "<license> is disabled in gateway
+  Settings and no other <Harness> license can run `<model>`, the model picked for this thread
+  (or run). Enable it, or pick another model or harness." Before, the stand-in could be a
+  license without that model (the pin was then silently dropped and the license's default
+  answered), or the other harness.
+- **New: the manual-switch hint on Microsoft Teams and Google Chat.** A failed turn that
+  failover could not cover (pinned, or nothing left to move to) ended with the bare error
+  outside Slack. It now carries the same sentence Slack shows, worded for a session:
+  "This session is pinned to Codex · `gpt-5.6`, so it was not switched automatically — say
+  `claude` to move it, or /model to repin it." (`src/gateway/runtime-switch-hint.ts`). It names
+  only the harness words of the engine directive and `/model`, which both intake paths serve.
+  Slack's wording is unchanged.
+- **Also.** A model named for one run (API `model`) now keeps a thread on its own session the
+  way a thread pin does: an old suffixed fallback session from an earlier gateway version is not
+  adopted for it.
+
 ## One rule on every door for what a conversation or a thread runs on (0.7.1, 2026-12-05)
 
 Harness, license, model and effort can be changed from many places: the typed `/model`,

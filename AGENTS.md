@@ -740,7 +740,12 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   strands a thread. When the user pinned this thread's harness/model by hand (`/model` → "just this
   thread", a `claude`/`codex` directive, or a per-run API override), the turn fails with the
   harness's OWN error plus the manual-switch hint instead of being quietly answered by the other
-  engine. Channel and gateway defaults are not pins.
+  engine. The same holds for a pinned MODEL: no automatic recovery step (the retry on the gateway
+  default, a capacity continuation, a skill's preferred model, a license of the selection or a
+  stand-in for a switched-off one) runs the turn on another model — one rule,
+  `mayRunOnModel` in `src/gateway/run-attempts/failover.ts`. Another license of the same harness
+  that serves the same model may still answer. The hint is one sentence for every chat system
+  (`src/gateway/runtime-switch-hint.ts`). Channel and gateway defaults are not pins.
 - **Composio identities stay distinct.** Inject the active author's personal token as
   `composio-user` and, independently, the channel's own token as `composio-agent`. There is no
   organization-wide Composio token and no fallback between the two (a channel without a token has

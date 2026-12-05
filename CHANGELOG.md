@@ -2,6 +2,16 @@
 
 ## 0.7.1 — in development
 
+- Fixed: automatic recovery never changes a model a person picked for a thread or a run. When
+  the license such a thread runs on is switched off, it is stood in for only by a license of the
+  same harness that serves that model; with none the turn is refused with a sentence naming the
+  model, where before the pin could be dropped silently and another model answered. The retry on
+  the gateway default, the capacity continuation, a skill's model, the license pool and the
+  takeover already kept the pin and are now held to one rule (`mayRunOnModel`). Defaults still
+  recover as before.
+- Fixed (Microsoft Teams, Google Chat): a failed turn that failover could not cover ends with the
+  manual-switch hint ("This session is pinned to … — say `claude` to move it, or /model to repin
+  it."), as on Slack, instead of the bare error.
 - Changed: one rule on every door for what a conversation or a thread runs on (harness,
   license, model, effort), on Slack, Microsoft Teams and Google Chat, with Claude Code and with
   Codex. What changes for people:
