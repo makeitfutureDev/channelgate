@@ -1,5 +1,57 @@
 # ChannelGate — Test Plan
 
+## The update checks every chat transport; the runner starts without node_modules; the image base is refreshed (0.7.1, 2026-12-05)
+
+Engine-independent: the updater, the health answer and the image build run no engine turn and
+read no engine output; the same checks apply whichever harness the conversations use.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/update-runner.test.js test/update-runner-builtins.test.ts \
+  test/health-liveness.test.js test/container-image.test.js
+```
+
+- Readiness: a replacement on the expected revision passes when every transport recorded as
+  connected before the update is connected again; a Slack, Microsoft Teams or Google Chat transport
+  that is not fails with "<label> did not reconnect after restart" (a mixed install names each one
+  down); a transport not connected before is not required; a required transport the answer no
+  longer reports counts as down. A daemon from before the `transports` map is held to its `slack`
+  field only (preflight records Slack; a rollback onto it checks Slack).
+- Health: an identified caller (the internal secret) gets `transports` with each registered
+  transport's `label`, `status` and `connected` and no error text; an unidentified caller still
+  gets only `ok`, `instanceId` and `slack`.
+- The runner's static import closure names no npm package and holds neither `src/config/paths.js`
+  nor `src/gateway/dashboard-update.ts`; copied into a temporary tree with no `node_modules`, it
+  loads, and loading the dashboard-only path there returns nothing and logs that a full update runs
+  (the missing `zod` named).
+- The image build passes `--pull=newer` to podman and `--pull` to docker, ahead of the other build
+  arguments; `--no-cache` stays last when asked for.
+- The Claude Code and Codex versions in `docs/COMPATIBILITY.md` equal `containers/versions.json`.
+
+Live acceptance (not yet executed; the testing gateway, as its own account; the QA registry cases
+for these are owed):
+
+1. Teams or Google Chat connected: on the testing gateway with Microsoft Teams (or Google Chat)
+   connected and Slack connected or not, put one harmless commit ahead of its checkout on its
+   upstream and run `npm run update` as the service account. Pass: `update.log` ends with
+   "Update result: updated — Candidate passed daemon revision, runtime and chat reconnect
+   checks."; the identified `/api/health` lists the transport under `transports` with
+   `connected: true`; a message in a Teams (or Google Chat) test conversation is answered after
+   the restart.
+2. Transport held down: repeat 1, but make the transport fail to come back after the restart (for
+   example point the Teams app's client secret, or the Google Chat service-account key, at a
+   revoked value in the service's environment for the candidate only, or block its outbound host
+   for the service account) while leaving Slack untouched. Pass: after up to ten minutes
+   `update.log` shows "replacement readiness timed out: Microsoft Teams did not reconnect after
+   restart" (or Google Chat), the update rolls back to the previous revision ("rolled_back"), and
+   once the transport is restored the old revision answers again. Undo the fault before the
+   rollback's own check, or expect the rollback to report the same transport.
+3. Repair without dependencies: in a fresh clone of this revision outside any directory that holds
+   `node_modules` (no `npm ci`), run `node --input-type=module -e "await import('./scripts/update-runner.mjs'); console.log('loaded')"`.
+   Pass: it prints `loaded` and no `ERR_MODULE_NOT_FOUND`. (On 0.7.3 before this fix it failed on
+   `zod`.)
+
 ## One rule on every door for what a conversation or a thread runs on (0.7.1, 2026-12-05)
 
 Automated:

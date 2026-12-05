@@ -105,8 +105,9 @@ Any one of these; the first that is set wins.
    characters), and can be read back one at a time through the same password-protected reveal as
    every other secret.
 2. **Chat** — an admin can use the `set_license_key` gateway tool (and `clear_license_key`).
-   Both need a human Approve click; `get_license_status` is readable by anyone allowed in the
-   channel and never shows the key.
+   Both are admin-only and apply without an approval card (the key is in the admin's own message,
+   and a mistaken change is undone by setting it again); `get_license_status` is readable by anyone
+   allowed in the channel and never shows the key.
 3. **Environment** — `CHANNELGATE_LICENSE_KEY`, the bootstrap source for a container that has
    never had an admin session.
 

@@ -50,11 +50,16 @@ cd channelgate
 npm run setup
 ```
 
-This checks the Linux/Node/CLI/Podman prerequisites, installs dependencies, asks whether to
-provision pinned `whisper.cpp` plus the multilingual `large-v3-turbo` model, **builds the channel
-container image**, and creates `.env`. Choosing Whisper downloads about 1.5 GiB; the installer uses
-the available package manager for a missing `ffmpeg` when permitted, or explains which prerequisite
-is missing.
+This checks the Linux/Node/CLI/Podman prerequisites, installs dependencies, asks whether to use
+local voice transcription (pinned `whisper.cpp` plus the multilingual `large-v3-turbo` model) and
+records that choice, and creates `.env`. The daemon normally runs as its own service account, so
+the service installer (`sudo bash scripts/install-systemd.sh`, next section) is what **builds the
+channel container image** and provisions Whisper (and `ffmpeg`, and `rclone` for Google Drive
+sync), as that account and in its runtime root. With `npm run setup -- --no-service` — you run the
+daemon yourself, as your own user — setup does both itself, in your own home: it builds the image,
+provisions Whisper and installs `rclone`. Choosing Whisper downloads about 1.5 GiB; the installer
+uses the available package manager for a missing `ffmpeg` when permitted, or explains which
+prerequisite is missing.
 
 The channel image is where every conversation's shared toolchain lives — the pinned engine CLIs,
 `ffmpeg`/`ffprobe`, OpenCV, `faster-whisper` and its pre-cached `small` speech model for the
@@ -131,8 +136,10 @@ To let developers SSH straight into channel containers (one key per person, gran
 from chat, nothing listening on a port), run the one-time `sudo CG_SSH_HOST=<host> bash
 scripts/install-ssh-access.sh` after the image is built — see `docs/SSH-ACCESS.md`.
 
-`npm run setup -- --no-service` only skips the reminder; `npm start` runs the daemon in the
-foreground without a service. The service identities, the engine credentials of the login-less
+`npm run setup -- --no-service` is for running the daemon as your own user without the system
+service: setup then builds the channel image, provisions Whisper and installs `rclone` in your own
+home (without it, the service installer does those as the service account), and `npm start` runs
+the daemon in the foreground. The service identities, the engine credentials of the login-less
 account and the user-scope alternative (`~/.config/systemd/user/channelgate.service`) are in
 [`docs/OPERATIONS.md`](./docs/OPERATIONS.md#service-identities).
 
@@ -153,14 +160,18 @@ The updater requires an active `channelgate.service` under systemd (system or us
 can prove both candidate and rollback restarts.
 
 Before changing Git it checks upstream access, a clean fast-forward-only checkout, Node/npm,
-settings, service state, free space, current gateway health, and an isolated Claude turn. Base
+settings, service state, free space, and the current gateway health (the serving daemon must be
+healthy and on the checkout's revision, with its container runtime available); it records which
+chat transports (Slack, Microsoft Teams, Google Chat) are connected. No engine turn is run. Base
 staging requires 1 GiB free. If local Whisper is enabled but its 1.5 GiB model is missing, the
 calculated requirement becomes 3 GiB; disabling local Whisper makes the large optional download
 explicit and skips it.
 
 The candidate runs `npm ci --include=dev` (static checks need development tools even on production hosts), the production advisory gate, the full test suite, and provisioning
-before restart. It is accepted only after the replacement reports the expected revision, Claude is
-available, Slack reconnects when previously connected, and a second isolated Claude turn succeeds.
+before restart. It is accepted only after a NEW daemon instance reports the expected revision, the
+container runtime command is available, and every chat transport that was connected before the
+update has reconnected (within ten minutes). Engine sign-ins and provider responses do not gate
+the update; channel image binaries get local version-only checks.
 A post-change failure automatically restores the prior revision and dependencies and verifies that
 restored build. See `~/.channelgate/logs/update.log` and
 `~/.channelgate/update-state.json`; operator recovery snapshots are saved under
@@ -283,7 +294,7 @@ npm run backup     # AES-256 encrypts config → ~/.channelgate/backups/config.t
 - Re-run `npm run backup` anytime to snapshot the latest config, then copy the blob **and**
   the key somewhere safe off the machine (external drive, password manager, private storage).
 
-**Restore on another machine:**
+**Restore on another machine** (the daemon running as your own user):
 ```bash
 git clone https://github.com/makeitfutureDev/channelgate.git && cd channelgate
 npm run setup
@@ -295,6 +306,27 @@ npm run setup
 npm run restore    # decrypts into ~/.channelgate
 sudo systemctl restart channelgate   # restart (or npm start)
 ```
+
+With the system service (`scripts/install-systemd.sh`) the daemon runs as the `channelgate`
+account (or the one `CG_SERVICE_USER` named at install; an older install keeps `claude-gateway`),
+and its runtime root is that account's home, `/var/lib/channelgate` (`CG_SERVICE_HOME`; older
+installs `/var/lib/claude-gateway`). Restore into that root, as that account, with the service
+stopped:
+
+```bash
+sudo systemctl stop channelgate
+# put the blob and the key where the service account can read them, then:
+sudo -u channelgate env HOME=/var/lib/channelgate CHANNELGATE_DIR=/var/lib/channelgate \
+  CG_BACKUP_FILE=/var/lib/channelgate/backups/config.tar.gz.enc \
+  CG_BACKUP_KEY_FILE=/var/lib/channelgate/.backup-key \
+  bash scripts/restore-config.sh          # run from the checkout; it asks you to type RESTORE
+sudo systemctl start channelgate
+```
+
+The backup holds the gateway database, `config/` and the channel metadata. It does **not** hold the
+engine sign-ins (the Claude Code and Codex logins of the operator or service account, and the
+gateway's own sign-in directories under `engine-state/`): sign the engines in again on the new
+machine before the first message.
 
 > ⚠️ Without the key the backup cannot be decrypted. If you used the generated
 > `~/.channelgate/.backup-key`, copy that file somewhere safe — it's the only way to restore.
