@@ -38,7 +38,7 @@ import { applyUserSettingsChange, userSettingsSnapshot, UserSettingsError } from
 import { registerActivityConnectionRoutes } from "./activity-connections.js";
 import { CALL_WORKLET_PATH, CALL_WORKLET_SOURCE } from "./call-overlay.js";
 import { callManager as defaultCallManager } from "../gateway/voice/calls.js";
-import { automationChannels, checkedChannel, channelAutomations, automationRuns, deleteAutomation, automationBoard, updateAutomation, runAutomationNow, acknowledgeAutomation, setAutomationRoi } from "../gateway/automations-view.js";
+import { automationChannels, checkedConversation, channelAutomations, automationRuns, deleteAutomation, automationBoard, updateAutomation, runAutomationNow, acknowledgeAutomation, setAutomationRoi } from "../gateway/automations-view.js";
 import { roiOverview, setSkillRoi, setDefaultRate } from "../gateway/roi-view.js";
 import { PERSONAL_SKILLS_ID, channelSkillsView, personalSkillsView, saveSkillSelection, skillChannels } from "../gateway/skills-view.js";
 import { listCallHistory, readCallHistory } from "../gateway/voice/history.js";
@@ -697,9 +697,10 @@ export function createActivityRouter({
     try {
       const { session, client } = await context(req);
       const access = await accessContext(client, session.ownerId);
-      const data = req.params.channelId === PERSONAL_SKILLS_ID
-        ? await personalSkillsView(session.ownerId, access.user?.isAdmin === true)
-        : await channelSkillsView(access, session.ownerId, await checkedChannel(access, session.ownerId, req.params.channelId));
+      // A conversation is read as the account that opened it (the viewer's own on another chat system).
+      const opened = req.params.channelId === PERSONAL_SKILLS_ID ? null : await checkedConversation(access, session.ownerId, req.params.channelId);
+      const data = opened ? await channelSkillsView(opened.access, opened.userId, opened.entry)
+        : await personalSkillsView(session.ownerId, access.user?.isAdmin === true);
       await context(req);
       return res.json(data);
     } catch (error) { return unavailable(res, error.status || 503); }
@@ -773,8 +774,8 @@ export function createActivityRouter({
     try {
       const { session, client } = await context(req);
       const access = await accessContext(client, session.ownerId);
-      const entry = await checkedChannel(access, session.ownerId, req.params.channelId);
-      const automations = channelAutomations(access, session.ownerId, entry);
+      const opened = await checkedConversation(access, session.ownerId, req.params.channelId);
+      const automations = channelAutomations(opened.access, opened.userId, opened.entry);
       await context(req);
       return res.json({ automations });
     } catch (error) { return unavailable(res, error.status || 503); }
@@ -783,8 +784,8 @@ export function createActivityRouter({
     try {
       const { session, client } = await context(req);
       const access = await accessContext(client, session.ownerId);
-      const entry = await checkedChannel(access, session.ownerId, req.params.channelId);
-      const runs = automationRuns(access, entry, String(req.params.scheduleId).slice(0, 64), session.ownerId);
+      const opened = await checkedConversation(access, session.ownerId, req.params.channelId);
+      const runs = automationRuns(opened.access, opened.entry, String(req.params.scheduleId).slice(0, 64), opened.userId);
       await context(req);
       return res.json({ runs });
     } catch (error) { return unavailable(res, error.status || 503); }
@@ -802,9 +803,9 @@ export function createActivityRouter({
         const { session, client } = await context(req);
         if (!csrfOk(req, session)) return unavailable(res, 403);
         const access = await accessContext(client, session.ownerId);
-        const entry = await checkedChannel(access, session.ownerId, req.params.channelId);
+        const opened = await checkedConversation(access, session.ownerId, req.params.channelId);
         await context(req);
-        return res.json(await handler(access, session.ownerId, entry, String(req.params.scheduleId).slice(0, 64), req));
+        return res.json(await handler(opened.access, opened.userId, opened.entry, String(req.params.scheduleId).slice(0, 64), req));
       } catch (error) {
         if (error.userFacing) return res.status(error.status || 400).json({ error: error.message });
         return unavailable(res, error.status || 503);
@@ -816,9 +817,9 @@ export function createActivityRouter({
       const { session, client } = await context(req);
       if (!csrfOk(req, session)) return unavailable(res, 403);
       const access = await accessContext(client, session.ownerId);
-      const entry = await checkedChannel(access, session.ownerId, req.params.channelId);
+      const opened = await checkedConversation(access, session.ownerId, req.params.channelId);
       await context(req);
-      return res.json({ ok: deleteAutomation(access, session.ownerId, entry, String(req.params.scheduleId).slice(0, 64)) });
+      return res.json({ ok: deleteAutomation(opened.access, opened.userId, opened.entry, String(req.params.scheduleId).slice(0, 64)) });
     } catch (error) { return unavailable(res, error.status || 503); }
   });
 

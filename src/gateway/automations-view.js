@@ -13,9 +13,9 @@ import { costHistoryStart } from "../ee/cost-history.js";
 import { scheduleNextRun } from "../mcp/tools/schedules.js";
 import { parseCron } from "../util/cron.js";
 import { daemonTimeZone, isUtcZone, zonedStamp } from "../util/timezone.js";
-import { platformOfConversation } from "../platforms/ids.js";
 import { activityChannelName } from "../slack/home-threads.js";
 import { apiSourcesForChannel, apiSourceVisible, isApiSource, API_MAX_INFLIGHT } from "./api-run-history.js";
+import { conversationViewers } from "./dashboard-viewers.ts";
 
 // The synthetic conversation of channel-less API runs (api-runs.js API_CHANNEL_ID). Admin-only.
 const API_CHANNEL_ID = "cg-api";
@@ -77,11 +77,15 @@ export function recurrenceWords(s, opts) {
   return cronToWords(s.cron, opts);
 }
 
-// The conversations the viewer may open, DM first. Sudo schedules are admin-only.
-export async function automationChannels(access, userId) {
+// The conversations the viewer may open, DM first. Sudo schedules are admin-only. A conversation
+// on another chat system is opened by the account the viewer holds there (dashboard-viewers.ts),
+// and what is counted in it is what THAT account may see.
+export async function automationChannels(access, userId, { viewers } = {}) {
   const out = [];
+  const who = viewers || await conversationViewers(access, userId);
+  const rowsFor = (viewer, entry) => ({ shown: listForChannel(entry.channelId).filter((s) => visible(s, viewer.access)), sources: apiSources(viewer.access, viewer.userId, entry.channelId) });
   // Count first: a conversation without automations is never listed, and skipping it here
-  // also spares its (possibly Slack-backed) membership check.
+  // also spares its (possibly chat-system-backed) membership check.
   const candidates = [];
   for (const entry of await listChannels()) {
     if (entry.channelId === API_CHANNEL_ID) {
@@ -89,20 +93,25 @@ export async function automationChannels(access, userId) {
       if (sources.length) out.push({ channelId: API_CHANNEL_ID, name: "API runs without a conversation", personal: false, count: sources.length, failing: failingCount([], sources, API_CHANNEL_ID) });
       continue;
     }
-    if (platformOfConversation(entry.channelId) !== "slack") continue;
-    const shown = listForChannel(entry.channelId).filter((s) => visible(s, access));
-    const sources = apiSources(access, userId, entry.channelId);
-    if (shown.length + sources.length) candidates.push({ entry, shown, sources });
+    const own = who.own(entry);
+    // Which linked account opens another chat system's conversation is known only after its
+    // check, so there the count before it is of every row, whoever may see it.
+    const rows = own ? rowsFor(own, entry) : null;
+    const some = rows ? rows.shown.length + rows.sources.length : listForChannel(entry.channelId).length + apiSourcesForChannel(entry.channelId, { isAdmin: true }).length;
+    if (some) candidates.push({ entry, rows });
   }
-  await access.prefetch?.(candidates.map((c) => c.entry));
-  for (const { entry, shown, sources } of candidates) {
+  await access.prefetch?.(candidates.filter((c) => c.rows).map((c) => c.entry));
+  for (const { entry, rows } of candidates) {
+    const viewer = await who.in(entry);
+    if (!viewer) continue;
+    const { shown, sources } = rows || rowsFor(viewer, entry);
     const count = shown.length + sources.length;
-    if (!await access.allows(entry)) continue;
+    if (!count) continue;
     const dm = isDM(entry);
     const meta = dm ? await getChannelMeta(entry.slug) : null;
-    if (dm && meta?.dmUserId && meta.dmUserId !== userId) continue; // only the viewer's OWN DM
+    if (dm && meta?.dmUserId && meta.dmUserId !== viewer.userId) continue; // only the viewer's OWN DM
     const name = String(await activityChannelName(entry)).replace(/^#+/, "");
-    out.push({ channelId: entry.channelId, name: dm ? "Your direct messages (personal)" : `#${name}`, personal: dm, count, failing: failingCount(shown, sources, entry.channelId) });
+    out.push({ channelId: entry.channelId, name: `${dm ? "Your direct messages (personal)" : `#${name}`}${who.suffix(entry)}`, personal: dm, count, failing: failingCount(shown, sources, entry.channelId) });
   }
   return out.sort((a, b) => Number(b.personal) - Number(a.personal) || b.count - a.count || a.name.localeCompare(b.name));
 }
@@ -117,19 +126,34 @@ function failingCount(schedules, sources, channelId) {
 
 const visible = (s, access) => !s.sudo || access.user?.isAdmin === true;
 
-// Throws 403 unless the viewer may see this conversation right now.
-export async function checkedChannel(access, userId, channelId) {
+// Throws 403 unless the viewer may see this conversation right now. Returns the conversation and
+// the account that opened it: on the signed-in account's own chat system that is the caller's own
+// `access` and `userId`; on another one it is the account the viewer holds there, and every
+// decision inside the conversation is made as that account.
+export async function checkedConversation(access, userId, channelId, { viewers } = {}) {
+  const denied = () => Object.assign(new Error("Conversation denied"), { status: 403 });
   if (channelId === API_CHANNEL_ID) {
-    if (access.user?.isAdmin !== true) throw Object.assign(new Error("Conversation denied"), { status: 403 });
-    return { channelId, slug: "api", name: "API runs", synthetic: true };
+    if (access.user?.isAdmin !== true) throw denied();
+    return { entry: { channelId, slug: "api", name: "API runs", synthetic: true }, access, userId };
   }
-  const entry = typeof channelId === "string" && /^[A-Z0-9]{1,32}$/.test(channelId) ? await getChannelEntry(channelId) : null;
-  if (!entry || !await access.allows({ ...entry, channelId })) throw Object.assign(new Error("Conversation denied"), { status: 403 });
+  if (typeof channelId !== "string" || !channelId || channelId.length > 200) throw denied();
+  const who = viewers || await conversationViewers(access, userId);
+  // The signed-in account's own chat system keeps its strict id shape; another chat system's id
+  // is only ever a lookup key for a stored conversation.
+  const stored = !who.own({ channelId }) || /^[A-Z0-9]{1,32}$/.test(channelId) ? await getChannelEntry(channelId) : null;
+  const entry = stored ? { ...stored, channelId } : null;
+  const viewer = entry ? await who.in(entry) : null;
+  if (!viewer) throw denied();
   if (isDM(entry)) {
     const meta = await getChannelMeta(entry.slug);
-    if (meta?.dmUserId && meta.dmUserId !== userId) throw Object.assign(new Error("Conversation denied"), { status: 403 });
+    if (meta?.dmUserId && meta.dmUserId !== viewer.userId) throw denied();
   }
-  return { ...entry, channelId };
+  return { entry, access: viewer.access, userId: viewer.userId };
+}
+
+// The conversation alone, for a caller that decides nothing more inside it.
+export async function checkedChannel(access, userId, channelId, options) {
+  return (await checkedConversation(access, userId, channelId, options)).entry;
 }
 
 const canDelete = (s, access, userId, entry) => access.user?.isAdmin === true || s.createdBy === userId || isDM(entry);
@@ -340,7 +364,7 @@ function boardItem(facts, conv, ctx) {
 // Every automation the viewer may see, with its health verdict, plus the board's totals.
 // `adminConsole` is the admin UI: every conversation on every platform, every DM, sudo rows.
 // Otherwise it is exactly the Activity dashboard's rule (automationChannels above).
-export async function automationBoard(access, userId, { days = 7, now = new Date(), adminConsole = false, botName = "", teamId = "", windows = BOARD_WINDOWS } = {}) {
+export async function automationBoard(access, userId, { days = 7, now = new Date(), adminConsole = false, botName = "", teamId = "", windows = BOARD_WINDOWS, viewers } = {}) {
   const windowDays = windows.includes(Number(days)) ? Number(days) : windows.includes(7) ? 7 : windows[0];
   const sinceMs = now.getTime() - windowDays * 86400_000;
   const users = await getUsers();
@@ -355,25 +379,37 @@ export async function automationBoard(access, userId, { days = 7, now = new Date
   const conversations = [];
   let live = null;
   const liveApiRuns = () => live ?? (live = liveApiRunCount(now.getTime()));
+  // The admin console sees everything as itself; the dashboard opens another chat system's
+  // conversation as the account the viewer holds there (dashboard-viewers.ts).
+  const who = adminConsole ? null : viewers || await conversationViewers(access, userId);
   for (const entry of await listChannels()) {
     const isApi = entry.channelId === API_CHANNEL_ID;
     if (isApi && access.user?.isAdmin !== true) continue;
-    if (!isApi && !adminConsole && platformOfConversation(entry.channelId) !== "slack") continue;
-    const shown = isApi ? [] : listForChannel(entry.channelId).filter((s) => visible(s, access));
-    const sources = apiSources(access, userId, entry.channelId);
+    const signedIn = { access, userId };
+    // Known before the membership check only on the signed-in account's own chat system.
+    let viewer = isApi || adminConsole ? signedIn : who.own(entry);
+    const rowsFor = (as) => ({ shown: isApi ? [] : listForChannel(entry.channelId).filter((s) => visible(s, as.access)), sources: apiSources(as.access, as.userId, entry.channelId) });
+    let rows = viewer ? rowsFor(viewer) : null;
+    if (rows ? !rows.shown.length && !rows.sources.length : !listForChannel(entry.channelId).length && !apiSourcesForChannel(entry.channelId, { isAdmin: true }).length) continue;
+    if (!adminConsole && !isApi) {
+      viewer = await who.in(entry);
+      if (!viewer) continue;
+      rows = rows || rowsFor(viewer);
+    }
+    const { shown, sources } = rows;
     if (!shown.length && !sources.length) continue;
-    if (!adminConsole && !isApi && !await access.allows(entry)) continue;
     const dm = !isApi && isDM(entry);
     const meta = dm ? await getChannelMeta(entry.slug) : null;
-    if (dm && !adminConsole && meta?.dmUserId && meta.dmUserId !== userId) continue;
+    if (dm && !adminConsole && meta?.dmUserId && meta.dmUserId !== viewer.userId) continue;
     let name;
     if (isApi) name = "API runs without a conversation";
     else if (dm) {
       const owner = meta?.dmUserId || entry.userId || "";
       name = adminConsole ? (users[owner]?.name ? `DM · ${users[owner].name}` : "Direct message") : "Your direct messages";
     } else name = `#${String(await activityChannelName(entry)).replace(/^#+/, "")}`;
+    if (who && !isApi) name += who.suffix(entry);
     const conv = { channelId: entry.channelId, name, personal: dm };
-    const ctx = { access, userId, users, now, sinceMs, historyStart, entry: isApi ? { ...entry, channelId: API_CHANNEL_ID } : entry, botName, liveApiRuns, roiSinceMs, monthSinceMs, defaultRate, apiRoi };
+    const ctx = { access: viewer.access, userId: viewer.userId, users, now, sinceMs, historyStart, entry: isApi ? { ...entry, channelId: API_CHANNEL_ID } : entry, botName, liveApiRuns, roiSinceMs, monthSinceMs, defaultRate, apiRoi };
     const items = [...sources.map((src) => boardItem(apiFacts(src, ctx), conv, ctx)), ...shown.map((s) => boardItem(scheduleFacts(s, ctx), conv, ctx))];
     automations.push(...items);
     conversations.push({ ...conv, count: items.length, attention: items.filter((a) => a.attention).length });
