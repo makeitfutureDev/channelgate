@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import { activityConnectionsBrowser } from "./activity-connections-page.js";
 import { readDashboardView } from "./dashboard-release.ts";
 import { activityLayout } from "./activity-layout.ts";
-import { callsViewAssets, readCheckoutCalls } from "./calls-view-assets.ts";
+import { callsViewAssets } from "./calls-view-assets.ts";
 import { automationBoardBrowser, AUTOMATION_BOARD_CSS, AUTOMATION_BOARD_HTML, AUTOMATION_ROI_HTML } from "./automation-board.js";
 import { skillsBrowser, SKILLS_CSS, SKILLS_HTML } from "./skills-page.js";
 import { THREAD_SETTINGS_ACTION, THREAD_SETTINGS_CSS, THREAD_SETTINGS_HTML, threadSettingsBrowser } from "./activity-settings-panel.ts";
@@ -1927,7 +1927,7 @@ export function activityPage({ sessionId, csrf, view = "activity", agent = "", t
   const subscriptionsView = view === "subscriptions", settingsView = view === "settings", callsView = view === "calls", roiView = view === "roi", automationsView = view === "automations" || roiView, skillsView = view === "skills";
   const { layout, callsSource } = readDashboardView(release => ({
     layout: activityLayout(release),
-    callsSource: callsView ? release?.calls ?? readCheckoutCalls() : null,
+    callsSource: callsView ? release.calls() : null,
   }));
   const calls = callsSource ? callsViewAssets.current(callsSource) : null;
   const base = `/activity/${encodeURIComponent(sessionId)}`;

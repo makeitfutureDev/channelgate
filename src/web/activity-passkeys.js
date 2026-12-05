@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } from '@simplewebauthn/server';
 import { activityAccount, activityPasskeys, activityPasskey, saveActivityPasskey, advanceActivityPasskey, removeActivityPasskey } from '../config/activity-passkeys.js';
 import { clientKey, createLoginLimiter, timingSafeEqualStr } from './security.js';
 import { activityAccessPage } from './activity-access-page.js';
+import { bootSignInAsset } from './dashboard-release.ts';
 import { adminAccount, adminAccountForUser, adminPasskeys, adminPasskeyById, advanceAdminCounter, listAdminAccounts } from '../config/admin-accounts.js';
 
 const FIVE_MIN = 5 * 60_000;
@@ -72,7 +72,13 @@ export function installActivityPasskeys(router, { context, authorize, issueSessi
   }
   const publicKeys = accountId => activityPasskeys(accountId).map(({ transports: _transports, ...key }) => key);
 
-  router.get('/passkeys.js', (_req, res) => res.sendFile('passkeys.js', { root: fileURLToPath(new URL('../../public/', import.meta.url)) }));
+  // Sign-in code stays on the restart path: the boot commit's verified bytes, whatever is pinned.
+  router.get('/passkeys.js', (_req, res) => {
+    let script;
+    try { script = bootSignInAsset('passkeys.js'); } catch { return res.status(503).type('text/plain').send('Sign-in is unavailable.'); }
+    res.setHeader('Cache-Control', 'no-cache');
+    return res.type('application/javascript').send(script);
+  });
   router.get('/login', (_req, res) => sendPage(res, activityAccessPage({ mode: 'login' })));
   router.get('/:id/passkeys', async (req, res) => {
     try {

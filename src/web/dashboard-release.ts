@@ -1,114 +1,233 @@
+// Which commit the dashboards are served from. Every served dashboard byte (the admin shell, its
+// modules and styles, the Activity layout and the Calls view) is read from verified Git objects of
+// an ANCHOR commit (./git-objects.ts), never from the working tree: in a channel whose work folder
+// is this checkout, the channel's containers can write that tree.
+//
+// The anchor is the commit this process booted from (runningRevision), or a commit the
+// dashboard-only updater pinned for this process. A pin is accepted only when it is a
+// dashboard-only change of the boot commit (src/gateway/dashboard-diff.ts) and every surface reads
+// back verified, so the served UI always runs against its own commit's server. Otherwise the boot
+// commit is served and health says why the pin was refused.
 import { randomUUID } from "node:crypto";
 import { closeSync, fstatSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { gatewayRoot } from "../config/runtime-root.ts";
+import { activityLayoutFile, callsFiles, dashboardChanges } from "../gateway/dashboard-diff.ts";
+import { runningRevision } from "../gateway/updater.js";
+import { readAnchoredTree } from "./git-objects.ts";
 
+export { callsFiles };
 export interface CallsSource { html: string; css: string; ts: string }
-export const callsFiles = {
-  html: "public/activity/call-history.html",
-  css: "public/activity/call-history.css",
-  ts: "public/activity/call-history.ts",
-} as const;
+export type AdminSource = Record<string, string>;
 
-// A replacement process always loads its own checkout. A runner interrupted halfway through a
-// UI update leaves the last validated view visible to the original daemon.
+// The admin dashboard is the top level of public/. Sign-in stays on the restart path: whichever
+// anchor is served, these come from the boot commit.
+export const adminAssetName = /^[a-z][a-z0-9-]*\.(?:js|css|html)$/;
+export const signInAssets: readonly string[] = ["login.html", "login.js", "passkeys.js"];
+
+// A replacement process always serves its own boot commit; a pin names the process it is for.
 export const callsReleaseSession = randomUUID();
 const selector = (root: string) => path.join(root, "activity-calls-release.json");
+const anchorsFile = (root: string) => path.join(root, "dashboard-anchors.json");
+// Open tabs keep importing their own version across releases and a restart.
+export const KEEP_ANCHORS = 4;
+const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const UNVERIFIABLE = "This gateway's checkout cannot be verified, so its dashboards are not served.";
 
-export type AdminSource = Record<string, string>;
-export interface DashboardSources { calls?: CallsSource; admin?: AdminSource; activityLayout?: string }
-let cached: { key: string; session: string; sources: DashboardSources } | undefined;
+// Where anchors are read: the daemon's own checkout and boot commit. Tests point it elsewhere.
+export interface DashboardSource { repo: string; boot: string }
+let source: DashboardSource = { repo: fileURLToPath(new URL("../../", import.meta.url)), boot: runningRevision };
 
-// During validation many browser requests may share the same immutable snapshot file.
-// Use the atomic rename identity so switching to/from an older release is visible immediately.
-function readDashboardGeneration(root = gatewayRoot(), session: string = callsReleaseSession): DashboardSources | null {
+// One anchor's surfaces, each read and verified on first use and then kept: a commit never changes.
+export interface DashboardView {
+  readonly anchor: string;
+  calls(): CallsSource;
+  admin(): AdminSource;
+  activityLayout(): string;
+}
+
+function once<T>(read: () => T): () => T {
+  let value: { v: T } | undefined;
+  return () => (value ??= { v: read() }).v;
+}
+
+const callsDir = path.posix.dirname(callsFiles.html);
+const callsNames = new RegExp(`^(?:${Object.values(callsFiles).map(file => path.posix.basename(file).replaceAll(".", "\\.")).join("|")})$`);
+const layoutName = path.posix.basename(activityLayoutFile);
+
+const views = new Map<string, DashboardView>();
+function anchorView(from: DashboardSource, anchor: string): DashboardView {
+  const key = [from.repo, from.boot, anchor].join("\0");
+  let view = views.get(key);
+  if (view) return view;
+  const read = (dir: string, nameRe: RegExp) => readAnchoredTree(from.repo, anchor, dir, { nameRe });
+  const own = once(() => Object.fromEntries([...read("public", adminAssetName)].map(([name, bytes]) => [name, bytes.toString("utf8")])));
+  view = {
+    anchor,
+    calls: once(() => {
+      const files = read(callsDir, callsNames);
+      const text = (file: string) => {
+        const bytes = files.get(path.posix.basename(file));
+        if (!bytes) throw new Error(`${file} is missing at this commit`);
+        return bytes.toString("utf8");
+      };
+      return { html: text(callsFiles.html), css: text(callsFiles.css), ts: text(callsFiles.ts) };
+    }),
+    admin: once(() => {
+      const admin: AdminSource = { ...own() };
+      const boot = anchor === from.boot ? admin : anchorView(from, from.boot).admin();
+      for (const name of signInAssets) {
+        if (Object.hasOwn(boot, name)) admin[name] = boot[name];
+        else delete admin[name];
+      }
+      return admin;
+    }),
+    activityLayout: once(() => {
+      const bytes = read(path.posix.dirname(activityLayoutFile), new RegExp(`^${layoutName.replaceAll(".", "\\.")}$`)).get(layoutName);
+      if (!bytes) throw new Error(`${activityLayoutFile} is missing at this commit`);
+      return bytes.toString("utf8");
+    }),
+  };
+  views.set(key, view);
+  // The boot view, the served one and the retained anchors fit; older ones are read again if asked.
+  if (views.size > 2 * KEEP_ANCHORS) views.delete(views.keys().next().value!);
+  return view;
+}
+
+// The three surfaces of one commit as a daemon booted from `boot` would serve them. The updater
+// computes the revisions it expects to see in health from these.
+export function readDashboardSources(repo: string, boot: string, anchor: string) {
+  const view = anchorView({ repo, boot }, anchor);
+  return { calls: view.calls(), admin: view.admin(), activityLayout: view.activityLayout() };
+}
+
+export interface DashboardState { session: string; anchor: string; refused?: true; error?: string }
+
+// A pin is a dashboard-only descendant of the boot commit whose surfaces all verify.
+function refusal(from: DashboardSource, anchor: string) {
+  if (!COMMIT.test(anchor)) return "The dashboard pin does not name a commit.";
+  if (!dashboardChanges(from.repo, from.boot, anchor)) {
+    return "The pinned dashboard commit is not a dashboard-only change of the running revision.";
+  }
+  try {
+    const view = anchorView(from, anchor);
+    view.calls(); view.admin(); view.activityLayout();
+  } catch (error) {
+    return `The pinned dashboard commit failed verification: ${String((error as Error)?.message ?? error).split("\n", 1)[0]}`;
+  }
+  return "";
+}
+
+let resolved: { key: string; state: DashboardState } | undefined;
+// The anchor this process serves now. Re-evaluated only when the pin file is replaced (it is
+// always replaced by rename) or the session or source changes.
+export function dashboardState(root = gatewayRoot(), session: string = callsReleaseSession): DashboardState {
+  const from = source;
   const file = selector(root);
-  let fd: number;
+  let fd: number | undefined;
   try { fd = openSync(file, "r"); } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    cached = undefined;
-    return null;
   }
   try {
-    // The updater can rename or unlink the path between any two syscalls. Both identity
-    // and bytes come from the same open file description.
-    const stat = fstatSync(fd, { bigint: true });
-    const key = JSON.stringify([file, String(stat.ino), String(stat.ctimeNs)]);
-    if (cached?.key !== key) {
-      const data = JSON.parse(readFileSync(fd, "utf8"));
-      if (data.session !== session) return null;
-      const sources = data.sources ?? { calls: data.source };
-      const { calls, admin } = sources;
-      if (sources.activityLayout !== undefined && typeof sources.activityLayout !== "string") throw new Error("Invalid Activity layout snapshot");
-      if (calls && ![calls.html, calls.css, calls.ts].every(value => typeof value === "string")) {
-        throw new Error("Invalid Calls release snapshot");
+    const stat = fd === undefined ? null : fstatSync(fd, { bigint: true });
+    const key = JSON.stringify([file, session, from.repo, from.boot, stat ? [String(stat.ino), String(stat.ctimeNs)] : null]);
+    if (resolved?.key === key) return resolved.state;
+    let state: DashboardState;
+    if (!from.boot) state = { session, anchor: "", refused: true, error: UNVERIFIABLE };
+    else {
+      let pinned: string | null = null, problem = "";
+      if (fd !== undefined) {
+        try {
+          // Both identity and bytes come from the same open file description.
+          const data = JSON.parse(readFileSync(fd, "utf8"));
+          // An older pin held bytes, never served: only an anchor for this process counts.
+          if (data?.session === session) pinned = typeof data.anchor === "string" ? data.anchor : null;
+        } catch {
+          problem = "The dashboard pin cannot be read.";
+        }
       }
-      if (admin && (typeof admin !== "object" || Array.isArray(admin) ||
-          !Object.values(admin).every(value => typeof value === "string"))) {
-        throw new Error("Invalid admin release snapshot");
-      }
-      cached = { key, session: data.session, sources };
+      if (!problem && pinned && pinned !== from.boot) problem = refusal(from, pinned);
+      state = problem ? { session, anchor: from.boot, refused: true, error: problem } : { session, anchor: pinned ?? from.boot };
     }
-    return cached.session === session ? cached.sources : null;
+    resolved = { key, state };
+    recordServed(root, state.anchor);
+    return state;
   } finally {
-    closeSync(fd);
+    if (fd !== undefined) closeSync(fd);
   }
 }
 
-// All disk-backed parts of a view must come from the same checkout generation. A pin can
-// appear during a multi-file read, including just as git temporarily removes a file.
-export function readDashboardView<T>(load: (release: DashboardSources | null) => T,
-  root = gatewayRoot(), session: string = callsReleaseSession): T {
-  let before = readDashboardGeneration(root, session);
-  for (;;) {
-    let view: T;
-    try {
-      view = load(before);
-    } catch (error) {
-      const after = readDashboardGeneration(root, session);
-      if (before === after) throw error;
-      before = after;
-      continue;
-    }
-    const after = readDashboardGeneration(root, session);
-    if (before === after) return view;
-    before = after;
-  }
-}
-
-// Recovery only needs actual pins. The empty checkout marker is internal to generation tracking.
-export function readDashboardRelease(root = gatewayRoot(), session: string = callsReleaseSession) {
-  const sources = readDashboardGeneration(root, session);
-  return sources && Object.keys(sources).length ? sources : null;
-}
-
-export function readCallsRelease(root = gatewayRoot(), session: string = callsReleaseSession): CallsSource | null {
-  return readDashboardRelease(root, session)?.calls ?? null;
-}
-
-export function readAdminRelease(root = gatewayRoot(), session: string = callsReleaseSession): AdminSource | null {
-  return readDashboardRelease(root, session)?.admin ?? null;
-}
-
-export function selectDashboardRelease(root: string, session: string, sources: DashboardSources) {
-  const file = selector(root);
+function writeAtomic(file: string, value: unknown) {
   const temp = file + "." + randomUUID();
   try {
-    writeFileSync(temp, JSON.stringify({ session, sources }), { flag: "wx", mode: 0o600 });
+    writeFileSync(temp, JSON.stringify(value), { flag: "wx", mode: 0o600 });
     renameSync(temp, file);
   } finally {
     rmSync(temp, { force: true });
   }
 }
 
-export function selectCallsRelease(root: string, session: string, calls: CallsSource) {
-  selectDashboardRelease(root, session, { calls });
+// The last anchors this gateway served, most recent first, kept across restarts.
+export function servedAnchors(root = gatewayRoot()): string[] {
+  try {
+    const data = JSON.parse(readFileSync(anchorsFile(root), "utf8"));
+    return Array.isArray(data?.anchors) ? data.anchors.filter((anchor: unknown) => typeof anchor === "string" && COMMIT.test(anchor)).slice(0, KEEP_ANCHORS) : [];
+  } catch {
+    return [];
+  }
 }
 
-export function useCheckoutCallsRelease(root: string, session: string = callsReleaseSession) {
-  // Keep an empty generation marker so a reader can detect even a *complete* checkout and
-  // publication between the first and last files it read. Normal disk edits still apply live.
-  selectDashboardRelease(root, session, {});
+// Only the process that serves the dashboards (src/web/app.js) records what it served; a process
+// that merely renders a page, such as a test, leaves the list alone.
+let recording = false;
+export function recordServedAnchors() { recording = true; }
+
+let recorded: string | undefined;
+function recordServed(root: string, anchor: string) {
+  const file = anchorsFile(root);
+  if (!recording || !anchor || recorded === file + "\0" + anchor) return;
+  try {
+    writeAtomic(file, { anchors: [anchor, ...servedAnchors(root).filter(value => value !== anchor)].slice(0, KEEP_ANCHORS) });
+    recorded = file + "\0" + anchor;
+  } catch {
+    // Retention only: a missing list costs an old tab its reload, never the current view.
+  }
+}
+
+// The admin sources of the anchors served before, for tabs still importing their version.
+export function recentAdminSources(root = gatewayRoot()): AdminSource[] {
+  return servedAnchors(root).flatMap(anchor => {
+    try { return [anchorView(source, anchor).admin()]; } catch { return []; }
+  });
+}
+
+// Every dashboard part a response uses comes from the one anchor served when it started.
+export function readDashboardView<T>(load: (view: DashboardView) => T, root = gatewayRoot(), session: string = callsReleaseSession): T {
+  const { anchor } = dashboardState(root, session);
+  if (!anchor) throw new Error(UNVERIFIABLE);
+  return load(anchorView(source, anchor));
+}
+
+// Sign-in files, from the boot commit whatever is pinned.
+export function bootSignInAsset(name: string): string {
+  if (!signInAssets.includes(name) || !source.boot) throw new Error(UNVERIFIABLE);
+  const admin = anchorView(source, source.boot).admin();
+  if (!Object.hasOwn(admin, name)) throw new Error(`public/${name} is missing at the running revision`);
+  return admin[name];
+}
+
+export function pinDashboardAnchor(root: string, session: string, anchor: string) {
+  if (!COMMIT.test(anchor)) throw new Error("A dashboard pin must name a commit.");
+  writeAtomic(selector(root), { session, anchor });
+}
+
+// Tests serve a fixture repository instead of this checkout; the returned function restores it.
+export function useDashboardSource(next: DashboardSource) {
+  const previous = source;
+  source = next;
+  resolved = undefined;
+  return () => { source = previous; resolved = undefined; };
 }
 
 export function dashboardHealth(readView: () => { revision: string }, session: string) {

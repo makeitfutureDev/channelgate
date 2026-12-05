@@ -52,7 +52,7 @@ test("a running Slack turn survives active dashboard publication, verification r
   const { processMessageEvent } = await load("src/slack/message-pipeline.js");
   const { getDb } = await load("src/db/index.js");
   const { useFakeRuntime, createFakeRuntimeBackend } = await load("test/runtime-fake.js");
-  const { executeUpdateTransaction, healthAt } = await load("scripts/update-runner.mjs");
+  const { executeUpdateTransaction, fetchAdminAsset, healthAt } = await load("scripts/update-runner.mjs");
   const { reserveUpdate, claimUpdate } = await load("src/gateway/update-state.js");
   const { prepareDashboardUpdate, moveDashboardCheckout, withDashboardCheckout } = await load("src/gateway/dashboard-update.ts");
   const root = process.env.CHANNELGATE_DIR!, secret = randomUUID(), password = randomUUID();
@@ -157,6 +157,7 @@ test("a running Slack turn survives active dashboard publication, verification r
         checkoutUi: () => moveDashboardCheckout(repo, previous, candidate, "deployment"),
         restoreUi: () => moveDashboardCheckout(repo, candidate, previous, "deployment", true),
         publishUiAt: (_args: unknown, revision: string, publish: () => Promise<void>) => withDashboardCheckout(repo, revision, "deployment", publish),
+        fetchAdmin: (_args: unknown, name: string, version: string) => fetchAdminAsset({ port, secret }, name, version),
         typecheck: async () => { execFileSync(process.execPath, [require.resolve("typescript/bin/tsc"), "--noEmit"], { cwd: repo }); },
         test: async () => { assertRunning(); await verifyViews("A"); },
         health: async () => {

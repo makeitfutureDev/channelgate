@@ -3066,6 +3066,21 @@ instance and restores the previous design if verification fails. Previously open
 their versioned module URLs across the switch. Changes to sign-in code, server-imported
 modules or other backend files use the full update path.
 
+Every served dashboard byte comes from a commit, never from the checkout's working tree: the
+admin dashboard, the Activity layout and the Calls view are read from verified Git objects of the
+commit the gateway booted from, or of a later commit a dashboard-only update pinned and verified
+for that gateway process. Each object id is recomputed from the commit down and only regular
+files are served, so a rewritten object, a symlink or an executable file is refused. A pinned
+commit is accepted only as a dashboard-only change of the boot commit; otherwise the boot commit
+is served and authenticated health reports the refusal under `dashboard`. Sign-in pages and
+scripts always come from the boot commit. Only fonts and images are still read from `public/`,
+never through a symlink, and `/ui/` is reserved. An uncommitted edit, a landing or a full
+update's checkout of an untested candidate therefore never reaches a browser; the updater ships
+landed dashboard changes from the commit the gateway serves, also when the checkout is already
+current. Open tabs keep importing the versions of the last four served commits, across a
+restart. This is the same on Slack, Microsoft Teams and Google Chat and does not depend on the
+engine.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.

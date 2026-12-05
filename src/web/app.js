@@ -41,12 +41,13 @@ import { ADMIN_CONVERSATION_PATH_RE, ADMIN_VIEW_PATHS } from "../../public/admin
 import { runUpdateSmoke } from "../gateway/update-smoke.js";
 import { webErrorHandler } from "./error-handler.ts";
 import { resumePage } from "./resume-page.ts";
-import { callsReleaseSession, dashboardHealth } from "./dashboard-release.ts";
+import { callsReleaseSession, dashboardHealth, dashboardState, recordServedAnchors } from "./dashboard-release.ts";
 import { callsViewAssets } from "./calls-view-assets.ts";
 import { runningRevision, startUpdate } from "../gateway/updater.js";
 import { publicUpdateState, readUpdateStatus } from "../gateway/update-state.js";
 import { activityLayout } from "./activity-layout.ts";
 import { adminAssets, adminShellResponse, assetVersion } from "./admin-assets.ts";
+import { createStaticFiles } from "./static-files.ts";
 import { automationBoardModuleSource } from "./automation-board.js";
 import { handleDriveSyncIpc } from "../gateway/drivesync.js";
 import { searchAgentDirectory } from "../gateway/agent-directory.js";
@@ -115,6 +116,8 @@ export function createWebApp({
   // process with /api/health while polling, so a restart is observable even when it happens
   // entirely between two health requests (and the browser never sees a failed request).
   const instanceId = randomUUID();
+  // This process serves the dashboards: keep the commits it served, so tabs survive a restart.
+  recordServedAnchors();
   // The run API accepts inline base64 files, so its router parses its own (larger) body — skip the
   // small app-wide parser for /api/runs, which would otherwise reject those payloads up front.
   // The skill catalog's own MCP endpoint (bearer access tokens) and the GitHub push webhook (HMAC
@@ -425,6 +428,10 @@ export function createWebApp({
 
   app.use("/approve", createApprovalLinkRouter({ slack }));
 
+  // /ui/ is reserved for the versioned dashboard releases. Nothing under it is ever read from the
+  // checkout: until a release store answers here, every /ui request ends in this 404.
+  app.use("/ui", (_req, res) => res.status(404).end());
+
   // DNS-rebinding guard: refuse API requests whose Host/Origin isn't an address we recognise, so
   // an attacker page that rebinds its hostname to 127.0.0.1 can't drive the admin API from a
   // victim's browser. Add a tunnel/reverse-proxy hostname via settings `publicUrl` (or
@@ -468,6 +475,20 @@ export function createWebApp({
     return result;
   }) }));
 
+  // Admin modules and styles: one stamped release's bytes, from the served anchor commit. The
+  // updater fetches them here with the same-machine internal secret to prove what is served.
+  const sendAdminAsset = (req, res, next) => {
+    const name = req.params[0];
+    const stamp = req.query.v;
+    const version = typeof stamp === "string" && /^[0-9a-f]{12}$/.test(stamp) ? stamp : undefined;
+    const bytes = adminAssets().asset(name, version);
+    if (bytes === undefined) return version ? res.status(404).end() : next();
+    res.set("Cache-Control", "no-cache");
+    return res.type(name.endsWith(".js") ? "application/javascript" : "text/css").send(bytes);
+  };
+  const adminAssetPath = /^\/([a-z][a-z0-9-]*\.(?:js|css))$/;
+  app.get(adminAssetPath, (req, res, next) => (internalForbidden(req) ? next() : sendAdminAsset(req, res, next)));
+
   app.use(noPasswordLockdown); // no admin password → privileged API refused on every bind (see auth.js)
   app.use(authMiddleware);
 
@@ -499,8 +520,10 @@ export function createWebApp({
       ok: true,
       instanceId,
       revision: runningRevision,
+      // Which commit the dashboards are served from, and why a pinned one was refused.
+      dashboard: dashboardState(),
       activityLayout: dashboardHealth(activityLayout, callsReleaseSession),
-      adminView: dashboardHealth(() => ({ revision: assetVersion(publicDir) }), callsReleaseSession),
+      adminView: dashboardHealth(() => ({ revision: assetVersion() }), callsReleaseSession),
       callsView: dashboardHealth(() => callsViewAssets.current(), callsReleaseSession),
       update: publicUpdateState(readUpdateStatus()),
       claude: engines.claude,
@@ -563,21 +586,20 @@ export function createWebApp({
   // and refreshes; app.js restores the matching view and manages in-page browser history.
   const sendAdminShell = (_req, res) => {
     res.setHeader("Cache-Control", "no-cache");
-    const { csp, html } = adminShellResponse(publicDir, adminShell);
+    const { csp, html } = adminShellResponse(adminShell);
     res.setHeader("Content-Security-Policy", csp);
     res.type("html").send(html);
   };
   // Stamp login dependencies with the same content version as their HTML. Edge/browser caches
   // must never pair the current form with an older script expecting removed fields.
   app.get("/login.html", (_req, res) => {
-    const { csp, html } = adminShellResponse(publicDir, "login.html");
+    const { csp, html } = adminShellResponse("login.html");
     res.setHeader("Content-Security-Policy", csp);
     res.setHeader("Cache-Control", "no-store");
     res.type("html").send(html);
   });
-  // "/" and "/index.html" are handled here too, ahead of express.static: static would serve the
-  // shell straight off disk with its `{{ASSET_V}}` placeholders unsubstituted and no import map,
-  // i.e. an unversioned module graph on the one entry point most people actually type.
+  // "/" and "/index.html" are handled here too: the shell is only ever the stamped one, with its
+  // import map, never an unversioned module graph on the one entry point most people type.
   app.get(["/", "/index.html"], sendAdminShell);
   app.get(ADMIN_VIEW_PATHS, sendAdminShell);
   app.get(ADMIN_CONVERSATION_PATH_RE, sendAdminShell);
@@ -591,28 +613,13 @@ export function createWebApp({
 
   // A Cloudflare tunnel sits in front, so a new deploy was being hidden behind stale cached JS. Two
   // layers now prevent that: the content stamp on every asset URL (src/web/assets.js) makes a
-  // changed file a NEW url, and `no-cache` makes every cache revalidate the unstamped ones — ETag
-  // keeps that a cheap 304. `index:false` leaves the shell to sendAdminShell above, which is the
-  // only path allowed to serve it (static would ship the raw, unstamped template).
+  // changed file a NEW url, and `no-cache` makes every cache revalidate the unstamped ones.
   // This stays behind the existing auth middleware. Match just top-level CSS/JS, leaving
   // API routes, unstamped files outside the graph and public login allowlists intact.
-  app.get(/^\/([a-z][a-z0-9-]*\.(?:js|css))$/, (req, res, next) => {
-    const name = req.params[0];
-    const stamp = req.query.v;
-    const version = typeof stamp === "string" && /^[0-9a-f]{12}$/.test(stamp) ? stamp : undefined;
-    const bytes = adminAssets(publicDir).asset(name, version);
-    if (bytes === undefined) return version ? res.status(404).end() : next();
-    res.set("Cache-Control", "no-cache");
-    return res.type(name.endsWith(".js") ? "application/javascript" : "text/css").send(bytes);
-  });
-  app.use(
-    express.static(publicDir, {
-      index: false,
-      setHeaders(res, filePath) {
-        if (/\.(html|js|css)$/.test(filePath)) res.setHeader("Cache-Control", "no-cache");
-      },
-    })
-  );
+  app.get(adminAssetPath, sendAdminAsset);
+  // Fonts and images only, never a script, style or page, and never through a link
+  // (src/web/static-files.ts). The shell is served by sendAdminShell above alone.
+  app.use(createStaticFiles(publicDir));
   // The one error handler (src/web/error-handler.ts): exposable messages and their codes only,
   // everything else a bare "bad request" / "internal error".
   app.use(webErrorHandler);
