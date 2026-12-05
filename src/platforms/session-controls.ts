@@ -1,8 +1,9 @@
 // Session controls the non-Slack surfaces share (Teams and Google Chat ingest): the in-thread
-// counterparts of Slack's `/context`, `/compact`, the pending-work view and native `/loop`
-// pacing. Everything here is scoped to ONE session — the conversation plus the session key
-// ingest derived for the message (a native thread, a group chat's synthetic `group:<root>` key or
-// the conversation itself for a personal chat). Stopping follows Slack's rule for requests and
+// counterparts of Slack's `/compact`, the pending-work view and native `/loop` pacing. (`/stop`,
+// `/clear`, `/status` and `/context` are declared once for every chat system in the command
+// registry, gateway/commands.ts.) Everything here is scoped to ONE session — the conversation
+// plus the session key ingest derived for the message (a native thread, a group chat's
+// synthetic `group:<root>` key or the conversation itself for a personal chat). Stopping follows Slack's rule for requests and
 // loops alike: any participant admitted to the conversation (`isAuthorized`, checked before any
 // command) may stop them, exactly as Slack's `stop`, 🛑, `/stop` and `/clear` do for whoever sends
 // them. Only a queued message's own Cancel request button stays its sender's (or an admin's).
@@ -12,7 +13,7 @@
 // shows them, stops them, and lets a scheduled tick wait for the same session lane a person's
 // turn uses, so a tick and a typed request never resume one engine session at the same time.
 import { applyLoopWakeup, loopStopNotice, stopLoops, threadLoops } from "../gateway/loops.js";
-import { contextUsageFor } from "../gateway/model-info.js";
+import { controlCommandPattern } from "../gateway/command-names.ts";
 import { resolveThreadEngine } from "../gateway/thread-engine.js";
 import { engineSupports, harnessOf } from "../engines/registry.js";
 import { harnessLabel } from "../engines/license-state.js";
@@ -23,7 +24,7 @@ import { zonedStamp } from "../util/timezone.js";
 // `/loop stop` are controls; `/loop <interval> <task>` is a request for the harness's own `/loop`
 // skill and runs as an ordinary turn. `/compact` is a turn on engines that compact natively, so it
 // is deliberately absent: only its refusal is answered here.
-export const SESSION_CONTROL_COMMAND = /^\/(?:(?:tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i;
+export const SESSION_CONTROL_COMMAND = controlCommandPattern(["tasks", "loop"]);
 
 // What a loop announcement tells people on surfaces without Slack's bare `stop` word.
 export const LOOP_STOP_HINT = "End it with `/loop stop` in this session (mention me outside a personal chat); `/stop` also ends it.";
@@ -42,36 +43,6 @@ export type SessionLanes = {
   sessionWork?(conversationId: string, sessionKey: string): LaneWork;
   abortKind?(conversationId: string, sessionKey: string, kind: string): number;
 };
-
-// ── /context ──────────────────────────────────────────────────────────────────────────────────
-// Like Slack's, the figure is the latest request's input against the harness-reported window,
-// held in memory per session (a restart forgets it, exactly as on Slack). Bounded so a busy
-// gateway cannot grow it without limit.
-const CONTEXT_LIMIT = 2_000;
-type ContextRecord = { input: number; window: number | null; percent: number | null; model: string };
-const contexts = new Map<string, ContextRecord>();
-const keyOf = (conversationId: string, sessionKey: string): string => JSON.stringify([conversationId, sessionKey]);
-
-export function recordSessionContext(conversationId: string, sessionKey: string, result: Record<string, unknown> | null | undefined): void {
-  if (!conversationId || !sessionKey || !result) return;
-  const usage = contextUsageFor(result) as { tokens: number | null; window: number | null; percent: number | null };
-  if (!usage.tokens) return;
-  const key = keyOf(conversationId, sessionKey);
-  contexts.delete(key);
-  contexts.set(key, { input: usage.tokens, window: usage.window || null, percent: usage.percent ?? null, model: String(result.model || "") });
-  while (contexts.size > CONTEXT_LIMIT) contexts.delete(contexts.keys().next().value as string);
-}
-
-export function forgetSessionContext(conversationId: string, sessionKey: string): void {
-  contexts.delete(keyOf(conversationId, sessionKey));
-}
-
-export function sessionContextText(conversationId: string, sessionKey: string): string {
-  const c = contexts.get(keyOf(conversationId, sessionKey));
-  if (!c) return "No context figure for this session yet. Send a request first; the figure is kept until the gateway restarts.";
-  const share = c.window ? `${c.percent}% of ${c.window.toLocaleString("en-US")}` : "window not reported by the harness";
-  return `🧠 Context: ~${c.input.toLocaleString("en-US")} tokens (${share})${c.model ? ` · model ${c.model}` : ""}. Use /compact on Claude Code to shrink it, or /clear to start fresh.`;
-}
 
 // ── loops ─────────────────────────────────────────────────────────────────────────────────────
 function nextTick(row: LoopRow): string {
@@ -195,10 +166,6 @@ export async function sessionControlCommand({ message, sessionKey, slug, meta, a
   if (/^\/compact\s*$/i.test(text)) return compactCommand({ slug, sessionKey, meta, reply });
   if (!SESSION_CONTROL_COMMAND.test(text)) return false;
   const [name = "", arg = ""] = text.slice(1).split(/\s+/, 2).map((part) => part.toLowerCase());
-  if (name === "context") {
-    await reply(sessionContextText(message.conversationId, sessionKey));
-    return true;
-  }
   if (name === "tasks") {
     const pending = (await pendingForSession?.({ conversationId: message.conversationId, sessionKey })) || { count: 0, authors: [] };
     await reply(tasksText({ message, sessionKey, lanes, pending }));

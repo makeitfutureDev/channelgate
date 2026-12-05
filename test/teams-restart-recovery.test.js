@@ -92,6 +92,28 @@ test("after a restart the working message becomes the interruption notice with R
   assert.deepEqual(Object.keys(update.card.actions[0].data).sort(), ["cgAction", "r"]);
 });
 
+test("a turn interrupted again during its one re-run gets the notice with Run again, and a started turn is re-run first", async t => {
+  const spentId = randomUUID(), spent = activity(spentId), delivered = [];
+  seedRunning(spentId, spent, { working: { conversationId: "19:recover@thread.v2", messageId: "working-2" }, inboxTurn: 1, inboxRerun: "used" });
+  const first = surface();
+  await transport(t, spentId, first.connector, async message => delivered.push(message));
+  await until(() => row(spentId, spent)?.status === "done", "second interruption notice");
+  assert.equal(delivered.length, 0, "the one automatic re-run is spent");
+  assert.deepEqual(first.calls.map(([kind]) => kind), ["updateCard"]);
+  assert.match(first.calls[0][1].text, /interrupted repeatedly while working on your last message and have stopped retrying/);
+  assert.deepEqual(first.calls[0][1].card.actions.map(action => action.title), ["Run again"]);
+  assert.deepEqual(Object.keys(JSON.parse(held(spentId)[0].data).payload).sort(), ["activity", "serviceUrl"], "Run again holds the request, not the intake's own marks");
+
+  const freshId = randomUUID(), fresh = activity(freshId, "ship it");
+  seedRunning(freshId, fresh, { inboxTurn: 1 });
+  const second = surface();
+  await transport(t, freshId, second.connector, async message => delivered.push(message.text));
+  await until(() => row(freshId, fresh)?.status === "done", "re-run");
+  assert.deepEqual(delivered, ["ship it"]);
+  assert.equal(second.calls.length, 0, "no interruption notice for a turn that is re-run");
+  assert.equal(held(freshId).length, 0);
+});
+
 test("Run again replays the original request once, for its author only", async t => {
   const appId = randomUUID(), body = activity(appId, "rebuild the report"), delivered = [];
   seedRunning(appId, body);

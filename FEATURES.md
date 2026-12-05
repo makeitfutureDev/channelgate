@@ -38,18 +38,163 @@ console's Automations board is unchanged: it already showed every chat system.
 
 ## The operating manual lists only the pages a chat system gets (0.7.1, 2026-12-05)
 
-The `gateway-usage` page `references/questions.md` describes `ask_questions`, a tool only Slack
-registers. It is now dropped on Microsoft Teams and Google Chat (`guideDrop`), and the paragraph
-of `SKILL.md` that teaches the question card is a Slack section; the other chat systems keep the
-sentence that applies to them (ask in the conversation, approvals use `request_approval`).
+The `gateway-usage` page `references/questions.md` describes `ask_questions`, a tool registered
+where a question form can be answered (the `questionForms` capability: Slack, Microsoft Teams,
+and Google Chat while its HTTP endpoint connection delivers clicks; see "Question forms on Teams
+and Google Chat"). The page and the paragraph of `SKILL.md` that teaches the question card follow
+that capability: only a Google Chat conversation whose connection delivers no clicks goes without
+them, and keeps the sentence that applies to it (ask in the conversation, approvals use
+`request_approval`).
 
 `SKILL.md` is the manual's index. Its capability map kept a row for every dropped page, so a
 Teams or Google Chat agent was pointed at `references/tables.md`, `charts.md`, `canvases.md`
-(and, on Teams, `code-channels.md`) that were not in its folder, with Slack-only tool names
+(on Teams also `code-channels.md`; on Google Chat without clicks also `questions.md`) that were
+not in its folder, with Slack-only tool names
 beside them. When the manual is materialized, a capability-map row whose reference file the
 channel does not get is now removed with it (`pruneGuideIndex` in `src/gateway/guide.js`). Slack's
 manual is unchanged.
 → TEST-PLAN: The operating manual lists only the pages a chat system gets.
+
+## One restart rule: an interrupted turn is re-run on every chat system (0.7.1, 2026-12-05)
+
+Slack re-ran a turn a gateway restart interrupted; Microsoft Teams and Google Chat reported it
+("not run again automatically") and left the retry to the person. The rule is now Slack's
+everywhere: the turn is re-run.
+
+- The durable intake of Teams and Google Chat (`src/platforms/durable-inbox.js`) re-runs an event
+  whose engine turn was running when the daemon stopped, once, on the next start. The turn keeps
+  its session key, so the engine resumes its session; the thread is told in Slack's words ("🔁 I
+  was interrupted by a gateway restart while working on your last message — picking it back up
+  now…") above a new working message; every message gate (mention, authorization, admission)
+  runs again; queued messages of the same session wait behind it in their order. On Teams, which
+  remembers a turn's working message on its row, that old message itself becomes the notice
+  instead of staying beside it (posted instead when it can no longer be edited); on Google Chat
+  and Slack the old working message stays as it was.
+- Bounded to one automatic re-run per event. The bound is on the event's own durable row and is
+  written before the re-run starts, so a turn that takes the daemon down with it cannot loop: a
+  restart during the re-run is reported ("⚠️ I was interrupted repeatedly while working on your
+  last message and have stopped retrying…", Slack's words; on Teams the card with **Run again**).
+  Slack keeps its own cap of two recovery attempts. A re-run that fails on its own while the
+  daemon stays up gets the ordinary interruption notice, not the "repeatedly" one.
+- A row that is only being reported never reads as a running turn again: the handler that failed
+  drops its turn mark in the statement that records the failure, so a restart while its notice is
+  being posted posts the notice again and runs nothing.
+- Never for a turn the person stopped (the stop closes the row and its turn receipt refuses a
+  recovery claim), nor for one whose answer was already saved (delivery recovery sends it).
+- A row left running by the final sweep of a daemon exit stays `running` for the next start, and
+  such a turn no longer posts a transient shutdown error as its answer.
+- Unchanged, and still reported rather than repeated: control lanes (`/stop`, `/status`, card
+  clicks), commands and intake that had not reached a turn, a handler that failed while the
+  daemon stayed up, a fork's opening request, Teams meeting-transcript summaries, and every
+  inbox that does not opt in (`rerunInterrupted`).
+- The re-run of a harness-switch choice (the durable event `harness:<choice id>`, see "Ask before
+  switching harness on Microsoft Teams and Google Chat") is a turn under this rule like any
+  other: re-run once with the choice its row carries, then reported. A turn that ended by posting
+  that choice card is finished, not interrupted: its row is closed when the card is up, and the
+  final sweep of a daemon exit posts no such card.
+- Engine-independent in the intake; live acceptance covers both harnesses because the re-run
+  resumes an engine session. → TEST-PLAN: One restart rule on every chat system.
+
+## Self-service tokens: only in a person's own foreground turn, announced in the thread (0.7.1, 2026-12-05)
+
+`create_api_token` (the conversation's HTTP run API token) and `create_my_skill_token` (the
+personal skill catalog token) return a long-lived bearer into the run that asked, and the token
+keeps acting as its owner after that run is over. Both tools carried a verified author in every
+kind of run, so a schedule or a background agent that read injected content could mint one with
+nobody watching. Two rules now live in one module (`src/gateway/credential-tools.ts`) for every
+tool of this kind, on Slack, Microsoft Teams and Google Chat and with Claude and Codex alike:
+
+- **Who may ask.** Only a turn a person started by writing in the conversation: the run's origin
+  must be that conversation's own chat foreground origin (`slack_foreground`,
+  `msteams_foreground` or `googlechat_foreground`, matched against the conversation's chat
+  system), with a verified author, a thread and the full tool surface. Every other run is
+  refused with one sentence that says what it is and what to do instead: a schedule or loop
+  tick, a background agent, a follow-up the gateway started on its own (a finished background
+  job, a reminder, a nudge), a turn replayed after a restart, the diagnosis run, the memory
+  review, a message from another channel's agent, a run started through the HTTP run API (so a
+  channel token cannot mint another token), a voice call or relayed request, an SSH session, a
+  meeting transcript run and a saved approval. Nothing is created.
+- **Everyone sees it.** After a token is created the daemon posts a notice in the thread it was
+  asked in, through the platform-neutral path (`postNotice`; daemon IPC `credential-notice`,
+  with the loopback route `/internal/credential-notice` for host runs): who created which kind
+  of token, its name and id, what it can do and who can revoke it. Never the value. The daemon
+  writes the sentence from the token's kind; the caller's label is stripped of markup and
+  mentions.
+- **A failed notice never hides the token.** When the chat system is down or refuses the post,
+  the tool still returns the value, logs `credential_notice_failed` (conversation, author, kind,
+  id, reason) and tells the agent to say in its reply that it created the token.
+- `list_api_tokens`, `revoke_api_token`, `list_my_skill_tokens` and `revoke_my_skill_token` work
+  from any run: they hand out nothing and only reduce. Tokens created from Slack Settings or the
+  Activity dashboard are a person's own click and are unchanged.
+→ TEST-PLAN: Self-service tokens need a person's own foreground turn (2026-12-05).
+
+## A conversation's shared connections are its managers' to change (0.7.1, 2026-12-05)
+
+A conversation's shared Composio account (`composio-agent`) and its Make toolbox act for every
+run there: whoever sets one decides which account later "use the channel's account" requests run
+through, other people's and admins' included. Any member or named guest could replace or remove
+them from the chat settings. One rule (`canManageChannelConnections`,
+`src/gateway/channel-connections.ts`) now decides who may set, replace or clear them: an admin,
+the conversation's managers (`canManage`: approved members where the conversation is managed by
+its members, the listed people where it is managed by a list, admins only otherwise) or the
+owner of a direct message. Every surface renders the controls only when the rule holds and asks
+it again, with the person's roles of that moment, before writing:
+
+- **Slack.** Settings → MCP shows the *Shared account* and *Make toolbox* rows and their state
+  to everyone, and the Connect / Edit control only to those who may; others read "🔒 Managers
+  change the shared Composio account and the Make toolbox. Your own account is under You." The
+  inline forms' open, save and Remove, and the older connections editor and clear buttons of a
+  view left open, all refuse with the rule's sentence.
+- **Microsoft Teams and Google Chat** (one shared settings page: card, dialog and task module).
+  The token inputs, *Save connections* and the Disconnect buttons are replaced by the rule's
+  sentence. The immediate handlers, the batch's staging, *Apply to channel* and *Apply to thread*
+  each ask again, the last two against the record being replaced, so a manager taken off the list
+  while a card is open writes nothing. A thread's own connection (replacing it, disconnecting it,
+  or dropping it with *Follow channel*) follows the same rule, because it changes the account
+  for everyone who writes in that thread.
+- **Private browser settings.** *Channel connections* lists the state without the form or the
+  Disconnect buttons; a hand-built POST is refused with "Not saved. Only this conversation's
+  managers or an admin can change its shared connections …" and stores nothing.
+- A person's own Composio account (the You page, *My connections*, `set_my_composio_token`) is
+  theirs to set and clear, guests included. No gateway tool writes a conversation's connection
+  tokens, and the admin UI's routes were already admin-only. Seeing which apps the shared account
+  has connected is unchanged.
+→ TEST-PLAN: Shared connections follow the conversation's managers (2026-12-05).
+
+## A non-manager's own SSH access waits for a manager (0.7.1, 2026-12-05)
+
+SSH hands a person an interactive shell as the conversation (its files, its CLI logins, Claude
+and Codex, its network) in a session nobody else reads. Anyone admitted to a conversation, a
+named guest included, could enable that for themselves with one sentence and no human in
+between. `grant_channel_ssh` for one's own access now follows one rule
+(`src/gateway/ssh-self-grant.ts`) on Slack, Microsoft Teams and Google Chat, with Claude and
+Codex alike:
+
+- An admin, one of the conversation's managers (`canManage`) and the owner of a direct message
+  get their own access at once, as before.
+- Anyone else (a member where only admins or a list manage, and every named guest) is answered
+  "awaiting approval". The exact call is saved as a durable control-plane approval (no deadline,
+  survives a restart) and a manager-tier card is posted in the thread: "Give <name> SSH access to
+  THIS channel's container? …". One of the conversation's managers or an admin approves it; the
+  requester's own click, another non-manager's click and Auto mode do not. The click applies the
+  grant as the requester, refuses it if they have lost access to the conversation meanwhile, and
+  logs `ssh_self_grant_approved` (requester and approver) beside the usual
+  `channel_meta_changed` (`sshUsers`) row.
+- The rule is asked on every request by someone who holds no grant, not only the first: access a
+  manager removed is not restored without a new approval. A request that could never be applied
+  (the conversation does not admit the person, or is not set up yet) is refused at once and no
+  card is posted.
+- Removing one's own access, registering and removing one's own keys, and a manager granting or
+  revoking another person stay immediate. The tool itself refuses a non-manager's own grant that
+  did not arrive as an approved card, so the gate and the write cannot drift apart.
+- A saved call records the tier its requester is held to whenever the card is stricter than who
+  may ask (`savedRequesterTier` in `src/mcp/gateway-server.js`): none for this card, and exactly
+  what every existing card already recorded.
+- On a chat connection that delivers no clickable card (Google Chat over Pub/Sub sends decision
+  links to the requester only, and a requester who is not a manager gets Deny and no Approve), a
+  manager grants directly ("grant SSH access to @person"), or an admin approves in the admin UI's
+  pending approvals.
+→ TEST-PLAN: A non-manager's own SSH access waits for a manager (2026-12-05).
 
 ## A signed license can name the installation and key it is for (0.7.1, 2026-12-05)
 
@@ -1809,8 +1954,10 @@ tracked reminder, and anywhere else answered "No pending Tick button reminder" �
 
 ## Teams: interrupted requests replace their working message and offer Run again (2026-11-22)
 
-Teams' durable intake never replays a request that was running when the daemon stopped (its tool
-effects are unknown) and posts a notice instead. Slack's recovery explains its dangling "working"
+(Since "One restart rule" above, a turn a restart interrupted is first re-run once; this notice
+and its Run again are what a second interruption, a fork's opening request and a failed handler
+get.) Teams' durable intake at the time never replayed a request that was running when the daemon
+stopped (its tool effects are unknown) and posted a notice instead. Slack's recovery explains its dangling "working"
 placeholder and replays automatically; on Teams the placeholder stayed "⏳ Agent is working…" next
 to the notice, and repeating the request meant retyping it.
 
@@ -4447,7 +4594,9 @@ under **Enterprise organization controls** in `TEST-PLAN.md`.
   channel skills, with the existing read/propose/manage/sync scopes, and it never lists, reads,
   exports or edits a personal skill. A **user** token is minted by a person for themselves with the
   gateway tools `create_my_skill_token` / `list_my_skill_tokens` / `revoke_my_skill_token` (an
-  approved person's own Slack message; never the HTTP API principal; up to five active per person;
+  approved person's own message, since 2026-12-05 only in a turn they started by writing in the
+  conversation and announced in the thread, see "Self-service tokens" above; never the HTTP API
+  principal; up to five active per person;
   the value is shown once with the endpoint and a Claude Code example). It acts as that person,
   resolved live on every request from the stores: organization skills (granted org-wide or
   discoverable), the skills of every channel whose access policy admits them right now (the
@@ -4466,7 +4615,9 @@ under **Enterprise organization controls** in `TEST-PLAN.md`.
 
 - **A token per conversation and per person.** Anyone authorized in a conversation asks the agent
   for `create_api_token` (gateway tools `create_api_token`, `list_api_tokens`,
-  `revoke_api_token`; `src/gateway/api-tokens.js`, table `api_tokens`, migration 39). The value
+  `revoke_api_token`; `src/gateway/api-tokens.js`, table `api_tokens`, migration 39; since
+  2026-12-05 the create tool works only in a turn the person started by writing there and the
+  creation is announced in the thread, see "Self-service tokens" above). The value
   (`cgk_…`, 192 random bits) is returned once inside the tool result with a curl example and is
   stored only as a sha256 hash with a prefix and last four characters. A channel manager or admin
   lists and revokes every token of the conversation; others see and revoke their own. The Admin
@@ -6027,6 +6178,90 @@ so agents can finish independent work without occupying a waiting turn. Clarific
 the existing approval mechanism. The bundled guide teaches both engines when to use the tool and
 falls back to ordinary questions when it is unavailable. Live acceptance gates: `TEST-PLAN.md`.
 
+### Question forms on Microsoft Teams and Google Chat (RC-1, RC-6, 2026-12-05)
+
+`ask_questions` is registered by capability, not by chat system: wherever a question form can be
+shown and its Submit delivered (`questionForms` in `src/platforms/contract.js`), in a turn a
+person started in a real thread or chat of that system. The tool no longer imports Slack; the
+chat system's adapter shows the form (`postQuestionForm`) and names its own threads
+(`questionFormThread`). The `gateway-usage` questions page and its SKILL.md paragraph follow the
+same capability, in each chat system's own words.
+
+- **The form is described once.** `src/gateway/question-form.ts` builds a platform-neutral UI
+  intent (`src/platforms/ui-intent.ts`: title, single-choice / multi-choice / text inputs, required
+  flags, Submit answers and Cancel, a plain-text fallback) from the stored question record. Inputs
+  are named by question position and options by option position, so a card carries no stored
+  value, no identity and no answer; its two actions name the durable request id only.
+- **One renderer per chat system.** Microsoft Teams shows one Adaptive Card (`Input.ChoiceSet`,
+  `Input.Text`, `Action.Execute` with an `Action.Submit` fallback); Google Chat shows one Cards v2
+  card (`selectionInput`, `textInput`, button actions). The settled card is replaced by its
+  outcome (the answers, or "Questions cancelled") and loses its buttons. Slack keeps its Block
+  Kit cards and paged modals unchanged; they are not rendered from the intent, because per-click
+  drafts and paged modals are not what a one-card form describes.
+- **The same store and rules as Slack.** Requests, drafts and outcomes are the same
+  `question_requests` rows. Every click is re-checked from the chat system's verified envelope:
+  the request is pending, belongs to the clicked conversation (on Google Chat also to the clicked
+  card message), the clicker is the person asked, and that person is still admitted by the gateway
+  and a current member (`src/gateway/question-access.js`, the roster read through the adapter's
+  `workspaceAccess`; a roster that cannot be read is a refusal). The submission is read against
+  the rendered form (undeclared inputs dropped, unknown or duplicate options and oversized text
+  refused) and then validated against the stored question definitions by the store.
+- **Answers continue the turn the same way.** Submit closes the request and accepts the answers
+  into the transport's durable inbox in one SQLite transaction (event `question:<id>`), as the
+  requester's next message in the form's session. That turn passes every message gate again, is
+  never read as a command or directive, reports its queue position, is re-run once after a
+  restart like any turn, and reaches the run with `questionSubmissionId`, which the run re-checks.
+  A queued continuation whose request is not submitted, or not this author's in this session, is
+  dropped unrun (`question_continuation_refused`). An intake that refuses leaves the form open
+  (`question_submit_refused`). A card that cannot be posted withdraws its request.
+- **Closing.** As on Slack there is no time-based expiry: a pending form survives restarts until
+  it is submitted, cancelled, answered by a typed reply, or the session is stopped or cleared
+  (`/stop`, `/cancel`, `/clear` cancel the session's pending forms on Teams and Google Chat too,
+  whoever sent the command, and replace each card with "Questions cancelled"). A settled card
+  answers every later click with its outcome and continues nothing. The cancel is one step of the
+  command registry's shared stop/clear sequence (`src/gateway/commands.ts`): the session lane's
+  `abort()` cancels the forms once and reports it, as Slack's lane does, and the lane hands the
+  cancelled records to the connector's `settleQuestions`. The answer says so: "Pending questions
+  were cancelled." when only a form was waiting, and "… Pending questions were cancelled too."
+  after the stop or clear line otherwise (Slack's `/clear` wording is unchanged). `/status`,
+  `/context`, `/tasks` and every other command are consumed before the typed-reply rule below, so
+  a command never closes a form as "answered in the thread".
+- **Not a failure.** A turn that ends by posting a form is a delivered turn: it opens no
+  self-diagnosis thread, and neither does a form that stays unanswered, is cancelled, or whose
+  queued continuation is dropped unrun. A typed reply's turn or a submitted form's continuation
+  that fails is a failed turn like any other and reaches the shared diagnosis hook under its
+  rules.
+- **A typed reply is an answer.** As on Slack, when the requester writes in the session while
+  their form is pending, the shared ingest (`retireQuestionFormsForReply`) closes it before the
+  turn runs: the record becomes `cancelled` with `answeredInThread`, the card is replaced with
+  "Continued with your reply in the thread", and the turn's prompt is prefixed with the pending
+  questions and any saved draft (Slack's wording; drafts are context, not answers). The record
+  names the reply that closed it, so that reply's one re-run after a restart is given the same
+  context. The next `ask_questions` is therefore not refused as "already has pending questions",
+  and a late click on the old card queues nothing. Another member's message, a command, a
+  reaction and a daemon-started turn retire nothing.
+- **The largest form can be submitted on Teams.** A Teams card action's data is bounded at 16 KB
+  for every card except the two question actions, whose bound covers the largest form the tool
+  allows (20 written answers of 2,000 characters; `src/platforms/msteams/interactions.js`).
+
+Recorded limits, each a missing capability rather than missing work:
+
+- **Google Chat over Pub/Sub has no question form.** Google delivers button clicks only to the
+  HTTP endpoint connection, so `questionForms` follows the running connection: off over Pub/Sub
+  (no tool, no manual page, and a form shown before the connection changed refuses its clicks).
+- **Only the requester can answer on Teams and Google Chat.** Slack lets an organization admin
+  answer on someone's behalf through its modal; the one-card form has no such path.
+- **Scheduled runs ask only on Slack** (`scheduledQuestionForms`). A schedule's form needs a
+  delivery thread separate from its per-fire session, which only Slack's delivery has.
+- **`presentation` changes nothing on Teams and Google Chat:** the form is always one card. A
+  form too large for one card is refused by the chat system; the tool says so and the request is
+  withdrawn.
+
+Regression: `test/question-forms.test.ts`, `test/guide-dropped-pages.test.ts`,
+`test/googlechat-http-connection.test.js`; Slack's `test/questions.test.js`,
+`test/question-*.test.js` and `test/scheduled-questions.test.js` pass unchanged.
+→ TEST-PLAN: Question forms on Teams and Google Chat.
+
 ## Explicit sudo schedules
 
 Ordinary task schedules default to the channel container. Organization admins can explicitly set
@@ -6965,6 +7200,14 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   followed immediately by an `@mention` carries that file forward, but intervening text prevents
   stale-file reuse. Ordinary files still land only in the confined channel `uploads/<thread>/`
   folder and enter the engine prompt as local paths (images render visually via the Read tool).
+  One shared note builds that list for every surface (`src/gateway/attachment-note.ts`: Slack,
+  Microsoft Teams, Google Chat and the HTTP run API). When a file is a video (`video/*`, or
+  `.mp4`/`.mov`/`.m4v`/`.webm`/`.mkv`/`.avi`) the note tells the engine to follow the
+  `gateway-usage` skill's `references/video-understanding.md` and run its built-in
+  `scripts/analyze_video.py` rather than installing tools or reading the binary. Teams and Google
+  Chat turns name their saved files (with type) in the prompt the same way; before this only Codex
+  saw an image there, through its native `-i` flag. → TEST-PLAN: Attached videos point the engine
+  at the built-in analyzer (ATT-01-VIDEO, 2026-12-05).
   Canonical/read failures preserve usable event files and text prompts, while missing download URLs
   produce an explicit skipped-file note.
 - **Attachments up to 500 MB, never held in memory.** One shared ceiling
@@ -7354,6 +7597,12 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   channel with 409 `code: "channel_archived"` and its reason — one shared mapping
   (`src/gateway/membership-refusal.ts`). → TEST-PLAN: HTTP run API conversations; Run API refusals
   while Slack membership is re-verified.
+- Every refused Run API start records one `api_run_refused` audit event before a job exists:
+  HTTP status, a redacted reason capped at 500 characters, registered channel/slug when resolved,
+  the verified principal, and only a boolean for `conversationKey`. Request messages, files and
+  caller attribution are excluded. Activity includes these refusals in its default admin events.
+  Slack disconnect/reconnect admin actions use the same `platform_disconnect` / `platform_connect`
+  events as other platforms, including the resulting status. → TEST-PLAN: PL-05-SLACK audit trail.
 - HTTP run API (`POST /api/runs`) for automations: accepts message/file input, optional target
   Slack channel, per-run engine/model/effort/mode overrides, idempotency keys, status polling,
   stop, and completion webhooks. Requests overriding only engine, model or mode retain the
@@ -8029,6 +8278,55 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   Slack thread gets the same card with *Try Codex again* / *Try Claude again*, in either mode. The
   retry pause itself now hands the global run slot and the container lease back for its length, so
   a sleeping turn never queues another channel's turn behind it. → TEST-PLAN: Engines.
+- **Ask before switching harness on Microsoft Teams and Google Chat (2026-12-05).** The `ask`
+  setting above was honoured on Slack only: a Teams or Google Chat turn always switched harness on
+  its own, whatever the admin chose. Those turns now pass the setting to the run, and a failure the
+  run hands back gets the same question with the same words as a card in the thread (an Adaptive
+  Card on Teams, a Cards v2 card on Google Chat) with *Switch to <other>* / *Try <failed> again*.
+  Nothing runs until someone clicks. *Switch* runs the waiting message on the other harness and
+  keeps the thread there (the same per-thread pin the `claude` / `codex` directive sets, a model
+  or effort of the harness it leaves cleared); *Try again* runs it where it failed, and a second
+  failure asks again. The sender may answer, and so may a current organization admin the
+  conversation admits; the message still runs as its sender. Anyone else is refused privately and
+  the card stays. The waiting message is one durable record (`active_runs`, kind
+  `harness_switch`) that the first accepted click consumes and that expires after 15 minutes; a
+  later click is told to send the message again. The thread shows as waiting in Activity
+  meanwhile, until the card is answered, stopped or expired (an expired record no longer counts
+  even before it is swept; records are swept at their expiry and when a chat system connects).
+  The record holds no copy of the message: it holds the transport's own durable-inbox payload of
+  it, and an accepted click re-accepts that payload into the same durable inbox as a new event
+  (`harness:<choice id>`), in the same step that consumes the record. So the re-run is the
+  original delivery again: attachments and voice notes are downloaded again, it waits its turn
+  behind other work in the session, `/stop` can cancel it while queued, and it follows the one
+  restart rule (see "One restart rule" at the top): a restart while it runs re-runs it once —
+  the event keeps the choice on its own durable row, the thread is still on the chosen harness
+  and is not switched a second time, so a harness selection made since is kept — and a restart
+  during that re-run is reported ("interrupted repeatedly", with *Run again* on Teams, which
+  applies the chosen harness again); a chosen run cut short before its turn started is reported
+  as before. A re-run that fails on the provider again asks again with a new card, so nothing
+  loops without a click. A turn that ENDED on the card is finished, not interrupted: its durable
+  row closes the moment the card is posted, so a restart re-runs nothing, posts no notice, and
+  the card still answers (within its 15 minutes). The final sweep of a daemon exit never posts
+  the card: that turn's row stays running and the next start re-runs it. A daemon killed in the
+  instant the card was being posted re-runs the message once, and that re-run retires the card
+  it may have left; a click on that card before the re-run starts its turn is answered "already
+  used" and runs nothing, because the request the card was asked for is still open in the inbox
+  — so the message cannot run twice in either order. If the inbox
+  cannot accept it (full, or the connection is stopping) the clicker is told to press again and
+  the card keeps its buttons. `/stop`, `/cancel` and `/clear` in the session drop its waiting
+  card with the rest of its work. The decision — wording, record, authority, the pin — is one module both chat systems
+  share (`src/platforms/harness-switch-choice.ts`); each renders only its card. The re-run passes
+  every ordinary message gate again and its text is not read as a command or directive a second
+  time. Audit: `run_ask_switch` when the card is posted, `run_choice_switch` when it is answered.
+  **Limits, by design:** Google Chat connected over Pub/Sub delivers no button clicks, so there
+  the turn is never told to ask and failover stays automatic (a card nobody can press would
+  strand the thread); the same holds for a fork's opening request and for turns nobody typed
+  (meeting transcripts), as for schedules and API runs. With the setting on `auto`, Teams and
+  Google Chat are unchanged, including when both harnesses fail (the error line, no card: the
+  "try either again" card of that case remains Slack-only). A thread pinned by hand is never
+  asked about and never traded, as before. On Google Chat a turn started by a reaction (not a
+  message) is not asked about either and fails over automatically: its re-run would have to
+  resolve the reaction again. → TEST-PLAN: Ask before switching harness on Teams and Google Chat.
 - **A runtime the user PINNED is never traded away.** Failover exists so a DEFAULT never strands a
   thread; a thread someone pinned by hand — the `/model` wizard's "just this thread" scope, a
   `claude`/`codex` directive, or a per-run API engine/model override — is the opposite case, so it
@@ -8313,7 +8611,26 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   source defect — usage/spend limit, expired or missing sign-in, billing, a rejected model, a
   provider outage, a dropped connection, plus a user's own stop/abort — are skipped entirely, so a
   hit quota neither notifies the dev channel nor spends the cooldown a real crash may need.
-  → TEST-PLAN: Engines.
+  It works the same on Slack, Microsoft Teams and Google Chat: `src/gateway/diagnosis.js` knows no
+  chat system and is started by the shared run-error hook (`diagnoseTurnRunError` in
+  `src/gateway/turn-hooks.ts`) from Slack's pipeline and from the Teams and Google Chat turn, for
+  a failure the person was shown — never a stopped or steered turn, a turn the daemon's exit
+  ended, a turn that ended on the "ask before switching harness" card, or a turn the daemon
+  started for someone (a Teams meeting transcript). The destination stays the one admin setting:
+  the 🩺 card and the findings are posted in that channel through ITS chat system (the failed
+  turn's connection when both are on the same one, otherwise that system's live connection; when
+  it is not connected nothing is posted and the cooldown is not spent), and the run is authored
+  by the failing turn's author there, as before. The card names the failed conversation — a
+  Slack channel reference on Slack, otherwise the chat system and the conversation's name
+  (people choose that name, so it is cut to 80 characters and reduced to plain words: no Slack
+  control sequence, link, mention or emphasis survives, and the prompt calls it untrusted) — and
+  links the failed thread only where the chat system has permanent thread links (a connector's
+  optional `threadLink()`, today Slack's); Teams and Google Chat cards carry no link. The prompt
+  names the conversation's chat system. Replies in the diagnosis thread continue its session, on
+  Teams and Google Chat without a mention (the card is one of the bot's own posts). In a
+  conversation without real threads a reply that quotes the card continues the session only for
+  the person the diagnosis ran as; anyone else's starts a fresh one.
+  → TEST-PLAN: Engines; Self-diagnosis on every chat system.
 
 ## Environment secrets: three scopes
 - **Organization, person, channel.** The same write-only secret store answers three questions, and
@@ -8649,7 +8966,17 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   the save tool, saves what the model did not, and posts "🧠 Memory updated — …" in the thread
   when it did (Settings toggle) so a wrong save is visible and correctable. Memory activity is
   measured: `memory_saved` (with a review flag), `memory_review`, `memory_review_error` audit
-  events and usage rows with `task_kind = memory_review`. Memory saves never
+  events and usage rows with `task_kind = memory_review`. The review and the run audit events
+  (`run_start`, `run_done`, `run_error`, and `unauthorized_message` for a refused message) are
+  queued and written by ONE core module, `src/gateway/turn-hooks.ts`, which Slack's pipeline and
+  the Microsoft Teams and Google Chat turn both call: a delivered answer on any of the three chat
+  systems is reviewed under the same rules (not a `/clean` thread, not a code channel message
+  outside a thread, not a turn the daemon started for someone) and every foreground turn appears
+  in the Audit feed. On Teams and Google Chat the reviewer reads the thread's earlier messages
+  where the connector can (the same bounded excerpt a fresh session gets) plus the exchange just
+  delivered, and its notice is posted through the connector into the thread the answer landed in.
+  The self-diagnosis thread a failed live run opens goes through the same module (see
+  Self-diagnosis on run errors). Memory saves never
   require an approval card, including when the channel uses a custom project working folder; signed
   capability/trusted-principal, allowed-root, action/path, and enablement checks still apply.
   The daemon injects its resolved filesystem + workspace roots into both Claude and Codex gateway
@@ -9133,10 +9460,12 @@ are retired, bullet by bullet; everything else stands.
 - **Developers SSH into a channel container, not into the host** (`docs/SSH-ACCESS.md`). A person
   registers ONE public key once from chat (`add_my_ssh_key`, bound to the identity that pasted it,
   fingerprinted like `ssh-keygen -lf`, private keys and DSA refused, RSA under 2048 bits refused);
-  anyone already allowed in a channel, including a named guest, enables or removes their own SSH
-  access without manager/admin approval (`grant_channel_ssh` / `revoke_channel_ssh`, omit `user`
-  or pass their own id/mention). Personal key registration/removal are also self-service. Changes
-  for other people retain manager authorization and a manager approval card. Grants are audited
+  anyone already allowed in a channel, including a named guest, asks for or removes their own SSH
+  access (`grant_channel_ssh` / `revoke_channel_ssh`, omit `user` or pass their own id/mention).
+  Since 2026-12-05 their own grant is immediate only for an admin, a channel manager and a direct
+  message's owner; anyone else's waits for a manager's approval card (see "A non-manager's own
+  SSH access waits for a manager" above). Removal and personal key registration/removal are
+  self-service. Changes for other people need a manager and are immediate for them. Grants are audited
   as the `sshUsers` policy key and never admit anyone `isAuthorized()` would refuse;
   `show_channel_ssh` prints the `~/.ssh/config` block. The connection goes to a dedicated,
   unprivileged login account on the gateway host whose sshd Match block forces the

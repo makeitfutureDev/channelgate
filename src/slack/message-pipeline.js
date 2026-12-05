@@ -45,7 +45,9 @@ import { removeRegularFileWithin } from "../gateway/safe-fs.js";
 // A typed `/mode` is a channel POLICY change like any admin-UI save — audited the same way.
 import { logChannelPolicyChange } from "../config/channel-audit.js";
 import { createUsageBank } from "../gateway/usage.js";
-import { contextUsageFor } from "../gateway/model-info.js";
+import { forgetSessionContext, recordSessionContext } from "../gateway/session-context.ts";
+import { COMMANDS } from "../gateway/commands.ts";
+import { slackCommandReplyText } from "./command-replies.ts";
 
 import { recordActiveRun, acceptQuestionReply, updateActiveRunRuntime, clearActiveRun, finishActiveRun, clearActiveRunHandles, clearPendingRunChoices, shouldClearActiveRun } from "../gateway/active-runs.js";
 import { trackSlackThread, recordSlackThreadOutcome } from "../gateway/slack-threads.js";
@@ -57,9 +59,9 @@ import { assertQuestionAccess } from "../gateway/question-access.js";
 import { refreshQuestionCard } from "./questions.js";
 import { clearStoppedTurn, formatStoppedTurnContext, saveStoppedTurn, takeStoppedTurn } from "../gateway/stopped-turns.js";
 import { isMemorySaveTool } from "../gateway/channel-memory.js";
-import { maybeQueueMemoryReview } from "../gateway/memory-review.js";
-import { maybeDiagnoseRunError } from "../gateway/diagnosis.js";
+import { diagnoseTurnRunError, logRunDone, logRunError, logRunStart, logUnauthorizedMessage, queueTurnMemoryReview } from "../gateway/turn-hooks.ts";
 import { composeVoicePrompt, isAudioFile, resolveAudioTranscripts } from "../gateway/transcribe.js";
+import { attachmentNote } from "../gateway/attachment-note.ts";
 import { postVoiceTranscripts } from "./voice-transcripts.js";
 import { formatUpdateResult, startUpdate } from "../gateway/updater.js";
 import { isForceStopping } from "../gateway/shutdown.js";
@@ -95,7 +97,7 @@ import { attachmentFileName, downloadSlackFiles, formatBytes, isAttachmentOnDisk
 import { footerButtons, footerText } from "./footer.js";
 import { resumeReplyForThread } from "./resume-session.js";
 import { SUDO_DISABLED_TEXT, sudoOffButton } from "./sudo-button.js";
-import { postNoticeWithMenu } from "./deliver.js";
+import { postNoticeWithMenu } from "../platforms/deliver.ts";
 import { setAssistantStatus, startProgress } from "./progress.js";
 import { renameAgentSession } from "./agent-sessions.js";
 import { codeChannelReplyTarget, isCodeChannelMeta, syncCodeChannelMeta } from "../gateway/code-channels.js";
@@ -114,8 +116,6 @@ import { holdForMembership } from "./membership-hold.ts";
 // message in the same thread waits FIFO behind the running one instead of racing it in the same
 // cwd/session — and tracks every handle, so a "stop" can abort the running turn AND discard the
 // queued ones, and a finishing run only ever clears its own entry.
-// Last turn's context usage per thread, for /context.
-const lastCtx = new Map();
 
 async function slackPermalink(client, channel, ts) {
   try {
@@ -187,6 +187,35 @@ function retireQuestionCards(client, records) {
     if (!record.messageTs) continue;
     refreshQuestionCard(record, client).catch(() => {});
   }
+}
+
+// One thread's work as the registry's commands (gateway/commands.ts) reach it. `/clear` kills
+// the thread's LIVE run first, through the same terminal path as `stop` — otherwise a
+// late-finishing run would post its answer after the clear, auto-continue a warm death, or
+// saveSession its id right back over the tombstone clearSession writes (clearSession also bumps
+// the thread's clear-generation, so even a run that unwinds AFTER it cannot re-save over it).
+function threadLane(client, { channelId, slug, threadKey, actor }) {
+  const runKey = `${slug}::${threadKey}`;
+  return {
+    workCount: async () => runQueue.count(runKey),
+    // A thread is cleared without waiting for its work to end, so it has no clearing state, and
+    // a message waiting on a steer/queue card is discarded by abort() itself.
+    isClearing: () => false,
+    beginClear: () => true,
+    endClear() {},
+    cancelWaiting: async () => false,
+    stopLoops: () => stopThreadLoops(channelId, threadKey),
+    abort() {
+      const halted = abortRunsInChannel(channelId, slug, actor, threadKey);
+      retireQuestionCards(client, halted.pendingQuestions);
+      return { work: Boolean(halted.stoppedRuns.length || halted.pendingChoices.length), questions: halted.pendingQuestions.length > 0 };
+    },
+    async reset() {
+      await clearSession(slug, threadKey);
+      clearStoppedTurn(slug, threadKey);
+      abortPooled(runKey); // evict an IDLE warm session too (no active run)
+    },
+  };
 }
 
 // Abort in-flight runs in a channel/DM. When `threadKey` is given, only the run in that one thread
@@ -761,6 +790,8 @@ export async function processMessageEvent(event, client, options = {}) {
       denied: async (reason) => {
         if (reason === "unauthorized") {
           console.log(`[slack] access denied for author ${event.user} in ${entry.slug} — ignoring`);
+          // The same audit event a refused Teams or Google Chat message leaves (platforms/ingest.js).
+          await logUnauthorizedMessage({ channelId: event.channel, authorId: event.user, slug: entry.slug }, "slack");
           // In a channel, the refusal also asks the channel's admins/managers to let this person in
           // (one durable card per person per channel). A DM stays governed by user approval.
           const asked = isDM ? {} : await requestChannelAccess({
@@ -995,6 +1026,12 @@ const slackMessages = {
     }
     if (sc && !compactPassthrough) {
       const reply = (t) => client.chat.postMessage({ channel: event.channel, ...threadOpts, text: t });
+      // The commands declared once in the registry (gateway/commands.ts): here `/clear` and
+      // `/context`. This path hands over the thread's lane and words the answers.
+      if (await COMMANDS.dispatch({ name: sc.cmd, arg: sc.arg }, { intake: "slack-pipeline", channelId: event.channel, slug: entry.slug,
+        sessionKey: threadKey, actor: event.user, isAdmin: authorIsAdmin, meta,
+        lane: threadLane(client, { channelId: event.channel, slug: entry.slug, threadKey, actor: event.user }) },
+      async (described) => { const text = slackCommandReplyText(described); if (text) await reply(text); })) return;
       if (sc.cmd === "help") {
         await reply(HELP_TEXT);
       } else if (sc.cmd === "fork") {
@@ -1115,26 +1152,6 @@ const slackMessages = {
         }
       } else if (sc.cmd === "menu") {
         await client.chat.postMessage({ channel: event.channel, ...threadOpts, ...buildMenuCard(event.channel, threadKey, event.user) });
-      } else if (sc.cmd === "clear") {
-        // Kill the thread's LIVE run first, through the same terminal path as `stop` — otherwise
-        // a late-finishing run would post its answer after the clear, auto-continue a warm death,
-        // or saveSession its id right back over the tombstone clearSession is about to write
-        // (clearSession also bumps the thread's clear-generation, so even a run that unwinds
-        // AFTER this line cannot re-save over it).
-        const halted = abortRunsInChannel(event.channel, entry.slug, event.user, threadKey);
-        retireQuestionCards(client, halted.pendingQuestions);
-        await clearSession(entry.slug, threadKey);
-        clearStoppedTurn(entry.slug, threadKey);
-        abortPooled(`${entry.slug}::${threadKey}`); // evict an IDLE warm session too (no active run)
-        lastCtx.delete(runKey);
-        // A native loop resumes THIS thread's session on every tick, so a clear pulls the context
-        // out from under it: the next tick would wake into a blank session and carry on as if it
-        // still remembered the task. Clearing the thread ends its loop.
-        const loopsDropped = stopThreadLoops(event.channel, threadKey);
-        const stoppedNote = halted.stoppedRuns.length || halted.pendingChoices.length ? "stopped the in-flight run and " : "";
-        const questionNote = halted.pendingQuestions.length ? " Pending questions were cancelled too." : "";
-        const loopNote = loopsDropped ? " The thread's loop was stopped too." : "";
-        await reply(`🧹 Cleared — ${stoppedNote}this thread will start a fresh session on your next message.${loopNote}${questionNote}`);
       } else if (sc.cmd === "delete") {
         // Wipe THIS thread's messages (deleteThreadMessages is hard-scoped to the triggering
         // event's channel + thread — it can never touch any other conversation). Org-admin only —
@@ -1163,19 +1180,12 @@ const slackMessages = {
           await clearSession(entry.slug, threadKey);
           clearStoppedTurn(entry.slug, threadKey);
           abortPooled(runKey);
-          lastCtx.delete(runKey);
+          forgetSessionContext(event.channel, threadKey);
         }
         await logEvent("thread_deleted", { channel: event.channel, author: event.user, slug: entry.slug, deleted: res.deleted, left: res.left });
         // Successful deletion is silent: never repopulate the thread or post a summary.
       } else if (sc.cmd === "files") {
         await reply("The /files command has been removed. Use the 📂 button on a reply or the Browse channel files message shortcut.");
-      } else if (sc.cmd === "context") {
-        const c = lastCtx.get(runKey);
-        await reply(
-          c
-            ? `🧠 Context: ~${c.input.toLocaleString()} tokens (${c.window ? `${c.pct}% of ${c.window.toLocaleString()}` : "window not reported by the harness"})${c.model ? ` · model ${c.model}` : ""}`
-            : "No activity in this thread yet — send a message first."
-        );
       } else if (sc.cmd === "resume") {
         // Bare `/resume` prints the copyable terminal command for THIS thread's session (kept out
         // of reply footers). `/resume <command-or-id>` runs the same trip in reverse: it adopts an
@@ -1231,7 +1241,7 @@ const slackMessages = {
         if (!effortBelongsToEngine(await getThreadEffort(entry.slug, threadKey), plan.engine)) await setThreadEffort(entry.slug, threadKey, "");
         abortPooled(runKey);
         clearStoppedTurn(entry.slug, threadKey);
-        lastCtx.delete(runKey);
+        forgetSessionContext(event.channel, threadKey);
         await logEvent("session_adopted", { channel: event.channel, author: event.user, slug: entry.slug, engine: plan.engine, session: plan.sessionId, replaced: plan.replacing });
         await reply(plan.message);
       } else if (sc.cmd === "pending" || sc.cmd === "followups") {
@@ -1469,7 +1479,7 @@ const slackMessages = {
           await clearSession(entry.slug, threadKey);
           clearStoppedTurn(entry.slug, threadKey);
           abortPooled(runKey);
-          lastCtx.delete(runKey);
+          forgetSessionContext(event.channel, threadKey);
         };
         if (/^off$/i.test(rest)) {
           await rotateAcrossCleanBoundary(false);
@@ -1655,10 +1665,9 @@ const slackMessages = {
         }
         promptForClaude = composeVoicePrompt({ text: namedPrompt, ...voice }) || promptForClaude;
       }
-      if (ordinary.length) {
-        const list = ordinary.map((s) => `- ${s.path}${s.mimetype ? ` (${s.mimetype})` : ""}`).join("\n");
-        note += `\n\n[The user attached ${ordinary.length} file(s), saved locally. Use your Read tool to view them — images render visually:\n${list}\n]`;
-      }
+      // The shared note (src/gateway/attachment-note.ts) — the same wording, and the same video
+      // hint, every surface and harness receives.
+      note += attachmentNote(ordinary);
       if (failed.length) {
         const reasons = failed.map((s) => `- ${s.name || "file"}: ${s.skipped}`).join("\n");
         note += `\n\n[${failed.length} attachment(s) could NOT be downloaded — do NOT pretend to see them; tell the user the reason verbatim:\n${reasons}\n]`;
@@ -1690,13 +1699,7 @@ const slackMessages = {
     // downloads nothing, and the audit feed must not claim otherwise. `carried` keeps that
     // difference visible — how many of the event's files were carried in from the root.
     const carriedFromRoot = files.filter((f) => f?.carriedFrom === "root").length;
-    await logEvent("run_start", {
-      channel: event.channel,
-      author: event.user,
-      slug: entry.slug,
-      files: wantedFiles.length,
-      ...(carriedFromRoot ? { carried: carriedFromRoot } : {}),
-    });
+    await logRunStart({ channelId: event.channel, authorId: event.user, slug: entry.slug }, { files: wantedFiles.length, carried: carriedFromRoot });
     // Agent UX: title each NEW DM/agent thread from its first message so the Messages-tab timeline
     // reads well. Only on the thread's root turn (no thread_ts) and only in a DM — the agent
     // surface is the bot's DM; setTitle no-ops elsewhere anyway.
@@ -1917,12 +1920,11 @@ const slackMessages = {
             authorId: event.user,
           });
           markTerminal();
-          await logEvent("run_error", { channel: event.channel, author: event.user, slug: entry.slug, error: err.message, ...runFailureDiagnostics(err) });
+          await logRunError({ channelId: event.channel, authorId: event.user, slug: entry.slug }, err);
           // Self-diagnosis (Settings → errorDiagnosisChannel): open a thread in the dev channel
           // asking Claude to root-cause this failure. Fire-and-forget — it must never delay or
           // fail the error path; the module itself rate-limits and refuses recursion.
-          maybeDiagnoseRunError({ client, err, channelId: event.channel, slug: entry.slug, threadKey, authorId: event.user })
-            .catch((e) => console.warn("[diagnosis] failed:", e.message));
+          diagnoseTurnRunError({ client, err, channelId: event.channel, slug: entry.slug, threadKey, authorId: event.user });
         }
       }
     } finally {
@@ -2175,32 +2177,26 @@ const slackMessages = {
     if (codeChannel) void refreshCodeChannelDiff(meta).catch(() => {});
     // `/context`: the latest request's input against the harness-reported window (same figure
     // as the footer), never the run's summed input.
-    const ctxUsage = contextUsageFor(result);
-    if (ctxUsage.tokens) lastCtx.set(runKey, { input: ctxUsage.tokens, pct: ctxUsage.percent, window: ctxUsage.window, model: result.model || "" });
-    await logEvent("run_done", {
-      channel: event.channel,
-      author: event.user,
-      slug: entry.slug,
-      costUSD: result.costUSD,
-      durationMs: result.durationMs,
-    });
+    recordSessionContext(event.channel, threadKey, result);
+    await logRunDone({ channelId: event.channel, authorId: event.user, slug: entry.slug }, result);
     // The bot just answered → track this thread against the requester's personal nudge setting.
     noteBotReply(event.channel, entry.slug, threadKey, event.user);
     // ...and against the follow-up digest: the bot's own post is dropped by Bolt's ignoreSelf
     // before the passive observer sees it, so record "the AI spoke last" here, at delivery.
     if (replyTs) recordGatewayReply({ channelId: event.channel, slug: entry.slug, channelName: entry.name, threadTs: replyTs, botUserId, isDM: Boolean(meta.isDM) || entry.type === "mpim" || entry.type === "im" });
-    // Background memory review (gateway/memory-review.js): after the answer is delivered, decide
+    // Background memory review (gateway/turn-hooks.ts): after the answer is delivered, decide
     // whether this thread deserves a reviewer pass that saves what the model itself did not.
     // Fire-and-forget — it must never delay or fail the turn; the module rate-limits itself.
-    if (!codeChannel || replyTs) maybeQueueMemoryReview({
+    queueTurnMemoryReview({
       client,
       channelId: event.channel,
       slug: entry.slug,
       threadKey,
       authorId: event.user,
-      // A /clean thread runs with channel-cleanMode semantics (run.js resolves it the same way) —
-      // clean = memory off, so it must not be reviewed either.
-      meta: threadClean ? { ...meta, cleanMode: true } : meta,
+      meta,
+      threadClean,
+      codeChannel,
+      replyThreadKey: replyTs || "",
       userText: promptForClaude,
       savedInTurn: savedMemory(),
       fetchTranscript: () => fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: Number.MAX_SAFE_INTEGER, botUserId, raw: true }),

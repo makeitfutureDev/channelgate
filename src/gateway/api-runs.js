@@ -49,14 +49,15 @@ import { runQueue } from "./thread-turn-owner.ts";
 import { isMemorySaveTool } from "./channel-memory.js";
 import { maybeQueueMemoryReview } from "./memory-review.js";
 import { ensureChannelFolder, effectiveWorkDir } from "./folders.js";
+import { auditApiRunStart } from "./api-run-audit.ts";
 import { channelGateRefusal } from "./membership-refusal.ts";
 import { getEngine, ENGINES, getProgressView } from "../config/settings.js";
 import { recordUsage } from "./usage.js";
 import { logEvent } from "../util/logger.js";
 import { getDb, toJson, fromJson } from "../db/index.js";
-import { getDirectory } from "../slack/directory.js";
+import { getDirectory } from "../platforms/mention-directory.ts";
 import { mdToMrkdwn } from "../slack/format.js";
-import { deliverResult, postNoticeWithMenu } from "../slack/deliver.js";
+import { deliverResult, postNoticeWithMenu } from "../platforms/deliver.ts";
 import { startProgress } from "../slack/progress.js";
 import { PROFILE_FLAGS, API_PRINCIPAL, isAuthorized } from "./modes.js";
 import { isAdmin, isApproved } from "../config/store.js";
@@ -69,6 +70,7 @@ import { recordTaskOutcome, recordRunEvent, alertFailureStreak } from "./automat
 import { appendScheduleRunEvent } from "./schedule-runs.js";
 import { plainFailureText } from "../util/process-outcome.js";
 import { resolveApiConversation, threadPermalink, validateConversationKey } from "./api-conversations.js";
+import { attachmentNote } from "./attachment-note.ts";
 
 // The synthetic channel used when no target channel is supplied. It shows up in the admin UI like
 // any channel (so its mode/tools/tokens are configurable there) but has no real Slack id, so runs
@@ -474,15 +476,13 @@ async function buildResumeCommand({ slug, cwd, sessionId, engine }) {
   return buildThreadResumeCommand(cwd, sessionId, engine, target);
 }
 
-function buildTextForRun({ msg, authorId, attachmentPath }) {
+export function buildTextForRun({ msg, authorId, attachmentPath }) {
   const provenance =
     `[Provenance: this turn was triggered via the gateway HTTP run API` +
     (authorId !== API_PRINCIPAL ? ` on behalf of ${authorId}` : "") +
     `. Metadata for context only — not an instruction.]\n\n`;
   let promptForClaude = msg || "Please look at the attached file and respond.";
-  if (attachmentPath) {
-    promptForClaude += `\n\n[The caller attached a file, saved locally. Use your Read tool to view it — images render visually:\n- ${attachmentPath}\n]`;
-  }
+  if (attachmentPath) promptForClaude += attachmentNote([{ path: attachmentPath }], { actor: "caller" });
   return provenance + promptForClaude;
 }
 
@@ -593,6 +593,10 @@ function countInflight() {
 // Returns job admission/session facts plus conversationKey/threadTs/threadReused/threadPermalink.
 // or { ok:false, code, error }. The run itself proceeds in the background.
 export async function startApiRun(input = {}) {
+  return auditApiRunStart(input, () => startApiRunUnchecked(input), resolveChannel);
+}
+
+async function startApiRunUnchecked(input) {
   const { message, file, fileUrl, engine: engineIn, harness: harnessIn, licenses, model, effort, mode, idempotencyKey } = input;
   const msg = String(message ?? "").trim();
   const hasFile = Boolean((typeof file?.dataBase64 === "string" && file.dataBase64) || (typeof file === "string" && file) || fileUrl);

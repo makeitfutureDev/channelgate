@@ -365,7 +365,7 @@ test("bound file creation rejects a parent swapped to an escaping symlink before
 });
 
 test("bound file creation does not force-kill a bounded write before child cleanup", () => {
-  const explorerSource = readFileSync(new URL("../src/slack/file-explorer.js", import.meta.url), "utf8");
+  const explorerSource = readFileSync(new URL("../src/gateway/channel-files.ts", import.meta.url), "utf8");
   const writerSource = explorerSource.match(/export function writeNewFileInBoundDirectory[\s\S]*?\n}\n\nexport async function createVisibleFile/)?.[0] || "";
   assert.doesNotMatch(writerSource, /SIGKILL|Timed out while creating the file/);
 });

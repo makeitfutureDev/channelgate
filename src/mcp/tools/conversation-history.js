@@ -111,7 +111,7 @@ export function register(server, ctx) {
         if (!saved.paths.length) {
           return text(`Couldn't download ${saved.skipped[0] || found.name}. Do NOT pretend to have seen it — tell the user this reason verbatim.`);
         }
-        return text(`Downloaded: ${saved.paths[0]}. Read it with your Read tool (images render visually).`);
+        return text(`Downloaded: ${saved.paths[0]}. Read it with your Read tool (images render visually; for video, follow gateway-usage/references/video-understanding.md).`);
       } catch (error) {
         return text(`Couldn't download that file: ${String(error?.message || "failed").replace(/\s+/g, " ").trim()}`);
       }

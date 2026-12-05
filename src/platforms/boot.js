@@ -23,6 +23,7 @@ import { createTeamsThreadForks } from "./msteams/thread-forks.ts";
 import { createTeamsControls } from "./msteams/controls.js";
 import { startTeams, botIdFor } from "./msteams/transport.js";
 import { LOOP_STOP_HINT } from "./session-controls.ts";
+import { harnessSwitchChoices } from "./harness-switch-choice.ts";
 
 // The connector is built BEFORE the transport starts, on purpose: a Pub/Sub pull can deliver its
 // first event inside start(), and an ingest that does not exist yet would drop that message. Wiring
@@ -57,7 +58,9 @@ async function startGoogleChatTransport(config, log, { onFatal } = {}) {
   connector.settleFork = forks.settle;
   const onCommand = async (args) => await forks.guard(args) || await forks.command(args) || controls.onCommand(args);
   // One set of live session lanes: the queue card's Steer interrupts the run this ingest owns.
-  const ingest = createIngest({ connector, log, onCommand, controls: controls.conversation, queueNotice: controls.queueNotice });
+  const ingest = createIngest({ connector, log, onCommand, controls: controls.conversation, queueNotice: controls.queueNotice, harnessSwitch: controls.harnessSwitch });
+  // Harness-switch cards that expired while the daemon was down take their records with them.
+  harnessSwitchChoices.sweep();
   return startGoogleChat({
     ...config,
     capabilities,
@@ -93,7 +96,9 @@ async function startTeamsTransport(config, log) {
   connector.runThreadForks = forks.runApproved;
   connector.settleFork = forks.settle;
   const onCommand = async args => await forks.guard(args) || await forks.command(args) || controls.onCommand(args);
-  const ingest = createIngest({ connector, log, onCommand, controls: controls.conversation, queueNotice: controls.queueNotice });
+  const ingest = createIngest({ connector, log, onCommand, controls: controls.conversation, queueNotice: controls.queueNotice, harnessSwitch: controls.harnessSwitch });
+  // Harness-switch cards that expired while the daemon was down take their records with them.
+  harnessSwitchChoices.sweep();
   const onMessage = (message, options) => options?.fork ? forks.runChild(ingest, message, options) : ingest(message, options);
   return startTeams({ ...config, capabilities, getActivationReactions: () => getMentionReactions('msteams'), getActivationVersion: getTeamsMentionReactionsUpdatedAt, getMeetingTranscriptSettings: () => resolveTeamsConfig().meetingTranscripts, onMessage, onInvoke: controls.onInvoke, onStop: controls.stop, log, deps: { auth, api, connector } });
 }

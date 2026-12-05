@@ -18,7 +18,8 @@ const { setUser, upsertChannelEntry, saveChannelMeta, getChannelMeta } = await i
 const { saveSettings } = await import("../src/config/settings.js");
 const { hashPassword } = await import("../src/web/security.js");
 const { createWebApp } = await import("../src/web/app.js");
-const { requestApproval, handleApprovalClick, setApprovalClient, setDurableApprovalExecutor } = await import("../src/slack/approvals.js");
+const { requestApproval, setDurableApprovalExecutor } = await import("../src/gateway/approvals.ts");
+const { handleApprovalClick, setApprovalClient } = await import("../src/slack/approvals.js");
 const { busyThreadChoices, applyBusyThreadChoice } = await import("../src/slack/busy-thread-choice.js");
 const { readEvents } = await import("../src/util/logger.js");
 

@@ -80,7 +80,12 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   password), `channel-env.js` (per-channel environment secrets: write-only, provider-shaped,
   reserved-name validation, `safeSpawnEnv`), `cli-catalog.js` (the deploy CLIs the image ships
   and the env names each reads), `channel-audit.js` (`channel_meta_changed` events carrying only
-  the changed keys), `dead-fields.js` (retired fields stripped on every write).
+  the changed keys), `dead-fields.js` (retired fields stripped on every write),
+  `channel-settings.ts` (the channel record's field table: type, default, audited, listing mask —
+  a new channel setting is declared there first; undeclared stored fields still round-trip) and
+  `channel-settings-service.ts` (`changeChannelSettings`: the audited write the settings doors —
+  Slack, the Teams / Google Chat / browser engine, admin REST, the agent's channel tools — call
+  after their own authority check).
 - `src/db/` — `index.js` (the one lazy `node:sqlite` connection: WAL, `busy_timeout`,
   `foreign_keys`, migrations on open, the one-time legacy JSON import behind `_meta` flags),
   `migrations.js` (versioned on `PRAGMA user_version`, currently 69 — append, never edit),
@@ -111,8 +116,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `reset_gateway_guide` / `get_gateway_guide`, stored per file under
   `~/.channelgate/config/gateway-usage/` (override wins per file, so a `git pull` still surfaces
   new default files).
-- `src/gateway/mcp.js` + `run-engine-mcp.js` + `mcp-catalog.js` + `mcp-discovery.js` +
-  `mcp-capability.js` — the per-run MCP payload: the `gateway` control server (always; over the
+- `src/gateway/mcp-plan.ts` + `mcp.js` + `run-engine-mcp.js` + `mcp-catalog.js` + `mcp-discovery.js` +
+  `mcp-capability.js` — the per-run MCP payload. `mcp-plan.ts` decides ONCE which built-in servers
+  a run receives and whether the daemon relays each; `mcp.js` (JSON for Claude Code and Qwen) and
+  `src/engines/codex.js` (`-c` overrides) only encode that plan — add a built-in server there, never
+  in one serializer. The servers: the `gateway` control server (always; over the
   read-only socket bridge in containers, carrying only a signed HMAC run capability with a toolset
   and TTL), `composio-user` (the author's personal token only), `composio-agent` (the channel's
   own token only — no organization default; suppressed in DMs), the Make toolbox server when a token resolves, then
@@ -207,8 +215,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   caller's DM folder. The browser side is an overlay on the Activity dashboard
   (`src/web/activity.js` routes: SSE down, octet-stream POSTs up; no WebSocket server); the
   Gemini key is a write-only setting (`getVoiceCallConfig`).
-- `src/gateway/{approval-requests,instruction-approvals,approval-link-tokens}.js` +
-  `src/slack/approvals.js` + `src/web/approval-links.js` + `src/platforms/approval-delivery.js` —
+- `src/gateway/approvals.ts` (the decision engine) +
+  `src/gateway/{approval-requests,instruction-approvals,approval-link-tokens}.js` +
+  `src/slack/approvals.js` (Slack's cards and handlers) + `src/web/approval-links.js` +
+  `src/platforms/approval-delivery.js` —
   approvals: one decision path with scopes once / thread / forever ("forever" is admin-only), the
   `permission_prompt` and `request_approval` cards, durable approvals (`background_shell`,
   `channel_instructions`) that never expire and re-post after a restart, and signed single-use
@@ -261,7 +271,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   per-attempt engine/model, mount and credential-name facts), `diagnosis.js` (a failed run opens
   a root-cause thread and proposes, never applies), `drivesync.js`, `transcribe.js` (local
   Whisper), `browser-env.js`, `make-toolbox.js`, `safe-fs.js` (no-follow writes under
-  agent-writable folders), `shutdown.js`.
+  agent-writable folders), `channel-files.ts` + `channel-file-root.js` (a channel's file root
+  with its mounts, and the containment, no-follow, protected-name and "may write" rules every
+  explorer, browser door and export path shares), `shutdown.js`.
 - `src/engines/` — engines. `adapters.js` holds the validated manifests (`claude`, `codex`
   and their account variants, `qwen`); `registry.js` derives ids, the fallback graph (claude ↔ codex only) and the
   optional `credentialState()` fingerprint the orchestrator only ever COMPARES; `contract.js`
@@ -294,7 +306,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   pinned thread because the harness does not change. The approved-harness lock
   (`src/gateway/channel-engines.js`) takes license ids and `harness:<cli>` entries. This is NOT
   the product license in `src/ee/`; new code says `engine-licenses` / `licensePool`.
-  Shared: `stream.js` (NDJSON → deltas/events), `watchdog.js` (the ONE stall watchdog),
+  Shared: `stream.js` (NDJSON → deltas/events), `events.ts` (the typed `TurnEvent` union of
+  every event a run hands to `onEvent`: add a kind there first), `watchdog.js` (the ONE stall watchdog),
   `child-env.js` (the child env and passthrough list; `buildClaudeEnv`/`buildCodexEnv`
   live in their runners), `network-policy.js` (the switch checked against the
   engine's declared `networkModes`, and `networkEnforcedFor(target)` — enforced by the egress proxy,
@@ -352,8 +365,14 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   the shared thread owner and Activity projection (`src/gateway/thread-turn-owner.ts` and
   `thread-turn-view.ts`), saved final replies (`src/gateway/turn-answer.ts`),
   the shared admission and turn lifecycle (`src/gateway/message-flow.ts`),
-  the admitted command dispatcher (`src/gateway/chat-feature.ts`), and the shared engine reply
-  callbacks for Slack, Teams, Google Chat and voice (`src/gateway/turn-replies.ts`).
+  the admitted command dispatcher (`src/gateway/chat-feature.ts`), the command registry
+  (`src/gateway/commands.ts`: a typed command declared once — names, parser, who may run it, the
+  intake paths that serve it, a handler that returns its answer as data each surface words;
+  today `/clear`, `/stop`, `/context`, `/status`) with the one control-command list every
+  transport's routing pattern is derived from (`command-names.ts`), and the shared engine reply
+  callbacks for Slack, Teams, Google Chat and voice (`src/gateway/turn-replies.ts`), and the
+  one event-to-status reducer (`src/gateway/turn-status.ts`: what an engine event means for the
+  status a person sees is decided there once; each surface only words the neutral status).
   Fork settings and the per-child execution journal live in `src/gateway/fork-settings.ts`
   and `fork-batch.ts`; Google Chat and Teams supply native thread operations to
   `src/platforms/channel-forks.ts`. Platform connection state comes from `live.js` (which
@@ -365,8 +384,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `message-pipeline.js` (Slack intake, in-thread commands, durable queue, attachment
   preparation and native delivery for the shared turn lifecycle) with `message-normalize.js`, `download.js` (`uploads/<thread>/…`),
   `util.js` (dedupe, the per-thread run queue) and `members.js`; `progress.js` (assistant status,
-  the timeline card, the heartbeat, the streamed answer), `deliver.js` (the one unattended
-  delivery path), `footer.js` (stats + Resume / Files / Secrets / Settings / file buttons),
+  the timeline card, the heartbeat, the streamed answer), `deliver.js` (Slack's rendering for
+  the unattended delivery path in `src/platforms/deliver.ts`), `footer.js` (stats + Resume / Files / Secrets / Settings / file buttons),
   `format.js` (mrkdwn), `manager.js` (live connect); the native bot-token artifacts `charts.js`,
   `tables.js`, `lists.js`, `upload.js`, `read.js`; the modals `channel-settings.js` (runtime, MCP,
   skills, secrets, access tabs), `secret-explorer.js` (list and write, never read),
@@ -402,7 +421,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `restore-config.sh`, `restore-drill.sh`, `runtime-maintenance.mjs`), the image
   (`build-image.mjs`), the checks (`run-tests.mjs`, `static-check.mjs` + `static-secret-writes.mjs`
   — no secret-resolver value written under an artifact dir; `static-layer-imports.mjs` +
-  `layer-import-baseline.json` — no new import of a chat system from outside it, `secret-scan.mjs`,
+  `layer-import-baseline.json` — no new import of a chat system from outside it;
+  `static-guard-rails.mjs` + `guard-rail-baseline.json` — the four counts that only shrink,
+  `secret-scan.mjs`,
   `security-coverage.mjs`, `check-dco.mjs`), the nightly CLI canaries, release
   (`release-artifacts.mjs`, `check-release-candidate.mjs`, `reviewed-artifact-fixtures.json`),
   the landing lock (`with-landing-lock.mjs`, a Git ref with liveness checks) and the one-time
@@ -606,6 +627,27 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   what it needs behind `src/platforms/` rather than adding to it. Adding an entry by hand, or a
   file to the rule's `WIRING` list (the process entry and the two files that connect chat
   systems), needs a stated reason in the pull request.
+- **Four more counts only shrink.** `npm run check:static` also runs
+  `scripts/static-guard-rails.mjs` against `scripts/guard-rail-baseline.json`, which records
+  today's sites per file. More sites in a file than recorded, or a file that is not recorded,
+  fails; so does a record higher than what the file holds now, until it is lowered with
+  `node scripts/static-guard-rails.mjs --prune`, which never raises a count or adds a file.
+  Raising one is a hand edit that needs a stated reason in the pull request. When you touch a
+  recorded file, lower its count rather than hold it.
+  - **Chat-system names** (`platformLiterals`, 55 at adoption): a comparison of a value with
+    `"slack"`, `"msteams"` or `"googlechat"` (`===`, `!==`, `==`, `!=`, a `case` label) anywhere
+    in `src/` outside the three chat folders and the descriptor files
+    `src/platforms/{slack,msteams,googlechat,adapters,registry,contract,ids}`. Declare the
+    difference as a capability and read it through `platformSupports()` / `capabilitiesFor()`.
+  - **Harness names** (`harnessLiterals`, 59 at adoption): the same comparisons with `"claude"`,
+    `"codex"` or `"qwen"` outside `src/engines/`, an adapter's `cli` or `modelFamily` compared
+    with one included. Put the difference on the adapter's manifest and read the fact.
+  - **SQL placement** (`sqlPrepare`, 75 at adoption): a `.prepare(` call in `src/slack/`,
+    `src/platforms/msteams/`, `src/platforms/googlechat/`, `src/web/` or `src/mcp/`. A chat
+    system and a front door reach data through a store module; `src/mcp/` holds none today.
+  - **JavaScript files** (`javascriptFiles`, 552 at adoption): a `.js`, `.mjs` or `.cjs` file
+    under `src/` that is not on the recorded list. New source is TypeScript; converting or
+    deleting a recorded file means pruning its entry.
 - **A channel's secrets are write-only and never leave the channel.** Per-channel environment
   secrets (`src/config/channel-env.js`) are what let one conversation act as its own Supabase or
   Vercel account instead of sharing the host's single login. Every surface returns name + provider

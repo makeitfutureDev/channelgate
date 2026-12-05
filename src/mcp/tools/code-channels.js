@@ -4,7 +4,7 @@
 // keeps a code channel's artifact tabs, context bar and title current from inside it;
 // `archive_code_channel` ends it behind a card anyone working in the channel can approve.
 import { z } from "zod";
-import { slackThreadFor } from "../../slack/thread-keys.js";
+import { slackThreadFor } from "../../platforms/thread-keys.ts";
 import { platformOfConversation } from "../../platforms/ids.js";
 import { capabilitiesFor } from "../../platforms/registry.js";
 import { effectiveWorkDir } from "../../gateway/folders.js";

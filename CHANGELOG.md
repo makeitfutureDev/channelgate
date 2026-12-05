@@ -10,11 +10,171 @@
   linked account may, not what your Slack account may. The ROI page counts skill uses and spend
   in the same conversations. The lists reuse a membership answer for up to a minute; opening a
   conversation always checks it again.
-- Operating manual: Microsoft Teams and Google Chat agents are no longer handed the page about
-  interactive question cards, a tool only Slack has, and the manual's index no longer lists pages
-  (tables, charts, canvases, questions) that are not in their folder.
+- Operating manual: on Microsoft Teams and Google Chat the manual's index no longer lists pages
+  that are not in the agent's folder (tables, charts, canvases; the questions page too on a
+  Google Chat connection that cannot show a question form).
 - Internal: the usage ledger's task kind of an automated Teams or Google Chat turn is derived
   from the turn's origin (today's meeting-transcript value is unchanged).
+- Questions: the agent can now ask its clarification questions as a form on Microsoft Teams and
+  on Google Chat, as it already did on Slack. One card in the thread holds every question (pick
+  one, pick several, or write an answer) with Submit answers and Cancel; after Submit the agent
+  continues with exactly those answers. Only the person who was asked can answer or cancel.
+  Replying in the thread instead of using the card also counts as the answer, as on Slack: the
+  card closes with "Continued with your reply in the thread", and `/stop` or `/clear` closes it
+  too and says "Pending questions were cancelled".
+  Limits: on Google Chat this needs the HTTP endpoint connection (over Pub/Sub the agent keeps
+  asking in plain text), an admin cannot answer for someone else there, and scheduled tasks ask
+  with a form only on Slack. Slack's cards and forms are unchanged.
+
+- Self-diagnosis: with a diagnosis channel set in Settings, a failed request on Microsoft Teams
+  or Google Chat now opens the same 🩺 root-cause thread there as a failed Slack request does,
+  under the same rules (one per half hour, never for a usage limit, a sign-in problem, an outage
+  or a request you stopped, and it proposes a fix without applying one). The card names the chat
+  system and the conversation; for now it links the failed thread on Slack only. The diagnosis
+  channel may be on any connected chat system. Slack is unchanged.
+
+- Restarts: a request that was being worked on when the gateway restarted is now picked up again
+  on Microsoft Teams and Google Chat, as it already was on Slack. The thread says "I was
+  interrupted by a gateway restart… picking it back up now" and the answer follows in the same
+  session. This happens once per request: if a restart interrupts it again, the thread is told and
+  nothing more runs on its own (Teams still offers Run again). A request you stopped is never
+  picked up again.
+- Attachments: an attached video now tells the agent to use the built-in video analyzer (frames
+  plus a timestamped transcript) instead of installing its own tools, on Slack, Microsoft Teams,
+  Google Chat and the HTTP run API. Files attached in Microsoft Teams and Google Chat are now
+  named in the agent's prompt the same way as in Slack.
+
+- Audit: refused Run API starts now appear in Activity with their status and a redacted reason,
+  including keyed triggers refused while chat is disconnected. Slack admin disconnect/reconnect
+  actions now record the same platform connection events as the other chat systems.
+
+- Tokens: asking the agent for an API token or a skill catalog token (`create_api_token`,
+  `create_my_skill_token`) now works only in a turn you started by writing in the conversation.
+  A schedule, a loop, a background agent, a follow-up the gateway started, a run started through
+  the HTTP run API, a voice or relayed request and an SSH session are refused, with the reason
+  and what to do instead. Every token the agent creates is announced in the thread: who created
+  it, its name and id, never its value. Listing and revoking are unchanged, and so are tokens
+  created from Slack Settings or the Activity dashboard.
+- Settings: a conversation's shared Composio account and its Make toolbox can be set, replaced
+  or removed only by the conversation's managers or an admin (in a direct message, by its
+  owner), in Slack Settings, the Microsoft Teams and Google Chat settings and the private
+  browser settings. Everyone else still sees whether each is connected, without the controls.
+  The same applies to a thread's own connection in Teams and Google Chat. Your own account under
+  You is unchanged. In a channel that only admins manage, members who set these before now ask
+  an admin or a manager.
+- SSH access: "enable SSH access for me" is immediate only for an admin, a channel manager and
+  the owner of a direct message. Anyone else's request, a named guest's included, posts an
+  approval card in the thread, and the access is enabled when a channel manager or an admin
+  approves it; the requester cannot approve their own, and Auto mode does not. This is asked
+  every time someone without access asks, so access that was removed does not come back
+  without a new approval. Removing your own access and registering keys stay immediate.
+
+- Contributors: `npm run check:static` now also fails on a new comparison with a chat system's
+  name outside the chat folders, a new comparison with a harness name outside `src/engines/`, a
+  new SQL statement in a chat folder, `src/web/` or `src/mcp/`, and a new JavaScript file under
+  `src/`. Today's sites are recorded in `scripts/guard-rail-baseline.json` and may only shrink
+  (`node scripts/static-guard-rails.mjs --prune` after removing one). No gateway behaviour changes.
+- Internal (checks only, no behavior change): every gateway tool is now declared in one of two
+  lists in `src/gateway/mcp-catalog.js` — `GATEWAY_TOOL_NAMES`, or the new
+  `GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED` holding the 23 registered tools that were in neither —
+  and the parity test discovers every module under `src/mcp/tools/` instead of a fixed list of 15.
+  Which tools Claude Code runs without a prompt is unchanged.
+- Microsoft Teams and Google Chat: Settings → *How a failover happens* = Ask is now honoured
+  there. Until now a Teams or Google Chat turn always switched harness on its own; with Ask set,
+  a turn that fails before doing anything (a usage limit, a lost sign-in, a provider that stayed
+  unavailable) now posts a card with *Switch to …* / *Try … again* and nothing runs until the
+  sender, or an admin in the conversation, presses one. Switch keeps the thread on the other
+  harness. Expect these cards if you had set Ask; set it to Auto to keep the old behaviour.
+  Google Chat connected over Pub/Sub cannot receive button presses, so it keeps switching
+  automatically, as do turns nobody typed. A thread pinned to a harness is never switched.
+  The message runs again as it was delivered, files included; `/stop` drops a waiting card. A
+  gateway restart leaves a waiting card as it is (nothing runs until it is pressed), and a
+  chosen run the restart interrupts is picked up again once on the harness you chose, like any
+  request; interrupted a second time, the thread is told (Teams still offers Run again).
+- Internal (a move, no behavior change): three modules the gateway core shares left the Slack
+  folder. `deliverResult` and `postNoticeWithMenu` are in `src/platforms/deliver.ts` (Slack's own
+  rendering stays in `src/slack/deliver.js`, reached through the Slack adapter), the session-key
+  rule `isSlackTs`/`slackThreadFor` is `src/platforms/thread-keys.ts`, and the composed-reply
+  tool names and section model are `src/platforms/reply-blocks.ts` (the Block Kit renderer stays
+  in `src/slack/reply-blocks.js`). The recorded imports of a chat system from outside it drop
+  from 103 to 83.
+- Internal (a move, no behavior change): the approval decision engine left the Slack folder for
+  `src/gateway/approvals.ts` (`requestApproval`, `applyApprovalDecision`, `canResolveApproval`,
+  `lookupApproval`, `listPendingApprovals`, `handlePlatformApproval`, the durable executor).
+  `src/slack/approvals.js` keeps the Block Kit cards, the Slack API calls and the Bolt handlers,
+  and registers as the engine's card renderer; Teams, Google Chat, the admin API and the
+  approval links import the engine. The shim `src/slack/thread-keys.js` is gone. The recorded
+  imports of a chat system from outside it drop from 83 to 79.
+- Internal (a move, no behavior change): the channel file rules left the Slack folder for
+  `src/gateway/channel-files.ts` (the file root and its mounts, path containment, no-follow
+  opens, protected and export names, listing, preview, edit, create, browser upload and the
+  "may write" rule `canEditChannelFiles`), unchanged and now typed. `src/slack/file-explorer.js`
+  keeps the Block Kit views and re-exports the core; the Teams and Google Chat explorers, the
+  browser download, edit and upload doors, the export paths and the workspace read tools import
+  the core. The gateway's three callers of Slack's mention directory ask
+  `src/platforms/mention-directory.ts`, and the Teams and Google Chat adapters take
+  `normalizeName` from `src/platforms/format/mentions.js`. The recorded imports of a chat system
+  from outside it drop from 78 to 61.
+- Internal (types and derivation only, no behavior change): every fact the gateway decides from
+  a run's origin is declared in one typed table, `src/gateway/origins.ts`, and the run origins,
+  principal kinds and the interactive, escalatable, automated and delegated lists are views of
+  it; a chat system's foreground origin is read from the table instead of built from its name.
+  `src/gateway/principal.ts` adds a `Principal` that carries identity only and reads the current
+  role from the store at every call. The product license's exemption list is unchanged.
+- Internal (no behavior change): which built-in MCP servers a run receives (the gateway control
+  server, the two Composio identities, the Make toolbox, custom MCP connections) and whether the
+  daemon relays each is now decided once, in `src/gateway/mcp-plan.ts`; the JSON written for
+  Claude Code and the `-c` overrides passed to Codex both encode that plan, and
+  `test/mcp-server-set-parity.test.js` holds the two to the same server names and transports.
+  Both outputs are unchanged for stored configuration. One correction for direct callers: a custom
+  MCP record that fails the store's validation is no longer named in Codex's arguments (the daemon
+  had never registered it, so it could only fail to start).
+- Internal (no behavior change): what `runMessage` accepts is declared as the `TurnRequest`
+  interface in `src/gateway/turn-request.ts` (every key, its type, whether it is required and what
+  it does), and the TypeScript callers are checked against it. The context one attempt hands its
+  harness is built by one function, `buildAttemptContext` in `src/gateway/attempt-context.ts`,
+  for the turn's own attempt and for a harness or license that takes the turn over; the two
+  hand-copied objects it replaces are gone. `test/turn-request.test.ts` fails when the orchestrator
+  and the interface disagree on a key, and `test/run-attempt-context.test.ts` compares the context
+  of both attempts with a recorded one for ten kinds of turn.
+- Internal (no behavior change): the first typed commands are declared once in a command
+  registry, `src/gateway/commands.ts` — names and aliases, a pure parser, who may run the command,
+  which intake paths serve it, whether it is a control, and a handler that returns its answer as
+  data. `/clear`, `/stop` (and `/cancel`), `/context` and `/status` moved there; Slack's message
+  pipeline and the ingest Microsoft Teams and Google Chat share both call it and only word the
+  answer, so every reply reads as before and no command became available anywhere new. The
+  control commands a transport routes past a busy queue are one list,
+  `src/gateway/command-names.ts`, and the routing patterns of both transports, the quoted-control
+  lookup and the personal commands are derived from it instead of typed out by hand. The context
+  figure `/context` reports is kept in one store for every chat system
+  (`src/gateway/session-context.ts`, the 2,000 most recent sessions).
+- Internal (no behavior change): a conversation's settings record has one field table,
+  `src/config/channel-settings.ts` — each field's name, type, starting value, whether a change
+  to it is audited and whether it may appear in a listing. The defaults of a new conversation,
+  the audited key list and the mask over `/api/channels` responses are derived from it (a field
+  flagged as a secret there is masked with no edit to the route), and a stored field the table
+  does not declare still round-trips untouched. The "patch, then write the audit row" step the
+  Slack settings views, the Teams / Google Chat / browser settings engine, the admin REST
+  handlers and the agent's channel tools each wrote out is one function, `changeChannelSettings`
+  in `src/config/channel-settings-service.ts`; every door keeps its own authority check where it
+  was, and the store's write gate is unchanged.
+- Internal (types and one shared mapping, no behavior change): the events a run reports while it
+  works (a tool starting or ending, thinking, a subagent, the run queue, a quiet harness, notices)
+  are now one typed model, `src/engines/events.ts`, with the fields the runners already write.
+  What such an event means for the status a person sees is decided once, in
+  `src/gateway/turn-status.ts`, instead of three times; Slack's status line, Slack's task card and
+  the Microsoft Teams / Google Chat heartbeat each keep their own wording and rendering on top of
+  it. Every status text reads exactly as before: the texts all three produce for a recorded Claude
+  Code turn and a recorded Codex turn are pinned byte for byte in
+  `test/turn-status-surfaces.test.js`.
+- Microsoft Teams and Google Chat: answers there are now followed by the same background memory
+  review Slack has. After a delivered answer the reviewer may save what the conversation taught
+  and posts "🧠 Memory updated — …" in the thread the answer landed in (Settings → memory review
+  interval, model and notice apply as on Slack). Turns on both chat systems also appear in the
+  admin Audit feed as `run_start`, `run_done` and `run_error`, which only Slack turns wrote
+  before, and a refused Slack message is now recorded as `unauthorized_message` like a refused
+  Teams or Google Chat message. Expect memory-review usage rows for Teams and Google Chat
+  conversations; set the interval to 0 to turn the review off.
 - Licensing: a signed license can now name the installation and the license key it is for
   (`installationId`, `keyHash`). A gateway that receives one for another installation or key
   ignores it and says so on the License card; an offline payload for another installation is

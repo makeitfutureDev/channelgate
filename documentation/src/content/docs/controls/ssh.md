@@ -3,7 +3,7 @@ title: SSH access controls
 description: Reference for personal public keys, conversation grants, and connection status.
 ---
 
-SSH gives a person a full interactive shell inside a conversation’s shared container. These tools use the verified requester identity. Personal key changes and your own conversation SSH grant are self-service, with no manager or admin approval. Changes to another person’s grant require a manager/admin and a human approval at that tier. Host SSH setup is separate from key registration. See [SSH access](/docs/features/ssh-access) and [VS Code](/docs/features/vscode-access).
+SSH gives a person a full interactive shell inside a conversation’s shared container. These tools use the verified requester identity. Personal key changes are self-service. Your own conversation SSH grant is immediate for an administrator, a conversation manager and the owner of a direct message; anyone else’s request is saved and applied when a conversation manager or administrator approves its card. Changes to another person’s grant require a manager/admin, for whom they are immediate. Host SSH setup is separate from key registration. See [SSH access](/docs/features/ssh-access) and [VS Code](/docs/features/vscode-access).
 
 ## add_my_ssh_key
 
@@ -54,9 +54,9 @@ SSH gives a person a full interactive shell inside a conversation’s shared con
 {}
 ```
 
-**Scope and result:** Enables your own SSH access immediately when you are already authorized in this conversation. Passing your own id or mention has the same effect. Selecting another person requires a current conversation manager or administrator and a human approval at that tier. Saves the person in this conversation’s SSH grant list and reports any outstanding setup/key conditions.
+**Scope and result:** Asks for your own SSH access when you are already authorized in this conversation. Passing your own id or mention has the same effect. An administrator, a conversation manager and the owner of a direct message are granted at once. For anyone else, including a named guest, the tool answers that the request is awaiting approval: the exact call is saved with no deadline, an approval card is posted in the thread, and the grant is applied when a conversation manager or administrator approves it. The requester’s own click and Auto mode never approve it, and it is refused at the click if the requester has lost access. Selecting another person requires a current conversation manager or administrator and is immediate for them. A granted person is saved in this conversation’s SSH grant list, and the result reports any outstanding setup/key conditions.
 
-**Limits:** Self-service requires current conversation access, including a named guest grant; it cannot enable access to an unauthorized conversation. A manager selecting another person must select an approved gateway user or administrator. The broker checks conversation authorization on every connection. A grant can be saved before a key exists, but the key and host setup are still required to connect. Connections remain refused under the applicable Admin plus operator-home-mount policy.
+**Limits:** Asking requires current conversation access, including a named guest grant; someone the conversation does not admit is refused with no card. The approval is asked on every request by someone who holds no grant, so access that was removed is not restored without a new approval. A manager selecting another person must select an approved gateway user or administrator. The broker checks conversation authorization on every connection. A grant can be saved before a key exists, but the key and host setup are still required to connect. Connections remain refused under the applicable Admin plus operator-home-mount policy.
 
 ## revoke_channel_ssh
 

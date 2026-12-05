@@ -19,6 +19,7 @@
 //   • `skills` is reported as a COUNT, never as the list — the grant list is long, noisy, and the
 //     skills surface has its own audit (skill_granted/skill_revoked).
 import { logEvent } from "../util/logger.js";
+import { auditedChannelSettings } from "./channel-settings.ts";
 
 // The admin web UI authenticates ONE shared admin password and its sessions carry no personal
 // identity (src/web/auth.js: token → timestamps, nothing more), so a change made there is
@@ -27,8 +28,9 @@ import { logEvent } from "../util/logger.js";
 // (The older per-channel env audit in web/routes/channels.js still spells it "admin UI".)
 export const ADMIN_UI_ACTOR = "admin-ui";
 
-// The curated policy allowlist. Order is the reporting order.
-export const POLICY_KEYS = Object.freeze([
+// The reporting order of the audited keys. WHICH keys are audited is the field table's `audited`
+// flag (./channel-settings.ts); this list only orders them.
+const REPORTING_ORDER = Object.freeze([
   "profile", // capability preset (read|worker|auto|full|lean|custom)
   "adminMode", // Full access: no sandbox, no prompts, for admin authors
   "autoMode", // permission prompts auto-approved
@@ -61,6 +63,15 @@ export const POLICY_KEYS = Object.freeze([
   "template", // DM org template (user|admin|custom)
   "skillTemplate", // the skill template this conversation follows
   "skills", // counts only — never the grant list
+]);
+
+// The curated policy allowlist: every field the table flags as audited, in the reporting order
+// above. A field flagged there and not yet ordered here is audited all the same, after the rest —
+// a new policy setting cannot go unaudited because this list was forgotten.
+const AUDITED = auditedChannelSettings();
+export const POLICY_KEYS = Object.freeze([
+  ...REPORTING_ORDER.filter((key) => AUDITED.includes(key)),
+  ...AUDITED.filter((key) => !REPORTING_ORDER.includes(key)),
 ]);
 
 // Keys whose value is a list. Reported as a sorted array of plain strings so a reordered list is
@@ -136,6 +147,8 @@ export function policyDiff(before, after) {
  *
  * Returns the changes it logged, or null when nothing on the policy allowlist moved — an unrelated
  * save (a nudge toggle, an environment variable, a memory edit) writes no row at all.
+ *
+ * @param {{ channelId?: string, slug?: string, actor?: string, before?: object | null, after?: object | null, source?: string }} [change]
  */
 export async function logChannelPolicyChange({ channelId = "", slug = "", actor = "", before, after, source = "" } = {}) {
   const changes = policyDiff(before, after);

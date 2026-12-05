@@ -542,8 +542,10 @@ export function getEngineFallback() {
 export const getCodexFallback = getEngineFallback;
 // HOW a replay-safe failure switches harness: "auto" — the turn is answered by the other harness
 // without asking (today's behaviour); "ask" — the thread gets a message with buttons (switch / try
-// again) and nothing runs until someone clicks. Only a live Slack turn can be asked; every other
-// origin (schedules, background agents, continuations, the API) behaves as "auto".
+// again) and nothing runs until someone clicks. Only a turn a person is watching can be asked: a
+// live Slack turn, and a Teams or Google Chat message where the connection delivers button clicks
+// (src/platforms/harness-switch-choice.ts). Every other origin (schedules, background agents,
+// continuations, the API, Google Chat over Pub/Sub) behaves as "auto".
 export const ENGINE_FALLBACK_MODES = ["auto", "ask"];
 export function getEngineFallbackMode() {
   const v = getSettings().engineFallbackMode;

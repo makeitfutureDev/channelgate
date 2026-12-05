@@ -14,7 +14,7 @@ const {
   shareAnswerImageFiles,
   MAX_ANSWER_IMAGE_BLOCKS,
 } = await import("../src/slack/images.js");
-const { deliverResult } = await import("../src/slack/deliver.js");
+const { deliverResult } = await import("../src/platforms/deliver.ts");
 const { startProgress } = await import("../src/slack/progress.js");
 const { postChunkedReply } = await import("../src/slack/util.js");
 

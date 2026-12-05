@@ -96,7 +96,7 @@ export async function authorizeSshAttach(header, { settings = getContainerRuntim
   const meta = await resolveMeta(found.entry);
   // A channel open to everyone admits strangers to TALK; a shell needs an individual admission.
   if (!isIndividuallyAuthorized(meta, key.userId, meta.isDM, { isAdminUser: admin, isApprovedUser: approved })) return refuse(`you are not allowed in ${found.entry.slug}`);
-  if (!sshUsersOf(meta).includes(key.userId)) return refuse(`you have no SSH grant on ${found.entry.slug} — say “enable SSH access for me” there; no manager or admin approval is needed`);
+  if (!sshUsersOf(meta).includes(key.userId)) return refuse(`you have no SSH grant on ${found.entry.slug} — say “enable SSH access for me” there (a manager or admin gets it at once; anyone else's request waits for a manager's approval)`);
   if (sshBlockedByHomeGrant(meta, settings)) {
     return refuse(`SSH into ${found.entry.slug} is refused while the channel is in Admin mode and the gateway's containerFullAccessHome switch is on: that container would expose the operator's whole home. Turn one of them off.`);
   }

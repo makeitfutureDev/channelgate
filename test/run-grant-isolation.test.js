@@ -33,12 +33,16 @@ test("engines without a native isolated skill mechanism fail closed", () => {
 });
 
 test("every engine run uses the run's own engine homes instead of host-global config or state", async () => {
-  const source = await readFile(new URL("../src/gateway/run.js", import.meta.url), "utf8");
+  const run = await readFile(new URL("../src/gateway/run.js", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/gateway/attempt-context.ts", import.meta.url), "utf8");
   // The homes the runners receive are the ones the grant artifacts named (the image's, inside the
   // channel's HOME volume) — never the daemon's synthetic engine home or the operator's own.
-  assert.match(source, /claudeHome:\s*grantArtifacts\.claudeHome/);
-  assert.match(source, /claudeConfigDir:\s*grantArtifacts\.claudeConfigDir/);
-  assert.match(source, /codexStateDir:\s*grantArtifacts\.codexStateDir/);
+  // Every attempt's context is built from the turn's grant artifacts (gateway/attempt-context.ts).
+  assert.match(run, /const attemptTurnFacts = \(\) => \(\{[\s\S]*?\bgrantArtifacts, grantFingerprint/);
+  assert.match(source, /const grants = turn\.grantArtifacts;/);
+  assert.match(source, /claudeHome:\s*grants\.claudeHome/);
+  assert.match(source, /claudeConfigDir:\s*grants\.claudeConfigDir/);
+  assert.match(source, /codexStateDir:\s*grants\.codexStateDir/);
 });
 
 test("clean run artifacts expose no optional MCP or user skill tier", async (t) => {

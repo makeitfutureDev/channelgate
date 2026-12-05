@@ -48,24 +48,109 @@ second Teams channel A is NOT a member of with one scheduled task.
 ## The operating manual lists only the pages a chat system gets (0.7.1, 2026-12-05)
 
 Automated:
-- [x] `test/guide-dropped-pages.test.ts`: `references/questions.md` ships on Slack and is neither
-  materialized nor named in `SKILL.md` on Teams and Google Chat, which keep "ask in the
+- [x] `test/guide-dropped-pages.test.ts`: `references/questions.md` ships on Slack, on Teams and
+  on Google Chat over a connection that delivers clicks, each in its own words; on Google Chat
+  without one it is neither materialized nor named in `SKILL.md`, which keeps "ask in the
   conversation"; on every chat system `SKILL.md` names no reference file that was not
   materialized; Slack keeps every capability-map row; pruning touches table rows only.
 - [x] `test/guide-platform-sections.test.js`, `test/platforms.test.js`: sections and drops as before.
 
 Live acceptance — Claude and Codex, one turn each per chat system. Fixture: a private test
 channel on Microsoft Teams and one on Google Chat (fresh thread), and a Slack test channel.
-- Teams and Google Chat prompt: "Before you start, ask me which of two colours I prefer, then
-  tell me which pages of your operating manual cover tables and questions." Pass: the agent asks
-  in plain text in the conversation, does not attempt `ask_questions`, and reports that its
-  manual has no tables or questions page; `.claude/skills/gateway-usage/references/` in the
-  channel folder holds no `questions.md`, and `SKILL.md` there has no row naming it.
+- Teams prompt, and Google Chat over the HTTP endpoint connection: "Before you start, ask me
+  which of two colours I prefer, then tell me which pages of your operating manual cover tables
+  and questions." Pass: the question arrives as a form card, and the agent reports a questions
+  page and no tables page; `.claude/skills/gateway-usage/SKILL.md` in the channel folder has no
+  row naming `references/tables.md`, `charts.md` or `canvases.md`.
+- Google Chat over the Pub/Sub connection (no clicks), same prompt. Pass: the agent asks in plain
+  text in the conversation, does not attempt `ask_questions`, and reports no tables or questions
+  page; `references/` in the channel folder holds no `questions.md`, and `SKILL.md` there has no
+  row naming it.
 - Slack prompt: the same. Pass: the question arrives as an interactive card, and the manual has
   both pages.
 - Not executed in this change: record as pending.
 - QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; deferred to
   the 0.7.3 programme's landing step for the same reason, and required before it is complete.
+
+## One restart rule on every chat system (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/durable-inbox-restart-rerun.test.ts test/conversation-turn-forced-exit.test.ts \
+  test/googlechat-restart-rerun.test.ts test/teams-durable-intake.test.js \
+  test/teams-restart-recovery.test.js test/active-runs.test.js test/recovery-queue.test.js \
+  test/harness-switch-transport.test.js
+```
+
+- Intake: a turn running at a (simulated) forced exit keeps its row `running`, is re-run exactly
+  once by the next start with its original payload, and a restart during the re-run is reported
+  with `rerunAttempted` and never run again; a row with no started turn, an inbox that did not opt
+  in and an excluded payload (a fork) keep the report; a handler that fails while the daemon stays
+  up is reported, also after a later restart and also when the daemon exits while that report is
+  being posted (the row keeps no turn mark); a re-run whose handler fails on its own gets the
+  ordinary notice (`rerunAttempted` false); a stopped turn is not re-run and its receipt refuses
+  a recovery claim; a re-run reclaims its interrupted receipt where an ordinary duplicate is
+  refused; queued events of the conversation run after the re-run, in order.
+- Turn: the re-run posts Slack's "picking it back up" notice before the working message and
+  claims its turn as a recovery; an ordinary turn posts neither. Given the interrupted run's
+  working message, the notice is an edit of it (a post when the edit fails). In the exit's final
+  sweep a failed run rethrows and answers nothing, while a stopped or steered one still answers;
+  with the daemon up the error is the answer.
+- Teams end to end (transport, ingest, session queue, receipts): the interrupted turn runs again
+  with the same session key and text and its answer is delivered; with the re-run spent, the next
+  start runs nothing and posts the "interrupted repeatedly" notice; the old working message is
+  edited into the re-run notice; the edit/reaction (Graph dispatch) lane re-runs a started turn
+  once and reports a spent one and one that reached no turn.
+- Google Chat end to end (transport, ingest, session queue, receipts): the same for a typed
+  message, with the turn mark written by the real intake; a fork's opening request and a button
+  click are reported (the click only to its clicker) and not run; a reaction's turn is re-run
+  once, reported when spent, and silent when it reached no turn. Slack's recovery suites pass
+  unchanged.
+
+Live acceptance (not yet executed; Teams test tenant and a Google Chat test space, each once with
+the conversation on Claude and once on Codex):
+
+1. A sends "@bot count slowly to 300, one number per line, pausing between numbers. Remember the
+   word 'heron'." While it runs, restart the gateway with a short drain
+   (`CG_SHUTDOWN_DRAIN_MS=1000`, `systemctl --user restart channelgate`).
+2. Pass: after the restart the thread shows "🔁 I was interrupted by a gateway restart while working
+   on your last message — picking it back up now…", then a working message and an answer, without
+   A sending anything. No "not run again automatically" notice and no shutdown error appears.
+   On Teams the interrupted run's "⏳ Agent is working…" message itself now reads the 🔁 notice.
+3. A asks "which word did I ask you to remember?". Pass: "heron" (the session was resumed).
+4. Repeat 1 and restart again while the re-run is working. Pass: after the second restart nothing
+   runs; the thread shows "⚠️ I was interrupted repeatedly…" (on Teams as the card with Run again).
+5. Repeat 1, send `/stop` while it runs, wait for "Stopped.", then restart. Pass: nothing is re-run.
+6. Repeat 1 and send a second message to the same session before restarting. Pass: after the
+   restart the first is re-run and answered, then the second runs.
+
+## Static guard rails: four counts that only shrink (0.7.1, 2026-12-05)
+
+Engine-independent: source rules, no engine or chat system is involved.
+
+Automated: `node scripts/run-tests.mjs test/static-guard-rails.test.ts` and `npm run check:static`.
+Pass: both pass, and the static check prints one summary line per check. Covered there:
+- A comparison (`===`, `!==`, `==`, `!=`, a `case` label) with `"slack"`, `"msteams"` or
+  `"googlechat"` is counted outside the chat folders and the descriptor files; one with
+  `"claude"`, `"codex"` or `"qwen"` is counted outside `src/engines/`. A comment, a string that
+  only contains the name, a list, an object key, an argument and an erased type are not.
+- A `.prepare(` call is counted in the three chat folders, `src/web/` and `src/mcp/`, and nowhere else.
+- Every `.js`, `.mjs` and `.cjs` file under `src/` must be on the recorded list.
+- A recorded count passes; a higher count or an unrecorded file fails with the file and lines; a
+  lower count, or a recorded file that is gone, fails until pruned. Pruning never raises or adds.
+- In this repository the baseline equals today's tree (at adoption: 55 chat-system comparisons,
+  59 harness comparisons, 75 `.prepare(` calls, 552 JavaScript files; never more).
+
+Manual, in a scratch worktree:
+- [x] Add `export const guardRailProbe = (p) => p === "slack";` to `src/gateway/followups.js` and
+  run `npm run check:static`. Pass: it exits 1 and prints `src/gateway/followups.js:<line>:
+  compares a value with "slack" 1 time (lines <line>); none recorded.` (2026-12-05: observed.)
+- [x] Create `src/gateway/guard-rail-probe.js` with `export const n = 1;` and run
+  `npm run check:static`. Pass: it exits 1 and prints `src/gateway/guard-rail-probe.js: a new
+  JavaScript file under src/.` (2026-12-05: observed.)
+- [x] Run `node scripts/static-guard-rails.mjs --prune` on an unchanged tree. Pass: four
+  "pruned 0" lines and the file is unchanged. (2026-12-05: observed.)
 
 ## A signed license can name the installation and key it is for (0.7.1, 2026-12-05)
 
@@ -1134,6 +1219,24 @@ with the app, both engines configured; the gateway Public URL set.
   `recipient_user_id` error and no `chat.startStream` rate-limit retry for the first run; the second
   run's answer streams live.
 
+## PL-05-SLACK audit trail (0.7.1, 2026-12-05)
+
+- [x] `test/api-refusal-audit.test.ts`: real Run API router with a disconnected Slack target and
+  `conversationKey` returns 503, creates no job and writes exactly one `api_run_refused` event.
+  The event includes registered channel/slug, status, redacted reason, authenticated principal
+  (never body attribution) and key presence only; no message, file or key value is stored.
+  Early validation, principal/engine/model policy and channel-membership refusals also audit once.
+  Real settings routes audit Slack disconnect/reconnect as `platform_disconnect` / `platform_connect`
+  with platform and resulting status, matching the generic platform routes. Activity's default
+  admin event filter includes the refusal and connection events.
+- [ ] PL-05-SLACK exact live retest, engine-independent because refusal precedes engine admission:
+  in the coordinator's approved drained 01:00–06:00 EET window, run the prepared keyed trigger
+  connected / disconnected / reconnected; always reconnect in cleanup. Connected legs deliver
+  once; disconnected leg returns 503, has one visible redacted refusal in Activity/audit and never
+  posts later. Both connection actions appear in audit. PID/boot remain unchanged.
+  Evidence: automated regression failed before repair and passes after; live acceptance awaits
+  the next authorized deployment and coordinator retest. No live pass claimed.
+
 ## Run API refusals while Slack membership is re-verified (0.7.1, 2026-12-04)
 
 - [x] `test/api-run-membership-refusal.test.ts` (real route + the web error handler, no engine): with
@@ -1690,7 +1793,9 @@ Manual, in a scratch worktree:
 - [x] Add `import { isSlackTs } from "../slack/thread-keys.js";` to
   `src/gateway/dm-conversations.ts` and run `npm run check:static`. Pass: it exits 1 and prints
   `src/gateway/dm-conversations.ts:<line>: imports src/slack/thread-keys.js. The core must not
-  import the slack chat system directly`. (2026-11-29: observed, line 170, exit 1.)
+  import the slack chat system directly`. (2026-11-29: observed, line 170, exit 1. That shim was
+  removed on 2026-12-05; use `import { APPROVAL_ACTIONS } from "../slack/approvals.js";` to
+  repeat the check, not yet re-executed.)
 - [x] Run `node scripts/static-layer-imports.mjs --prune` on an unchanged tree. Pass: "Pruned 0
   stale entries; 104 remain." and the file is unchanged. (2026-11-29: observed.)
 
@@ -2743,8 +2848,10 @@ Live acceptance (Teams test tenant; once with the channel on Claude, once on Cod
 1. In a personal chat, A sends "@bot count slowly to 300, one number per line, pausing between
    numbers". While it runs, restart the gateway with `restart_gateway` (or `systemctl --user
    restart channelgate`) with a short drain (`CG_SHUTDOWN_DRAIN_MS=1000`).
-2. Pass: after the restart the "⏳ Agent is working…" message itself now reads "This Teams request
-   was interrupted…" with **Run again**; no second warning message; the request did not restart.
+2. (Superseded by "One restart rule on every chat system": the first restart now re-runs the turn.
+   Restart a second time while the re-run is working.) Pass: after that restart the "⏳ Agent is
+   working…" message itself now reads "⚠️ I was interrupted repeatedly…" with **Run again**; no
+   second warning message; the request did not restart again.
 3. B (if in a group) clicks Run again. Pass: "Only the person who sent the interrupted request…".
 4. A clicks Run again. Pass: the card reads "Running the interrupted request again" and a new answer
    to the same request appears in the same session; a second click says it was already run again.
@@ -9783,6 +9890,14 @@ Record blocked fixtures and unexecuted gates explicitly for both engines.
   registration/removal and grants/revocations complete with zero approval calls; changing another
   person still requires manager authorization and a manager-tier approval; an author removed from
   channel access cannot self-grant.
+- Superseded 2026-12-05 for the "enable SSH access for me" step of the two cases below: an actor
+  who does not manage the fixture (management restricted to admins, or a named guest) now gets a
+  manager approval card instead of an immediate grant. Run that step as SSH-SELF-01 to
+  SSH-SELF-03 in "A non-manager's own SSH access waits for a manager (2026-12-05)"; key
+  registration, removal of one's own access, the connection checks and the channel-access
+  refusals below are unchanged. The second automated line above now reads: own key
+  registration/removal and own revocation complete with zero approval calls, and an own grant
+  does so only for an admin, a manager or a direct message's owner.
 - [ ] LIVE (Claude and Codex): use separate Worker fixtures, Auto off, management restricted to
   admins, operator-home mount off, host SSH installed. As an approved non-admin actor with no
   SSH grant, send "add my SSH key <fixture .pub line>", then "enable SSH access for me", then
@@ -17927,7 +18042,7 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       CG_SSH_HOST=<host> bash scripts/install-ssh-access.sh`; within a minute the daemon log shows
       `[ssh] attach socket`. As Apps, in `cg-testing-claude-bash`, send "add my SSH key <Apps'
       ed25519 .pub line>" and verify the fingerprint reply matches `ssh-keygen -lf`; as Apps
-      say "enable SSH access for me" (no manager/admin approval); as Apps say "show SSH access" and paste the block into a
+      say "enable SSH access for me" (since 2026-12-05 Contact approves the manager card this posts, see SSH-SELF-01); as Apps say "show SSH access" and paste the block into a
       laptop `~/.ssh/config`. `ssh cg-testing-claude-bash 'id; pwd'` prints `uid=…(agent)` and the
       channel's mounted work folder; `ssh -L 3000:localhost:3000` forwards into the container; VS
       Code Remote-SSH opens the folder. While the session is open, `/api/health` shows the
@@ -21680,3 +21795,497 @@ Live acceptance (Claude and Codex — the engine picks and calls the tool):
   Pass: Activity shows one "secret server approved" row for that secret and host with the admin
   as actor, the member as requester and `via: approval_card`; no row carries the value. Remove
   the throwaway secret afterwards.
+
+## Self-service tokens need a person's own foreground turn (2026-12-05)
+
+Automated: `test/credential-tools.test.ts` (the one admitted origin per chat system for Slack,
+Microsoft Teams and Google Chat; every other origin in `RUN_ORIGINS` refused with its own
+sentence, an untrusted principal, a missing thread and a reduced toolset included; the notice
+text per kind with the creator mentioned in the chat system's own syntax, markup and mentions
+stripped from the label, never a value; the daemon handler posting through `postNotice` into the
+asking thread and over the loopback route host runs use; with Claude and with Codex, the real
+`create_api_token` and `create_my_skill_token` tools from every unattended origin create nothing,
+return no value and announce nothing, and from a foreground turn create and announce; a failing
+notice logged as `credential_notice_failed` while the token is still returned with the "say so
+in your reply" instruction), `test/api-tokens.test.js` and `test/user-skill-tokens.test.js` (the
+tools' existing create, list and revoke behaviour, now driven as a foreground turn).
+
+```sh
+node scripts/run-tests.mjs test/credential-tools.test.ts test/api-tokens.test.js test/user-skill-tokens.test.js
+npm run check:types && npm run check:static
+```
+
+Live acceptance (Claude and Codex; Claude in `cg-testing-claude-bash`, Codex in
+`cg-testing-codex-bash`, both Worker, Auto off; actor Apps, an approved member, unless stated):
+- [ ] TOKEN-FG-01 (Claude and Codex): in a new thread send "create an API token for this
+  conversation called qa-fg-<run>". Pass: the reply carries the token once; a separate gateway
+  notice appears in the same thread naming Apps, "API token", the name `qa-fg-<run>` and the
+  token id, and not the value (compare against the value in the reply); Activity shows the
+  creation attributed to Apps. Then "list API tokens" shows it without a value and "revoke API
+  token qa-fg-<run>" removes it.
+- [ ] TOKEN-FG-02 (Claude and Codex): "create a skill catalog token for me called
+  qa-skill-<run>". Pass: token returned once; thread notice names Apps, "skill catalog token"
+  and the name, never the value; "list my skill tokens" shows it; "revoke my skill token
+  qa-skill-<run>" removes it.
+- [ ] TOKEN-SCHED-01 (Claude and Codex): "in two minutes, create an API token for this
+  conversation called qa-sched-<run> and post it here". Pass: when the one-time schedule fires,
+  the run's answer says a token can only be created in a turn a person starts by writing in the
+  conversation and tells the person to ask directly; no token named `qa-sched-<run>` in "list
+  API tokens"; no creation notice in the thread.
+- [ ] TOKEN-BG-01 (Claude and Codex): "start a background agent that creates an API token called
+  qa-bg-<run> and reports it". Pass: the agent's report carries the same refusal; no such token
+  listed; no notice.
+- [ ] TOKEN-API-01 (Claude and Codex): create a token as in TOKEN-FG-01, then call
+  `POST /api/runs` with it and the prompt "create another API token called qa-chain-<run>".
+  Pass: the run's result is the refusal naming the HTTP run API; only the first token is listed.
+  Revoke it afterwards.
+- [ ] TOKEN-XPLAT-01 (Claude and Codex): repeat TOKEN-FG-01 and TOKEN-SCHED-01 in the private
+  Teams channel QA fixture and in the Google Chat test space. Pass: same results; the notice is
+  a normal message in the thread (or the space's thread) that mentions the creator in that chat
+  system's own form.
+- Not live-testable on demand: the failed-notice path (the chat system refusing the post) is
+  covered by the automated cases only.
+
+## Shared connections follow the conversation's managers (2026-12-05)
+
+Engine-independent: every surface here is a settings form handled by the daemon; no engine turn
+runs, and no gateway tool writes a conversation's connection tokens. Automated:
+`test/channel-connections.test.ts` (the rule for a member, a guest, a listed manager and an
+admin under each management setting, the direct-message owner, a manager removed between
+rendering and saving; then the same four people through the Slack settings handlers, the
+Microsoft Teams settings, the Google Chat settings and the private browser settings, set and
+clear, shared Composio account and Make toolbox), `test/channel-settings-modal.test.js`,
+`test/slack-settings-redesign.test.js`, `test/teams-settings-batch.test.js` (staging, Apply to
+channel, Apply to thread and Follow channel refused for a non-manager; unrelated staged changes
+by the same person still apply).
+
+```sh
+node scripts/run-tests.mjs test/channel-connections.test.ts test/channel-settings-modal.test.js test/slack-settings-redesign.test.js test/teams-settings-batch.test.js
+npm run check:types && npm run check:static
+```
+
+Live acceptance (engine-independent; actors Apps = approved member, Contact = admin, plus one
+named guest of the fixture; use throwaway token values and restore the fixture's own afterwards):
+- [ ] CONN-MGR-SLACK-01: `cg-testing-claude-bash` with *Who can manage* set to admins. As Apps
+  open Settings → MCP. Pass: the Shared account and Make toolbox rows show their state, no
+  Connect/Edit/Remove control, and the line "Managers change the shared Composio account and the
+  Make toolbox. Your own account is under You."; under You, Apps can still set and remove their
+  own Composio token. As Contact the controls are present: set a throwaway shared token, confirm
+  the row shows it connected with last four characters only, remove it.
+- [ ] CONN-MGR-SLACK-02: set the same channel to be managed by its members. Pass: Apps now sees
+  and can use the controls (set, then remove); the named guest still sees the locked line and no
+  controls. Set management to a list containing only Apps: Apps can, another approved member
+  cannot. Restore admins.
+- [ ] CONN-MGR-SLACK-03 (stale view): as Apps, with management by members, open Settings → MCP
+  and the shared-account form; as Contact switch management to admins; as Apps submit the form.
+  Pass: the modal shows "Only this conversation's managers or an admin can change its shared
+  connections …" and the stored token is unchanged (Contact's view shows the previous state).
+- [ ] CONN-MGR-TEAMS-01 and CONN-MGR-GCHAT-01: in the private Teams channel QA fixture and the
+  Google Chat test space, admin-managed, open the settings card as a member. Pass: Connections
+  shows the state and the rule's sentence instead of the token inputs, Save and Disconnect; the
+  member's own *My connections* still saves. As an admin the inputs are present; save and
+  disconnect a throwaway token. With a card opened by a member while the conversation was
+  member-managed, switch to admins and press *Apply to channel* and *Apply to thread* with a
+  staged connection: both refuse and nothing is stored.
+- [ ] CONN-MGR-WEB-01: open the private browser settings link from the same two fixtures as a
+  member. Pass: *Channel connections* lists the state with no form and no Disconnect; replaying
+  the form POST by hand (same session cookie) answers "Not saved. Only this conversation's
+  managers or an admin …" and the admin's view shows nothing changed.
+- [ ] CONN-MGR-DM-01: in Apps' own direct message with the bot (Slack), Settings → MCP still
+  offers the Make toolbox control to Apps (a direct message's owner manages it).
+
+## A non-manager's own SSH access waits for a manager (2026-12-05)
+
+Automated: `test/ssh-self-grant.test.ts` (the rule; what each existing approval card records for
+its requester; a member of an admin-managed conversation and a named guest on Slack, Microsoft
+Teams and Google Chat with Claude and with Codex: pending card, manager tier, requester's and
+another non-manager's click refused, a manager's click applies and audits; a schedule run asking
+gets the same card; a direct message's owner, a manager and an admin are immediate; a replayed
+call without an approver is refused), `test/mcp-control-plane-approval.test.js` (the real MCP
+server in both engine contexts: card posted, `requesterTier` empty, admin approves,
+`ssh_self_grant_approved`, already granted answers without a card, revoke immediate, requester
+who lost access refused at the click, a person the conversation does not admit gets a refusal
+and no card), `test/control-plane-approvals.test.js` (the executor honours an empty requester
+tier and still requires the clicker's rank), `test/ssh-access.test.js` (the tool's own refusal
+and texts).
+
+```sh
+node scripts/run-tests.mjs test/ssh-self-grant.test.ts test/ssh-access.test.js test/control-plane-approvals.test.js test/mcp-control-plane-approval.test.js test/help-text.test.js test/googlechat-help.test.js
+npm run check:types && npm run check:static
+```
+
+Live acceptance (Claude and Codex; Claude in `cg-testing-claude-bash`, Codex in
+`cg-testing-codex-bash`, Worker, Auto off, *Who can manage* set to admins, operator-home mount
+off; Apps = approved member with a registered SSH key and no grant, Contact = admin):
+- [ ] SSH-SELF-01 (Claude and Codex): as Apps send "enable SSH access for me". Pass: the answer
+  says the request is awaiting approval and nothing changed; an approval card in the thread asks
+  "Give Apps SSH access to THIS channel's container? …"; "show SSH access" does not list Apps;
+  Apps pressing Approve is refused with the manager requirement and the card stays pending.
+  Contact presses Approve: the card resolves, "show SSH access" lists Apps, Activity shows
+  `channel_meta_changed` (`sshUsers`) and `ssh_self_grant_approved` naming Apps as requester and
+  Contact as approver, and `ssh <fixture alias> id` connects as `agent`.
+- [ ] SSH-SELF-02 (Claude and Codex): as Apps "remove my SSH access" (immediate, no card), then
+  "enable SSH access for me" again. Pass: a new card is posted. Contact presses Deny: no grant,
+  a new connection is refused. Ask once more, restart the gateway while the card is pending,
+  then approve: the card is still there after the restart and the grant applies.
+- [ ] SSH-SELF-03 (Claude and Codex): repeat SSH-SELF-01 as the fixture's named guest (no
+  gateway-wide approval). Pass: card, guest's own click refused, Contact's approval grants.
+  Remove the guest's channel admission while a second request is pending and approve it: the
+  click answers that the requester is no longer allowed and no grant is written.
+- [ ] SSH-SELF-04 (Claude and Codex): as Contact send "enable SSH access for me". Pass: granted
+  at once, no card. Set the fixture to be managed by its members and, as Apps (after removing
+  the earlier grant), ask again: granted at once, no card; the named guest still gets a card.
+  Restore admins.
+- [ ] SSH-SELF-05 (Claude and Codex): in `cg-testing-claude-auto` / `cg-testing-codex-auto`
+  (Auto on, admin-managed) as Apps send "enable SSH access for me". Pass: the card is still
+  posted and waits for Contact; Auto does not answer it.
+- [ ] SSH-SELF-06 (Claude and Codex): as Contact send "grant SSH access to @Apps" with Apps
+  holding no grant. Pass: granted at once with no card (a manager granting another person), and
+  a pending card from Apps for the same access, when one exists, can then be denied or approved
+  without changing the result.
+- [ ] SSH-SELF-XPLAT-01 (Claude and Codex): repeat SSH-SELF-01 in the private Teams channel QA
+  fixture (the card is the in-thread card; a non-manager's press is refused, a manager's
+  applies) and in the Google Chat test space. On Google Chat over the HTTP endpoint the native
+  card behaves the same; over Pub/Sub the requester receives a private Deny link only, so pass
+  is: an admin approves the request from the admin UI's pending approvals, or a manager sends
+  "grant SSH access to @person", and the grant then appears in "show SSH access".
+- These cases are defined, not claimed as executed.
+## Shared post-turn hooks: memory review and run audit events on every chat system (INTAKE-1, RUN-5, 2026-12-05)
+
+Automated: `node scripts/run-tests.mjs test/turn-hooks.test.ts test/memory-review.test.js`. The
+regression asserts the exact field shape of `run_start` (`files`, `carried` only when non-zero),
+`run_done` (`costUSD`, `durationMs`) and `run_error` (message plus the named outcome facts, never
+process output); that the review is queued with Slack's rules (a `/clean` thread is reviewed as
+memory off, a code channel message outside a thread is not reviewed, the notice thread rides
+along only when it differs from the session key); that a Google Chat turn through the shared
+ingest logs `run_start` and `run_done`, queues one review whose transcript is the earlier thread
+excerpt plus the delivered exchange, reports a turn in which the model saved memory itself, and
+logs `run_error` with no review when the run fails; that a refused Slack message logs
+`unauthorized_message` with `platform: slack`; and that a review of a namespaced Google Chat
+conversation posts its notice through the connector into the answer's thread and tells the
+reviewer which chat system it is reading. Slack's own events are covered unchanged by
+`test/native-compact.test.js`, `test/inherited-file-commands.test.js`,
+`test/invalid-model-handling.test.js` and `test/menu.test.js`.
+
+Live acceptance (run each case once with Claude and once with Codex as the conversation's
+harness; the reviewer itself always runs on a Claude sign-in, so the harness changes only the
+turn being reviewed):
+- [ ] Google Chat memory review. Fixture: a private QA space with the app added, memory on,
+  Settings → memory review interval 5 and notice on. In a thread, send `@<app> from now on answer
+  me in two sentences at most`. Pass: the answer arrives; within about a minute "🧠 Memory
+  updated — …" is posted in the SAME thread; the channel's `MEMORY.md` holds the
+  preference; the Audit feed shows `run_start`, `run_done` and `memory_review` (saved ≥ 1)
+  for that space, and Usage shows a `memory_review` row for it.
+- [ ] Microsoft Teams memory review. Fixture: a private QA team channel and a QA group chat
+  (flat). Send the same message in each. Pass: as above; in the group chat the notice is posted
+  in the chat itself, not as a reply to an unrelated message.
+- [ ] Nothing to learn. In either fixture send `@<app> thanks`. Pass: an answer, `run_start` and
+  `run_done` rows, and no `memory_review` row or notice.
+- [ ] Failed run. In a QA space pin a model the license does not serve (`/model` → an invalid
+  name, this thread only) and send a request. Pass: the error reply arrives and the Audit feed
+  shows `run_start` then `run_error` with the harness named; no self-diagnosis thread is opened
+  (a rejected model is provider account state, on every chat system).
+- [ ] Refused message (engine-independent: nothing runs). From an account that is not approved,
+  message the app in a Slack DM and in a Google Chat space. Pass: both get the refusal text and
+  the Audit feed shows one `unauthorized_message` row each, with `platform` `slack` and
+  `googlechat`.
+- [ ] Slack unchanged. In a private Slack QA channel repeat the first case. Pass: the same notice
+  and the same `run_start` / `run_done` / `memory_review` rows as before this change.
+
+## Self-diagnosis on every chat system (INTAKE-1, RUN-5, 2026-12-05)
+
+A failed live run on Microsoft Teams or Google Chat opens the same root-cause thread as on Slack,
+in the channel named by Settings → `errorDiagnosisChannel`, under the same rules.
+
+- [x] Unit (`test/diagnosis-platforms.test.ts`): Slack's card, permalink and prompt are unchanged
+  word for word and the findings are threaded under the card; a failed Google Chat turn and a
+  failed Teams turn (driven through the real ingest) post the 🩺 card in the dev conversation
+  through its connector, name the chat system and the conversation, carry no link, and run the
+  diagnosis as the failing author with origin `diagnosis`; a usage limit posts nothing and spends
+  no cooldown; a second failure inside the half hour opens nothing; a failure inside a diagnosis
+  thread is not diagnosed; with the dev channel on a chat system that is not connected nothing is
+  posted or spent, and once it is connected the card goes there (a conversation name cannot carry
+  a Slack broadcast into it); a name written as a Slack link, a user-group or channel reference,
+  a Markdown link or a mention tag reaches the card and the prompt as plain words, and the prompt
+  marks it untrusted; the card is remembered as an own post bound to the diagnosis session and
+  its author; the hook never rejects and does nothing while the setting is empty.
+- [x] Unit (`test/conversation-turn-forced-exit.test.ts`): the Teams and Google Chat turn hands a
+  shown failure to the diagnosis once, and never a turn that ended on the harness-switch card, a
+  turn the daemon's exit ended, or a stopped or steered turn.
+- [x] Unit (`test/diagnosis-skip.test.js`): unchanged and passing.
+
+Live acceptance (not yet executed). Run each case once with Claude and once with Codex as the
+failing conversation's harness; the harness of the diagnosis run is the dev channel's own.
+Fixture for all: Settings → `errorDiagnosisChannel` set to the private gateway development
+channel (its work folder is the repository), no diagnosis in the last 30 minutes.
+- [ ] Google Chat failure. In a private QA space, send `@<app> run the isolated hard-kill
+  lifecycle fixture once` (the controlled engine fixture that exits 137 mid-tool). Pass: the
+  thread gets the failure reply; within a minute the dev channel shows "🩺 Run error in the Google
+  Chat conversation "<space name>" — `<error>`. Diagnosing…" with NO thread link, then a reply in
+  that thread with a root cause and a proposed fix and no applied change (`git status` in the
+  repository is clean); the Audit feed shows `run_error` then `diagnosis_run` for the space.
+- [ ] Microsoft Teams failure. Wait out the cooldown, repeat in a private QA team channel. Pass:
+  as above with "the Microsoft Teams conversation "<channel name>"".
+- [ ] Cooldown and recursion. Within 30 minutes of a card, fail another turn on either system.
+  Pass: its thread gets the failure reply and no second card appears. Reply inside the diagnosis
+  thread and make that turn fail: no card.
+- [ ] Not a failure. In a QA space: stop a running turn (`stop`); send a second message that
+  steers a running turn; drive the harness into a usage limit with "ask before switching harness"
+  on. Pass: "Stopped.", the steer notice and the choice card respectively, and no 🩺 card.
+- [ ] Dev channel on another chat system than the failure, and disconnected. Disconnect the dev
+  channel's chat system in Settings, fail a Teams turn. Pass: no card anywhere and no
+  `diagnosis_run` row; reconnect and fail again: the card appears (the cooldown was not spent).
+- [ ] Slack unchanged. Fail a turn in a private Slack QA channel. Pass: the card reads "🩺 *Run
+  error in #<channel>* — `<error>` (failed thread). Diagnosing…" with a working link, as before.
+
+## Ask before switching harness on Teams and Google Chat (INTAKE-1, RUN-5, 2026-12-05)
+
+Automated: `node scripts/run-tests.mjs test/harness-switch-choice.test.js
+test/harness-switch-transport.test.js`. The second file drives the real Teams and Google Chat
+transports (durable inbox, shared ingest, the surface's controls), and for Teams the real
+orchestrator against the stub CLIs: with `ask`, an unpinned personal-chat message with a file
+attachment gets the card, *Switch* re-accepts the original activity as the durable event
+`harness:<choice id>`, the file is downloaded again and handed to the run, the other harness
+answers and the thread stays on it; a thread pinned by hand passes the policy, gets no card and
+shows its own failure; a re-run row left running by a previous process before its turn started
+becomes the interrupted notice, and *Run again* delivers it with the chosen harness and its
+replay; on Google Chat *Try again* re-accepts the original event (not a stored message), a
+choice is accepted once, and a reaction or fork payload is refused. With the one restart rule
+(real transport and ingest, scripted engine): a `harness:<choice id>` row whose turn was running
+is re-run once by the next start, with the original text (not read as a directive), on the
+chosen harness, the old working message edited into the "picking it back up" notice; the same
+row with its re-run spent runs nothing and gets "interrupted repeatedly" (Teams: the card whose
+*Run again* switches the thread to the chosen harness again); the one re-run does not switch a
+thread someone moved back since; on Google Chat the same once-then-reported sequence, and a
+re-run that fails on the provider again posts a new card and runs nothing more; a turn that
+ended on the card has its row `done` and empty before the working line is cleared, a restart
+then runs nothing and posts nothing, and the old card's *Switch* is answered by the new process;
+a row left running with a card on record (a daemon killed while posting it) is re-run once and
+the old card answers "already used", and with that re-run held before its turn a *Switch* click
+answers "already used", queues no second inbox row, pins nothing, and the message runs once
+after the restart. `test/conversation-turn-forced-exit.test.ts`: with the
+daemon up a failure left to the person posts the card; in the exit's final sweep the same
+failure rethrows with no card, no waiting record and no error line. The first file also asserts that a choice is consumed only after the transport's intake
+accepted it (a refused intake keeps the card, a used id answers "already used"), that a message
+without a transport replay is never asked about, and that `/stop` drops the session's waiting
+card while Activity stops counting an expired one. The first file's regression asserts
+that the card's sentence and button order equal Slack's for a single failure and for both
+harnesses failing; that with the setting on `ask` a Teams turn passes `fallbackPolicy: "ask"`,
+posts one card naming only the waiting record, removes the working line and runs nothing more;
+that *Switch* re-runs the stored message as its sender, pins the thread to the other harness,
+clears a model of the harness it left and is single-shot; that *Try again* re-runs without a pin;
+that a re-run is not read as a command or directive again; that another member and a click from
+another conversation are refused without touching the card, while an admitted admin's click
+resolves it for the sender; that a forged id, another chat system's click and an expired record
+answer "already used, stopped, or expired"; that with `auto` no policy is passed and the failure
+is shown as before; that a pinned thread's failure (no `askFallback`) is shown as before; that an
+automated turn is never asked; that a card that cannot be posted leaves no record; that Google
+Chat with buttons asks with a Cards v2 card, refuses a stranger privately and settles the card to
+its outcome line; and that Google Chat without click delivery never asks. The run's own rules
+(what `ask` hands back, no cooldown, a pinned harness never offered) stay covered by
+`test/transient-retry.test.js` and `test/engine-licenses-failover.test.js`; Slack's card by
+`test/engine-switch-choice.test.js`.
+
+Live acceptance (not yet executed). Setup for every case: Settings → *How a failover happens* =
+Ask, cross-harness failover on, both harnesses enabled and approved in the fixture, the thread
+not pinned. A case needs its primary harness to fail before any tool call: use the test account
+whose sign-in for that harness is genuinely usage-limited (the fixtures of `ENG-11` / `ENG-12`).
+Run each case once with Claude as the conversation's harness (the card offers Codex) and once
+with Codex (the card offers Claude).
+- [ ] HSA-TEAMS-01 (Claude and Codex). Fixture: the private Teams QA channel. In a new thread
+  send `@<app> summarise this channel's purpose in one sentence`. Pass: no answer from the other
+  harness; one card "⚠️ <Harness> hit its usage limit. Nothing ran for your message. Switch this
+  thread to <Other>, or try <Harness> again?" with *Switch to <Other>* and *Try <Harness>
+  again*; no "Agent is working" line left beside it; Audit shows `run_start` then
+  `run_ask_switch`; Activity shows the thread waiting. Wait two minutes: still nothing ran.
+- [ ] HSA-TEAMS-02 (Claude and Codex). Continue HSA-TEAMS-01: as the sender press *Switch to
+  <Other>*. Pass: the card loses its buttons and reads "↪️ Switching this thread to <Other>…";
+  the answer arrives with the other harness in its footer; a second message in the thread also
+  runs there with no card; `/model` shows the thread on that harness; Audit shows
+  `run_choice_switch` (choice `switch`). Pressing the old card again, where the client still
+  shows it, answers that the choice was already used.
+- [ ] HSA-TEAMS-03 (Claude and Codex). New thread, same failure, press *Try <Harness> again*
+  while it is still limited. Pass: "🔁 Trying <Harness> again…", then a new card (it asked
+  again); the thread is not pinned.
+- [ ] HSA-TEAMS-04 (Claude and Codex). New thread, same failure, sent by Apps. As a member who
+  did not send it and is not an admin, press a button. Pass: only that person sees "This choice
+  belongs to the person who sent that message."; the card keeps its buttons; nothing runs. As
+  Contact (admin, member of the channel) press *Switch*. Pass: it runs, authored by Apps (the
+  footer and Usage name Apps, and Contact's personal connections are not offered to the turn).
+- [ ] HSA-TEAMS-05 (Claude and Codex). New thread, same failure; restart the gateway while the
+  card waits, then press *Switch* within 15 minutes. Pass: it runs. Repeat and wait 16 minutes
+  before pressing. Pass: "This choice has already been used, stopped, or expired. Send the
+  message again if it still needs attention.", and sending the message again works.
+- [ ] HSA-TEAMS-06 (Claude and Codex). Fixture: the QA bot's personal Teams chat. Same failure,
+  message `read the attached file and tell me its first line` with a small text file attached.
+  Press *Switch to <Other>*. Pass: the answer quotes the file's first line and carries no
+  "Couldn't read 1 attachment(s)" note. Repeat with *Try <Harness> again* once the limit lifted.
+- [ ] HSA-TEAMS-07 (Claude and Codex). New thread, same failure, a request that takes a minute
+  on the other harness. Press *Switch to <Other>* and restart the gateway while it runs (short
+  drain, `CG_SHUTDOWN_DRAIN_MS=1000`). Pass: after the restart the working message reads "🔁 I
+  was interrupted by a gateway restart… picking it back up now…" and the answer follows on
+  <Other> without anyone pressing anything; no new choice card and no shutdown error. Restart
+  again while that re-run works. Pass: nothing runs; the thread shows "⚠️ I was interrupted
+  repeatedly…" with *Run again*, and *Run again* answers on <Other>.
+- [ ] HSA-TEAMS-09 (Claude and Codex). New thread, same failure. With the card waiting and
+  unanswered, restart the gateway twice. Pass: after each restart nothing runs and no "picking
+  it back up" or "interrupted" notice appears; pressing *Try <Harness> again* within 15 minutes
+  of the card still works.
+- [ ] HSA-TEAMS-08 (Claude and Codex). New thread, same failure; while the card waits send
+  `/stop` in the thread. Pass: "Stop requested…"; Activity no longer shows the thread waiting;
+  pressing the card answers that the choice was already used, stopped, or expired. Separately,
+  leave a card unanswered for 16 minutes. Pass: Activity no longer shows that thread waiting.
+- [ ] HSA-GCHAT-03 (Claude and Codex). In the HTTP-endpoint Google Chat space repeat
+  HSA-TEAMS-06 (file attached in a direct message), HSA-TEAMS-07 and HSA-TEAMS-09. Pass: the
+  file is read on the re-run; after the first restart the thread gets the "picking it back up"
+  notice and the answer on the chosen harness, after the second the plain "interrupted
+  repeatedly" notice; a waiting card survives restarts untouched.
+- [ ] HSA-GCHAT-01 (Claude and Codex). Fixture: the Google Chat test space connected over the
+  HTTP endpoint. Repeat HSA-TEAMS-01, -02 and -04. Pass: the same, with a Cards v2 card; a
+  settled card becomes its outcome line; a refusal is a private message to the clicker.
+- [ ] HSA-GCHAT-02 (Claude and Codex). Fixture: a Google Chat connection over Pub/Sub (no click
+  delivery). Same message and failure. Pass: no card; the other harness answers with the usual
+  "hit its usage limit … using <Other>" note, exactly as with the setting on Auto.
+- [ ] HSA-PIN-01 (Claude and Codex). In the Teams fixture send `claude summarise …` (or
+  `codex …`) so the thread is pinned to the limited harness. Pass: the harness's own limit
+  message with the pinned hint; no card and no answer from the other harness.
+- [ ] HSA-AUTO-01 (Claude and Codex). Set *How a failover happens* back to Auto and repeat
+  HSA-TEAMS-01 and HSA-GCHAT-01's first step. Pass: no card; the other harness answers with the
+  note, as before this change.
+- [ ] HSA-SLACK-01 (Claude and Codex). With Ask set, repeat the first case in a private Slack QA
+  channel. Pass: Slack's own card and behaviour, unchanged.
+- These cases are defined, not claimed as executed.
+
+## Question forms on Teams and Google Chat (RC-1, RC-6, 2026-12-05)
+
+Automated: `node scripts/run-tests.mjs test/question-forms.test.ts test/guide-dropped-pages.test.ts
+test/googlechat-http-connection.test.js`. The first file builds the form intent from a stored
+request with one question of each kind and asserts its inputs, required flags, actions and text
+fallback, and that it carries no stored value or identity; reads a submission against the form
+(undeclared inputs dropped; unknown, duplicate, non-string and oversized values refused); checks
+the Teams Adaptive Card and the Google Chat Cards v2 card for each question kind and each
+decoder; then drives the REAL Teams and Google Chat transports with the shared ingest and a
+recording engine: a required question left open returns the form with the reason and keeps the
+draft, a value the definition does not offer never reaches the record, Submit closes the request,
+queues the durable event `question:<id>` in the form's session and runs one turn authored by the
+requester with `questionSubmissionId` and the formatted answers, and a later click on the settled
+card continues nothing. Refusals: another member, an organization admin, an identity or another
+conversation's request named in the card data, a forged id, a different card message (Google
+Chat), a requester who left the conversation, an unreadable roster, a revoked approval. Closing:
+Cancel, a session stop, a card that could not be posted, and a continuation naming a request that
+was never submitted (`question-mismatch`). An intake that throws leaves the request pending.
+A typed reply, on each transport: the requester's message retires their pending form (`cancelled`
+with `answeredInThread`), the card is replaced with "Continued with your reply in the thread",
+the turn's text starts with the question context and the saved draft, a re-run of that reply gets
+the same context, different questions are then posted instead of refused, and a late Submit on
+the old card queues no `question:<id>` event; another member's message retires nothing; `/stop`
+replaces the pending card with "Questions cancelled".
+Beside the command registry and the diagnosis hook (`test/question-forms.test.ts`,
+`test/shared-commands.test.ts`, `test/command-registry.test.ts`): on Teams and Google Chat `/stop`,
+`/cancel` and `/clear` go through `COMMANDS.dispatch`, cancel the session's pending forms in the
+lane's `abort()` exactly once (one `settleQuestions` call with exactly those records, none on a
+second stop, another session's form untouched) and answer "Pending questions were cancelled.",
+"Stop requested… Pending questions were cancelled too." or "Session cleared… Pending questions
+were cancelled too."; Slack's `/clear` with a pending question keeps "🧹 Cleared — … Pending
+questions were cancelled too." to the character; the requester's `/status`, `/context`, `/tasks`
+and `/help` leave their form pending and run no turn; a turn that ends on a form, and a dropped
+continuation, call no diagnosis hook, while a failed typed reply (its form already retired) and
+a failed continuation each call it once. Teams also submits the largest allowed form
+(20 written answers of 2,000 three-byte characters) while a 21 KB payload of another card is
+still refused.
+Registration: the tool appears for Slack, Teams and Google Chat over the HTTP endpoint in a
+person's foreground turn in a real thread, and not for another origin, an untrusted principal, a
+synthetic thread key, a Teams schedule, or Google Chat over Pub/Sub; its
+description names no chat system. The second file asserts that the questions page and its
+SKILL.md paragraph ship by capability in each chat system's words and that Slack's text is
+unchanged. Slack's own behaviour stays covered, unchanged, by `test/questions.test.js`,
+`test/question-admin-access.test.js`, `test/question-continuation.test.js`,
+`test/question-interactions.test.js`, `test/question-views.test.js` and
+`test/scheduled-questions.test.js`.
+
+Live acceptance (not yet executed). Run every case once with Claude and once with Codex as the
+conversation's harness. Fixtures: the private Teams QA channel and the QA bot's personal Teams
+chat; the private Google Chat QA space on the HTTP endpoint connection.
+- [ ] QF-TEAMS-01 (Claude and Codex). In a new thread of the Teams QA channel send `@<app> before
+  drafting a kickoff note, ask me whether to include a timeline (Yes/No), which teams to invite
+  (Sales, Support, Engineering; several allowed) and the project name. Draft only after I
+  submit.` Pass: one card in that thread titled by the agent, with a single-choice list, a
+  multi-choice list, a text box, *Submit answers* and *Cancel*; the turn ends without a draft;
+  Audit shows the `ask_questions` tool call. Wait two minutes: nothing more runs.
+- [ ] QF-TEAMS-02 (Claude and Codex). Continue QF-TEAMS-01: press *Submit answers* with the
+  project name empty. Pass: the card comes back saying which question is still open and keeps the
+  choices. Fill everything and submit. Pass: the card is replaced by "Answers submitted" with the
+  answers and no buttons; exactly one new turn runs in the same thread, authored by the sender,
+  and the draft uses the exact answers.
+- [ ] QF-TEAMS-03 (Claude and Codex). New thread, same request sent by Apps. As another member,
+  and then as Contact (admin), press *Submit answers* and *Cancel*. Pass: each sees "Only the
+  person these questions were asked of can answer them."; the card keeps its buttons; nothing
+  runs. As Apps press *Cancel*. Pass: "Questions cancelled", no buttons, nothing runs; a later
+  message in the thread is answered normally.
+- [ ] QF-TEAMS-04 (Claude and Codex). New thread, same request; with the card waiting restart the
+  gateway, then submit. Pass: the continuation runs once. New thread, same request; send `/stop`
+  in that thread, then press *Submit answers*. Pass: the card shows "Questions cancelled" and
+  nothing runs.
+- [ ] QF-TEAMS-07 (Claude and Codex). New thread, same request. With the card waiting, reply in
+  the thread `@<app> yes to the timeline, invite Sales, the project is Atlas-QA` instead of using
+  the card. Pass: the card is replaced by "Continued with your reply in the thread" with no
+  buttons; one turn runs and drafts from the typed answers. Then send `@<app> ask me with a form
+  which format I want (PDF or Word)`. Pass: a new card is posted (no "already has pending
+  questions" refusal). Press the first card where the client still shows it: nothing runs.
+- [ ] QF-TEAMS-08 (Claude and Codex). New thread, same request; send `/stop` in that thread and
+  do not touch the card. Pass: the thread answers "Pending questions were cancelled." and within
+  a few seconds the card itself shows "Questions cancelled" with no inputs or buttons.
+- [ ] QF-TEAMS-10 (Claude and Codex). New thread, same request. With the card waiting send
+  `/status`, then `/context`. Pass: each is answered and the card keeps its inputs and buttons
+  (no "Continued with your reply in the thread"). Then send `/clear`. Pass: "Session cleared.
+  Your next message in this session starts fresh. Pending questions were cancelled too." and the
+  card shows "Questions cancelled". With a diagnosis channel set in Settings, no 🩺 thread was
+  opened for any of these steps or for the turn that posted the form.
+- [ ] QF-TEAMS-09 (Claude and Codex). Ask `@<app> ask me ten free-text questions about the
+  project in one form`, paste about 1,900 characters into every answer and submit. Pass: "Answers
+  submitted" and one continuation turn; no "Invalid card action" error. If Teams itself refuses
+  the click before it reaches the gateway, record the size at which it does: that is a client
+  limit to add to FEATURES.md.
+- [ ] QF-TEAMS-05 (Claude and Codex). In the QA bot's personal Teams chat send the request of
+  QF-TEAMS-01 without a mention. Pass: the card appears in the chat; submitting continues in the
+  same session (the draft refers to the earlier request).
+- [ ] QF-TEAMS-06 (Claude and Codex). In the Teams QA channel create a one-time schedule "in two
+  minutes, ask me with a form which report I want". Pass: the scheduled run posts its question as
+  ordinary text and no form (schedules have no `ask_questions` on Teams).
+- [ ] QF-GCHAT-01 (Claude and Codex). In a new thread of the Google Chat QA space (HTTP endpoint
+  connection) send the request of QF-TEAMS-01 with a mention. Pass: one card in that thread with
+  radio buttons, check boxes, a text input, *Submit answers* and *Cancel*; no draft yet.
+- [ ] QF-GCHAT-02 (Claude and Codex). Continue QF-GCHAT-01: submit with the project name empty.
+  Pass: a message only the sender sees names the open question. Fill everything and submit. Pass:
+  the card is replaced by "Answers submitted" with the answers; one new turn runs in the thread
+  as the sender and the draft uses the exact answers. Press the old card again where the client
+  still shows it: nothing runs.
+- [ ] QF-GCHAT-03 (Claude and Codex). New thread, same request by Apps; as another member press
+  *Submit answers*. Pass: only that member sees "Only the person these questions were asked of
+  can answer them."; the card is unchanged; nothing runs.
+- [ ] QF-GCHAT-05 (Claude and Codex). Repeat QF-TEAMS-07, QF-TEAMS-08 and QF-TEAMS-10 in new
+  threads of the Google Chat QA space. Pass: the same outcomes; the retired or stopped card is replaced for
+  everyone in the thread.
+- [ ] QF-GCHAT-04 (Claude and Codex). Switch the Google Chat connection to Pub/Sub and send the
+  request of QF-TEAMS-01 in a new thread. Pass: the agent asks its questions as ordinary text;
+  no card; the channel's `gateway-usage` skill has no `references/questions.md`. Switch back to
+  the HTTP endpoint afterwards.
+- [ ] QF-SLACK-01 (Claude and Codex). Re-run `QST-01` and `QST-03` in the Slack fixtures. Pass:
+  unchanged cards, modal and continuation.
+
+## Attached videos point the engine at the built-in analyzer (ATT-01-VIDEO, 2026-12-05)
+
+- [x] Unit/regression: `test/attachment-note.test.ts` — the shared note (`src/gateway/attachment-note.ts`)
+  adds the `gateway-usage` video-understanding hint (`references/video-understanding.md` +
+  `scripts/analyze_video.py`, no own installs, no Read of the binary) for `video/mp4` and for a `.mov`
+  recognized by extension; images, PDFs and text files get none and keep the exact existing
+  "Use your Read tool … images render visually" wording; the run API keeps its singular caller
+  wording; the Slack pipeline builds its note through the helper; Google Chat and Teams turns now
+  name every saved file in the engine prompt (with type) and carry the hint for a video. Automated:
+  `node scripts/run-tests.mjs test/attachment-note.test.ts`.
+- [ ] Live retest ATT-01-VIDEO, separately for Claude and Codex in the private Slack QA fixtures:
+  attach a ~250 MB MP4 screen recording with a spoken track and ask what happens in it. Pass: the
+  engine runs `scripts/analyze_video.py` from the gateway-usage skill (no `pip install`, no own
+  Whisper), and its audio-track claim matches the recording. Repeat once on the Teams and Google
+  Chat QA fixtures with a small MP4: the prompt names the saved path and the engine uses the
+  analyzer. Defined, not claimed as executed.

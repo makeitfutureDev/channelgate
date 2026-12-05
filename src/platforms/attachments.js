@@ -25,14 +25,17 @@ export function safeFileName(name, index = 0) {
   return base || `attachment-${index + 1}`;
 }
 
-// Returns { paths, skipped } — `paths` are absolute files to hand the model, `skipped` are names we
-// could not fetch, so the caller can SAY so instead of dropping the user's file silently.
+// Returns { paths, skipped, files } — `paths` are absolute files to hand the model, `skipped` are
+// names we could not fetch, so the caller can SAY so instead of dropping the user's file silently,
+// and `files` pairs each saved path with its declared content type for the engine's attachment note.
 /** @param {ReturnType<typeof import("./inbound.js").makeInbound>} message
  * @param {{ slug?: string, meta?: object, log?: Pick<Console, "warn">, maxBytes?: number }} options */
 export async function saveInboundAttachments(message, { slug, meta, log = console, maxBytes = ATTACHMENT_MAX_BYTES } = {}) {
   const paths = [];
   const skipped = [];
-  if (!message.attachments?.length) return { paths, skipped };
+  /** @type {{ path: string, name: string, mimetype: string }[]} */
+  const files = [];
+  if (!message.attachments?.length) return { paths, skipped, files };
 
   const root = effectiveWorkDir(slug, meta);
   // The thread groups a conversation's files. Platform thread handles are resource names full of
@@ -58,11 +61,12 @@ export async function saveInboundAttachments(message, { slug, meta, log = consol
       const { bytes } = await writeStreamNoFollow(dest, source, { maxBytes });
       if (!bytes) { skipped.push(name); continue; }
       paths.push(dest);
+      files.push({ path: dest, name, mimetype: typeof attachment.contentType === "string" ? attachment.contentType : "" });
     } catch (err) {
       log.warn?.(`[${message.platform}] attachment ${name} failed: ${err?.message || err}`);
       // The caller relays `skipped` to the user verbatim, so an oversize refusal carries its reason.
       skipped.push(err?.code === "ETOOLARGE" ? `${name} (${String(err.message).replace(/^downloaded file /, "")})` : name);
     }
   }
-  return { paths, skipped };
+  return { paths, skipped, files };
 }

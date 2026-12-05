@@ -25,6 +25,9 @@ function runtimeSnapshot({ pendingApprovals = [] } = {}) {
   read('SELECT id, data FROM active_runs', (run, id) => {
     if (inactiveActivityRecord(id, run)) return;
     if (run.awaitingChoice && run.queuedRunId) return;
+    // A choice card nobody answered stops holding its thread at "waiting" once it has expired,
+    // whenever its row is swept (platforms/harness-switch-choice.ts stamps `expiresAt`).
+    if (run.awaitingChoice && Number(run.expiresAt) > 0 && Number(run.expiresAt) <= Date.now()) return;
     add(run, run.awaitingChoice ? 'waiting' : 'working');
   });
   read('SELECT data FROM bg_jobs', run => add(run, 'working'));

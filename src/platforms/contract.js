@@ -64,6 +64,15 @@ export const CAPABILITY_SPEC = Object.freeze({
   // delivers no clicks there and documents no dialogs) and both with its HTTP endpoint — a fact of
   // the running connection, declared through `liveCapabilityKeys` below.
   modals: { default: false },
+  // A question form (`ask_questions`): a card in the thread with choice and text inputs whose
+  // Submit reaches the gateway, built once as a UI intent (./ui-intent.ts) and rendered by each
+  // chat system. It needs click delivery, so on Google Chat it is live only over the HTTP endpoint
+  // connection; the tool and its manual page exist only where this is true.
+  questionForms: { default: false },
+  // A scheduled run may ask its creator too: the form is shown in the schedule's delivery thread
+  // and the answers resume that run's own session. Slack only today; elsewhere a form belongs to
+  // a turn a person started in the thread.
+  scheduledQuestionForms: { default: false },
 
   // ── Native artifacts (these gate MCP tool registration) ───────────────────
   nativeTables: { default: false },
@@ -224,6 +233,12 @@ export function validatePlatformAdapter(adapter) {
   if (capabilities.modals && !capabilities.buttons) {
     throw new TypeError(`PlatformAdapter ${adapter.id}: modals require buttons`);
   }
+  if (capabilities.questionForms && !capabilities.buttons) {
+    throw new TypeError(`PlatformAdapter ${adapter.id}: questionForms require buttons`);
+  }
+  if (capabilities.scheduledQuestionForms && !capabilities.questionForms) {
+    throw new TypeError(`PlatformAdapter ${adapter.id}: scheduledQuestionForms require questionForms`);
+  }
   if ((capabilities.buttons || capabilities.modals) && capabilities.richCards === "none") {
     throw new TypeError(`PlatformAdapter ${adapter.id}: interactive surfaces require a richCards primitive`);
   }
@@ -266,8 +281,9 @@ export function effectiveCapabilities(adapter) {
   try { live = adapter.liveCapabilities(); } catch { live = null; }
   const out = { ...adapter.capabilities };
   for (const key of keys) out[key] = live?.[key] === true ? true : CAPABILITY_SPEC[key].default;
-  // The same consistency rules as the descriptor: no dialogs without buttons.
+  // The same consistency rules as the descriptor: no dialogs and no forms without buttons.
   if (out.modals && !out.buttons) out.modals = false;
+  if (out.questionForms && !out.buttons) out.questionForms = false;
   return Object.freeze(out);
 }
 
@@ -280,6 +296,7 @@ export function narrowCapabilities(capabilities, confirmed = {}, keys = []) {
     out[key] = capabilities[key] === true && confirmed[key] === true ? true : CAPABILITY_SPEC[key].default;
   }
   if (out.modals && !out.buttons) out.modals = false;
+  if (out.questionForms && !out.buttons) out.questionForms = false;
   return Object.freeze(out);
 }
 

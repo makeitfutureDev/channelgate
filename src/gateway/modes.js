@@ -1,5 +1,6 @@
 import { NETWORK_ADVISORY_NOTE, networkEnforcedFor } from "../engines/network-policy.js";
 import { authorizeSudoRuntime } from "../runtimes/sudo-authority.js";
+import { manageAccessOf } from "../config/channel-settings.ts";
 
 // A channel's capability "mode" is a friendly name over the underlying flags (adminMode,
 // allowBash, autoMode). One mode = one canonical flag combination. `allowNetwork` is orthogonal
@@ -222,7 +223,8 @@ export function accessRequestReply(name, { posted = false, pending = false, deni
 // ── Who can manage a channel ──────────────────────────────────────────────────
 // "Manage" authorizes the Slack Access page (mode, Full access, Lean, network, use/manage
 // policy and named users). Engine permission bypass still requires an admin author. Governed by
-// meta.manageAccess (default "admins"), so existing
+// meta.manageAccess (a record without one reads "admins" — config/channel-settings.ts
+// manageAccessOf), so existing
 // channels are unchanged and relaxing it is strictly opt-in per channel:
 //   - "admins"  → gateway admins only (default)
 //   - "members" → any approved member (membership is implied by posting in the channel)
@@ -231,8 +233,15 @@ export function accessRequestReply(name, { posted = false, pending = false, deni
 // work-dir remains admin-only. Ordinary Slack Settings tabs use agent authorization separately.
 export function canManage(meta = {}, { authorId = "", isAdminUser = false, isApprovedUser = false } = {}) {
   if (isAdminUser) return true;
-  const mode = meta.manageAccess || "admins";
+  const mode = manageAccessOf(meta);
   if (mode === "members") return Boolean(isApprovedUser);
   if (mode === "custom") return Array.isArray(meta.managers) && meta.managers.includes(authorId);
   return false;
+}
+
+// Whether this conversation is the person's OWN direct message: a direct message has one member
+// and no Access page, so its owner decides what a manager decides in a channel (its shared
+// connections, their own SSH access). A stored peer id means nothing outside a direct message.
+export function ownsDirectMessage(meta, authorId) {
+  return (meta?.isDM === true || meta?.type === "im") && Boolean(authorId) && Boolean(meta.dmUserId) && meta.dmUserId === authorId;
 }

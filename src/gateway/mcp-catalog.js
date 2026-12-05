@@ -177,6 +177,59 @@ export const GATEWAY_TOOL_NAMES = [
   "permission_prompt",
 ];
 
+// Registered gateway tools that are NOT named in GATEWAY_TOOL_NAMES, so `gatewayToolRefs()` writes
+// no `mcp__gateway__<name>` entry for them into a channel's Claude settings. Every registered tool
+// is in exactly one of the two lists (test/folders-settings.test.js reads every module under
+// src/mcp/tools/), so a new tool can no longer be left out of both without anyone deciding.
+//
+// What this list does NOT do today: make these tools prompt. `namespacesFor()` below also puts the
+// bare server rule `mcp__gateway` into `permissions.allow`, and Claude Code reads a bare server
+// rule as "every tool of that server" — so the per-tool entries are redundant and these 23 tools
+// are admitted like the named ones. What stands in front of a mutating gateway tool is the
+// gateway's own gate (`buildControlPlane` in src/mcp/gateway-server.js) and the handler's checks,
+// not this file. Whether the bare rule should go (which would make this list the real prompt
+// boundary) and which of these names may then move into GATEWAY_TOOL_NAMES are security decisions
+// for the deployment owner; moving a name is never a tidy-up. The value says what is known:
+//   "gateway-gated" — has its own entry in the gateway's control-plane gate (authorization and,
+//                     where the entry asks for one, a human approval card).
+//   "unreviewed"    — never added to the list when it was written; no recorded decision either
+//                     way, and no control-plane gate entry (its handler does its own checks).
+export const GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED_REASONS = Object.freeze({
+  // Read-only workspace browsing (src/mcp/tools/workspace-read.js).
+  workspace_list: "unreviewed",
+  workspace_read: "unreviewed",
+  workspace_search: "unreviewed",
+  // A person's own conversations (src/mcp/tools/my-conversations.ts).
+  list_my_conversations: "unreviewed",
+  read_my_conversation: "unreviewed",
+  send_to_my_conversation: "unreviewed",
+  mark_my_conversation_done: "unreviewed",
+  // Agent-to-agent mail (src/mcp/tools/agent-mail.js).
+  send_agent_message: "gateway-gated",
+  continue_agent_conversation: "unreviewed",
+  // Workspace files leaving the channel (src/mcp/tools/file-sharing.js).
+  stage_file_for_composio: "unreviewed",
+  create_public_file_link: "gateway-gated",
+  list_public_file_links: "unreviewed",
+  revoke_public_file_link: "unreviewed",
+  // HTTP run API tokens (src/mcp/tools/api-tokens.js).
+  create_api_token: "unreviewed",
+  list_api_tokens: "unreviewed",
+  revoke_api_token: "unreviewed",
+  // The product license (src/mcp/tools/license.js).
+  get_license_status: "unreviewed",
+  set_license_key: "gateway-gated",
+  clear_license_key: "gateway-gated",
+  // Egress destinations of the channel (src/mcp/tools/egress-hosts.js).
+  allow_channel_ssh_host: "gateway-gated",
+  allow_channel_private_host: "gateway-gated",
+  revoke_channel_private_host: "gateway-gated",
+  // Ringing the requester's phone (src/mcp/tools/incoming-calls.ts).
+  call_user: "gateway-gated",
+});
+
+export const GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED = Object.freeze(Object.keys(GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED_REASONS));
+
 export function gatewayToolRefs() {
   const { namespace } = gatewayRef();
   return GATEWAY_TOOL_NAMES.map((name) => `${namespace}__${name}`);

@@ -8,14 +8,15 @@
 import { validatePlatformAdapter } from "./contract.js";
 import { validateConnector } from "./connector.js";
 import { mdToMrkdwn, resolveMentions, chunkMrkdwn } from "../slack/format.js";
-import { isSlackTs, slackThreadFor } from "../slack/thread-keys.js";
+import { isSlackTs, slackThreadFor } from "./thread-keys.ts";
 import { getDirectory, normalizeName } from "../slack/directory.js";
 import { MAX_SLACK_CHARS } from "../slack/util.js";
 import { createSlackAgentDirectory } from "../slack/agent-directory.js";
 import { slackPersonaPayload } from "../slack/person-requests.ts";
 
-// Engines observe composed replies through the chat-surface adapter.
-export { isReplyBlocksTool, normalizeReplyBlocks } from "../slack/reply-blocks.js";
+// Engines turn an observed composed reply into Slack's blocks through the chat-surface adapter;
+// which tool call carries one is the shared model's fact (./reply-blocks.ts).
+export { normalizeReplyBlocks } from "../slack/reply-blocks.js";
 
 export { PERSON_REQUEST_EVENT, slackPersonaPayload, slackPersonRequestAuthor } from "../slack/person-requests.ts";
 
@@ -27,6 +28,11 @@ const PERSONA_REFUSALS = new Set(["missing_scope", "not_allowed_token_type", "in
 // construction (conversations.members pages to the end). Loaded on first use: members.js reaches
 // the store and the folder provisioner, which load this adapter through the platform registry.
 const slackMembers = () => import("../slack/members.js");
+// Slack's own rendering of an unattended result and of a notice that carries the reply menu, for
+// the shared delivery path (./deliver.ts). Loaded on first use for the same reason.
+export const slackDelivery = () => import("../slack/deliver.js");
+// Slack's cached workspace name → id directory, for the shared port (./mention-directory.ts).
+export const slackMentionDirectory = getDirectory;
 export function createSlackMemberRoster(client, { teamId = "" } = {}) {
   return {
     async list(conversationId) {
@@ -104,6 +110,12 @@ export function createSlackConnector(client, { capabilities, teamId = "" } = {})
 
     threadFor: (threadKey) => slackThreadFor(threadKey),
     supportsThreads: () => true,
+    // The permanent link to a thread (optional on a connector: a chat system without permanent
+    // thread links leaves it out, and callers then go without a link).
+    async threadLink({ conversationId, threadKey } = {}) {
+      const res = await client.chat.getPermalink({ channel: conversationId, message_ts: threadKey });
+      return res?.permalink || "";
+    },
     directory: () => getDirectory(client).catch(() => ({ map: new Map(), maxWords: 1 })),
   });
 }
@@ -140,6 +152,8 @@ export const slackAdapter = validatePlatformAdapter({
     richCards: "block-kit",
     buttons: true,
     modals: true,
+    questionForms: true, // Block Kit cards and paged modals (src/slack/questions.js)
+    scheduledQuestionForms: true,
     nativeTables: true,
     nativeCharts: true,
     lists: true,
@@ -178,6 +192,13 @@ export const slackAdapter = validatePlatformAdapter({
   },
   createConnector: (client, options) => createSlackConnector(client, options),
   validDeliveryThread: (key) => isSlackTs(key),
+  // `ask_questions`: a form belongs to a real Slack thread, and Slack renders it with its own
+  // Block Kit cards and modals. Loaded on first use, like the delivery module above.
+  questionFormThread: (key) => isSlackTs(key),
+  async postQuestionForm(context, input) {
+    const { postQuestions } = await import("../slack/questions.js");
+    return postQuestions(context, input);
+  },
   normalizeName,
   health: async () => ({ ready: true, detail: "" }),
 });

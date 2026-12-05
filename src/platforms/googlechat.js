@@ -19,7 +19,7 @@ import { validatePlatformAdapter } from "./contract.js";
 import { createNullConnector } from "./connector.js";
 import { liveConnector, transportSnapshot } from "./live.js";
 import { formatChatOutbound, MAX_CHAT_MESSAGE_CHARS } from "./format/gchat.js";
-import { normalizeName } from "../slack/directory.js";
+import { normalizeName } from "./format/mentions.js";
 
 export const googleChatAdapter = validatePlatformAdapter({
   id: "googlechat",
@@ -68,6 +68,9 @@ export const googleChatAdapter = validatePlatformAdapter({
     // Ceilings: live only over the HTTP endpoint connection (liveCapabilityKeys below).
     buttons: true,
     modals: true, // native Cards v2 dialogs (actionResponse DIALOG / add-on pushCard)
+    // `ask_questions`: one Cards v2 card with the form's inputs (googlechat/question-controls.ts).
+    // A ceiling like the two above: Submit is a click, and Pub/Sub delivers none.
+    questionForms: true,
     nativeTables: false,
     nativeCharts: false,
     lists: false,
@@ -115,13 +118,13 @@ export const googleChatAdapter = validatePlatformAdapter({
   },
   // Reference files that describe capabilities this surface does not have. Shipping them would
   // teach the agent to reach for tools that are not registered here.
-  guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md", "references/questions.md"],
-  // Clicks and dialogs exist only while the transport runs on the HTTP endpoint connection. The
-  // running connector carries its connection's capability set; no connector = neither.
-  liveCapabilityKeys: ["buttons", "modals"],
+  guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
+  // Clicks, dialogs and question forms exist only while the transport runs on the HTTP endpoint
+  // connection. The running connector carries its connection's capability set; no connector = none.
+  liveCapabilityKeys: ["buttons", "modals", "questionForms"],
   liveCapabilities: () => {
     const live = liveConnector("googlechat")?.capabilities;
-    return { buttons: live?.buttons === true, modals: live?.modals === true };
+    return { buttons: live?.buttons === true, modals: live?.modals === true, questionForms: live?.questionForms === true };
   },
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities, requester = null } = {}) {
     return formatChatOutbound(markdown, { capabilities: capabilities || googleChatAdapter.capabilities, directory, normalizeName, requester });
@@ -140,9 +143,16 @@ export const googleChatAdapter = validatePlatformAdapter({
     const space = String(conversationId).replace(/^gchat:/, "");
     return /^spaces\/[^/]+\/threads\/[^/]+$/.test(String(key)) && String(key).startsWith(`${space}/threads/`);
   },
-  async workspaceAccess(grant) {
+  // `ask_questions`: the thread a person's turn runs in, or a direct message's main flow.
+  questionFormThread: (key, conversationId) => Boolean(key) && (key === conversationId || googleChatAdapter.validDeliveryThread(key, conversationId)),
+  async postQuestionForm(context, input) {
+    const connector = liveConnector("googlechat");
+    if (typeof connector?.askQuestions !== "function") throw new Error("Google Chat is not connected right now.");
+    return connector.askQuestions(context, input);
+  },
+  async workspaceAccess(grant, options) {
     const { googleChatWorkspaceContext } = await import('./googlechat/workspace-access.js');
-    return googleChatWorkspaceContext(grant);
+    return googleChatWorkspaceContext(grant, options);
   },
   normalizeName,
   // Settings are imported lazily, inside the async health call. A static import would put the whole

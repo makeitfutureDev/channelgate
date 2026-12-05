@@ -6,18 +6,20 @@ import { harnessOf, modelsForEngine, effortsForModel, modelBelongsToEngine } fro
 import { describeSelectionText, harnessSelection, licensePicker, resolveLicensePick } from '../../gateway/license-pool.js';
 import { SESSION_RUNTIME_SAVED, createConversationControls } from '../conversation-controls.js';
 import { createTeamsQueueControls } from './queue-controls.js';
+import { createTeamsHarnessSwitchControls } from './harness-switch-controls.ts';
+import { createTeamsQuestionControls } from './question-controls.ts';
 import { createTeamsBackgroundControls } from './background-controls.js';
 import { createTeamsRecoveryControls } from './recovery-controls.js';
 import { createTeamsReminderAckControls } from './reminder-ack-controls.ts';
 import { teamsWorkspaceContext } from './workspace-access.js';
-import { listVisibleDirectory, normalizeRelativePath, parentRelative, canEditChannelFiles, readEditableFile, resolveVisiblePath, PREVIEW_BYTES, formatFileSize } from '../../slack/file-explorer.js';
+import { listVisibleDirectory, normalizeRelativePath, parentRelative, canEditChannelFiles, readEditableFile, resolveVisiblePath, PREVIEW_BYTES, formatFileSize } from '../../gateway/channel-files.ts';
 import { createFileDownloadGrantUrl } from '../../web/file-download.js';
 import { createFileEditorGrantUrl, BROWSER_EDIT_MAX_CHARS, BROWSER_EDIT_MAX_BYTES } from '../../web/file-editor.js';
 import { docxText, DOCX_MAX_FILE_BYTES } from '../../util/docx-text.js';
 import { createFileUploadGrantUrl } from '../../web/file-upload.js';
 import { createTeamsFileConsent } from './file-consent.js';
 import { createTeamsInteractionHandler, teamsCardErrorResponse, normalizeTeamsInteraction } from './interactions.js';
-import { handlePlatformApproval } from '../../slack/approvals.js';
+import { handlePlatformApproval } from '../../gateway/approvals.ts';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
 import { buildTeamsSettings, createTeamsSettingsContext, handleTeamsSettings, teamsSettingsUi } from './settings.js';
 import { generalRuntimeScopes, hasLicenseStep, licenseStepRows, loadLabel, staleLicenseStep } from './settings-general.js';
@@ -43,6 +45,8 @@ const listingPage = value => Math.min(Math.max(0, Math.floor(Number(value)) || 0
 export function createTeamsControls({ connector, conversation = createConversationControls(), now = Date.now, authorize = teamsWorkspaceContext, approval = handlePlatformApproval, publicUrl = getPublicUrl, fileInvokeTimeoutMs = 3500, log = console } = {}) {
   const states = new Map();
   const queue = createTeamsQueueControls({ connector, conversation, log });
+  const harnessSwitch = createTeamsHarnessSwitchControls({ connector, log });
+  const questions = createTeamsQuestionControls({ connector, log });
   const background = createTeamsBackgroundControls({ connector, log });
   const recovery = createTeamsRecoveryControls({ connector });
   const reminderAck = createTeamsReminderAckControls({ connector });
@@ -331,6 +335,8 @@ export function createTeamsControls({ connector, conversation = createConversati
     }
     if (interaction.action.startsWith('menu.')) return openMenu(interaction, signal);
     if (queue.isAction(interaction.action)) return queue.onAction(interaction, { respond: response });
+    if (harnessSwitch.isAction(interaction.action)) return harnessSwitch.onAction(interaction, { respond: response });
+    if (questions.isAction(interaction.action)) return questions.onAction(interaction, { respond: response });
     if (background.isAction(interaction.action)) return background.onAction(interaction, { respond: response });
     if (recovery.isAction(interaction.action)) return recovery.onAction(interaction, { respond: response });
     if (reminderAck.isAction(interaction.action)) return reminderAck.onAction(interaction, { respond: response });
@@ -503,5 +509,5 @@ export function createTeamsControls({ connector, conversation = createConversati
     }
     return result;
   }
-  return { onCommand, onInvoke, shareFile, queueNotice: queue.notice, conversation, stop() { states.clear(); consent.stop(); } };
+  return { onCommand, onInvoke, shareFile, queueNotice: queue.notice, harnessSwitch, conversation, stop() { states.clear(); consent.stop(); } };
 }

@@ -3,7 +3,7 @@ import { acquireKeyedLock } from "../util/keyed-lock.js";
 import { runQueue } from "../gateway/thread-turn-owner.ts";
 import type { ThreadSnapshot } from "../gateway/thread-turn-queue.ts";
 import { platformOfConversation } from "../platforms/ids.js";
-import { slackThreadFor } from "./thread-keys.js";
+import { slackThreadFor } from "../platforms/thread-keys.ts";
 
 type ReactionArgs = { channel: string; timestamp: string; name: string };
 type ReactionMethod = (args: ReactionArgs) => Promise<{ ok?: boolean; error?: string }>;

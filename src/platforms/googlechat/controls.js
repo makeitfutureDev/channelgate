@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { getPublicUrl } from '../../config/settings.js';
 import { getChannelEntry, getChannelMeta, getUser, setUser } from '../../config/store.js';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
-import { normalizeRelativePath, listVisibleDirectory, resolveVisiblePath, canEditChannelFiles, readEditableFile, PREVIEW_BYTES, formatFileSize } from '../../slack/file-explorer.js';
+import { normalizeRelativePath, listVisibleDirectory, resolveVisiblePath, canEditChannelFiles, readEditableFile, PREVIEW_BYTES, formatFileSize } from '../../gateway/channel-files.ts';
 import { effectiveMeta } from '../../gateway/run.js';
 import { openConfinedFile } from '../../gateway/confined-file.js';
 import { docxText, DOCX_MAX_FILE_BYTES } from '../../util/docx-text.js';
@@ -22,9 +22,11 @@ import { handleGeneral, generalRuntimeScopes } from '../msteams/settings-general
 import { verifyMenuAction, menuActionData } from './reply-menu.js';
 import { createGoogleChatDialogs } from './dialogs.ts';
 import { createGoogleChatModelDialog } from './model-dialog.ts';
-import { handlePlatformApproval } from '../../slack/approvals.js';
+import { handlePlatformApproval } from '../../gateway/approvals.ts';
 import { createConversationControls } from '../conversation-controls.js';
 import { createGoogleChatQueueControls } from './queue-controls.js';
+import { createGoogleChatHarnessSwitchControls } from './harness-switch-controls.ts';
+import { createGoogleChatQuestionControls } from './question-controls.ts';
 import { createGoogleChatBackgroundControls } from './background-controls.js';
 import { createGoogleChatReminderAckControls } from './reminder-ack-controls.ts';
 
@@ -75,6 +77,8 @@ export function googleChatControlMessage(error) {
 export function createGoogleChatControls({ connector, conversation = createConversationControls(), authorize = googleChatWorkspaceContext, publicUrl = getPublicUrl, now = Date.now, log = console } = {}) {
   const states = new Map();
   const queue = createGoogleChatQueueControls({ connector, conversation, log });
+  const harnessSwitch = createGoogleChatHarnessSwitchControls({ connector, log });
+  const questions = createGoogleChatQuestionControls({ connector, log });
   const background = createGoogleChatBackgroundControls({ connector, log });
   // What this CONNECTION delivers (connection.ts): clicks and dialogs over the HTTP endpoint only.
   const interactive = () => connector.capabilities?.buttons === true;
@@ -302,6 +306,9 @@ export function createGoogleChatControls({ connector, conversation = createConve
       // Queue and background-status buttons name a durable row or a job id only; each re-checks the
       // clicker against the verified conversation, so they need no opened-controls state.
       if (queue.isAction(action)) return await queue.onAction(event, { action, data });
+      if (harnessSwitch.isAction(action)) return await harnessSwitch.onAction(event, { action, data });
+      // A question form's inputs are read by its own decoder, against the form that was rendered.
+      if (questions.isAction(action)) return await questions.onAction(event, { action, data });
       if (background.isAction(action)) return await background.onAction(event, { action, data });
       if (reminderAck.isAction(action)) return await reminderAck.onAction(event, { data });
       if (action.startsWith('menu.')) {
@@ -341,6 +348,6 @@ export function createGoogleChatControls({ connector, conversation = createConve
     return open({ message: { conversationId: channelId, rawConversationId: channelId.slice(6), userId: authorId,
       threadKey: isThreadName(threadKey) ? threadKey : '', isDM: Boolean(meta.isDM), raw: { senderName: user?.googleChatUserName || '' } }, entry, meta, sessionKey: threadKey, relative: normalizeRelativePath(relative) }, 'file');
   }
-  return { onCommand, onCard, onDialog: dialogs.onDialog, shareFile, queueNotice: queue.notice, conversation,
+  return { onCommand, onCard, onDialog: dialogs.onDialog, shareFile, queueNotice: queue.notice, harnessSwitch, conversation,
     recordUser: message => rememberIdentity(message.userId, message.raw?.senderName), stop() { states.clear(); dialogs.stop(); } };
 }

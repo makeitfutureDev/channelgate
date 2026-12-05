@@ -18,7 +18,7 @@ export const CHANNEL_ACCESS_ACTION = "channel_access";
 // the channel into a stream of cards. A manager can still add them from Settings → Access.
 export const ACCESS_REQUEST_COOLDOWN_MS = 24 * 60 * 60_000;
 
-// The card poster (src/slack/approvals.js requestApproval, which renders on every surface),
+// The card poster (src/gateway/approvals.ts requestApproval, which renders on every surface),
 // registered by server.js so this core module never imports a chat surface.
 let registeredRequester = null;
 export function setChannelAccessApprovalRequester(requester) {

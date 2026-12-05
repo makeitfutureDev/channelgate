@@ -1,0 +1,2356 @@
+{
+  "codex to claude, container": {
+    "primary": {
+      "artifactDir": "<text#1>",
+      "claudeOauthToken": "",
+      "cwd": "<text#2>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "off",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": false
+      },
+      "principal": {
+        "id": "U_ATTEMPT_1",
+        "kind": "user"
+      },
+      "prompt": "<text#3>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": "<text#1>",
+        "attachments": [],
+        "autoApprove": false,
+        "browserNamespace": "cg-slack-attempt-1",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "/home/agent/.claude",
+        "claudeHome": "/home/agent",
+        "claudeOauthToken": "",
+        "claudePluginDirs": [
+          "<text#4>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "",
+        "clean": false,
+        "codexStateDir": "",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": false,
+        "effort": "medium",
+        "forkSourceSessionId": "",
+        "gatewayCapability": "<text#5>",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#6>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "",
+        "mcpConfigFingerprint": "<text#7>",
+        "mcpConfigJson": "<text#8>",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#3>",
+        "permissionPromptTool": "mcp__gateway__permission_prompt",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-1::7701.010",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#9>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#1>",
+          "backend": "container",
+          "engine": "codex",
+          "artifactDir": "<text#1>"
+        },
+        "timeoutMs": 600000,
+        "writable": false
+      },
+      "session": {
+        "fresh": true,
+        "id": "<uuid#1>"
+      },
+      "target": {
+        "is": "<target#1>",
+        "backend": "container",
+        "engine": "codex",
+        "artifactDir": "<text#1>"
+      }
+    },
+    "fallback": {
+      "artifactDir": "<text#1>",
+      "claudeOauthToken": "sk-ant-oat01-test-suite",
+      "cwd": "<text#2>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "off",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": false
+      },
+      "principal": {
+        "id": "U_ATTEMPT_1",
+        "kind": "user"
+      },
+      "prompt": "<text#10>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": "<text#1>",
+        "attachments": [],
+        "autoApprove": false,
+        "browserNamespace": "cg-slack-attempt-1",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "/home/agent/.claude",
+        "claudeHome": "/home/agent",
+        "claudeOauthToken": "sk-ant-oat01-test-suite",
+        "claudePluginDirs": [
+          "<text#4>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "operator|<scratch>/claude-home/.claude/.credentials.json|<time>",
+        "clean": false,
+        "codexStateDir": "",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": false,
+        "effort": "high",
+        "gatewayCapability": "<text#11>",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#12>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "<text#13>",
+        "mcpConfigFingerprint": "<text#14>",
+        "mcpConfigJson": "<text#15>",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#4>",
+        "permissionPromptTool": "mcp__gateway__permission_prompt",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-1::7701.010::claude-fallback",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#9>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#2>",
+          "backend": "container",
+          "engine": "claude",
+          "artifactDir": "<text#1>"
+        },
+        "timeoutMs": 600000,
+        "writable": false
+      },
+      "session": {
+        "fresh": true,
+        "id": ""
+      },
+      "target": {
+        "is": "<target#2>",
+        "backend": "container",
+        "engine": "claude",
+        "artifactDir": "<text#1>"
+      }
+    }
+  },
+  "claude to codex, container, warm keep-alive": {
+    "primary": {
+      "artifactDir": "<text#1>",
+      "claudeOauthToken": "sk-ant-oat01-test-suite",
+      "cwd": "<text#2>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "off",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": false
+      },
+      "principal": {
+        "id": "U_ATTEMPT_2",
+        "kind": "user"
+      },
+      "prompt": "<text#3>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": "<text#1>",
+        "attachments": [],
+        "autoApprove": false,
+        "browserNamespace": "cg-slack-attempt-2",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "/home/agent/.claude",
+        "claudeHome": "/home/agent",
+        "claudeOauthToken": "sk-ant-oat01-test-suite",
+        "claudePluginDirs": [
+          "<text#4>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "operator|<scratch>/claude-home/.claude/.credentials.json|<time>",
+        "clean": false,
+        "codexStateDir": "",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": false,
+        "effort": "high",
+        "forkSourceSessionId": "",
+        "gatewayCapability": "<text#5>",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#6>",
+        "keepAliveMs": 600,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "<text#7>",
+        "mcpConfigFingerprint": "<text#8>",
+        "mcpConfigJson": "<text#9>",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#3>",
+        "permissionPromptTool": "mcp__gateway__permission_prompt",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-2::7702.010",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#10>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#1>",
+          "backend": "container",
+          "engine": "claude",
+          "artifactDir": "<text#1>"
+        },
+        "timeoutMs": 600000,
+        "writable": false
+      },
+      "session": {
+        "fresh": true,
+        "id": "<uuid#2>"
+      },
+      "target": {
+        "is": "<target#1>",
+        "backend": "container",
+        "engine": "claude",
+        "artifactDir": "<text#1>"
+      }
+    },
+    "fallback": {
+      "artifactDir": "<text#1>",
+      "claudeOauthToken": "sk-ant-oat01-test-suite",
+      "cwd": "<text#2>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "off",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": false
+      },
+      "principal": {
+        "id": "U_ATTEMPT_2",
+        "kind": "user"
+      },
+      "prompt": "<text#11>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": "<text#1>",
+        "attachments": [],
+        "autoApprove": false,
+        "browserNamespace": "cg-slack-attempt-2",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "/home/agent/.claude",
+        "claudeHome": "/home/agent",
+        "claudeOauthToken": "sk-ant-oat01-test-suite",
+        "claudePluginDirs": [
+          "<text#4>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "operator|<scratch>/claude-home/.claude/.credentials.json|<time>",
+        "clean": false,
+        "codexStateDir": "",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": false,
+        "effort": "medium",
+        "gatewayCapability": "<text#12>",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#13>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "",
+        "mcpConfigFingerprint": "<text#14>",
+        "mcpConfigJson": "<text#15>",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#4>",
+        "permissionPromptTool": "mcp__gateway__permission_prompt",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-2::7702.010::codex-fallback",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#10>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#2>",
+          "backend": "container",
+          "engine": "codex",
+          "artifactDir": "<text#1>"
+        },
+        "timeoutMs": 600000,
+        "writable": false
+      },
+      "session": {
+        "fresh": true,
+        "id": ""
+      },
+      "target": {
+        "is": "<target#2>",
+        "backend": "container",
+        "engine": "codex",
+        "artifactDir": "<text#1>"
+      }
+    }
+  },
+  "codex to claude, container, Lean": {
+    "primary": {
+      "artifactDir": "<text#1>",
+      "claudeOauthToken": "",
+      "cwd": "<text#2>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "off",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": false
+      },
+      "principal": {
+        "id": "U_ATTEMPT_3",
+        "kind": "user"
+      },
+      "prompt": "<text#3>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": "<text#1>",
+        "attachments": [],
+        "autoApprove": false,
+        "browserNamespace": "cg-slack-attempt-3",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "/home/agent/.claude",
+        "claudeHome": "/home/agent",
+        "claudeOauthToken": "",
+        "claudePluginDirs": [
+          "<text#4>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "",
+        "clean": true,
+        "codexStateDir": "",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": false,
+        "effort": "medium",
+        "forkSourceSessionId": "",
+        "gatewayCapability": "",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#5>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "",
+        "mcpConfigFingerprint": "{\"mcpServers\":{}}",
+        "mcpConfigJson": "{\"mcpServers\":{}}",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#3>",
+        "permissionPromptTool": "",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-3::7703.010",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#6>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#1>",
+          "backend": "container",
+          "engine": "codex",
+          "artifactDir": "<text#1>"
+        },
+        "timeoutMs": 600000,
+        "writable": false
+      },
+      "session": {
+        "fresh": true,
+        "id": "<uuid#1>"
+      },
+      "target": {
+        "is": "<target#1>",
+        "backend": "container",
+        "engine": "codex",
+        "artifactDir": "<text#1>"
+      }
+    },
+    "fallback": {
+      "artifactDir": "<text#1>",
+      "claudeOauthToken": "sk-ant-oat01-test-suite",
+      "cwd": "<text#2>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "off",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": false
+      },
+      "principal": {
+        "id": "U_ATTEMPT_3",
+        "kind": "user"
+      },
+      "prompt": "<text#7>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": "<text#1>",
+        "attachments": [],
+        "autoApprove": false,
+        "browserNamespace": "cg-slack-attempt-3",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "/home/agent/.claude",
+        "claudeHome": "/home/agent",
+        "claudeOauthToken": "sk-ant-oat01-test-suite",
+        "claudePluginDirs": [
+          "<text#4>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "operator|<scratch>/claude-home/.claude/.credentials.json|<time>",
+        "clean": true,
+        "codexStateDir": "",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": false,
+        "effort": "high",
+        "gatewayCapability": "",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#8>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "<text#9>",
+        "mcpConfigFingerprint": "{\"mcpServers\":{}}",
+        "mcpConfigJson": "{\"mcpServers\":{}}",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#4>",
+        "permissionPromptTool": "",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-3::7703.010::claude-fallback",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#6>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#2>",
+          "backend": "container",
+          "engine": "claude",
+          "artifactDir": "<text#1>"
+        },
+        "timeoutMs": 600000,
+        "writable": false
+      },
+      "session": {
+        "fresh": true,
+        "id": ""
+      },
+      "target": {
+        "is": "<target#2>",
+        "backend": "container",
+        "engine": "claude",
+        "artifactDir": "<text#1>"
+      }
+    }
+  },
+  "claude to codex, container, Lean, not asked to start cold": {
+    "primary": {
+      "artifactDir": "<text#1>",
+      "claudeOauthToken": "sk-ant-oat01-test-suite",
+      "cwd": "<text#2>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "off",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": false
+      },
+      "principal": {
+        "id": "U_ATTEMPT_4",
+        "kind": "user"
+      },
+      "prompt": "<text#3>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": "<text#1>",
+        "attachments": [],
+        "autoApprove": false,
+        "browserNamespace": "cg-slack-attempt-4",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "/home/agent/.claude",
+        "claudeHome": "/home/agent",
+        "claudeOauthToken": "sk-ant-oat01-test-suite",
+        "claudePluginDirs": [
+          "<text#4>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "operator|<scratch>/claude-home/.claude/.credentials.json|<time>",
+        "clean": true,
+        "codexStateDir": "",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": false,
+        "effort": "high",
+        "forkSourceSessionId": "",
+        "gatewayCapability": "",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#5>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "<text#6>",
+        "mcpConfigFingerprint": "{\"mcpServers\":{}}",
+        "mcpConfigJson": "{\"mcpServers\":{}}",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#3>",
+        "permissionPromptTool": "",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-4::7704.010",
+        "preferCold": false,
+        "progressReport": false,
+        "settingsFile": "<text#7>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#1>",
+          "backend": "container",
+          "engine": "claude",
+          "artifactDir": "<text#1>"
+        },
+        "timeoutMs": 600000,
+        "writable": false
+      },
+      "session": {
+        "fresh": true,
+        "id": "<uuid#2>"
+      },
+      "target": {
+        "is": "<target#1>",
+        "backend": "container",
+        "engine": "claude",
+        "artifactDir": "<text#1>"
+      }
+    },
+    "fallback": {
+      "artifactDir": "<text#1>",
+      "claudeOauthToken": "sk-ant-oat01-test-suite",
+      "cwd": "<text#2>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "off",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": false
+      },
+      "principal": {
+        "id": "U_ATTEMPT_4",
+        "kind": "user"
+      },
+      "prompt": "<text#8>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": "<text#1>",
+        "attachments": [],
+        "autoApprove": false,
+        "browserNamespace": "cg-slack-attempt-4",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "/home/agent/.claude",
+        "claudeHome": "/home/agent",
+        "claudeOauthToken": "sk-ant-oat01-test-suite",
+        "claudePluginDirs": [
+          "<text#4>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "operator|<scratch>/claude-home/.claude/.credentials.json|<time>",
+        "clean": true,
+        "codexStateDir": "",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": false,
+        "effort": "medium",
+        "gatewayCapability": "",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#9>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "",
+        "mcpConfigFingerprint": "{\"mcpServers\":{}}",
+        "mcpConfigJson": "{\"mcpServers\":{}}",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#4>",
+        "permissionPromptTool": "",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-4::7704.010::codex-fallback",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#7>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#2>",
+          "backend": "container",
+          "engine": "codex",
+          "artifactDir": "<text#1>"
+        },
+        "timeoutMs": 600000,
+        "writable": false
+      },
+      "session": {
+        "fresh": true,
+        "id": ""
+      },
+      "target": {
+        "is": "<target#2>",
+        "backend": "container",
+        "engine": "codex",
+        "artifactDir": "<text#1>"
+      }
+    }
+  },
+  "codex to a pooled second license, container": {
+    "primary": {
+      "artifactDir": "<text#1>",
+      "claudeOauthToken": "",
+      "cwd": "<text#2>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "off",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": false
+      },
+      "principal": {
+        "id": "U_ATTEMPT_5",
+        "kind": "user"
+      },
+      "prompt": "<text#3>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": "<text#1>",
+        "attachments": [],
+        "autoApprove": false,
+        "browserNamespace": "cg-slack-attempt-5",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "/home/agent/.claude",
+        "claudeHome": "/home/agent",
+        "claudeOauthToken": "",
+        "claudePluginDirs": [
+          "<text#4>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "",
+        "clean": false,
+        "codexStateDir": "",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": false,
+        "effort": "medium",
+        "forkSourceSessionId": "",
+        "gatewayCapability": "<text#5>",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#6>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "",
+        "mcpConfigFingerprint": "<text#7>",
+        "mcpConfigJson": "<text#8>",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#3>",
+        "permissionPromptTool": "mcp__gateway__permission_prompt",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "<license#1>": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-5::7705.010",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#9>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#1>",
+          "backend": "container",
+          "engine": "codex",
+          "artifactDir": "<text#1>"
+        },
+        "timeoutMs": 600000,
+        "writable": false
+      },
+      "session": {
+        "fresh": true,
+        "id": "<uuid#1>"
+      },
+      "target": {
+        "is": "<target#1>",
+        "backend": "container",
+        "engine": "codex",
+        "artifactDir": "<text#1>"
+      }
+    },
+    "fallback": {
+      "artifactDir": "<text#1>",
+      "claudeOauthToken": "",
+      "cwd": "<text#2>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "off",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": false
+      },
+      "principal": {
+        "id": "U_ATTEMPT_5",
+        "kind": "user"
+      },
+      "prompt": "<text#10>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": "<text#1>",
+        "attachments": [],
+        "autoApprove": false,
+        "browserNamespace": "cg-slack-attempt-5",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "/home/agent/.claude",
+        "claudeHome": "/home/agent",
+        "claudeOauthToken": "",
+        "claudePluginDirs": [
+          "<text#4>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "",
+        "clean": false,
+        "codexStateDir": "",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": false,
+        "effort": "medium",
+        "gatewayCapability": "<text#11>",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#6>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "",
+        "mcpConfigFingerprint": "<text#12>",
+        "mcpConfigJson": "<text#13>",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#4>",
+        "permissionPromptTool": "mcp__gateway__permission_prompt",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "<license#1>": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-5::7705.010::<license#1>-fallback",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#9>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#2>",
+          "backend": "container",
+          "engine": "<license#1>",
+          "artifactDir": "<text#1>"
+        },
+        "timeoutMs": 600000,
+        "writable": false
+      },
+      "session": {
+        "fresh": true,
+        "id": ""
+      },
+      "target": {
+        "is": "<target#2>",
+        "backend": "container",
+        "engine": "<license#1>",
+        "artifactDir": "<text#1>"
+      }
+    }
+  },
+  "codex to a pooled second license, container, Lean": {
+    "primary": {
+      "artifactDir": "<text#1>",
+      "claudeOauthToken": "",
+      "cwd": "<text#2>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "off",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": false
+      },
+      "principal": {
+        "id": "U_ATTEMPT_6",
+        "kind": "user"
+      },
+      "prompt": "<text#3>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": "<text#1>",
+        "attachments": [],
+        "autoApprove": false,
+        "browserNamespace": "cg-slack-attempt-6",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "/home/agent/.claude",
+        "claudeHome": "/home/agent",
+        "claudeOauthToken": "",
+        "claudePluginDirs": [
+          "<text#4>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "",
+        "clean": true,
+        "codexStateDir": "",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": false,
+        "effort": "medium",
+        "forkSourceSessionId": "",
+        "gatewayCapability": "",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#5>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "",
+        "mcpConfigFingerprint": "{\"mcpServers\":{}}",
+        "mcpConfigJson": "{\"mcpServers\":{}}",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#3>",
+        "permissionPromptTool": "",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "<license#1>": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-6::7706.010",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#6>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#1>",
+          "backend": "container",
+          "engine": "codex",
+          "artifactDir": "<text#1>"
+        },
+        "timeoutMs": 600000,
+        "writable": false
+      },
+      "session": {
+        "fresh": true,
+        "id": "<uuid#1>"
+      },
+      "target": {
+        "is": "<target#1>",
+        "backend": "container",
+        "engine": "codex",
+        "artifactDir": "<text#1>"
+      }
+    },
+    "fallback": {
+      "artifactDir": "<text#1>",
+      "claudeOauthToken": "",
+      "cwd": "<text#2>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "off",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": false
+      },
+      "principal": {
+        "id": "U_ATTEMPT_6",
+        "kind": "user"
+      },
+      "prompt": "<text#7>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": "<text#1>",
+        "attachments": [],
+        "autoApprove": false,
+        "browserNamespace": "cg-slack-attempt-6",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "/home/agent/.claude",
+        "claudeHome": "/home/agent",
+        "claudeOauthToken": "",
+        "claudePluginDirs": [
+          "<text#4>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "",
+        "clean": true,
+        "codexStateDir": "",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": false,
+        "effort": "medium",
+        "gatewayCapability": "",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#5>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "",
+        "mcpConfigFingerprint": "{\"mcpServers\":{}}",
+        "mcpConfigJson": "{\"mcpServers\":{}}",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#4>",
+        "permissionPromptTool": "",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "<license#1>": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-6::7706.010::<license#1>-fallback",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#6>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#2>",
+          "backend": "container",
+          "engine": "<license#1>",
+          "artifactDir": "<text#1>"
+        },
+        "timeoutMs": 600000,
+        "writable": false
+      },
+      "session": {
+        "fresh": true,
+        "id": ""
+      },
+      "target": {
+        "is": "<target#2>",
+        "backend": "container",
+        "engine": "<license#1>",
+        "artifactDir": "<text#1>"
+      }
+    }
+  },
+  "claude to codex, host": {
+    "primary": {
+      "artifactDir": null,
+      "claudeOauthToken": "",
+      "cwd": "<text#1>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "on",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": true
+      },
+      "principal": {
+        "id": "U_ATTEMPT_7",
+        "kind": "user"
+      },
+      "prompt": "<text#2>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": null,
+        "attachments": [],
+        "autoApprove": true,
+        "browserNamespace": "cg-slack-attempt-7",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "<scratch>/claude-home/.claude",
+        "claudeHome": "<scratch>",
+        "claudeOauthToken": "",
+        "claudePluginDirs": [
+          "<text#3>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "",
+        "clean": false,
+        "codexStateDir": "<scratch>/codex-home",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": true,
+        "effort": "high",
+        "forkSourceSessionId": "",
+        "gatewayCapability": "<text#4>",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#5>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "<text#6>",
+        "mcpConfigFingerprint": "<text#7>",
+        "mcpConfigJson": "<text#8>",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#3>",
+        "permissionPromptTool": "",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-7::7707.010",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#9>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#1>",
+          "backend": "host",
+          "engine": "claude",
+          "artifactDir": ""
+        },
+        "timeoutMs": 600000,
+        "writable": true
+      },
+      "session": {
+        "fresh": true,
+        "id": "<uuid#2>"
+      },
+      "target": {
+        "is": "<target#1>",
+        "backend": "host",
+        "engine": "claude",
+        "artifactDir": ""
+      }
+    },
+    "fallback": {
+      "artifactDir": null,
+      "claudeOauthToken": "",
+      "cwd": "<text#1>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "on",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": true
+      },
+      "principal": {
+        "id": "U_ATTEMPT_7",
+        "kind": "user"
+      },
+      "prompt": "<text#10>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": null,
+        "attachments": [],
+        "autoApprove": true,
+        "browserNamespace": "cg-slack-attempt-7",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "<scratch>/claude-home/.claude",
+        "claudeHome": "<scratch>",
+        "claudeOauthToken": "",
+        "claudePluginDirs": [
+          "<text#3>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "",
+        "clean": false,
+        "codexStateDir": "<scratch>/codex-home",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": true,
+        "effort": "medium",
+        "gatewayCapability": "<text#11>",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#12>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "",
+        "mcpConfigFingerprint": "<text#13>",
+        "mcpConfigJson": "<text#14>",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#4>",
+        "permissionPromptTool": "",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-7::7707.010::codex-fallback",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#9>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#2>",
+          "backend": "host",
+          "engine": "codex",
+          "artifactDir": ""
+        },
+        "timeoutMs": 600000,
+        "writable": true
+      },
+      "session": {
+        "fresh": true,
+        "id": ""
+      },
+      "target": {
+        "is": "<target#2>",
+        "backend": "host",
+        "engine": "codex",
+        "artifactDir": ""
+      }
+    }
+  },
+  "codex to claude, host, Lean": {
+    "primary": {
+      "artifactDir": null,
+      "claudeOauthToken": "",
+      "cwd": "<text#1>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "on",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": true
+      },
+      "principal": {
+        "id": "U_ATTEMPT_8",
+        "kind": "user"
+      },
+      "prompt": "<text#2>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": null,
+        "attachments": [],
+        "autoApprove": true,
+        "browserNamespace": "cg-slack-attempt-8",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "<scratch>/claude-home/.claude",
+        "claudeHome": "<scratch>",
+        "claudeOauthToken": "",
+        "claudePluginDirs": [
+          "<text#3>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "",
+        "clean": false,
+        "codexStateDir": "<scratch>/codex-home",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": true,
+        "effort": "medium",
+        "forkSourceSessionId": "",
+        "gatewayCapability": "<text#4>",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#5>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "",
+        "mcpConfigFingerprint": "<text#6>",
+        "mcpConfigJson": "<text#7>",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#3>",
+        "permissionPromptTool": "",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-8::7708.010",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#8>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#1>",
+          "backend": "host",
+          "engine": "codex",
+          "artifactDir": ""
+        },
+        "timeoutMs": 600000,
+        "writable": true
+      },
+      "session": {
+        "fresh": true,
+        "id": "<uuid#1>"
+      },
+      "target": {
+        "is": "<target#1>",
+        "backend": "host",
+        "engine": "codex",
+        "artifactDir": ""
+      }
+    },
+    "fallback": {
+      "artifactDir": null,
+      "claudeOauthToken": "",
+      "cwd": "<text#1>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "on",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": true
+      },
+      "principal": {
+        "id": "U_ATTEMPT_8",
+        "kind": "user"
+      },
+      "prompt": "<text#9>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": null,
+        "attachments": [],
+        "autoApprove": true,
+        "browserNamespace": "cg-slack-attempt-8",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "<scratch>/claude-home/.claude",
+        "claudeHome": "<scratch>",
+        "claudeOauthToken": "",
+        "claudePluginDirs": [
+          "<text#3>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "",
+        "clean": false,
+        "codexStateDir": "<scratch>/codex-home",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": true,
+        "effort": "high",
+        "gatewayCapability": "<text#10>",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#11>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "<text#12>",
+        "mcpConfigFingerprint": "<text#13>",
+        "mcpConfigJson": "<text#14>",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#4>",
+        "permissionPromptTool": "",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-8::7708.010::claude-fallback",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#8>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#2>",
+          "backend": "host",
+          "engine": "claude",
+          "artifactDir": ""
+        },
+        "timeoutMs": 600000,
+        "writable": true
+      },
+      "session": {
+        "fresh": true,
+        "id": ""
+      },
+      "target": {
+        "is": "<target#2>",
+        "backend": "host",
+        "engine": "claude",
+        "artifactDir": ""
+      }
+    }
+  },
+  "claude answers, container": {
+    "primary": {
+      "artifactDir": "<text#1>",
+      "claudeOauthToken": "sk-ant-oat01-test-suite",
+      "cwd": "<text#2>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "off",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": false
+      },
+      "principal": {
+        "id": "U_ATTEMPT_9",
+        "kind": "user"
+      },
+      "prompt": "<text#3>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": "<text#1>",
+        "attachments": [],
+        "autoApprove": false,
+        "browserNamespace": "cg-slack-attempt-9",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "/home/agent/.claude",
+        "claudeHome": "/home/agent",
+        "claudeOauthToken": "sk-ant-oat01-test-suite",
+        "claudePluginDirs": [
+          "<text#4>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "operator|<scratch>/claude-home/.claude/.credentials.json|<time>",
+        "clean": false,
+        "codexStateDir": "",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": false,
+        "effort": "high",
+        "forkSourceSessionId": "",
+        "gatewayCapability": "<text#5>",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#6>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "<text#7>",
+        "mcpConfigFingerprint": "<text#8>",
+        "mcpConfigJson": "<text#9>",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#3>",
+        "permissionPromptTool": "mcp__gateway__permission_prompt",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-9::7709.010",
+        "preferCold": true,
+        "progressReport": false,
+        "settingsFile": "<text#10>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#1>",
+          "backend": "container",
+          "engine": "claude",
+          "artifactDir": "<text#1>"
+        },
+        "timeoutMs": 600000,
+        "writable": false
+      },
+      "session": {
+        "fresh": true,
+        "id": "<uuid#2>"
+      },
+      "target": {
+        "is": "<target#1>",
+        "backend": "container",
+        "engine": "claude",
+        "artifactDir": "<text#1>"
+      }
+    }
+  },
+  "codex answers, host, Lean": {
+    "primary": {
+      "artifactDir": null,
+      "claudeOauthToken": "",
+      "cwd": "<text#1>",
+      "origin": "slack_foreground",
+      "policy": {
+        "bypass": false,
+        "network": {
+          "mode": "on",
+          "supported": true
+        },
+        "reason": "",
+        "supported": true,
+        "writable": true
+      },
+      "principal": {
+        "id": "U_ATTEMPT_10",
+        "kind": "user"
+      },
+      "prompt": "<text#2>",
+      "runtime": {
+        "allowedMcps": [],
+        "artifactDir": null,
+        "attachments": [],
+        "autoApprove": true,
+        "browserNamespace": "cg-slack-attempt-10",
+        "channelEnv": {},
+        "channelEnvFingerprint": "",
+        "claudeConfigDir": "<scratch>/claude-home/.claude",
+        "claudeHome": "<scratch>",
+        "claudeOauthToken": "",
+        "claudePluginDirs": [
+          "<text#3>"
+        ],
+        "claudePluginEphemeral": false,
+        "claudeTokenFingerprint": "",
+        "clean": false,
+        "codexStateDir": "<scratch>/codex-home",
+        "composioEndpoint": null,
+        "composioToken": "",
+        "composioUserEndpoint": null,
+        "composioUserToken": "",
+        "customMcps": {},
+        "dangerouslySkip": true,
+        "effort": "medium",
+        "forkSourceSessionId": "",
+        "gatewayCapability": "<text#4>",
+        "gatewayFsRoot": "<scratch>",
+        "gatewayWorkspaceRoot": "<scratch>",
+        "grantFingerprint": "{\"allowedMcps\":[],\"userSkills\":[]}",
+        "instructionFile": "<text#5>",
+        "keepAliveMs": 0,
+        "makeToolboxKey": "",
+        "makeToolboxUrl": "",
+        "managedMcpServers": [],
+        "maxSilenceMs": 1800000,
+        "mcpConfigFile": "",
+        "mcpConfigFingerprint": "<text#6>",
+        "mcpConfigJson": "<text#7>",
+        "model": "",
+        "onDelta": "<function#1>",
+        "onEvent": "<function#2>",
+        "onSessionResolved": "<function#3>",
+        "permissionPromptTool": "",
+        "personalSkillCatalog": [],
+        "pluginMcpServers": [],
+        "pluginRuntime": {
+          "claude": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "claude-bedrock": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-channel": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "codex-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          },
+          "qwen-eu": {
+            "dirs": [],
+            "servers": [],
+            "skills": []
+          }
+        },
+        "poolKey": "attempt-10::7710.010",
+        "preferCold": false,
+        "progressReport": false,
+        "settingsFile": "<text#8>",
+        "signal": "<signal#1>",
+        "strictMcp": true,
+        "target": {
+          "is": "<target#1>",
+          "backend": "host",
+          "engine": "codex",
+          "artifactDir": ""
+        },
+        "timeoutMs": 600000,
+        "writable": true
+      },
+      "session": {
+        "fresh": true,
+        "id": "<uuid#1>"
+      },
+      "target": {
+        "is": "<target#1>",
+        "backend": "host",
+        "engine": "codex",
+        "artifactDir": ""
+      }
+    }
+  }
+}

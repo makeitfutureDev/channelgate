@@ -20,9 +20,7 @@ import { modeLabel, isAuthorized, canManage, modeSettingsPatch } from "../gatewa
 import { ApiTokenError, conversationTokensFor, createApiToken, curlExample, revokeConversationToken } from "../gateway/api-tokens.js";
 // Re-exported: the authorization contract moved to gateway/modes.js (beside canManage).
 export { isAuthorized };
-import { requestApproval, handleApprovalClick, handleApprovalCommentSubmit, APPROVAL_ACTIONS, setApprovalClient } from "./approvals.js";
-// Re-exported for existing importers (web/app.js, tests) — moved to slack/approvals.js.
-export { requestApproval };
+import { handleApprovalClick, handleApprovalCommentSubmit, APPROVAL_ACTIONS, setApprovalClient } from "./approvals.js";
 import { MODEL_WIZARD_SCOPE_CHANNEL_ACTION, MODEL_WIZARD_SCOPE_THREAD_ACTION, MODEL_WIZARD_ENGINE_CLAUDE_ACTION, MODEL_WIZARD_ENGINE_CODEX_ACTION, MODEL_WIZARD_ENGINE_RESET_ACTION, MODEL_WIZARD_BACK_ACTION_PATTERN, MODEL_WIZARD_LICENSE_ACTION_PATTERN, MODEL_WIZARD_ALSO_ACTION, MODEL_WIZARD_LICENSE_DONE_ACTION, MODEL_PICKER_ACTION_PATTERN, EFFORT_PICKER_ACTION_PATTERN, ENGINE_PICKER_ACTION, modelWizardText, modelWizardScopeBlocks, handleModelWizard, modelOptionsForEngine } from "./model-wizard.js";
 // Re-exported for existing importers (tests) — moved to slack/model-wizard.js.
 export { modelOptionsForEngine };
@@ -57,8 +55,10 @@ import { harnessChoices, licenseChoices, namedSelection, nextLicenseSelection, s
 import { persistedSelectionForEngine, selectionFieldForEngine } from "../gateway/mcp-discovery.js";
 import { channelCodexLoginStatus } from "../gateway/channel-codex-login.js";
 import { resolveMakeToolboxUpdate } from "../gateway/make-toolbox.js";
+import { assertCanManageChannelConnections, canManageChannelConnections } from "../gateway/channel-connections.ts";
 import { channelVpnConfigured, getChannelVpnStatus, setChannelVpnEnabled, unconfiguredChannelVpnStatus } from "../gateway/channel-vpn-control.js";
-import { logChannelPolicyChange } from "../config/channel-audit.js";
+import { changeChannelSettings } from "../config/channel-settings-service.ts";
+import { manageAccessOf } from "../config/channel-settings.ts";
 import { settingsComposioCache } from "./composio-inventory-cache.js";
 import { COMPOSIO_INVENTORY_ACTION_ID } from "./composio-inventory-view.js";
 
@@ -917,6 +917,10 @@ function assertSettingsFormAllowed(key, { meta, clicker, userIsAdmin, userIsAppr
   if (!["c", "o", "p"].includes(scope)) throw new Error("This form expired. Open Settings again.");
   if (scope === "o" && !userIsAdmin) throw new Error("Only admins change organization variables.");
   if (scope === "c" && (kind === "cm" || kind === "cm-add")) assertCustomMcpManager(meta, { authorId: clicker, isAdminUser: userIsAdmin, isApprovedUser: userIsApproved });
+  // The conversation's shared Composio account and Make toolbox act for every run here, so
+  // setting, replacing or removing one is a manager's call (gateway/channel-connections.ts). A
+  // person's own account (scope p) stays theirs.
+  if (scope === "c" && (kind === "composio" || kind === "make")) assertCanManageChannelConnections(meta, { authorId: clicker, isAdminUser: userIsAdmin, isApprovedUser: userIsApproved });
   // An email account connected here reads and sends mail for every run, so it is a manager's call.
   if (scope === "c" && isEmailForm(kind) && !canManage(meta, { authorId: clicker, isAdminUser: userIsAdmin, isApprovedUser: userIsApproved })) {
     throw new Error("Only this channel's managers or an admin can change its email accounts.");
@@ -1398,6 +1402,9 @@ export function channelSettingsEditOptions(meta, userIsAdmin, { authorId = "", i
     canEnableAdmin: Boolean(userIsAdmin),
     canApproveHarnesses: Boolean(userIsAdmin && getLicenseStatus().features.channelHarnessPolicy),
     canEditSecrets: true,
+    // The shared Composio account and the Make toolbox: managers, an admin, or a direct message's
+    // owner (gateway/channel-connections.ts). The handlers ask the same rule again before writing.
+    canManageConnections: canManageChannelConnections(meta, { authorId, isAdminUser: userIsAdmin, isApprovedUser }),
     // Reaches every conversation, so admin-only even for someone who may edit this channel's own.
     canEditOrgSecrets: Boolean(userIsAdmin),
     canManageCloudMcp: Boolean(userIsAdmin),
@@ -1638,22 +1645,11 @@ async function cloudManagerItems(meta, engine) {
 // Rows are computed on the EFFECTIVE record: a template-managed DM loads its template's skills.
 const skillManagerItems = (meta, opts) => channelSkillRows(meta ? effectiveMeta(meta) : meta, opts);
 
+// The audited write is the shared one (config/channel-settings-service.ts); this door adds its own
+// expired-view message and the folder re-provisioning.
 async function patchAuditedChannelSettings(entry, actor, patch) {
-  let before = null;
-  const after = await patchChannelMeta(entry.slug, (current) => {
-    if (!current) return null;
-    before = current;
-    return typeof patch === "function" ? patch(current) : patch;
-  });
+  const after = await changeChannelSettings({ channelId: entry.channelId, slug: entry.slug, actor, source: "slack-settings", patch });
   if (!after) throw new Error("This channel settings view expired. Open it again from a recent reply.");
-  await logChannelPolicyChange({
-    channelId: entry.channelId,
-    slug: entry.slug,
-    actor,
-    before,
-    after,
-    source: "slack-settings",
-  });
   await ensureChannelFolder(entry.slug, effectiveMeta(after));
   return after;
 }
@@ -2465,7 +2461,7 @@ async function connectAndWire(app) {
         if (!/^[UW][A-Z0-9]+$/.test(memberId)) throw new Error("This member row expired. Open Settings again.");
         const picked = new Set((action?.selected_options || []).map((entry) => entry.value));
         const [memberIsAdmin, memberIsApproved] = await Promise.all([isAdmin(memberId), isApproved(memberId)]);
-        const named = (meta.manageAccess || "admins") === "custom";
+        const named = manageAccessOf(meta) === "custom";
         const form = memberAccessForm(meta, memberId, { use: picked.has("use"), ...(named ? { manage: picked.has("manage") } : {}) }, { isAdminUser: memberIsAdmin, isApprovedUser: memberIsApproved });
         const saved = await saveAccessSettings(client, state, clicker, form);
         await updateCurrent(await settingsRootView(saved.entry, saved.saved, { ...state, tab: "access" }, saved.userIsAdmin, {
@@ -2649,6 +2645,12 @@ async function connectAndWire(app) {
         return;
       }
 
+      // The pre-form connections editor and its clear buttons are no longer rendered; a view left
+      // open from before still reaches them, so they ask the same rule as the inline forms.
+      if ([CHANNEL_SETTINGS_CONNECTIONS_EDIT_ACTION_ID, CHANNEL_SETTINGS_CLEAR_COMPOSIO_ACTION_ID, CHANNEL_SETTINGS_CLEAR_MAKE_ACTION_ID].includes(actionId)) {
+        assertCanManageChannelConnections(meta, { authorId: clicker, isAdminUser: userIsAdmin, isApprovedUser: userIsApproved });
+      }
+
       if (actionId === CHANNEL_SETTINGS_CONNECTIONS_EDIT_ACTION_ID) {
         await client.views.push({
           trigger_id: requireTrigger(),
@@ -2823,9 +2825,10 @@ async function connectAndWire(app) {
       return;
     }
     try {
-      const { entry, meta, userIsAdmin } = await channelSettingsContext(client, {
+      const { entry, meta, userIsAdmin, userIsApproved } = await channelSettingsContext(client, {
         channelId: state.channelId, userId: clicker, expectedSlug: state.slug, verifyMembership: true,
       });
+      assertCanManageChannelConnections(meta, { authorId: clicker, isAdminUser: userIsAdmin, isApprovedUser: userIsApproved });
       const resolved = connectionSettingsPatch(meta, form);
       if (Object.keys(resolved.errors).length) {
         await ack({ response_action: "errors", errors: resolved.errors });

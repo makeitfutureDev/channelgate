@@ -1,14 +1,16 @@
 import { renderInboundMentions, type MentionDirectory } from "./inbound-mentions.ts";
-import { currentInboundRequestId, deliverTurnAnswer } from "../gateway/turn-answer.ts";
+import { currentInboundRequestId, currentInboundRerun, deliverTurnAnswer, markInboundTurnStarted, settleInboundTurn } from "../gateway/turn-answer.ts";
+import { isForceStopping } from "../gateway/shutdown.js";
 import { turnReplyCallbacks } from "../gateway/turn-replies.ts";
 import { runAdmissionRefusalKind } from "../gateway/run-admission-result.js";
 import { recordPlatformThreadMessage, recordPlatformThreadOutcome } from "../gateway/platform-threads.js";
 import { footerText } from "../gateway/reply-stats.js";
 import { createUsageBank } from "../gateway/usage.js";
 import { saveInboundAttachments } from "./attachments.js";
+import { attachmentNote } from "../gateway/attachment-note.ts";
 import path from "node:path";
 import { removeRegularFileWithin } from "../gateway/safe-fs.js";
-import { hydrateFreshThread, threadContextFetcher } from "./thread-hydration.js";
+import { hydrateFreshThread, threadContextFetcher, threadExcerpt } from "./thread-hydration.js";
 import { voiceTranscriptReplies } from "../gateway/voice-transcript-replies.js";
 import { createConversationProgress } from "./conversation-progress.js";
 import { hasVoiceAttachments, type prepareVoiceAttachments } from "./voice.js";
@@ -19,21 +21,32 @@ import { effectiveWorkDir } from "../gateway/folders.js";
 import { handledMessage, type MessageTurn } from "../gateway/message-flow.ts";
 import type { makeInbound } from "./inbound.js";
 import type { createConversationControls } from "./conversation-controls.js";
-import { armSessionLoop, recordSessionContext } from "./session-controls.ts";
+import { armSessionLoop } from "./session-controls.ts";
+import { recordSessionContext } from "../gateway/session-context.ts";
 import { recordPlatformFollowupAnswer } from "../gateway/platform-followups.ts";
 import { noteBotReply } from "../gateway/nudges.js";
+import { diagnoseTurnRunError, logRunDone, logRunError, logRunStart, queueTurnMemoryReview } from "../gateway/turn-hooks.ts";
+import { isMemorySaveTool } from "../gateway/channel-memory.js";
+import { isCodeChannelMeta } from "../gateway/code-channels.js";
+import { getThreadClean } from "../gateway/thread-engine.js";
+import { requireForegroundOrigin, type AutomatedOrigin } from "../gateway/origins.ts";
+import type { TurnRequest } from "../gateway/turn-request.ts";
+import { harnessSwitchAsk, harnessSwitchChoices, offerHarnessSwitch, type HarnessSwitchAsk } from "./harness-switch-choice.ts";
+import type { TurnEvent } from "../engines/events.ts";
 
 type Message = ReturnType<typeof makeInbound>;
 type Posted = { messageId: string; threadKey?: string; conversationId?: string };
-type Answer = { content?: string; engine?: string; cwd?: string; engineError?: unknown; isError?: boolean; error?: unknown; loopWakeup?: unknown };
+type Answer = { content?: string; engine?: string; cwd?: string; engineError?: unknown; isError?: boolean; error?: unknown; loopWakeup?: unknown; costUSD?: unknown; durationMs?: unknown };
 type VoicePrompt = Awaited<ReturnType<typeof prepareVoiceAttachments>>;
-type Prepared = { voicePrompt: VoicePrompt; skipped: string[]; threadContext: string };
+type Prepared = { voicePrompt: VoicePrompt; skipped: string[]; threadContext: string; filesNote: string; savedMemory: () => boolean; noteEvent: (event: TurnEvent) => void };
 type Outcome = { result: Answer } | { skipped: string } | { error: unknown };
 type Lane = { signal: AbortSignal; progress: ReturnType<typeof createConversationProgress>; placeholder: Posted | null };
 type Turn = MessageTurn<undefined, Lane, Prepared, Answer, Outcome>;
 type Connector = {
   post: (payload: { conversationId: string; threadKey: string; text: string; signal: AbortSignal }) => Promise<Posted>;
+  edit?: (payload: { conversationId: string; messageId: string; text: string }) => Promise<unknown>;
   directory?: (conversationId: string) => Promise<MentionDirectory>;
+  remove?: (payload: { conversationId: string; messageId: string }) => Promise<unknown>;
   workingText?: string;
   deliveryIdentity?: string;
   platform: string;
@@ -48,18 +61,35 @@ type TurnOptions = {
   sessionKey: string;
   controls: Pick<ReturnType<typeof createConversationControls>, "execute">;
   log: Console;
-  run: (args: Record<string, unknown>) => Promise<Answer>;
+  run: (args: TurnRequest) => Promise<Answer>;
   voice: typeof prepareVoiceAttachments;
   // A native fork copies `sourceSessionId`; a fork onto another license or harness has none and
   // starts a fresh session from `replayContext`, the framed source-thread history.
   fork?: { sourceSessionId: string; onSourceForked?: () => void; fallbackContext?: (() => Promise<string>) | null; replayContext?: string };
   // A turn the daemon started for a known person from a provider event (ingest.js validates the origin).
-  automation?: { origin: string } | null;
+  automation?: { origin: AutomatedOrigin } | null;
   onWorking?: (posted: Posted) => void;
+  // The working message of the run a restart interrupted, where the transport remembered it.
+  interruptedWorking?: { messageId?: string; conversationId?: string } | null;
   rememberReply: (posted: Posted) => void;
   replyMenu: (result?: Answer) => object | null;
   reply: (text: string) => Promise<unknown>;
+  // Tests replace the background memory review's queue (gateway/memory-review.js).
+  queueMemoryReview?: ((args: Record<string, unknown>) => unknown) | null;
+  // Tests replace the self-diagnosis of a failed run (gateway/diagnosis.js).
+  diagnoseRunError?: ((args: Record<string, unknown>) => unknown) | null;
+  // The surface's "ask before switching harness" card (harness-switch-choice.ts), set only when
+  // the admin setting says to ask and this surface can take the click. With it the run is told to
+  // hand a switch of harness back instead of making it; without it failover stays automatic.
+  askHarnessSwitch?: ((card: { message: Message; choiceId: string; ask: HarnessSwitchAsk; text: string; buttons: { action: string; label: string }[] }) => Promise<unknown>) | null;
+  // The transport's replay of this message, kept with the waiting card (ingest.js `replay`).
+  harnessReplay?: unknown;
+  // The submitted question form this turn carries the answers of (ingest.js `questionAnswer`).
+  questionSubmissionId?: string;
 };
+const earlierMessages = threadExcerpt as (options: { connector: Connector; message: Message; log: Console }) => Promise<string>;
+// Slack's wording for the same moment (gateway/active-runs.js).
+const RERUN_TEXT = "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…";
 const STEERED_TEXT = "↪️ Interrupted to answer your newer message, which runs next in this session.";
 const detail = (error: unknown) => String(error && typeof error === "object" && "message" in error ? error.message || error : error);
 
@@ -76,18 +106,44 @@ export function turnTaskKind(automation: { origin: string } | null | undefined, 
 // Teams and Google Chat share queue controls, attachment preparation and editable final replies.
 export function conversationTurn({
   connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
-  onWorking, rememberReply, replyMenu, reply,
+  onWorking, interruptedWorking = null, rememberReply, replyMenu, reply, queueMemoryReview, diagnoseRunError, askHarnessSwitch = null, harnessReplay = null,
+  questionSubmissionId = "",
 }: TurnOptions): Turn {
   const bankUsage = createUsageBank();
-  const origin = automation ? automation.origin : `${adapter.id}_foreground`;
+  const origin = automation ? automation.origin : requireForegroundOrigin(adapter.id);
+  // What the run audit events of this turn are filed under (gateway/turn-hooks.ts).
+  const identity = { channelId: message.conversationId, authorId: message.userId, slug: entry.slug };
   function noteWorking(placeholder: Posted) {
     try { onWorking?.(placeholder); }
     catch (error) { log.warn?.(`[${adapter.id}] working message not recorded: ${detail(error)}`); }
   }
   // What a delivered answer starts, on every surface this turn serves. A stopped, steered,
   // deferred or duplicate answer reaches none of it.
-  async function afterDelivered(result: Answer) {
+  async function afterDelivered(result: Answer, { voicePrompt, savedMemory }: Prepared) {
     recordSessionContext(message.conversationId, sessionKey, result);
+    await logRunDone(identity, result);
+    // Background memory review, as on Slack: a reviewer pass that saves what the model did not.
+    // Fire-and-forget. Nobody typed an automated turn, so it teaches the channel nothing to keep.
+    if (!automation) {
+      try {
+        const userText = String(voicePrompt.text || "");
+        queueTurnMemoryReview({
+          ...identity,
+          client: connector,
+          threadKey: sessionKey,
+          // The notice lands where the answer did; a session root is not always a reply address.
+          noticeThreadKey: message.threadKey || "",
+          meta,
+          threadClean: Boolean(await getThreadClean(entry.slug, sessionKey)),
+          codeChannel: isCodeChannelMeta(meta),
+          replyThreadKey: message.threadKey || "",
+          userText,
+          savedInTurn: savedMemory(),
+          // The thread's earlier messages where the connector can read them, then this exchange.
+          fetchTranscript: async () => `${await earlierMessages({ connector, message, log })}${message.userName || "User"}: ${userText}\n\nAssistant:\n${result.content || ""}`,
+        }, queueMemoryReview);
+      } catch (error) { log.warn?.(`[${adapter.id}] memory review not queued: ${detail(error)}`); }
+    }
     // Native `/loop`: the harness paced itself with ScheduleWakeup/CronCreate, whose timers died
     // with this turn. Adopt that decision durably for THIS session (or clear its loop when the
     // model stopped).
@@ -101,7 +157,28 @@ export function conversationTurn({
   }
   return {
     withQueue(_before, start) {
-      return controls.execute({ message, sessionKey, requestId: currentInboundRequestId(), origin, queued: reply, work: async (signal: AbortSignal) => {
+      // The one re-run of a turn a restart interrupted (durable-inbox.js) says so in the thread,
+      // above a new working message: the old one was left behind by the process that died, and
+      // becomes the notice where the transport remembered it instead of spinning forever.
+      const rerun = currentInboundRerun();
+      // A daemon killed while this request's harness-switch card was being posted left the row
+      // running, so it is re-run here; a card that did get out must not run it a second time.
+      if (rerun) harnessSwitchChoices.discardRequest(currentInboundRequestId());
+      markInboundTurnStarted();
+      return controls.execute({ message, sessionKey, requestId: currentInboundRequestId(), origin, queued: reply, recovery: rerun, work: async (signal: AbortSignal) => {
+        if (rerun) {
+          let told = false;
+          if (interruptedWorking?.messageId && connector.edit) {
+            try {
+              await connector.edit({ conversationId: interruptedWorking.conversationId || message.rawConversationId, messageId: interruptedWorking.messageId, text: RERUN_TEXT });
+              told = true;
+            } catch { /* the old working message may be gone: post the notice instead */ }
+          }
+          if (!told) {
+            try { await connector.post({ conversationId: message.rawConversationId, threadKey: message.threadKey, text: RERUN_TEXT, signal }); }
+            catch (err) { log.warn?.(`[${adapter.id}] restart notice failed: ${detail(err)}`); }
+          }
+        }
         // Remember the editable working message so the final answer or restart recovery can replace it.
         let placeholder = null;
         try {
@@ -180,15 +257,26 @@ export function conversationTurn({
       const threadContext = typeof fork?.replayContext === "string" ? fork.replayContext
         : await hydrateFreshThread({ connector, message, slug: entry.slug, sessionKey, log });
       signal.throwIfAborted();
-      return { voicePrompt, skipped: saved.skipped, threadContext };
+      await logRunStart(identity, { files: saved.paths.length });
+      // A turn in which the model saved memory itself needs no reviewer pass.
+      let memorySaves = 0;
+      const noteEvent = (event: TurnEvent) => {
+        if (event?.kind === "tool_use" && isMemorySaveTool(event.name)) memorySaves += 1;
+      };
+      // Name the saved files for the engine, exactly as Slack and the run API do (transcribed audio
+      // is withheld: its transcript is already in the prompt). Without this only Codex learned of
+      // an image (its native -i flag) and no engine learned of any other file.
+      const kept = new Set(voicePrompt.paths);
+      const filesNote = attachmentNote(saved.files.filter((file) => kept.has(file.path)));
+      return { voicePrompt, skipped: saved.skipped, threadContext, filesNote, savedMemory: () => memorySaves > 0, noteEvent };
     },
 
-    run({ voicePrompt, threadContext }, { signal, progress }) {
+    run({ voicePrompt, threadContext, filesNote, noteEvent }, { signal, progress }) {
       signal.throwIfAborted();
       return run({
         channelId: message.conversationId,
         authorId: message.userId,
-        text: threadContext + voicePrompt.text,
+        text: threadContext + voicePrompt.text + filesNote,
         // A session healed, switched or failed over mid-turn replays the thread the same way,
         // unless this turn already carries it.
         getFallbackContext: threadContext ? null : threadContextFetcher({ connector, message, log }),
@@ -201,8 +289,12 @@ export function conversationTurn({
         } : {}),
         attachments: voicePrompt.paths,
         signal,
-        ...turnReplyCallbacks(signal, { onDelta: progress.activity, onEvent: progress.event, onRuntimeResolved: progress.runtime }),
+        ...turnReplyCallbacks(signal, { onDelta: progress.activity, onEvent: (event) => { noteEvent(event); return progress.event(event); }, onRuntimeResolved: progress.runtime }),
         progressReport: false,
+        ...(askHarnessSwitch ? { fallbackPolicy: "ask" } : {}),
+        // A submitted question form's answers: the run re-checks that they are this author's,
+        // for this session (gateway/run.js).
+        ...(questionSubmissionId ? { questionSubmissionId } : {}),
         // Permission escalation is bound to the authenticated surface.
         origin,
         // Nobody typed an automated turn's text: its author's rank and personal scope never apply.
@@ -211,14 +303,48 @@ export function conversationTurn({
     },
 
     async onRunError(err, { signal, progress, placeholder }) {
+      // The final sweep of a daemon exit ended this turn. Its durable row decides what the next
+      // start does with it; a transient shutdown error is not an answer, and neither is a
+      // harness-switch card for a failure the exit caused: this branch comes before the ask.
+      if (isForceStopping() && !signal.aborted) { await progress.stop(); throw err; }
       try { recordPlatformThreadOutcome(message.conversationId, sessionKey, { status: signal.aborted ? "idle" : "error" }); } catch { /* Activity cannot replace the answer */ }
       log.error?.(`[${adapter.id}] run failed in ${entry.slug}: ${detail(err)}`);
       await progress.stop();
+      // A replay-safe provider failure the run left to the PERSON: the thread gets the choice card
+      // instead of the error line. Nothing ran for the message; a click runs it again.
+      const ask = signal.aborted ? null : harnessSwitchAsk(err);
+      if (ask && askHarnessSwitch) {
+        try {
+          await offerHarnessSwitch({ platform: adapter.id, message, sessionKey, slug: entry.slug, ask, replay: harnessReplay, error: err,
+            // A turn that ends on the card is finished, not interrupted: its durable row closes
+            // the moment the card is up, so a restart leaves the card waiting and re-runs nothing.
+            notice: async card => { const posted = await askHarnessSwitch({ message, ...card }); settleInboundTurn(); return posted; } });
+          // The card is the answer now; the working line must not sit beside it.
+          if (placeholder?.messageId) {
+            const cleared = await connector.remove?.({ conversationId: placeholder.conversationId || message.rawConversationId, messageId: placeholder.messageId })
+              .then(() => true, () => false);
+            if (!cleared) await deliver(connector, message, placeholder, "Waiting for your choice below.", rememberReply).catch(() => {});
+          }
+          return { skipped: "harness-switch-ask" };
+        } catch (error) {
+          // The question could not be asked: the failure is shown as it always was.
+          log.warn?.(`[${adapter.id}] harness choice could not be posted: ${detail(error)}`);
+        }
+      }
+      // A stop or a steer is not a failure: only an error the person is shown is audited as one.
+      if (!signal.aborted) await logRunError(identity, err);
       await deliver(connector, message, placeholder, wasSteered(signal) ? STEERED_TEXT : signal.aborted ? "Stopped." : `⚠️ ${detail(err)}`, rememberReply, "", replyMenu());
+      // Self-diagnosis, as on Slack: a failure the person was shown may open a root-cause thread
+      // in the admin-configured dev channel. Fire-and-forget; the module rate-limits itself and
+      // refuses recursion. Nobody typed an automated turn, so its failure never authors a run.
+      if (!signal.aborted && !automation) {
+        diagnoseTurnRunError({ ...identity, client: connector, err, threadKey: sessionKey }, diagnoseRunError);
+      }
       return wasSteered(signal) ? { skipped: "steered" } : { error: err };
     },
 
-    async deliver(result, { voicePrompt, skipped }, { signal, progress, placeholder }) {
+    async deliver(result, prepared, { signal, progress, placeholder }) {
+      const { voicePrompt, skipped } = prepared;
       try { recordPlatformThreadOutcome(message.conversationId, sessionKey, { status: runAdmissionRefusalKind(result) || result?.engineError || result?.isError || result?.error ? "error" : "idle" }); } catch { /* best effort */ }
       let text = String(result.content || "").trim() || "_(no output)_";
       if (voicePrompt.failureNotice) text += `\n\n${voicePrompt.failureNotice}`;
@@ -244,7 +370,7 @@ export function conversationTurn({
         await deliver(connector, message, placeholder, steered ? STEERED_TEXT : "Stopped.", rememberReply, "", replyMenu());
         return { skipped: steered ? "steered" : "cancelled" };
       }
-      if (outcome === "delivered") await afterDelivered(result);
+      if (outcome === "delivered") await afterDelivered(result, prepared);
       return { result };
     },
   };

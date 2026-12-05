@@ -6,8 +6,13 @@
 // Listing shows the caller their own tokens; a channel manager or an admin sees every token of
 // the conversation. Revoking follows the same rule. The value is returned exactly once, inside
 // this tool result, and is never logged, stored or echoed again — not even its tail.
+//
+// Creating is bound to a person's own foreground turn and announced in the thread
+// (src/gateway/credential-tools.ts): a schedule, a background agent or an API run carries a
+// verified author too, but nobody is watching it, and the token would outlive it.
 import { z } from "zod";
 import { ApiTokenError, conversationTokensFor, createApiToken, curlExample, getApiToken, revokeConversationToken } from "../../gateway/api-tokens.js";
+import { announceCredential, credentialOriginRefusal, CREDENTIAL_NOTICE_MISSING } from "../../gateway/credential-tools.ts";
 import { getSettings } from "../../config/settings.js";
 import { logEvent } from "../../util/logger.js";
 
@@ -32,11 +37,13 @@ export function register(server, ctx) {
       description:
         "Create a personal HTTP run API token for THIS conversation. Runs started with it act as YOU " +
         "(your current role, your authorization here, your personal connections), are bound to this " +
-        "conversation, and stop working when you revoke the token or lose access. The value is shown ONCE.",
+        "conversation, and stop working when you revoke the token or lose access. The value is shown ONCE. " +
+        "Works only in a turn the person started by writing here (never from a schedule, a background agent, " +
+        "a loop or an API run), and the gateway announces every new token in the thread.",
       inputSchema: { name: z.string().describe("A short label, e.g. 'Make.com invoice flow'") },
     },
     async ({ name }) => {
-      const refusal = await personOnly();
+      const refusal = (await personOnly()) || credentialOriginRefusal(ctx);
       if (refusal) return text(refusal);
       let minted;
       try {
@@ -45,13 +52,15 @@ export function register(server, ctx) {
         return text(`Could not create the token: ${e.message}`);
       }
       await logEvent("api_token_created", { channel: channelId, slug, id: minted.record.id, name: minted.record.name, author: createdBy });
+      const announced = await announceCredential(ctx, { kind: "api_token", name: minted.record.name, id: minted.record.id });
       const base = String(getSettings().publicUrl || "").trim();
       return text(
         `✅ Token \`${minted.record.name}\` (#${minted.record.id}) created for this conversation, acting as <@${createdBy}>.\n\n` +
         `Copy it now — it is shown only this once and the gateway keeps no copy:\n\`${minted.token}\`\n\n` +
         "Example:\n```\n" + curlExample(base, minted.token) + "\n```\n" +
         "Runs it starts are posted in this channel as threads. Revoke it any time with `revoke_api_token`." +
-        (base ? "" : "\n(No public URL is configured in Settings; replace <your-gateway> with the gateway's address.)"),
+        (base ? "" : "\n(No public URL is configured in Settings; replace <your-gateway> with the gateway's address.)") +
+        (announced ? "" : CREDENTIAL_NOTICE_MISSING),
       );
     },
   );

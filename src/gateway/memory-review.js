@@ -39,6 +39,7 @@ import { memoryEnabled, readMemorySnapshot, isMemorySaveTool, MEM_DIR, MEMORY_SE
 import { recordUsage } from "./usage.js";
 import { logEvent } from "../util/logger.js";
 import { postNotice } from "../platforms/notify.js";
+import { platformOr } from "../platforms/registry.js";
 import { allowedFsRoot } from "../web/security.js";
 import { permissionBypassNote } from "./runtime-access.js";
 
@@ -107,14 +108,14 @@ export function resetMemoryReviewState() {
   chain = Promise.resolve();
 }
 
-export function buildMemoryReviewPrompt({ snapshot, transcript, channelName = "" }) {
+export function buildMemoryReviewPrompt({ snapshot, transcript, channelName = "", platformLabel = "Slack" }) {
   const index = snapshot?.index?.trim() ? snapshot.index.trim() : "(empty — nothing saved yet)";
   const topics = snapshot?.topics?.length ? snapshot.topics.map((t) => `${MEM_DIR}/${t}.md`).join(", ") : "(none)";
   const usage = snapshot?.usage ? `${snapshot.usage.used} chars; uncapped storage` : "uncapped storage";
   let body = String(transcript || "").trim();
   if (body.length > TRANSCRIPT_MAX_CHARS) body = `…(earlier messages omitted)\n${body.slice(-TRANSCRIPT_MAX_CHARS)}`;
   return (
-    `You are the channel-memory reviewer for the Slack conversation "${channelName}". A conversation just finished. ` +
+    `You are the channel-memory reviewer for the ${platformLabel} conversation "${channelName}". A conversation just finished. ` +
     `Decide whether it revealed anything DURABLE that future sessions in this channel must know, and if so save it with the ` +
     `update_channel_memory tool in ONE batched call (operations array). Then reply with exactly one line: "Saved: <what, briefly>" or "Nothing to save."\n\n` +
     `Current memory index (${usage}):\n${index}\n\nTopic files: ${topics}\n\n` +
@@ -189,6 +190,9 @@ async function resolveReviewLogin({ candidates, target, channelId, slug }) {
 
 export async function runMemoryReview({
   client = null, channelId, slug, threadKey, authorId, meta = {}, fetchTranscript = null, reason = "",
+  // Where the "Memory updated" notice goes when the session key is not a native reply address
+  // (a flat chat's session root on Teams or Google Chat). Slack's thread key is both.
+  noticeThreadKey = threadKey,
   // The reviewer outlives the turn that queued it, so it resolves WHERE it runs at its OWN spawn
   // (plan §5) — a channel flipped to a container between the answer and the review must review in
   // the container. Injectable so a test can drive a fake backend; `run` likewise, so a test can
@@ -210,7 +214,7 @@ export async function runMemoryReview({
   if (!transcript) return { skipped: "no-transcript", saved: 0 };
   const dangerouslySkip = false; // The reduced-tool reviewer never receives the admin bypass.
   const prompt = permissionBypassNote(dangerouslySkip)
-    + buildMemoryReviewPrompt({ snapshot, transcript, channelName: meta.name || slug });
+    + buildMemoryReviewPrompt({ snapshot, transcript, channelName: meta.name || slug, platformLabel: platformOr(meta.platform).label });
   const model = getMemoryReviewModel();
 
   const login = await resolveReviewLogin({ candidates, target: resolveTarget(slug, meta), channelId, slug });
@@ -283,7 +287,7 @@ export async function runMemoryReview({
     const summary = redactSecretValues(summarizeReview(result.content), login.secrets);
     await logEvent("memory_review", { channel: channelId, author: authorId, slug, reason, saved: saves, durationMs: result.durationMs, costUSD: result.costUSD, summary });
     if (saves > 0 && client && getMemoryReviewNotify()) {
-      await postNotice(client, { conversationId: channelId, threadKey, text: `🧠 Memory updated${summary ? ` — ${summary}` : ""}` }).catch((err) => {
+      await postNotice(client, { conversationId: channelId, threadKey: noticeThreadKey, text: `🧠 Memory updated${summary ? ` — ${summary}` : ""}` }).catch((err) => {
         console.warn(`[memory] review notice failed in ${slug}: ${err.message}`);
       });
     }

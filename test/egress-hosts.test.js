@@ -6,7 +6,7 @@ ensureTestEnv();
 
 const store = await import("../src/config/store.js");
 const { prepareEgressHost, addApprovedEgressHost } = await import("../src/gateway/egress-hosts.js");
-const { canResolveApproval } = await import("../src/slack/approvals.js");
+const { canResolveApproval } = await import("../src/gateway/approvals.ts");
 const cp = await import("../src/gateway/control-plane-approvals.js");
 const MEMBER = "U_EGRESS_MEMBER";
 const TEAMMATE = "U_EGRESS_TEAMMATE";

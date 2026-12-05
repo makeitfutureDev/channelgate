@@ -34,6 +34,7 @@ export const EVENT_LABELS = Object.freeze({
   platform_connect: "Platform connected",
   platform_disconnect: "Platform disconnected",
   unauthorized_message: "Unauthorized message",
+  api_run_refused: "Run API start refused",
   license_run_refused: "Run refused (license limit)",
 });
 

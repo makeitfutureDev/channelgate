@@ -222,7 +222,7 @@ An email account is a mailbox's IMAP and SMTP settings entered once on one form 
 
 **Scope and result:** Creates a personal HTTP run API token bound to this conversation. Runs act as the token owner with their current role, conversation authorization, and personal connections. Returns the token value once with an example request; subsequent listings never reveal it. Runs appear as threads in this conversation.
 
-**Restrictions:** Requires a trusted human requester. The token stops working when revoked or when its owner loses access. Store the returned value securely.
+**Restrictions:** Works only in a turn the person started by writing in this conversation. A schedule, a loop, a background agent, a follow-up the gateway started, a run started through the HTTP run API, a voice or relayed request and an SSH session are refused with the reason, and nothing is created; listing and revoking still work there. Every creation is announced in the thread: who created the token, its name and id, never its value. The token stops working when revoked or when its owner loses access. Store the returned value securely.
 
 ## list_api_tokens
 

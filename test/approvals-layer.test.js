@@ -1,4 +1,4 @@
-// Guards the approval CLICK layer (src/slack/approvals.js) — the seams the fable-week review
+// Guards the approval CLICK layer (src/slack/approvals.js over src/gateway/approvals.ts) — the seams the fable-week review
 // found untested: agent-type approvals must never be satisfied by auto mode or any cached
 // approval, an unauthorized clicker must be refused, and an approval that carries a required
 // tier ("admin"/"manage") only resolves via a clicker who independently holds that tier — the
@@ -12,7 +12,8 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 
 const { setUser, upsertChannelEntry, saveChannelMeta, getChannelMeta } = await import("../src/config/store.js");
-const { requestApproval, handleApprovalClick, setApprovalClient } = await import("../src/slack/approvals.js");
+const { requestApproval } = await import("../src/gateway/approvals.ts");
+const { handleApprovalClick, setApprovalClient } = await import("../src/slack/approvals.js");
 
 const SLUG = "approvals-layer-test";
 const CHANNEL = "C_APPROVALS_LAYER";

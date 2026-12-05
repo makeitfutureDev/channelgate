@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
@@ -8,7 +9,7 @@ ensureTestEnv();
 
 const [
   { buildSettings, ensureChannelFolder },
-  { composioRef, composioUserRef, makeToolboxRef, GATEWAY_TOOL_NAMES, gatewayToolRefs, composioUrl, injectedRemoteAllowMatches },
+  { composioRef, composioUserRef, makeToolboxRef, GATEWAY_TOOL_NAMES, GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED, GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED_REASONS, gatewayToolRefs, composioUrl, injectedRemoteAllowMatches },
   { channelSettingsFile, channelAdminSettingsFile, gatewayRoot },
 ] = await Promise.all([
   import("../src/gateway/folders.js"),
@@ -244,17 +245,71 @@ test("no settings variant carries a sandbox block or a host path", async () => {
   }
 });
 
-test("gateway MCP permission list tracks registered gateway tools", () => {
-  // Tool registrations live in the per-group modules under src/mcp/tools/ (registered by the
-  // gateway-server.js entry). Group order differs from the flat pre-split file, so compare the
-  // registered names as a sorted list — same set, no duplicates, nothing lost.
-  const toolModules = ["schedules.js", "background.js", "channel-admin.js", "channel-database.js", "tokens.js", "slack-native.js", "teams-native.js", "skills.js", "questions.js", "ssh-access.js", "agent-directory.js", "email.js", "code-channels.js", "thread-forks.js", "conversation-history.js"];
-  const source = toolModules
-    .map((file) => readFileSync(new URL(`../src/mcp/tools/${file}`, import.meta.url), "utf8"))
-    .join("\n");
-  const registered = [...source.matchAll(/server\.registerTool\(\s*"([^"]+)"/g)].map((m) => m[1]);
+// Every gateway tool is declared twice: its registerTool call, and its name in ONE of the two
+// lists in mcp-catalog.js — GATEWAY_TOOL_NAMES (named in a channel's Claude allow-list) or
+// GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED (registered, not named there). The modules are
+// discovered, never listed here: a tool in a new module is checked the day the module exists.
+function registeredGatewayTools() {
+  const toolsDir = new URL("../src/mcp/tools/", import.meta.url);
+  const files = [
+    ...readdirSync(toolsDir).filter((name) => /\.(js|ts)$/.test(name)).sort().map((name) => new URL(name, toolsDir)),
+    new URL("../src/mcp/gateway-server.js", import.meta.url),
+  ];
+  const byName = new Map();
+  for (const file of files) {
+    const label = path.basename(file.pathname);
+    const source = readFileSync(file, "utf8");
+    const calls = [...source.matchAll(/\.registerTool\(/g)].length;
+    const names = [...source.matchAll(/\.registerTool\(\s*"([^"]+)"/g)].map((m) => m[1]);
+    // A name built at runtime would be invisible to this scan, and so to both lists.
+    assert.equal(names.length, calls, `${label}: every registerTool call names its tool with a string literal`);
+    for (const name of names) byName.set(name, [...(byName.get(name) || []), label]);
+  }
+  return { byName, modules: files.map((file) => path.basename(file.pathname)) };
+}
 
-  assert.deepEqual([...GATEWAY_TOOL_NAMES].sort(), [...registered].sort());
+test("every registered gateway tool is in exactly one of the two declared lists", () => {
+  const { byName: registered, modules } = registeredGatewayTools();
+  // The modules the old hard-coded list never read are part of the scan.
+  for (const module of ["workspace-read.js", "my-conversations.ts", "incoming-calls.ts", "code-spaces.ts", "license.js"]) {
+    assert.ok(modules.includes(module), `${module} not scanned`);
+  }
+  const named = new Set(GATEWAY_TOOL_NAMES);
+  const unnamed = new Set(GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED);
+  assert.equal(named.size, GATEWAY_TOOL_NAMES.length, "GATEWAY_TOOL_NAMES repeats a name");
+
+  assert.deepEqual([...named].filter((name) => unnamed.has(name)), [], "a tool is in both lists");
+  assert.deepEqual([...registered.keys()].filter((name) => !named.has(name) && !unnamed.has(name)).sort(), [],
+    "registered tools missing from both lists in src/gateway/mcp-catalog.js (add each to "
+    + "GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED unless the owner decided it belongs in GATEWAY_TOOL_NAMES)");
+  assert.deepEqual([...named].filter((name) => !registered.has(name)).sort(), [], "GATEWAY_TOOL_NAMES names a tool nothing registers");
+  assert.deepEqual([...unnamed].filter((name) => !registered.has(name)).sort(), [], "GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED names a tool nothing registers");
+
+  for (const name of GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED) {
+    assert.ok(["unreviewed", "gateway-gated"].includes(GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED_REASONS[name]), `${name}: reason category`);
+  }
+});
+
+// Which tools are named in the allow-list is a security decision: this pins both sides, so moving
+// a name is a visible, reviewed edit here and never a side effect of another change. It also pins
+// the fact the list's comment states — the bare `mcp__gateway` server rule is in the same
+// allow-list, so today the per-tool entries decide nothing on their own.
+test("the gateway tools not named in the allow-list stay exactly today's set", async () => {
+  assert.deepEqual([...GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED].sort(), [
+    "allow_channel_private_host", "allow_channel_ssh_host", "call_user", "clear_license_key",
+    "continue_agent_conversation", "create_api_token", "create_public_file_link", "get_license_status",
+    "list_api_tokens", "list_my_conversations", "list_public_file_links", "mark_my_conversation_done",
+    "read_my_conversation", "revoke_api_token", "revoke_channel_private_host", "revoke_public_file_link",
+    "send_agent_message", "send_to_my_conversation", "set_license_key", "stage_file_for_composio",
+    "workspace_list", "workspace_read", "workspace_search",
+  ]);
+  assert.equal(GATEWAY_TOOL_NAMES.length, 124);
+  const settings = await buildSettings({ _slug: "claude-unnamed-tools", allowedMcps: [] });
+  for (const name of GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED) {
+    assert.equal(settings.permissions.allow.includes(`mcp__gateway__${name}`), false, `${name} named in the allow-list`);
+  }
+  for (const ref of gatewayToolRefs()) assert.ok(settings.permissions.allow.includes(ref), ref);
+  assert.ok(settings.permissions.allow.includes("mcp__gateway"), "the bare server rule");
 });
 
 test("progress report registration uses the shared contract and remains ack-only", () => {

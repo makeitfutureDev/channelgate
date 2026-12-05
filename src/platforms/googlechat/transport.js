@@ -132,8 +132,9 @@ export async function startGoogleChat({
   const isControl = event => {
     // Stop and Tick bypass the session queue like /stop, so they reach a turn while it runs.
     if (event.type === 'card' || (event.type === 'reaction' && event.action !== 'engage')) return true;
-    // A fork's opening request is a request in its new thread, whatever its text says.
-    if (event.fork) return false;
+    // A fork's opening request is a request in its new thread, whatever its text says; a submitted
+    // question form is its answers.
+    if (event.fork || event.questionAnswer) return false;
     const text = messageCommandText(event.message, { appCommand: event.appCommand });
     return isStopActiveCommand(text) || (GOOGLE_CHAT_CONTROL_COMMAND.test(text) && !GOOGLE_CHAT_QUEUED_COMMAND.test(text));
   };
@@ -142,7 +143,8 @@ export async function startGoogleChat({
     const normalized = normalizeMessage(event, { botUserId: botId, api });
     // An edit that newly mentions the app runs like a mention, labelled as an edit. A fork's
     // opening request is addressed to the app by construction (only the daemon writes one).
-    let message = event.edit ? { ...normalized, trigger: 'edit' } : event.fork || event.textTrigger ? { ...normalized, mentionsBot: true } : normalized;
+    // Likewise a submitted question form (the app's own card).
+    let message = event.edit ? { ...normalized, trigger: 'edit' } : event.fork || event.textTrigger || event.questionAnswer ? { ...normalized, mentionsBot: true } : normalized;
     // A sender Google named only as users/NNN that the gateway cannot map to a person runs under a
     // synthetic id (`gchat:users/NNN`), never an e-mail it does not have.
     if (event.unrecognized) message = { ...message, userEmail: String(message.userId).includes('@') ? message.userEmail : '',
@@ -170,13 +172,18 @@ export async function startGoogleChat({
         if (card) await onCard?.(card);
       } else if (payload.event.type === 'reaction') await handleReaction(payload);
       else if (payload.event.fork) await onMessage(inboundFor(payload), { fork: payload.event.fork });
-      else await onMessage(inboundFor(payload));
+      else await onMessage(inboundFor(payload), harnessTurn(payload));
     },
-    interrupted: async payload => {
+    // A turn a restart interrupted is re-run once by the intake itself (durable-inbox.js). This
+    // notice is for what is not: a failed handler, a command, a fork's opening request, a button
+    // click, and a turn interrupted again during its one re-run.
+    interrupted: async (payload, { rerunAttempted = false } = {}) => {
       // A reaction control interrupted by a restart is not re-announced: the reactor can react again.
-      if (payload.event.type === 'reaction') return;
+      // Its turn, once re-run and interrupted again, is reported like a typed message's.
+      const reaction = payload.event.type === 'reaction';
+      if (reaction && !rerunAttempted) return;
       const card = payload.event.type === 'card';
-      const message = card ? normalizeCardEvent(payload.event) : inboundFor(payload);
+      const message = card ? normalizeCardEvent(payload.event) : reaction ? await resolvedReaction(payload, { quiet: true }) : inboundFor(payload);
       if (!message) return;
       // A button click concerns only its clicker; never announce it to the whole space.
       const viewer = card ? message.userResourceName : '';
@@ -184,9 +191,29 @@ export async function startGoogleChat({
         ...(card && /^users\/[A-Za-z0-9_-]+$/.test(viewer) ? { ephemeralTo: viewer } : {}),
         text: card
           ? "Your button action was interrupted by a gateway restart before its outcome could be confirmed. Reopen the controls to check the current state before trying again."
+          // Slack's wording for a turn interrupted again during its re-run (gateway/active-runs.js).
+          : rerunAttempted ? "⚠️ I was interrupted repeatedly while working on your last message and have stopped retrying — please resend it (or `continue`) when you're ready."
           : "This request was interrupted before its outcome could be confirmed. External actions may already have happened. Inspect the task before retrying; it was not run again automatically." });
     },
     log,
+  };
+  // ── "Ask before switching harness" (../harness-switch-choice.ts) ─────────────────────────────
+  // Every message turn carries its own durable payload as `replay`. A waiting card keeps it, and
+  // an accepted click re-accepts it here as a NEW durable event (`harness:<choice id>`) with the
+  // chosen harness beside it — so the re-run rebuilds the message (and its attachment downloads)
+  // from the original event, takes its place in the session queue, and follows the restart rule
+  // like any turn: `harnessRun` stays on the event's own row, so the intake's one re-run after a
+  // restart keeps the chosen harness. Only daemon code writes `harnessRun`: it sits
+  // beside the event, which parseChatEvent builds from named fields. A reaction-triggered turn
+  // carries no replay, so it is never asked about and fails over on its own.
+  // A submitted question form (`event.questionAnswer`, below) rides the same way.
+  const harnessTurn = ({ harnessRun = null, ...payload }) =>
+    ({ replay: { payload }, ...(harnessRun?.choice ? { harnessChoice: harnessRun.choice } : {}),
+      ...(payload.event?.questionAnswer?.id ? { questionAnswer: { id: payload.event.questionAnswer.id } } : {}) });
+  connector.rerunTurn = ({ choiceId, replay, choice }) => {
+    const payload = replay?.payload;
+    if (!choiceId || payload?.event?.type !== 'message' || payload.event.fork) throw new Error('The waiting Google Chat message can no longer be run again.');
+    return inbox.accept({ id: `harness:${choiceId}`, conversationId: queueKey(payload), payload: { ...payload, harnessRun: { id: choiceId, choice } } });
   };
   // Sessions a thread fork is copying (src/platforms/googlechat/thread-forks.js): their queued
   // messages wait in SQLite, holding no run slot, until the copy is taken. Control commands
@@ -196,11 +223,13 @@ export async function startGoogleChat({
     ...inboxOptions, namespace,
     queuedNamespace: payload => isControl(payload.event) ? controlNamespace : null,
     isReady: sessionHolds.isReady,
+    // A person's message or reaction whose turn was running; never a fork's opening request.
+    rerunInterrupted: payload => payload.event.type !== 'card' && !payload.event.fork,
   });
   connector.holdSession = sessionHolds.acquire;
   // A fork's opening request, authored by its requester in the fork's new thread, enters the same
-  // durable intake as a typed message: the same session queue, run slots and restart handling (an
-  // interrupted one is announced, never replayed). Only daemon code reaches this; a Chat event can
+  // durable intake as a typed message: the same session queue and run slots (an interrupted one is
+  // announced, never replayed). Only daemon code reaches this; a Chat event can
   // never carry `fork`, because parseChatEvent builds every event from named fields.
   connector.startForkTurn = ({ space, spaceName = '', threadKey, messageId, sender = {}, text, fork }) => {
     if (!isSpaceName(space) || !isThreadName(threadKey) || !threadKey.startsWith(`${space}/threads/`)
@@ -379,6 +408,10 @@ export async function startGoogleChat({
     if (spaceCache.size > 500) spaceCache.delete(spaceCache.keys().next().value);
     return space;
   }
+  // Work already queued or running in a session: what a newly accepted turn waits behind.
+  const waitingAhead = (conversationId) => Number(getDb().prepare("SELECT count(*) AS n FROM inbound_events WHERE namespace = ? AND conversation_id = ? AND status IN ('queued', 'running')")
+    .get(namespace, conversationId).n);
+
   async function onReactionEvent(envelope, attributes) {
     if (!reactionsEnabled) return;
     const activation = getActivationReactions();
@@ -421,8 +454,7 @@ export async function startGoogleChat({
       const payload = { event: { type: 'reaction', reaction: item, action, message, space, userId, userName: who.userName, ...(who.unrecognized ? { unrecognized: true } : {}) }, botId: selfId, threadKey };
       const control = action !== 'engage';
       const conversationId = queueKey(payload);
-      const position = control ? 0 : Number(getDb().prepare("SELECT count(*) AS n FROM inbound_events WHERE namespace = ? AND conversation_id = ? AND status IN ('queued', 'running')")
-        .get(namespace, conversationId).n);
+      const position = control ? 0 : waitingAhead(conversationId);
       const accepted = (control ? controlInbox : inbox).accept({ id: item.id, conversationId, payload });
       if (position && accepted?.accepted) {
         try { noticeInbox.accept({ id: item.id, conversationId, payload: { payload, eventId: item.id, position } }); }
@@ -621,8 +653,7 @@ export async function startGoogleChat({
     const payload = { event, botId: selfId, threadKey };
     const control = isControl(event);
     const conversationId = queueKey(payload);
-    const position = control ? 0 : Number(getDb().prepare("SELECT count(*) AS n FROM inbound_events WHERE namespace = ? AND conversation_id = ? AND status IN ('queued', 'running')")
-      .get(namespace, conversationId).n);
+    const position = control ? 0 : waitingAhead(conversationId);
     const accepted = (control ? controlInbox : inbox).accept({ id, conversationId, payload });
     if (position && accepted?.accepted) {
       try { noticeInbox.accept({ id, conversationId, payload: { payload, eventId: id, position } }); }
@@ -630,6 +661,31 @@ export async function startGoogleChat({
     }
     return accepted;
   }
+
+  // ── Question forms (../question-forms.ts) ────────────────────────────────────────────────────
+  // A submitted form's answers are the requester's next message in the form's session, queued in
+  // the same durable lane as their typed ones. Called inside the transaction that closes the form
+  // (gateway/questions.js acceptQuestionAnswers), so it is synchronous and takes the session key
+  // as given instead of resolving it. Only daemon code reaches this, and only daemon code writes
+  // `questionAnswer`: a Chat event can never carry it, because parseChatEvent builds every event
+  // from named fields. ingest.js runs it only for a form submitted by this author in this session.
+  connector.continueWithAnswers = ({ id, event, threadKey = '', sessionKey }) => {
+    const space = String(event?.space?.name || '');
+    if (!id || !sessionKey || event?.type !== 'message' || !isSpaceName(space)
+      || (threadKey ? !isThreadName(threadKey) || !threadKey.startsWith(`${space}/threads/`) || threadKey !== sessionKey : sessionKey !== `gchat:${space}`)) {
+      throw new Error('The answers could not be queued for this Google Chat conversation.');
+    }
+    const eventId = `question:${id}`;
+    const payload = { event: { ...event, questionAnswer: { id } }, botId: selfId, threadKey };
+    const conversationId = JSON.stringify([`gchat:${space}`, sessionKey]);
+    const position = waitingAhead(conversationId);
+    const accepted = inbox.accept({ id: eventId, conversationId, payload });
+    if (position && accepted?.accepted) {
+      try { noticeInbox.accept({ id: eventId, conversationId, payload: { payload, eventId, position } }); }
+      catch (error) { log.warn?.(`[googlechat] queue notice could not be accepted: ${error?.message || error}`); }
+    }
+    return accepted;
+  };
 
   const endpoint = String(endpointUrl || "").replace(/\/$/, "");
   const oidcKeys = deps.oidcKeys || createGoogleJwks({ url: GOOGLE_OIDC_CERTS_URL, fetchImpl: deps.fetchImpl });

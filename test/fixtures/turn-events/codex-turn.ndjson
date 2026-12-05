@@ -1,0 +1,27 @@
+{"gateway_event":{"kind":"run_queued","scope":"gateway","position":2,"queuedForMs":0}}
+{"type":"thread.started","thread_id":"thread-fixture"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"reasoning"}}
+{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"**Inspecting the parser**\n\nThe failing case is in the tokenizer."}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc 'npm test'","status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc 'npm test'","aggregated_output":"redacted in fixture","exit_code":0,"status":"completed"}}
+{"gateway_event":{"kind":"engine_note","source":"codex","text":"stream error: reconnecting (attempt 2 of 5)"}}
+{"gateway_event":{"kind":"quiet","silentMs":900000,"livenessMs":900000,"source":"codex"}}
+{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"/bin/bash -lc 'cat missing.txt'","status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"command_execution","command":"/bin/bash -lc 'cat missing.txt'","exit_code":1,"status":"failed"}}
+{"type":"item.started","item":{"id":"item_3","type":"mcp_tool_call","server":"gateway","tool":"search_channel_memory","arguments":{"query":"deploy steps"},"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_3","type":"mcp_tool_call","server":"gateway","tool":"search_channel_memory","status":"completed"}}
+{"type":"item.started","item":{"id":"item_4","type":"mcp_tool_call","server":"gateway","tool":"report_progress","arguments":{"title":"Parser fix","steps":[{"id":"fix","title":"Fix it","status":"in_progress"}]},"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_4","type":"mcp_tool_call","server":"gateway","tool":"report_progress","status":"completed"}}
+{"type":"item.started","item":{"id":"item_5","type":"collab_tool_call","tool":"spawn_agent","sender_thread_id":"thread-fixture","receiver_thread_ids":[],"arguments":{"task_name":"test_auditor","description":"Audit the parser tests"},"agents_states":{},"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_5","type":"collab_tool_call","tool":"spawn_agent","sender_thread_id":"thread-fixture","receiver_thread_ids":["child-1"],"arguments":{"task_name":"test_auditor","description":"Audit the parser tests"},"agents_states":{"child-1":{"status":"running"}},"status":"completed"}}
+{"type":"item.started","item":{"id":"item_6","type":"collab_tool_call","tool":"wait","sender_thread_id":"thread-fixture","receiver_thread_ids":[],"prompt":null,"agents_states":{},"status":"in_progress"}}
+{"gateway_event":{"kind":"agent_activity","id":"child-1","engine":"codex","name":"test_auditor","status":"running"}}
+{"type":"item.completed","item":{"id":"item_6","type":"collab_tool_call","tool":"wait","sender_thread_id":"thread-fixture","receiver_thread_ids":["child-1"],"agents_states":{"child-1":{"status":"completed","message":"Two tests cover the failing case."}},"status":"completed"}}
+{"gateway_event":{"kind":"agent_activity","id":"child-1","engine":"codex","name":"test_auditor","status":"completed","elapsedMs":42000,"tokens":5100}}
+{"gateway_event":{"kind":"notice","scope":"gateway","text":"Codex model at capacity — continuing the existing session in 30s"}}
+{"type":"item.completed","item":{"id":"item_7","type":"agent_message","text":"I found the failing case."}}
+{"type":"item.started","item":{"id":"item_8","type":"mcp_tool_call","server":"gateway","tool":"slack_compose_reply","arguments":{"sections":[{"type":"text","markdown":"**Parser** fixed."}]},"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_8","type":"mcp_tool_call","server":"gateway","tool":"slack_compose_reply","status":"completed"}}
+{"type":"item.completed","item":{"id":"item_9","type":"agent_message","text":"The parser is fixed: all tests pass."}}
+{"type":"turn.completed","usage":{"input_tokens":1200,"cached_input_tokens":800,"output_tokens":90}}

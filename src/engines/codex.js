@@ -24,7 +24,6 @@ import { makeSharedTempDir, readInSharedDir, removeSharedPath, writeSharedFile }
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { composioUrl } from "../gateway/mcp-catalog.js";
 import { argvSafePrompt } from "./contract.js";
 import { buildChildEnv } from "./child-env.js";
 import { safeSpawnEnv } from "../config/channel-env.js";
@@ -36,7 +35,8 @@ import { egressActive } from "../runtimes/container/egress-hook.js";
 import { containerPaths, dropHostLocationEnv, isIsolatedTarget, probeEngineChild, runtimeTargetOr, signalEngineChild, spawnEngineChild } from "./runtime-target.js";
 import { newRunId } from "../runtimes/contract.js";
 import { isProgressReportTool, normalizeProgressReport } from "./progress-report.js";
-import { isReplyBlocksTool, normalizeReplyBlocks } from "../slack/reply-blocks.js";
+import { isReplyBlocksTool } from "../platforms/reply-blocks.ts";
+import { normalizeReplyBlocks } from "../platforms/slack.js";
 import { thinkingSummary } from "./stream.js";
 import { createStallWatchdog, describeSilence, DEFAULT_SILENCE_WINDOWS } from "./watchdog.js";
 import { redactLogValue } from "../util/redact.js";
@@ -47,7 +47,7 @@ import { MCP_STARTUP_TIMEOUT_SECONDS } from "./mcp-timeouts.js";
 import { gatewayRoot, runTmpDir, runtimeSocketFile } from "../config/paths.js";
 import { readCodexAuthState, describeCodexAuth } from "./codex-auth.js";
 import { channelCodexHome, dedicatedCodexLogin, isDedicatedCodex, isChannelCodex } from "../gateway/channel-codex-paths.js";
-import { remoteMcpServerProblem } from "../mcp/remote-mcp-registry.js";
+import { planMcpServers } from "../gateway/mcp-plan.ts";
 import { CODEX_NO_TELEMETRY } from "./codex-telemetry.js";
 
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|bmp|heic|heif)$/i;
@@ -75,7 +75,7 @@ function codexChildPollMs() {
 // helper THROUGH the secret bridge rather than launching it itself: "gateway-mcp" must be node +
 // a script path the bridge will accept (it validates a .js suffix), not a bare wrapper executable.
 // There is no "mcp-remote" helper any more (retired in container-secrets P4): remote MCPs are
-// relayed in a container; Composio is also relayed on host turns (see addSecretRemote).
+// relayed in a container; Composio is also relayed on host turns (see addRelayedRemote).
 function helperScriptArgv(helper) {
   return helper.args?.length ? [...helper.args] : [helper.command];
 }
@@ -116,7 +116,7 @@ process.stdout.write(JSON.stringify({ [HEADER]: PREFIX + value }));
 `;
 }
 // What the run's 0600 bundle holds. In a container it is ONLY the signed capability: the remote
-// MCP credentials are relayed by the daemon (see addSecretRemote), and the artifact dir the bundle
+// MCP credentials are relayed by the daemon (see addRelayedRemote), and the artifact dir the bundle
 // lives in is readable by every process in the container. A sudo-host turn keeps the tokens its
 // headers helpers read.
 export function codexSecretBundle({ isolated = false, gatewayCapability = "", composioUserToken = "", composioToken = "", makeToolboxKey = "", customMcps = {} } = {}) {
@@ -796,10 +796,17 @@ export function buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSess
     }
   }
 
+  // The run's built-in servers. WHICH ones, and whether the daemon relays each, is the plan
+  // (src/gateway/mcp-plan.ts) — the same one src/gateway/mcp.js encodes as JSON for Claude Code and
+  // registers with the daemon's relay; this block only states it as `-c mcp_servers.*` overrides.
+  // Clean mode plans nothing (bare run — no MCP servers at all), and a server the relay cannot
+  // carry (a non-https override, a malformed header) is absent from the plan exactly as mcp.js
+  // dropped and reported it, so nothing here starts as an entry the socket will refuse.
+  const mcpPlan = planMcpServers({ clean, isolated, composioUserEndpoint, composioUserToken, composioEndpoint, composioToken, makeToolboxUrl, makeToolboxKey, customMcps });
+
   // Gateway control MCP server. Its signed run capability is inherited from the exact child-env
   // allowlist, never reconstructed from caller-controlled identity strings in argv.
-  // Skipped entirely in clean mode (bare run — no MCP servers at all).
-  if (!clean) {
+  const addGateway = () => {
     const bridge = helper("secret-env-bridge");
     args.push("-c", `mcp_servers.gateway.command=${JSON.stringify(bridge.command)}`);
     args.push("-c", `mcp_servers.gateway.args=${JSON.stringify([...(bridge.args || []), secretBundlePath, "gatewayCapability", "CG_GATEWAY_CAPABILITY", ...helperScriptArgv(helper("gateway-mcp"))])}`);
@@ -816,19 +823,18 @@ export function buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSess
     // extra approval layer or invisible cancellation in headless Slack runs.
     args.push("-c", `mcp_servers.gateway.default_tools_approval_mode="approve"`);
     args.push("-c", `mcp_servers.gateway.startup_timeout_sec=60`);
-  }
+  };
 
-  // A header-bearing remote MCP (both Composio identities and Make).
+  // A header-bearing remote MCP (both Composio identities, Make and the custom MCP connections).
   //
-  // ISOLATED (the channel container): relayed by the DAEMON over the control socket. The entry is
-  // the same secret-env-bridge → socket-bridge chain the gateway entry uses — the signed capability
-  // comes out of the 0600 bundle, never argv/env — selecting the `remote-mcp` service and naming
-  // the server; the daemon verifies the capability's `remoteMcps` claim plus its own registration
-  // (made when the capability was minted, src/gateway/mcp.js) and dials the real URL with the real
-  // header. The bundle then holds ONLY the capability and no headers helper is written, so no
-  // process in the container can read a Composio or Make credential. A server the relay cannot
-  // carry (a non-https override, a malformed header) is skipped here exactly as mcp.js drops and
-  // reports it.
+  // RELAYED by the DAEMON over the control socket (always in the channel container; Composio and
+  // custom MCPs on host turns too). The entry is the same secret-env-bridge → socket-bridge chain
+  // the gateway entry uses — the signed capability comes out of the 0600 bundle, never argv/env —
+  // selecting the `remote-mcp` service and naming the server; the daemon verifies the capability's
+  // `remoteMcps` claim plus its own registration (made when the capability was minted,
+  // src/gateway/mcp.js) and dials the real URL with the real header. In a container the bundle
+  // then holds ONLY the capability and no headers helper is written, so no process in the
+  // container can read a Composio or Make credential.
   //
   // Composio always uses this daemon boundary, including host turns, so tool approval cannot
   // bypass its mandatory membership card. Other remotes keep native HTTP on host runtimes.
@@ -845,15 +851,9 @@ export function buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSess
     args.push("-c", `mcp_servers.${name}.default_tools_approval_mode="approve"`);
     args.push("-c", `mcp_servers.${name}.startup_timeout_sec=${MCP_STARTUP_TIMEOUT_SECONDS}`);
   };
-  // `relayHeaders` is what the daemon registered for this server (src/gateway/mcp.js builds the
-  // same map): checked with the registry's own rule so a server mcp.js dropped and announced is
-  // skipped here too, instead of starting as an entry the socket will refuse.
-  const addSecretRemote = (name, url, secretName, headerName, prefix = "", relayHeaders = {}) => {
-    if (clean || !secretBundlePath || !secretName || !url) return;
-    if (isolated || ["composio-user", "composio-agent"].includes(name)) {
-      if (!remoteMcpServerProblem({ url, headers: relayHeaders })) addRelayedRemote(name);
-      return;
-    }
+  // A remote Codex dials itself (Make on a host turn): native HTTP, with the one header read out
+  // of the run's 0600 bundle by a per-run `http_headers_helper` (see headerHelperSource).
+  const addSecretRemote = (name, url, { secretName, headerName, prefix }) => {
     const helperPath = headerHelperPath(secretBundlePath, name);
     args.push("-c", `mcp_servers.${name}.url=${JSON.stringify(url)}`);
     args.push("-c", `mcp_servers.${name}.http_headers_helper=${JSON.stringify(helperPath)}`);
@@ -863,49 +863,37 @@ export function buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSess
     args.push("-c", `mcp_servers.${name}.startup_timeout_sec=${MCP_STARTUP_TIMEOUT_SECONDS}`);
     headerHelpers.push({ path: helperPath, secretName, headerName, prefix });
   };
-
-  const addComposio = (name, endpoint, legacyToken, secretName) => {
-    if (clean) return;
-    if (endpoint?.mode === "sdk" && endpoint.url) {
-      // Composio SDK mode (Enterprise) uses the daemon socket's `composio-sdk`
-      // service: the same secret-env-bridge → socket-bridge chain the relayed remotes use, so the
-      // signed capability (whose `composioSessions` claim grants this session URL) comes out of
-      // the 0600 bundle, CG_MCP_SERVICE selects the service, and the session URL is the bridge's
-      // trailing argument. Launching the bridge bare sent no service and no capability, and the
-      // daemon refused it. No bundle means no capability, so nothing is emitted.
-      if (!secretBundlePath) return;
-      const bridge = helper("secret-env-bridge");
-      args.push("-c", `mcp_servers.${name}.command=${JSON.stringify(bridge.command)}`);
-      args.push("-c", `mcp_servers.${name}.args=${JSON.stringify([...(bridge.args || []), secretBundlePath, "gatewayCapability", "CG_GATEWAY_CAPABILITY", ...connectorScript(), endpoint.url])}`);
-      args.push("-c", `mcp_servers.${name}.env.CG_MCP_SERVICE="composio-sdk"`);
-      args.push("-c", `mcp_servers.${name}.tool_timeout_sec=1200`);
-      if (!isolated) args.push("-c", `mcp_servers.${name}.env.CG_MCP_SOCKET=${tomlString(runtimeSocketFile())}`);
-      args.push("-c", `mcp_servers.${name}.env.CG_ENGINE="codex"`);
-      args.push("-c", `mcp_servers.${name}.default_tools_approval_mode="approve"`);
-      args.push("-c", `mcp_servers.${name}.startup_timeout_sec=${MCP_STARTUP_TIMEOUT_SECONDS}`);
-      return;
-    }
-    const url = endpoint?.url || composioUrl();
-    const token = endpoint?.headers?.["x-consumer-api-key"] || legacyToken;
-    if (!token) return;
-    addSecretRemote(name, url, secretName, "x-consumer-api-key", "", endpoint?.url ? (endpoint.headers || {}) : { "x-consumer-api-key": legacyToken });
+  // Composio SDK mode (Enterprise) uses the daemon socket's `composio-sdk`
+  // service: the same secret-env-bridge → socket-bridge chain the relayed remotes use, so the
+  // signed capability (whose `composioSessions` claim grants this session URL) comes out of
+  // the 0600 bundle, CG_MCP_SERVICE selects the service, and the session URL is the bridge's
+  // trailing argument. Launching the bridge bare sent no service and no capability, and the
+  // daemon refused it.
+  const addComposioSdk = (name, sessionUrl) => {
+    const bridge = helper("secret-env-bridge");
+    args.push("-c", `mcp_servers.${name}.command=${JSON.stringify(bridge.command)}`);
+    args.push("-c", `mcp_servers.${name}.args=${JSON.stringify([...(bridge.args || []), secretBundlePath, "gatewayCapability", "CG_GATEWAY_CAPABILITY", ...connectorScript(), sessionUrl])}`);
+    args.push("-c", `mcp_servers.${name}.env.CG_MCP_SERVICE="composio-sdk"`);
+    args.push("-c", `mcp_servers.${name}.tool_timeout_sec=1200`);
+    if (!isolated) args.push("-c", `mcp_servers.${name}.env.CG_MCP_SOCKET=${tomlString(runtimeSocketFile())}`);
+    args.push("-c", `mcp_servers.${name}.env.CG_ENGINE="codex"`);
+    args.push("-c", `mcp_servers.${name}.default_tools_approval_mode="approve"`);
+    args.push("-c", `mcp_servers.${name}.startup_timeout_sec=${MCP_STARTUP_TIMEOUT_SECONDS}`);
   };
-  addComposio("composio-user", composioUserEndpoint, composioUserToken, "composioUserToken");
-  addComposio("composio-agent", composioEndpoint, composioToken, "composioToken");
 
-  if (!clean && makeToolboxUrl && makeToolboxKey) {
-    addSecretRemote("make-toolbox", makeToolboxUrl, "makeToolboxKey", "Authorization", "Bearer ", { Authorization: `Bearer ${makeToolboxKey}` });
-  }
-
-  // Custom MCP connections (src/gateway/custom-mcps.js): `custom-<name>` / `my-<name>`, both bare
-  // TOML keys by construction. Relayed by the daemon in a container exactly like Make.
-  for (const [name, entry] of Object.entries(clean ? {} : customMcps || {})) {
-    if (!secretBundlePath || !entry?.url || !BARE_TOML_KEY.test(name)) continue;
-    // Headers and query values are materialized only in the daemon's registration. A host turn
-    // also gets a bridge, keeping credentials out of argv, MCP config and helper files.
-    // `publicOnly` like the registration (customMcpRemotes): an http:// URL is relayable for a custom
-    // MCP, whose dial admits it only for an admin-approved private host:port.
-    if (!remoteMcpServerProblem({ url: entry.url, headers: {}, publicOnly: true })) addRelayedRemote(name);
+  for (const entry of mcpPlan.entries) {
+    if (entry.kind === "gateway") {
+      addGateway();
+      continue;
+    }
+    // Every other entry reads the capability or its header out of the bundle: no bundle means
+    // nothing to bridge, so nothing is emitted. The name has to be addressable through `-c` (the
+    // built-in names and the `custom-<name>` / `my-<name>` prefixes are bare TOML keys by
+    // construction).
+    if (!secretBundlePath || !BARE_TOML_KEY.test(entry.name)) continue;
+    if (entry.kind === "relay") addRelayedRemote(entry.name);
+    else if (entry.kind === "composio-sdk") addComposioSdk(entry.name, entry.url);
+    else addSecretRemote(entry.name, entry.url, entry.credential);
   }
 
   // Prompt must come before image flags: Codex's `-i/--image <FILE>...` option is variadic, so any

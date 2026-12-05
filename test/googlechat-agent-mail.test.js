@@ -368,7 +368,7 @@ for (const engine of ["claude", "codex"]) {
     const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
     const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
     const { createGatewayMcpServer, ctxFromClaims, createDirectDaemonIpc } = await import("../src/mcp/gateway-server.js");
-    const { requestApproval } = await import("../src/slack/approvals.js");
+    const { requestApproval } = await import("../src/gateway/approvals.ts");
     const channelId = `gchat:spaces/CARD${engine.toUpperCase()}`;
     const entry = await register(channelId, `Card ${engine}`);
     await setUser(ANA, { approved: true, name: "Ana Pop", googleChatUserName: ANA_RESOURCE });

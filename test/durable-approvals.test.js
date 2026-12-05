@@ -7,10 +7,9 @@ ensureTestEnv();
 const { setUser, upsertChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const {
   requestApproval,
-  handleApprovalClick,
-  setApprovalClient,
   setDurableApprovalExecutor,
-} = await import("../src/slack/approvals.js");
+} = await import("../src/gateway/approvals.ts");
+const { handleApprovalClick, setApprovalClient } = await import("../src/slack/approvals.js");
 const {
   approvalActionKey,
   createApprovalRequest,

@@ -1,5 +1,6 @@
 // Channel access editor. Personal admin status and gateway-wide settings are never writable here.
 import { canManage, isAuthorized, modeSettingsPatch, channelMode } from "../gateway/modes.js";
+import { manageAccessOf } from "../config/channel-settings.ts";
 
 // Retained only for a Settings view opened before the access controls moved onto the page itself:
 // the button repaints instead of pushing an editor, and a form left open answers with where its
@@ -74,7 +75,7 @@ export function accessSettingsSnapshot(meta = {}) {
     mode: channelMode(meta),
     autoMode: Boolean(meta.autoMode), cleanMode: Boolean(meta.cleanMode), allowNetwork: Boolean(meta.allowNetwork),
     skillRuntimeSwap: Boolean(meta.skillRuntimeSwap),
-    access: meta.access || "approved", manageAccess: meta.manageAccess || "admins",
+    access: meta.access || "approved", manageAccess: manageAccessOf(meta),
     allowedUsers: meta.allowedUsers || [], managers: meta.managers || [],
     excludedUsers: meta.excludedUsers || [],
   };

@@ -18,7 +18,7 @@ const [{ startGoogleChat }, { createIngest }, store, { googleChatAdapter }, { cr
   import("../src/platforms/googlechat/controls.js"),
   import("../src/platforms/googlechat/thread-forks.js"),
   import("../src/gateway/sessions.js"),
-  import("../src/slack/approvals.js"),
+  import("../src/gateway/approvals.ts"),
   import("../src/gateway/approval-requests.js"),
   import("../src/gateway/thread-fork-approvals.js"),
   import("../src/platforms/thread-fork-dispatch.js"),

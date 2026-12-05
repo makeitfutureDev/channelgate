@@ -28,6 +28,7 @@ import { isRetiredEngineId } from "../engines/retired.js";
 import { coherentLicensePool } from "../engines/registry.js";
 import { emitConfigChange } from "./change-events.js";
 import { DEFAULT_PLATFORM, isPlatformId, platformFolderNames } from "../platforms/registry.js";
+import { channelSettingsDefaults } from "./channel-settings.ts";
 import { createWorkspaceProjectionReader, workspaceProjection, workspaceSetup, WORKSPACE_FIELDS } from "./workspace-links.js";
 const PLATFORM_FOLDER_NAMES = new Set(platformFolderNames());
 
@@ -216,54 +217,13 @@ export async function upsertChannelEntry(channelId, { name, type, isDM, platform
 // ── Channel meta (per channel, keyed by slug) ───────────────────────────────
 // Shape: { channelId, name, type, isDM, platform, allowedUsers[], allowedMcps[],
 //          allowedCodexMcps[], skills[], adminMode, ... }
+// The fields, their starting values and their order are the field table's (./channel-settings.ts);
+// only the chat surface is resolved here, because the table imports nothing.
 export function defaultChannelMeta({ channelId, name, type, isDM, platform }) {
-  return {
-    channelId,
-    name: name ?? channelId,
-    type: type ?? "channel",
-    isDM: Boolean(isDM),
-    // The chat surface. Read through platformOr()/capabilitiesFor() — never compared to a literal.
+  return channelSettingsDefaults({
+    channelId, name, type, isDM,
     platform: isPlatformId(platform) ? platform : DEFAULT_PLATFORM,
-    monthlySpendingLimitUSD: null, // null = unlimited; admin UI only, per UTC calendar month
-    access: "approved", // who can USE the channel: "approved" | "admins" | "none" (set from the gateway
-    // default at join). Governs who's auto-granted in a channel; allowedUsers is the manual override.
-    // Who can MANAGE this channel (modes, network, MCP servers, secrets' modes) from chat:
-    // "admins" | "members" | "custom". Approved members by default (operator decision 2026-10-07:
-    // approved users are vetted by the operator, and a channel whose members cannot change their
-    // own settings stalls on an admin for every switch). Rows stored before this default keep the
-    // value they hold; canManage() treats a missing field as "admins".
-    manageAccess: "members",
-    managers: [], // when manageAccess="custom": Slack user ids allowed to manage this channel.
-    profile: isDM ? undefined : "read", // capability preset: read|worker|auto|full|lean|custom (see modes.js);
-    // expands to the flags below on save. undefined/legacy channels derive it from the flags.
-    allowedUsers: [], // empty = nobody until configured (fail closed). DMs auto-allow the peer.
-    allowedMcps: [], // Claude catalog entries; both built-in Composio identities are separate.
-    allowedChannelCodexMcps: [], // Optional servers for the channel account only.
-    allowedCodexMcps: [], // Codex runtime app-family/server identities; enforced by codex launch overrides.
-    skills: [], // skills added to this conversation (on top of its skill template)
-    skillTemplate: "", // slug of the skill template this conversation follows ("" = none)
-    adminMode: false, // channel-level escalation (still also requires an admin author)
-    allowBash: false, // allow Bash + file-edit tools, still confined to the folder by the sandbox
-    allowNetwork: false, // allow sandbox network egress (to the configured domains) for git/gh/curl
-    autoMode: false, // autonomous: auto-approve permission prompts (no Slack buttons); still sandboxed
-    cleanMode: false, // run bare: no MCP servers (gateway/composio/skills), no skills, no favorites block
-    skillRuntimeSwap: false, // let a skill's declared preferred model switch the turn's engine/model (src/gateway/skill-runtime.js)
-    memory: undefined, // folder-scoped MEMORY.md: undefined = use the gateway default; true/false to override
-    engine: "", // per-channel license: "" = use the global default, or an engine id (a harness's license)
-    licensePool: "", // more licenses of that harness to move to when it fails: "" | "any" | [ids]
-    codexAuthSource: "gateway", // gateway login, or a separate host-side login for this channel
-    approvedTools: [], // tool names "approved forever" here — auto-approved without a prompt
-    workDir: "", // custom absolute path to run Claude in (empty = the default gateway folder)
-    extraFolders: [], // admin-declared additional host folders mounted beside it: [{ path, mode: "rw"|"ro" }] (src/gateway/extra-folders.js)
-    syncDriveFolder: "", // Google Drive folder link to 2-way sync (scheduled) with this channel's working folder (empty = off)
-    composioToken: "", // shared `composio` token; personal `composio-user` remains available too
-    makeToolboxUrl: "", // per-channel Make MCP toolbox server URL (key stays separate)
-    makeToolboxKey: "", // per-channel Make MCP toolbox Bearer key
-    model: "", // model override for this channel (empty = engine default)
-    effort: "", // reasoning effort for this channel: none|low|medium|high|xhigh|max (engine-specific)
-    template: isDM ? "user" : "", // DMs: "user"|"admin" org template, or "custom" (use own fields)
-    dmUserId: "", // for DMs: the Slack user id of the peer (for name resolution)
-  };
+  });
 }
 
 function workspaceRows() {

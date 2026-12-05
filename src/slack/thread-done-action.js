@@ -6,7 +6,7 @@ import { accessContext } from "./home-threads.js";
 import { getSlackThread, slackThreadRootOwner, isSlackThreadEligible, slackThreadIsDone, slackThreadIsLive, setSlackThreadDone, recordSlackThreadMessage, recordSlackThreadParticipation, markSlackThreadCompletionDismissed } from "../gateway/slack-threads.js";
 import { markDone, clearDone } from "../gateway/followups.js";
 import { syncThreadDoneMarker } from "./thread-done-marker.js";
-import { isSlackTs } from "./thread-keys.js";
+import { isSlackTs } from "../platforms/thread-keys.ts";
 
 let accessVersion = 0;
 onConfigChange(() => { accessVersion++; });

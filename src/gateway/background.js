@@ -12,7 +12,8 @@ import { randomUUID } from "node:crypto";
 import { createWriteStream, mkdirSync } from "node:fs";
 import { ensureSharedDir, readSharedFile } from "./shared-files.ts";
 import path from "node:path";
-import { getChannelEntry, getChannelMeta, defaultChannelMeta, isAdminPrincipal } from "../config/store.js";
+import { getChannelEntry, getChannelMeta, defaultChannelMeta } from "../config/store.js";
+import { isAdminAuthorNow } from "./principal.ts";
 import { buildShellEnv, serviceSecretValues } from "../engines/child-env.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { newRunId, runtimeSupports } from "../runtimes/contract.js";
@@ -22,9 +23,9 @@ import { appendTail } from "../util/tail.js";
 import { effectiveWorkDir } from "./folders.js";
 import { gatewayRoot } from "../config/paths.js";
 import { runMessage, effectiveMeta } from "./run.js";
-import { deliverResult } from "../slack/deliver.js";
+import { deliverResult } from "../platforms/deliver.ts";
 import { platformOfConversation } from "../platforms/ids.js";
-import { isSlackTs, slackThreadFor } from "../slack/thread-keys.js";
+import { isSlackTs, slackThreadFor } from "../platforms/thread-keys.ts";
 import { runQueue } from "./thread-turn-owner.ts";
 import { logEvent } from "../util/logger.js";
 import { recordSlackThreadOutcome } from "./slack-threads.js";
@@ -211,7 +212,7 @@ export class BackgroundJobs {
     // reason `runner`/`deliver` are: the durability boundary must be testable without a container.
     this.resolveTarget = resolveTarget || resolveRuntime;
     // Out-of-band human sign-off for shell jobs (the 2026-08 update plan (internal repo) A1). Injected from
-    // server.js (→ slack/approvals.requestApproval) so this module stays testable without Bolt.
+    // server.js (→ gateway/approvals.requestApproval) so this module stays testable without Bolt.
     this.requestShellApproval = requestShellApproval || null;
     // The continuation turn + its reply, injectable for the same reason: the delivery boundary is
     // the whole point of this module's durability and must be testable without a real engine.
@@ -350,7 +351,7 @@ export class BackgroundJobs {
     );
     const sudoThread = await getThreadSudo(entry.slug, threadKey);
     if (sudoThread) {
-      if (!(await isAdminPrincipal(authorId))) {
+      if (!(await isAdminAuthorNow(authorId))) {
         return { ok: false, error: "This is a sudo thread. Only organization admins can run background work here." };
       }
       meta = sudoModeMeta(meta);
@@ -374,7 +375,7 @@ export class BackgroundJobs {
     let isolatedJob = false;
     if (!isAgent) {
       try {
-        target = this.resolveTarget(entry.slug, meta, { isAdminAuthor: await isAdminPrincipal(authorId) });
+        target = this.resolveTarget(entry.slug, meta, { isAdminAuthor: await isAdminAuthorNow(authorId) });
         isolatedJob = runtimeSupports(target, "isolated");
       } catch (e) {
         return { ok: false, error: `Background job could not resolve this channel's runtime: ${redactSecretValues(e.message, serviceSecretValues())}` };
@@ -386,7 +387,7 @@ export class BackgroundJobs {
 
     if (!isAgent) {
       // The author's rank, where the HTTP run API principal (an admin key) counts as an admin.
-      const adminAuthorInAdminMode = meta.adminMode === true && (await isAdminPrincipal(authorId));
+      const adminAuthorInAdminMode = meta.adminMode === true && (await isAdminAuthorNow(authorId));
       const allowed = meta.autoMode === true || adminAuthorInAdminMode;
       // Auto mode inside the channel's container: the same confinement and the same auto-approval
       // every foreground command already runs under, so no second click. The author is the audit
@@ -1127,7 +1128,7 @@ export class BackgroundJobs {
   async _attachRecoveredRuntime(rec) {
     try {
       const meta = effectiveMeta((await getChannelMeta(rec.slug)) || {});
-      const target = this.resolveTarget(rec.slug, meta, { isAdminAuthor: await isAdminPrincipal(rec.authorId) });
+      const target = this.resolveTarget(rec.slug, meta, { isAdminAuthor: await isAdminAuthorNow(rec.authorId) });
       if (!target || target.backend !== rec.runtime.backend) return;
       if (rec.runtime.container && target.container?.name !== rec.runtime.container) return;
       rec.target = target;

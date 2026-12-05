@@ -977,6 +977,9 @@ function connectionRows(snapshot, state, scope, opts) {
   const c = snapshot.connections || {};
   const my = snapshot.my || {};
   const blocks = [];
+  // The conversation's shared connections act for every run here: only its managers (or an admin)
+  // get the Connect / Edit control (gateway/channel-connections.ts). A person's own is theirs.
+  const canEditConnection = scope === "p" || Boolean(opts.canManageConnections);
   // Composio
   blocks.push(header("Composio"));
   if (c.composioMode === "sdk") {
@@ -988,7 +991,7 @@ function connectionRows(snapshot, state, scope, opts) {
     const labelText = scope === "c" ? c.composioTokenLabel : my.composioLabel;
     const status = saved?.configured ? `${masked(saved)}${labelText ? ` · ${escapeMrkdwn(labelText)}` : ""}` : "_not connected_";
     const form = `composio:${scope}`;
-    blocks.push(...withForm(editableRow(`*${scope === "c" ? "Shared account" : "Your account"}* ${inlineCode(scope === "c" ? "composio-agent" : "composio-user")}\n${status}`, form, state, { connected: Boolean(saved?.configured) }), form, snapshot, state));
+    blocks.push(...withForm(editableRow(`*${scope === "c" ? "Shared account" : "Your account"}* ${inlineCode(scope === "c" ? "composio-agent" : "composio-user")}\n${status}`, form, state, { editable: canEditConnection, connected: Boolean(saved?.configured) }), form, snapshot, state));
   }
   if (!state.form) blocks.push(...composioInventoryBlocks(snapshot.composioInventory, {
     page: state.composioPage || 0,
@@ -998,7 +1001,8 @@ function connectionRows(snapshot, state, scope, opts) {
   if (scope === "c") {
     blocks.push(header("Make toolbox"));
     const status = c.makeToolboxUrl ? `${escapeMrkdwn(String(c.makeToolboxUrl).replace(/^https:\/\//, ""))} ${masked(c.makeToolboxKey)}` : "_not connected_";
-    blocks.push(...withForm(editableRow(`${inlineCode("make-toolbox")}\n${status}`, "make:c", state, { connected: Boolean(c.makeToolboxUrl) }), "make:c", snapshot, state));
+    blocks.push(...withForm(editableRow(`${inlineCode("make-toolbox")}\n${status}`, "make:c", state, { editable: canEditConnection, connected: Boolean(c.makeToolboxUrl) }), "make:c", snapshot, state));
+    if (!canEditConnection) blocks.push(context("🔒 Managers change the shared Composio account and the Make toolbox. Your own account is under *You*."));
   }
   // Custom MCP
   blocks.push(header("Custom MCP"));
@@ -1257,6 +1261,7 @@ export function buildChannelSettingsView(snapshot = {}, state = {}, {
   canEditOrgSecrets = false,
   canManageCloudMcp = false,
   canManageCustomMcp = false,
+  canManageConnections = false,
   canEditAccess = false,
   canManageVpn = false,
   notice = "",
@@ -1264,7 +1269,7 @@ export function buildChannelSettingsView(snapshot = {}, state = {}, {
   const pages = settingsPages({ isDM: snapshot.isDM });
   const wanted = normalizeTab(tab);
   const active = pages.includes(wanted) ? wanted : pages[0];
-  const opts = { canApproveHarnesses, canEnableAdmin, canEditSecrets, canEditOrgSecrets, canManageCloudMcp, canManageCustomMcp, canEditAccess, canManageVpn };
+  const opts = { canApproveHarnesses, canEnableAdmin, canEditSecrets, canEditOrgSecrets, canManageCloudMcp, canManageCustomMcp, canManageConnections, canEditAccess, canManageVpn };
   const content = snapshot.workspaceLink && ["access", "mcp", "skills"].includes(active)
     ? [context("These shared settings are managed in the source conversation. Your personal settings remain under You.")]
     : {
