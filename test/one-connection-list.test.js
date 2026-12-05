@@ -10,11 +10,14 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import express from "express";
 import { ensureTestEnv } from "./helpers.js";
 
 const scratch = ensureTestEnv();
+// The fake engines answer every catalog question (`claude mcp list`, `codex app-server`), so no
+// real CLI on the host runs here.
+process.env.PATH = `${path.join(path.dirname(new URL(import.meta.url).pathname), "fixtures")}${path.delimiter}${process.env.PATH || ""}`;
 process.env.CG_APPROVAL_SECRET = process.env.CG_APPROVAL_SECRET || "one-connection-list-signing-secret";
 
 const {
@@ -299,7 +302,7 @@ test("what a thread was told is kept per thread in the database", async () => {
 
 // ── A failover and a pinned-harness thread ──────────────────────────────────────────────────
 
-test("a Claude to Codex failover builds Codex's set from the same one list and says what changed", async () => {
+test("Codex's report is built from the same one list as Claude Code's, and a different set is told again", async () => {
   const identity = { channelId: "C_ONE_LIST_FAILOVER", slug: "one-list-failover", authorId: "U_ONE_LIST", threadKey: "5.000", origin: "slack_foreground" };
   const list = [codexGithub, claudeLinear];
   const claude = await buildEngineMcpRuntime({ ...identity, engine: "claude", allowedMcps: list });
@@ -312,11 +315,8 @@ test("a Claude to Codex failover builds Codex's set from the same one list and s
   assert.equal(await notice.noticeUnavailableConnections({ ...at, engine: "claude", unavailable: claude.unavailableConnections }, h.deps), true);
   assert.equal(await notice.noticeUnavailableConnections({ ...at, engine: "codex", unavailable: codex.unavailableConnections }, h.deps), true, "the takeover's set differs: told again");
   assert.match(h.posts[1].text, /Codex/);
-  // The takeover hands its OWN engine's report to the notice.
-  const takeover = await readFile(new URL("../src/gateway/run-attempts/takeover.ts", import.meta.url), "utf8");
-  assert.match(takeover, /io\.noticeConnections\?\.\(fallbackMcpRuntime\.unavailableConnections, fallbackEngine\)/);
-  const run = await readFile(new URL("../src/gateway/run.js", import.meta.url), "utf8");
-  assert.match(run, /noticeConnections\(unavailableConnections, engine\)/);
+  // A real failover through runMessage, and a real pinned thread, are driven with the fake engines
+  // in one-connection-list-review.test.js.
 });
 
 test("a thread pinned to another harness is told that harness's set, apart from the conversation's other threads", async () => {

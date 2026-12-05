@@ -105,8 +105,9 @@ async function takeOver(turn: AttemptLoopTurn, fallbackEngine: string, note: str
   // mutations from this signed engine claim, so reusing the failed engine's token would cross that
   // authority boundary even though a different runner executes. The conversation's selected
   // connections are ONE list whichever harness runs; the fallback reports what it cannot open of
-  // it, and the thread is told when that differs from what it was told before.
-  const fallbackMcpRuntime: Record<string, any> = await (buildEngineMcpRuntime as Untyped)({ ...mcpRuntimeInput, approvalPosture: approvalPostureFor(meta), pluginRuntime: grantArtifacts.pluginRuntime, engine: fallbackEngine, target, allowedMcps: meta[fallbackAdapter.mcpMetaKey] || [] });
+  // it, and once the fallback has answered the thread is told when that differs from what it was
+  // told before.
+  const fallbackMcpRuntime: Record<string, any> = await (buildEngineMcpRuntime as Untyped)({ ...mcpRuntimeInput, approvalPosture: approvalPostureFor(meta), pluginRuntime: grantArtifacts.pluginRuntime, engine: fallbackEngine, target, allowedMcps: meta[fallbackAdapter.mcpMetaKey] || [], connectionList: meta.allowedMcps || [] });
   if (fallbackMcpRuntime.relayJti) io.relayJtis.push(fallbackMcpRuntime.relayJti);
   // The fallback resolves the OTHER engine's own selections, so it reports its own drops. The
   // turn's own note is not carried over: this answer came from the fallback.

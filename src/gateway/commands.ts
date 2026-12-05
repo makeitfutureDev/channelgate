@@ -309,9 +309,11 @@ const status = defineCommand({
   run: async (ctx, _args, emit) => {
     const selection = await sessionSelection(ctx.slug, ctx.sessionKey, ctx.meta);
     const jobs = await laneOf(ctx).workCount();
-    // The selected connections this session's harness cannot open: the same facts its thread is
-    // told once (connection-notice.ts). "" when it opens them all.
-    const connections = await conversationConnectionsLine(ctx.meta, selection.engine);
+    // The selected connections this session's harness cannot open, resolved as a turn of the
+    // person asking would resolve them (the session's own additions and their own grants
+    // included): the same facts its thread is told once (connection-notice.ts). "" when it opens
+    // them all.
+    const connections = await conversationConnectionsLine(ctx.meta, selection.engine, { slug: ctx.slug, threadKey: ctx.sessionKey, authorId: ctx.actor });
     await emit({ kind: "status", selection: selection.described(), model: selection.model, effort: selection.effort, jobs, ...(connections ? { connections } : {}) });
   },
 });

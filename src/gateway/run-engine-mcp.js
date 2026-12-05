@@ -19,7 +19,7 @@ const CAPABILITY_FINGERPRINT_BUCKET_MS = 5 * 60 * 60 * 1000;
 // engine reaches the gateway control server: a host run spawns the stdio server from this checkout,
 // an isolated run gets the in-container bridge instead (there is no DB and no checkout on that
 // side). Passed through explicitly rather than riding in `identity`, so the dependency is visible.
-export async function buildEngineMcpRuntime({ clean = false, engine = "claude", target = null, allowedMcps = [], pluginRuntime = null, fingerprintNow = Date.now(), ...identity } = {}) {
+export async function buildEngineMcpRuntime({ clean = false, engine = "claude", target = null, allowedMcps = [], connectionList = allowedMcps, pluginRuntime = null, fingerprintNow = Date.now(), ...identity } = {}) {
   if (clean) {
     const mcpConfigJson = JSON.stringify({ mcpServers: {} });
     return { mcpConfigJson, mcpConfigFingerprint: mcpConfigJson, gatewayCapability: "", relayJti: "", rejectedMcps: [], unavailableConnections: [] };
@@ -32,7 +32,10 @@ export async function buildEngineMcpRuntime({ clean = false, engine = "claude", 
   // caller reports in the thread so the drop is visible to the admin who has to fix the selection.
   // `unavailable` is the adapter's availability report — the selected connections this harness
   // has no way to serve — which the caller tells the person once (connection-notice.ts).
-  const optional = await requireAdapter(engine).resolveOptionalMcpConfig?.(allowedMcps, { channelId: engine === "codex-channel" ? target.meta.channelId : "" }) || {};
+  // `allowedMcps` is the list the adapter's own key names (`mcpMetaKey`); `connectionList` is the
+  // conversation's one list, which differs only for a license that keeps a list of its own (the
+  // channel's own Codex account): it reports what of the one list it does not open.
+  const optional = await requireAdapter(engine).resolveOptionalMcpConfig?.(allowedMcps, { channelId: engine === "codex-channel" ? target.meta.channelId : "", connectionList }) || {};
   const payload = await buildMcpRuntimePayload({ ...identity, engine, target });
   try {
     const managed = perplexityResearchMcp(target);

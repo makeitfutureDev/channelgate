@@ -950,10 +950,12 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // The conversation keeps ONE list of selected catalog connections; the harness about to run
   // reports which of them it cannot open (`unavailableConnections`, run-engine-mcp.js). The thread
   // is told once, and again only when a failover or a harness switch changes that set
-  // (connection-notice.ts). Not awaited: a slow chat API never holds the turn.
-  const noticeConnections = (unavailable, forEngine) => {
-    void noticeUnavailableConnections({ slug: entry.slug, conversationId: channelId, threadKey, engine: forEngine, unavailable });
-  };
+  // (connection-notice.ts). The report is RECORDED per attempt and told once the turn has
+  // answered, for the harness that answered it: a primary that keeps failing after each cooldown
+  // and is taken over by the other harness must not flip the thread's told set back and forth
+  // (two notices per retried turn). Not awaited: a slow chat API never holds the turn.
+  let pendingConnectionNotice = null;
+  const noticeConnections = (unavailable, forEngine) => { pendingConnectionNotice = { unavailable, engine: forEngine }; };
   // Minted with the run's RESOLVED Auto/Admin posture (`meta` after the per-run override, the
   // author tier and the admin unattended tier), signed into the capability: the daemon's approval
   // path narrows the stored channel by it, so a run API `mode: "read"` on an Auto channel gets a
@@ -963,7 +965,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     let unavailableConnections = [];
     let relayJti = "";
     const own = state.ownMcp;
-    ({ mcpConfigJson: own.configJson, mcpConfigFingerprint: own.configFingerprint, gatewayCapability: own.gatewayCapability, relayJti = "", pluginServers: own.pluginServers = [], managedServers: own.managedServers = [], rejectedMcps = [], unavailableConnections = [] } = await buildEngineMcpRuntime({ ...mcpRuntimeInput, approvalPosture: approvalPostureFor(meta), pluginRuntime: grantArtifacts.pluginRuntime, engine, target, allowedMcps: meta[adapter.mcpMetaKey] || [] }));
+    ({ mcpConfigJson: own.configJson, mcpConfigFingerprint: own.configFingerprint, gatewayCapability: own.gatewayCapability, relayJti = "", pluginServers: own.pluginServers = [], managedServers: own.managedServers = [], rejectedMcps = [], unavailableConnections = [] } = await buildEngineMcpRuntime({ ...mcpRuntimeInput, approvalPosture: approvalPostureFor(meta), pluginRuntime: grantArtifacts.pluginRuntime, engine, target, allowedMcps: meta[adapter.mcpMetaKey] || [], connectionList: meta.allowedMcps || [] }));
     if (relayJti) relayJtis.push(relayJti);
     mcpDropNote = await reportRejectedMcps(rejectedMcps, engine);
     noticeConnections(unavailableConnections, engine);
@@ -1581,8 +1583,14 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     // The pin facts, the unused session row, redaction and the failed turn's usage, in that
     // order (run-attempts/post-run.ts).
     await recordFailedTurn(turn, error);
+    // Nothing answered: no harness to tell the thread about.
+    pendingConnectionNotice = null;
     throw error;
   } finally {
+    if (pendingConnectionNotice && !signal?.aborted) {
+      const { unavailable, engine: answeredBy } = pendingConnectionNotice;
+      void noticeUnavailableConnections({ slug: entry.slug, conversationId: channelId, threadKey, engine: answeredBy, unavailable });
+    }
     // Release whatever the streaming redactor was still holding back, exactly as the mention
     // holdback does — otherwise every answer in a channel with secrets loses its last few
     // characters from the live message.

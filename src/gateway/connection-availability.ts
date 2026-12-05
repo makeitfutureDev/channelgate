@@ -17,9 +17,13 @@
 // are asked through their adapters.
 import { adapterFor, requireAdapter, engineDisplayName } from "../engines/registry.js";
 import { HARNESS_IDS, harnessLabel } from "../engines/license-state.js";
-import { CONNECTION_LIST_KEY, connectionKey, connectionListOf, connectionName, unionConnectionLists } from "../config/connection-list.ts";
+import { CONNECTION_LIST_KEY, connectionKey, connectionName, unionConnectionLists } from "../config/connection-list.ts";
 import { getOrgAccessGrants } from "../config/settings.js";
+import { getUser } from "../config/store.js";
 import { effectiveMeta } from "./effective-meta.js";
+import { resolveAccessGrants } from "./access-grants.js";
+import { threadGrantTier, threadSettingsForRun } from "./thread-settings.js";
+import { getThreadClean } from "./thread-engine.js";
 import type { ConnectionEntry } from "../config/connection-list.ts";
 import { persistedSelectionForEngine } from "./mcp-discovery.js";
 
@@ -30,7 +34,7 @@ type ResolverReport = { rejected?: Array<{ name?: unknown; reason?: unknown }>; 
 type Adapter = {
   id: string;
   channelScoped?: boolean;
-  resolveOptionalMcpConfig?: (list: unknown[], options: { channelId: string }) => Promise<ResolverReport | undefined>;
+  resolveOptionalMcpConfig?: (list: unknown[], options: { channelId: string; connectionList?: unknown[] }) => Promise<ResolverReport | undefined>;
   discoverMcps: (options: { channelId: string }) => Promise<unknown[]>;
 };
 const adapterOf = (engine: string): Adapter | null => (adapterFor as (engine: string) => Adapter | null)(engine);
@@ -40,13 +44,16 @@ const clean = (value: unknown): string => String(value ?? "");
 /**
  * What `engine` cannot serve of `list`, as its adapter reports it. `withDropped` adds the
  * selections the adapter refuses for a safety reason (they have their own warning on every turn,
- * so a run leaves them out here; a settings door and /status show both).
+ * so a run leaves them out here; a settings door and /status show both). `connectionList` is the
+ * conversation's one list when `list` is a license's own (the channel's own Codex account keeps
+ * one): the adapter then also reports what of the one list it does not open.
  */
-export async function unavailableConnections(engine: string, list: unknown, { channelId = "", withDropped = false }: { channelId?: string; withDropped?: boolean } = {}): Promise<UnavailableConnection[]> {
+export async function unavailableConnections(engine: string, list: unknown, { channelId = "", withDropped = false, connectionList }: { channelId?: string; withDropped?: boolean; connectionList?: unknown } = {}): Promise<UnavailableConnection[]> {
   const adapter = adapterOf(engine);
   const selected = Array.isArray(list) ? list : [];
-  if (!adapter || !selected.length || typeof adapter.resolveOptionalMcpConfig !== "function") return [];
-  const report = (await adapter.resolveOptionalMcpConfig(selected, { channelId: adapter.channelScoped ? channelId : "" })) || {};
+  const oneList = Array.isArray(connectionList) ? connectionList : selected;
+  if (!adapter || (!selected.length && !oneList.length) || typeof adapter.resolveOptionalMcpConfig !== "function") return [];
+  const report = (await adapter.resolveOptionalMcpConfig(selected, { channelId: adapter.channelScoped ? channelId : "", connectionList: oneList })) || {};
   return normalizeUnavailable(report, withDropped);
 }
 
@@ -88,9 +95,9 @@ export function describeUnavailable(items: readonly UnavailableConnection[]): st
  * open, or "" when it opens them all (or nothing is selected). Never throws — a status report must
  * not be the thing that fails.
  */
-export async function connectionStatusLine(engine: string, list: unknown, { channelId = "" }: { channelId?: string } = {}): Promise<string> {
+export async function connectionStatusLine(engine: string, list: unknown, { channelId = "", connectionList }: { channelId?: string; connectionList?: unknown } = {}): Promise<string> {
   try {
-    const unavailable = await unavailableConnections(engine, list, { channelId, withDropped: true });
+    const unavailable = await unavailableConnections(engine, list, { channelId, withDropped: true, connectionList });
     if (!unavailable.length) return "";
     return `Connections ${(engineDisplayName as (engine: string) => string)(engine)} cannot open here: ${describeUnavailable(unavailable)}.`;
   } catch {
@@ -98,19 +105,46 @@ export async function connectionStatusLine(engine: string, list: unknown, { chan
   }
 }
 
+export interface ConversationConnectionsOptions {
+  organization?: Record<string, unknown>;
+  /** The conversation and the session asked about: the session's own connection additions count. */
+  slug?: string;
+  threadKey?: string;
+  /** The person asking, whose own grants a turn of theirs adds. */
+  authorId?: string;
+  loadUser?: (authorId: string) => Promise<Record<string, unknown> | null>;
+  loadThreadTier?: (slug: string, threadKey: string) => Record<string, unknown>;
+  loadThreadLean?: (slug: string, threadKey: string) => Promise<boolean>;
+}
+
+const defaultThreadTier = (slug: string, threadKey: string): Record<string, unknown> =>
+  (threadGrantTier as unknown as (settings: unknown) => Record<string, unknown>)((threadSettingsForRun as (slug: string, threadKey: string) => unknown)(slug, threadKey));
+
 /**
- * The /status line for a conversation: which of its selected connections (its own and the
- * organization's) `engine` cannot open. "" when it opens them all.
+ * The /status line for a conversation: which of its selected connections `engine` cannot open,
+ * resolved the way a turn resolves them (access-grants.js): the organization's, the
+ * conversation's, the session's own additions (given `slug` and `threadKey`) and the asking
+ * person's own (given `authorId`). Without a session or a person it covers the organization's and
+ * the conversation's selections only (Slack's channel-level /status). "" when it opens them all,
+ * and in Lean mode, where a turn opens no connection at all.
  */
-export async function conversationConnectionsLine(meta: Record<string, unknown> | null | undefined, engine: string, { organization }: { organization?: Record<string, unknown> } = {}): Promise<string> {
+export async function conversationConnectionsLine(meta: Record<string, unknown> | null | undefined, engine: string, options: ConversationConnectionsOptions = {}): Promise<string> {
   try {
-    const field = adapterOf(engine) ? (requireAdapter(engine) as { mcpMetaKey?: string }).mcpMetaKey || CONNECTION_LIST_KEY : CONNECTION_LIST_KEY;
+    const { organization, slug = "", threadKey = "", authorId = "" } = options;
     const own = (effectiveMeta as (meta: unknown) => Record<string, unknown>)(meta || {});
+    if (own.cleanMode) return "";
+    const inSession = Boolean(slug && threadKey);
+    if (inSession && await (options.loadThreadLean || (getThreadClean as (slug: string, threadKey: string) => Promise<boolean>))(slug, threadKey)) return "";
     const org = organization || (getOrgAccessGrants as () => Record<string, unknown>)();
-    const list = field === CONNECTION_LIST_KEY
-      ? unionConnectionLists(connectionListOf(org), connectionListOf(own))
-      : [...(Array.isArray(org[field]) ? org[field] as unknown[] : []), ...(Array.isArray(own[field]) ? own[field] as unknown[] : [])];
-    return await connectionStatusLine(engine, list, { channelId: String(own.channelId || "") });
+    let thread: Record<string, unknown> = {};
+    // A session whose own settings cannot be read runs nothing (thread-settings.js); /status still
+    // answers, for what the conversation itself selected.
+    if (inSession) { try { thread = (options.loadThreadTier || defaultThreadTier)(slug, threadKey) || {}; } catch { thread = {}; } }
+    const user = authorId ? ((await (options.loadUser || (getUser as (id: string) => Promise<Record<string, unknown> | null>))(authorId)) || {}) : {};
+    const grants = (resolveAccessGrants as (tiers: Record<string, unknown>) => Record<string, unknown[]>)({ organization: org, channel: own, thread, user });
+    const field = adapterOf(engine) ? (requireAdapter(engine) as { mcpMetaKey?: string }).mcpMetaKey || CONNECTION_LIST_KEY : CONNECTION_LIST_KEY;
+    const oneList = grants[CONNECTION_LIST_KEY] || [];
+    return await connectionStatusLine(engine, grants[field] || [], { channelId: String(own.channelId || ""), connectionList: oneList });
   } catch {
     return "";
   }
