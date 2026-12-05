@@ -168,30 +168,42 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   it has one, and a definition that does not say what each of the six doors does with it is
   refused. `service.ts` is the five functions a door calls (`describeSettings`,
   `settingOptions`, `doorRuleFor`, `prepareSettingsChange`, `changeSettings`) with ONE order of
-  checks, made again at the write (admission, the actor's roles, a busy session, and inside the
-  write's transaction what was planned on and the rule each moved setting's direction has
-  then), and the rule that only `{ configured }` ever leaves it of a secret. `runtime.ts` declares harness, license,
-  model and effort for a session and for a conversation, with their writer (`resolveSelection`,
-  `keepWhatStillFits`, and the form helpers that were `runtime-settings.js`); where the doors
-  differed before the layer the difference is a named `DoorPreserve` field with the owner
-  decision that deletes it, never a branch on the door. `session-busy.ts`, `audit.ts`
-  (`thread_setting_changed`), `wording.ts` and `refusal.ts` are its parts;
+  checks, made again at the write (admission, the actor's roles, and inside the write's
+  transaction what was planned on and the rule each moved setting's direction has then), and
+  the rule that only `{ configured }` ever leaves it of a secret. A session that is working
+  refuses nothing: the change is stored and the result says when it applies (`working`).
+  `runtime.ts` declares harness, license, model and effort for a session and for a
+  conversation, with their writer (`resolveSelection`, `keepWhatStillFits`, the form helpers).
+  The writer holds the ONE rule every door gets, never a branch on the door and no per-door
+  fact: a stored effort is kept while it fits the model that will run, a stored model while it
+  belongs to the license that will run, a new model must belong to that license and be a name
+  of a known shape or one the license lists, the model list is refreshed before it is offered,
+  "Any license" keeps the stored first license of the same harness, and a conversation default
+  changed from inside a session (`target.sessionKey` at conversation scope) resets that session
+  in the same admitted change (`sessionFollowsDefault`; the result's `session` says how).
+  `session-busy.ts`, `audit.ts` (`thread_setting_changed`), `wording.ts` and `refusal.ts` are
+  its parts;
   `thread-engine.js` `changeThreadRuntime` is the one transaction a session's rows are written
   in; `src/web/settings-api.ts` is the same service as JSON routes for a page to mount. Today
   the typed `/model`, `/license` and `/effort` (`runtime-commands.ts`: on every chat system, for
   one session and, with the scope word `channel`, for the conversation's default; Slack's
   registered slash commands of the same names reach them through `src/slack/runtime-slash.ts`),
   the agent's `list_settings` / `change_setting` (`src/mcp/tools/settings.ts`, the tool door: one
-  thread's runtime, from the signed capability alone), the Activity page's thread Settings panel
+  thread's runtime, from the signed capability alone; the conversation's default stays shut
+  there), the Activity page's thread Settings panel
   (`src/web/activity-thread-settings.ts` mounts the JSON routes under the page's own session,
   conversation and thread checks and acts as the account the person holds on the conversation's
-  chat system; `src/web/activity-settings-panel.ts` is the browser side) and the Gemini voice's
+  chat system; `src/web/activity-settings-panel.ts` is the browser side; the thread or, behind
+  its "Change" choice, the conversation's default) and the Gemini voice's
   `read_settings` / `change_setting` (`src/gateway/voice/settings-tools.ts`, the voice door:
-  the thread the call is in, as the account the conversation service admitted), the admin
+  the thread the call is in or, with `scope`, the default of the conversation it is in, as the
+  account the conversation service admitted), the admin
   dashboard's conversation editor (`src/web/admin-runtime-door.ts`, the admin door at
   conversation scope: the runtime keys of `PUT /api/channels/:id/meta` and `PUT /api/dms/:id`
   become one prepared change folded into the route's own audited write, with this door's own
-  writer for the save rules it still keeps; the layer's two reads are mounted for the admin
+  writer applying the layer's model and effort rule and the save rules it still keeps (a stored
+  license since switched off can be saved again, the licenses to move to are stored as sent);
+  the layer's two reads are mounted for the admin
   session under `/api/channels/:id/settings`, and `ui/admin/admin-ui-conversation-runtime.ts`
   is the browser side) and the Teams and
   Google Chat settings engine (`src/platforms/msteams/settings-door.ts`, the menu door:
@@ -202,12 +214,16 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   and so do Slack's `/model` wizard, Settings runtime controls, model and effort shortcuts and
   `/resume` (`src/slack/runtime-door.ts` builds each one's `DoorContext`) and, on every chat
   system, the `claude` / `codex` directive (`engine-directive.ts`) and the harness-switch
-  card's pin (`src/platforms/harness-switch-choice.ts`); these doors resolve and check what
-  they store by their own rules until the rules slice, and hand the result over to be stored as
-  it is (`src/gateway/runtime-pick.ts` `resolvedChanges`, the layer's `resolvedByDoor` — a value
-  only code can make, never a form or a tool call — and, for the Teams and Google Chat engine,
-  the door facts `selection: "door"` and `effortCheck: "door"`);
-  every other door still writes through its own code until its slice re-points it. The layer never calls `isAuthorized` and imports no chat
+  card's pin (`src/platforms/harness-switch-choice.ts`). A chat door that resolved itself WHICH
+  license a pick means (a wizard step, a card, a directive, a shortcut) hands that over through
+  the layer's one hand-over (`src/gateway/runtime-pick.ts` `resolvedChanges`, the layer's
+  `resolvedByDoor` — a value only code can make, never a form or a tool call): the selection is
+  stored as handed over, after the door's own check that the license can run, and an effort as
+  the door judged it; the model and what the level keeps still go through the writer's rule.
+  There is no second mechanism and no door fact beside it. The two door-specific audit events
+  (`thread_runtime_updated`, `channel_runtime_updated`) are retired: a session's change is one
+  `thread_setting_changed` row and a conversation's one `channel_meta_changed` row, on every
+  door. The layer never calls `isAuthorized` and imports no chat
   system, nothing from `src/web/` and nothing from `src/mcp/`. A new setting is a definition and
   its writer's plan; a new door is a `DoorContext`, never a second copy of a rule.
 - `src/gateway/skills/` + `access-grants.js` + `plugin-runtime.js` + `run-grant-artifacts.js` —

@@ -2,14 +2,65 @@
 
 ## 0.7.1 — in development
 
+- Changed: one rule on every door for what a conversation or a thread runs on (harness,
+  license, model, effort), on Slack, Microsoft Teams and Google Chat, with Claude Code and with
+  Codex. What changes for people:
+  - A typed `/model`, `/license` or `/effort` for a thread is no longer refused while that
+    thread works ("Wait for this session’s work to finish…"). It is saved like on every other
+    door and the answer says: "This session is working: the request that is running finishes
+    on what it started with. Requests already queued here, and every later message, use the
+    new setting." The Teams model card's Apply behaves the same.
+  - A conversation default changed from inside a thread (`/model channel …`, `/license channel
+    …`, `/effort channel …`, Slack's wizard, the Activity page, a voice call in a thread) now
+    also resets that thread's own choice so it follows the new default, and the answer says so
+    ("This session’s own model and effort were cleared: it follows the conversation’s default
+    for them now.", or the whole selection, or "was started on another license, so it is now
+    set to … itself"). The typed command used to leave the thread on its pin and name it; only
+    Slack's wizard reset it. Slack's Settings page and the Teams and Google Chat settings card,
+    which show the thread's controls beside the conversation's, are unchanged.
+  - The conversation's default can be changed on the **Activity page** (the thread Settings
+    panel's new **Change** choice) and in a **voice call** ("make Codex this conversation's
+    default"; at a channel's top level the default is what the voice reads and changes), by
+    anyone the conversation admits, as with the typed commands. The agent's `change_setting`
+    tool still changes only its thread.
+  - A thread's effort is kept across a change while the model that will run takes it. A typed
+    `/model` to another license used to drop it even then; the `claude` / `codex` directive,
+    the harness-switch card, Slack's wizard and `/resume` used to keep one the model that will
+    run does not take.
+  - A model must belong to the license that will run and be a name of a known shape or one
+    that license lists, on every door. A model of the other harness picked in Slack's wizard
+    for a thread that has no choice of its own but whose live session runs on that other
+    harness is refused instead of being stored and ignored.
+  - Model lists are refreshed before they are offered on every door (the typed `/model`
+    answer, the chat settings pages, the Activity page, voice, the agent's tool and the admin
+    page).
+  - `/license any` on a thread or conversation that stores a license keeps that license as the
+    first one to try; the typed command used to store the harness's first license.
+  - A thread pinned to a license that was removed since can be changed by `/model` and
+    `/license` again (they answered "Thread settings changed. Reopen General…" forever).
+  - Admin dashboard: with no model chosen, an effort the model that will run does not take is
+    refused instead of stored and ignored, and a model only another license lists is refused.
+- Audit: the events `thread_runtime_updated` and `channel_runtime_updated` are no longer
+  written. Slack's Settings page and the Teams and Google Chat settings card wrote them beside
+  the rows every door writes; a thread's change is one `thread_setting_changed` row and a
+  conversation's one `channel_meta_changed` row. A query or export that counted the two retired
+  events needs the other two. The admin dashboard's conversation rows name the signed-in admin
+  account (`admin:<account>`, source `admin-ui`). A default changed from inside a thread writes
+  the thread's reset as its own `thread_setting_changed` row.
+- Internal: the settings layer's per-door facts (`DoorPreserve`) and
+  `src/gateway/runtime-settings.js` are removed. A chat door that resolved itself which license
+  a pick means hands that over through one mechanism (`resolvedByDoor`); the Teams and Google
+  Chat settings engine uses it in place of its two door facts. A session's rows are read before
+  a plan awaits anything, and every door compares the rows as stored with the ones a change was
+  made on.
 - Changed (admin dashboard): the conversation editor refuses an effort the chosen model does not
   take (`effort "none" is not supported by the selected Codex model`); such a pairing used to be
   stored and ignored when the conversation ran. With a model chosen the editor already offers
   only that model's levels, so there this is seen by a script or a stale page. With NO model
-  chosen (*gateway default (Settings)*) nothing changed: the effort is checked against the
-  harness's whole list, not against the model that will run, so one that model does not take is
-  still stored and ignored (a recorded limit, see FEATURES). A pairing stored earlier stays
-  until the model or the effort is changed.
+  chosen (*gateway default (Settings)*) the effort is judged against the model that will run
+  (see the one-rule entry above; when this entry was written it was still checked against the
+  harness's whole list). A pairing stored earlier stays until the model or the effort is
+  changed.
 - Changed (admin dashboard): saving another *Default license* on the gateway Settings form now
   moves what follows the default, as **Make default** does: the unpinned threads of every
   conversation without a license of its own move on their next message, and

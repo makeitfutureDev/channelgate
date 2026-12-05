@@ -68,7 +68,12 @@ conversation or channel, and keep talking.
    the gateway itself, without a task for the agent. It covers what the one thread the call is in
    runs on, and nothing else: the harness (Claude Code or Codex), the license when the harness
    has several, the model and the effort; “the default” gives the thread back to the
-   conversation's own choice. The voice first reads back what would change and waits. The change
+   conversation's own choice. Say **“for the whole conversation”** (“make Codex this
+   conversation's default”, “what is this conversation's default model?”) and the same four are
+   read or changed as the conversation's default, which every thread without a choice of its own
+   follows; anyone the conversation admits may change it, as with the typed `/model channel`.
+   At a channel's top level, where no thread is open, the conversation's default is what the
+   voice reads and changes. The voice first reads back what would change and waits. The change
    is made only after **you** said yes: the gateway checks its own transcript of your microphone
    for a yes spoken after the read-back, so neither the voice deciding on its own, nor a “yes”
    it reads out of a message, nor one you said earlier changes anything. Answer with a plain
@@ -77,13 +82,16 @@ conversation or channel, and keep talking.
    the order repeated (“yes, change it”). Say anything else, a yes with a condition (“yes, but
    use medium”) or a yes in another language, and nothing happens: the voice asks again and
    tells you which words it needs. If somebody changed the thread's harness, model or effort
-   while the voice was asking, nothing is changed either and the voice says so. A change
-   applies from the next message in the thread (a request that is
-   running finishes on what it started with), a harness chosen this way is that thread's own
-   choice (it is no longer answered by the other harness on failure), and the thread gets one
-   line, “Settings changed for this session: …”, because the people there did not hear the call.
-   By voice you cannot change the conversation's default, its mode, Auto or the network switch,
-   and at a channel's top level there is no thread to change yet: the voice says so.
+   while the voice was asking, nothing is changed either and the voice says so. A yes to a
+   change for the thread never confirms one for the conversation, or the other way round. A
+   change is stored at once, also while the thread is working: a request that is running
+   finishes on what it started with, and requests already queued there and every later message
+   use the new setting. A harness chosen for a thread is that thread's own choice (it is no
+   longer answered by the other harness on failure), and the thread gets one line, “Settings
+   changed for this session: …” or “Settings changed for this conversation: …”, because the
+   people there did not hear the call. A conversation default changed from a call that is in a
+   thread also resets that thread's own choice, so the thread follows the new default; the voice
+   says so. By voice you cannot change a conversation's mode, Auto or the network switch.
 7. Say goodbye or press **Hang up**. The call's record in your direct message receives the
    summary — duration, the tasks you dispatched with links to their threads, the estimated voice
    cost, each channel's hub — and the full transcript; each hub gets a closing line. One line
