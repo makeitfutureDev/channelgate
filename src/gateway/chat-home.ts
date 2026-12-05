@@ -8,8 +8,11 @@
 //             never wider) and a private sign-in link to the Activity page;
 //   /pending  the threads waiting on their decision: the scheduled follow-up digest's own content
 //             and links (src/gateway/platform-followups.ts), on demand.
+//   /dashboard  their private sign-in link to the Activity page, alone;
+//   /call     a private link that opens the Activity page with a voice call bound to the
+//             conversation it was typed in (src/gateway/dashboard-launch.ts holds the rule).
 //
-// Both are answered PRIVATELY (src/platforms/private-reply.ts): in the person's direct message
+// All are answered PRIVATELY (src/platforms/private-reply.ts): in the person's direct message
 // when asked there, otherwise wherever the surface declares a private answer may land; a surface
 // with no private path is told to ask in a direct message, and a failed private delivery never
 // falls back to the shared conversation. Slack keeps its App Home tab beside `/home`, and its own
@@ -19,7 +22,8 @@ import { getFollowupRemindersEnabled } from "../config/settings.js";
 import { logEvent } from "../util/logger.js";
 import { modeLabel } from "./modes.js";
 import { HOME_CONVERSATION_LIST_MAX, usableConversations, visibleConversations, type HomeConversation } from "./home-conversations.ts";
-import { HOME_COMMAND, PENDING_COMMAND } from "./personal-commands.ts";
+import { CALL_COMMAND, DASHBOARD_COMMAND, HOME_COMMAND, PENDING_COMMAND } from "./personal-commands.ts";
+import { activityLaunch, type Launch, type LaunchRequest } from "./dashboard-launch.ts";
 import {
   DIGEST_FOOTER, PENDING_PRIVATE_FOOTER, followupBotId, formatPlatformDigest, platformPendingFor, recordPlatformDigest,
   type FollowupConnector,
@@ -46,8 +50,10 @@ export type HomeDeps = {
   /** This chat system's own rule for one account: may it see this conversation right now (it is a member)? */
   access(platform: string, userId: string, connector: unknown): Promise<Access>;
   openConversations(person: { client: unknown; userId: string; name?: string }, limit: number): Promise<OpenList>;
-  /** A private, short-lived sign-in link to the person's own Activity page, or "". */
-  activityUrl(userId: string): Promise<string>;
+  /** A private, short-lived sign-in link to the Activity page of this account of `platform`, or "". */
+  activityUrl(userId: string, platform: string): Promise<string>;
+  /** `/dashboard` and `/call`: the private link (or the refusal) for the verified author. */
+  launch(request: LaunchRequest): Promise<Launch>;
   now(): number;
 };
 
@@ -69,10 +75,11 @@ const defaultDeps = (): HomeDeps => ({
     }
     return { rows, more: listed.more, unavailable: Boolean(listed.unavailable) };
   },
-  activityUrl: async (userId) => {
-    const { createOwnerActivityUrl } = await import("../web/activity.js");
-    return createOwnerActivityUrl(userId);
+  activityUrl: async (userId, platform) => {
+    const { createAccountActivityUrl } = await import("../web/activity.js");
+    return createAccountActivityUrl({ platform, userId });
   },
+  launch: (request) => activityLaunch(request),
   now: Date.now,
 });
 
@@ -131,7 +138,7 @@ export async function homeOverviewText({ platform, userId, userName = "", connec
       if (open.unavailable) lines.push("_Some conversations could not be checked just now, so they are not listed._");
     } catch { lines.push("_Your open conversations could not be read just now. Try again in a moment._"); }
     let url = "";
-    try { url = safeLink(await deps.activityUrl(userId)); } catch { url = ""; }
+    try { url = safeLink(await deps.activityUrl(userId, platform)); } catch { url = ""; }
     lines.push(url
       ? `**Activity**: [Open your Activity page](${url}) — a sign-in link for you only; it expires in 10 minutes.`
       : "**Activity**: the Activity page is not available on this gateway right now.");
@@ -141,7 +148,9 @@ export async function homeOverviewText({ platform, userId, userName = "", connec
 }
 
 type Reply = (text: string) => Promise<unknown>;
-export type PersonalCommand = { platform: string; actor: string; actorName?: string; text: string; connector?: unknown; privately?: PrivateReply | null };
+export type PersonalCommand = { platform: string; actor: string; actorName?: string; text: string; connector?: unknown; privately?: PrivateReply | null;
+  /** The conversation (qualified id) and session the message was typed in: what `/call` binds to. */
+  conversationId?: string; threadKey?: string };
 
 const NOT_PRIVATE = (command: string) => `I answer \`${command}\` only privately. Send \`${command}\` in your personal chat with me.`;
 const NOT_DELIVERED = (command: string) => `I couldn’t reach you privately, so I did not answer \`${command}\` here. Open your personal chat with me (add the app for yourself if it is not there yet) and send \`${command}\` there.`;
@@ -190,10 +199,19 @@ async function pendingCommand(request: PersonalCommand, reply: Reply, deps: Home
   });
 }
 
-/** `/home` and `/pending`. False when the text is neither, or the surface answers it natively. */
+// `/dashboard` and `/call`: a sign-in link for the verified author of this admitted message, or
+// the reason there is none. Either way the answer goes only where that person alone reads it.
+async function launchCommand(request: PersonalCommand, reply: Reply, deps: HomeDeps, kind: "dashboard" | "call"): Promise<boolean> {
+  return answerPrivately(request, reply, `/${kind}`, async () => (await deps.launch({ kind, platform: request.platform, userId: request.actor,
+    userName: request.actorName || "", conversationId: request.conversationId || "", threadKey: request.threadKey || "", connector: request.connector || null })).text);
+}
+
+/** `/home`, `/pending`, `/dashboard` and `/call`. False when the text is none of them, or the surface answers it natively. */
 export async function dispatchPersonalCommand(request: PersonalCommand, reply: Reply, deps: HomeDeps = defaultDeps()): Promise<boolean> {
   const text = String(request.text || "").trim();
   if (PENDING_COMMAND.test(text)) return pendingCommand(request, reply, deps);
+  if (DASHBOARD_COMMAND.test(text)) return launchCommand(request, reply, deps, "dashboard");
+  if (CALL_COMMAND.test(text)) return launchCommand(request, reply, deps, "call");
   if (!HOME_COMMAND.test(text)) return false;
   const mode = platformSupports(request.platform, "homeOverview");
   if (mode === "app-home") return false; // the platform's own home surface

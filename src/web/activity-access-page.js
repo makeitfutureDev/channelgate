@@ -44,7 +44,7 @@ async function accessBrowser({ mode, base, csrf, adminPasskeysAvailable }, env) 
       headers: { 'Content-Type': 'application/json', 'X-CG-Request': '1', ...(csrf ? { 'X-CG-CSRF': csrf } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Activity is unavailable. Open a new Dashboard link from Slack.');
+    if (!response.ok) throw new Error(data.error || 'Activity is unavailable. Open a new Dashboard link from your chat with the agent.');
     return data;
   }
   function navigate(data) {
@@ -67,7 +67,7 @@ async function accessBrowser({ mode, base, csrf, adminPasskeysAvailable }, env) 
       name.textContent = key.name;
       remove.type = 'button'; remove.textContent = 'Remove'; remove.setAttribute('aria-label', 'Remove ' + key.name);
       remove.addEventListener('click', () => {
-        if (!confirm('Remove this passkey? You can still open a new Dashboard link from Slack.')) return;
+        if (!confirm('Remove this passkey? You can still open a new Dashboard link from your chat with the agent.')) return;
         void run(async () => {
             render((await request(base + '/api/passkeys/' + encodeURIComponent(key.id), undefined, 'DELETE')).passkeys);
             status.textContent = 'Passkey removed.';
@@ -113,14 +113,14 @@ async function accessBrowser({ mode, base, csrf, adminPasskeysAvailable }, env) 
     }));
   }
   if (mode === 'manage') void run(async () => render((await request(base + '/api/passkeys', undefined, 'GET')).passkeys));
-  if (!helper.available()) status.textContent = 'Passkeys need a supported browser and HTTPS (or localhost). You can still use your Dashboard link from Slack.';
+  if (!helper.available()) status.textContent = 'Passkeys need a supported browser and HTTPS (or localhost). You can still use your Dashboard link from your chat with the agent.';
   if (mode === 'open') {
     const secret = location.hash.slice(1); history.replaceState(null, '', location.pathname);
     return run(async () => {
-      if (!/^[A-Za-z0-9_-]{43}$/.test(secret)) throw new Error('This private link expired or is unavailable. Sign in with your saved passkey, or open a new Dashboard link from Slack.');
+      if (!/^[A-Za-z0-9_-]{43}$/.test(secret)) throw new Error('This private link expired or is unavailable. Sign in with your saved passkey, or open a new Dashboard link from your chat with the agent.');
       status.textContent = 'Opening your private dashboard…';
       try { navigate(await request('/activity/exchange', { token: secret })); }
-      catch { throw new Error('This private link expired or is unavailable. Sign in with your saved passkey, or open a new Dashboard link from Slack.'); }
+      catch { throw new Error('This private link expired or is unavailable. Sign in with your saved passkey, or open a new Dashboard link from your chat with the agent.'); }
     });
   }
 }

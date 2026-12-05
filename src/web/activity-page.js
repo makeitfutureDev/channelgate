@@ -864,7 +864,10 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
       entry.open.textContent = "Open in " + platformName;
       entry.open.setAttribute("aria-label", "Open in " + platformName + ": " + title);
       entry.open.title = app ? "Open in Slack · Ctrl/⌘-click opens it in the browser" : "Open in " + platformName;
-      if (voiceCalls && /^[A-Z0-9_]{1,32}$/.test(String(row.channelId)) && /^\d{1,13}\.\d{1,6}$/.test(String(row.threadTs))) {
+      // The server marks the rows a call can be bound to, on any chat system (`call`); the id
+      // shapes stay as the fallback for a snapshot that predates the mark.
+      if (voiceCalls && typeof row.channelId === "string" && typeof row.threadTs === "string" && (row.call === true
+        || (/^[A-Z0-9_]{1,32}$/.test(row.channelId) && /^\d{1,13}\.\d{1,6}$/.test(row.threadTs)))) {
         entry.call.dataset.channelId = row.channelId; entry.call.dataset.threadTs = row.threadTs;
         entry.call.dataset.channelName = String(row.channelName || ""); entry.call.dataset.title = title;
         entry.call.title = "Call the agent about this conversation";
@@ -1916,8 +1919,11 @@ export function activityPage({ sessionId, csrf, view = "activity", agent = "", t
   const calls = callsSource ? callsViewAssets.current(callsSource) : null;
   const base = `/activity/${encodeURIComponent(sessionId)}`;
   const nonce = crypto.randomBytes(16).toString("base64url");
-  const launch = callTarget && /^[A-Z0-9_]{1,32}$/.test(String(callTarget.channelId || "")) && (!callTarget.threadTs || /^\d{1,13}\.\d{1,6}$/.test(String(callTarget.threadTs)))
-    ? { channelId: String(callTarget.channelId), threadTs: String(callTarget.threadTs || "") } : null;
+  // The router validated the target through its chat system (activity-launch.ts); here it only
+  // has to be plain bounded text. The page config is serialized as JSON with "<" escaped.
+  const plainId = (value) => typeof value === "string" && value.length <= 400 && !/[\u0000-\u0020\u007f]/.test(value);
+  const launch = callTarget && callTarget.channelId && plainId(callTarget.channelId) && (!callTarget.threadTs || plainId(callTarget.threadTs))
+    ? { channelId: callTarget.channelId, threadTs: String(callTarget.threadTs || "") } : null;
   const config = JSON.stringify({ base, csrf, view, page: roiView ? "roi" : "", roiHref: `${base}/roi`, boardHref: `${base}/automations`, connectionsPage, connectionsNew, emailPage: emailPage && emailAccounts, emailAccounts: emailAccounts === true, themeColors: ACTIVITY_APP_COLORS, teamId: /^[A-Z0-9]{2,32}$/.test(String(teamId)) ? String(teamId) : "", defaultGroupOrder: DEFAULT_ACTIVITY_GROUP_ORDER, defaultGrouping: DEFAULT_ACTIVITY_GROUPING, columns: COLUMN_CONFIG, voiceCalls: voiceCalls === true,
     ...(voiceCalls ? { ...callOverlayConfig({ base, csrf, agent }), callTarget: launch } : {}) }).replaceAll("<", "\\u003c");
   const agentName = String(agent || "").trim() || "ChannelGate";

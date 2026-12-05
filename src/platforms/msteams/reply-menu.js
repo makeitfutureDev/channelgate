@@ -1,5 +1,8 @@
-// The Teams reply menu — 📂 Files · 🔑 Variables · ⚙️ Settings plus one 📄 button per workspace
-// file the answer referenced — under the run-stats line, matching Slack's reply footer.
+// The Teams reply menu — 📂 Files · 🔑 Variables · ⚙️ Settings, 📊 Dashboard and (while the
+// gateway offers voice calls) 📞 Call, plus one 📄 button per workspace file the answer
+// referenced — under the run-stats line, matching Slack's reply footer. Dashboard and Call carry
+// no link: the click opens a window only the clicker sees, with a sign-in link minted for them
+// (src/gateway/dashboard-launch.ts).
 //
 // Unlike the /files and /settings launchers, these buttons hold no server-side state: they must
 // keep working on old replies and across restarts. Each button carries its conversation, session,
@@ -12,10 +15,12 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { getDb, metaGet } from '../../db/index.js';
 
-export const MENU_KINDS = Object.freeze(['files', 'secrets', 'settings', 'file']);
+export const MENU_KINDS = Object.freeze(['files', 'secrets', 'settings', 'file', 'dashboard', 'call']);
+/** The kinds whose click answers with the clicker's own private Activity sign-in link. */
+export const LAUNCH_KINDS = Object.freeze(['dashboard', 'call']);
 export const MAX_MENU_FILE_BUTTONS = 3;
 const KEY = 'teams_reply_menu_key';
-const LABELS = { files: '📂 Files', secrets: '🔑 Variables', settings: '⚙️ Settings' };
+const LABELS = { files: '📂 Files', secrets: '🔑 Variables', settings: '⚙️ Settings', dashboard: '📊 Dashboard', call: '📞 Call' };
 let cachedKey = null;
 
 function menuKey() {
@@ -57,6 +62,8 @@ export function replyMenuCard({ footer = '', menu = null } = {}) {
   if (menu?.conversationId) {
     const base = { conversationId: menu.conversationId, sessionKey: menu.sessionKey, authorId: menu.authorId };
     for (const kind of ['files', 'secrets', 'settings']) actions.push(button(LABELS[kind], menuActionData({ kind, ...base })));
+    // Offered only where the turn asked for them (`menu.dashboard`, `menu.call`).
+    for (const kind of LAUNCH_KINDS) if (menu[kind] === true) actions.push(button(LABELS[kind], menuActionData({ kind, ...base })));
     for (const file of (menu.files || []).slice(0, MAX_MENU_FILE_BUTTONS)) {
       actions.push(button(`📄 ${file.name}`, menuActionData({ kind: 'file', ...base, relative: file.relative })));
     }

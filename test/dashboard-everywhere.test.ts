@@ -1,0 +1,509 @@
+// The Activity dashboard from every chat system. A dashboard session belongs to ONE account of
+// ONE chat system; the person's other accounts come only from an administrator's link. Proven
+// here against the real Microsoft Teams and Google Chat conversation surfaces with scripted
+// rosters: the sign-in link (minted for the right account only, redeemed, expired, refused for the
+// wrong account, never posted where others read), a session while Slack is disconnected, what an
+// unlinked and a linked person see, an admin action by a non-admin account, the `/dashboard` and
+// `/call` commands and the reply buttons of Teams and Google Chat, and a voice call bound to a
+// Teams thread for a member and a non-member.
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import test, { beforeEach } from "node:test";
+import express from "express";
+import { ensureTestEnv } from "./helpers.js";
+
+ensureTestEnv();
+const load = (name: string) => import(name);
+const { getDb } = await load("../src/db/index.js");
+const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await load("../src/config/store.js");
+const { setActivityIdentities } = await load("../src/config/activity-identities.js");
+const { registerTransport, resetTransports } = await load("../src/platforms/live.js");
+const { forgetListMemberships } = await import("../src/gateway/dashboard-viewers.ts");
+const { createActivityRouter, createActivityGrantUrl, createAccountActivityUrl, resetActivityStateForTests, ACTIVITY_GRANT_TTL_MS } = await load("../src/web/activity.js");
+const { accountBinding, bindingPlatform, callTarget, activityCallPath, validActivityNext } = await import("../src/web/activity-launch.ts");
+const { activityLaunch, LAUNCH_CALL_DENIED, LAUNCH_NOT_APPROVED, LAUNCH_NO_CALLS, LAUNCH_NO_ACTIVITY } = await import("../src/gateway/dashboard-launch.ts");
+const { dispatchPersonalCommand } = await import("../src/gateway/chat-home.ts");
+const { PERSONAL_COMMAND } = await import("../src/gateway/personal-commands.ts");
+const { CONTROL_COMMAND } = await import("../src/gateway/command-names.ts");
+const { recordPlatformThreadRequest } = await load("../src/gateway/platform-threads.js");
+const { createCallManager } = await load("../src/gateway/voice/calls.js");
+const { createRunQueue } = await load("../src/slack/util.js");
+const { automationBoard } = await load("../src/gateway/automations-view.js");
+const teamsMenu = await load("../src/platforms/msteams/reply-menu.js");
+const chatMenu = await load("../src/platforms/googlechat/reply-menu.js");
+const { createTeamsControls } = await load("../src/platforms/msteams/controls.js");
+
+const SLACK = "U_PERSON", TEAMS = "29:person", TEAMS_OTHER = "29:other", GCHAT = "ana@example.com", GCHAT_NAME = "users/1234";
+const SLACK_CHANNEL = "CWORK1", TEAMS_RAW = "19:work@thread.tacv2", TEAMS_CHANNEL = `teams:${TEAMS_RAW}`, SPACE = "gchat:spaces/AAA";
+const THREAD = "1700000000000", SPACE_THREAD = "spaces/AAA/threads/T1";
+
+let teamsRoster: string[] = [], spaceMembers: Array<{ id: string }> = [];
+const teamsConnector = { platform: "msteams", ready: () => true, post: async () => ({ messageId: "1" }), api: { listMembers: async () => teamsRoster.map((id) => ({ id })) } };
+const chatConnector = { platform: "googlechat", ready: () => true, post: async () => ({ messageId: "1" }), api: { listMembers: async () => spaceMembers } };
+const connectTeams = () => registerTransport("msteams", { getConnector: () => teamsConnector });
+const connectChat = () => registerTransport("googlechat", { getConnector: () => chatConnector });
+
+async function people({ link = false } = {}) {
+  await setUser(SLACK, { approved: true, isAdmin: false, name: "Ana Pop", email: "ana@example.com" });
+  await setUser(TEAMS, { approved: true, isAdmin: false, name: "Ana Pop", email: "ana@example.com", platform: "msteams" });
+  await setUser(TEAMS_OTHER, { approved: true, isAdmin: false, name: "Other", platform: "msteams" });
+  await setUser(GCHAT, { approved: true, isAdmin: false, name: "Ana Pop", platform: "googlechat", googleChatUserName: GCHAT_NAME });
+  if (link) await setActivityIdentities(SLACK, [TEAMS]);
+  await upsertChannelEntry(SLACK_CHANNEL, { name: "general", type: "channel" });
+  await upsertChannelEntry(TEAMS_CHANNEL, { name: "finance", type: "channel" });
+  await upsertChannelEntry(SPACE, { name: "launch", type: "channel" });
+  const entries = { slack: await getChannelEntry(SLACK_CHANNEL), teams: await getChannelEntry(TEAMS_CHANNEL), space: await getChannelEntry(SPACE) };
+  for (const entry of Object.values(entries)) await saveChannelMeta((entry as any).slug, { access: "approved" });
+  assert.ok(recordPlatformThreadRequest({ channelId: TEAMS_CHANNEL, slug: entries.teams.slug, threadKey: THREAD, messageId: THREAD, userId: TEAMS, title: "Budget", opened: true, threaded: true }));
+  assert.ok(recordPlatformThreadRequest({ channelId: SPACE, slug: entries.space.slug, threadKey: SPACE_THREAD, messageId: "spaces/AAA/messages/M1", userId: GCHAT, title: "Launch plan", opened: true, threaded: true }));
+  return entries;
+}
+
+beforeEach(() => {
+  for (const table of ["channels", "channel_meta", "users", "schedules", "schedule_runs", "platform_thread_messages", "platform_thread_participants", "platform_threads", "slack_threads", "voice_calls", "activity_sessions"]) getDb().exec(`DELETE FROM ${table}`);
+  resetTransports(); forgetListMemberships(); resetActivityStateForTests();
+  teamsRoster = [TEAMS, TEAMS_OTHER]; spaceMembers = [{ id: GCHAT_NAME }];
+});
+
+// One Activity router over HTTP. `slack.client` is the default chat system's connection (null =
+// disconnected); `snapshot` stands in for its thread list and records who it was asked for.
+async function web(t: any, options: Record<string, unknown> = {}) {
+  let base = "", clock = Date.now();
+  const slack = { client: { auth: { test: async () => ({ user_id: "B_GATEWAY" }) }, conversations: { members: async () => ({ members: [SLACK] }) } } as any };
+  const asked: string[] = [];
+  const app = express();
+  app.use("/activity", createActivityRouter({ getClient: () => slack.client, getTeamId: () => "T_WORK", getBaseUrl: () => base, voiceAvailable: () => true, now: () => clock,
+    incoming: { start() {}, stop() {} } as any, readSubscriptions: async () => ({ subscriptions: [] }),
+    snapshot: async (_client: unknown, userId: string) => { asked.push(userId); return { rows: [{ channel_id: SLACK_CHANNEL, thread_ts: "100.000001", title: "Slack thread", channelName: "#general", status: "idle", last_message_ms: 5, starter_id: userId }], total: 1 }; },
+    ...options }));
+  const server: any = await new Promise((resolve) => { const listener = app.listen(0, "127.0.0.1", () => resolve(listener)); });
+  base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => { resetActivityStateForTests(); server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); });
+  const exchange = (launch: string) => fetch(`${base}/activity/exchange`, { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ token: new URL(launch).hash.slice(1) }) });
+  async function signIn(launch: string) {
+    const exchanged = await exchange(launch);
+    assert.equal(exchanged.status, 200);
+    const { url } = await exchanged.json() as { url: string };
+    const cookie = exchanged.headers.get("set-cookie")!.split(";")[0];
+    const page = await fetch(`${base}${url}`, { headers: { cookie } });
+    const html = await page.text();
+    const csrf = /"csrf":"([A-Za-z0-9_-]+)"/.exec(html)?.[1] || "";
+    return { url, html, status: page.status,
+      get: (path: string) => fetch(`${base}${url.split("?")[0]}${path}`, { headers: { cookie }, redirect: "manual" }),
+      post: (path: string, body: unknown = {}) => fetch(`${base}${url.split("?")[0]}${path}`, { method: "POST", redirect: "manual",
+        headers: { cookie, Origin: base, "Content-Type": "application/json", "X-CG-CSRF": csrf }, body: JSON.stringify(body) }) };
+  }
+  return { get base() { return base; }, slack, asked, exchange, signIn, advance: (ms: number) => { clock += ms; },
+    link: (platform: string, userId: string, next = "") => createAccountActivityUrl({ platform, userId, baseUrl: base, now: clock, next }) as Promise<string> };
+}
+const rows = async (session: any) => (await (await session.get("/api/threads")).json()) as { rows: any[]; unavailable: boolean };
+
+test("a binding names one chat system; the default system's stays its workspace id", () => {
+  assert.equal(accountBinding("slack", "T_WORK"), "T_WORK");
+  assert.equal(accountBinding("msteams", "ignored"), "@msteams");
+  assert.equal(accountBinding("nope"), "");
+  assert.equal(bindingPlatform("T_WORK"), "slack");
+  assert.equal(bindingPlatform("@msteams"), "msteams");
+  assert.equal(bindingPlatform("@googlechat"), "googlechat");
+  for (const bad of ["", "@slack", "@nope", "@", undefined, null, 7]) assert.equal(bindingPlatform(bad), "", String(bad));
+});
+
+test("a call target is validated through its chat system: Slack's shape as before, another system's thread only when that system indexes it", async () => {
+  await people();
+  assert.deepEqual(callTarget("C_WORK", "100.000001"), { channelId: "C_WORK", threadTs: "100.000001" });
+  assert.deepEqual(callTarget("", ""), { channelId: "", threadTs: "" });
+  assert.deepEqual(callTarget(TEAMS_CHANNEL, THREAD), { channelId: TEAMS_CHANNEL, threadTs: THREAD });
+  assert.deepEqual(callTarget(SPACE, SPACE_THREAD), { channelId: SPACE, threadTs: SPACE_THREAD });
+  assert.deepEqual(callTarget(TEAMS_CHANNEL), { channelId: TEAMS_CHANNEL, threadTs: "" });
+  for (const [channel, thread] of [["bad!", ""], ["../etc", "1.1"], ["", "1.1"], ["C_WORK", "not-a-ts"], [TEAMS_CHANNEL, "1700000000999"], ["teams:", ""], ["teams:19:a b", ""], ["nope:x", "1.1"], ["x".repeat(401), ""]]) {
+    assert.equal(callTarget(channel, thread), null, `${channel} ${thread}`);
+  }
+  assert.equal(activityCallPath("C_WORK", "100.000001"), "?call=C_WORK&thread=100.000001");
+  const path = activityCallPath(TEAMS_CHANNEL, THREAD);
+  assert.equal(path, `?call=${encodeURIComponent(TEAMS_CHANNEL)}&thread=${THREAD}`);
+  assert.equal(validActivityNext(path), true);
+  for (const next of ["", "?call=", `${path}&x=1`, `?thread=${THREAD}`, "?call=C_WORK&call=C_OTHER", "//evil.example", "?call=C_WORK#x", `?call=${TEAMS_CHANNEL}`, "/activity/other"]) assert.equal(validActivityNext(next), false, next);
+  // A grant never carries a destination that is not a valid call target.
+  assert.equal(createActivityGrantUrl({ baseUrl: "https://gw.example.com", ownerId: TEAMS, teamId: "@msteams", next: "?call=bad!" }), "");
+});
+
+test("a sign-in link is minted only for an approved account of exactly the chat system it was asked from, while that system is connected", async (t) => {
+  await people();
+  const w = await web(t);
+  assert.equal(await w.link("msteams", TEAMS), "", "Teams is not connected");
+  connectTeams(); connectChat();
+  assert.match(await w.link("msteams", TEAMS), /\/activity\/open#[A-Za-z0-9_-]{43}$/);
+  assert.match(await w.link("googlechat", GCHAT), /\/activity\/open#[A-Za-z0-9_-]{43}$/);
+  assert.match(await w.link("slack", SLACK), /\/activity\/open#[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(await w.link("msteams", TEAMS), await w.link("msteams", TEAMS), "every link is a fresh grant");
+  // The wrong account: another chat system's id, an unknown one, an unapproved one, no chat system.
+  assert.equal(await w.link("msteams", SLACK), "");
+  assert.equal(await w.link("slack", TEAMS), "");
+  assert.equal(await w.link("googlechat", TEAMS), "");
+  assert.equal(await w.link("msteams", "29:nobody"), "");
+  assert.equal(await w.link("nope", TEAMS), "");
+  assert.equal(await w.link("msteams", ""), "");
+  await setUser(TEAMS, { approved: false });
+  assert.equal(await w.link("msteams", TEAMS), "");
+  assert.equal(await createAccountActivityUrl({ platform: "msteams", userId: TEAMS_OTHER, baseUrl: "http://gw.example.com" }), "", "never over plain HTTP to a public host");
+  w.slack.client = null;
+  assert.equal(await w.link("slack", SLACK), "", "the default chat system is not connected");
+  assert.match(await w.link("msteams", TEAMS_OTHER), /\/activity\/open#/, "another chat system's link does not need it");
+});
+
+test("a Teams and a Google Chat person redeem their link into a session of their own account; it expires, and a grant for the wrong account is refused", async (t) => {
+  await people();
+  connectTeams(); connectChat();
+  const w = await web(t);
+  for (const [platform, userId, channel, title] of [["msteams", TEAMS, TEAMS_CHANNEL, "Budget"], ["googlechat", GCHAT, SPACE, "Launch plan"]]) {
+    const launch = await w.link(platform, userId);
+    const session = await w.signIn(launch);
+    assert.equal(session.status, 200);
+    const listed = await rows(session);
+    assert.deepEqual(listed.rows.map((row) => [row.channelId, row.title]), [[channel, title]], platform);
+    assert.equal(listed.unavailable, false);
+    // Slack's own rule, unchanged: a link may be reopened during its original ten minutes, then never.
+    assert.equal((await w.exchange(launch)).status, 200);
+    w.advance(ACTIVITY_GRANT_TTL_MS + 1);
+    assert.equal((await w.exchange(launch)).status, 410);
+  }
+  assert.deepEqual(w.asked, [], "the default chat system's threads were never read for an unlinked account of another one");
+  // A grant bound to a chat system its account is not on mints nothing, whoever built it.
+  for (const [ownerId, teamId] of [[TEAMS, "T_WORK"], [SLACK, "@msteams"], [TEAMS, "@googlechat"], [GCHAT, "@msteams"], [TEAMS, "@nope"], [TEAMS, "@slack"]]) {
+    const forged = createActivityGrantUrl({ baseUrl: w.base, ownerId, teamId, now: Date.now() + 2 * ACTIVITY_GRANT_TTL_MS });
+    assert.equal((await w.exchange(forged)).status, 403, `${ownerId} as ${teamId}`);
+  }
+  // Losing approval ends the session at once; so does the account's chat system disconnecting.
+  const session = await w.signIn(await w.link("msteams", TEAMS));
+  resetTransports(); connectChat();
+  assert.equal((await session.get("/api/threads")).status, 403, "Teams disconnected");
+  connectTeams();
+  assert.equal((await session.get("/api/threads")).status, 200);
+  await setUser(TEAMS, { approved: false });
+  assert.equal((await session.get("/api/threads")).status, 403);
+});
+
+test("with Slack disconnected a Teams person still gets their Teams conversations, and a Slack session is refused", async (t) => {
+  await people({ link: true });
+  connectTeams();
+  const w = await web(t);
+  const slackSession = await w.signIn(await w.link("slack", SLACK));
+  const teamsSession = await w.signIn(await w.link("msteams", TEAMS));
+  // Both connected: the linked person sees both systems from either side, each row through its own account.
+  assert.deepEqual((await rows(teamsSession)).rows.map((row) => row.channelId).sort(), [SLACK_CHANNEL, TEAMS_CHANNEL].sort());
+  assert.deepEqual((await rows(slackSession)).rows.map((row) => row.channelId).sort(), [SLACK_CHANNEL, TEAMS_CHANNEL].sort());
+  assert.deepEqual([...new Set(w.asked)], [SLACK], "Slack's threads are always read for the Slack account, never for a Teams id");
+  w.asked.length = 0;
+  w.slack.client = null;
+  assert.equal((await slackSession.get("/api/threads")).status, 403);
+  const listed = await rows(teamsSession);
+  assert.deepEqual(listed.rows.map((row) => row.channelId), [TEAMS_CHANNEL]);
+  assert.equal(listed.unavailable, true, "the linked Slack account could not be checked, and the page says so");
+  assert.deepEqual(w.asked, []);
+  // Nothing on the default chat system can be acted on while it is down.
+  assert.equal((await teamsSession.post("/api/hide", { channelId: SLACK_CHANNEL, threadTs: "100.000001", hidden: true })).status, 403);
+  assert.equal((await teamsSession.get(`/open/${SLACK_CHANNEL}/100.000001`)).status, 403);
+  // The Teams thread opens through its own stored link.
+  const opened = await teamsSession.get(`/open/${encodeURIComponent(TEAMS_CHANNEL)}/${THREAD}`);
+  assert.equal(opened.status, 303);
+  assert.match(opened.headers.get("location") || "", /^https:\/\/teams\.microsoft\.com\//);
+  // A membership that cannot be proved lists nothing.
+  teamsRoster = [TEAMS_OTHER];
+  assert.deepEqual((await rows(teamsSession)).rows, []);
+});
+
+test("a person with no linked accounts sees only their own chat system; an unlinked account with the same name and e-mail gains nothing", async (t) => {
+  await people();
+  connectTeams(); connectChat();
+  const w = await web(t);
+  const teamsSession = await w.signIn(await w.link("msteams", TEAMS));
+  assert.deepEqual((await rows(teamsSession)).rows.map((row) => row.channelId), [TEAMS_CHANNEL]);
+  assert.deepEqual(w.asked, [], "a same-name Slack account is never consulted");
+  for (const path of ["/api/skills", "/api/automations", "/api/api-tokens"]) {
+    const answer = await teamsSession.get(path);
+    assert.equal(answer.status, 200, path);
+    const listed = ((await answer.json()) as { channels: any[] }).channels.map((row) => row.channelId).filter((id) => String(id).includes(":") || /^C/.test(String(id)));
+    assert.ok(!listed.includes(SLACK_CHANNEL) && !listed.includes(SPACE), `${path}: ${listed}`);
+  }
+  // Another person's Teams thread, a Slack thread and a Google Chat thread are all refused.
+  assert.equal((await teamsSession.post("/api/hide", { channelId: SPACE, threadTs: SPACE_THREAD, hidden: true })).status, 403);
+  assert.equal((await teamsSession.get(`/open/${encodeURIComponent(SPACE)}/${encodeURIComponent(SPACE_THREAD)}`)).status, 403);
+  assert.equal((await teamsSession.post("/api/pin", { channelId: SLACK_CHANNEL, threadTs: "100.000001", pinned: true })).status, 403);
+  const other = await w.signIn(await w.link("msteams", TEAMS_OTHER));
+  assert.deepEqual((await rows(other)).rows, [], "a member who never wrote in the thread does not own it");
+  assert.equal((await other.post("/api/completion", { channelId: TEAMS_CHANNEL, threadTs: THREAD, done: true })).status, 403);
+  // The Slack page of the same-name person shows no Teams thread either.
+  const slackSession = await w.signIn(await w.link("slack", SLACK));
+  assert.deepEqual((await rows(slackSession)).rows.map((row) => row.channelId), [SLACK_CHANNEL]);
+});
+
+test("an admin action uses the session account's own current role on every chat system; a link carries none", async (t) => {
+  await people({ link: true });
+  connectTeams(); connectChat();
+  await setUser(SLACK, { isAdmin: true }); // the linked Slack account is an administrator
+  const w = await web(t);
+  for (const [platform, userId] of [["msteams", TEAMS], ["googlechat", GCHAT]]) {
+    const session = await w.signIn(await w.link(platform, userId));
+    const refused = await session.post("/api/subscriptions/claude/default");
+    assert.equal(refused.status, 403, platform);
+    assert.match(((await refused.json()) as { error: string }).error, /administrator/);
+    assert.equal(((await (await session.get("/api/subscriptions")).json()) as any).canManageDefaults, undefined);
+    const roi = await session.post("/api/automations/roi/default", { rate: 50 });
+    assert.ok(roi.status === 403 || roi.status === 400, `roi ${roi.status}`);
+    assert.notEqual(roi.status, 200);
+    // Without the header token nothing is changed, as on Slack.
+    assert.equal((await fetch(`${w.base}${session.url}/api/theme`, { method: "POST", headers: { Origin: w.base, "Content-Type": "application/json" }, body: "{}" })).status, 401);
+  }
+  // The role is re-read per request: promoted, the same session may; demoted, it may not again.
+  const session = await w.signIn(await w.link("msteams", TEAMS));
+  await setUser(TEAMS, { isAdmin: true });
+  assert.equal(((await (await session.get("/api/subscriptions")).json()) as any).canManageDefaults, true);
+  await setUser(TEAMS, { isAdmin: false });
+  assert.equal((await session.post("/api/subscriptions/claude/default")).status, 403);
+});
+
+// ── the typed commands and the reply buttons ─────────────────────────────────────────────────
+const GRANT = /\/activity\/open#/;
+test("/dashboard and /call are answered only privately on every chat system; the shared conversation never sees a link", async () => {
+  for (const text of ["/dashboard", "/call", "/DASHBOARD "]) { assert.ok(PERSONAL_COMMAND.test(text.trim()), text); assert.ok(CONTROL_COMMAND.test(text.trim()), text); }
+  assert.equal(PERSONAL_COMMAND.test("/call me maybe"), false);
+  const launched: any[] = [];
+  const deps: any = { launch: async (request: any) => { launched.push(request); return { ok: true, kind: request.kind, url: "https://gw.example.com/activity/open#secret", text: `link https://gw.example.com/activity/open#secret` }; } };
+  for (const platform of ["slack", "msteams", "googlechat"]) {
+    for (const where of ["here", "in-place", "direct-message", "none", "failed"]) {
+      const shared: string[] = [], priv: string[] = [];
+      const privately = where === "none" ? { where: "none", send: async () => null }
+        : { where: where === "failed" ? "direct-message" : where, send: async (markdown: string) => { if (where === "failed") return null; priv.push(markdown); return { where, conversationId: "dm", messageId: "1", text: markdown }; } };
+      for (const text of ["/dashboard", "/call"]) {
+        assert.equal(await dispatchPersonalCommand({ platform, actor: "29:asker", text, privately: privately as any, conversationId: TEAMS_CHANNEL, threadKey: THREAD }, async (said: string) => { shared.push(said); }, deps), true);
+      }
+      assert.ok(shared.every((said) => !GRANT.test(said)), `${platform} ${where}: ${shared}`);
+      assert.equal(priv.length, ["none", "failed"].includes(where) ? 0 : 2, `${platform} ${where}`);
+      if (where === "none" || where === "failed") assert.equal(shared.length, 2, "told where to ask instead");
+    }
+  }
+  // The link is asked for the verified author and the conversation the message was typed in.
+  assert.deepEqual([launched[0].userId, launched[0].kind, launched[1].kind, launched[1].conversationId, launched[1].threadKey], ["29:asker", "dashboard", "call", TEAMS_CHANNEL, THREAD]);
+  // No private path at all (no `privately`): refused in words, nothing minted.
+  const before = launched.length, said: string[] = [];
+  await dispatchPersonalCommand({ platform: "msteams", actor: "29:asker", text: "/dashboard" }, async (text: string) => { said.push(text); }, deps);
+  assert.equal(launched.length, before);
+  assert.doesNotMatch(said.join(" "), GRANT);
+});
+
+test("the launch rule: approved accounts only, a call only for a conversation that account itself may open, and a refusal never carries a link", async () => {
+  await people({ link: true });
+  connectTeams();
+  const minted: any[] = [];
+  const grantUrl = async (args: any) => { minted.push(args); return "https://gw.example.com/activity/open#" + "a".repeat(43); };
+  const ask = (request: any, extra: any = {}) => activityLaunch({ platform: "msteams", connector: teamsConnector, ...request }, { grantUrl, voiceAvailable: () => true, ...extra });
+
+  const dash = await ask({ kind: "dashboard", userId: TEAMS });
+  assert.equal(dash.ok, true);
+  assert.deepEqual(minted.at(-1), { platform: "msteams", userId: TEAMS });
+  const call = await ask({ kind: "call", userId: TEAMS, conversationId: TEAMS_CHANNEL, threadKey: THREAD });
+  assert.equal(call.ok, true);
+  assert.equal(minted.at(-1).next, activityCallPath(TEAMS_CHANNEL, THREAD));
+  // A thread the gateway does not index binds the call to the conversation itself.
+  assert.equal((await ask({ kind: "call", userId: TEAMS, conversationId: TEAMS_CHANNEL, threadKey: "1700000000999" })).ok, true);
+  assert.equal(minted.at(-1).next, activityCallPath(TEAMS_CHANNEL));
+
+  const count = minted.length;
+  const refusals: Array<[any, any, string]> = [
+    [{ kind: "call", userId: TEAMS, conversationId: TEAMS_CHANNEL }, { voiceAvailable: () => false }, LAUNCH_NO_CALLS],
+    [{ kind: "call", userId: TEAMS, conversationId: "teams:19:gone@thread.tacv2" }, {}, LAUNCH_CALL_DENIED],
+    [{ kind: "call", userId: TEAMS }, {}, LAUNCH_CALL_DENIED],
+    // The linked Slack account may open the Slack channel; the asking Teams account may not stand in for it.
+    [{ kind: "call", userId: TEAMS, conversationId: SLACK_CHANNEL }, { admit: async () => ({ actor: { userId: SLACK } }) }, LAUNCH_CALL_DENIED],
+  ];
+  await setUser("29:guest", { approved: false, platform: "msteams" });
+  refusals.push([{ kind: "dashboard", userId: "29:guest" }, {}, LAUNCH_NOT_APPROVED], [{ kind: "dashboard", userId: "29:unknown" }, {}, LAUNCH_NOT_APPROVED]);
+  for (const [request, extra, text] of refusals) {
+    const refused = await ask(request, extra);
+    assert.deepEqual([refused.ok, refused.text], [false, text], JSON.stringify(request));
+    assert.doesNotMatch(JSON.stringify(refused), GRANT);
+  }
+  // A member no longer on the roster cannot get a call link.
+  teamsRoster = [TEAMS_OTHER];
+  assert.equal((await ask({ kind: "call", userId: TEAMS, conversationId: TEAMS_CHANNEL, threadKey: THREAD })).ok, false);
+  assert.equal(minted.length, count, "no refused request minted a link");
+  // Activity cannot issue one (no Public URL, the chat system down): said in words.
+  assert.deepEqual(await ask({ kind: "dashboard", userId: TEAMS }, { grantUrl: async () => "" }), { ok: false, kind: "dashboard", text: LAUNCH_NO_ACTIVITY });
+  assert.equal((await ask({ kind: "dashboard", userId: TEAMS }, { grantUrl: async () => "javascript:alert(1)" })).ok, false);
+});
+
+test("Teams and Google Chat replies offer Dashboard and Call only when the turn asks, as sealed buttons that carry no link", async () => {
+  const menu = { conversationId: TEAMS_RAW, sessionKey: THREAD, authorId: TEAMS };
+  const titles = (card: any) => (card.actions || []).map((item: any) => item.title);
+  assert.deepEqual(titles(teamsMenu.replyMenuCard({ menu })), ["📂 Files", "🔑 Variables", "⚙️ Settings"]);
+  assert.deepEqual(titles(teamsMenu.replyMenuCard({ menu: { ...menu, dashboard: true } })), ["📂 Files", "🔑 Variables", "⚙️ Settings", "📊 Dashboard"]);
+  const full = teamsMenu.replyMenuCard({ menu: { ...menu, dashboard: true, call: true, files: [{ name: "a.md", relative: "a.md" }] } });
+  assert.deepEqual(titles(full), ["📂 Files", "🔑 Variables", "⚙️ Settings", "📊 Dashboard", "📞 Call", "📄 a.md"]);
+  assert.doesNotMatch(JSON.stringify(full), GRANT);
+  const call = full.actions.find((item: any) => item.title === "📞 Call").data;
+  assert.deepEqual(teamsMenu.verifyMenuAction(call.cgAction, call), { kind: "call", conversationId: TEAMS_RAW, sessionKey: THREAD, authorId: TEAMS, relative: "" });
+  assert.equal(teamsMenu.verifyMenuAction("menu.dashboard", call), null, "a seal is for one kind");
+  assert.equal(teamsMenu.verifyMenuAction(call.cgAction, { ...call, u: TEAMS_OTHER }), null);
+
+  const chat = { conversationId: "spaces/AAA", sessionKey: SPACE_THREAD, authorId: GCHAT };
+  const text = (card: any) => JSON.stringify(card);
+  assert.doesNotMatch(text(chatMenu.replyMenuCard({ menu: chat, capabilities: { buttons: true } })), /Dashboard|Call/);
+  const buttons = text(chatMenu.replyMenuCard({ menu: { ...chat, dashboard: true, call: true }, capabilities: { buttons: true, modals: true } }));
+  assert.match(buttons, /📊 Dashboard/); assert.match(buttons, /📞 Call/); assert.match(buttons, /menu\.dashboard/); assert.match(buttons, /menu\.call/);
+  assert.doesNotMatch(buttons, GRANT);
+  // Without click delivery the menu is the typed commands.
+  const typed = text(chatMenu.replyMenuCard({ menu: { ...chat, dashboard: true, call: true }, capabilities: { buttons: false } }));
+  assert.match(typed, /Dashboard: \/dashboard · Call: \/call/);
+  assert.doesNotMatch(text(chatMenu.replyMenuCard({ menu: { ...chat, dashboard: true }, capabilities: { buttons: false } })), /\/call/);
+  const sealed = chatMenu.menuActionData({ kind: "dashboard", ...chat });
+  assert.equal(chatMenu.verifyMenuAction("menu.dashboard", sealed)?.kind, "dashboard");
+  assert.equal(chatMenu.verifyMenuAction("menu.call", sealed), null);
+});
+
+test("a Teams reply's Dashboard and Call click opens a window only the clicker sees; nothing is posted and another person's button is refused", async () => {
+  await people();
+  const posted: unknown[] = [], asked: any[] = [];
+  const connector = { ...teamsConnector, botId: "28:bot", api: { ...teamsConnector.api, sendActivity: async (message: unknown) => { posted.push(message); return { messageId: "x" }; } }, post: async (message: unknown) => { posted.push(message); return {}; }, postCard: async (message: unknown) => { posted.push(message); return {}; } };
+  const controls = createTeamsControls({ connector, log: { warn() {} }, authorize: async () => { throw new Error("no workspace is opened for a link"); },
+    launch: async (request: any) => { asked.push(request); return request.userId === TEAMS ? { ok: true, kind: request.kind, url: "https://gw.example.com/activity/open#" + "b".repeat(43), text: "" } : { ok: false, kind: request.kind, text: "You are not authorized to call the agent from this conversation." }; } });
+  const click = (kind: string, actor: string, authorId = actor) => {
+    const data = teamsMenu.menuActionData({ kind, conversationId: TEAMS_RAW, sessionKey: THREAD, authorId });
+    return controls.onInvoke({ type: "invoke", name: "task/fetch", id: "invoke-1", replyToId: "reply-1", from: { id: actor },
+      conversation: { id: `${TEAMS_RAW};messageid=${THREAD}`, conversationType: "channel" }, channelData: { tenant: { id: "tenant-1" } },
+      serviceUrl: "https://smba.trafficmanager.net/teams/", value: { data } });
+  };
+  for (const kind of ["dashboard", "call"]) {
+    const answer: any = await click(kind, TEAMS);
+    assert.equal(answer.status, 200, kind);
+    const card = answer.body.task.value.card.content;
+    assert.equal(answer.body.task.type, "continue");
+    assert.match(card.actions[0].url, GRANT);
+    assert.equal(card.actions[0].type, "Action.OpenUrl");
+  }
+  assert.deepEqual(asked.map((request) => [request.kind, request.platform, request.userId, request.conversationId, request.threadKey]),
+    [["dashboard", "msteams", TEAMS, TEAMS_CHANNEL, THREAD], ["call", "msteams", TEAMS, TEAMS_CHANNEL, THREAD]]);
+  // A refusal is a sentence in the same private window.
+  const refused: any = await click("call", TEAMS_OTHER);
+  assert.doesNotMatch(JSON.stringify(refused), GRANT);
+  assert.match(JSON.stringify(refused), /not authorized/);
+  // Somebody else's reply: refused before anything is asked.
+  const count = asked.length;
+  const foreign: any = await click("dashboard", TEAMS_OTHER, TEAMS);
+  assert.equal(asked.length, count);
+  assert.doesNotMatch(JSON.stringify(foreign), GRANT);
+  assert.match(JSON.stringify(foreign), /\/dashboard or \/call/);
+  assert.deepEqual(posted, [], "a sign-in link is never posted into the conversation");
+});
+
+// ── voice calls bound to another chat system's thread ────────────────────────────────────────
+class FakeSession extends EventEmitter {
+  ready = false; texts: string[] = []; options: unknown;
+  constructor(options: unknown) { super(); this.options = options; }
+  sendAudio() { return this.ready; }
+  sendText(text: string) { this.texts.push(text); return true; }
+  sendToolResponse() { return true; }
+  close() {}
+}
+function callManager() {
+  const posted: any[] = [];
+  const manager = createCallManager({
+    getConfig: () => ({ enabled: true, apiKey: "AIzaTestKey_0123456789abc", model: "gemini-3.8-live", voice: "Kore" }),
+    createSession: (options: unknown) => new FakeSession(options),
+    runner: async () => ({ content: "Done.", engine: "claude", usage: {} }), queue: createRunQueue(), progress: () => null,
+    deliver: async () => {}, record: async () => {}, log: async () => {}, directory: async () => null,
+    post: async (_client: unknown, args: any) => { posted.push(args); return { messageId: `${posted.length}00` }; },
+    directMessage: async (_client: unknown, args: any) => { posted.push(args); return { messageId: "900", conversationId: "teams:dm" }; },
+    readThread: async () => [], saveMemory: async () => ({ saved: false }), loadHistory: async () => [], saveHistory: async () => {},
+    endCallGraceMs: 5, idleMs: 60_000,
+  });
+  return { manager, posted };
+}
+
+test("the call manager binds a Teams thread for a member of the conversation and refuses a non-member, a stranger's thread and a disconnected Teams", async (t) => {
+  await people();
+  connectTeams();
+  const { manager } = callManager();
+  t.after(() => manager.endAll());
+  // Admitted by the real conversation service and Teams surface: approval, policy, live roster.
+  const call = await manager.start({ ownerId: TEAMS, channelId: TEAMS_CHANNEL, threadTs: THREAD, client: teamsConnector, teamId: "@msteams" });
+  assert.equal(call.bound.channelId, TEAMS_CHANNEL);
+  assert.equal(call.bound.threadTs, THREAD);
+  await manager.end(call.id, TEAMS, "test");
+  // A member who is not in the thread still reaches an agent thread of a conversation they can see.
+  const other = await manager.start({ ownerId: TEAMS_OTHER, channelId: TEAMS_CHANNEL, threadTs: THREAD, client: teamsConnector, teamId: "@msteams" });
+  assert.equal(other.bound.threadTs, THREAD);
+  await manager.end(other.id, TEAMS_OTHER, "test");
+  // Not a member right now: refused, and no call is left behind.
+  teamsRoster = [TEAMS_OTHER];
+  await assert.rejects(manager.start({ ownerId: TEAMS, channelId: TEAMS_CHANNEL, threadTs: THREAD, client: teamsConnector, teamId: "@msteams" }), (error: any) => error.status === 403);
+  await assert.rejects(manager.start({ ownerId: TEAMS, channelId: TEAMS_CHANNEL, client: teamsConnector, teamId: "@msteams" }), (error: any) => error.status === 403);
+  assert.equal(manager.size(), 0);
+  // An unlinked Teams account cannot bind a Slack or a Google Chat conversation.
+  teamsRoster = [TEAMS, TEAMS_OTHER];
+  await assert.rejects(manager.start({ ownerId: TEAMS, channelId: SPACE, threadTs: SPACE_THREAD, client: teamsConnector, teamId: "@msteams" }), (error: any) => error.status === 403 || error.status === 503);
+  await assert.rejects(manager.start({ ownerId: TEAMS, channelId: SLACK_CHANNEL, client: teamsConnector, teamId: "@msteams" }), (error: any) => error.status === 403 || error.status === 503);
+  assert.equal(manager.size(), 0);
+});
+
+test("the dashboard starts a call on a Teams thread for a member's session and refuses a non-member; a ?call= link opens it bound", async (t) => {
+  await people();
+  connectTeams();
+  const { manager } = callManager();
+  t.after(() => manager.endAll());
+  const w = await web(t, { calls: manager });
+  // The private link a `/call` answer carries: redeemed, it opens the dashboard bound to the thread.
+  const launch = await w.link("msteams", TEAMS, activityCallPath(TEAMS_CHANNEL, THREAD));
+  const session = await w.signIn(launch);
+  assert.match(session.url, /\?call=teams%3A19%3Awork%40thread\.tacv2&thread=1700000000000$/);
+  assert.ok(session.html.includes(`"callTarget":{"channelId":"${TEAMS_CHANNEL}","threadTs":"${THREAD}"}`));
+  // The thread's row offers Call, by the server's own mark.
+  assert.equal((await rows(session)).rows[0].call, true);
+  const started = await session.post("/call/start", { channelId: TEAMS_CHANNEL, threadTs: THREAD });
+  assert.equal(started.status, 200);
+  const call = (await started.json()) as { id: string; bound: { channelId: string; threadTs: string } };
+  assert.deepEqual([call.bound.channelId, call.bound.threadTs], [TEAMS_CHANNEL, THREAD]);
+  assert.equal(manager.get(call.id).ownerId, TEAMS, "the caller is the session account");
+  assert.equal(manager.get(call.id).client, teamsConnector, "reached through its own chat system");
+  assert.equal((await session.post(`/call/${call.id}/end`)).status, 200);
+  // Malformed and unknown targets.
+  assert.equal((await session.post("/call/start", { channelId: "bad!", threadTs: "" })).status, 400);
+  assert.equal((await session.post("/call/start", { channelId: TEAMS_CHANNEL, threadTs: "1700000000999" })).status, 400);
+  assert.ok((await (await session.get("?call=bad!")).text()).includes('"callTarget":null'));
+  // Another person's session cannot touch this account's call; a non-member cannot start one.
+  const other = await w.signIn(await w.link("msteams", TEAMS_OTHER));
+  teamsRoster = [TEAMS];
+  const refused = await other.post("/call/start", { channelId: TEAMS_CHANNEL, threadTs: THREAD });
+  assert.equal(refused.status, 403);
+  assert.equal(manager.size(), 0);
+  // A Slack conversation is not this unlinked Teams account's to call from.
+  teamsRoster = [TEAMS, TEAMS_OTHER];
+  const slackCall = await session.post("/call/start", { channelId: SLACK_CHANNEL, threadTs: "100.000001" });
+  assert.ok(slackCall.status === 403 || slackCall.status === 503, String(slackCall.status));
+  assert.equal(manager.size(), 0);
+});
+
+test("the Automations board carries a run's stored thread link for another chat system, and none where there is none", async () => {
+  const entries = await people();
+  connectTeams();
+  const { addSchedule } = await load("../src/config/schedules.js");
+  const { createScheduleRun, updateScheduleRun } = await load("../src/gateway/schedule-runs.js");
+  const schedule = addSchedule({ channelId: TEAMS_CHANNEL, slug: entries.teams.slug, cron: "0 9 * * *", prompt: "p", description: "Daily numbers", createdBy: TEAMS });
+  const access = { user: { approved: true, isAdmin: false }, allows: async () => true };
+  const board = await automationBoard(access, TEAMS, { teamId: "@msteams" });
+  assert.equal(board.teamId, "", "a binding is never handed to the page as a Slack workspace");
+  const item = board.automations.find((row: any) => row.id === schedule.id);
+  assert.ok(item);
+  assert.equal(item.lastRun?.url, undefined, "no run, no link");
+  // A run delivered into a thread the gateway indexes carries that thread's own stored link.
+  const run = createScheduleRun(schedule);
+  updateScheduleRun(run.id, { status: "succeeded", engineStatus: "succeeded", thread: THREAD, endedMs: Date.now() });
+  const withRun = (await automationBoard(access, TEAMS, {})).automations.find((row: any) => row.id === schedule.id);
+  assert.match(withRun.lastRun.url, /^https:\/\/teams\.microsoft\.com\//);
+  const { automationRuns } = await load("../src/gateway/automations-view.js");
+  assert.match((await automationRuns(access, { ...entries.teams, channelId: TEAMS_CHANNEL }, schedule.id, TEAMS))[0].url, /^https:\/\/teams\.microsoft\.com\//);
+  // A run whose thread the gateway holds no link for shows none, and never a Slack-shaped one.
+  updateScheduleRun(run.id, { thread: "1700000000999" });
+  const unlinked = await automationBoard(access, TEAMS, { teamId: "T_WORK" });
+  assert.equal(unlinked.automations.find((row: any) => row.id === schedule.id).lastRun.url, undefined);
+  assert.doesNotMatch(JSON.stringify(unlinked.automations), /slack:\/\/|app\.slack\.com/);
+});

@@ -148,14 +148,14 @@ test("/stop and /clear run one sequence over the session's lane", async () => {
 // copied verbatim from the code they replaced.
 const OLD = {
   teams: (text: string) => /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(text)
-    || /^\/(?:(?:tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i.test(text) || /^\/(?:home|pending)\s*$/i.test(text),
-  googleChat: /^\/(?:(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs|fork|tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$|(?:home|pending)\s*$)/i,
+    || /^\/(?:(?:tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i.test(text) || /^\/(?:home|pending|dashboard|call)\s*$/i.test(text),
+  googleChat: /^\/(?:(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs|fork|tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$|(?:home|pending|dashboard|call)\s*$)/i,
   googleChatQueued: /^\/fork(?:\s|$)/i,
   quotedSession: /^\/(?:(stop|cancel|status|clear|tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i,
   sessionControls: /^\/(?:(?:tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i,
   home: /^\/home\s*$/i,
   pending: /^\/pending\s*$/i,
-  personal: /^\/(?:home|pending)\s*$/i,
+  personal: /^\/(?:home|pending|dashboard|call)\s*$/i,
 };
 
 // Every name any pattern knows, plus near misses, each with every shape of tail.
@@ -201,7 +201,7 @@ test("the derived control patterns match exactly what the hand-kept ones matched
 });
 
 test("the control list is the only source of the patterns", () => {
-  assert.deepEqual(CONTROL_COMMAND_NAMES, ["help", "status", "clear", "stop", "cancel", "model", "license", "effort", "harnesses", "settings", "files", "secrets", "sendfile", "jobs", "tasks", "context", "loop", "home", "pending"]);
+  assert.deepEqual(CONTROL_COMMAND_NAMES, ["help", "status", "clear", "stop", "cancel", "model", "license", "effort", "harnesses", "settings", "files", "secrets", "sendfile", "jobs", "tasks", "context", "loop", "home", "pending", "dashboard", "call"]);
   assert.equal(new Set(CONTROL_COMMAND_NAMES).size, CONTROL_COMMAND_NAMES.length);
   assert.equal(CONTROL_COMMAND.source, commandPattern(CONTROL_COMMANDS).source);
   assert.deepEqual(CONTROL_COMMANDS.filter((command) => command.session).map((command) => command.name), ["status", "clear", "stop", "cancel", "tasks", "context", "loop"]);

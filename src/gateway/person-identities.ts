@@ -27,3 +27,8 @@ export async function personIdentities(userId: string): Promise<PersonIdentity[]
   const group = linked.includes(userId) ? [userId, ...linked.filter((id) => id !== userId)] : [userId];
   return group.map((id) => ({ userId: id, platform: activityIdentityPlatform(id, users[id]) || DEFAULT_PLATFORM }));
 }
+
+/** The chat system one account belongs to: its stored record or its id's shape; an account that names none is the default system's. */
+export function accountPlatform(userId: string, user?: unknown): string {
+  return activityIdentityPlatform(userId, user) || DEFAULT_PLATFORM;
+}

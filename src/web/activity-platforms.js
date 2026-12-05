@@ -1,13 +1,18 @@
 // Combined Activity resolves explicitly linked identities only. Platform accounts retain their
 // own admission policy and fresh native membership; a link grants neither (it says only which
-// accounts are the same person, src/config/activity-identities.js).
-import { activityIdentityIds } from '../config/activity-identities.js';
+// accounts are the same person, src/config/activity-identities.js). The signed-in account may be
+// any of the person's accounts: the group is read from either side of the administrator's link
+// (src/gateway/person-identities.ts), and an unlinked account is a group of one.
+import { personIdentities } from '../gateway/person-identities.ts';
 import { getChannelEntry, getChannelMeta } from '../config/store.js';
 import { platformOfConversation } from '../platforms/ids.js';
 import { googleChatWorkspaceContext } from '../platforms/googlechat/workspace-access.js';
 import { teamsWorkspaceContext } from '../platforms/msteams/workspace-access.js';
 import { getThreadSudo } from '../gateway/thread-engine.js';
 import { listPlatformThreadsForUser, getPlatformThread, isPlatformThreadParticipant } from '../gateway/platform-threads.js';
+
+// Every account of the person the signed-in account belongs to, re-read on each use.
+const activityIdentityIds = async ownerId => (await personIdentities(ownerId)).map(identity => identity.userId);
 
 export async function platformActivityAccess(ownerId, channelId, threadKey = '', identityId = '') {
   const platform = platformOfConversation(channelId);
@@ -16,8 +21,9 @@ export async function platformActivityAccess(ownerId, channelId, threadKey = '',
   if (!entry || entry.disabled || entry.archived || entry.deleted) return null;
   const meta = await getChannelMeta(entry.slug);
   if (!meta || meta.disabled || meta.archived || meta.deleted || meta.botMembership && meta.botMembership !== 'member') return null;
-  for (const userId of await activityIdentityIds(ownerId)) {
-    if (identityId && userId !== identityId) continue;
+  for (const { userId, platform: accountOn } of await personIdentities(ownerId)) {
+    // Only an account of this conversation's own chat system can be a member of it.
+    if (accountOn !== platform || (identityId && userId !== identityId)) continue;
     if (threadKey && !isPlatformThreadParticipant(channelId, threadKey, userId)) continue;
     try {
       const check = platform === 'googlechat' ? googleChatWorkspaceContext : teamsWorkspaceContext;

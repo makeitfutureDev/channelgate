@@ -14,7 +14,7 @@ import { accessRequestReply, authorizationDenialReason } from "../gateway/modes.
 import { requestChannelAccess } from "../gateway/channel-access-approvals.js";
 import { autoApproveUser } from "../gateway/user-auto-approval.js";
 import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, defaultChannelMeta, getUser, setUser } from "../config/store.js";
-import { getDefaultChannelAccess, applyChannelTemplate, getDefaultNudges, getEngineFallbackMode } from "../config/settings.js";
+import { getDefaultChannelAccess, applyChannelTemplate, getDefaultNudges, getEngineFallbackMode, voiceCallsAvailable } from "../config/settings.js";
 import { effectiveWorkDir, ensureChannelFolder } from "../gateway/folders.js";
 import { adoptConversationName } from "../gateway/conversation-name.ts";
 import { runMessage, effectiveMeta } from "../gateway/run.js";
@@ -250,8 +250,10 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       const reply = async (text) => deliver(connector, message, null, text, rememberReply);
       // The Files/Variables/Settings menu (plus files the answer named) rides final answers, errors
       // and stops on surfaces whose connector renders it, bound to this requester like Slack's.
+      // Dashboard always, Call while the gateway offers voice calls: each click mints the
+      // clicker's own private sign-in link (gateway/dashboard-launch.ts); the reply carries none.
       const replyMenu = (result = null) => connector.replyMenu ? {
-        conversationId: message.rawConversationId, sessionKey, authorId: message.userId,
+        conversationId: message.rawConversationId, sessionKey, authorId: message.userId, dashboard: true, call: Boolean(voiceCallsAvailable()),
         files: result ? referencedWorkspaceFiles(result.content, result.cwd || effectiveWorkDir(entry.slug, meta)) : [],
       } : null;
       // A durable queue notice shares every conversation/author/sudo gate with a turn, but cannot

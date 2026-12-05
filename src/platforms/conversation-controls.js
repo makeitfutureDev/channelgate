@@ -129,7 +129,7 @@ export function createConversationControls() {
       const pending = await pendingForSession?.({ conversationId: message.conversationId, sessionKey }) || { count: 0, authors: [] };
       const respond = async (text) => { await reply(text); return true; };
       {
-        if (command === 'help') return await respond('Commands: /help, /home, /pending, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.');
+        if (command === 'help') return await respond('Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.');
         const { rawEngine, rawModel, rawEffort, rawPool, engine, inheritedPool, pool, model, effort, compatibleModel, described } = await sessionSelection(slug, sessionKey, meta);
         const expected = { engine: rawEngine, model: rawModel, effort: rawEffort };
         const harness = harnessOf(engine);
