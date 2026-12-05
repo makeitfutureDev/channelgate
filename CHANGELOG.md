@@ -2,6 +2,22 @@
 
 ## 0.7.1 — in development
 
+- A typed `/model`, `/license` or `/effort` that changes what a session runs on now writes one
+  `thread_setting_changed` audit event (Microsoft Teams and Google Chat, and the Teams Model
+  card's Apply; Claude Code and Codex alike): the session, who typed it, the door (`command`),
+  the source (`chat-command`) and each setting that moved with its value before and after. A
+  read, a refusal and a command that changes nothing write none. Their answers, refusals and
+  stored rows are unchanged. `/effort` now also checks for a just-started turn directly before
+  it saves, as `/model` and `/license` did.
+- Internal: the settings layer (`src/gateway/settings/`), first slice. One service shows and
+  changes settings for every door, with authority judged in the layer on live records and again
+  at the write; a registry in which a setting exists only when declared for all six doors; the
+  four runtime settings and their writer; `changeThreadRuntime` in `thread-engine.js`;
+  `isValidModel` in `src/engines/model-shape.ts`; JSON routes in `src/web/settings-api.ts`
+  (mounted by no page yet). Only the typed runtime commands are re-pointed;
+  `src/gateway/runtime-settings.js` re-exports its four names from the layer.
+  `test/settings-runtime-characterization.test.ts` records every answer and stored row of the
+  three commands before the move.
 - Internal (no behavior change): the chat systems and the web layer no longer prepare SQL. The
   74 statements in 17 files under `src/slack/`, `src/platforms/msteams/`,
   `src/platforms/googlechat/` and `src/web/` moved, text and order unchanged, behind store

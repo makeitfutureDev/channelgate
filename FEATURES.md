@@ -1,5 +1,47 @@
 # ChannelGate — Features
 
+## A session's runtime change by typed command is audited; the settings layer, first slice (0.7.1, 2026-12-05)
+
+- **New audit row: `thread_setting_changed`.** A typed `/model`, `/license` or `/effort` that
+  changes what one session runs on (its harness, license, model or effort) now writes one event:
+  the conversation, the session (`thread`), the account that typed it (the event's author), the
+  door (`command`), the source (`chat-command`) and what moved, one entry per setting
+  (`runtime.harness`, `runtime.license`, `runtime.model`, `runtime.effort`) with its value before
+  and after. One row per change. A read (`/model` alone), a refusal and a command that changes
+  nothing write none. Until now these commands wrote no row at all. The row is the same with
+  Claude Code and with Codex (a control command starts no harness) and wherever the typed
+  grammar is served: Microsoft Teams and Google Chat, and the Teams Model card's **Apply**, which
+  sends the same two commands.
+- **Recorded limit of this slice.** Slack answers `/model` with its wizard and has no typed
+  `/license` or `/effort`, so no Slack action writes the new row yet. Slack's wizard, the Teams
+  General card and the Google Chat model dialog keep their own `thread_runtime_updated` row; the
+  `claude` / `codex` directive (which writes no row) and the harness-switch card are unchanged.
+  Each moves to the settings layer in its own slice, and then writes this row.
+- **Nothing else changed for the three commands.** Every answer, every refusal text and every
+  stored row is the same to the character (`test/settings-runtime-characterization.test.ts`,
+  recorded from the previous implementation before the move). That includes the known fault that
+  on a session pinned to a license that was since removed `/model` and `/license` answer "Thread
+  settings changed. Reopen General before applying your changes." while `/effort` works; it is
+  fixed in a later slice. One narrowing: `/effort` now reads the session's work a second time
+  directly before it saves, as `/model` and `/license` always did, so an effort typed in the
+  instant a turn starts is answered "busy" instead of being saved under that turn.
+- **The settings layer (`src/gateway/settings/`).** The three commands are the first door of one
+  set of functions that will show and change every setting for every door (typed command, chat
+  menu, Activity page, admin page, voice agent, gateway tool). A door supplies who is acting,
+  its own proof that the account is in the conversation, and whether its surface is private or
+  shared; the layer decides authority, on the account's live record and the conversation's
+  stored record, when a change is prepared and again at the write. A setting exists for a door
+  only when it is declared, and a declaration must say what each of the six doors does with it.
+  A gateway tool may change a setting only from a turn a person started and is watching, and a
+  request asked through an intermediary (a voice task, a direct-message request) gets the
+  stricter of the tool and the voice rule. A secret leaves the layer only as "set" or "not set"
+  (plus its last four characters on a private menu, the Activity page and the admin page), and
+  is neither listed nor changeable on a shared surface. In this slice only the four runtime
+  settings are declared, the Activity page, the voice agent and a gateway tool are declared for
+  a session's runtime only (a conversation's default is opened for them by a later slice after
+  an owner decision), and the JSON routes (`src/web/settings-api.ts`) are mounted by no page.
+  → TEST-PLAN: A session's runtime change by typed command is audited; the settings layer, first slice.
+
 ## Activity for a conversation's guests (0.7.1, 2026-12-05)
 
 Owner decision of 2026-12-05: whoever may use the agent may open Activity. Until now the
