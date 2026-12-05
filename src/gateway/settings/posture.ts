@@ -18,7 +18,7 @@
 import type { ChannelSettings } from "../../config/channel-settings.ts";
 import { getChannelMeta } from "../../config/store.js";
 import { effectiveMeta } from "../effective-meta.js";
-import { MODES, channelMode, modeSettingsPatch } from "../modes.js";
+import { MODES, channelMode, modeLabel, modeNetworkGuidance, modeSettingsPatch } from "../modes.js";
 import { invalid } from "./refusal.ts";
 import type { OutcomeDiff, SettingWriter, WriterInput, WriterPlan } from "./service.ts";
 import type { AuthorityRule, DoorEntry, ReadContext, SettingDefinition, SettingDoor, SettingScope } from "./types.ts";
@@ -66,6 +66,23 @@ const toolMode: DoorEntry = ({ from, to }) => (from === "admin" || to === "admin
 const everyDoor = (overrides: Partial<Record<SettingDoor, DoorEntry>>): Record<SettingDoor, DoorEntry> =>
   ({ command: "open", menu: "open", activity: "open", admin: "open", voice: { excluded: BY_VOICE }, tool: "open", ...overrides });
 
+// What a bare /mode says beyond the mode's name: the options and network beside it, what each
+// mode lets the agent do, and whether the network switch is enforced for this conversation.
+const labelOf = modeLabel as (meta: Meta, options?: { detail?: boolean }) => string;
+const networkGuidance = modeNetworkGuidance as (meta: Meta) => string;
+const modeDetail = (meta: Meta): string => [
+  `Now: ${labelOf(meta, { detail: true })}.`,
+  "• read — read-only; other tools ask for approval",
+  "• worker — commands and file writes inside the conversation's container",
+  "• admin — every tool without asking for organization admins; Worker with the selected options for everyone else",
+  "Auto, Lean and network are separate options: /auto, /lean channel, /network.",
+  networkGuidance(meta),
+].join("\n");
+
+// `/lean on` without the scope word is meant for one thread (the brief's grammar). Lean for one
+// thread is not built yet, so that form refuses instead of quietly changing every thread.
+const LEAN_FOR_ONE_THREAD = "Lean for this thread alone is not available yet. Type /lean channel on or /lean channel off to change it for the whole conversation.";
+
 // ── Reading ───────────────────────────────────────────────────────────────────────────────────
 type Read<V> = { value: V; effective: V; inheritedFrom: "template" | null };
 function readPosture<V>(ctx: ReadContext, of: (meta: Meta) => V): Read<V> {
@@ -104,7 +121,7 @@ const mode: SettingDefinition<string> = {
   read: async (ctx) => readPosture(ctx, modeOf),
   options: async () => [{ value: "read", label: "Read-only" }, { value: "worker", label: "Worker" }, { value: "admin", label: "Admin" }],
   parse: parseMode,
-  command: { name: "mode", usage: "/mode [read|worker|admin]" },
+  command: { name: "mode", usage: "/mode [read|worker|admin]", detail: (meta) => modeDetail(postureOf(meta)) },
 };
 
 const auto: SettingDefinition<boolean> = {
@@ -130,7 +147,7 @@ const lean: SettingDefinition<boolean> = {
   doors: everyDoor({ tool: { excluded: LEAN_BY_AGENT } }),
   read: async (ctx) => readPosture(ctx, flag("cleanMode")),
   parse: parseSwitch,
-  command: { name: "lean", usage: "/lean [on|off]" },
+  command: { name: "lean", usage: "/lean channel [on|off]", needsScopeWord: LEAN_FOR_ONE_THREAD },
 };
 
 const network: SettingDefinition<boolean> = {

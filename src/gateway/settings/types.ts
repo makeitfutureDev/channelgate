@@ -269,5 +269,19 @@ export interface SettingDefinition<V = SettingValue> {
   /** A submitted value, as stored. Throws (./refusal.ts SettingProblem) on one it cannot read. */
   parse(raw: unknown, ctx: ReadContext): V;
   dependsOn?: readonly string[];
-  command?: { name: string; aliases?: readonly string[]; usage: string };
+  command?: SettingCommandDeclaration;
+}
+
+/** The typed command a definition declares (./setting-commands.ts). */
+export interface SettingCommandDeclaration {
+  name: string;
+  aliases?: readonly string[];
+  usage: string;
+  /** More to say when the command is typed with no value, about the conversation as a turn reads it. */
+  detail?(meta: ChannelSettings): string;
+  /**
+   * A change typed without the scope word `channel` is refused with these words: the bare form is
+   * reserved for a narrower scope this build does not offer yet.
+   */
+  needsScopeWord?: string;
 }

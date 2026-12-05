@@ -225,6 +225,16 @@ test("the settings' typed commands show and change the posture through the layer
     assert.equal((await metaOf(at.slug)).autoMode, true);
     assert.match(await say(PEOPLE.admin, "auto", "on"), /^Auto is already on\./);
     assert.match(await say(PEOPLE.admin, "lean", "default"), /has no default to follow/);
+    // `/lean on` is meant for one thread, which this build does not offer: it changes nothing.
+    assert.match(await say(PEOPLE.admin, "lean", "on"), /^Nothing was changed: Lean for this thread alone is not available yet\. Type \/lean channel on/);
+    assert.equal(Boolean((await metaOf(at.slug)).cleanMode), false);
+    assert.match(await say(PEOPLE.admin, "lean", "channel on"), /^✅ Lean is now on for this conversation/);
+    assert.match(await say(PEOPLE.admin, "lean", "channel off"), /^✅ Lean is now off/);
+    // A bare /mode says what each mode does and whether the network switch is enforced here.
+    const shown = await say(PEOPLE.member, "mode", "");
+    assert.match(shown, /\nNow: Worker · Auto/);
+    assert.match(shown, /• read — read-only/);
+    assert.match(shown, /Network is a separate switch/);
     assert.match(await say(PEOPLE.admin, "network", "maybe"), /^Nothing was changed: Use on or off\./);
     assert.match(await say(PEOPLE.admin, "mode", "read"), /^✅ Mode is now Read-only/);
     const stored = await metaOf(at.slug);

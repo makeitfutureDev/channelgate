@@ -7,7 +7,11 @@
 // conversation's setting through the settings layer (./service.ts changeSettings), which decides
 // who may (./posture.ts), writes the audited record and words a refusal. `channel` may be typed
 // for symmetry with /model and /effort: these settings belong to the whole conversation anyway.
+// A definition may reserve the bare form for a narrower scope this build does not offer yet
+// (`needsScopeWord`: `/lean on` is meant for one thread): that form is refused in words, and only
+// `/lean channel on|off` changes the conversation.
 // `default` is refused in words: these settings have no level above the conversation to follow.
+import type { ChannelSettings } from "../../config/channel-settings.ts";
 import type { Command, CommandContext, CommandEmit, CommandIntake } from "../commands.ts";
 import { SETTINGS } from "./registry.ts";
 import { changeSettings, describeSettings } from "./service.ts";
@@ -33,6 +37,10 @@ function commandDoor(ctx: CommandContext): DoorContext {
   };
 }
 
+// Who changes it, as the help line says: the setting's rule for switching it on.
+const whoChanges = (definition: SettingDefinition): string =>
+  (definition.authority("channel", { from: false, to: true }) === "admin" ? "Only an organization admin changes it" : "An organization admin changes a channel's; a direct message's owner their own");
+
 const valueText = (value: SettingValue, options: SettingOption[] | null): string =>
   typeof value === "boolean" ? (value ? "on" : "off") : options?.find((option) => option.value === value)?.label || String(value);
 
@@ -48,21 +56,26 @@ function settingCommand(definition: SettingDefinition): Command {
     may: "participant",
     intakes: INTAKES,
     help: {
-      "slack-pipeline": `• \`${declared.usage}\` — ${label}: ${definition.description} An organization admin changes a channel's; a direct message's owner their own`,
+      "slack-pipeline": `• \`${declared.usage}\` — ${label}: ${definition.description} ${whoChanges(definition)}`,
       "platform-ingest": declared.usage,
     },
     parse: (arg: string) => parseSettingCommand(arg),
     run: async (ctx: CommandContext, args: unknown, emit: CommandEmit) => {
-      const { value } = args as ReturnType<typeof parseSettingCommand>;
+      const { channel, value } = args as ReturnType<typeof parseSettingCommand>;
       const target = { channelId: String(ctx.meta.channelId || ctx.channelId), slug: ctx.slug };
       const door = commandDoor(ctx);
       if (!value) {
         const [view] = await describeSettings(target, door, { scope: "channel", keys: [definition.key] });
-        await emit({ kind: "said", text: view ? `${label}: ${valueText(view.effective, view.options)}. Change it with ${declared.usage}.` : `${label} does not apply here.` });
+        const detail = view && declared.detail ? `\n${declared.detail(ctx.meta as ChannelSettings)}` : "";
+        await emit({ kind: "said", text: view ? `${label}: ${valueText(view.effective, view.options)}. Change it with ${declared.usage}.${detail}` : `${label} does not apply here.` });
         return;
       }
       if (value.toLowerCase() === "default") {
         await emit({ kind: "said", text: `${label} has no default to follow: it belongs to this conversation. Name a value: ${declared.usage}.` });
+        return;
+      }
+      if (declared.needsScopeWord && !channel) {
+        await emit({ kind: "said", text: `Nothing was changed: ${declared.needsScopeWord}` });
         return;
       }
       const result = await changeSettings({ target, scope: "channel", changes: [{ key: definition.key, value }] }, door);

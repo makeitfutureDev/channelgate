@@ -33,7 +33,7 @@ const ALL_TOPICS = [
     '`/model [channel] [harness] [model|default]` — Change the runtime directly, subject to policy: this session’s, or with `channel` first the conversation’s default.',
     '`/license [channel] [any|name[, name…]|default]` — Where a harness has several licenses: show them, or choose the one this session (with `channel` first: the conversation) runs on and the ones to move to when it fails.',
     '`/harnesses [all|entry[, entry…]]` — Show which harnesses and licenses this conversation may run on. An organization admin sets the list (Enterprise); it must keep the license the conversation runs on.',
-    '`/mode [read|worker|admin]`, `/auto [on|off]`, `/lean [on|off]`, `/network [on|off]` — Show the conversation’s mode and options, or change them: an organization admin changes a space’s, the owner of a direct message their own.',
+    '`/mode [read|worker|admin]`, `/auto [on|off]`, `/lean channel [on|off]`, `/network [on|off]` — Show the conversation’s mode and options, or change them: an organization admin changes a space’s, the owner of a direct message their own mode, Auto and Lean.',
     '`/effort [channel] [level|default]` — Show or change reasoning effort: this session’s, or with `channel` first the conversation’s default.',
     '`/tasks` — See this session’s running and queued requests and its loop.',
     '`/context` — See how much of the context window the last turn used.',

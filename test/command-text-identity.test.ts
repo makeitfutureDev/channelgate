@@ -60,7 +60,7 @@ test("the shared ingest answers every migrated command exactly as before the reg
 // the scope word the three runtime commands gained since.
 const OLD_HELP_LINE = "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.";
 // The settings definitions' commands the registry serves since (src/gateway/settings/setting-commands.ts).
-const HELP_LINE = OLD_HELP_LINE.replace("admins change it).", "admins change it), /mode [read|worker|admin], /auto [on|off], /lean [on|off], /network [on|off].");
+const HELP_LINE = OLD_HELP_LINE.replace("admins change it).", "admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off].");
 
 test("the shared /help line is generated from the registry and reads as it did", () => {
   const served = COMMANDS.help("platform-ingest");
@@ -108,15 +108,15 @@ const NEW_SLACK_LINES = [
   "• `/effort [channel] [level|default]` — show or change the reasoning effort of this thread, or with `channel` of the conversation",
   // The settings definitions' typed commands (src/gateway/settings/setting-commands.ts).
   "• `/auto [on|off]` — Auto: Approve the agent's tool requests automatically. Turning it on in Read-only selects Worker. An organization admin changes a channel's; a direct message's owner their own",
-  "• `/lean [on|off]` — Lean: Run the bare model, without skills or connectors. An organization admin changes a channel's; a direct message's owner their own",
-  "• `/network [on|off]` — Network: Let the agent reach public internet hosts. Off: only the engine and the conversation's selected connectors. An organization admin changes a channel's; a direct message's owner their own",
+  "• `/lean channel [on|off]` — Lean: Run the bare model, without skills or connectors. An organization admin changes a channel's; a direct message's owner their own",
+  "• `/network [on|off]` — Network: Let the agent reach public internet hosts. Off: only the engine and the conversation's selected connectors. Only an organization admin changes it",
 ];
 // What the same change reworded in the guide, as [now, before].
 const REWORDED_SLACK_TEXT = [
   // /mode is the settings definition's command now, and a channel's mode an organization admin's.
   ["• `/mode [read|worker|admin]` — Mode: What the agent may do here: Read-only (reads, asks before anything else), Worker (commands and file edits in the conversation's container) or Admin (every tool without asking, for organization admins; Worker for everyone else). An organization admin changes a channel's; a direct message's owner their own",
     "• `/mode [read|worker|admin]` — show or set this channel's base mode; `bash` is an alias for Worker. Managers may change Read-only/Worker; Admin requires an organization admin. Set Auto and Lean separately in Settings"],
-  ["`/mode`, `/auto`, `/lean` and `/network` show the conversation's mode and options (an organization admin changes a channel's; a direct message's owner changes their own).",
+  ["`/mode`, `/auto`, `/lean` and `/network` show the conversation's mode and options (an organization admin changes them; a direct message's owner changes their own mode, Auto and Lean).",
     "`/mode` shows the channel's tool-access mode."],
   ["• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings); `/model [channel] [harness] [model|default]` sets it by typing: this thread's pin, or with `channel` the conversation's default",
     "• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings)"],
