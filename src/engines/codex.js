@@ -725,6 +725,12 @@ export function buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSess
   if (!resuming) args.push("-C", cwd);
   if (model) args.push("-m", model);
   if (effort) args.push("-c", `model_reasoning_effort=${tomlString(effort)}`);
+  // An ephemeral run is the gateway's restricted utility turn: it reads, and acts only through the
+  // gateway server. Codex's hosted web search and its subagents are switched off for it — the twins
+  // of WebSearch and Agent/Task, which the Claude Code utility turn denies — and since an ephemeral
+  // run writes no rollout, a subagent's spend could not be counted anyway. The pinned CLI validates
+  // `web_search` and honours both `features` flags (checked against codex 0.170).
+  if (ephemeral) args.push("-c", 'web_search="disabled"', "-c", "features.multi_agent=false", "-c", "features.multi_agent_v2=false");
 
   // Confinement mirrors the channel's mode: admin → full bypass · everything else runs inside
   // the container with Codex's own sandbox reduced to read-only for read mode. --ignore-user-config

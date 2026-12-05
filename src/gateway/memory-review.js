@@ -30,7 +30,6 @@ import { randomUUID } from "node:crypto";
 import { removeSharedPath, writeSharedFile } from "./shared-files.ts";
 import path from "node:path";
 import { getChannelMeta } from "../config/store.js";
-import { isChannelEngineApproved } from "./channel-engines.js";
 import { selectableLicenses } from "./license-pool.js";
 import { adapterFor, engineSupports, usesMcpConfigFile, utilityTurnOf } from "../engines/registry.js";
 import { HARNESS_IDS } from "../engines/license-state.js";
@@ -156,13 +155,13 @@ export function summarizeReview(content) {
 // used to get no review at all, because the reviewer asked for the built-in login alone. A
 // custom-server or cloud license is deliberately never a candidate: the review model is a model
 // id the gateway chooses, which such a server need not serve, and a review nobody asked for must
-// not be billed to a metered key.
+// not be billed to a metered key. The default login is a candidate only when it is usable here
+// like any other license (selectableLicenses: switched on in Settings, approved, available in
+// this conversation): a harness the operator switched off never reviews, so a Codex-only
+// deployment reaches the Codex reviewer instead of a Claude Code nobody may run.
 function harnessReviewCandidates(harness, meta) {
-  const out = utilityTurnOf(harness) && isChannelEngineApproved(meta, harness) ? [harness] : [];
-  for (const id of selectableLicenses(harness, meta)) {
-    if (id !== harness && utilityTurnOf(id)) out.push(id);
-  }
-  return out;
+  const usable = selectableLicenses(harness, meta).filter((id) => utilityTurnOf(id));
+  return usable.includes(harness) ? [harness, ...usable.filter((id) => id !== harness)] : usable;
 }
 
 // WHICH harness reviews this conversation, and on which of its licenses, in order. The rule:

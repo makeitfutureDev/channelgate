@@ -26,8 +26,11 @@
   comparable and cheap.
 - **Limits.** Codex discovers the conversation's shared skills in `.agents/skills` natively; the
   CLI offers no switch for that here, and the read-only sandbox and one-tool server leave a skill
-  nothing to act with. A conversation with no harness restriction is still reviewed by Claude
-  Code and skipped, not moved to Codex, where Claude Code is not signed in.
+  nothing to act with. A harness switched off in Settings never reviews, so with Claude Code off
+  every conversation that approves Codex is reviewed by Codex. A conversation that approves an
+  enabled Claude Code is reviewed by Claude Code, and is skipped, not moved to Codex, where Claude
+  Code is not signed in. Codex's hosted web search and its subagents are switched off for the
+  reviewer (the twins of the tools the Claude Code reviewer denies).
   → TEST-PLAN: Channel memory (Codex memory review).
 
 ## The Teams and Google Chat settings card changes harness, license, model and effort through the settings layer (0.7.1, 2026-12-05)
@@ -10448,12 +10451,13 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   sign-in licenses); otherwise Codex when it approves Codex (the gateway's own Codex sign-in when
   approved, then the approved ChatGPT sign-in licenses, in that order; a license the conversation
   does not approve is never used, and a skip is never moved to another harness); otherwise no
-  review. Custom-server and cloud licenses, the dedicated Codex logins and Qwen declare no
+  review. A license or harness switched off in Settings is never a candidate, so with Claude Code
+  off the review runs on Codex. Custom-server and cloud licenses, the dedicated Codex logins and Qwen declare no
   utility turn and never review. The Codex reviewer is a fresh `codex exec --ephemeral` (no
   rollout written) with the read-only sandbox, `approval_policy="never"`, the conversation's
   network switch compiled as for an ordinary Codex turn, the gateway control server ONLY with the
   memory-review toolset (no Composio, no catalog, Make or custom connection, no plugin package,
-  no personal skill, no channel secret), signed in through the same relay path as a Codex turn,
+  no personal skill, no channel secret, and Codex's hosted web search and subagents off), signed in through the same relay path as a Codex turn,
   in the conversation's project lane container under a `review` lease and marked live for the
   egress proxy like the Claude reviewer, under the one stall watchdog; its usage is recorded as
   `memory_review` under the license that ran it, and like every memory review it is outside the
@@ -10464,8 +10468,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   thread's or the conversation's model), so reviews stay comparable and cheap. Limits: Codex
   still discovers the conversation's shared skills in `.agents/skills` natively (the CLI has no
   switch for it here); the reviewer's read-only sandbox and one-tool server leave a skill nothing
-  to act with. A conversation with no harness restriction is reviewed by Claude Code, and is
-  skipped (not moved to Codex) where Claude Code is not signed in. Memory activity is
+  to act with. A conversation that approves an enabled Claude Code is reviewed by Claude Code,
+  and is skipped (not moved to Codex) where Claude Code is not signed in. Memory activity is
   measured: `memory_saved` (with a review flag), `memory_review`, `memory_review_error` audit
   events and usage rows with `task_kind = memory_review`. The review and the run audit events
   (`run_start`, `run_done`, `run_error`, and `unauthorized_message` for a refused message) are

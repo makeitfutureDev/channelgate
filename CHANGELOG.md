@@ -6,7 +6,8 @@
   conversation used to get no review; it is now reviewed by a short read-only Codex run (a fresh
   `codex exec --ephemeral`, the gateway's save tool and nothing else) on a license the
   conversation approves. Conversations that approve Claude Code are reviewed by Claude Code
-  exactly as before. The reviewer never resumes the thread's session, so it does not touch its
+  exactly as before, unless Claude Code is switched off in Settings: a switched-off harness no
+  longer reviews, so a Codex-only installation's conversations are reviewed by Codex. The reviewer never resumes the thread's session, so it does not touch its
   prompt cache, and it runs on one fixed review model per harness: Settings gains *Memory review
   model (Codex)* beside the Claude one. Works the same on Slack, Microsoft Teams and Google Chat.
 - Internal: the reviewer is an engine-contract fact (`utilityTurn`, `src/engines/utility-turn.ts`)

@@ -144,6 +144,9 @@ test("a Codex-only conversation is reviewed by Codex: fresh ephemeral exec, read
   const overrides = valuesOf(args, "-c");
   assert.ok(overrides.includes('approval_policy="never"'), "an approval policy that can never prompt");
   assert.ok(!overrides.some((value) => value.startsWith("approvals_reviewer")));
+  // Codex's own hosted web search and its subagents are off: the twins of the tools the Claude
+  // Code utility turn denies (WebSearch, Agent/Task).
+  for (const off of ['web_search="disabled"', "features.multi_agent=false", "features.multi_agent_v2=false"]) assert.ok(overrides.includes(off), off);
   assert.deepEqual(valuesOf(args, "-m"), [codexReviewModel()], "the harness's fixed review model, never the thread's");
   assert.ok(!args.includes(meta.model));
   assert.ok(overrides.includes("apps._default.enabled=false"));
@@ -188,6 +191,10 @@ test("the Codex review model is a gateway setting with the adapter's small defau
   // Blank returns to the harness's own default; the Claude reviewer keeps its own setting.
   settings();
   assert.equal(settingsForApi().memoryReviewCodexModel, codexReviewModel());
+  // One source for each default: Settings shows the model the Claude Code adapter declares, which
+  // is the one its reviewer runs on.
+  assert.equal(settingsForApi().memoryReviewModel, String(registry.utilityTurnOf(CLAUDE)?.model || ""));
+  assert.ok(settingsForApi().memoryReviewModel);
   assert.ok(codexReviewModel(), "the Codex adapter declares a default");
   assert.ok((registry.adapterFor(CODEX)?.models as Row[]).some((model) => model.value === codexReviewModel()), "the default is one of the adapter's own models");
 });
@@ -215,6 +222,37 @@ test("which harness reviews: Claude Code when approved, else Codex when approved
     run: async () => { throw new Error("must not run"); },
   });
   assert.deepEqual(out, { skipped: "harness-not-approved", saved: 0 });
+  assert.equal(backend.calls.spawn.length, before);
+});
+
+test("a harness the operator switched off never reviews: Claude Code off moves the review to Codex, Codex off skips it", async () => {
+  // A Codex-only deployment: Claude Code is switched off in Settings.
+  settings({ engineEnabled: { [CLAUDE]: false, [CODEX]: true } });
+  assert.deepEqual(reviewLicenseCandidates({}), [CODEX], "no restriction: the enabled harness reviews");
+  assert.deepEqual(reviewLicenseCandidates({ approvedEngines: [CLAUDE, CODEX] }), [CODEX], "both approved: Codex, never the switched-off Claude Code");
+  assert.deepEqual(reviewLicenseCandidates({ approvedEngines: [`harness:${CLAUDE}`] }), [], "only Claude Code approved, and it is off: nobody");
+  const both = await channel("C_CODEX_REVIEW_CLAUDE_OFF", "codex-review-claude-off", { approvedEngines: [CLAUDE, CODEX] });
+  let before = backend.calls.spawn.length;
+  const reviewed = await runMemoryReview({
+    channelId: "C_CODEX_REVIEW_CLAUDE_OFF", slug: both.entry.slug, threadKey: "7200.251", authorId: AUTHOR, meta: both.meta,
+    resolveTarget: onFake,
+    fetchTranscript: async () => "Alex: from now on keep replies short CODEX_STUB_MEMORY_SAVE\nRobin: Understood.",
+  });
+  assert.equal(reviewed.skipped, undefined, JSON.stringify({ ...reviewed, result: undefined }));
+  assert.deepEqual((backend.calls.spawn as Row[]).slice(before).map((spawn) => spawn.cmd), ["codex"], "Codex reviewed; Claude Code was never spawned");
+
+  // Codex switched off: a Codex-only conversation gets no review, and nothing is spawned.
+  settings({ engineEnabled: { [CLAUDE]: true, [CODEX]: false } });
+  assert.deepEqual(reviewLicenseCandidates({ approvedEngines: [`harness:${CODEX}`] }), []);
+  const only = await channel("C_CODEX_REVIEW_CODEX_OFF", "codex-review-codex-off");
+  before = backend.calls.spawn.length;
+  const skipped = await runMemoryReview({
+    channelId: "C_CODEX_REVIEW_CODEX_OFF", slug: only.entry.slug, threadKey: "7200.252", authorId: AUTHOR, meta: only.meta,
+    resolveTarget: onFake,
+    fetchTranscript: async () => "Alex: remember that we deploy on Fridays",
+    run: async () => { throw new Error("must not run"); },
+  });
+  assert.deepEqual(skipped, { skipped: "harness-not-approved", saved: 0 });
   assert.equal(backend.calls.spawn.length, before);
 });
 
@@ -287,6 +325,9 @@ test("the Codex runner's ephemeral switch: only a fresh exec carries it, and a r
   const argsFor = (over: Row) => buildCodexArgs({ prompt: "p", sessionId: "s-1", isNewSession: true, cwd: target.cwd, outFile: `${target.artifactDir}/tmp/out.txt`, target, ...over } as Parameters<typeof buildCodexArgs>[0]);
   assert.deepEqual(argsFor({ ephemeral: true }).slice(0, 2), ["exec", "--ephemeral"]);
   assert.ok(!argsFor({}).includes("--ephemeral"), "an ordinary turn keeps its rollout");
+  assert.ok(argsFor({ ephemeral: true }).includes('web_search="disabled"'));
+  const ordinary = argsFor({});
+  assert.ok(!ordinary.some((arg: string) => arg.startsWith("web_search") || arg.startsWith("features.multi_agent")), "an ordinary turn keeps web search and subagents");
   assert.throws(() => argsFor({ ephemeral: true, isNewSession: false }), /always a fresh session/);
   assert.throws(() => argsFor({ ephemeral: true, forkSourceSessionId: "parent" }), /always a fresh session/);
 });

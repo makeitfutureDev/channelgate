@@ -18,7 +18,9 @@ npm run check:static
 - [x] `memory-review-codex`, through the fake Codex CLI and the fake container backend: a
   Codex-only conversation is reviewed by Codex — `exec --ephemeral` (never `resume`/`fork`, the
   thread's stored session id appears nowhere), `--sandbox read-only`,
-  `approval_policy="never"`, no bypass, `-m` the adapter's declared review model and not the
+  `approval_policy="never"`, `web_search="disabled"`, `features.multi_agent=false` and
+  `features.multi_agent_v2=false` (an ordinary turn carries none of the three), no bypass, `-m`
+  the adapter's declared review model and not the
   conversation's, `apps._default.enabled=false` and no app enabled, `mcp_servers.gateway.*` the
   only server overrides, no attachment; the runner receives no channel secret, no Composio,
   Make or custom connection, no catalog or plugin server, no personal skill; the capability
@@ -29,7 +31,11 @@ npm run check:static
   setting is used and exposed (`settingsForApi().memoryReviewCodexModel`), blank returns to the
   adapter's default, which is one of the adapter's own models. Harness choice: unrestricted and
   Claude-only → Claude Code; Codex-only → Codex; both → Claude Code; Qwen-only and a license
-  without a utility turn → nobody, nothing spawned. Two ChatGPT sign-in licenses: harness-wide
+  without a utility turn → nobody, nothing spawned. A harness switched off in Settings never
+  reviews: Claude Code off → unrestricted and both-approved conversations are reviewed by Codex
+  and Claude Code is never spawned; Codex off → a Codex-only conversation is skipped
+  (`harness-not-approved`), nothing spawned. With no value set, Settings shows as *Memory review
+  model (Claude)* the model the Claude Code adapter declares for its reviewer. Two ChatGPT sign-in licenses: harness-wide
   approval tries the default sign-in then both licenses in registry order; approving one license
   uses only it, and when it is not signed in the review is skipped
   (`no-container-codex-credential`), never moved to the default sign-in or the other license. A
@@ -76,6 +82,9 @@ Live acceptance (not yet executed). QA registry: owed.
 - [ ] Review model setting (Codex). Fixture: Settings → *Memory review model (Codex)* set to
   another model the Codex sign-in serves. Same action in the Codex-only Slack fixture. Pass: the
   Usage row shows that model.
+- [ ] Claude Code switched off (Codex). Fixture: Settings → Engines: Claude Code off, Codex on;
+  a Slack QA channel with no harness restriction. Same action. Pass: the notice arrives and the
+  review's Usage row is Codex's; the daemon log shows no Claude Code process or skip.
 - [ ] Qwen only (engine-independent: no harness can review here). Fixture: approved harnesses
   Qwen only. Same action. Pass: an answer, and no `memory_review` row or notice.
 
