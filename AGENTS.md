@@ -111,8 +111,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `reset_gateway_guide` / `get_gateway_guide`, stored per file under
   `~/.channelgate/config/gateway-usage/` (override wins per file, so a `git pull` still surfaces
   new default files).
-- `src/gateway/mcp.js` + `run-engine-mcp.js` + `mcp-catalog.js` + `mcp-discovery.js` +
-  `mcp-capability.js` — the per-run MCP payload: the `gateway` control server (always; over the
+- `src/gateway/mcp-plan.ts` + `mcp.js` + `run-engine-mcp.js` + `mcp-catalog.js` + `mcp-discovery.js` +
+  `mcp-capability.js` — the per-run MCP payload. `mcp-plan.ts` decides ONCE which built-in servers
+  a run receives and whether the daemon relays each; `mcp.js` (JSON for Claude Code and Qwen) and
+  `src/engines/codex.js` (`-c` overrides) only encode that plan — add a built-in server there, never
+  in one serializer. The servers: the `gateway` control server (always; over the
   read-only socket bridge in containers, carrying only a signed HMAC run capability with a toolset
   and TTL), `composio-user` (the author's personal token only), `composio-agent` (the channel's
   own token only — no organization default; suppressed in DMs), the Make toolbox server when a token resolves, then
