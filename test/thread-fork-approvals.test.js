@@ -8,7 +8,8 @@ const { setUser, upsertChannelEntry, saveChannelMeta, getChannelMeta } = await i
 const { saveSession, clearSession } = await import("../src/gateway/sessions.js");
 const { setThreadSudo } = await import("../src/gateway/thread-engine.js");
 const { THREAD_FORK_ACTION, normalizeThreadForks, describeThreadForks, prepareThreadForkApproval, executeThreadForkApproval } = await import("../src/gateway/thread-fork-approvals.js");
-const { requestApproval, lookupApproval, applyApprovalDecision, setDurableApprovalExecutor } = await import("../src/slack/approvals.js");
+const { requestApproval, lookupApproval, applyApprovalDecision, setDurableApprovalExecutor } = await import("../src/gateway/approvals.ts");
+await import("../src/slack/approvals.js"); // registers the Slack card renderer
 const { approvalActionKey, getApprovalRequest } = await import("../src/gateway/approval-requests.js");
 let serial = 0;
 const forks = [{ title: "Permissions", prompt: "Discuss the permission model." }, { title: "Queue", prompt: "Discuss queue ordering." }];

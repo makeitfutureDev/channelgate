@@ -212,7 +212,7 @@ export class BackgroundJobs {
     // reason `runner`/`deliver` are: the durability boundary must be testable without a container.
     this.resolveTarget = resolveTarget || resolveRuntime;
     // Out-of-band human sign-off for shell jobs (the 2026-08 update plan (internal repo) A1). Injected from
-    // server.js (→ slack/approvals.requestApproval) so this module stays testable without Bolt.
+    // server.js (→ gateway/approvals.requestApproval) so this module stays testable without Bolt.
     this.requestShellApproval = requestShellApproval || null;
     // The continuation turn + its reply, injectable for the same reason: the delivery boundary is
     // the whole point of this module's durability and must be testable without a real engine.

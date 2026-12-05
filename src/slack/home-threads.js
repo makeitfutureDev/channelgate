@@ -8,7 +8,7 @@ import { isAuthorized } from "../gateway/modes.js";
 import { getThreadSudo } from "../gateway/thread-engine.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { cachedConversationMemberIds } from "./members.js";
-import { listPendingApprovals } from "./approvals.js";
+import { listPendingApprovals } from "../gateway/approvals.ts";
 import { clearDone, markDone } from "../gateway/followups.js";
 import { syncThreadDoneMarker } from "./thread-done-marker.js";
 import { notifyThreadChanged } from "../gateway/thread-changes.js";

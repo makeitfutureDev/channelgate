@@ -552,7 +552,6 @@
     "src/slack/thread-done-action.js",
     "src/slack/thread-done-marker.js",
     "src/slack/thread-fork-batch.js",
-    "src/slack/thread-keys.js",
     "src/slack/upload.js",
     "src/slack/util.js",
     "src/slack/voice-auto-trigger.js",

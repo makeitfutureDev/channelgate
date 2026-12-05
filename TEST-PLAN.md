@@ -1721,7 +1721,9 @@ Manual, in a scratch worktree:
 - [x] Add `import { isSlackTs } from "../slack/thread-keys.js";` to
   `src/gateway/dm-conversations.ts` and run `npm run check:static`. Pass: it exits 1 and prints
   `src/gateway/dm-conversations.ts:<line>: imports src/slack/thread-keys.js. The core must not
-  import the slack chat system directly`. (2026-11-29: observed, line 170, exit 1.)
+  import the slack chat system directly`. (2026-11-29: observed, line 170, exit 1. That shim was
+  removed on 2026-12-05; use `import { APPROVAL_ACTIONS } from "../slack/approvals.js";` to
+  repeat the check, not yet re-executed.)
 - [x] Run `node scripts/static-layer-imports.mjs --prune` on an unchanged tree. Pass: "Pruned 0
   stale entries; 104 remain." and the file is unchanged. (2026-11-29: observed.)
 

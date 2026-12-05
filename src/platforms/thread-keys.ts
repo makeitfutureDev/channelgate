@@ -2,7 +2,7 @@
 // `sched-<id>-<ts>`, background agents `<realTs>::agent-<id>`, and API jobs their own shapes.
 // Posting one of those as `thread_ts` makes Slack reject the call outright (invalid_thread_ts), so
 // anything that posts into "the run's thread" must resolve it first. Kept in its own tiny module
-// (rather than in slack/approvals.js, which pulls in the whole run/engine graph) so the MCP tool
+// (rather than in gateway/approvals.ts, which pulls in the whole run/engine graph) so the MCP tool
 // servers — separate child processes — can share the exact same rule. It lives in the chat-surface
 // layer, not in the Slack folder: it is a pure rule about session keys with no dependency, and
 // the scheduler, background jobs, the run API, the dashboard and the MCP tools all ask it.

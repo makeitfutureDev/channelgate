@@ -83,7 +83,6 @@
     ],
     "src/platforms/googlechat/controls.js": [
       "src/platforms/msteams/settings-general.js",
-      "src/slack/approvals.js",
       "src/slack/file-explorer.js"
     ],
     "src/platforms/googlechat/settings.js": [
@@ -96,7 +95,6 @@
       "src/slack/directory.js"
     ],
     "src/platforms/msteams/controls.js": [
-      "src/slack/approvals.js",
       "src/slack/file-explorer.js"
     ],
     "src/platforms/msteams/file-consent.js": [
@@ -139,12 +137,10 @@
       "src/slack/file-explorer.js"
     ],
     "src/web/routes/approvals.js": [
-      "src/slack/approvals.js",
       "src/slack/busy-thread-choice.js",
       "src/slack/message-pipeline.js"
     ],
     "src/web/routes/approve.js": [
-      "src/slack/approvals.js",
       "src/slack/busy-thread-choice.js",
       "src/slack/message-pipeline.js"
     ],
