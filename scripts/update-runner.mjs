@@ -2,8 +2,9 @@
 // Transactional gateway self-updater. Uses Node built-ins only so the already-running updater
 // survives candidate `npm ci`, daemon restarts, and a checkout rollback without depending on the
 // candidate's node_modules. All shell/UI/MCP/Slack entry points converge here. Its static import
-// closure holds no npm package (test/update-runner-builtins.test.ts keeps it so); the
-// dashboard-only path, which does need them, is loaded on demand (loadDashboardUpdate).
+// closure holds no npm package (test/update-runner-builtins.test.ts keeps it so); the read-only
+// dashboard-only diff check is built-ins only (src/gateway/dashboard-diff.ts), and the building
+// half of that path, which does need packages, is loaded on demand (loadDashboardUpdate).
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -14,13 +15,14 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statfsSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import {
   claimUpdate,
@@ -30,6 +32,7 @@ import {
   updateUpdateState,
 } from "../src/gateway/update-state.js";
 import { gatewayRoot, whisperModelPath } from "../src/config/runtime-root.ts";
+import { isDashboardOnlyUpdate } from "../src/gateway/dashboard-diff.ts";
 import { CONTAINER_DEFAULT_IMAGE, needsImageBuild, expectedImageBuild, IMAGE_INSPECT_FORMAT, parseImageBuild } from "../src/runtimes/container/image.js";
 import { processFailureMessage } from "../src/util/process-outcome.js";
 
@@ -327,9 +330,10 @@ async function defaultPreflight({ root, repoRoot }) {
     throw refusal(`gateway health preflight failed: ${safeMessage(error)}`);
   });
   // The daemon keeps its boot revision after an asset-only update. Only this proven,
-  // backwards-compatible diff may account for a different checkout.
+  // backwards-compatible diff may account for a different checkout. The diff check needs no
+  // packages, so it still holds when the dashboard-only update itself cannot load.
   const dashboard = await loadDashboardUpdate();
-  const compatibleUi = Boolean(dashboard && baselineHealth.callsView?.session && dashboard.isDashboardOnlyUpdate(repoRoot, baselineHealth.revision, oldRevision, true));
+  const compatibleUi = Boolean(baselineHealth.callsView?.session && isDashboardOnlyUpdate(repoRoot, baselineHealth.revision, oldRevision, true));
   const baselineProblem = baselineFailure(baselineHealth, { expectedRevision: compatibleUi ? baselineHealth.revision : oldRevision });
   if (baselineProblem) throw refusal(baselineProblem);
   const whisperDownloadRequired = settings.whisperEnabled !== false && !existsSync(whisperModelPath());
@@ -813,7 +817,9 @@ export async function main() {
   if (result.result !== "updated") process.exitCode = 2;
 }
 
-const invoked = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+// Real paths on both sides: Node loads the main module through its real path, so a checkout
+// reached through a symlink would otherwise never run main() and exit 0 having done nothing.
+const invoked = process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
 if (invoked) {
   main().catch((error) => {
     console.error(`❌ Update runner failed: ${safeMessage(error)}`);

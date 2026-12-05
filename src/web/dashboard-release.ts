@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, fstatSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { gatewayRoot } from "../config/paths.js";
+import { gatewayRoot } from "../config/runtime-root.ts";
 
 export interface CallsSource { html: string; css: string; ts: string }
 export const callsFiles = {

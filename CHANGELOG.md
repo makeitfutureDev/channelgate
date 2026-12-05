@@ -28,7 +28,12 @@
   `npm ci`, a rollback's included). The runner's imports had come to reach an npm package through
   the runtime-root helpers; they now resolve in the built-ins-only `src/config/runtime-root.ts`,
   and the dashboard-only update path is loaded on demand (when it cannot load, the full update
-  runs and reinstalls dependencies).
+  runs and reinstalls dependencies). Its read-only diff check (`src/gateway/dashboard-diff.ts`)
+  needs no packages, so a daemon still on its boot revision after a dashboard-only update is not
+  refused then.
+- Fixed: `build-image.mjs`, the update runner and the Whisper installer run when started through
+  a symlinked checkout path (as `install-systemd.sh` does with a logical `APP_DIR`); they used to
+  exit 0 having done nothing.
 - Changed: `npm run build:image` refreshes the base image: `--pull=newer` with podman (the local
   copy is used when the registry cannot be reached), `--pull` with docker.
 - Docs: INSTALL.md describes what setup and the service installer each do, the checks an update
