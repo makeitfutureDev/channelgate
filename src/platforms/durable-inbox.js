@@ -11,6 +11,12 @@ import { withInboundAnswerScope } from "../gateway/turn-answer.ts";
 import { isForceStopping } from "../gateway/shutdown.js";
 import { randomUUID } from "node:crypto";
 import { getDb, toJson, fromJson } from "../db/index.js";
+import {
+  claimInboundEvent, countPendingInboundEvents, deleteDoneInboundEventsBatch, finishRunningInboundEvent, inboundEventData, inboundEventExists,
+  interruptInboundEvent, interruptInboundEventRemovingKey, interruptInboundEventSettingKeyPending, markRunningInboundEventKeyUsed,
+  moveQueuedInboundEventToNamespace, moveRunningInboundEvent, moveRunningInboundEventDroppingKeys, pendingInboundEvents, queueInboundEventOnce,
+  readyInboundEventHeads, rekeyInboundEvent, unfinishedInboundEvents,
+} from "../gateway/inbound-event-store.ts";
 
 const capacityGroups = new Map();
 const activeConversations = new Set();
@@ -45,7 +51,7 @@ export function createDurableInbox({ namespace, handle, interrupted = async () =
   if (!capacityGroups.has(concurrencyGroup)) capacityGroups.set(concurrencyGroup, new Set());
   const active = capacityGroups.get(concurrencyGroup);
   let stopped = true;
-  const db = getDb();
+  getDb(); // an inbox opens the database when it is created, as it always has; its statements are in the store
   let cleanupTimer = null;
   let lastCleanup = -Infinity;
   function cleanup() {
@@ -53,23 +59,15 @@ export function createDurableInbox({ namespace, handle, interrupted = async () =
     if (stamp - lastCleanup < CLEANUP_INTERVAL_MS) return;
     // Keep each sweep bounded. The namespace/status/time index excludes pending work and avoids
     // loading old payloads into JavaScript; a large backlog drains over subsequent accepts/ticks.
-    const result = db.prepare(`DELETE FROM inbound_events WHERE rowid IN (
-      SELECT rowid FROM inbound_events WHERE namespace = ? AND status = 'done' AND created_ms < ?
-      ORDER BY created_ms LIMIT ?
-    )`).run(namespace, stamp - RETENTION_MS, CLEANUP_BATCH);
-    lastCleanup = result.changes === CLEANUP_BATCH ? -Infinity : stamp;
+    const removed = deleteDoneInboundEventsBatch(namespace, stamp - RETENTION_MS, CLEANUP_BATCH);
+    lastCleanup = removed === CLEANUP_BATCH ? -Infinity : stamp;
   }
 
   function readyRows(limit) {
     // Group only the bounded pending set (at most MAX_PENDING), never completed history. A
     // running row remains the head of its conversation, preventing a later queued event passing
     // it after reconnect. Read payloads only for the few heads this pump can actually dispatch.
-    return db.prepare(`WITH heads AS (
-      SELECT min(rowid) AS head FROM inbound_events
-      WHERE namespace = ? AND status IN ('queued', 'running', 'interrupted') GROUP BY conversation_id
-    ) SELECT event_id, conversation_id, status FROM inbound_events
-      WHERE rowid IN (SELECT head FROM heads) AND status IN ('queued', 'interrupted')
-      ORDER BY rowid LIMIT ?`).all(namespace, limit);
+    return readyInboundEventHeads(namespace, limit);
   }
 
   function pump() {
@@ -82,23 +80,20 @@ export function createDurableInbox({ namespace, handle, interrupted = async () =
       if (active.has(key) || activeConversations.has(conversation)) continue;
       if (isReady && !isReady(row.conversation_id)) continue;
       const wasInterrupted = row.status === "interrupted";
-      const claimed = db.prepare("UPDATE inbound_events SET status = 'running', owner = ? WHERE namespace = ? AND event_id = ? AND status = ?")
-        .run(owner, namespace, row.event_id, row.status);
-      if (!claimed.changes) continue;
+      if (!claimInboundEvent(namespace, row.event_id, row.status, owner)) continue;
       notifyInboxThread(row.conversation_id);
-      const saved = db.prepare("SELECT data FROM inbound_events WHERE namespace = ? AND event_id = ?").get(namespace, row.event_id);
+      const saved = inboundEventData(namespace, row.event_id);
       const data = fromJson(saved.data, {});
       // The one re-run is spent here, before the handler starts: a restart during it finds "used".
       const rerun = wasInterrupted && data[RERUN_KEY] === "pending";
-      if (rerun) db.prepare("UPDATE inbound_events SET data = json_set(data, '$.' || ?, 'used') WHERE namespace = ? AND event_id = ? AND owner = ? AND status = 'running'")
-        .run(RERUN_KEY, namespace, row.event_id, owner);
+      if (rerun) markRunningInboundEventKeyUsed(namespace, row.event_id, owner, RERUN_KEY);
       const noticeOnly = wasInterrupted && !rerun;
       const payload = payloadOf(data);
       active.add(key);
       activeConversations.add(conversation);
       Promise.resolve().then(() => noticeOnly ? interrupted(payload, { rerunAttempted: data[RERUN_KEY] === "used" })
         : withInboundAnswerScope({ namespace, eventId: row.event_id, owner, rerun, trackTurn: Boolean(rerunInterrupted) }, () => handle(payload)))
-        .then(() => db.prepare("UPDATE inbound_events SET status = 'done', data = '{}' WHERE namespace = ? AND event_id = ? AND owner = ? AND status = 'running'").run(namespace, row.event_id, owner))
+        .then(() => finishRunningInboundEvent(namespace, row.event_id, owner))
         .catch((error) => {
           // The final sweep of a daemon exit ended this handler. The row stays 'running', which
           // is what the next start reads as "interrupted by a restart".
@@ -108,8 +103,8 @@ export function createDurableInbox({ namespace, handle, interrupted = async () =
           // The failed handler's row drops the inbox's marks in the same statement: it is owed a
           // report, so a restart while that report is being posted must not find a turn to
           // re-run, and a re-run that failed on its own was not "interrupted again".
-          db.prepare(`UPDATE inbound_events SET status = ?${noticeOnly ? "" : ", data = json_remove(data, '$.' || ?, '$.' || ?)"} WHERE namespace = ? AND event_id = ? AND owner = ? AND status = 'running'`)
-            .run(noticeOnly ? "notice_failed" : "interrupted", ...(noticeOnly ? [] : [TURN_KEY, RERUN_KEY]), namespace, row.event_id, owner);
+          if (noticeOnly) moveRunningInboundEvent(namespace, row.event_id, owner, "notice_failed");
+          else moveRunningInboundEventDroppingKeys(namespace, row.event_id, owner, "interrupted", TURN_KEY, RERUN_KEY);
           log.error?.(`[inbox] ${namespace} event interrupted: ${error?.message || error}`);
         })
         .finally(() => {
@@ -126,11 +121,10 @@ export function createDurableInbox({ namespace, handle, interrupted = async () =
       if (stopped) throw new Error("Inbound transport is stopped; event was not accepted");
       if (!id || !conversationId) throw new Error("Inbound event requires stable event and conversation identifiers");
       cleanup();
-      if (db.prepare("SELECT 1 FROM inbound_events WHERE namespace = ? AND event_id = ?").get(namespace, id)) return { duplicate: true };
-      const pending = db.prepare("SELECT count(*) AS n FROM inbound_events WHERE namespace = ? AND status IN ('queued', 'running', 'interrupted', 'notice_failed')").get(namespace).n;
+      if (inboundEventExists(namespace, id)) return { duplicate: true };
+      const pending = countPendingInboundEvents(namespace);
       if (pending >= MAX_PENDING) throw new Error("Inbound queue is full; the provider must redeliver later");
-      db.prepare("INSERT OR IGNORE INTO inbound_events(namespace, event_id, conversation_id, status, created_ms, owner, data) VALUES (?, ?, ?, 'queued', ?, '', ?)")
-        .run(namespace, id, conversationId, now(), toJson(payload));
+      queueInboundEventOnce(namespace, id, conversationId, now(), toJson(payload));
       notifyInboxThread(conversationId);
       queueMicrotask(pump);
       return { accepted: true };
@@ -141,25 +135,17 @@ export function createDurableInbox({ namespace, handle, interrupted = async () =
       // A transport may refine its scheduling key without changing stable event identities.
       // Re-key pending legacy rows before pumping so they retain FIFO and cancellation scope.
       if (conversationKey || queuedNamespace) {
-        const pending = db.prepare("SELECT event_id, conversation_id, status, data FROM inbound_events WHERE namespace = ? AND status IN ('queued', 'running', 'interrupted', 'notice_failed')").all(namespace);
+        const pending = pendingInboundEvents(namespace);
         for (const row of pending) {
           const payload = fromJson(row.data, {});
           const conversationId = conversationKey?.(payload);
           if (conversationId && conversationId !== row.conversation_id) {
-            db.prepare("UPDATE inbound_events SET conversation_id = ? WHERE namespace = ? AND event_id = ?").run(conversationId, namespace, row.event_id);
+            rekeyInboundEvent(namespace, row.event_id, conversationId);
           }
           const target = row.status === 'queued' ? queuedNamespace?.(payload) : null;
-          if (target && target !== namespace) {
-            db.exec("BEGIN IMMEDIATE");
-            try {
-              // Only definitely unstarted work changes lanes. An existing target identity wins
-              // over a duplicate source, including a previously completed control outcome.
-              db.prepare("UPDATE OR IGNORE inbound_events SET namespace = ? WHERE namespace = ? AND event_id = ? AND status = 'queued'").run(target, namespace, row.event_id);
-              db.prepare(`DELETE FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'queued'
-                AND EXISTS (SELECT 1 FROM inbound_events WHERE namespace = ? AND event_id = ?)`).run(namespace, row.event_id, target, row.event_id);
-              db.exec("COMMIT");
-            } catch (error) { db.exec("ROLLBACK"); throw error; }
-          }
+          // Only definitely unstarted work changes lanes. An existing target identity wins
+          // over a duplicate source, including a previously completed control outcome.
+          if (target && target !== namespace) moveQueuedInboundEventToNamespace(namespace, row.event_id, target);
         }
       }
       if (!cleanupTimer) {
@@ -168,7 +154,7 @@ export function createDurableInbox({ namespace, handle, interrupted = async () =
         }, CLEANUP_INTERVAL_MS);
         cleanupTimer.unref?.();
       }
-      const recoveryRows = db.prepare("SELECT event_id, status, data FROM inbound_events WHERE namespace = ? AND status IN ('running', 'notice_failed')").all(namespace);
+      const recoveryRows = unfinishedInboundEvents(namespace);
       for (const row of recoveryRows) {
         if (row.status === "running" && !active.has(`${namespace}:${row.event_id}`)) {
           // No live handler owns this row: the process that ran it is gone. Its turn is owed one
@@ -177,10 +163,10 @@ export function createDurableInbox({ namespace, handle, interrupted = async () =
           const data = fromJson(row.data, {});
           const rerun = Boolean(rerunInterrupted && data[TURN_KEY] && data[RERUN_KEY] !== "used" && rerunInterrupted(payloadOf(data)));
           // A row that is only reported loses its turn mark, so no later start reads it as a turn.
-          db.prepare(`UPDATE inbound_events SET status = 'interrupted', data = ${rerun ? "json_set(data, '$.' || ?, 'pending')" : "json_remove(data, '$.' || ?)"} WHERE namespace = ? AND event_id = ?`)
-            .run(rerun ? RERUN_KEY : TURN_KEY, namespace, row.event_id);
+          if (rerun) interruptInboundEventSettingKeyPending(namespace, row.event_id, RERUN_KEY);
+          else interruptInboundEventRemovingKey(namespace, row.event_id, TURN_KEY);
         } else if (row.status === "notice_failed") {
-          db.prepare("UPDATE inbound_events SET status = 'interrupted' WHERE namespace = ? AND event_id = ?").run(namespace, row.event_id);
+          interruptInboundEvent(namespace, row.event_id);
         }
       }
       pumps.add(pump);

@@ -54,7 +54,8 @@ import { channelGateRefusal } from "./membership-refusal.ts";
 import { getEngine, ENGINES, getProgressView } from "../config/settings.js";
 import { recordUsage } from "./usage.js";
 import { logEvent } from "../util/logger.js";
-import { getDb, toJson, fromJson } from "../db/index.js";
+import { toJson, fromJson } from "../db/index.js";
+import { apiJobData, apiJobDataOldestFirst, apiJobDataSince, apiJobRowsNewestFirst, deleteSettledApiJobsBefore, saveApiJob } from "./api-runs-store.ts";
 import { getDirectory } from "../platforms/mention-directory.ts";
 import { mdToMrkdwn } from "../slack/format.js";
 import { deliverResult, postNoticeWithMenu } from "../platforms/deliver.ts";
@@ -113,10 +114,7 @@ function normalizeMode(mode) {
 function persist(job) {
   // Admission and execution/delivery checkpoints are correctness boundaries. A failed durable
   // write must stop the caller before it starts work or declares the result recoverable.
-  getDb().prepare(
-    "INSERT INTO api_jobs(id, status, created_ms, data) VALUES(?, ?, ?, ?) " +
-    "ON CONFLICT(id) DO UPDATE SET status = excluded.status, data = excluded.data"
-  ).run(job.id, job.status, job.createdMs, toJson(job));
+  saveApiJob(job.id, job.status, job.createdMs, toJson(job));
   // The run ledger follows every checkpoint (telemetry: it never throws, and is a no-op for a
   // job that has no ledger row).
   syncApiRun(job);
@@ -133,10 +131,7 @@ function houseKeep() {
     }
   }
   try {
-    getDb().prepare(`DELETE FROM api_jobs WHERE created_ms < ? AND status NOT IN ('running', 'queued')
-      AND coalesce(json_extract(data, '$.deliveryPending'), 0) = 0
-      AND coalesce(json_extract(data, '$.webhookPending'), 0) = 0
-      AND coalesce(json_extract(data, '$.interruptionNoticePending'), 0) = 0`).run(Date.now() - DB_TTL_MS);
+    deleteSettledApiJobsBefore(Date.now() - DB_TTL_MS);
   } catch {
     /* best-effort */
   }
@@ -171,7 +166,7 @@ function findByIdempotencyKey(key, scope = "") {
   const same = (j) => j && j.idempotencyKey === key && jobIdempotencyScope(j) === scope;
   for (const j of jobs.values()) if (same(j) && j.createdMs >= cutoff) return j;
   try {
-    const rows = getDb().prepare("SELECT data FROM api_jobs WHERE created_ms >= ? ORDER BY created_ms DESC").all(cutoff);
+    const rows = apiJobDataSince(cutoff);
     for (const r of rows) {
       const j = fromJson(r.data, null);
       if (same(j)) return j;
@@ -224,7 +219,7 @@ export function getApiJob(id) {
   if (mem) return mem;
   let row;
   try {
-    row = getDb().prepare("SELECT data FROM api_jobs WHERE id = ?").get(id);
+    row = apiJobData(id);
   } catch {
     return null;
   }
@@ -244,7 +239,7 @@ export function listApiJobs({ status = "", limit = 50, channelId = "" } = {}) {
   const n = Math.max(1, Math.min(LIST_MAX, Number(limit) || 50));
   const out = [];
   try {
-    for (const r of getDb().prepare("SELECT id, data FROM api_jobs ORDER BY created_ms DESC").iterate()) {
+    for (const r of apiJobRowsNewestFirst()) {
       const job = jobs.get(r.id) || fromJson(r.data, null);
       if (!job) continue;
       if (status && job.status !== status) continue;
@@ -279,7 +274,7 @@ export function stopApiRun(id) {
 // the caller must reconcile side effects before submitting another execution.
 export async function recoverApiRuns({ slack, deliver = deliverResult, webhook = fireWebhook } = {}) {
   backfillApiRunLedger();
-  const stale = getDb().prepare("SELECT data FROM api_jobs ORDER BY created_ms").all()
+  const stale = apiJobDataOldestFirst()
     .map((r) => fromJson(r.data, null)).filter((j) => j &&
       (["running", "queued"].includes(j.status) || j.deliveryPending || j.webhookPending || j.interruptionNoticePending));
   for (const rec of stale) {

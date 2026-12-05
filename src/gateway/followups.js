@@ -25,7 +25,12 @@ import {
   getFollowupTimeZone,
 } from "../config/settings.js";
 import { logEvent } from "../util/logger.js";
-import { getDb, toJson, fromJson, metaGet, metaSet } from "../db/index.js";
+import { toJson, fromJson, metaGet, metaSet } from "../db/index.js";
+import {
+  deleteFollowupDigest, deleteFollowupDigestsBefore, deleteFollowupDone, deleteFollowupThread, deleteOrphanedFollowupDone, followupDigest,
+  followupDigestsNewestFirst, followupDoneOf, followupThread, followupThreadData, followupThreadRows, raiseDigestDoneMarkers,
+  removeDigestDoneMarkers, saveFollowupDigest, saveFollowupDone, saveFollowupThread,
+} from "./followups-store.ts";
 import { asConnector, postNotice } from "../platforms/notify.js";
 import { verifyFollowupCompletion } from "./followup-completion.ts";
 import { getSlackThread, slackThreadIsDone } from "./slack-threads.js";
@@ -42,17 +47,17 @@ const MENTION_RE = /<@([A-Z0-9]+)(?:\|[^>]+)?>/g;
 //           lastTs, lastAuthorId, lastText }
 //   aiInvolved is true once the bot was @mentioned or posted in the thread — only these "AI threads"
 //   can ever generate a reminder, and then only when the bot spoke last (see aiAwaitsUser).
-// Backed by SQLite (followup_threads + followup_done). Mutations touch ONLY the affected row
-// (upsert / targeted delete): recordActivity runs for EVERY message in every managed channel, and
-// the old wipe-both-tables-and-reinsert write amplified into lock contention with the MCP server
-// process sharing the DB.
-function readThread(db, key) {
-  const r = db.prepare("SELECT data FROM followup_threads WHERE thread_key = ?").get(key);
+// Backed by SQLite (followup_threads + followup_done; the statements are in followups-store.ts).
+// Mutations touch ONLY the affected row (upsert / targeted delete): recordActivity runs for EVERY
+// message in every managed channel, and the old wipe-both-tables-and-reinsert write amplified into
+// lock contention with the MCP server process sharing the DB.
+function readThread(key) {
+  const r = followupThread(key);
   return r ? fromJson(r.data, null) : null;
 }
 
-function upsertThread(db, key, rec) {
-  db.prepare("INSERT INTO followup_threads(thread_key, data) VALUES(?, ?) ON CONFLICT(thread_key) DO UPDATE SET data = excluded.data").run(key, toJson(rec));
+function upsertThread(key, rec) {
+  saveFollowupThread(key, toJson(rec));
 }
 
 const tkey = (channelId, threadTs) => `${channelId}::${threadTs}`;
@@ -72,22 +77,7 @@ function normalizeThreadRefs(threads) {
   return normalized;
 }
 
-function readDigestSnapshot(db, key) {
-  const row = db.prepare("SELECT data FROM followup_digest_messages WHERE message_key = ?").get(key);
-  return row ? fromJson(row.data, null) : null;
-}
-
-function withImmediateTransaction(db, fn) {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const result = fn();
-    db.exec("COMMIT");
-    return result;
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
-}
+const digestRecord = (row) => (row ? fromJson(row.data, null) : null);
 
 export function saveDigestSnapshot({
   channelId,
@@ -115,78 +105,64 @@ export function saveDigestSnapshot({
   };
   // Surfaces that edit their digest in place keep its posted text to restore on a reopen.
   if (text) rec.text = String(text);
-  getDb()
-    .prepare(
-      "INSERT INTO followup_digest_messages(message_key, created_ms, data) VALUES(?, ?, ?) " +
-      "ON CONFLICT(message_key) DO UPDATE SET created_ms = excluded.created_ms, data = excluded.data",
-    )
-    .run(digestKey(channelId, messageTs), rec.createdMs, toJson(rec));
+  saveFollowupDigest(digestKey(channelId, messageTs), rec.createdMs, toJson(rec));
   return true;
 }
 
 export function getDigestSnapshot(channelId, messageTs) {
-  return readDigestSnapshot(getDb(), digestKey(channelId, messageTs));
+  return digestRecord(followupDigest(digestKey(channelId, messageTs)));
 }
 
 // The recipient's digests in one 1:1 conversation, newest first (the digest a new one replaces).
 export function digestSnapshotsFor(userId, channelId) {
-  return getDb().prepare("SELECT data FROM followup_digest_messages ORDER BY created_ms DESC").all()
+  return followupDigestsNewestFirst()
     .map((row) => fromJson(row.data, null))
     .filter((rec) => rec && rec.userId === userId && rec.channelId === channelId);
 }
 
 export function deleteDigestSnapshot(channelId, messageTs) {
-  return Number(getDb().prepare("DELETE FROM followup_digest_messages WHERE message_key = ?").run(digestKey(channelId, messageTs)).changes || 0) > 0;
+  return Number(deleteFollowupDigest(digestKey(channelId, messageTs)) || 0) > 0;
 }
 
 export function pruneDigestSnapshots(nowMs = Date.now()) {
   const cutoff = Number(nowMs) - FOLLOWUP_RETENTION_MS;
   if (!Number.isFinite(cutoff)) return 0;
-  return Number(
-    getDb().prepare("DELETE FROM followup_digest_messages WHERE created_ms < ?").run(cutoff).changes || 0,
-  );
+  return Number(deleteFollowupDigestsBefore(cutoff) || 0);
 }
 
+// Both reactions decide inside the store's transaction, on the digest's row as read there.
 export function applyDigestDoneReaction(userId, channelId, messageTs, atMs = Date.now()) {
-  const db = getDb();
   const key = digestKey(channelId, messageTs);
-  return withImmediateTransaction(db, () => {
-    const rec = readDigestSnapshot(db, key);
-    if (!rec || rec.userId !== userId) return false;
-    if (Number.isFinite(rec.dismissedMs)) return true; // Slack redelivery / duplicate application
+  let applied = false;
+  raiseDigestDoneMarkers(key, (row) => {
+    const rec = digestRecord(row);
+    if (!rec || rec.userId !== userId) return null;
+    applied = true;
+    if (Number.isFinite(rec.dismissedMs)) return null; // Slack redelivery / duplicate application
     const at = Number(atMs);
     const dismissedMs = Number.isFinite(at) && at > 0 ? at : Date.now();
-    const upsert = db.prepare(
-      "INSERT INTO followup_done(user_id, thread_key, done_ms) VALUES(?, ?, ?) " +
-      "ON CONFLICT(user_id, thread_key) DO UPDATE SET done_ms = " +
-      "CASE WHEN followup_done.done_ms > excluded.done_ms THEN followup_done.done_ms ELSE excluded.done_ms END",
-    );
-    for (const thread of normalizeThreadRefs(rec.threads)) {
-      upsert.run(userId, tkey(thread.channelId, thread.threadTs), dismissedMs);
-    }
+    const markers = normalizeThreadRefs(rec.threads)
+      .map((thread) => ({ userId, threadKey: tkey(thread.channelId, thread.threadTs), doneMs: dismissedMs }));
     rec.dismissedMs = dismissedMs;
-    db.prepare("UPDATE followup_digest_messages SET data = ? WHERE message_key = ?").run(toJson(rec), key);
-    return true;
+    return { markers, data: toJson(rec) };
   });
+  return applied;
 }
 
 export function removeDigestDoneReaction(userId, channelId, messageTs) {
-  const db = getDb();
   const key = digestKey(channelId, messageTs);
-  return withImmediateTransaction(db, () => {
-    const rec = readDigestSnapshot(db, key);
-    if (!rec || rec.userId !== userId) return false;
-    if (!Number.isFinite(rec.dismissedMs)) return true;
-    const remove = db.prepare(
-      "DELETE FROM followup_done WHERE user_id = ? AND thread_key = ? AND done_ms = ?",
-    );
-    for (const thread of normalizeThreadRefs(rec.threads)) {
-      remove.run(userId, tkey(thread.channelId, thread.threadTs), rec.dismissedMs);
-    }
+  let removed = false;
+  removeDigestDoneMarkers(key, (row) => {
+    const rec = digestRecord(row);
+    if (!rec || rec.userId !== userId) return null;
+    removed = true;
+    if (!Number.isFinite(rec.dismissedMs)) return null;
+    const markers = normalizeThreadRefs(rec.threads)
+      .map((thread) => ({ userId, threadKey: tkey(thread.channelId, thread.threadTs), doneMs: rec.dismissedMs }));
     rec.dismissedMs = null;
-    db.prepare("UPDATE followup_digest_messages SET data = ? WHERE message_key = ?").run(toJson(rec), key);
-    return true;
+    return { markers, data: toJson(rec) };
   });
+  return removed;
 }
 
 // Drop thread state that's gone quiet, plus any done-markers pointing at threads we've forgotten.
@@ -194,14 +170,13 @@ export function removeDigestDoneReaction(userId, channelId, messageTs) {
 // delete by key). Rate-limited to once an hour — the 14-day window doesn't need per-message sweeps.
 let lastPruneMs = 0;
 const PRUNE_EVERY_MS = 60 * 60 * 1000;
-function pruneStale(db, nowMs) {
+function pruneStale(nowMs) {
   if (nowMs - lastPruneMs < PRUNE_EVERY_MS) return;
   lastPruneMs = nowMs;
-  const del = db.prepare("DELETE FROM followup_threads WHERE thread_key = ?");
-  for (const r of db.prepare("SELECT thread_key, data FROM followup_threads").all()) {
-    if (nowMs - (fromJson(r.data, {}).lastTs || 0) > FOLLOWUP_RETENTION_MS) del.run(r.thread_key);
+  for (const r of followupThreadRows()) {
+    if (nowMs - (fromJson(r.data, {}).lastTs || 0) > FOLLOWUP_RETENTION_MS) deleteFollowupThread(r.thread_key);
   }
-  db.prepare("DELETE FROM followup_done WHERE thread_key NOT IN (SELECT thread_key FROM followup_threads)").run();
+  deleteOrphanedFollowupDone();
 }
 
 function previewText(text) {
@@ -219,9 +194,8 @@ function previewText(text) {
 // the thread is ever eligible for a reminder.
 export function recordActivity({ channelId, slug, channelName, threadTs, userId, isBot, aiTurn, text, tsMs }) {
   if (!channelId || !threadTs || !userId) return;
-  const db = getDb();
   const k = tkey(channelId, threadTs);
-  const rec = readThread(db, k) || {
+  const rec = readThread(k) || {
     channelId,
     slug: slug || "",
     channelName: channelName || channelId,
@@ -252,8 +226,8 @@ export function recordActivity({ channelId, slug, channelName, threadTs, userId,
     }
     if (advances) rec.lastText = previewText(text);
   }
-  upsertThread(db, k, rec); // only the touched row is written
-  pruneStale(db, at);
+  upsertThread(k, rec); // only the touched row is written
+  pruneStale(at);
 }
 
 // The gateway delivered an answer in a channel thread → record that the AI spoke last. Its own
@@ -270,15 +244,13 @@ export function recordGatewayReply({ channelId, slug, channelName, threadTs, bot
 // Mark a thread done for one user (their ✅). Suppresses reminders until newer activity arrives.
 export function markDone(userId, channelId, threadTs, atMs = Date.now()) {
   if (!userId || !channelId || !threadTs) return;
-  getDb()
-    .prepare("INSERT INTO followup_done(user_id, thread_key, done_ms) VALUES(?, ?, ?) ON CONFLICT(user_id, thread_key) DO UPDATE SET done_ms = excluded.done_ms")
-    .run(userId, tkey(channelId, threadTs), Number(atMs) || 0);
+  saveFollowupDone(userId, tkey(channelId, threadTs), Number(atMs) || 0);
 }
 
 // Un-mark (✅ removed) — re-open the thread for that user immediately.
 export function clearDone(userId, channelId, threadTs) {
   if (!userId || !channelId || !threadTs) return;
-  getDb().prepare("DELETE FROM followup_done WHERE user_id = ? AND thread_key = ?").run(userId, tkey(channelId, threadTs));
+  deleteFollowupDone(userId, tkey(channelId, threadTs));
 }
 
 // Is the AI waiting on `userId` in this thread? This is the ONE and ONLY thing we remind about:
@@ -301,12 +273,9 @@ function aiAwaitsUser(rec, userId, botUserId, doneMap) {
 
 // All threads where the AI is currently waiting on `userId`'s decision, longest-waiting first.
 export function pendingForUser(userId, botUserId) {
-  const db = getDb();
   const doneMap = {};
-  for (const r of db.prepare("SELECT thread_key, done_ms FROM followup_done WHERE user_id = ?").all(userId)) doneMap[r.thread_key] = r.done_ms;
-  return db
-    .prepare("SELECT data FROM followup_threads")
-    .all()
+  for (const r of followupDoneOf(userId)) doneMap[r.thread_key] = r.done_ms;
+  return followupThreadData()
     .map((r) => fromJson(r.data, {}))
     .filter((rec) => aiAwaitsUser(rec, userId, botUserId, doneMap))
     .sort((a, b) => a.lastTs - b.lastTs);

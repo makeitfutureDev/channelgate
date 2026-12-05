@@ -12,6 +12,10 @@
 // re-run, so that's the policy.
 import { isDelegatedOrigin } from "./delegated-turn.ts";
 import { getDb, toJson, fromJson } from "../db/index.js";
+import {
+  activeRunData, activeRunDataInOrder, activeRunRowsInOrder, deleteActiveRun, replacePendingRunChoice, retireActiveRun,
+  retireQuestionsIntoActiveRun, rewriteActiveRunData, saveActiveRun, sessionRuntimes,
+} from "./active-runs-store.ts";
 import { EventEmitter } from "node:events";
 import { engineLabel, isEngineId } from "../engines/registry.js";
 import { hasSavedTurnAnswer } from "./turn-answer.ts";
@@ -29,7 +33,7 @@ export async function recoveryForkSessionId(rec = {}) {
   const sourceId = String(rec.forkSourceSessionId || "");
   if (!sourceId) return "";
   if ((await getUser(rec.authorId))?.isAdmin === true) return sourceId;
-  const rows = getDb().prepare("SELECT runtime FROM sessions WHERE slug = ? AND session_id = ?").all(rec.slug, sourceId);
+  const rows = sessionRuntimes(rec.slug, sourceId);
   return rows.some((row) => {
     try {
       const runtime = JSON.parse(row.runtime);
@@ -66,9 +70,7 @@ function announceChange() {
 // startedAt. Best-effort — persistence must never break a live run.
 export function recordActiveRun(id, rec) {
   try {
-    getDb()
-      .prepare("INSERT INTO active_runs(id, data) VALUES(?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data")
-      .run(id, toJson({ id, ...rec }));
+    saveActiveRun(id, toJson({ id, ...rec }));
     announceChange();
   } catch {
     /* best-effort */
@@ -79,29 +81,16 @@ export function recordActiveRun(id, rec) {
 // continuation before retiring the forms, in one transaction rather than a best-effort write
 // followed by cancellation. Failure leaves every form available and refuses the new launch.
 export function acceptQuestionReply(records, runId, rec) {
-  const db = getDb();
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const retired = records.map((snapshot) => {
-      const row = db.prepare("SELECT data FROM question_requests WHERE id = ?").get(snapshot.id);
-      const current = row ? fromJson(row.data, null) : null;
-      if (!current || current.status !== "pending" || current.revision !== snapshot.revision) throw new Error("The pending questions changed before your reply was accepted. Please reply again.");
-      if (current.authorId !== rec.authorId || current.channelId !== rec.channelId || current.slug !== rec.slug || current.threadKey !== rec.threadKey) throw new Error("Question reply identity mismatch.");
-      const next = { ...current, status: "cancelled", answeredInThread: true, runId,
-        revision: current.revision + 1, updatedAt: Date.now() };
-      db.prepare("UPDATE question_requests SET status=?,revision=?,updated_ms=?,data=? WHERE id=?")
-        .run(next.status, next.revision, next.updatedAt, toJson(next), next.id);
-      return next;
-    });
-    db.prepare("INSERT INTO active_runs(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data")
-      .run(runId, toJson({ ...rec, id: runId }));
-    db.exec("COMMIT");
-    announceChange();
-    return retired;
-  } catch (error) {
-    try { db.exec("ROLLBACK"); } catch { /* transaction already closed */ }
-    throw error;
-  }
+  const retired = retireQuestionsIntoActiveRun(records, (row, snapshot) => {
+    const current = row ? fromJson(row.data, null) : null;
+    if (!current || current.status !== "pending" || current.revision !== snapshot.revision) throw new Error("The pending questions changed before your reply was accepted. Please reply again.");
+    if (current.authorId !== rec.authorId || current.channelId !== rec.channelId || current.slug !== rec.slug || current.threadKey !== rec.threadKey) throw new Error("Question reply identity mismatch.");
+    const next = { ...current, status: "cancelled", answeredInThread: true, runId,
+      revision: current.revision + 1, updatedAt: Date.now() };
+    return { id: next.id, status: next.status, revision: next.revision, updatedMs: next.updatedAt, data: toJson(next), record: next };
+  }, runId, () => toJson({ ...rec, id: runId }));
+  announceChange();
+  return retired.map((written) => written.record);
 }
 
 // Enrich an already-persisted turn once runMessage has resolved the runtime that will actually
@@ -109,7 +98,7 @@ export function acceptQuestionReply(records, runId, rec) {
 // Called again if Claude falls back to Codex, keeping the dashboard truthful mid-turn.
 export function updateActiveRunRuntime(id, { engine = "", model = "" } = {}) {
   try {
-    const row = getDb().prepare("SELECT data FROM active_runs WHERE id = ?").get(id);
+    const row = activeRunData(id);
     const rec = row ? fromJson(row.data, null) : null;
     if (!rec) return false;
     recordActiveRun(id, { ...rec, engine, model });
@@ -121,7 +110,7 @@ export function updateActiveRunRuntime(id, { engine = "", model = "" } = {}) {
 
 // Preserve explicit steering order if the daemon restarts before the successor can spawn.
 export function prioritizeActiveRun(id) {
-  const row = getDb().prepare("SELECT data FROM active_runs WHERE id = ?").get(id);
+  const row = activeRunData(id);
   const rec = row ? fromJson(row.data, null) : null;
   if (rec) recordActiveRun(id, { ...rec, queuePriorityAt: Date.now() });
 }
@@ -130,8 +119,7 @@ export function prioritizeActiveRun(id) {
 // run's finally, so a normally-completed turn leaves no row → it is never re-run.
 export function clearActiveRun(id) {
   try {
-    const result = getDb().prepare("DELETE FROM active_runs WHERE id = ?").run(id);
-    if (result.changes) announceChange();
+    if (deleteActiveRun(id)) announceChange();
   } catch {
     /* best-effort */
   }
@@ -140,21 +128,15 @@ export function clearActiveRun(id) {
 // Commit a terminal native message and its recovery-row retirement together. A failed commit
 // leaves the row recoverable. Choice transfers and other nonterminal cleanup use clearActiveRun.
 export function finishActiveRun(id) {
+  // The receipt is written on the connection that holds the transaction (the caller of
+  // recordCompletedSlackMessage owns it), and the database opens outside the handling below.
   const db = getDb();
   let row;
   try {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      row = db.prepare("DELETE FROM active_runs WHERE id = ? RETURNING data").get(id);
-      if (row) {
-        const rec = fromJson(row.data, {});
-        recordCompletedSlackMessage(db, rec.channelId, rec.slackMessageTs);
-      }
-      db.exec("COMMIT");
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
-    }
+    row = retireActiveRun(id, (data) => {
+      const rec = fromJson(data, {});
+      recordCompletedSlackMessage(db, rec.channelId, rec.slackMessageTs);
+    });
   } catch (error) {
     console.warn("[slack] could not retire the terminal run:", error.code || "database error");
     return false;
@@ -169,9 +151,7 @@ export function finishActiveRun(id) {
 // between a button click and queue ownership.
 export function recordPendingRunChoice(id, rec) {
   try {
-    getDb()
-      .prepare("INSERT INTO active_runs(id, data) VALUES(?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data")
-      .run(id, toJson({ id, ...rec, awaitingChoice: true }));
+    saveActiveRun(id, toJson({ id, ...rec, awaitingChoice: true }));
     announceChange();
     return true;
   } catch {
@@ -181,7 +161,7 @@ export function recordPendingRunChoice(id, rec) {
 
 export function getPendingRunChoice(id) {
   try {
-    const row = getDb().prepare("SELECT data FROM active_runs WHERE id = ?").get(id);
+    const row = activeRunData(id);
     const rec = row ? fromJson(row.data, null) : null;
     return rec?.awaitingChoice ? rec : null;
   } catch {
@@ -191,9 +171,7 @@ export function getPendingRunChoice(id) {
 
 export function listPendingRunChoices() {
   try {
-    return getDb()
-      .prepare("SELECT data FROM active_runs ORDER BY rowid")
-      .all()
+    return activeRunDataInOrder()
       .map((row) => fromJson(row.data, null))
       .filter((rec) => rec?.awaitingChoice);
   } catch {
@@ -216,23 +194,16 @@ export function clearPendingRunChoices({ channelId = "", threadKey = null } = {}
 }
 
 export function acceptPendingRunChoice(choiceId, runId, rec) {
-  const db = getDb();
+  getDb(); // opened outside the handling below, as it always was: a database that cannot open still throws
   try {
-    db.exec("BEGIN IMMEDIATE");
-    const row = db.prepare("SELECT data FROM active_runs WHERE id = ?").get(choiceId);
-    const pending = row ? fromJson(row.data, null) : null;
-    if (!pending?.awaitingChoice) {
-      db.exec("ROLLBACK");
-      return false;
-    }
-    db.prepare("DELETE FROM active_runs WHERE id = ?").run(choiceId);
-    db.prepare("INSERT INTO active_runs(id, data) VALUES(?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data")
-      .run(runId, toJson({ id: runId, ...rec }));
-    db.exec("COMMIT");
+    const accepted = replacePendingRunChoice(choiceId, (row) => {
+      const pending = row ? fromJson(row.data, null) : null;
+      return Boolean(pending?.awaitingChoice);
+    }, runId, () => toJson({ id: runId, ...rec }));
+    if (!accepted) return false;
     announceChange();
     return true;
   } catch {
-    try { db.exec("ROLLBACK"); } catch { /* transaction never opened or already ended */ }
     return false;
   }
 }
@@ -260,9 +231,7 @@ export function clearActiveRunHandles(handles = []) {
 // ../slack/run-recovery.ts) un-stamps a row the moment it actually replays it.
 export function listActiveRuns() {
   try {
-    return getDb()
-      .prepare("SELECT data FROM active_runs ORDER BY rowid")
-      .all()
+    return activeRunDataInOrder()
       .map((r) => fromJson(r.data, null))
       .filter((rec) => rec && !rec.awaitingChoice && !rec.recoveryPending);
   } catch {
@@ -310,12 +279,10 @@ export function activeRunForApi(run, { channels = {}, users = {} } = {}) {
 // Only rows that can never replay (corrupt JSON, no channel/thread) are dropped here: that IS
 // their terminal state. Pending cards remain clickable.
 export function takeStaleRuns() {
-  const db = getDb();
+  getDb(); // opened outside the handling below, as it always was: a database that cannot open still throws
   try {
-    const rows = db.prepare("SELECT id, data FROM active_runs ORDER BY rowid").all()
+    const rows = activeRunRowsInOrder()
       .map((row) => ({ id: row.id, rec: fromJson(row.data, null) }));
-    const del = db.prepare("DELETE FROM active_runs WHERE id = ?");
-    const stamp = db.prepare("UPDATE active_runs SET data = ? WHERE id = ?");
     const stale = [];
     let dropped = 0;
     for (const { id, rec } of rows) {
@@ -325,7 +292,7 @@ export function takeStaleRuns() {
       // system's own connection (./delegated-recovery.ts), never by this client.
       if (rec?.channelId && isDelegatedOrigin(rec.origin) && platformOfConversation(rec.channelId) !== DEFAULT_PLATFORM) continue;
       if (!rec?.channelId || !rec?.threadKey) {
-        del.run(id); // unreplayable — keeping it would only leak rows
+        deleteActiveRun(id); // unreplayable — keeping it would only leak rows
         dropped++;
         continue;
       }
@@ -334,7 +301,7 @@ export function takeStaleRuns() {
       // deleted here, a boot with Slack down leaves them in place indefinitely — and the dashboard
       // read (listActiveRuns) would otherwise count those ghosts as live sessions forever.
       try {
-        stamp.run(toJson({ ...snapshot, recoveryPending: true }), id);
+        rewriteActiveRunData(id, toJson({ ...snapshot, recoveryPending: true }));
       } catch {
         /* best-effort — the replay below is what actually matters */
       }
@@ -378,6 +345,6 @@ export function reserveRecoveryRuns(stale = []) {
 
 // The survivors still waiting to be replayed (a reconnect asks for them again).
 export function pendingRecoveryRuns() {
-  return getDb().prepare("SELECT data FROM active_runs ORDER BY rowid").all()
+  return activeRunDataInOrder()
     .map((row) => fromJson(row.data, null)).filter((rec) => rec?.recoveryPending && !rec.awaitingChoice);
 }
