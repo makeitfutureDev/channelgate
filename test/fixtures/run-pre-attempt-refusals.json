@@ -1,0 +1,406 @@
+{
+  "the product licence refuses a second conversation": {
+    "result": {
+      "content": "This ChannelGate install is limited to 1 active channel without a license key — get a free key at http://127.0.0.1:9/channelgate for up to 10 registered channels and 10 users.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "claude",
+      "isNew": false,
+      "licenseMonth": "<month>",
+      "licenseReason": "conversation_limit",
+      "licenseRefused": true,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-2",
+      "usage": {}
+    },
+    "events": [
+      "license_run_refused"
+    ],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "no origin": {
+    "thrown": {
+      "code": "<undefined>",
+      "details": "<undefined>",
+      "message": "runMessage requires a valid origin (got \"\"); one of: slack_foreground, googlechat_foreground, msteams_foreground, msteams_meeting_transcript, api_foreground, voice_call, dm_request, ssh_session, schedule, background_agent, agent_message, continuation, recovery, diagnosis, memory_review",
+      "name": "Error"
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "an unknown origin": {
+    "thrown": {
+      "code": "<undefined>",
+      "details": "<undefined>",
+      "message": "runMessage requires a valid origin (got \"not_an_origin\"); one of: slack_foreground, googlechat_foreground, msteams_foreground, msteams_meeting_transcript, api_foreground, voice_call, dm_request, ssh_session, schedule, background_agent, agent_message, continuation, recovery, diagnosis, memory_review",
+      "name": "Error"
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "a settings thread that is not the run's own": {
+    "thrown": {
+      "code": "<undefined>",
+      "details": "<undefined>",
+      "message": "A run's settings thread must be its own thread or the thread that launched it.",
+      "name": "Error"
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "a channel that is not registered": {
+    "thrown": {
+      "code": "<undefined>",
+      "details": "<undefined>",
+      "message": "channel D_REFUSAL_NOWHERE is not registered",
+      "name": "Error"
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "a sudo thread, author is not an admin": {
+    "result": {
+      "accessRefused": true,
+      "content": "⛔ This is a sudo thread. Only organization admins can send messages or run work here.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "claude",
+      "isNew": false,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-7",
+      "sudoSchedule": false,
+      "sudoThread": true,
+      "usage": {}
+    },
+    "events": [
+      "sudo_thread_message_rejected"
+    ],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "a sudo schedule that is not authorized": {
+    "result": {
+      "accessRefused": true,
+      "content": "⛔ This sudo schedule is no longer authorized. Its creator must still be an organization admin and the task must remain enabled with sudo selected.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "claude",
+      "isNew": false,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-8",
+      "sudoSchedule": true,
+      "sudoThread": false,
+      "usage": {}
+    },
+    "events": [
+      "schedule_sudo_rejected"
+    ],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "a sudo question, author is not an admin": {
+    "result": {
+      "accessRefused": true,
+      "content": "⛔ This is a sudo thread. Only organization admins can send messages or run work here.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "claude",
+      "isNew": false,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-9",
+      "sudoSchedule": false,
+      "sudoThread": false,
+      "usage": {}
+    },
+    "events": [
+      "sudo_thread_message_rejected"
+    ],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "/compact with no session": {
+    "result": {
+      "content": "There is no existing session to compact for this thread. Send a normal message first, then use `/compact`.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "claude",
+      "engineRefused": false,
+      "isNew": false,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-10",
+      "usage": {}
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "/compact on a harness without it": {
+    "result": {
+      "content": "Codex doesn't support `/compact` — use `/clear` to start fresh, or open a new thread.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "codex",
+      "engineRefused": false,
+      "isNew": false,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-11",
+      "usage": {}
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "a harness pinned on the thread, switched off, nothing else of it": {
+    "result": {
+      "content": "Codex is disabled in gateway Settings and no other Codex license can run here. Enable it or select another harness for this thread.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "codex",
+      "engineRefused": true,
+      "isNew": false,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-12",
+      "usage": {}
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "a fork whose harness was switched off": {
+    "result": {
+      "content": "Claude is disabled in gateway Settings. Enable it or select another harness for this thread.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "claude",
+      "engineRefused": true,
+      "isNew": false,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-13",
+      "usage": {}
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "a harness the channel does not approve, named for this run": {
+    "result": {
+      "channelEngineRefused": true,
+      "content": "Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "codex",
+      "engineRefused": true,
+      "isNew": false,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-14",
+      "usage": {}
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "/compact on a session whose license was switched off": {
+    "result": {
+      "content": "Claude is disabled. Enable this session's license before using /compact.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "claude",
+      "engineRefused": true,
+      "isNew": false,
+      "model": "",
+      "sessionId": "<uuid>",
+      "slug": "refusal-15",
+      "usage": {}
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "/compact on a session of another runtime": {
+    "thrown": {
+      "code": "<undefined>",
+      "details": "<undefined>",
+      "message": "This thread has no session in the current runtime. Send a normal message first, then use /compact.",
+      "name": "Error"
+    },
+    "events": [],
+    "runtimeResolved": 1,
+    "spawned": 0
+  },
+  "a channel-account license whose harness was switched off": {
+    "result": {
+      "content": "Codex (channel account) is disabled in gateway Settings. Enable it or select another harness for this thread.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "codex-channel",
+      "engineRefused": true,
+      "isNew": false,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-17",
+      "usage": {}
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "an added license, switched off, nothing else approved here": {
+    "result": {
+      "content": "Only seat is disabled in gateway Settings and nothing else is approved to run here. Enable it, or select another harness for this conversation.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "<license>",
+      "engineRefused": true,
+      "isNew": false,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-18",
+      "usage": {}
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "a thread whose session's harness the channel no longer approves": {
+    "result": {
+      "channelEngineRefused": true,
+      "content": "Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "codex",
+      "engineRefused": true,
+      "isNew": false,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-19",
+      "usage": {}
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "the channel's spending limit is reached": {
+    "result": {
+      "budget": {
+        "allowed": false,
+        "exhausted": true,
+        "limitUSD": 1,
+        "month": "<month>",
+        "notice": "This channel has reached its $1.00 spending limit for <month> (UTC), with $5.00 recorded. New runs resume next UTC month, or an administrator can raise or clear the limit. Runs already underway may add further cost.",
+        "remainingUSD": 0,
+        "resetsAt": "<month>-01T00:00:00.000Z",
+        "spentUSD": 5,
+        "unpricedRuns": 0
+      },
+      "budgetRefused": true,
+      "content": "This channel has reached its $1.00 spending limit for <month> (UTC), with $5.00 recorded. New runs resume next UTC month, or an administrator can raise or clear the limit. Runs already underway may add further cost.",
+      "costUSD": 0,
+      "cwd": "",
+      "durationMs": 0,
+      "engine": "",
+      "engineStarted": false,
+      "isNew": false,
+      "model": "",
+      "sessionId": null,
+      "slug": "refusal-20",
+      "spendingRefused": true,
+      "usage": {}
+    },
+    "events": [],
+    "runtimeResolved": 0,
+    "spawned": 0
+  },
+  "stopped while the folder was being provisioned": {
+    "thrown": {
+      "code": "<undefined>",
+      "details": "<undefined>",
+      "message": "Run aborted before it started",
+      "name": "AbortError"
+    },
+    "events": [],
+    "runtimeResolved": 1,
+    "spawned": 0
+  },
+  "no Claude login for a container turn": {
+    "thrown": {
+      "code": "<undefined>",
+      "details": {
+        "engine": "claude",
+        "runtime": "container",
+        "runtimeCredential": true
+      },
+      "message": "This channel runs in a container, but the gateway has no usable Claude login — sign in with `claude` on the gateway host as <operator> (its ~/.claude login is what the gateway uses), or paste a `claude setup-token` value in Settings → Container runtime, or set ANTHROPIC_API_KEY for the daemon (checked <scratch>/claude-home/.claude/.credentials.json (absent), <scratch>/engine-state/claude/home/.claude/.credentials.json (absent)).",
+      "name": "Error"
+    },
+    "events": [],
+    "runtimeResolved": 1,
+    "spawned": 0
+  },
+  "no Claude login for a container turn, harness pinned on the thread": {
+    "thrown": {
+      "code": "<undefined>",
+      "details": {
+        "engine": "claude",
+        "pinnedEngine": "claude",
+        "pinnedModel": "",
+        "runtime": "container",
+        "runtimeCredential": true,
+        "runtimePinned": true
+      },
+      "message": "This channel runs in a container, but the gateway has no usable Claude login — sign in with `claude` on the gateway host as <operator> (its ~/.claude login is what the gateway uses), or paste a `claude setup-token` value in Settings → Container runtime, or set ANTHROPIC_API_KEY for the daemon (checked <scratch>/claude-home/.claude/.credentials.json (absent), <scratch>/engine-state/claude/home/.claude/.credentials.json (absent)).",
+      "name": "Error"
+    },
+    "events": [],
+    "runtimeResolved": 1,
+    "spawned": 0
+  },
+  "a run API model this license does not serve": {
+    "thrown": {
+      "code": "<undefined>",
+      "details": "<undefined>",
+      "message": "Model \"gpt-5.6-sol\" cannot run on Claude Code. Send a Claude Code model. Name the license that serves it in `harness`, or omit `model`.",
+      "name": "Error"
+    },
+    "events": [],
+    "runtimeResolved": 1,
+    "spawned": 0
+  },
+  "the runtime cannot be resolved": {
+    "thrown": {
+      "code": "<undefined>",
+      "details": "<undefined>",
+      "message": "No container runtime is available on this host.",
+      "name": "Error"
+    },
+    "events": [],
+    "runtimeResolved": 1,
+    "spawned": 0
+  }
+}

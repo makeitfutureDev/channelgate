@@ -2,6 +2,20 @@
 
 ## 0.7.1 — in development
 
+- Activity dashboard: the Skills, Automations and Settings → API tokens pages now list Microsoft
+  Teams and Google Chat conversations too, named with their chat system. A conversation there is
+  shown only to a person whose linked account on that chat system is approved, admitted by the
+  channel's access policy and a current member; without a link, a readable member roster or a
+  connected transport nothing is shown. Inside it, what you may see and change is what that
+  linked account may, not what your Slack account may. The ROI page counts skill uses and spend
+  in the same conversations. The lists reuse a membership answer for up to a minute; opening a
+  conversation always checks it again. On the Calls page a thread a call visited on Microsoft
+  Teams or Google Chat is now a link to that thread when your linked account may still open it.
+- Operating manual: on Microsoft Teams and Google Chat the manual's index no longer lists pages
+  that are not in the agent's folder (tables, charts, canvases; the questions page too on a
+  Google Chat connection that cannot show a question form).
+- Internal: the usage ledger's task kind of an automated Teams or Google Chat turn is derived
+  from the turn's origin (today's meeting-transcript value is unchanged).
 - Questions: the agent can now ask its clarification questions as a form on Microsoft Teams and
   on Google Chat, as it already did on Slack. One card in the thread holds every question (pick
   one, pick several, or write an answer) with Submit answers and Cancel; after Submit the agent
@@ -137,6 +151,17 @@
   hand-copied objects it replaces are gone. `test/turn-request.test.ts` fails when the orchestrator
   and the interface disagree on a key, and `test/run-attempt-context.test.ts` compares the context
   of both attempts with a recorded one for ten kinds of turn.
+- Internal (no behavior change): everything the run orchestrator decides before a turn's first
+  attempt is now 23 named stages in `src/gateway/run-stages/` (TypeScript), each taking the typed
+  context so far and returning the facts it adds or ending the turn; one list in
+  `src/gateway/run.js`, `PRE_ATTEMPT_STAGES`, is the order of a turn's checks, and it is exactly
+  the order they had inline. Product license admission is its own stage, `admitProductLicense`,
+  the only caller of `licenseAdmission()`; nothing in `src/ee/` changed, and every later stage
+  requires its result by type and at run time. `test/run-stages.test.ts` pins the list and the
+  admission's place in it, and `test/run-pre-attempt-refusals.test.ts` compares 24 ways a turn
+  ends before its first attempt (result or error, events, whether anything was resolved or
+  started) with a copy recorded before the split; its header names the six endings a test cannot
+  drive. The run slot, the attempt, recovery and failover are still one function.
 - Internal (no behavior change): the first typed commands are declared once in a command
   registry, `src/gateway/commands.ts` — names and aliases, a pure parser, who may run the command,
   which intake paths serve it, whether it is a control, and a handler that returns its answer as
@@ -167,6 +192,20 @@
   it. Every status text reads exactly as before: the texts all three produce for a recorded Claude
   Code turn and a recorded Codex turn are pinned byte for byte in
   `test/turn-status-surfaces.test.js`.
+- Internal (no change to what a thread shows): the sequence around a run is now written once,
+  in `src/gateway/turn-lifecycle.ts`, and driven by the shared message flow for Slack, Microsoft
+  Teams and Google Chat alike: when `run_start`, `run_done`, `run_error` and `run_ask_switch` are
+  audited, what a failed run becomes (a steer, a stop, the daemon's exit, a held message, the
+  "ask before switching harness" card, or an error the person is told about), usage banking, the
+  durable delivery of the answer, and what a delivered answer starts (session context, the
+  quiet-thread nudge, the follow-up digest, the background memory review, loop arming). A chat
+  system supplies typed ports (its progress surface, its durable record, its notices and cards,
+  its answer delivery) and no longer the order. Posts, edits, audit events and usage rows are
+  pinned per surface in `test/turn-lifecycle-characterization.test.ts`. Three orderings nobody
+  sees were made the same: Teams and Google Chat now audit `run_error` after the error reply is
+  out (as Slack does, so an error nobody was shown is not audited as one) and record the nudge and
+  the follow-up before queueing the memory review; on Slack a memory review that cannot be queued
+  no longer turns an already delivered answer into an error notice.
 - Microsoft Teams and Google Chat: answers there are now followed by the same background memory
   review Slack has. After a delivered answer the reviewer may save what the conversation taught
   and posts "🧠 Memory updated — …" in the thread the answer landed in (Settings → memory review

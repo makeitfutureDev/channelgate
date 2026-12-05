@@ -6,10 +6,10 @@ import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
-const [{ conversationTurn }, { googleChatAdapter }, { performShutdown, isForceStopping }, { STEERED }, { harnessSwitchChoices }] = await Promise.all([
+const [{ conversationTurn }, { googleChatAdapter }, { performShutdown, isForceStopping }, { STEERED }, { harnessSwitchChoices }, { settleRunError }] = await Promise.all([
   import("../src/platforms/conversation-turn.ts"), import("../src/platforms/googlechat.js"),
   import("../src/gateway/shutdown.js"), import("../src/platforms/conversation-controls.js"),
-  import("../src/platforms/harness-switch-choice.ts"),
+  import("../src/platforms/harness-switch-choice.ts"), import("../src/gateway/turn-lifecycle.ts"),
 ]);
 
 const quiet = { error() {}, warn() {}, info() {}, log() {} };
@@ -29,7 +29,9 @@ function fixture({ asking = false } = {}) {
     ...(asking ? { askHarnessSwitch: async (card: { choiceId: string; text: string }) => { cards.push(card); }, harnessReplay: { payload: { event: "original" } } } : {}) } as never);
   const lane = (signal: AbortSignal) => ({ signal, progress: { async stop() { stopped += 1; } }, placeholder: { messageId: "working", conversationId: "spaces/F", threadKey: "spaces/F/threads/t" } }) as never;
   const said = () => [...posts, ...edits].map(payload => payload.text);
-  return { turn, lane, said, cards, diagnosed, stops: () => stopped };
+  // What the shared lifecycle makes of a failed run, through this surface's ports.
+  const failed = (err: unknown, signal: AbortSignal) => settleRunError(err, turn.facts, turn.surface(lane(signal), undefined));
+  return { turn, lane, failed, said, cards, diagnosed, stops: () => stopped };
 }
 const error = new Error("engine process ended");
 // A replay-safe provider failure the run handed back to the person (run.js `askFallback`).
@@ -39,7 +41,7 @@ const limit = () => Object.assign(new Error("Claude usage limit reached"), {
 test("a failure left to the person posts the harness-switch card while the daemon is up", async () => {
   assert.equal(isForceStopping(), false);
   const f = fixture({ asking: true }), before = harnessSwitchChoices.size();
-  assert.deepEqual(await f.turn.onRunError!(limit(), f.lane(new AbortController().signal), undefined), { skipped: "harness-switch-ask" });
+  assert.deepEqual(await f.failed(limit(), new AbortController().signal), { skipped: "harness-switch-ask" });
   assert.equal(f.cards.length, 1);
   assert.equal(harnessSwitchChoices.size(), before + 1, "the waiting message is on record");
   assert.ok(!f.said().some(text => /usage limit reached/.test(text)), "the card replaces the error line");
@@ -50,7 +52,7 @@ test("a failure left to the person posts the harness-switch card while the daemo
 test("a failed run answers with its error while the daemon is up", async () => {
   assert.equal(isForceStopping(), false);
   const f = fixture();
-  const outcome = await f.turn.onRunError!(error, f.lane(new AbortController().signal), undefined);
+  const outcome = await f.failed(error, new AbortController().signal);
   assert.deepEqual(outcome, { error });
   assert.deepEqual(f.said(), ["⚠️ engine process ended"]);
   // The failure the person was shown is handed to the self-diagnosis, once, after the answer.
@@ -68,7 +70,7 @@ test("in the exit's final sweep a failed run rethrows and answers nothing; a sto
   assert.equal(isForceStopping(), true);
 
   const swept = fixture();
-  await assert.rejects(async () => swept.turn.onRunError!(error, swept.lane(new AbortController().signal), undefined), error);
+  await assert.rejects(async () => swept.failed(error, new AbortController().signal), error);
   assert.deepEqual(swept.said(), [], "a transient shutdown error is not an answer");
   assert.equal(swept.stops(), 1, "its progress updates stop");
   assert.equal(swept.diagnosed.length, 0, "the daemon's exit is not a failure to diagnose");
@@ -76,7 +78,7 @@ test("in the exit's final sweep a failed run rethrows and answers nothing; a sto
   // The same sweep ends a turn whose failure would otherwise be asked about: no card is posted
   // and no waiting record is left, because the next start re-runs the row itself.
   const asked = fixture({ asking: true }), waiting = harnessSwitchChoices.size(), failure = limit();
-  await assert.rejects(async () => asked.turn.onRunError!(failure, asked.lane(new AbortController().signal), undefined), failure);
+  await assert.rejects(async () => asked.failed(failure, new AbortController().signal), failure);
   assert.equal(asked.cards.length, 0, "no harness-switch card during the final sweep");
   assert.equal(harnessSwitchChoices.size(), waiting, "and no waiting record");
   assert.deepEqual(asked.said(), [], "nor a shutdown error");
@@ -84,14 +86,14 @@ test("in the exit's final sweep a failed run rethrows and answers nothing; a sto
 
   const stopped = fixture(), stop = new AbortController();
   stop.abort();
-  assert.deepEqual(await stopped.turn.onRunError!(new Error("stopped"), stopped.lane(stop.signal), undefined), { error: new Error("stopped") });
+  assert.deepEqual(await stopped.failed(new Error("stopped"), stop.signal), { error: new Error("stopped") });
   assert.deepEqual(stopped.said(), ["Stopped."]);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(stopped.diagnosed.length, 0, "a stopped turn is not diagnosed");
 
   const steered = fixture(), steer = new AbortController();
   steer.abort(STEERED);
-  assert.deepEqual(await steered.turn.onRunError!(new Error("stopped"), steered.lane(steer.signal), undefined), { skipped: "steered" });
+  assert.deepEqual(await steered.failed(new Error("stopped"), steer.signal), { skipped: "steered" });
   assert.match(steered.said()[0], /Interrupted to answer your newer message/);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(steered.diagnosed.length, 0, "nor is a steered one");

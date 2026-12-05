@@ -1,7 +1,7 @@
 import { applyEngineDirective } from "../gateway/engine-directive.ts";
 export { engineIdAlternation, engineIdOfWord } from "../gateway/engine-directive.ts";
 import { renderInboundMentions } from "../platforms/inbound-mentions.ts";
-import { deliverTurnAnswer, slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
+import { slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
 import { isOwnSlackPost } from "../gateway/slack-own-posts.ts";
 import { dispatchIncomingMessage, handledMessage } from "../gateway/message-flow.ts";
 import { turnReplyCallbacks } from "../gateway/turn-replies.ts";
@@ -44,8 +44,7 @@ import { logEvent } from "../util/logger.js";
 import { removeRegularFileWithin } from "../gateway/safe-fs.js";
 // A typed `/mode` is a channel POLICY change like any admin-UI save — audited the same way.
 import { logChannelPolicyChange } from "../config/channel-audit.js";
-import { createUsageBank } from "../gateway/usage.js";
-import { forgetSessionContext, recordSessionContext } from "../gateway/session-context.ts";
+import { forgetSessionContext } from "../gateway/session-context.ts";
 import { COMMANDS } from "../gateway/commands.ts";
 import { slackCommandReplyText } from "./command-replies.ts";
 
@@ -59,13 +58,13 @@ import { assertQuestionAccess } from "../gateway/question-access.js";
 import { refreshQuestionCard } from "./questions.js";
 import { clearStoppedTurn, formatStoppedTurnContext, saveStoppedTurn, takeStoppedTurn } from "../gateway/stopped-turns.js";
 import { isMemorySaveTool } from "../gateway/channel-memory.js";
-import { diagnoseTurnRunError, logRunDone, logRunError, logRunStart, logUnauthorizedMessage, queueTurnMemoryReview } from "../gateway/turn-hooks.ts";
+import { logUnauthorizedMessage } from "../gateway/turn-hooks.ts";
 import { composeVoicePrompt, isAudioFile, resolveAudioTranscripts } from "../gateway/transcribe.js";
 import { attachmentNote } from "../gateway/attachment-note.ts";
 import { postVoiceTranscripts } from "./voice-transcripts.js";
 import { formatUpdateResult, startUpdate } from "../gateway/updater.js";
 import { isForceStopping } from "../gateway/shutdown.js";
-import { noteBotReply, noteUserActivity } from "../gateway/nudges.js";
+import { noteUserActivity } from "../gateway/nudges.js";
 import { applyLoopWakeup, loopStopNotice, stopLoops, stopThreadLoops } from "../gateway/loops.js";
 import { buildPendingReportForUser, recordGatewayReply } from "../gateway/followups.js";
 
@@ -1516,11 +1515,14 @@ const slackMessages = {
       shortcutRuntimeOverrides, activityParticipantId, contextCurrentTs, options,
     };
     return processTurn({
+      facts: { channelId: event.channel, authorId: event.user, slug: entry.slug, sessionKey: threadKey, taskKind: "interactive" },
+      // Attachments are downloaded before the thread queue, and the start is audited there.
+      start: { when: "accepted", files: (input) => input.started },
       prepareForQueue: () => slackMessages.prepareAttachments(turn),
       withQueue: (input, start) => slackMessages.withQueue(turn, input, start),
       prepareForRun: (input, lane) => slackMessages.prepareRun(turn, input, lane),
       run: (prepared, lane) => slackMessages.run(turn, prepared.runArgs, lane.handle),
-      deliver: (result, prepared, lane) => slackMessages.deliver(turn, result, prepared, lane),
+      surface: (lane) => slackMessages.surface(turn, lane),
     });
   },
 
@@ -1699,7 +1701,17 @@ const slackMessages = {
     // downloads nothing, and the audit feed must not claim otherwise. `carried` keeps that
     // difference visible — how many of the event's files were carried in from the root.
     const carriedFromRoot = files.filter((f) => f?.carriedFrom === "root").length;
-    await logRunStart({ channelId: event.channel, authorId: event.user, slug: entry.slug }, { files: wantedFiles.length, carried: carriedFromRoot });
+    const started = { files: wantedFiles.length, carried: carriedFromRoot };
+    return { promptForClaude, attachmentPaths, provenance, started };
+  },
+
+  async withQueue(turn, { promptForClaude, attachmentPaths, provenance }, start) {
+    const { client, event, entry, meta, threadKey, replyTs, threadOpts, runKey, prompt, compactPassthrough, shortcutRuntimeOverrides } = turn;
+    const {
+      teamId = "", dedupeTrigger,
+      questionSubmissionId, onQuestionSubmissionAccepted, busyChoice, busyTargetRunId, busyChoiceId,
+      onBusyChoiceAccepted, engineChoiceId, onEngineChoiceAccepted, syntheticFork,
+    } = turn.options;
     // Agent UX: title each NEW DM/agent thread from its first message so the Messages-tab timeline
     // reads well. Only on the thread's root turn (no thread_ts) and only in a DM — the agent
     // surface is the bot's DM; setTitle no-ops elsewhere anyway.
@@ -1708,16 +1720,6 @@ const slackMessages = {
     }
     // A user message answers any pending "no-response" nudge for this thread.
     noteUserActivity(entry.slug, threadKey);
-    return { promptForClaude, attachmentPaths, provenance };
-  },
-
-  async withQueue(turn, { promptForClaude, attachmentPaths, provenance }, start) {
-    const { client, event, entry, meta, threadKey, replyTs, threadOpts, runKey, prompt, compactPassthrough, shortcutRuntimeOverrides } = turn;
-    const {
-      botUserId = "", teamId = "", bypassMention = false, activeViewContext = null, dedupeTrigger,
-      questionSubmissionId, onQuestionSubmissionAccepted, busyChoice, busyTargetRunId, busyChoiceId,
-      onBusyChoiceAccepted, engineChoiceId, onEngineChoiceAccepted, syntheticFork,
-    } = turn.options;
     // Serialize turns per thread: a second message in the same thread waits FIFO behind the
     // running one — two concurrent runs would resume the same session in the same cwd. If the
     // wait is more than a beat, say so; a stop while queued wakes us aborted and we bail (the
@@ -1855,78 +1857,10 @@ const slackMessages = {
     };
     const lane = { handle, runId, acceptedRun, dir, markTerminal, status: null, stopProgressOnAbort: null };
     try {
+      // What a failed run becomes (a steer, a stop, a forced exit, a held message, the harness
+      // card, a reported error) is decided by the shared lifecycle through `surface` below; an
+      // error that still escapes is a failure of that reporting itself.
       return await start(lane);
-    } catch (err) {
-      await lane.status?.stop();
-      if (handle.steered && handle.controller.signal.aborted) {
-        // Cold Claude and Codex runs steer by terminating the current child process. That abort is
-        // an intentional handoff to the already-accepted successor, not a user-visible failure.
-        markTerminal();
-      } else if (handle.aborted) {
-        // User stopped the run — the stop handler already replied. Stay quiet.
-        markTerminal();
-      } else if (isForceStopping()) {
-        // The final process sweep interrupted this turn. Keep active_runs intact so the next boot
-        // replays it instead of surfacing a transient shutdown error.
-      } else if (await holdForMembership(err, event, client, turn.options).catch(() => false)) {
-        // The membership gate closed between intake and the run (a reconnect in between).
-        // Nothing ran; the message is held and replayed as a fresh turn once it is settled.
-        markTerminal();
-      } else {
-        console.error(`[slack] run failed in ${entry.slug}:`, err.message);
-        recordSlackThreadOutcome(event.channel, replyTs || threadKey, { error: true });
-        // A replay-safe provider failure the orchestrator left to the PERSON (Settings →
-        // engineFallbackMode = "ask", or both harnesses failed): post the choice card instead of
-        // the bare error line. Nothing ran for the message; the click re-runs it.
-        const ask = err?.details?.askFallback;
-        if (ask?.to) {
-          const record = {
-            event,
-            options: { botUserId, teamId, bypassMention, activeViewContext },
-            ask: {
-              failedEngine: err.details.engine || "",
-              otherEngine: ask.to,
-              kind: ask.kind || "",
-              transientRetries: Number(err.details.transientRetries) || 0,
-              bothFailed: Boolean(ask.bothFailed),
-              fallbackError: String(err.details.fallbackError || "").slice(0, 300),
-              // The other licenses of the selection the gateway already tried on its own.
-              alsoFailed: (Array.isArray(err.details.alsoFailed) ? err.details.alsoFailed : []).filter((id) => typeof id === "string").slice(0, 16),
-            },
-          };
-          const choiceId = engineSwitchChoices.create(record);
-          try {
-            await client.chat.postMessage({
-              channel: event.channel,
-              ...threadOpts,
-              text: engineSwitchChoiceText(record.ask),
-              blocks: engineSwitchChoiceBlocks(choiceId, record.ask),
-            });
-          } catch (error) {
-            engineSwitchChoices.discard(choiceId);
-            throw error;
-          }
-          markTerminal();
-          await logEvent("run_ask_switch", { channel: event.channel, author: event.user, slug: entry.slug, threadKey, engine: record.ask.failedEngine, to: ask.to, kind: record.ask.kind, transientRetries: record.ask.transientRetries, bothFailed: record.ask.bothFailed, error: String(err.message).slice(0, 300) });
-        } else {
-          // Process-death errors (stall watchdog, crashed warm session) leave the thread's session
-          // intact — work already streamed is on disk and the next message resumes it. Say so.
-          const resumable = Boolean(runDeathRecovery(err));
-          // A failure ends the turn like an answer does, so it carries the same reply menu.
-          await postNoticeWithMenu(client, {
-            channel: event.channel,
-            threadKey,
-            text: runFailureText(err, { resumable }),
-            authorId: event.user,
-          });
-          markTerminal();
-          await logRunError({ channelId: event.channel, authorId: event.user, slug: entry.slug }, err);
-          // Self-diagnosis (Settings → errorDiagnosisChannel): open a thread in the dev channel
-          // asking Claude to root-cause this failure. Fire-and-forget — it must never delay or
-          // fail the error path; the module itself rate-limits and refuses recursion.
-          diagnoseTurnRunError({ client, err, channelId: event.channel, slug: entry.slug, threadKey, authorId: event.user });
-        }
-      }
     } finally {
       // A saved or deferred final may skip finalize(). Close its native stream and running marker.
       if (lane.status?.ownsFinal) await lane.status.stop().catch(() => {});
@@ -2131,89 +2065,135 @@ const slackMessages = {
     }
   },
 
-  async deliver(turn, result, { promptForClaude, savedMemory }, lane) {
-    const { client, event, entry, meta, threadKey, replyTs, runKey, threadClean, codeChannel } = turn;
+  // What Slack supplies to the shared turn lifecycle (gateway/turn-lifecycle.ts) for one queue
+  // lane: its progress surface, its durable `active_runs` row, the engine-switch card, the failure
+  // notice and the answer's delivery. The sequence around them is the lifecycle's.
+  surface(turn, lane) {
+    const { client, event, entry, threadKey, replyTs, threadOpts } = turn;
+    const { botUserId = "", teamId = "", bypassMention = false, activeViewContext = null } = turn.options;
+    const { handle, markTerminal } = lane;
+    return {
+      client,
+      // Started in prepareRun, once the turn owns the thread.
+      progress: { stop: () => lane.status?.stop() },
+      // Every end the lifecycle reaches is terminal for the durable row: a delivered answer, a
+      // reported error, a steer, an explicit stop, a held message or a waiting card must never be
+      // replayed by boot recovery.
+      record: { settle: () => markTerminal() },
+      // Cold Claude and Codex runs steer by terminating the current child process: that abort is
+      // an intentional handoff to the already-accepted successor, not a user-visible failure.
+      interruption: () => handle.steered && handle.controller.signal.aborted ? "steered" : handle.aborted ? "stopped" : null,
+      // A steer needs no words, and the stop handler already replied. Stay quiet.
+      interrupted() {},
+      // The final process sweep interrupted this turn. Its active_runs row stays so the next boot
+      // replays it instead of surfacing a transient shutdown error.
+      forcedExit() {},
+      // The membership gate closed between intake and the run (a reconnect in between).
+      // Nothing ran; the message is held and replayed as a fresh turn once it is settled.
+      hold: (err) => holdForMembership(err, event, client, turn.options).catch(() => false),
+      failed(err) {
+        console.error(`[slack] run failed in ${entry.slug}:`, err.message);
+        recordSlackThreadOutcome(event.channel, replyTs || threadKey, { error: true });
+      },
+      // Settings → engineFallbackMode = "ask", or both harnesses failed: the choice card instead
+      // of the bare error line. The click re-runs the message.
+      async askHarnessSwitch(ask) {
+        const record = { event, options: { botUserId, teamId, bypassMention, activeViewContext }, ask };
+        const choiceId = engineSwitchChoices.create(record);
+        try {
+          await client.chat.postMessage({
+            channel: event.channel,
+            ...threadOpts,
+            text: engineSwitchChoiceText(ask),
+            blocks: engineSwitchChoiceBlocks(choiceId, ask),
+          });
+        } catch (error) {
+          engineSwitchChoices.discard(choiceId);
+          throw error;
+        }
+        return true;
+      },
+      // Process-death errors (stall watchdog, crashed warm session) leave the thread's session
+      // intact — work already streamed is on disk and the next message resumes it. Say so.
+      // A failure ends the turn like an answer does, so it carries the same reply menu.
+      reportFailure: (err) => postNoticeWithMenu(client, {
+        channel: event.channel,
+        threadKey,
+        text: runFailureText(err, { resumable: Boolean(runDeathRecovery(err)) }),
+        authorId: event.user,
+      }),
+      end() {},
+      // A final answer Slack would not take is reported in the thread like a failed run.
+      deliveryFailureIsRunFailure: true,
+      answer: (result, prepared, bankUsage) => slackMessages.answer(turn, result, prepared, lane, bankUsage),
+    };
+  },
+
+  async answer(turn, result, { promptForClaude, savedMemory }, lane, bankUsage) {
+    const { client, event, entry, meta, threadKey, replyTs, threadClean, codeChannel } = turn;
     const { botUserId = "" } = turn.options;
     const { handle, dir, markTerminal, status } = lane;
-    const bankUsage = createUsageBank();
-    const bank = () => bankUsage({ channelId: event.channel, slug: entry.slug, authorId: event.user,
-      engine: result.engine, taskKind: "interactive", result });
     if (handle.steered && (result.interrupted || isEmptyResult(result))) {
-      await bank();
+      await bankUsage(result);
       markTerminal();
       await status.stop();
-      return;
+      return handledMessage();
     }
     if (isEmptyResult(result)) {
-      await bank();
+      await bankUsage(result);
       throw new Error("Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh.");
     }
     const footer = footerText(result);
-    const answer = slackAnswer({ access: turn.options.questionSubmissionId ? "question" : undefined, channelId: event.channel, threadKey: replyTs || "", sessionKey: threadKey,
-      authorId: event.user, slug: entry.slug, isDM: meta.isDM, identity: slackDeliveryIdentity(turn.options.teamId || event.team, botUserId), preview: status.answerPreviewStarted, text: result.content || "", footer });
-    const outcome = await deliverTurnAnswer(answer, lane.runId, async () => {
-      await bank();
-      if (handle.aborted || !status.ownsFinal) await status.stop();
-      return handle.aborted ? "cancel" : "send";
-    }, async () => {
-      if (handle.aborted) return false;
-      if (status.ownsFinal) await status.finalize(result);
-      else {
-        const md = resolveMentions(mdToMrkdwn(result.content || ""), dir).trim() || "_(no output)_";
-        await postChunkedReply(client, event.channel, replyTs, md, footer,
-          footerButtons(result, { channel: event.channel, threadTs: replyTs, authorId: event.user }),
-          { answerBlocks: answerImageBlocks(result.content || "") });
-      }
-    }, { signal: handle.controller.signal, cancelled: () => handle.aborted });
-    if (outcome !== "delivered") { markTerminal(); return; }
-    if (!status.ownsFinal) await shareAnswerImageFiles({
-      markdown: result.content || "", cwd: result.cwd, channel: event.channel, threadTs: replyTs,
-    }).catch(() => {});
-    // User-visible delivery is the durable terminal boundary. If force-stop begins while usage
-    // bookkeeping finishes, boot must not replay an answer Slack already received.
-    recordSlackThreadOutcome(event.channel, replyTs || threadKey, { error: Boolean(runAdmissionRefusalKind(result) || result.engineError) });
-    markTerminal();
-    // A code channel's Code tab shows the task branch's current diff after every turn.
-    if (codeChannel) void refreshCodeChannelDiff(meta).catch(() => {});
-    // `/context`: the latest request's input against the harness-reported window (same figure
-    // as the footer), never the run's summed input.
-    recordSessionContext(event.channel, threadKey, result);
-    await logRunDone({ channelId: event.channel, authorId: event.user, slug: entry.slug }, result);
-    // The bot just answered → track this thread against the requester's personal nudge setting.
-    noteBotReply(event.channel, entry.slug, threadKey, event.user);
-    // ...and against the follow-up digest: the bot's own post is dropped by Bolt's ignoreSelf
-    // before the passive observer sees it, so record "the AI spoke last" here, at delivery.
-    if (replyTs) recordGatewayReply({ channelId: event.channel, slug: entry.slug, channelName: entry.name, threadTs: replyTs, botUserId, isDM: Boolean(meta.isDM) || entry.type === "mpim" || entry.type === "im" });
-    // Background memory review (gateway/turn-hooks.ts): after the answer is delivered, decide
-    // whether this thread deserves a reviewer pass that saves what the model itself did not.
-    // Fire-and-forget — it must never delay or fail the turn; the module rate-limits itself.
-    queueTurnMemoryReview({
-      client,
-      channelId: event.channel,
-      slug: entry.slug,
-      threadKey,
-      authorId: event.user,
-      meta,
-      threadClean,
-      codeChannel,
-      replyThreadKey: replyTs || "",
-      userText: promptForClaude,
-      savedInTurn: savedMemory(),
-      fetchTranscript: () => fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: Number.MAX_SAFE_INTEGER, botUserId, raw: true }),
-    });
-    // Native `/loop`: the harness paced itself with ScheduleWakeup/CronCreate, whose timers just
-    // died with this turn. Adopt that decision durably (or clear the loop when the model stopped)
-    // — only a delivered, non-aborted, non-steered foreground turn reaches this line, which is
-    // exactly the loop the user is watching.
-    if (result.loopWakeup) {
-      await applyLoopWakeup({
+    return {
+      saved: slackAnswer({ access: turn.options.questionSubmissionId ? "question" : undefined, channelId: event.channel, threadKey: replyTs || "", sessionKey: threadKey,
+        authorId: event.user, slug: entry.slug, isDM: meta.isDM, identity: slackDeliveryIdentity(turn.options.teamId || event.team, botUserId), preview: status.answerPreviewStarted, text: result.content || "", footer }),
+      requestId: lane.runId,
+      options: { signal: handle.controller.signal, cancelled: () => handle.aborted },
+      cancelled: () => handle.aborted,
+      async closeProgress() {
+        if (handle.aborted || !status.ownsFinal) await status.stop();
+      },
+      async send() {
+        if (status.ownsFinal) await status.finalize(result);
+        else {
+          const md = resolveMentions(mdToMrkdwn(result.content || ""), dir).trim() || "_(no output)_";
+          await postChunkedReply(client, event.channel, replyTs, md, footer,
+            footerButtons(result, { channel: event.channel, threadTs: replyTs, authorId: event.user }),
+            { answerBlocks: answerImageBlocks(result.content || "") });
+        }
+      },
+      undelivered() {},
+      async delivered() {
+        if (!status.ownsFinal) await shareAnswerImageFiles({
+          markdown: result.content || "", cwd: result.cwd, channel: event.channel, threadTs: replyTs,
+        }).catch(() => {});
+        recordSlackThreadOutcome(event.channel, replyTs || threadKey, { error: Boolean(runAdmissionRefusalKind(result) || result.engineError) });
+        // A code channel's Code tab shows the task branch's current diff after every turn.
+        if (codeChannel) void refreshCodeChannelDiff(meta).catch(() => {});
+      },
+      result() {},
+      // The bot's own post is dropped by Bolt's ignoreSelf before the passive observer sees it,
+      // so "the AI spoke last" is recorded for the follow-up digest here, at delivery.
+      followUp() {
+        if (replyTs) recordGatewayReply({ channelId: event.channel, slug: entry.slug, channelName: entry.name, threadTs: replyTs, botUserId, isDM: Boolean(meta.isDM) || entry.type === "mpim" || entry.type === "im" });
+      },
+      memoryReview: () => ({
+        meta,
+        threadClean,
+        codeChannel,
+        replyThreadKey: replyTs || "",
+        userText: promptForClaude,
+        savedInTurn: savedMemory(),
+        fetchTranscript: () => fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: Number.MAX_SAFE_INTEGER, botUserId, raw: true }),
+      }),
+      armLoop: (wakeup) => applyLoopWakeup({
         client,
         channelId: event.channel,
         slug: entry.slug,
         threadTs: threadKey,
         authorId: event.user,
-        wakeup: result.loopWakeup,
-      });
-    }
+        wakeup,
+      }),
+    };
   },
 };

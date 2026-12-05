@@ -35,7 +35,7 @@ this repository's own conventions to agents working on it.
 ```
 Chat surface: Slack (Socket Mode, @slack/bolt) · Google Chat (Pub/Sub pull) · Teams (JWKS-verified webhook)
   │  native intake: src/slack/message-pipeline.js and src/platforms/ingest.js
-  │  shared admission and foreground turn lifecycle: src/gateway/message-flow.ts
+  │  shared admission and foreground turn lifecycle: src/gateway/message-flow.ts + turn-lifecycle.ts
   ▼
 Gateway daemon
   │  gate: DM → no mention needed · elsewhere → explicit @bot mention
@@ -95,6 +95,12 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   override → thread pin → channel → gateway default), Claude↔Codex failover, warm-vs-cold, session
   recovery, license admission, MCP assembly, and the per-attempt preambles (runtime identity,
   container access facts, channel credential names, the memory catalog). The heart of a turn.
+  Everything it decides BEFORE the first attempt is the ordered stages of
+  `src/gateway/run-stages/` (TypeScript; each takes the typed context so far and returns the
+  facts it adds, or ends the turn): the one list `PRE_ATTEMPT_STAGES` in `run.js` is the order of
+  a turn's checks. Product license admission is its own stage, `admitProductLicense`
+  (`run-stages/product-license.ts`, the only caller of `licenseAdmission()`), whose result every
+  later stage requires. The run slot, the attempt, recovery and failover are still in `run.js`.
 - `src/gateway/folders.js` + `library-skills.js` — channel folder provisioning: the generated
   `.claude/settings.json` (curated `permissions.allow`/`ask`/`deny`, `allowedMcpServers`,
   `autoMemoryEnabled:false`, `autoDreamEnabled:false`, the Stop hook — no `sandbox` block, no host
@@ -364,7 +370,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   attachment, voice, text-command, reply-session and approval-delivery helpers,
   the shared thread owner and Activity projection (`src/gateway/thread-turn-owner.ts` and
   `thread-turn-view.ts`), saved final replies (`src/gateway/turn-answer.ts`),
-  the shared admission and turn lifecycle (`src/gateway/message-flow.ts`),
+  the shared admission and turn skeleton (`src/gateway/message-flow.ts`) and the lifecycle it
+  drives for every chat system (`src/gateway/turn-lifecycle.ts`: when the run audit events are
+  written, what a failed run becomes — a steer, a stop, a forced exit, the harness-switch card or
+  a reported error — usage banking, the durable delivery and the post-delivery hooks; a chat
+  system supplies typed ports, never the sequence),
   the admitted command dispatcher (`src/gateway/chat-feature.ts`), the command registry
   (`src/gateway/commands.ts`: a typed command declared once — names, parser, who may run it, the
   intake paths that serve it, a handler that returns its answer as data each surface words;
@@ -745,8 +755,9 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
 - **`src/ee/` is proprietary and the enforcement is not optional.** The directory is
   source-visible under its own `LICENSE-EE.md`, not the root Sustainable Use License. Removing,
   disabling or circumventing the key verification, the usage limits or the usage reporting —
-  including the `licenseAdmission()` call site in `src/gateway/run.js` and the `license_usage`
-  schema — is a license violation and is sent back in review. Patches to that directory, new
+  including the `licenseAdmission()` call site (the `admitProductLicense` stage in
+  `src/gateway/run-stages/product-license.ts` and its place in `PRE_ATTEMPT_STAGES` in
+  `src/gateway/run.js`) and the `license_usage` schema — is a license violation and is sent back in review. Patches to that directory, new
   tiers or limits, and any licensing/CLA/trademark text change need a prior discussion.
 - **One worktree per task; never edit a shared checkout's working tree.** Several threads,
   schedules and background jobs run in the same folder, and two of them editing one working

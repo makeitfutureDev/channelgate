@@ -1,0 +1,150 @@
+// The order of a turn's pre-attempt stages, and the product license admission inside it.
+//
+// The run orchestrator (src/gateway/run.js) executes the stages of src/gateway/run-stages/ from one
+// explicit list. This test pins that list, and guards the one stage that must never be skipped,
+// moved or duplicated: `admitProductLicense`, the only caller of `licenseAdmission()` (src/ee/).
+//
+// It fails when
+//   - run.js or a stage file other than product-license.ts mentions `licenseAdmission` in code;
+//   - the admission stage is missing from the ordered list, or listed twice;
+//   - its position changes relative to the origin gate, the channel budget check, the first stage
+//     with a side effect, or the run slot;
+//   - a context can reach a later stage, or leave the pipeline, without an admission this stage
+//     issued (also a compile error: see the `@ts-expect-error` lines).
+// What each refusal returns is pinned separately by test/run-pre-attempt-refusals.test.ts.
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ensureTestEnv } from "./helpers.js";
+
+ensureTestEnv();
+const root = fileURLToPath(new URL("..", import.meta.url));
+const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+// Code only: a comment may name the function it explains.
+const code = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "");
+
+const { PRE_ATTEMPT_STAGES } = await import("../src/gateway/run.js") as { PRE_ATTEMPT_STAGES: readonly ((context: any) => Promise<unknown>)[] };
+const stages = await import("../src/gateway/run-stages/index.ts");
+type AfterBudget = import("../src/gateway/run-stages/types.ts").AfterBudget;
+type TurnStart = import("../src/gateway/run-stages/types.ts").TurnStart;
+
+const STAGE_DIR = "src/gateway/run-stages";
+const stageFiles = readdirSync(path.join(root, STAGE_DIR)).filter((name) => name.endsWith(".ts")).sort();
+const runSource = read("src/gateway/run.js");
+const names = PRE_ATTEMPT_STAGES.map((stage) => stage.name);
+
+test("the stages run in exactly this order", () => {
+  assert.deepEqual(names, [
+    "originGate",
+    "resolvePrincipal",
+    "resolveEffectiveSettings",
+    "recheckSudoAuthority",
+    "selectLicense",
+    "refuseUnauthorizedSudo",
+    "resolveCompactSession",
+    "substituteDisabledHarness",
+    "admitChannelHarness",
+    "checkChannelBudget",
+    "admitProductLicense",
+    "resolveRuntimeTarget",
+    "provisionChannelFolder",
+    "resolveThreadSession",
+    "resolveModel",
+    "resolveClaudeCredential",
+    "carryThreadHistory",
+    "resolveRunEnvironment",
+    "resolveIntegrations",
+    "resolvePosture",
+    "recordRunConfig",
+    "prepareGrantArtifacts",
+    "resolvePreambles",
+  ], "a turn's checks moved: the order is safety-relevant, change it only on purpose and re-record the refusals");
+  assert.ok(Object.isFrozen(PRE_ATTEMPT_STAGES), "the list cannot be changed at run time");
+  for (const stage of PRE_ATTEMPT_STAGES) assert.equal(stage, (stages as Record<string, unknown>)[stage.name], `${stage.name} is the stage exported by ${STAGE_DIR}/`);
+});
+
+test("the product license admission is one stage, at its position", () => {
+  assert.equal(names.filter((name) => name === "admitProductLicense").length, 1, "listed exactly once");
+  const at = (name: string) => { const index = names.indexOf(name); assert.notEqual(index, -1, `${name} is in the list`); return index; };
+  const admission = at("admitProductLicense");
+  assert.ok(at("originGate") < admission, "after the origin gate");
+  assert.equal(at("originGate"), 0, "the origin gate is the first thing a turn meets");
+  for (const earlier of ["resolvePrincipal", "resolveEffectiveSettings", "recheckSudoAuthority", "refuseUnauthorizedSudo", "admitChannelHarness"]) {
+    assert.ok(at(earlier) < admission, `after ${earlier}: the license is asked only about a turn that may run`);
+  }
+  assert.equal(at("checkChannelBudget"), admission - 1, "directly after the channel budget check");
+  assert.equal(at("resolveRuntimeTarget"), admission + 1, "directly before the first stage that resolves or provisions anything");
+  for (const later of ["provisionChannelFolder", "resolveThreadSession", "resolveClaudeCredential", "resolveRunEnvironment", "prepareGrantArtifacts"]) {
+    assert.ok(at(later) > admission, `before ${later}: a refused turn has no side effect`);
+  }
+});
+
+test("the stages run before the run slot is acquired, and nothing in the orchestrator runs before them", () => {
+  const body = runSource.slice(runSource.indexOf("async function runMessageImpl("));
+  assert.ok(body.length > 0);
+  const calls = [...body.matchAll(/runPreAttemptStages\(/g)];
+  assert.equal(calls.length, 1, "the stages are executed once");
+  assert.match(body, /^async function runMessageImpl\(\{[^\n]*\}\) \{\n(?:\s*\/\/[^\n]*\n)*\s*const prepared = await runPreAttemptStages\(PRE_ATTEMPT_STAGES, \{/, "the first statement of a turn is the ordered list");
+  assert.match(body, /\n  if \("refused" in prepared\) return prepared\.refused;\n/, "a refusal ends the turn before anything else");
+  const slot = body.indexOf("acquireRunSlotWithStatus(");
+  assert.ok(slot > (calls[0].index as number), "the run slot is acquired after the stages: a refused turn never queues for one");
+});
+
+test("only the admission stage calls licenseAdmission", () => {
+  assert.doesNotMatch(code(runSource), /licenseAdmission|ee\/limits/, "run.js no longer calls the product license itself");
+  for (const file of stageFiles.filter((name) => name !== "product-license.ts")) {
+    assert.doesNotMatch(code(read(`${STAGE_DIR}/${file}`)), /licenseAdmission|ee\/limits/, `${file} must not call the product license`);
+  }
+  const own = code(read(`${STAGE_DIR}/product-license.ts`));
+  assert.match(own, /import \{ licenseAdmission \} from "\.\.\/\.\.\/ee\/limits\.js";/);
+  assert.equal([...own.matchAll(/\blicenseAdmission\b/g)].length, 2, "imported once, called at one place");
+  const stage = own.slice(own.indexOf("export async function admitProductLicense("));
+  assert.match(stage, /\blicenseAdmission\b/, "the one call is inside admitProductLicense");
+  assert.match(stage, /\{ conversationId: channelId, threadKey: admissionThreadKey, origin \}/, "with the arguments it has always had");
+});
+
+const never = async () => { throw new Error("a later stage ran"); };
+const start = {} as TurnStart;
+
+test("a context without an admission cannot leave the pipeline or reach the next stage", async () => {
+  // The admission stage left out of the list.
+  await assert.rejects(stages.runPreAttemptStages([async () => ({ entry: { slug: "x" } })], start), /not admitted by the product license/);
+  // A forged admission: only a record the stage issued counts.
+  await assert.rejects(stages.runPreAttemptStages([async () => ({ productLicense: {} })], start), /not admitted by the product license/);
+  let resolved = 0;
+  const seams = { resolveRuntime: () => { resolved += 1; return {}; } };
+  const unadmitted = { seams, entry: { slug: "x" }, meta: {}, channelMeta: {}, runGrants: { shared: {} } } as unknown as AfterBudget;
+  // @ts-expect-error a context the product license has not admitted is not this stage's input
+  await assert.rejects(stages.resolveRuntimeTarget(unadmitted), /not admitted by the product license/);
+  // @ts-expect-error a forged admission is not one either
+  await assert.rejects(stages.resolveRuntimeTarget({ ...unadmitted, productLicense: {}, licenseWarning: "" }), /not admitted by the product license/);
+  assert.equal(resolved, 0, "no runtime was resolved for either");
+});
+
+test("a refusal ends the turn at its stage", async () => {
+  const seen: string[] = [];
+  const outcome = await stages.runPreAttemptStages([
+    async () => { seen.push("first"); return { a: 1 }; },
+    async (context: { a: number }) => { seen.push(`second saw ${context.a}`); return stages.refuse({ content: "no", licenseRefused: true }); },
+    never,
+  ], start);
+  assert.deepEqual(outcome, { refused: { content: "no", licenseRefused: true } });
+  assert.deepEqual(seen, ["first", "second saw 1"]);
+  assert.equal(stages.isRefusal({ content: "no" }), false, "a result that merely looks refused adds facts, it does not end the turn");
+});
+
+test("a stage sees the facts of the stages before it, and a replaced fact wins", async () => {
+  const seen: unknown[] = [];
+  await assert.rejects(stages.runPreAttemptStages([
+    async () => ({ engine: "one", kept: true }),
+    async (context: Record<string, unknown>) => { seen.push({ ...context }); return { engine: "two" }; },
+    async (context: Record<string, unknown>) => { seen.push({ ...context }); return {}; },
+  ], start), /not admitted by the product license/);
+  assert.deepEqual(seen, [{ engine: "one", kept: true }, { engine: "two", kept: true }]);
+});
+
+test("no stage file imports the orchestrator", () => {
+  for (const file of stageFiles) assert.doesNotMatch(code(read(`${STAGE_DIR}/${file}`)), /from "\.\.\/run\.js"/, `${file} must not import gateway/run.js`);
+});
