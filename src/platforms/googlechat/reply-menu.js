@@ -1,6 +1,6 @@
 // Old reply buttons survive restarts. Google's source envelope and the seal both bind the space.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { getDb, metaGet } from '../../db/index.js';
+import { metaGet, metaSetDefault } from '../../db/index.js';
 import { chatAction, chatButtons, chatCard, chatDialogAction, chatText } from './cards.js';
 
 // `model` opens the session model picker (the /model launcher); it is never on the reply itself.
@@ -10,7 +10,7 @@ const KINDS = ['files', 'secrets', 'settings', 'file', 'model', 'dashboard', 'ca
 export const LAUNCH_KINDS = Object.freeze(['dashboard', 'call']);
 const KEY = 'googlechat_reply_menu_key';
 function seal(data) {
-  getDb().prepare('INSERT OR IGNORE INTO _meta(key, value) VALUES(?, ?)').run(KEY, randomBytes(32).toString('base64'));
+  metaSetDefault(KEY, randomBytes(32).toString('base64'));
   return createHmac('sha256', Buffer.from(metaGet(KEY), 'base64')).update(JSON.stringify([data.k, data.c, data.t, data.u, data.p])).digest('base64url');
 }
 export function menuActionData({ kind, conversationId, sessionKey = '', authorId = '', relative = '' }) {

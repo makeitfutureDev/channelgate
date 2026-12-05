@@ -2,6 +2,13 @@
 
 ## 0.7.1 — in development
 
+- Internal (no behavior change): the chat systems and the web layer no longer prepare SQL. The
+  74 statements in 17 files under `src/slack/`, `src/platforms/msteams/`,
+  `src/platforms/googlechat/` and `src/web/` moved, text and order unchanged, behind store
+  functions: into the table's owning module where one existed, otherwise into six
+  `src/gateway/*-store.ts` modules. The SQL placement record in
+  `scripts/guard-rail-baseline.json` is empty, so a new `.prepare(` call there fails
+  `npm run check:static`.
 - The Activity dashboard now opens for a conversation's named guests too, on Slack, Microsoft
   Teams and Google Chat: a person on a conversation's guest list who is a current member there
   can send `/dashboard` (or press **📊 Dashboard** under a reply) in that conversation and gets

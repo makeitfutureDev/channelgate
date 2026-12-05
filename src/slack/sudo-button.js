@@ -4,9 +4,8 @@
 // makes. The button is a control, never authority: the click re-checks the clicker's CURRENT
 // organization-admin status and the thread's live flag, and refuses while work is running or
 // queued, exactly as the typed command does.
-import { getDb } from "../db/index.js";
-import { getChannelEntry, isAdmin } from "../config/store.js";
-import { getThreadSudo, setThreadSudo } from "../gateway/thread-engine.js";
+import { channelIndexRow, channelMetaRow, getChannelEntry, isAdmin } from "../config/store.js";
+import { getThreadSudo, setThreadSudo, threadSudoRow } from "../gateway/thread-engine.js";
 import { CODE_CHANNEL_SESSION_KEY, isCodeChannelMeta } from "../gateway/code-channels.js";
 import { abortPooled } from "../engines/session-pool.js";
 import { runQueue } from "./message-lifecycle.js";
@@ -27,11 +26,10 @@ function parseJson(text, fallback) {
 // channel-wide session key (gateway/code-channels.js codeChannelReplyTarget).
 function sudoThreadFor(channelId, threadTs) {
   if (!channelId) return null;
-  const db = getDb();
-  const entryRow = db.prepare("SELECT slug, data FROM channels WHERE channel_id = ?").get(channelId);
+  const entryRow = channelIndexRow(channelId);
   const slug = entryRow ? entryRow.slug || parseJson(entryRow.data, {})?.slug || "" : "";
   if (!slug) return null;
-  const metaRow = db.prepare("SELECT data FROM channel_meta WHERE slug = ?").get(slug);
+  const metaRow = channelMetaRow(slug);
   const threadKey = isCodeChannelMeta(metaRow ? parseJson(metaRow.data, {}) : {}) ? CODE_CHANNEL_SESSION_KEY : threadTs;
   return threadKey ? { slug, threadKey } : null;
 }
@@ -42,9 +40,7 @@ export function slackThreadSudoOn(channelId, threadTs) {
   try {
     const thread = sudoThreadFor(channelId, threadTs);
     if (!thread) return false;
-    const row = getDb()
-      .prepare("SELECT value FROM thread_overrides WHERE slug = ? AND thread_key = ? AND kind = 'sudo'")
-      .get(thread.slug, thread.threadKey);
+    const row = threadSudoRow(thread.slug, thread.threadKey);
     return Boolean(row?.value);
   } catch {
     return false;

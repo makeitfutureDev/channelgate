@@ -25,7 +25,12 @@ import { activityFingerprint, createJwksCache } from "./verify.js";
 import { teamsActivationFingerprint } from "./reactions.js";
 import { sessionKeyForMessage } from "../reply-sessions.js";
 import { attachQueuedEventControls } from "../queued-events.js";
-import { getDb, fromJson, toJson } from "../../db/index.js";
+import { fromJson, toJson } from "../../db/index.js";
+import {
+  cancelQueuedInboundEventsInEither, closeHeldInboundEvent, countWaitingInboundEventsInEither, deleteInboundEventsBefore,
+  heldInboundEvent, holdInboundEvent, inboundEventQueued, queuedInboundEventsInEither, runningInboundEventData,
+  writeRunningInboundEventData,
+} from "../../gateway/inbound-event-store.ts";
 import { recordPlatformThreadOutcome } from "../../gateway/platform-threads.js";
 import { interruptedCard } from "./recovery-controls.js";
 import { logEvent } from "../../util/logger.js";
@@ -110,14 +115,10 @@ export async function startTeams({
   const botNamespace = `msteams-bot:${appId}`;
   const graphNamespace = `msteams-graph-dispatch:${appId}`;
   function queuePosition(conversationId) {
-    return getDb().prepare(`SELECT count(*) AS n FROM inbound_events
-      WHERE namespace IN (?, ?) AND conversation_id = ? AND status IN ('queued', 'running')`)
-      .get(botNamespace, graphNamespace, conversationId).n;
+    return countWaitingInboundEventsInEither(botNamespace, graphNamespace, conversationId);
   }
   function pendingRows(conversationId, sessionKey) {
-    return getDb().prepare(`SELECT namespace, event_id, data FROM inbound_events
-      WHERE namespace IN (?, ?) AND conversation_id = ? AND status = 'queued' ORDER BY rowid`)
-      .all(botNamespace, graphNamespace, JSON.stringify([conversationId, sessionKey]));
+    return queuedInboundEventsInEither(botNamespace, graphNamespace, JSON.stringify([conversationId, sessionKey]));
   }
   const pendingAuthor = row => {
     const payload = fromJson(row.data, {});
@@ -137,21 +138,14 @@ export async function startTeams({
   // `/stop`, `/cancel`, `/clear` and 🛑 drop every queued request of the session, whoever sent it:
   // the caller already admitted the person to the conversation (Slack's stop rule).
   connector.cancelPendingForSession = async ({ conversationId, sessionKey }) => {
-    const db = getDb();
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const rows = pendingRows(conversationId, sessionKey);
-      const cancel = db.prepare("UPDATE inbound_events SET status = 'done', data = '{}' WHERE namespace = ? AND event_id = ? AND status = 'queued'");
-      let cancelled = 0;
-      for (const row of rows) cancelled += Number(cancel.run(row.namespace, row.event_id).changes);
-      db.exec("COMMIT");
-      for (const row of rows) {
-        const fork = fromJson(row.data, {}).fork;
-        if (fork) connector.settleFork?.(fork.id);
-      }
-      if (cancelled) notifyThreadChanged({ channelId: conversationId, threadTs: sessionKey });
-      return { allowed: true, cancelled };
-    } catch (error) { db.exec("ROLLBACK"); throw error; }
+    // One immediate transaction reads the session's queued rows and closes them (inbound-event-store.ts).
+    const { rows, cancelled } = cancelQueuedInboundEventsInEither(botNamespace, graphNamespace, JSON.stringify([conversationId, sessionKey]));
+    for (const row of rows) {
+      const fork = fromJson(row.data, {}).fork;
+      if (fork) connector.settleFork?.(fork.id);
+    }
+    if (cancelled) notifyThreadChanged({ channelId: conversationId, threadTs: sessionKey });
+    return { allowed: true, cancelled };
   };
   // A queued message's own controls (the Steer / Cancel card) name it by its lane and durable id.
   // The lane is a closed word mapped to THIS bot's namespaces, so card data can never point at
@@ -169,15 +163,14 @@ export async function startTeams({
   // Slack's wording for a turn interrupted again during its re-run (gateway/active-runs.js).
   const RERUN_GAVE_UP_TEXT = "⚠️ I was interrupted repeatedly while working on your last message and have stopped retrying — please resend it (or `continue`) when you're ready.";
   const RETRY_TTL_MS = 24 * 60 * 60 * 1000;
-  getDb().prepare("DELETE FROM inbound_events WHERE namespace = ? AND created_ms < ?").run(retryNamespace, Date.now() - 7 * RETRY_TTL_MS);
+  deleteInboundEventsBefore(retryNamespace, Date.now() - 7 * RETRY_TTL_MS);
   const recordWorking = (namespace, eventId, placeholder) => {
     if (!placeholder?.messageId || !eventId) return;
-    const db = getDb();
-    const row = db.prepare("SELECT data FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'running'").get(namespace, eventId);
+    const row = runningInboundEventData(namespace, eventId);
     if (!row) return;
     const data = fromJson(row.data, {});
     data.working = { conversationId: String(placeholder.conversationId || ""), messageId: String(placeholder.messageId) };
-    db.prepare("UPDATE inbound_events SET data = ? WHERE namespace = ? AND event_id = ? AND status = 'running'").run(toJson(data), namespace, eventId);
+    writeRunningInboundEventData(namespace, eventId, toJson(data));
   };
   // `turn` (harnessTurn below) adds what the harness-switch card needs to a turn a person sent.
   // `interrupted`: the working message a restart left behind on this row, which the re-run's
@@ -212,9 +205,8 @@ export async function startTeams({
     let retryId = "";
     if (typeof connector.postCard === "function" && inbound.userId) {
       retryId = randomUUID();
-      getDb().prepare("INSERT INTO inbound_events(namespace, event_id, conversation_id, status, created_ms, owner, data) VALUES (?, ?, ?, 'held', ?, '', ?)")
-        .run(retryNamespace, retryId, JSON.stringify([inbound.conversationId, sessionKey]), Date.now(),
-          toJson({ lane, payload: original, authorId: inbound.userId, conversationId: inbound.conversationId }));
+      holdInboundEvent(retryNamespace, retryId, JSON.stringify([inbound.conversationId, sessionKey]), Date.now(),
+        toJson({ lane, payload: original, authorId: inbound.userId, conversationId: inbound.conversationId }));
     }
     const card = retryId ? interruptedCard(text, retryId) : null;
     if (card && working?.messageId) {
@@ -236,15 +228,14 @@ export async function startTeams({
   // The person who asked chooses to run the interrupted request again. Their current access is
   // checked again when it runs, like any message.
   connector.retryInterrupted = ({ id, actorId, conversationId }) => {
-    const db = getDb();
     const row = typeof id === "string" && /^[0-9a-f-]{36}$/.test(id)
-      ? db.prepare("SELECT created_ms, data FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'held'").get(retryNamespace, id) : null;
+      ? heldInboundEvent(retryNamespace, id) : null;
     if (!row) return { ok: false, reason: "gone" };
     const held = fromJson(row.data, {});
     if (held.conversationId !== conversationId) return { ok: false, reason: "conversation" };
     if (!actorId || held.authorId !== actorId) return { ok: false, reason: "owner" };
-    const claimed = db.prepare("UPDATE inbound_events SET status = 'done', data = '{}' WHERE namespace = ? AND event_id = ? AND status = 'held'").run(retryNamespace, id);
-    if (claimed.changes !== 1) return { ok: false, reason: "gone" };
+    const claimed = closeHeldInboundEvent(retryNamespace, id);
+    if (claimed !== 1) return { ok: false, reason: "gone" };
     if (Date.now() - row.created_ms > RETRY_TTL_MS) return { ok: false, reason: "expired" };
     const target = held.lane === "graph" ? dispatchInbox : botInbox;
     const inbound = held.lane === "graph" || held.payload?.inbound ? held.payload?.inbound : normalizeActivity(held.payload?.activity, { botId, activationReactions: getActivationReactions() });
@@ -493,8 +484,7 @@ export async function startTeams({
   noticeInbox = deps.botNoticeInbox || (deps.createInbox || createDurableInbox)({
     namespace: `msteams-bot-queue-notices:${appId}`, concurrencyGroup: "platform-events",
     handle: async payload => {
-      const isQueued = () => getDb().prepare("SELECT 1 FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'queued'")
-        .get(payload.namespace || botNamespace, payload.eventId || activityFingerprint(payload.activity));
+      const isQueued = () => inboundEventQueued(payload.namespace || botNamespace, payload.eventId || activityFingerprint(payload.activity));
       if (!isQueued()) return;
       const queuedEvent = { kind: queueKind(payload.namespace || botNamespace), eventId: payload.eventId || activityFingerprint(payload.activity) };
       if (payload.inbound) {
@@ -615,11 +605,9 @@ export async function startTeams({
       makeInbound,
       runTurn: (inbound, options) => onMessage(inbound, options),
       markTurn: (eventId, turn) => {
-        const db = getDb();
-        const row = db.prepare("SELECT data FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'running'").get(meetingNamespace, eventId);
+        const row = runningInboundEventData(meetingNamespace, eventId);
         if (!row) return;
-        db.prepare("UPDATE inbound_events SET data = ? WHERE namespace = ? AND event_id = ? AND status = 'running'")
-          .run(toJson({ ...fromJson(row.data, {}), turn }), meetingNamespace, eventId);
+        writeRunningInboundEventData(meetingNamespace, eventId, toJson({ ...fromJson(row.data, {}), turn }));
       },
       observe: deps.observeGraph || logEvent,
       log: (message, detail) => log.warn?.(`[msteams] ${message} ${JSON.stringify(detail || {})}`),

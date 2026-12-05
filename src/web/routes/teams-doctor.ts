@@ -9,7 +9,7 @@
 import { Router, type Request, type Response } from "express";
 import { resolveTeamsConfig } from "../../config/settings.js";
 import { getUser } from "../../config/store.js";
-import { getDb } from "../../db/index.js";
+import { recentAuthoredEventRows } from "../../util/logger.js";
 import { createTeamsAuth } from "../../platforms/msteams/auth.js";
 import { LIFECYCLE_EVENT } from "../../platforms/msteams/membership.ts";
 import { runTeamsDoctor, type DoctorInstaller, type GraphSubscriptionsSurface, type TeamsDoctorConfig } from "../../platforms/msteams/doctor.ts";
@@ -24,8 +24,7 @@ const INSTALLER_KINDS = new Set(["installed", "bot-added"]);
 // People who installed the app (any scope) or opened its personal chat, newest first, with their
 // CURRENT approval state. Read from the recorded lifecycle events; ids and names only.
 export async function recentTeamsInstallers(limit = 20): Promise<DoctorInstaller[]> {
-  const rows = getDb().prepare("SELECT ts, author, data FROM events WHERE event = ? AND author != '' ORDER BY id DESC LIMIT 500")
-    .all(LIFECYCLE_EVENT) as Array<{ ts: string; author: string; data: string | null }>;
+  const rows = recentAuthoredEventRows(LIFECYCLE_EVENT) as Array<{ ts: string; author: string; data: string | null }>;
   const seen = new Map<string, DoctorInstaller>();
   for (const row of rows) {
     if (seen.has(row.author) || seen.size >= limit) continue;

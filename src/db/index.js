@@ -90,6 +90,12 @@ export function metaSet(key, value) {
     .run(key, String(value));
 }
 
+// Stores a value only when the key has none yet. Two processes that both start with their own
+// fresh value agree on one: each reads back what metaGet() returns afterwards.
+export function metaSetDefault(key, value) {
+  getDb().prepare("INSERT OR IGNORE INTO _meta(key, value) VALUES(?, ?)").run(key, value);
+}
+
 export function getDb() {
   if (db) return db;
   db = open();

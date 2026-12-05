@@ -11,7 +11,7 @@
 // keyed by the person's Bot Framework id), taken atomically before the post and released again if
 // the post fails, so the personal-scope `installationUpdate` and the `conversationUpdate` that
 // arrive together — or a reinstall next month — never produce a second welcome.
-import { getDb } from "../../db/index.js";
+import { deleteInboundEvent, inboundEventExists, insertDoneInboundEventOnce } from "../../gateway/inbound-event-store.ts";
 import { isAdmin, isApproved } from "../../config/store.js";
 import { logEvent } from "../../util/logger.js";
 import type { LifecycleEvent } from "./membership.ts";
@@ -46,15 +46,13 @@ export function welcomeNamespace(appId: string): string { return `msteams-onboar
 
 // Atomic once-per-person claim. True only for the caller that inserted the row.
 export function claimWelcome(appId: string, userId: string, conversationId: string, now = Date.now()): boolean {
-  const result = getDb().prepare("INSERT OR IGNORE INTO inbound_events(namespace, event_id, conversation_id, status, created_ms, owner, data) VALUES (?, ?, ?, 'done', ?, '', '{}')")
-    .run(welcomeNamespace(appId), userId, conversationId, now);
-  return Number(result.changes) === 1;
+  return Number(insertDoneInboundEventOnce(welcomeNamespace(appId), userId, conversationId, now)) === 1;
 }
 export function releaseWelcome(appId: string, userId: string): void {
-  getDb().prepare("DELETE FROM inbound_events WHERE namespace = ? AND event_id = ?").run(welcomeNamespace(appId), userId);
+  deleteInboundEvent(welcomeNamespace(appId), userId);
 }
 export function welcomed(appId: string, userId: string): boolean {
-  return Boolean(getDb().prepare("SELECT 1 FROM inbound_events WHERE namespace = ? AND event_id = ?").get(welcomeNamespace(appId), userId));
+  return Boolean(inboundEventExists(welcomeNamespace(appId), userId));
 }
 
 // The personal-scope install (or the bot joining a personal chat) by a real Teams person.
