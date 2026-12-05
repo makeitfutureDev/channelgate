@@ -6,7 +6,8 @@ import { describeSelectionText } from "../gateway/license-pool.js";
 import { isStopActiveCommand } from "./stop-active-command.ts";
 import { stopActiveTurn } from "../gateway/stop-active-turn.ts";
 import { conversationTurn } from "./conversation-turn.ts";
-import { retireQuestionFormsForReply, submittedQuestionFor } from "./question-forms.ts";
+import { assertQuestionAccess } from "../gateway/question-access.js";
+import { QUESTION_AMBIGUOUS_REPLY_TEXT, retireQuestionFormsForReply, submittedQuestionFor } from "./question-forms.ts";
 import { AUTOMATED_ORIGINS as AUTOMATED_ORIGIN_LIST } from "../gateway/origins.ts";
 import { eligiblePendingMessage } from "./pending-activity.ts";
 import { dispatchIncomingMessage } from "../gateway/message-flow.ts";
@@ -287,7 +288,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       const typed = !fork && !automated && !harnessChoice && !questionAnswer;
       // The author passed every message gate above; the answers must also be theirs, to a form
       // that was submitted, in this session. Anything else is dropped unrun.
-      const question = questionAnswer ? submittedQuestionFor(questionAnswer, { conversationId: message.conversationId, authorId: message.userId, sessionKey }) : null;
+      let question = questionAnswer ? submittedQuestionFor(questionAnswer, { conversationId: message.conversationId, authorId: message.userId, sessionKey }) : null;
       if (questionAnswer && !question) {
         await logEvent("question_continuation_refused", { channel: message.conversationId, author: message.userId, slug: entry.slug, platform: adapter.id, threadKey: sessionKey });
         return { skipped: "question-mismatch" };
@@ -362,10 +363,15 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       }
       // A typed reply from someone whose question form is still up in this session is their answer
       // (as on Slack): the form closes before the turn runs, its card says so, and the turn is
-      // told what was being asked.
+      // told what was being asked. This message's one re-run after a restart retires nothing: a
+      // form still up then was asked by the interrupted run itself, and nobody has answered it.
       if (typed && message.trigger !== "reaction") {
         const answered = retireQuestionFormsForReply({ conversationId: message.conversationId, sessionKey, authorId: message.userId,
           replyId: message.messageId || "", rerun: currentInboundRerun() });
+        // A schedule's form beside other cards: a typed reply cannot say which task it continues.
+        if (answered.ambiguous) { await reply(QUESTION_AMBIGUOUS_REPLY_TEXT); return { command: true }; }
+        // The reply to a schedule's form continues that run's own session (gateway/run.js).
+        if (answered.continues) question = answered.continues;
         if (answered.retired.length) void Promise.resolve(connector.settleQuestions?.(answered.retired)).catch(() => {});
         if (answered.context) message = { ...message, promptText: answered.context + (message.promptText ?? message.text) };
       }
@@ -377,7 +383,10 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       return processTurn(conversationTurn({
         connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation, onWorking, interruptedWorking,
         rememberReply, replyMenu, reply, queueMemoryReview, diagnoseRunError, askHarnessSwitch, harnessReplay: replay,
-        ...(question ? { questionSubmissionId: question.id } : {}),
+        // A schedule's form: the run takes that fire's session, so access is checked again once
+        // it holds the session, and the display thread's history is not replayed into it.
+        ...(question ? { questionSubmissionId: question.id, ...(question.sessionThreadKey
+          ? { scheduledQuestion: true, verifyQuestionAccess: () => assertQuestionAccess(question, connector) } : {}) } : {}),
       }));
     }
   };

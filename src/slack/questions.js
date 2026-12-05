@@ -1,9 +1,7 @@
 import { resolveSlackConfig } from "../config/settings.js";
-import { isAdmin } from "../config/store.js";
-import { assertQuestionAccess } from "../gateway/question-access.js";
+import { assertQuestionAccess, assertQuestionResponderAccess, auditQuestionAdminAction, mayAnswerQuestion, QUESTION_RESPONDER_TEXT } from "../gateway/question-access.js";
 import { createQuestion, getQuestion, bindQuestionMessage, updateQuestion, saveQuestionAnswers, validateAnswer, missingQuestionAnswers, acceptQuestionSubmission, formatQuestionAnswers } from "../gateway/questions.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
-import { logEvent } from "../util/logger.js";
 import { buildQuestionCard, buildQuestionModal, buildCustomAnswerModal, parseQuestionMetadata, parseQuestionPageAnswers, questionPage, QUESTION_FORM_CALLBACK, QUESTION_CUSTOM_CALLBACK } from "./question-views.js";
 
 // The MCP connection lives in the daemon; no bot credential crosses into the engine container.
@@ -69,7 +67,7 @@ async function ownQuestion(metadata, body, { modal = false, allowStale = false }
   if (!metadata) throw new Error("Invalid question action.");
   const record = getQuestion(metadata.id);
   const responderId = body?.user?.id;
-  if (!record || !responderId || (record.authorId !== responderId && !await isAdmin(responderId))) throw new Error("Only the person who requested these questions or an organization admin can answer them.");
+  if (!record || !await mayAnswerQuestion(record, responderId)) throw new Error(QUESTION_RESPONDER_TEXT);
   if (!modal) {
     const channel = body?.channel?.id || body?.container?.channel_id;
     const ts = body?.message?.ts || body?.container?.message_ts;
@@ -80,23 +78,9 @@ async function ownQuestion(metadata, body, { modal = false, allowStale = false }
   return record;
 }
 
-async function assertResponderAccess(record, responderId, client) {
-  await Promise.all([
-    assertQuestionAccess(record, client, { timeoutMs: 1500 }),
-    ...(responderId !== record.authorId ? [assertQuestionAccess({ ...record, authorId: responderId }, client, { timeoutMs: 1500 })] : []),
-  ]);
-  if (responderId !== record.authorId) {
-    // An admin can operate another member's form, but cannot reuse a stale modal after leaving
-    // the conversation or losing rank. The requester must also remain eligible to continue.
-    if (!await isAdmin(responderId)) throw new Error("Only the person who requested these questions or an organization admin can answer them.");
-  }
-}
-
-function auditAdminAction(record, responderId, action) {
-  if (responderId === record.authorId) return;
-  return logEvent("question_admin_action", { channel: record.channelId, slug: record.slug,
-    author: responderId, requesterId: record.authorId, questionId: record.id, action });
-}
+// The rule itself is the core's (gateway/question-access.js), shared with every chat system.
+const assertResponderAccess = (record, responderId, client) => assertQuestionResponderAccess(record, responderId, client, { timeoutMs: 1500 });
+const auditAdminAction = auditQuestionAdminAction;
 
 async function notice(client, record, userId, message) {
   if (!record?.channelId || !userId) return;

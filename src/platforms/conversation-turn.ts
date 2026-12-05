@@ -86,6 +86,10 @@ type TurnOptions = {
   harnessReplay?: unknown;
   // The submitted question form this turn carries the answers of (ingest.js `questionAnswer`).
   questionSubmissionId?: string;
+  // That form was a scheduled run's: the turn resumes the run's own session (gateway/run.js), so
+  // the thread the card sits in is not replayed into it, and access is re-checked under its lock.
+  scheduledQuestion?: boolean;
+  verifyQuestionAccess?: (() => unknown) | null;
 };
 const earlierMessages = threadExcerpt as (options: { connector: Connector; message: Message; log: Console }) => Promise<string>;
 // Slack's wording for the same moment (gateway/active-runs.js).
@@ -107,7 +111,7 @@ export function turnTaskKind(automation: { origin: string } | null | undefined, 
 export function conversationTurn({
   connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
   onWorking, interruptedWorking = null, rememberReply, replyMenu, reply, queueMemoryReview, diagnoseRunError, askHarnessSwitch = null, harnessReplay = null,
-  questionSubmissionId = "",
+  questionSubmissionId = "", scheduledQuestion = false, verifyQuestionAccess = null,
 }: TurnOptions): Turn {
   const bankUsage = createUsageBank();
   const origin = automation ? automation.origin : requireForegroundOrigin(adapter.id);
@@ -255,6 +259,7 @@ export function conversationTurn({
       // after the session queue and behind the placeholder, like Slack's first-turn replay.
       // A replayed fork's opening turn starts from its source thread instead (channel-forks.ts).
       const threadContext = typeof fork?.replayContext === "string" ? fork.replayContext
+        : scheduledQuestion ? ""
         : await hydrateFreshThread({ connector, message, slug: entry.slug, sessionKey, log });
       signal.throwIfAborted();
       await logRunStart(identity, { files: saved.paths.length });
@@ -294,7 +299,7 @@ export function conversationTurn({
         ...(askHarnessSwitch ? { fallbackPolicy: "ask" } : {}),
         // A submitted question form's answers: the run re-checks that they are this author's,
         // for this session (gateway/run.js).
-        ...(questionSubmissionId ? { questionSubmissionId } : {}),
+        ...(questionSubmissionId ? { questionSubmissionId, ...(verifyQuestionAccess ? { verifyQuestionAccess } : {}) } : {}),
         // Permission escalation is bound to the authenticated surface.
         origin,
         // Nobody typed an automated turn's text: its author's rank and personal scope never apply.

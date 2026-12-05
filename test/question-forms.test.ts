@@ -13,7 +13,11 @@ const { createQuestion, getQuestion, formatQuestionAnswers, cancelPendingQuestio
 const { COMMANDS } = await load("../src/gateway/commands.ts");
 const { questionFormIntent, questionAnswersFromSubmission, questionFormNotice } = await load("../src/gateway/question-form.ts");
 const { readUiSubmission, uiForm, UiSubmissionError } = await load("../src/platforms/ui-intent.ts");
-const { QUESTION_SUBMIT_ACTION, QUESTION_CANCEL_ACTION, QUESTION_CLOSED_TEXT, QUESTION_OWNER_TEXT, submittedQuestionFor, retireQuestionFormsForReply } = await load("../src/platforms/question-forms.ts");
+const { QUESTION_SUBMIT_ACTION, QUESTION_CANCEL_ACTION, QUESTION_CLOSED_TEXT, QUESTION_OWNER_TEXT, QUESTION_AMBIGUOUS_REPLY_TEXT, submittedQuestionFor, retireQuestionFormsForReply } = await load("../src/platforms/question-forms.ts");
+const { QUESTION_RESPONDER_TEXT } = await load("../src/gateway/question-access.js");
+const { withInboundAnswerScope } = await load("../src/gateway/turn-answer.ts");
+const { readEvents } = await load("../src/util/logger.js");
+const { mintGatewayCapability, verifyGatewayCapability } = await load("../src/gateway/mcp-capability.js");
 const { questionFormCard, questionNoticeCard, teamsQuestionSubmission } = await load("../src/platforms/msteams/question-controls.ts");
 const { questionFormChatCard, googleChatQuestionSubmission } = await load("../src/platforms/googlechat/question-controls.ts");
 const { validateChatCard } = await load("../src/platforms/googlechat/cards.js");
@@ -34,7 +38,7 @@ const { register } = await load("../src/mcp/tools/questions.js");
 
 const log = { error() {}, warn() {}, info() {}, log() {} };
 const SERVICE = "https://smba.trafficmanager.net/emea/";
-const AUTHOR = "29:qf-author", OTHER = "29:qf-other";
+const AUTHOR = "29:qf-author", OTHER = "29:qf-other", ADMIN = "29:qf-admin";
 await setUser(AUTHOR, { name: "Author", approved: true });
 await setUser(OTHER, { name: "Other", approved: true });
 await setUser("29:qf-admin", { name: "Admin", approved: true, isAdmin: true });
@@ -210,13 +214,17 @@ test("Teams: a submitted form closes the request and its answers run as the requ
   assert.equal(getQuestion(record.id).answers.notes.custom, "ship on Friday");
 });
 
-test("Teams: only the requester, still a member, on that conversation's own card may answer; nothing else is trusted", async (t) => {
+test("Teams: only the requester or an organization admin, still members, on that conversation's own card may answer; nothing else is trusted", async (t) => {
   const h = await teams(t);
   const record = await h.connector.askQuestions(h.context, QUESTIONS);
   const answers = { c0: "0", t2: "fine" };
-  // Another member, and an organization admin: refused, the form stays open for its requester.
+  // Another member, and an organization admin who is not in the conversation: refused, the form
+  // stays open for its requester. The wording is Slack's.
+  assert.equal(QUESTION_OWNER_TEXT, QUESTION_RESPONDER_TEXT);
+  assert.equal(QUESTION_OWNER_TEXT, "Only the person who requested these questions or an organization admin can answer them.");
   assert.equal(await h.click(submit(record, answers), OTHER), QUESTION_OWNER_TEXT);
-  assert.equal(await h.click(submit(record, answers), "29:qf-admin"), QUESTION_OWNER_TEXT);
+  assert.match(await h.click(submit(record, answers), ADMIN), /Only current conversation members can answer/);
+  assert.match(await h.click({ cgAction: QUESTION_CANCEL_ACTION, q: record.id }, ADMIN), /Only current conversation members can answer/);
   assert.equal(await h.click({ cgAction: QUESTION_CANCEL_ACTION, q: record.id }, OTHER), QUESTION_OWNER_TEXT);
   // The card's data cannot name an identity or another conversation's request.
   assert.equal(await h.click(submit(record, { ...answers, actorId: AUTHOR, authorId: OTHER }), OTHER), QUESTION_OWNER_TEXT);
@@ -424,7 +432,15 @@ test("ask_questions registers by capability and foreground origin, never by chat
   assert.deepEqual(names({ channelId: teamsChannel, threadKey: teamsChannel, origin: "msteams_foreground" }), ["ask_questions"], "a chat without threads");
   // Not a person's turn in this chat system, not a trusted principal, or not a real thread of it.
   assert.deepEqual(names({ channelId: teamsChannel, threadKey: "1700000000001", origin: "slack_foreground" }), []);
-  assert.deepEqual(names({ channelId: teamsChannel, threadKey: "1700000000001", origin: "schedule" }), [], "schedules ask only where scheduledQuestionForms holds");
+  assert.deepEqual(names({ channelId: teamsChannel, threadKey: "1700000000001", origin: "schedule" }), [], "a schedule asks only with a signed display address");
+  // A scheduled run: its own synthetic session, shown in the schedule's thread or the conversation.
+  assert.deepEqual(names({ channelId: teamsChannel, threadKey: "sched-1-1", origin: "schedule", questionThreadKey: "" }), ["ask_questions"]);
+  assert.deepEqual(names({ channelId: teamsChannel, threadKey: "sched-1-1", origin: "schedule", questionThreadKey: "1700000000001" }), ["ask_questions"]);
+  assert.deepEqual(names({ channelId: teamsChannel, threadKey: "sched-1-1", origin: "schedule", questionThreadKey: "sched-forged" }), [], "never a synthetic session key");
+  assert.deepEqual(names({ channelId: teamsChannel, threadKey: "sched-1-1", origin: "schedule", questionThreadKey: "", principalTrusted: false }), []);
+  // The answers' continuation (and its restart recovery) can ask again in the same place.
+  assert.deepEqual(names({ channelId: teamsChannel, threadKey: "sched-1-1", origin: "msteams_foreground", questionThreadKey: teamsChannel }), ["ask_questions"]);
+  assert.deepEqual(names({ channelId: gchat, threadKey: "sched-1-1", origin: "schedule", questionThreadKey: "" }), [], "Google Chat without a connection that delivers clicks");
   assert.deepEqual(names({ channelId: teamsChannel, threadKey: "1700000000001", origin: "msteams_foreground", questionThreadKey: "" }), ["ask_questions"]);
   assert.deepEqual(names({ channelId: teamsChannel, threadKey: "1700000000001", origin: "background_agent" }), []);
   assert.deepEqual(names({ channelId: teamsChannel, threadKey: "1700000000001", origin: "msteams_foreground", principalTrusted: false }), []);
@@ -439,8 +455,15 @@ test("ask_questions registers by capability and foreground origin, never by chat
     assert.deepEqual(names({ channelId: gchat, threadKey: "spaces/AAA/threads/t1", origin: "googlechat_foreground" }), ["ask_questions"]);
     assert.deepEqual(names({ channelId: gchat, threadKey: gchat, origin: "googlechat_foreground" }), ["ask_questions"]);
     assert.deepEqual(names({ channelId: gchat, threadKey: "spaces/BBB/threads/t1", origin: "googlechat_foreground" }), [], "another space's thread");
+    assert.deepEqual(names({ channelId: gchat, threadKey: "sched-1-1", origin: "schedule", questionThreadKey: "" }), ["ask_questions"]);
+    assert.deepEqual(names({ channelId: gchat, threadKey: "sched-1-1", origin: "schedule", questionThreadKey: "spaces/AAA/threads/t1" }), ["ask_questions"]);
+    assert.deepEqual(names({ channelId: gchat, threadKey: "sched-1-1", origin: "schedule", questionThreadKey: "spaces/BBB/threads/t1" }), []);
+    assert.equal(platformSupports("googlechat", "scheduledQuestionForms"), true);
     registerTransport("googlechat", live(googleChatConnectionCapabilities(googleChatAdapter.capabilities, { connection: "pubsub", subscription: "projects/p/subscriptions/s" })));
     assert.deepEqual(names({ channelId: gchat, threadKey: "spaces/AAA/threads/t1", origin: "googlechat_foreground" }), []);
+    // The one capability limit: Pub/Sub delivers no clicks, so no form — a person's or a schedule's.
+    assert.deepEqual(names({ channelId: gchat, threadKey: "sched-1-1", origin: "schedule", questionThreadKey: "" }), []);
+    assert.equal(platformSupports("googlechat", "scheduledQuestionForms"), false);
   } finally { unregisterTransport("googlechat"); }
 });
 
@@ -668,4 +691,249 @@ test("Teams: a turn that ends on a question form is not a failed turn; a failed 
   assert.equal(h.seen.at(-1).questionSubmissionId, second.id);
   assert.equal(getQuestion(second.id).status, "submitted");
   assert.partialDeepStrictEqual(diagnosed[1], { channelId: h.channelId, threadKey: h.channelId, authorId: AUTHOR });
+});
+
+// ── answering on someone's behalf ─────────────────────────────────────────────────────────────
+const adminAudit = (id: string) => readEvents({ limit: 400 }).filter((event: any) => event.event === "question_admin_action" && event.questionId === id);
+
+test("Teams: an organization admin in the conversation answers a member's form on their behalf; the turn stays the requester's and says who answered", async (t) => {
+  const h = await teams(t);
+  h.connector.members = [{ id: AUTHOR }, { id: OTHER }, { id: ADMIN }];
+  const record = await h.connector.askQuestions(h.context, QUESTIONS);
+  // An incomplete Submit by the admin saves a draft and comes back to the admin only.
+  assert.match(await h.click(submit(record, { c0: "1" }), ADMIN), /still open: 3/);
+  assert.equal(getQuestion(record.id).status, "pending");
+  assert.equal(h.updated.length, 0, "the shared card is untouched");
+  // A card payload cannot make anyone an admin, and a demoted admin is an ordinary member again.
+  assert.equal(await h.click(submit(record, { c0: "0", t2: "x", isAdmin: true, answeredBy: ADMIN, actorId: ADMIN }), OTHER), QUESTION_OWNER_TEXT);
+  await setUser(ADMIN, { name: "Admin", approved: true, isAdmin: false });
+  try { assert.equal(await h.click(submit(record, { c0: "0", t2: "x" }), ADMIN), QUESTION_OWNER_TEXT); }
+  finally { await setUser(ADMIN, { name: "Admin", approved: true, isAdmin: true }); }
+  // The requester lost access: nobody answers for them.
+  await setUser(AUTHOR, { name: "Author", approved: false });
+  try { assert.match(await h.click(submit(record, { c0: "0", t2: "x" }), ADMIN), /no longer have access/); }
+  finally { await setUser(AUTHOR, { name: "Author", approved: true }); }
+  assert.equal(getQuestion(record.id).status, "pending");
+  assert.equal(h.seen.length, 0);
+
+  assert.match(await h.click(submit(record, { c0: "0", t2: "ship on Friday" }), ADMIN), /Answers submitted/);
+  const closed = getQuestion(record.id);
+  assert.equal(closed.status, "submitted");
+  assert.equal(closed.authorId, AUTHOR);
+  assert.equal(closed.answeredBy, ADMIN);
+  assert.match(h.updated.at(-1).card.body[1].text, /^Answers submitted by Admin \(organization admin\) on behalf of Author\n/);
+  await until(() => h.seen.length === 1, "the continuation turn");
+  assert.equal(h.seen[0].authorId, AUTHOR, "the turn runs as the requester, never as the admin");
+  assert.equal(h.seen[0].questionSubmissionId, record.id);
+  assert.equal(h.seen[0].text, `${formatQuestionAnswers(closed)}\n\nNote: these answers were submitted by Admin (organization admin) on behalf of Author.`);
+  assert.deepEqual(adminAudit(record.id).map((event: any) => [event.author, event.requesterId, event.action, event.platform]).sort(),
+    [[ADMIN, AUTHOR, "save", "msteams"], [ADMIN, AUTHOR, "save", "msteams"], [ADMIN, AUTHOR, "submit", "msteams"]]);
+
+  // The requester's own answers are not labelled or audited; an admin's Cancel is.
+  const own = await h.connector.askQuestions(h.context, { ...QUESTIONS, title: "Own" });
+  assert.match(await h.click(submit(own, { c0: "0", t2: "mine" })), /Answers submitted/);
+  assert.equal(getQuestion(own.id).answeredBy, undefined);
+  await until(() => h.seen.length === 2, "the requester's own continuation");
+  assert.equal(h.seen[1].text, formatQuestionAnswers(getQuestion(own.id)));
+  assert.deepEqual(adminAudit(own.id), []);
+  const third = await h.connector.askQuestions(h.context, { ...QUESTIONS, title: "Third" });
+  assert.match(await h.click({ cgAction: QUESTION_CANCEL_ACTION, q: third.id }, ADMIN), /Questions cancelled by Admin \(organization admin\) on behalf of Author/);
+  assert.equal(getQuestion(third.id).status, "cancelled");
+  assert.deepEqual(adminAudit(third.id).map((event: any) => event.action), ["cancel"]);
+});
+
+const cara = { email: "cara@qf.example", name: "users/8103" };
+await setUser(cara.email, { name: "Cara", approved: true, isAdmin: true, googleChatUserName: cara.name });
+
+test("Google Chat: an organization admin in the space answers on the requester's behalf; a non-member admin and another member are refused privately", async (t) => {
+  const h = await googleChat(t);
+  const record = await h.connector.askQuestions(h.context, QUESTIONS);
+  const card = h.cards[0].card, answers = { c0: ["1"], t2: ["ship on Friday"] };
+  // An admin who is not a member of the space: refused, to them only, and the card stays.
+  await h.click(card, QUESTION_SUBMIT_ACTION, answers, cara);
+  assert.match(h.posted.at(-1).text, /Only current conversation members can answer/);
+  assert.equal(h.posted.at(-1).ephemeralTo, cara.name);
+  await h.click(card, QUESTION_SUBMIT_ACTION, answers, bob);
+  assert.equal(h.posted.at(-1).text, QUESTION_OWNER_TEXT);
+  assert.equal(h.updated.length, 0);
+  assert.equal(getQuestion(record.id).status, "pending");
+
+  h.connector.api.listMembers = async () => [{ id: ana.name, email: ana.email }, { id: bob.name, email: bob.email }, { id: cara.name, email: cara.email }];
+  await h.click(card, QUESTION_SUBMIT_ACTION, answers, cara);
+  const closed = getQuestion(record.id);
+  assert.equal(closed.status, "submitted");
+  assert.equal(closed.answeredBy, cara.email);
+  assert.match(JSON.stringify(h.updated.at(-1).card), /Answers submitted by Cara \(organization admin\) on behalf of Ana/);
+  await until(() => h.seen.length === 2, "the continuation turn");
+  assert.equal(h.seen[1].authorId, ana.email, "the turn runs as the requester");
+  assert.equal(h.seen[1].threadKey, h.thread);
+  assert.equal(h.seen[1].questionSubmissionId, record.id);
+  assert.match(h.seen[1].text, /Note: these answers were submitted by Cara \(organization admin\) on behalf of Ana\.$/);
+  assert.deepEqual(adminAudit(record.id).map((event: any) => [event.author, event.requesterId, event.action, event.platform]).sort(),
+    [[cara.email, ana.email, "save", "googlechat"], [cara.email, ana.email, "submit", "googlechat"]]);
+});
+
+// ── forms from scheduled runs ─────────────────────────────────────────────────────────────────
+test("Teams: a scheduled run's form is shown to its creator in the chat; Submit continues as the creator with the run's session named, and a typed reply does too", async (t) => {
+  const h = await teams(t);
+  const scheduled = { ...h.context, threadKey: "", sessionThreadKey: "sched-qf-1-1700000000000", sourceSudo: false };
+  const record = await h.connector.askQuestions(scheduled, QUESTIONS);
+  assert.equal(record.status, "pending");
+  assert.equal(record.authorId, AUTHOR, "the addressee is the schedule's creator");
+  assert.equal(record.sessionThreadKey, scheduled.sessionThreadKey);
+  assert.equal(record.threadKey, h.channelId, "a chat without threads: the form belongs to the conversation's own session");
+  assert.equal(h.cards[0].conversationId, h.channelId);
+  assert.equal((await h.connector.askQuestions(scheduled, QUESTIONS)).id, record.id, "the same run asking again is that card");
+  assert.equal(h.cards.length, 1);
+  // Never a synthetic session as a display address, and never another member.
+  assert.equal(await h.click(submit(record, { c0: "0", t2: "x" }), OTHER), QUESTION_OWNER_TEXT);
+
+  assert.match(await h.click(submit(record, { c0: "0", t2: "ship on Friday" })), /Answers submitted/);
+  await until(() => h.seen.length === 1, "the continuation turn");
+  assert.equal(h.seen[0].authorId, AUTHOR);
+  assert.equal(h.seen[0].threadKey, h.channelId, "the run re-checks the display session, then resumes the fire's own (gateway/run.js)");
+  assert.equal(h.seen[0].questionSubmissionId, record.id);
+  assert.equal(typeof h.seen[0].verifyQuestionAccess, "function", "access is re-checked once the run holds the fire's session");
+  await h.seen[0].verifyQuestionAccess();
+  assert.equal(submittedQuestionFor({ id: record.id }, { conversationId: h.channelId, authorId: AUTHOR, sessionKey: h.channelId })?.id, record.id);
+  assert.equal(submittedQuestionFor({ id: record.id }, { conversationId: h.channelId, authorId: OTHER, sessionKey: h.channelId }), null);
+
+  // A typed reply answers a schedule's form too, and continues that run.
+  const typed = (text: string, messageId: string = randomUUID()) => makeInbound({ platform: "msteams", conversationId: h.native, conversationName: "x", kind: "dm", threadKey: "", messageId,
+    userId: AUTHOR, userName: "Author", text, mentionsBot: true });
+  const second = await h.connector.askQuestions({ ...scheduled, sessionThreadKey: "sched-qf-1-1700000000001" }, { ...QUESTIONS, title: "Second" });
+  await h.ingest(typed("staging please", "sched-reply-1"));
+  assert.equal(getQuestion(second.id).status, "cancelled");
+  assert.equal(getQuestion(second.id).answeredInThread, true);
+  assert.equal(h.seen.length, 2);
+  assert.equal(h.seen[1].questionSubmissionId, second.id, "the reply resumes the scheduled run that asked");
+  assert.match(h.seen[1].text, REPLY_CONTEXT);
+  // That reply's re-run after a restart is still that run's continuation.
+  await withInboundAnswerScope({ namespace: "qf", eventId: "sched-reply-1", owner: "o", rerun: true }, () => h.ingest(typed("staging please", "sched-reply-1")));
+  assert.equal(h.seen[2].questionSubmissionId, second.id);
+  assert.match(h.seen[2].text, REPLY_CONTEXT);
+
+  // Two cards, one of them a schedule's: a typed reply cannot say which task it continues.
+  const third = await h.connector.askQuestions({ ...scheduled, sessionThreadKey: "sched-qf-1-1700000000002" }, { ...QUESTIONS, title: "Third" });
+  const fourth = await h.connector.askQuestions({ ...scheduled, sessionThreadKey: "sched-qf-2-1700000000003" }, { ...QUESTIONS, title: "Fourth" });
+  assert.deepEqual(await h.ingest(typed("production")), { command: true });
+  assert.equal(h.posted.at(-1).text, QUESTION_AMBIGUOUS_REPLY_TEXT);
+  assert.equal(getQuestion(third.id).status, "pending");
+  assert.equal(getQuestion(fourth.id).status, "pending");
+  assert.equal(h.seen.length, 3);
+  // Each card still continues its own run.
+  const result = await h.controls.onInvoke({ type: "invoke", name: "adaptiveCard/action", id: randomUUID(), replyToId: fourth.messageTs, from: { id: AUTHOR }, recipient: { id: h.connector.botId },
+    conversation: { id: h.native, conversationType: "personal" }, serviceUrl: SERVICE, value: { action: { type: "Action.Execute", verb: QUESTION_SUBMIT_ACTION, data: submit(fourth, { c0: "1", t2: "go" }) } } });
+  assert.match(JSON.stringify(result.body), /Answers submitted/);
+  await until(() => h.seen.length === 4, "the fourth card's continuation");
+  assert.equal(h.seen[3].questionSubmissionId, fourth.id);
+  assert.equal(getQuestion(third.id).status, "pending");
+});
+
+test("Google Chat: a scheduled run's form goes to the schedule's thread, or opens its own; Submit continues there, and Pub/Sub refuses it", async (t) => {
+  const h = await googleChat(t);
+  const fire = { ...h.context, sessionThreadKey: "sched-qf-9-1700000000000", sourceSudo: false };
+  // The schedule delivers into a thread: the card goes there.
+  const inThread = await h.connector.askQuestions({ ...fire, threadKey: h.thread }, QUESTIONS);
+  assert.equal(h.cards[0].threadKey, h.thread);
+  assert.equal(inThread.threadKey, h.thread);
+  assert.equal(inThread.sessionThreadKey, fire.sessionThreadKey);
+  await h.click(h.cards[0].card, QUESTION_SUBMIT_ACTION, { c0: ["1"], t2: ["go"] });
+  await until(() => h.seen.length === 2, "the continuation turn");
+  assert.equal(h.seen[1].authorId, ana.email);
+  assert.equal(h.seen[1].threadKey, h.thread);
+  assert.equal(h.seen[1].questionSubmissionId, inThread.id);
+  assert.equal(typeof h.seen[1].verifyQuestionAccess, "function");
+
+  // No thread of its own: the card is a new top-level message, and the thread Chat opens for it is the form's.
+  const opened = `${h.space}/threads/opened`;
+  const postCard = h.connector.postCard;
+  h.connector.postCard = async (payload: any) => ({ ...await postCard(payload), threadKey: payload.threadKey || opened });
+  const topLevel = await h.connector.askQuestions({ ...fire, threadKey: "", sessionThreadKey: "sched-qf-9-1700000000001" }, { ...QUESTIONS, title: "Top level" });
+  assert.equal(h.cards[1].threadKey, "", "posted at the top level of the space");
+  assert.equal(topLevel.threadKey, opened);
+  await h.click(h.cards[1].card, QUESTION_SUBMIT_ACTION, { c0: ["0"], t2: ["ok"] }, ana, topLevel.messageTs);
+  await until(() => h.seen.length === 3, "the second continuation");
+  assert.equal(h.seen[2].threadKey, opened, "the answer continues in the card's own thread");
+  assert.equal(h.seen[2].questionSubmissionId, topLevel.id);
+
+  // The one capability limit: over Pub/Sub no click is delivered, so a schedule's form is refused
+  // in words and one shown before the switch accepts nothing.
+  const waiting = await h.connector.askQuestions({ ...fire, threadKey: h.thread, sessionThreadKey: "sched-qf-9-1700000000002" }, { ...QUESTIONS, title: "Waiting" });
+  h.connector.capabilities = googleChatConnectionCapabilities(googleChatAdapter.capabilities, { connection: "pubsub", subscription: "projects/p/subscriptions/s" });
+  assert.equal(platformSupports("googlechat", "scheduledQuestionForms"), false);
+  await assert.rejects(h.connector.askQuestions({ ...fire, threadKey: h.thread, sessionThreadKey: "sched-qf-9-1700000000003" }, { ...QUESTIONS, title: "Refused" }), /unavailable on this connection/);
+  assert.equal(submittedQuestionFor({ id: inThread.id }, { conversationId: h.channelId, authorId: ana.email, sessionKey: h.thread }), null);
+  assert.deepEqual(retireQuestionFormsForReply({ conversationId: h.channelId, sessionKey: h.thread, authorId: ana.email, replyId: "r" }), { retired: [], context: "" });
+  assert.equal(getQuestion(waiting.id).status, "pending");
+});
+
+test("a schedule's display address is signed for the conversation's own chat system, never a synthetic session", () => {
+  const secret = "qf-capability-secret";
+  const base = { secret, slug: "s", authorId: AUTHOR, threadKey: "sched-1-1", origin: "schedule", engine: "claude" };
+  for (const [channelId, key] of [["teams:19:abc@thread.tacv2", "1700000000001"], ["teams:19:abc@thread.tacv2", "teams:19:abc@thread.tacv2"], ["teams:19:abc@thread.tacv2", ""],
+    ["gchat:spaces/AAA", "spaces/AAA/threads/t1"], ["gchat:spaces/AAA", "gchat:spaces/AAA"], ["C123", "1700000000.000100"]]) {
+    const verified = verifyGatewayCapability(mintGatewayCapability({ ...base, channelId, questionThreadKey: key }), { secret });
+    assert.equal(verified.ok, true, `${channelId} ${key}`);
+    assert.equal(verified.claims.questionThreadKey, key);
+  }
+  for (const [channelId, key] of [["teams:19:abc@thread.tacv2", "sched-1-1"], ["gchat:spaces/AAA", "spaces/BBB/threads/t1"], ["gchat:spaces/AAA", "1700000000.000100"], ["C123", "1700000000001"]]) {
+    assert.throws(() => mintGatewayCapability({ ...base, channelId, questionThreadKey: key }), /routing/, `${channelId} ${key}`);
+  }
+});
+
+// ── a restart between a turn asking a form and that turn ending ───────────────────────────────
+test("Teams: a reply's re-run after a restart does not retire the form its own interrupted run asked; only forms that predate the reply are closed", async (t) => {
+  let asking = true;
+  const h: any = await teams(t, { run: async (args: any) => {
+    if (asking) await h.connector.askQuestions(h.context, { ...QUESTIONS, title: "Asked by the interrupted run" });
+    return { content: `answer to ${args.text}`, engine: "claude" };
+  } });
+  const typed = (text: string, messageId: string) => makeInbound({ platform: "msteams", conversationId: h.native, conversationName: "x", kind: "dm", threadKey: "", messageId,
+    userId: AUTHOR, userName: "Author", text, mentionsBot: true });
+  asking = false;
+  const earlier = await h.connector.askQuestions(h.context, { ...QUESTIONS, title: "Earlier" });
+  // First pass: the reply closes the form that was up, then its run asks a new one (and the gateway restarts).
+  asking = true;
+  await h.ingest(typed("go with staging", "reply-restart"));
+  assert.equal(getQuestion(earlier.id).status, "cancelled");
+  assert.equal(getQuestion(earlier.id).answeredInThread, true);
+  const [asked] = listPendingQuestions({ channelId: h.channelId, threadKey: h.channelId, authorId: AUTHOR });
+  assert.equal(asked.title, "Asked by the interrupted run");
+  const settled = h.updated.length;
+
+  // The one re-run: the same message, marked by the durable intake.
+  asking = false;
+  await withInboundAnswerScope({ namespace: "qf", eventId: "reply-restart", owner: "o", rerun: true }, () => h.ingest(typed("go with staging", "reply-restart")));
+  const still = getQuestion(asked.id);
+  assert.equal(still.status, "pending", "nobody answered the form the interrupted run asked");
+  assert.notEqual(still.answeredInThread, true);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(h.updated.length, settled, "its card is not replaced with 'Continued with your reply in the thread'");
+  assert.equal(h.seen.length, 2);
+  assert.match(h.seen[1].text, REPLY_CONTEXT, "the re-run is told about the form its first pass closed");
+  assert.match(h.seen[1].text, /"title":"Earlier"/);
+  assert.doesNotMatch(h.seen[1].text, /Asked by the interrupted run/);
+  // The form is still answerable from its card, and a NEW typed reply answers it.
+  assert.match(await h.click(submit(asked, { c0: "1" })), /still open: 3/);
+  await h.ingest(typed("production then", "reply-after"));
+  assert.equal(getQuestion(asked.id).status, "cancelled");
+  assert.equal(getQuestion(asked.id).answeredInThread, true);
+});
+
+test("Google Chat: the same restart rule — a re-run retires nothing and reports only what its first pass closed", async (t) => {
+  const h = await googleChat(t);
+  const scope = { conversationId: h.channelId, sessionKey: h.thread, authorId: ana.email };
+  const earlier = await h.connector.askQuestions(h.context, QUESTIONS);
+  const first = retireQuestionFormsForReply({ ...scope, replyId: "gc-reply" });
+  assert.deepEqual(first.retired.map((item: any) => item.id), [earlier.id]);
+  const asked = await h.connector.askQuestions(h.context, { ...QUESTIONS, title: "Asked by the interrupted run" });
+  const rerun = retireQuestionFormsForReply({ ...scope, replyId: "gc-reply", rerun: true });
+  assert.deepEqual(rerun.retired, []);
+  assert.match(rerun.context, /"title":"Release plan"/);
+  assert.doesNotMatch(rerun.context, /Asked by the interrupted run/);
+  assert.equal(getQuestion(asked.id).status, "pending");
+  // A re-run of a message whose first pass closed nothing is an ordinary turn.
+  assert.deepEqual(retireQuestionFormsForReply({ ...scope, replyId: "gc-other", rerun: true }), { retired: [], context: "" });
+  assert.equal(getQuestion(asked.id).status, "pending");
 });

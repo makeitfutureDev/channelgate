@@ -22097,8 +22097,8 @@ recording engine: a required question left open returns the form with the reason
 draft, a value the definition does not offer never reaches the record, Submit closes the request,
 queues the durable event `question:<id>` in the form's session and runs one turn authored by the
 requester with `questionSubmissionId` and the formatted answers, and a later click on the settled
-card continues nothing. Refusals: another member, an organization admin, an identity or another
-conversation's request named in the card data, a forged id, a different card message (Google
+card continues nothing. Refusals: another member, an organization admin who is not in the
+conversation, an identity or another conversation's request named in the card data, a forged id, a different card message (Google
 Chat), a requester who left the conversation, an unreadable roster, a revoked approval. Closing:
 Cancel, a session stop, a card that could not be posted, and a continuation naming a request that
 was never submitted (`question-mismatch`). An intake that throws leaves the request pending.
@@ -22121,9 +22121,36 @@ continuation, call no diagnosis hook, while a failed typed reply (its form alrea
 a failed continuation each call it once. Teams also submits the largest allowed form
 (20 written answers of 2,000 three-byte characters) while a 21 KB payload of another card is
 still refused.
+Answering on someone's behalf (0.7.3), on each transport: an organization admin who is a member
+submits another member's form — an incomplete Submit saves a draft and answers the admin only,
+the record keeps `answeredBy`, the settled card reads "Answers submitted by Admin (organization
+admin) on behalf of Author", exactly one turn runs **authored by the requester** whose text ends
+with the "Note: these answers were submitted by … on behalf of …" line, and `question_admin_action`
+events record `save`/`submit`/`cancel` with the chat system; refused, with the card untouched:
+another member (Slack's sentence, privately), card data claiming admin rank, an admin demoted
+before the click, an admin who is not a member, and any admin when the requester has lost access.
+The requester's own answers carry no label and write no admin event.
+Forms from scheduled runs (0.7.3): on Teams a schedule's form asked without a thread belongs to
+the chat's own session, the same run asking again reuses the card, Submit queues one turn as the
+creator carrying `questionSubmissionId` and an access re-check, a typed reply closes the single
+pending scheduled form and continues that run (also on its re-run after a restart), and with two
+cards up the reply is refused with Slack's sentence and both stay pending; on Google Chat the
+card goes into the schedule's thread, or opens its own thread when there is none, and Submit
+continues there; over Pub/Sub the capability is off, a new form is refused and an old one is
+neither run nor retired. `test/scheduled-questions.test.js` runs the real orchestrator for a
+Teams channel thread, a Teams chat and a Google Chat thread: the continuation resumes the fire's
+engine session (`-r <session>`), creates no session for the display thread, and is refused for
+another author or session. `test/own-post-replies.test.js` asserts that a Teams schedule's run
+is given its announcement thread as the form's display address, and the capability test that the
+signed address is "" or a thread of that conversation on each chat system, never a synthetic key.
+Restart (0.7.3): a reply closes the form that was up, its run asks a new form, and the reply's
+re-run (marked by the durable intake) leaves that new form pending with its card untouched, is
+told only about the form its first pass closed, and a later reply or Submit still answers it;
+the same rule is asserted for Google Chat ids.
 Registration: the tool appears for Slack, Teams and Google Chat over the HTTP endpoint in a
-person's foreground turn in a real thread, and not for another origin, an untrusted principal, a
-synthetic thread key, a Teams schedule, or Google Chat over Pub/Sub; its
+person's foreground turn in a real thread and in a scheduled run with a signed display address,
+and not for another origin, an untrusted principal, a synthetic thread key, a schedule without
+a signed address, or Google Chat over Pub/Sub; its
 description names no chat system. The second file asserts that the questions page and its
 SKILL.md paragraph ship by capability in each chat system's words and that Slack's text is
 unchanged. Slack's own behaviour stays covered, unchanged, by `test/questions.test.js`,
@@ -22145,11 +22172,22 @@ chat; the private Google Chat QA space on the HTTP endpoint connection.
   choices. Fill everything and submit. Pass: the card is replaced by "Answers submitted" with the
   answers and no buttons; exactly one new turn runs in the same thread, authored by the sender,
   and the draft uses the exact answers.
-- [ ] QF-TEAMS-03 (Claude and Codex). New thread, same request sent by Apps. As another member,
-  and then as Contact (admin), press *Submit answers* and *Cancel*. Pass: each sees "Only the
-  person these questions were asked of can answer them."; the card keeps its buttons; nothing
-  runs. As Apps press *Cancel*. Pass: "Questions cancelled", no buttons, nothing runs; a later
-  message in the thread is answered normally.
+- [ ] QF-TEAMS-03 (Claude and Codex). New thread, same request sent by Apps. As another member who
+  is not an organization admin press *Submit answers* and *Cancel*. Pass: that member sees "Only
+  the person who requested these questions or an organization admin can answer them."; the card
+  keeps its buttons; nothing runs. As Apps press *Cancel*. Pass: "Questions cancelled", no
+  buttons, nothing runs; a later message in the thread is answered normally.
+- [ ] QF-TEAMS-11 (Claude and Codex; not yet executed). New thread of the Teams QA channel, the
+  request of QF-TEAMS-01 sent by Apps (not an admin). As Contact (organization admin, a member of
+  the channel) fill in the card and press *Submit answers*. Pass: the card is replaced by
+  "Answers submitted by <Contact's name> (organization admin) on behalf of <Apps' name>" with the
+  answers; exactly one turn runs in the thread and Audit shows it authored by Apps, not Contact;
+  the draft uses Contact's answers; Activity shows `question_admin_action` rows (`save`,
+  `submit`) by Contact for that request. Repeat in a new thread and let Contact press *Cancel*:
+  the card reads "Questions cancelled by <Contact> (organization admin) on behalf of <Apps>" and
+  nothing runs. Then remove Contact from the channel (or use an admin who is not a member) and
+  repeat: that admin sees "Only current conversation members can answer these questions." and
+  the card is unchanged.
 - [ ] QF-TEAMS-04 (Claude and Codex). New thread, same request; with the card waiting restart the
   gateway, then submit. Pass: the continuation runs once. New thread, same request; send `/stop`
   in that thread, then press *Submit answers*. Pass: the card shows "Questions cancelled" and
@@ -22177,9 +22215,24 @@ chat; the private Google Chat QA space on the HTTP endpoint connection.
 - [ ] QF-TEAMS-05 (Claude and Codex). In the QA bot's personal Teams chat send the request of
   QF-TEAMS-01 without a mention. Pass: the card appears in the chat; submitting continues in the
   same session (the draft refers to the earlier request).
-- [ ] QF-TEAMS-06 (Claude and Codex). In the Teams QA channel create a one-time schedule "in two
-  minutes, ask me with a form which report I want". Pass: the scheduled run posts its question as
-  ordinary text and no form (schedules have no `ask_questions` on Teams).
+- [ ] QF-TEAMS-06 (Claude and Codex; not yet executed). In the Teams QA channel create a one-time
+  schedule "in two minutes, ask me with a form which report I want (Sales or Support), then write
+  that report's outline". Pass: under the schedule's "Running" announcement a card appears
+  addressed to the schedule's creator; nothing more runs until it is answered. Submit as the
+  creator. Pass: "Answers submitted", one turn runs in that thread as the creator, the outline
+  matches the chosen report, and Audit's `run_config` for that turn shows the scheduled fire's
+  session key (`sched-…`) with `isNewSession: false`. Repeat with the schedule's delivery set to
+  *Channel* (no announcement): the card is a new top-level post and the answer continues under
+  it. Repeat in the QA bot's personal chat: the card appears in the chat and a typed reply
+  ("Sales") instead of the card continues the same run and replaces the card with "Continued
+  with your reply in the thread".
+- [ ] QF-TEAMS-12 (Claude and Codex; not yet executed). In the QA bot's personal Teams chat ask
+  `before answering, ask me with a form which colour I prefer, then tell me a fact about it` and,
+  with the engine still running after the card appeared (use a request that keeps working, e.g.
+  append "and then count slowly to 200 with a shell sleep between numbers"), restart the gateway.
+  Pass: the chat says the request was interrupted and is picked up again; the card that the
+  interrupted run posted keeps its inputs and buttons and is NOT replaced by "Continued with your
+  reply in the thread"; submitting it afterwards continues once.
 - [ ] QF-GCHAT-01 (Claude and Codex). In a new thread of the Google Chat QA space (HTTP endpoint
   connection) send the request of QF-TEAMS-01 with a mention. Pass: one card in that thread with
   radio buttons, check boxes, a text input, *Submit answers* and *Cancel*; no draft yet.
@@ -22188,16 +22241,27 @@ chat; the private Google Chat QA space on the HTTP endpoint connection.
   the card is replaced by "Answers submitted" with the answers; one new turn runs in the thread
   as the sender and the draft uses the exact answers. Press the old card again where the client
   still shows it: nothing runs.
-- [ ] QF-GCHAT-03 (Claude and Codex). New thread, same request by Apps; as another member press
-  *Submit answers*. Pass: only that member sees "Only the person these questions were asked of
-  can answer them."; the card is unchanged; nothing runs.
+- [ ] QF-GCHAT-03 (Claude and Codex). New thread, same request by Apps; as another member who is
+  not an organization admin press *Submit answers*. Pass: only that member sees "Only the person
+  who requested these questions or an organization admin can answer them."; the card is
+  unchanged; nothing runs.
+- [ ] QF-GCHAT-06 (Claude and Codex; not yet executed). Repeat QF-TEAMS-11 in the Google Chat QA
+  space (HTTP endpoint connection) with an organization admin who is a member of the space.
+  Pass: the same card texts and the same single turn authored by the requester; a refusal is a
+  message only the clicker sees.
+- [ ] QF-GCHAT-07 (Claude and Codex; not yet executed). Repeat QF-TEAMS-06 in a thread of the
+  Google Chat QA space and with *Channel* delivery, and QF-TEAMS-12 in the QA bot's direct
+  message. Pass: the same outcomes; with *Channel* delivery the card opens its own thread and the
+  answer continues there.
 - [ ] QF-GCHAT-05 (Claude and Codex). Repeat QF-TEAMS-07, QF-TEAMS-08 and QF-TEAMS-10 in new
   threads of the Google Chat QA space. Pass: the same outcomes; the retired or stopped card is replaced for
   everyone in the thread.
 - [ ] QF-GCHAT-04 (Claude and Codex). Switch the Google Chat connection to Pub/Sub and send the
   request of QF-TEAMS-01 in a new thread. Pass: the agent asks its questions as ordinary text;
-  no card; the channel's `gateway-usage` skill has no `references/questions.md`. Switch back to
-  the HTTP endpoint afterwards.
+  no card; the channel's `gateway-usage` skill has no `references/questions.md`. Also let the
+  schedule of QF-TEAMS-06 fire there: it asks in plain text too. This is the one recorded
+  capability limit (Google delivers no button clicks over Pub/Sub). Switch back to the HTTP
+  endpoint afterwards.
 - [ ] QF-SLACK-01 (Claude and Codex). Re-run `QST-01` and `QST-03` in the Slack fixtures. Pass:
   unchanged cards, modal and continuation.
 

@@ -70,8 +70,8 @@ export const CAPABILITY_SPEC = Object.freeze({
   // connection; the tool and its manual page exist only where this is true.
   questionForms: { default: false },
   // A scheduled run may ask its creator too: the form is shown in the schedule's delivery thread
-  // and the answers resume that run's own session. Slack only today; elsewhere a form belongs to
-  // a turn a person started in the thread.
+  // (or, without one, in the conversation) and the answers resume that run's own session. It
+  // follows `questionForms`, so on Google Chat it is live only over the HTTP endpoint connection.
   scheduledQuestionForms: { default: false },
 
   // ── Native artifacts (these gate MCP tool registration) ───────────────────
@@ -284,6 +284,7 @@ export function effectiveCapabilities(adapter) {
   // The same consistency rules as the descriptor: no dialogs and no forms without buttons.
   if (out.modals && !out.buttons) out.modals = false;
   if (out.questionForms && !out.buttons) out.questionForms = false;
+  if (out.scheduledQuestionForms && !out.questionForms) out.scheduledQuestionForms = false;
   return Object.freeze(out);
 }
 
@@ -297,6 +298,7 @@ export function narrowCapabilities(capabilities, confirmed = {}, keys = []) {
   }
   if (out.modals && !out.buttons) out.modals = false;
   if (out.questionForms && !out.buttons) out.questionForms = false;
+  if (out.scheduledQuestionForms && !out.questionForms) out.scheduledQuestionForms = false;
   return Object.freeze(out);
 }
 

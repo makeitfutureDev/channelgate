@@ -60,6 +60,13 @@ export function questionNoticeChatCard(notice: UiNotice) {
   return chatCard(notice.title, [chatText(notice.text)]);
 }
 
+// The requester as a Chat message sender, from the gateway's own record of them.
+function requesterSender(authorId: string, requester: Json | null): Json | null {
+  const email = /^[^@\s]+@[^@\s]+$/.test(authorId) ? authorId : "";
+  const name = [authorId, requester?.googleChatUserName].find((value) => /^users\/[A-Za-z0-9_-]+$/.test(String(value || ""))) || "";
+  return email || name ? { name, email, displayName: String(requester?.name || email || name) } : null;
+}
+
 // Chat hands every input back as a list of strings under its name (`formInputs`).
 export function googleChatQuestionSubmission(form: UiForm, formInputs: Json | null | undefined): UiRawSubmission {
   const out: UiRawSubmission = {};
@@ -96,11 +103,15 @@ export function createGoogleChatQuestionControls({ connector, log = console }: {
   // `event` is the verified, normalized click (controls.onCard has already checked its space,
   // message and thread names); `action` and `data` its parsed card values.
   async function onAction(event: CardEvent, { action, data }: { action: string; data: Record<string, unknown> }) {
-    // The answers become the clicker's own message in the form's session. The shared decision has
-    // already established that the clicker is the requester, so Google's verified `user` and
-    // `space` are that message's sender and conversation.
-    const accept: AcceptQuestionContinuation = ({ record, text }) => {
-      const thread = native(record.threadKey), space = event.raw?.space || {}, user = event.raw?.user || {};
+    // The answers become the REQUESTER's message in the form's session. When the requester clicked,
+    // Google's verified `user` is that message's sender; when an organization admin answered on
+    // their behalf (the shared decision admitted them), the sender is the requester as the
+    // gateway knows them — their e-mail or resource name, which is the record's own author id.
+    const accept: AcceptQuestionContinuation = ({ record, text, onBehalf, requester }) => {
+      const thread = native(record.threadKey), space = event.raw?.space || {};
+      const user = onBehalf ? requesterSender(record.authorId, requester) : event.raw?.user || {};
+      // Someone the gateway knows only by a synthetic id has no sender Google would name.
+      if (!user) throw new Error("the requester cannot be named as this message's sender");
       return connector.continueWithAnswers!({ id: record.id, sessionKey: record.threadKey, threadKey: thread, event: { type: "message",
         space: { name: event.rawConversationId, displayName: String(space.displayName || ""), spaceType: String(space.spaceType || space.type || "") },
         message: { name: record.messageTs || event.messageId, text, argumentText: text, ...(thread ? { thread: { name: thread } } : {}), threadReply: Boolean(thread),

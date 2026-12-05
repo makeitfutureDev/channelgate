@@ -61,6 +61,8 @@ export const teamsAdapter = validatePlatformAdapter({
     modals: true, // settings use native Adaptive Card task-module dialogs
     // `ask_questions`: one Adaptive Card with the form's inputs (msteams/question-controls.ts).
     questionForms: true,
+    // A scheduled run asks its creator with the same card, in the schedule's thread or chat.
+    scheduledQuestionForms: true,
     nativeTables: false,
     nativeCharts: false,
     lists: false,

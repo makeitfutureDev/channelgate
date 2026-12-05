@@ -17,7 +17,7 @@ const { setUser, upsertChannelEntry, saveChannelMeta } = await import("../src/co
 const { saveSettings } = await import("../src/config/settings.js");
 const { runMessage } = await import("../src/gateway/run.js");
 const { getSession, getSessionMap } = await import("../src/gateway/sessions.js");
-const { createQuestion, saveQuestionAnswers, bindQuestionMessage, acceptQuestionSubmission, getQuestion } = await import("../src/gateway/questions.js");
+const { createQuestion, saveQuestionAnswers, bindQuestionMessage, acceptQuestionSubmission, acceptQuestionAnswers, getQuestion } = await import("../src/gateway/questions.js");
 const { postQuestions } = await import("../src/slack/questions.js");
 const { clearActiveRun } = await import("../src/gateway/active-runs.js");
 const { readEvents } = await import("../src/util/logger.js");
@@ -93,6 +93,45 @@ for (const engine of ["claude", "codex"]) {
     const last = spawned.at(-1).args;
     if (engine === "claude") assert.equal(last[last.indexOf("-r") + 1], source.sessionId);
     else assert.equal(last[last.indexOf("resume") + 1], source.sessionId);
+  });
+}
+
+// The session rule is the core's: a schedule's form on Teams or Google Chat resumes the fire the
+// same way, from a continuation that arrives as a person's turn in that chat system.
+for (const [platform, origin, channelId, displayKey] of [
+  ["msteams", "msteams_foreground", "teams:19:schedq@thread.tacv2", "1700000000001"],
+  ["msteams", "msteams_foreground", "teams:19:schedqchat@unq.gbl.spaces", "teams:19:schedqchat@unq.gbl.spaces"],
+  ["googlechat", "googlechat_foreground", "gchat:spaces/SCHEDQ", "spaces/SCHEDQ/threads/t1"],
+]) {
+  test(`${platform} (${displayKey === channelId ? "no thread" : "thread"}): a submitted scheduled form resumes the fire's own session, never the display session's`, async () => {
+    const authorId = `sched-q-${platform}-${++sequence}`;
+    saveSettings({ engine: "claude", engineEnabled: { claude: true, codex: true }, engineFallback: false,
+      agentMemory: false, memoryReviewEvery: 0, composioMode: "personal", containerFullAccessHome: false });
+    await setUser(authorId, { name: "Scheduled question user", approved: true });
+    const entry = await upsertChannelEntry(channelId, { name: `scheduled-questions-${sequence}`, type: "channel", platform });
+    await saveChannelMeta(entry.slug, { channelId, name: entry.name, type: "channel", platform, template: "custom", engine: "claude",
+      allowedMcps: [], cleanMode: false, allowNetwork: false, allowBash: true, access: "approved", adminMode: false });
+    const backend = await useFakeRuntime(createFakeRuntimeBackend());
+    const context = { channelId, authorId, slug: entry.slug, threadKey: displayKey, sessionThreadKey: `sched-${platform}-${sequence}-fire` };
+    const source = await runMessage({ channelId, authorId, threadKey: context.sessionThreadKey, questionThreadKey: displayKey === channelId ? "" : displayKey,
+      origin: "schedule", text: "Prepare the scheduled task and request its access decision.", preferCold: true });
+    assert.equal(source.isNew, true);
+    const created = createQuestion({ ...context, sourceSudo: false }, input());
+    const answered = saveQuestionAnswers(bindQuestionMessage(created.id, "card-1").id, created.revision, { access: { values: ["team"] } });
+    assert.equal(answered.threadKey, displayKey);
+    assert.ok(acceptQuestionAnswers(answered.id, answered.revision, () => ({ accepted: true })));
+    let accessChecks = 0;
+    const continuation = await runMessage({ channelId, authorId, threadKey: displayKey, questionSubmissionId: created.id, origin,
+      text: "The requesting user submitted Team only. Continue the scheduled task.", preferCold: true, verifyQuestionAccess: async () => { accessChecks++; } });
+    assert.equal(accessChecks, 1);
+    assert.equal(continuation.isNew, false);
+    assert.equal(continuation.sessionId, source.sessionId);
+    assert.deepEqual(Object.keys(await getSessionMap(entry.slug)), [context.sessionThreadKey]);
+    const last = backend.calls.spawn.at(-1).args;
+    assert.equal(last[last.indexOf("-r") + 1], source.sessionId);
+    // Someone else, or another session, cannot use the saved form.
+    await assert.rejects(runMessage({ channelId, authorId: "someone-else", threadKey: displayKey, questionSubmissionId: created.id, origin, text: "x" }), /identity mismatch/);
+    await assert.rejects(runMessage({ channelId, authorId, threadKey: "another-session", questionSubmissionId: created.id, origin, text: "x" }), /identity mismatch/);
   });
 }
 

@@ -15,7 +15,7 @@ import type { QuestionRecord } from "../../gateway/question-form.ts";
 import type { UiField, UiForm, UiNotice, UiRawSubmission } from "../ui-intent.ts";
 import { makeInbound } from "../inbound.js";
 import { rememberReplySession } from "../reply-sessions.js";
-import { getChannelEntry, getUser } from "../../config/store.js";
+import { getChannelEntry } from "../../config/store.js";
 
 interface Interaction { action: string; data: Record<string, unknown>; actorId: string; conversationId: string; nativeConversationId?: string; serviceUrl?: string; responseMessageId?: string }
 type Respond = (card: unknown) => unknown;
@@ -82,6 +82,7 @@ export function createTeamsQuestionControls({ connector, log = console }: { conn
     platform: connector.platform,
     connector,
     available,
+    // A schedule's form without a thread has no session yet: the card goes to the conversation.
     show: (record, form) => connector.postCard!({ conversationId: record.channelId, threadKey: record.threadKey, card: questionFormCard(form), text: form.title }),
     settle: async (record, notice) => {
       if (!record.messageTs || typeof connector.updateCard !== "function") return;
@@ -96,17 +97,18 @@ export function createTeamsQuestionControls({ connector, log = console }: { conn
     (error) => log.warn?.(`[msteams] question card could not be updated: ${(error as Error)?.message || error}`));
 
   async function onAction(interaction: Interaction, { respond }: { respond: Respond }) {
-    // The continuation is the requester's own message: their name and the conversation's kind are
+    // The continuation is the REQUESTER's message, whoever clicked Submit (the shared decision
+    // admits the requester or an organization admin on their behalf). The conversation's kind is
     // read here, before the synchronous step that closes the form and queues it.
-    const [user, entry] = interaction.action === QUESTION_CANCEL_ACTION ? [null, null]
-      : await Promise.all([getUser(interaction.actorId).catch(() => null), getChannelEntry(interaction.conversationId).catch(() => null)]) as [{ name?: string } | null, { name?: string; type?: string } | null];
-    const accept: AcceptQuestionContinuation = ({ record, text }) => {
+    const entry = interaction.action === QUESTION_CANCEL_ACTION ? null
+      : await getChannelEntry(interaction.conversationId).catch(() => null) as { name?: string; type?: string } | null;
+    const accept: AcceptQuestionContinuation = ({ record, text, requester }) => {
       const thread = connector.threadFor?.(record.threadKey) || "";
       const messageId = `question-${record.id}`;
       const inbound = (makeInbound as (message: Record<string, unknown>) => unknown)({
         platform: "msteams", conversationId: interaction.nativeConversationId, conversationName: entry?.name || "",
         kind: STORE_KIND[String(entry?.type || "")] || "channel", threadKey: thread, messageId,
-        userId: record.authorId, userName: user?.name || "", text,
+        userId: record.authorId, userName: String(requester?.name || ""), text,
         // Submitting the bot's own form addresses the bot: that is the mention.
         mentionsBot: true, attachments: [], raw: { questionForm: record.id },
       });

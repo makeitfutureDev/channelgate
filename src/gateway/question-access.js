@@ -2,6 +2,7 @@ import { getChannelEntry, getChannelMeta, isAdmin, isApproved } from "../config/
 import { isAuthorized } from "./modes.js";
 import { platformOr, platformSupports } from "../platforms/registry.js";
 import { listConversationMemberIds } from "../slack/members.js";
+import { logEvent } from "../util/logger.js";
 
 // Rechecked on opening, saving, submitting, queue promotion and restart recovery. A verified
 // interaction proves who clicked, but an old card does not prove current conversation access.
@@ -37,4 +38,32 @@ export async function assertQuestionAccess(record, client, { timeoutMs = 0 } = {
   const members = await listConversationMemberIds(client, record.channelId);
   if (!members.includes(record.authorId)) throw new Error("Only current conversation members can answer these questions.");
   return meta;
+}
+
+// Who may answer a form, on every chat system: the person it was asked of, or an organization
+// admin answering on their behalf. A click or a submitted view proves who acted; this decides
+// whether that person may, from their CURRENT role — never from what a card carries.
+export const QUESTION_RESPONDER_TEXT = "Only the person who requested these questions or an organization admin can answer them.";
+
+export async function mayAnswerQuestion(record, responderId) {
+  return Boolean(record?.authorId && responderId) && (record.authorId === responderId || await isAdmin(responderId));
+}
+
+// An admin can operate another member's form, but cannot reuse a stale card or modal after leaving
+// the conversation or losing rank: the admin passes the same conversation check as the requester
+// (the gateway admits them under the conversation's access policy, and they are a member of it
+// right now). The requester must also remain eligible, because the answers continue as THEIR turn.
+export async function assertQuestionResponderAccess(record, responderId, client, { timeoutMs = 0 } = {}) {
+  await Promise.all([
+    assertQuestionAccess(record, client, { timeoutMs }),
+    ...(responderId !== record.authorId ? [assertQuestionAccess({ ...record, authorId: responderId }, client, { timeoutMs })] : []),
+  ]);
+  if (responderId !== record.authorId && !await isAdmin(responderId)) throw new Error(QUESTION_RESPONDER_TEXT);
+}
+
+// Every step an admin takes on someone else's form is recorded; the requester's own are not.
+export function auditQuestionAdminAction(record, responderId, action, extra = {}) {
+  if (responderId === record.authorId) return;
+  return logEvent("question_admin_action", { channel: record.channelId, slug: record.slug,
+    author: responderId, requesterId: record.authorId, questionId: record.id, action, ...extra });
 }

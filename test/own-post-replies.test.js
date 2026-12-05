@@ -111,10 +111,11 @@ test("a reply under a Teams schedule result continues that fire's session for it
   try {
     await ingest(channelMessage(nativeId, { threadKey: "7000", messageId: "7000", mentionsBot: true, userId: "29:op-owner", text: "set it up" }));
     const entry = await getChannelEntry(`teams:${nativeId}`);
-    let fireKey = "";
+    let fireKey = "", questionThreadKey;
     const sched = schedules.addSchedule({ channelId: `teams:${nativeId}`, slug: entry.slug, createdBy: "29:op-owner", prompt: "report", once: true, runAt: new Date().toISOString() });
     await scheduler.runSchedule(sched, { runner: async (args) => {
       fireKey = args.threadKey;
+      questionThreadKey = args.questionThreadKey;
       await saveSession(entry.slug, args.threadKey, "engine-session-of-the-fire", "claude");
       return { engine: "claude", content: "nightly totals: 42" };
     } });
@@ -125,6 +126,8 @@ test("a reply under a Teams schedule result continues that fire's session for it
     assert.equal(result.session, fireKey);
     assert.equal(result.owner, "29:op-owner");
     const root = result.thread;
+    // A question form this run asked would be shown in that same announcement thread.
+    assert.equal(questionThreadKey, root);
     assert.equal(list.find(item => item.id === root)?.session, fireKey, "the announcement roots the same session");
 
     // Someone else answering under it starts the thread's own session (no access to the run's history).
