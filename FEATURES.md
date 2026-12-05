@@ -128,13 +128,13 @@ and its approved-harness lock are declared once in the settings layer
 (`src/gateway/settings/posture.ts`, `access.ts`, `policy.ts`) and every door writes them through
 it: Slack's Settings page, its typed commands and its member rows, the Microsoft Teams and Google
 Chat General card and `/settings`, and the agent's tools. The same on Slack, Microsoft Teams and
-Google Chat, with Claude Code and with Codex (no harness starts for a settings change). **Not yet
-moved:** the admin dashboard still writes these settings (mode and profile presets, Auto, Lean,
-network, access and the approved harnesses) through its own audited PUT routes
-(`src/web/routes/channels.js`, `PROFILE_FLAGS` in `public/app.js`), as before this change; only an
-organization admin's session reaches them, so the authority is the same, but they skip the
-layer's in-transaction re-check. The Activity page reaches these settings through its settings API
-only: its thread Settings panel still shows the runtime settings alone.
+Google Chat, with Claude Code and with Codex (no harness starts for a settings change). The admin
+dashboard's conversation editor writes the mode (and the legacy presets), Auto, Lean, the network
+switch, skill model swap and the approved harnesses through the layer too (since 2026-12-06, see
+below); its access settings (who may use and manage a conversation, the named lists) are still
+written by its own audited route, inside the membership lock. The Activity page reaches these
+settings through its settings API only: its thread Settings panel still shows the runtime
+settings alone.
 
 - **A shared conversation's mode, Auto, Lean and network are an organization admin's.** On every
   door of every chat system. A channel manager no longer changes them (Slack's Agent page and the
@@ -185,13 +185,36 @@ only: its thread Settings panel still shows the runtime settings alone.
   one log line counts the conversations changed, and each changed conversation has a
   `channel_meta_changed` event (source `guest-list-cleanup`, actor `gateway`) naming the lists
   before and after, so a removal can be undone by hand.
+- **The admin dashboard is a door of the layer for posture and the harness lock** (2026-12-06,
+  `src/web/admin-posture-door.ts`). The conversation editor's save (PUT
+  `/api/channels/:channelId/meta` and `/api/dms/:channelId`) hands the mode, Auto, Lean, network,
+  skill model swap and approved-harness keys to the layer on behalf of the signed-in admin session
+  (the console, whose authority every rule admits) and folds what the layer prepares into its own
+  one audited write: the same request and response shape, the same `channel_meta_changed` row
+  (actor `admin:<account>` or `admin-ui`, source `admin-ui`), now naming every flag the mode moved.
+  What an admin sees change: the stored flags are always one coherent set, as on every other door
+  (turning Admin on also turns shell access on; Auto on in Read-only selects Worker; Read-only
+  clears Auto), and the stored mode name follows them; a direct message's own mode is saved by
+  name as a channel's is, and a legacy preset (`auto`, `full`, `lean`) sent for a direct message is
+  honoured instead of ignored. The page now sends the mode by name; its flag table is a preview
+  only. The session is judged again at the write: a session whose person is no longer an
+  organization admin (a channel manager now, say) or that was signed out is refused with 403 and
+  "Your admin session has ended, or its account is no longer an organization admin's. Sign in
+  again; nothing was changed." — nothing is written. The same check now covers the editor's
+  runtime keys. Engine-independent: no harness starts for a save.
+- **Every access write runs inside the conversation's membership lock** (2026-12-06,
+  `src/platforms/membership-lock.ts`): the Microsoft Teams and Google Chat card (one access field,
+  and the Teams settings window's *Apply to channel* when it changes access), the Activity page's
+  settings API (a change naming any access setting), the admin editor's save (any of `access`,
+  `manageAccess`, `managers`, `allowedUsers`), as Slack's form already did. A write that waits for
+  another membership change lands after it, against the roster that change left; nothing else is
+  visible to people. Engine-independent.
 - **Not built, owner decision owed (no approved limit):** Lean for one thread through the settings
   layer (`posture.lean` at thread scope with the lane reset, `/lean on|off` for this thread,
   `src/gateway/clean-directive.ts`), so `/clean` stays Slack's own directive and is not offered on
   Microsoft Teams or Google Chat; the Activity page's controls for posture and access (the API
-  serves them, the panel does not show them); the membership lock on the Activity page's and the
-  Teams/Google Chat card's access writes (Slack's form and the admin dashboard take it); the admin
-  dashboard's posture, access and harness-lock writes through the layer (above).
+  serves them, the panel does not show them); the admin dashboard's access writes through the
+  layer (above).
   → TEST-PLAN: Mode, Auto, Lean, network, access and the approved-harness lock through the settings layer.
 
 ## One list of selected catalog connections per conversation (0.7.1, 2026-12-05)

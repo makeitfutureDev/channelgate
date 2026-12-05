@@ -146,8 +146,16 @@ users it admits whatever the setting.
   sqlite3 ~/.channelgate/gateway.db "SELECT m.slug, j.value AS person FROM channel_meta m, json_each(m.data,'$.allowedUsers') j LEFT JOIN users u ON u.user_id = j.value WHERE u.user_id IS NULL OR (COALESCE(json_extract(u.data,'$.approved'),0)=0 AND COALESCE(json_extract(u.data,'$.isAdmin'),0)=0);"
   ```
 
-  Approve the ones who should keep working on the Users page; leave the rest. The lists
-  themselves are not edited by the upgrade, so an approved person stays a named member.
+  Approve the ones who should keep working on the Users page BEFORE upgrading; leave the rest.
+  The first start of the upgraded gateway cleans the lists once (`src/gateway/guest-list-cleanup.ts`,
+  flagged `guest_list_cleanup_v1` in `_meta`): it removes from every conversation's named members
+  (`allowedUsers`) and named managers (`managers`) the people who are neither an organization admin
+  nor an approved user at that moment, and writes one `channel_meta_changed` event per conversation
+  it changed (source `guest-list-cleanup`, actor `gateway`, naming the lists). Nothing else is
+  touched: not the excluded members, not the pending access requests, not the access or manage
+  policy, and a conversation with nobody to remove is not written. So a person approved before the
+  upgrade stays a named member; one approved after it must be named again on the conversation's
+  Access page. The second query above therefore finds nobody once the upgraded gateway has started.
 
 ## Dashboard users, passkeys and recovery
 

@@ -357,8 +357,10 @@ function modeLabelOf(m = {}) {
   return base + network;
 }
 
-// Base mode flags mirror src/gateway/modes.js. Auto and Lean are separate options.
-const PROFILE_FLAGS = {
+// What each mode stores (src/gateway/modes.js), for the editor's live preview only: a save sends
+// the mode by name (`profile`) and the server's settings layer writes the flags. Auto and Lean
+// are separate options.
+const MODE_PREVIEW_FLAGS = {
   read: { adminMode: false, allowBash: false },
   worker: { adminMode: false, allowBash: true },
   admin: { adminMode: true, allowBash: true },
@@ -2314,8 +2316,8 @@ function renderChannelDetail(ch) {
       const mark = c.querySelector(".box-mark");
       if (mark) mark.textContent = c.dataset.cap === p ? "☑" : "□";
     }
-    if (PROFILE_FLAGS[p]) {
-      const f = PROFILE_FLAGS[p];
+    if (MODE_PREVIEW_FLAGS[p]) {
+      const f = MODE_PREVIEW_FLAGS[p];
       flagEls.adminMode.checked = f.adminMode;
       flagEls.allowBash.checked = f.allowBash;
       if (p === "read") flagEls.autoMode.checked = false;
@@ -2699,11 +2701,10 @@ function renderChannelDetail(ch) {
             ...(!templateSelect.value || SKILL_TEMPLATES.some((t) => t.slug === templateSelect.value)
               ? { skillTemplate: templateSelect.value } : {}),
           } : {}),
+          // The mode by name; the server writes its flags (src/web/admin-posture-door.ts).
           profile: card.querySelector(".ch-profile").value,
           access: card.querySelector(".ch-access").value,
           ...(manageSel.value !== savedManageAccess ? { manageAccess: manageSel.value } : {}),
-          adminMode: card.querySelector(".ch-admin").checked,
-          allowBash: card.querySelector(".ch-bash").checked,
           allowNetwork: card.querySelector(".ch-network").checked,
           autoMode: card.querySelector(".ch-auto").checked,
           cleanMode: card.querySelector(".ch-clean").checked,
@@ -3014,8 +3015,8 @@ function buildConfigEditor(cfg = {}, { storesPool = false, channelId = "" } = {}
       const mark = c.querySelector(".box-mark");
       if (mark) mark.textContent = c.dataset.cap === p ? "☑" : "□";
     }
-    if (PROFILE_FLAGS[p]) {
-      const f = PROFILE_FLAGS[p];
+    if (MODE_PREVIEW_FLAGS[p]) {
+      const f = MODE_PREVIEW_FLAGS[p];
       flags.adminMode.checked = f.adminMode;
       flags.allowBash.checked = f.allowBash;
       if (p === "read") flags.autoMode.checked = false;
@@ -3149,6 +3150,11 @@ async function renderConversationTemplate(id) {
 }
 
 // ── DM detail (1:1 with a person) ─────────────────────────────────────────────────
+// The editor's values with the two mode flags replaced by the mode they pick.
+function modeByName({ adminMode, allowBash, ...values }) {
+  return { ...values, profile: channelProfileOf({ adminMode, allowBash, autoMode: values.autoMode }) };
+}
+
 function renderDmDetail(id) {
   const detail = document.getElementById("channel-detail");
   detailDirty = false;
@@ -3222,7 +3228,8 @@ function renderDmDetail(id) {
     card, bar,
     async () => {
       const tpl = tplSel.value;
-      const values = tpl === "custom" && ed ? ed.getValues() : {};
+      // A direct message's own mode goes by name, as a channel's does; the server writes its flags.
+      const values = tpl === "custom" && ed ? modeByName(ed.getValues()) : {};
       const body = { template: tpl, monthlySpendingLimitUSD: readBudgetInput(budgetField.querySelector("input")), ...Object.fromEntries(Object.entries(values).filter(([key]) => !dm.meta?.workspaceLink?.fields?.includes(key === "licensePool" ? "engine" : key))) };
       await api(`/api/dms/${encodeURIComponent(dm.channelId)}`, { method: "PUT", body: JSON.stringify(body) });
       showBudgetStatus(budgetField.querySelector(".dm-budget-status"), dm.channelId);

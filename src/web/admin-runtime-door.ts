@@ -53,7 +53,7 @@ import { SETTINGS } from "../gateway/settings/registry.ts";
 import { RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } from "../gateway/settings/runtime.ts";
 import { createSettingsService, type OutcomeDiff, type SettingWriter, type WriterInput } from "../gateway/settings/service.ts";
 import type { DoorContext, SettingChange, SettingRefusal, SettingTarget } from "../gateway/settings/types.ts";
-import { adminSession } from "./auth.js";
+import { adminSession, isAuthenticated, parseCookies } from "./auth.js";
 import { settingsRoutes } from "./settings-api.ts";
 
 type Meta = ChannelSettings;
@@ -84,18 +84,32 @@ export function adminActorOf(req: { headers?: unknown } | null | undefined): str
   return account ? `admin:${account}` : ADMIN_UI_ACTOR;
 }
 
-/** The admin dashboard, for the signed-in admin session whose request this is (`actor`: adminActorOf). */
-export function adminDoor(actor = ""): DoorContext {
+/** Why a request that names an admin session may no longer act as one. */
+export const ADMIN_SESSION_ENDED = "Your admin session has ended, or its account is no longer an organization admin's. Sign in again; nothing was changed.";
+
+/**
+ * The admin dashboard, for the signed-in admin session whose request this is (`actor`:
+ * adminActorOf). The admin router answers only a signed-in admin session, so the request is the
+ * proof; given the request, the door judges that session again at every check the layer makes
+ * (src/web/auth.js reads it from the database each time): a session that was signed out, or whose
+ * account was disabled or is linked to a person who is no longer an organization admin (a channel
+ * manager now, say), is refused before anything is written.
+ */
+export function adminDoor(actor = "", request?: { headers?: unknown }): DoorContext {
   return {
     door: "admin",
     source: "admin-ui",
     surface: "private",
     // The console's own name is no account: the layer's audit and roles then read "nobody named".
     actor: { accountId: actor === ADMIN_UI_ACTOR ? "" : actor, principal: "admin-console", trusted: true },
-    // The admin router answers only a signed-in admin session: the request is the proof.
-    admission: async () => {},
+    admission: async () => {
+      if (request && namesSession(request) && !(isAuthenticated as (req: unknown) => boolean)(request)) throw new Error(ADMIN_SESSION_ENDED);
+    },
   };
 }
+/** The request carries an admin session cookie (a bare router in a test carries none). */
+const namesSession = (request: { headers?: unknown }): boolean =>
+  Boolean((parseCookies as (header: unknown) => Record<string, string>)((request.headers as { cookie?: unknown } | undefined)?.cookie).cg_session);
 
 // ── The door's writer ─────────────────────────────────────────────────────────────────────────
 /** The four keys as the save sent them; a key that was not sent is absent. */
@@ -245,7 +259,7 @@ export interface AdminRuntimeSave {
  * refusal (answered 400 with its text) when the license it names cannot be selected.
  * `meta`: the record the route already read for this save; absent, the stored one is read.
  */
-export async function prepareAdminRuntimeSave(input: { body: Body; channelId: string; slug: string; meta?: ChannelSettings | null; checksLock: boolean; actor?: string }): Promise<AdminRuntimeSave | { refusal: SettingRefusal } | null> {
+export async function prepareAdminRuntimeSave(input: { body: Body; channelId: string; slug: string; meta?: ChannelSettings | null; checksLock: boolean; actor?: string; request?: { headers?: unknown } }): Promise<AdminRuntimeSave | { refusal: SettingRefusal } | null> {
   const { body, channelId, slug } = input;
   const changes = changesOf(body);
   if (!changes.length) return null;
@@ -256,7 +270,7 @@ export async function prepareAdminRuntimeSave(input: { body: Body; channelId: st
   }
   const service = input.checksLock ? conversationSaves : directMessageSaves;
   const target: SettingTarget = { channelId, slug, ...(input.meta !== undefined ? { meta: input.meta } : {}) };
-  return service.prepareSettingsChange({ target, scope: "channel", changes }, adminDoor(input.actor));
+  return service.prepareSettingsChange({ target, scope: "channel", changes }, adminDoor(input.actor, input.request));
 }
 
 // ── The reads ─────────────────────────────────────────────────────────────────────────────────
@@ -283,7 +297,7 @@ export function adminConversationSettings(): RequestHandler {
       const channelId = str(req.params.channelId);
       const entry = await getChannelEntry(channelId) as { slug?: string } | null;
       if (!entry?.slug) return void res.status(404).json({ error: "unknown conversation" });
-      resolved.set(req, { target: { channelId, slug: entry.slug }, door: adminDoor(adminActorOf(req)) });
+      resolved.set(req, { target: { channelId, slug: entry.slug }, door: adminDoor(adminActorOf(req), req) });
       routes(req, res, next);
     } catch (error) {
       next(error);

@@ -219,7 +219,10 @@ test("a secret's value is in no answer: not a view, an outcome or a refusal", as
 test("the routes read no store themselves, and only the Activity page's thread panel mounts them", () => {
   const source = readFileSync(new URL("../src/web/settings-api.ts", import.meta.url), "utf8");
   assert.equal(source.includes(".prepare("), false);
-  assert.deepEqual([...source.matchAll(/from "(\.[^"]+)"/g)].map((match) => match[1]).sort(), ["../gateway/settings/service.ts", "../gateway/settings/types.ts"]);
+  // The registry tells an access setting from the others, and an access change waits for the
+  // conversation's membership lock (neither reads a store).
+  assert.deepEqual([...source.matchAll(/from "(\.[^"]+)"/g)].map((match) => match[1]).sort(),
+    ["../gateway/settings/registry.ts", "../gateway/settings/service.ts", "../gateway/settings/types.ts", "../platforms/membership-lock.ts"]);
   for (const file of ["../src/web/app.js", "../src/web/activity.js", "../src/web/routes/admin.js"]) {
     assert.equal(readFileSync(new URL(file, import.meta.url), "utf8").includes("settings-api"), false, file);
   }

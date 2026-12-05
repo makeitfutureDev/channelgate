@@ -1,7 +1,7 @@
 import { assertValidEgressPrivateHosts } from "../../gateway/egress/private-hosts.js";
 import { channelBudgetStatus } from "../../gateway/channel-budget.js";
 import { requireEnterpriseFeature } from "../../ee/feature-entitlements.js";
-import { assertApprovedEnginesUpdate, assertChannelEngineApproved, isChannelEngineApproved } from "../../gateway/channel-engines.js";
+import { assertChannelEngineApproved, isChannelEngineApproved } from "../../gateway/channel-engines.js";
 import { conversationEngine } from "../../gateway/effective-meta.js";
 import { assertSpendingLimitUpdate } from "../../ee/channel-spending.js";
 import { assertNewConnectionSelections, oneConnectionList } from "../../gateway/connection-selection.ts";
@@ -49,7 +49,6 @@ import {
   getEngine,
 } from "../../config/settings.js";
 import { testChannelSync, syncChannelNow, driveSyncStatus } from "../../gateway/drivesync.js";
-import { PROFILE_FLAGS, BASE_MODE_FLAGS, modeSettingsPatch } from "../../gateway/modes.js";
 // Two forms on purpose. normalizeStoredDomains is TOLERANT and belongs on the read/spawn path (a
 // hand-edited config must degrade to "no extras", never break run startup). An admin SAVE is the
 // opposite: silently dropping the whole list because one entry has a typo destroyed every
@@ -72,6 +71,7 @@ import { invalidModelOrEffort, sanitizeCodexMcps, connectionListFromBody } from 
 // two saves below hand those keys to the admin door and fold what it prepares into their own
 // write, and the editor's model and effort controls read their choices through the same door.
 import { adminActorOf, adminConversationSettings, prepareAdminRuntimeSave } from "../admin-runtime-door.ts";
+import { prepareAdminPostureSave } from "../admin-posture-door.ts";
 import { channelCodexHome } from "../../gateway/channel-codex-auth.js";
 // Per-channel environment secrets. WRITE-ONLY: listChannelEnv is the only shape that may leave the
 // process, and there is deliberately no reveal route (see config/channel-env.js and web/secrets.js).
@@ -93,6 +93,13 @@ import { isAuthenticated } from "../auth.js";
 import { loadComposioInventory } from "../../gateway/composio-inventory.js";
 
 const WEB_ADMIN_ACTOR = "admin UI";
+
+// A refusal of the settings layer on this door: the admin session's own standing is a 403, any
+// other refusal (a value it cannot take) the editor's 400.
+const refusalStatus = (refusal) => (refusal.code === "authority" ? 403 : 400);
+// The access keys of a save. A save that changes any of them runs inside the conversation's
+// membership lock (src/platforms/membership-lock.ts), like every other door's access write.
+const ACCESS_BODY_FIELDS = Object.freeze(["access", "manageAccess", "managers", "allowedUsers"]);
 
 // Strip stored secrets from a channel meta before it leaves the API, keeping has*/last4 for
 // display. THE one masker: every channel read goes through it — the channel list, the DM list and
@@ -269,8 +276,8 @@ export function createChannelsRouter({
       const badModel = invalidModelOrEffort(body);
       if (badModel) return res.status(400).json({ error: badModel });
       // The license it names is checked here; the rest of the four when they are written below.
-      const runtime = await prepareAdminRuntimeSave({ body, channelId: req.params.channelId, slug: entry.slug, meta: current, checksLock: false, actor: adminActorOf(req) });
-      if (runtime?.refusal) return res.status(400).json({ error: runtime.refusal.text });
+      const runtime = await prepareAdminRuntimeSave({ body, channelId: req.params.channelId, slug: entry.slug, meta: current, checksLock: false, actor: adminActorOf(req), request: req });
+      if (runtime?.refusal) return res.status(refusalStatus(runtime.refusal)).json({ error: runtime.refusal.text });
       // ONE list of selected connections (config/connection-list.ts); a page loaded before the
       // lists became one still sends `allowedCodexMcps` beside it, read as part of the one list.
       const connections = connectionListFromBody(body);
@@ -278,9 +285,13 @@ export function createChannelsRouter({
         try { await assertNewConnectionSelections(oneConnectionList(), connections, current.allowedMcps); }
         catch (error) { return res.status(400).json({ error: error.message }); }
       }
+      // The mode, its options, the network switch, skill model swap and the approved-harness lock:
+      // the settings layer's (../admin-posture-door.ts), on the direct message's own values.
+      const posture = await prepareAdminPostureSave({ body, channelId: req.params.channelId, slug: entry.slug, meta: current, actor: adminActorOf(req), request: req });
+      if (posture?.refusal) return res.status(refusalStatus(posture.refusal)).json({ error: posture.refusal.text });
       let next_ = { ...current };
       if (Object.hasOwn(body, "monthlySpendingLimitUSD")) next_.monthlySpendingLimitUSD = body.monthlySpendingLimitUSD;
-      if (Object.hasOwn(body, "approvedEngines")) next_.approvedEngines = assertApprovedEnginesUpdate(current, body.approvedEngines);
+      if (posture) Object.assign(next_, posture.channelPatch(next_) ?? {});
       if (["user", "admin", "custom"].includes(body.template)) next_.template = body.template;
       if (Array.isArray(body.skills)) {
         const foreign = newForeignPersonalSkillGrants(body.skills, current.skills, { lookupSkill: getSkill });
@@ -295,12 +306,6 @@ export function createChannelsRouter({
       }
       if (connections) next_.allowedMcps = connections;
       if (Array.isArray(body.allowedChannelCodexMcps)) next_.allowedChannelCodexMcps = sanitizeCodexMcps(body.allowedChannelCodexMcps);
-      if (typeof body.adminMode === "boolean") next_.adminMode = body.adminMode;
-      if (typeof body.allowBash === "boolean") next_.allowBash = body.allowBash;
-      if (typeof body.allowNetwork === "boolean") next_.allowNetwork = body.allowNetwork;
-      if (typeof body.autoMode === "boolean") next_.autoMode = body.autoMode;
-      if (typeof body.cleanMode === "boolean") next_.cleanMode = body.cleanMode;
-      if (typeof body.skillRuntimeSwap === "boolean") next_.skillRuntimeSwap = body.skillRuntimeSwap;
       // The license, the licenses to move to, the model and the effort, on the record as this
       // save has it so far (../admin-runtime-door.ts holds the rules).
       if (runtime) Object.assign(next_, runtime.channelPatch(next_) ?? {});
@@ -406,8 +411,8 @@ export function createChannelsRouter({
         if (foreign.length) return res.status(400).json({ error: foreignPersonalSkillError(foreign, { tier: "shared" }) });
       }
       // The license it names is checked here; the rest of the four inside the write below.
-      const runtime = await prepareAdminRuntimeSave({ body, channelId, slug: entry.slug, checksLock: true, actor: adminActorOf(req) });
-      if (runtime?.refusal) return res.status(400).json({ error: runtime.refusal.text });
+      const runtime = await prepareAdminRuntimeSave({ body, channelId, slug: entry.slug, checksLock: true, actor: adminActorOf(req), request: req });
+      if (runtime?.refusal) return res.status(refusalStatus(runtime.refusal)).json({ error: runtime.refusal.text });
       // ONE list of selected connections; a stale page's `allowedCodexMcps` is read as part of it.
       const connections = connectionListFromBody(body);
       if (connections) {
@@ -491,6 +496,10 @@ export function createChannelsRouter({
           return res.status(400).json({ error: e.message });
         }
       }
+      // The mode, its options, the network switch, skill model swap and the approved-harness lock:
+      // the settings layer's (../admin-posture-door.ts), folded into the one write below.
+      const posture = await prepareAdminPostureSave({ body, channelId, slug: entry.slug, meta: await getChannelMeta(entry.slug), actor: adminActorOf(req), request: req });
+      if (posture?.refusal) return res.status(refusalStatus(posture.refusal)).json({ error: posture.refusal.text });
       // Atomic read-modify-write: the merge callback runs inside the store's BEGIN IMMEDIATE
       // transaction, so a concurrent writer (Slack /mode, an MCP channel-admin tool) can't be
       // clobbered by this save reading stale meta.
@@ -523,12 +532,7 @@ export function createChannelsRouter({
             allowedChannelCodexMcps: Array.isArray(body.allowedChannelCodexMcps) ? sanitizeCodexMcps(body.allowedChannelCodexMcps) : current.allowedChannelCodexMcps ?? [],
             skills: Array.isArray(body.skills) ? body.skills : current.skills,
             skillTemplate: typeof body.skillTemplate === "string" ? (body.skillTemplate.trim() ? getTemplate(body.skillTemplate.trim())?.slug ?? "__unknown__" : "") : (current.skillTemplate || ""),
-            adminMode: typeof body.adminMode === "boolean" ? body.adminMode : current.adminMode,
-            allowBash: typeof body.allowBash === "boolean" ? body.allowBash : current.allowBash,
-            allowNetwork: typeof body.allowNetwork === "boolean" ? body.allowNetwork : current.allowNetwork,
-            autoMode: typeof body.autoMode === "boolean" ? body.autoMode : current.autoMode,
-            cleanMode: typeof body.cleanMode === "boolean" ? body.cleanMode : current.cleanMode,
-            skillRuntimeSwap: typeof body.skillRuntimeSwap === "boolean" ? body.skillRuntimeSwap : Boolean(current.skillRuntimeSwap),
+            skillRuntimeSwap: Boolean(current.skillRuntimeSwap),
             memory: typeof body.memory === "boolean" ? body.memory : current.memory,
             codexAuthSource: body.codexAuthSource === "gateway" ? "gateway" : current.codexAuthSource || "gateway",
             approvedTools: Array.isArray(body.approvedTools) ? body.approvedTools.map(String) : current.approvedTools,
@@ -538,7 +542,7 @@ export function createChannelsRouter({
             // an empty string turns the sync off. The scheduled bisync engine consumes it later.
             syncDriveFolder: typeof body.syncDriveFolder === "string" ? body.syncDriveFolder.trim() : current.syncDriveFolder,
           };
-          if (Object.hasOwn(body, "approvedEngines")) out.approvedEngines = assertApprovedEnginesUpdate(current, body.approvedEngines);
+          if (posture) Object.assign(out, posture.channelPatch(out) ?? {});
           // A save that changes the lock or the account without naming a license: what the
           // conversation already runs on is checked against the lock this save writes. One that
           // names a license has both checked by the admin door, between the license and the rest.
@@ -555,19 +559,6 @@ export function createChannelsRouter({
           if (typeof body.rawNetwork === "boolean") out.rawNetwork = body.rawNetwork;
           if (egressRawHostsPatch !== undefined) out.egressRawHosts = egressRawHostsPatch;
           if (egressPrivateHostsPatch !== undefined) out.egressPrivateHosts = egressPrivateHostsPatch;
-          // Capability profile: a preset expands to (and OVERRIDES) the four capability flags, so the
-          // preset is authoritative even if a stale checkbox was also sent. "custom" keeps whatever
-          // flags were set above (the individual toggles). An unknown/absent profile leaves things as-is.
-          if (typeof body.profile === "string") {
-            if (BASE_MODE_FLAGS[body.profile]) {
-              Object.assign(out, modeSettingsPatch(current, { mode: body.profile, autoMode: body.autoMode, cleanMode: body.cleanMode }, { isAdminUser: true }));
-            } else if (PROFILE_FLAGS[body.profile]) {
-              out.profile = body.profile;
-              Object.assign(out, PROFILE_FLAGS[body.profile]);
-            } else if (body.profile === "custom") {
-              out.profile = "custom";
-            }
-          }
           // Composio token is write-only: overwrite only when a non-empty value is sent; an explicit
           // clear flag empties it.
           if (typeof body.composioToken === "string" && body.composioToken.length > 0) out.composioToken = body.composioToken.trim();
@@ -582,7 +573,7 @@ export function createChannelsRouter({
           return out;
         } });
       };
-      const committed = Array.isArray(body.allowedUsers)
+      const committed = ACCESS_BODY_FIELDS.some((field) => Object.hasOwn(body, field))
         ? await withChannelMembershipLock(channelId, commitMeta)
         : await commitMeta();
       const next_ = committed.settings;

@@ -110,7 +110,9 @@ test("a policy change through the API logs exactly one channel_meta_changed with
   const events = policyEvents();
   assert.equal(events.length, before + 1, "exactly one row per save");
   const e = events[0];
-  assert.deepEqual(e.keys.sort(), ["adminMode", "allowNetwork", "workDir"], "only the keys that moved");
+  // Admin mode asked for by its flag is written by the one mode function (src/web/admin-posture-door.ts):
+  // shell access and the mode's name move with it.
+  assert.deepEqual(e.keys.sort(), ["adminMode", "allowBash", "allowNetwork", "profile", "workDir"], "only the keys that moved");
   assert.deepEqual(e.changes.allowNetwork, { from: false, to: true });
   assert.deepEqual(e.changes.adminMode, { from: false, to: true });
   assert.deepEqual(e.changes.workDir, { from: "", to: PROJECT_DIR });

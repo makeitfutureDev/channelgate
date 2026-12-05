@@ -78,7 +78,12 @@ export const POLICY_SETTINGS: readonly SettingDefinition[] = Object.freeze([Obje
 
 const outcomes = (before: Meta, after: Meta): OutcomeDiff[] => [{ key: POLICY_APPROVED_HARNESSES, from: approvedPolicyOf(before), to: approvedPolicyOf(after) }];
 
-export const policyWriter: SettingWriter = {
+/**
+ * The writer of the approved-harness lock. `checksRunningLicense`: refuse a list that leaves out
+ * the license the conversation runs on. A door whose own save also changes that license (the
+ * admin dashboard's editor) judges it itself, after its license is written, and passes false.
+ */
+export const approvedHarnessesWriter = ({ checksRunningLicense = true }: { checksRunningLicense?: boolean } = {}): SettingWriter => ({
   async plan(input: WriterInput): Promise<WriterPlan> {
     if (input.scope !== "channel") throw invalid("The approved harnesses belong to the conversation.");
     const change = input.changes.find((item) => item.definition.key === POLICY_APPROVED_HARNESSES);
@@ -93,16 +98,18 @@ export const policyWriter: SettingWriter = {
         patch: (current) => {
           if (!change) return null;
           const approvedEngines = (assertApprovedEnginesUpdate as (meta: Meta, value: unknown) => string[] | null)(current, stored);
-          const after = { ...current, approvedEngines } as Meta;
           // A list that leaves out what the conversation runs on would refuse its very next turn.
-          try {
-            (assertChannelEngineApproved as (meta: Meta, engine: string) => void)(after, (effectiveMeta as (meta: Meta) => Meta)(after).engine as string || (getEngine as () => string)());
-          } catch (error) {
-            const refused = error as { code?: string; details?: { engine?: string } };
-            if (refused?.code === "channel_engine_not_approved") {
-              throw invalid(`This channel currently runs on ${label(refused.details?.engine)}, which that list leaves out. Include it, or change the channel's license with /model first.`);
+          if (checksRunningLicense) {
+            const after = { ...current, approvedEngines } as Meta;
+            try {
+              (assertChannelEngineApproved as (meta: Meta, engine: string) => void)(after, (effectiveMeta as (meta: Meta) => Meta)(after).engine as string || (getEngine as () => string)());
+            } catch (error) {
+              const refused = error as { code?: string; details?: { engine?: string } };
+              if (refused?.code === "channel_engine_not_approved") {
+                throw invalid(`This channel currently runs on ${label(refused.details?.engine)}, which that list leaves out. Include it, or change the channel's license with /model first.`);
+              }
+              throw error;
             }
-            throw error;
           }
           return { approvedEngines } as Partial<Meta>;
         },
@@ -110,4 +117,6 @@ export const policyWriter: SettingWriter = {
       },
     };
   },
-};
+});
+
+export const policyWriter: SettingWriter = approvedHarnessesWriter();
