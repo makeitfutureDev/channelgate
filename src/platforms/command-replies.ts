@@ -15,14 +15,16 @@ export function sessionCommandReplyText(reply: CommandReply): string | null {
     case "status":
       return `Harness: ${reply.selection}; model: ${reply.model || "engine default"}; effort: ${reply.effort || "engine default"}. ${reply.jobs ? `${reply.jobs} active/queued request(s).` : "Idle."}`;
     case "stopped":
-      if (reply.work) return `Stop requested for this session’s active and queued work.${reply.loops ? ` ${loopStopNotice(reply.loops)}` : ""}`;
+      if (reply.work) return `Stop requested for this session’s active and queued work.${reply.loops ? ` ${loopStopNotice(reply.loops)}` : ""}${reply.questionsCancelled ? " Pending questions were cancelled too." : ""}`;
+      // Only a question form was waiting: say what was stopped rather than "no active work".
+      if (reply.questionsCancelled) return `Pending questions were cancelled.${reply.loops ? ` ${loopStopNotice(reply.loops)}` : ""}`;
       return reply.loops ? loopStopNotice(reply.loops) : "No active work in this session.";
     case "clear-in-progress":
       return "This session is already being cleared.";
     case "clearing":
       return "Clearing this session; waiting for its active work to stop…";
     case "cleared":
-      return `Session cleared. Your next message in this session starts fresh.${reply.loops ? " Its loop was stopped too." : ""}`;
+      return `Session cleared. Your next message in this session starts fresh.${reply.loops ? " Its loop was stopped too." : ""}${reply.questionsCancelled ? " Pending questions were cancelled too." : ""}`;
     case "not-allowed":
       return `Only organization admins can use \`/${reply.command}\`.`;
     default: {

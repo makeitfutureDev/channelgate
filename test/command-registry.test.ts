@@ -102,7 +102,15 @@ test("/stop and /clear run one sequence over the session's lane", async () => {
     const { replies, emit } = collect();
     assert.equal(await COMMANDS.dispatch({ name, arg: "" }, context({ lane: session }), emit), true);
     assert.deepEqual(calls, ["isClearing", "cancelWaiting", "stopLoops", "abort"], "a stop never takes or releases the clear");
-    assert.deepEqual(replies, [{ kind: "stopped", work: true, loops: 2 }], "a discarded waiting request counts as stopped work");
+    assert.deepEqual(replies, [{ kind: "stopped", work: true, loops: 2, questionsCancelled: false }], "a discarded waiting request counts as stopped work");
+  }
+  {
+    // A stop whose lane cancelled question forms says so; a waiting form alone is not "work".
+    const { calls, lane: session } = lane({ abort: () => { calls.push("abort"); return { work: false, questions: true }; } });
+    const { replies, emit } = collect();
+    await COMMANDS.dispatch({ name: "stop", arg: "" }, context({ lane: session }), emit);
+    assert.deepEqual(calls.filter((call) => call === "abort"), ["abort"], "the lane is asked to stop, and so to cancel its forms, exactly once");
+    assert.deepEqual(replies, [{ kind: "stopped", work: false, loops: 0, questionsCancelled: true }]);
   }
   {
     const { calls, lane: session } = lane({ abort: () => { calls.push("abort"); return { work: true, questions: true }; }, stopLoops: () => { calls.push("stopLoops"); return 1; } });

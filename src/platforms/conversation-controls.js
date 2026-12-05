@@ -50,18 +50,20 @@ export function createConversationControls() {
         const cancelled = await cancelPendingForSession?.(scope);
         // A message waiting on its harness-switch card is this session's work too: its card
         // answers "already used, stopped, or expired" from here on.
-        // So is an unanswered question form: its card answers "already submitted or cancelled".
-        // The cancel is durable first; replacing each card with "Questions cancelled" is best effort.
-        const questions = cancelPendingQuestions({ channelId: message.conversationId, threadKey: sessionKey });
-        if (questions.length) void Promise.resolve().then(() => settleQuestions?.(questions)).catch(() => {});
-        const waiting = harnessSwitchChoices.discardSession(message.conversationId, sessionKey) + questions.length;
+        const waiting = harnessSwitchChoices.discardSession(message.conversationId, sessionKey);
         return Boolean(cancelled?.cancelled || waiting);
       },
       stopLoops: () => stopSessionLoops(message.conversationId, sessionKey),
       abort() {
         const stopped = runQueue.abort(key);
         stopped?.active.controller?.abort();
-        return { work: Boolean(stopped), questions: false };
+        // An unanswered question form of this session is cancelled with its work, here and only
+        // here, as Slack's lane does at the same step: from now on its card answers "already
+        // submitted or cancelled". The cancel is durable and synchronous; replacing each card
+        // with "Questions cancelled" (the chat system's settleQuestions) is best effort.
+        const questions = cancelPendingQuestions({ channelId: message.conversationId, threadKey: sessionKey });
+        if (questions.length) void Promise.resolve().then(() => settleQuestions?.(questions)).catch(() => {});
+        return { work: Boolean(stopped), questions: questions.length > 0 };
       },
       async reset() {
         // Bump before waiting as well as after: a late engine result must not resurrect it.

@@ -7,7 +7,8 @@
   one, pick several, or write an answer) with Submit answers and Cancel; after Submit the agent
   continues with exactly those answers. Only the person who was asked can answer or cancel.
   Replying in the thread instead of using the card also counts as the answer, as on Slack: the
-  card closes with "Continued with your reply in the thread", and `/stop` closes it too.
+  card closes with "Continued with your reply in the thread", and `/stop` or `/clear` closes it
+  too and says "Pending questions were cancelled".
   Limits: on Google Chat this needs the HTTP endpoint connection (over Pub/Sub the agent keeps
   asking in plain text), an admin cannot answer for someone else there, and scheduled tasks ask
   with a form only on Slack. Slack's cards and forms are unchanged.

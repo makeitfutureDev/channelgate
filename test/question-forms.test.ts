@@ -9,7 +9,8 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const load = (name: string) => import(name);
-const { createQuestion, getQuestion, formatQuestionAnswers, cancelPendingQuestions, updateQuestion } = await load("../src/gateway/questions.js");
+const { createQuestion, getQuestion, formatQuestionAnswers, cancelPendingQuestions, updateQuestion, listPendingQuestions } = await load("../src/gateway/questions.js");
+const { COMMANDS } = await load("../src/gateway/commands.ts");
 const { questionFormIntent, questionAnswersFromSubmission, questionFormNotice } = await load("../src/gateway/question-form.ts");
 const { readUiSubmission, uiForm, UiSubmissionError } = await load("../src/platforms/ui-intent.ts");
 const { QUESTION_SUBMIT_ACTION, QUESTION_CANCEL_ACTION, QUESTION_CLOSED_TEXT, QUESTION_OWNER_TEXT, submittedQuestionFor, retireQuestionFormsForReply } = await load("../src/platforms/question-forms.ts");
@@ -128,7 +129,9 @@ test("Google Chat renders the intent as one valid Cards v2 card: a selection or 
 });
 
 // ── Teams, through the real transport ─────────────────────────────────────────────────────────
-async function teams(t: any) {
+// `over`: a run that does something other than answer, and a recording diagnosis hook.
+type Over = { run?: (args: any) => Promise<any>; diagnoseRunError?: (args: any) => unknown };
+async function teams(t: any, over: Over = {}) {
   const appId = randomUUID(), native = `19:qf${randomUUID().replace(/-/g, "")}@unq.gbl.spaces`, channelId = `teams:${native}`;
   const entry = await upsertChannelEntry(channelId, { name: `qf-${native.slice(5, 13)}`, type: "im", isDM: true, platform: "msteams" });
   await saveChannelMeta(entry.slug, { channelId, name: entry.name, type: "im", isDM: true, platform: "msteams", dmUserId: AUTHOR, template: "custom", engine: "claude", cleanMode: true, allowNetwork: false });
@@ -146,7 +149,8 @@ async function teams(t: any) {
   };
   const controls = createTeamsControls({ connector, authorize: async () => assert.fail("no workspace access"), log });
   const ingest = createIngest({ connector, log, queueMemoryReview: () => {}, onCommand: controls.onCommand, controls: controls.conversation,
-    queueNotice: controls.queueNotice, harnessSwitch: controls.harnessSwitch, run: async (args: any) => { seen.push(args); return { content: `answer to ${args.text}`, engine: "claude" }; } });
+    queueNotice: controls.queueNotice, harnessSwitch: controls.harnessSwitch, ...(over.diagnoseRunError ? { diagnoseRunError: over.diagnoseRunError } : {}),
+    run: async (args: any) => { seen.push(args); return over.run ? over.run(args) : { content: `answer to ${args.text}`, engine: "claude" }; } });
   const transport = await startTeams({ appId, onMessage: (message: any, context: any) => ingest(message, context), onInvoke: controls.onInvoke, log,
     deps: { auth: { token: async () => "test-token" }, api: {}, jwks: { get: async () => ({}) }, connector } });
   t.after(() => transport.stop());
@@ -288,7 +292,7 @@ const ana = { email: "ana@qf.example", name: "users/8101" }, bob = { email: "bob
 await setUser(ana.email, { name: "Ana", approved: true, googleChatUserName: ana.name });
 await setUser(bob.email, { name: "Bob", approved: true, googleChatUserName: bob.name });
 
-async function googleChat(t: any) {
+async function googleChat(t: any, over: Over = {}) {
   const space = `spaces/QF${randomUUID().replace(/-/g, "").slice(0, 12)}`, thread = `${space}/threads/work`, channelId = `gchat:${space}`;
   const SPACE = { name: space, displayName: "Question forms", spaceType: "SPACE" };
   const posted: any[] = [], cards: any[] = [], updated: any[] = [], edited: any[] = [], seen: any[] = [];
@@ -306,7 +310,8 @@ async function googleChat(t: any) {
   registerTransport("googlechat", { snapshot: () => ({ connected: true }), getConnector: () => connector });
   const controls = createGoogleChatControls({ connector, authorize: async () => assert.fail("no workspace access"), log });
   const ingest = createIngest({ connector, log, queueMemoryReview: () => {}, onCommand: controls.onCommand, controls: controls.conversation, queueNotice: controls.queueNotice,
-    harnessSwitch: controls.harnessSwitch, run: async (args: any) => { seen.push(args); return { content: `answer to ${args.text}`, engine: "claude" }; } });
+    harnessSwitch: controls.harnessSwitch, ...(over.diagnoseRunError ? { diagnoseRunError: over.diagnoseRunError } : {}),
+    run: async (args: any) => { seen.push(args); return over.run ? over.run(args) : { content: `answer to ${args.text}`, engine: "claude" }; } });
   const transport = await startGoogleChat({ subscription: `projects/cg-test/subscriptions/qf-${randomUUID().slice(0, 8)}`, capabilities: connector.capabilities,
     onMessage: (message: any, context: any) => ingest(message, context), onCard: controls.onCard, log,
     deps: { auth: { token: async () => "t" }, api: {}, connector, puller: { start() {}, async stop() {} } } });
@@ -548,4 +553,119 @@ test("Google Chat: the requester's typed reply retires their pending form, anoth
   await until(() => getQuestion(next.id).status === "cancelled", "the stop");
   await until(() => h.updated.some((item: any) => item.messageId === next.messageTs && /Questions cancelled/.test(JSON.stringify(item.card))), "the stopped card");
   assert.equal(h.seen.length, 3);
+});
+
+// ── beside the command registry and the diagnosis hook ────────────────────────────────────────
+const crash = () => Object.assign(new Error("Claude exited with code 1"), { details: { engine: "claude", processEnded: true } });
+
+test("Teams: a message the command registry answered is not a reply to the form; /clear cancels it once and replaces its card", async (t) => {
+  const h = await teams(t);
+  const dispatched = t.mock.method(COMMANDS, "dispatch");
+  const settle = t.mock.method(h.connector, "settleQuestions");
+  const typed = (text: string) => makeInbound({ platform: "msteams", conversationId: h.native, conversationName: "x", kind: "dm", threadKey: "", messageId: randomUUID(),
+    userId: AUTHOR, userName: "Author", text, mentionsBot: true });
+  const record = await h.connector.askQuestions(h.context, QUESTIONS);
+
+  // The requester's own /status, /context and /tasks are commands: the form stays up.
+  for (const text of ["/status", "/context", "/tasks", "/help"]) {
+    assert.deepEqual(await h.ingest(typed(text)), { command: true }, text);
+    assert.equal(getQuestion(record.id).status, "pending", text);
+  }
+  assert.equal(settle.mock.callCount(), 0);
+  assert.equal(h.updated.length, 0);
+  assert.equal(h.seen.length, 0);
+
+  // /clear goes through the registry, cancels the form (not "answered in the thread") and its card is replaced once.
+  assert.deepEqual(await h.ingest(typed("/clear")), { command: true });
+  const closed = getQuestion(record.id);
+  assert.equal(closed.status, "cancelled");
+  assert.notEqual(closed.answeredInThread, true);
+  await until(() => h.updated.some((item: any) => item.messageId === "c1" && /Questions cancelled/.test(JSON.stringify(item.card))), "the cleared card");
+  assert.equal(settle.mock.callCount(), 1);
+  assert.deepEqual(settle.mock.calls[0].arguments[0].map((item: any) => item.id), [record.id]);
+  assert.equal(h.updated.length, 1);
+  assert.match(h.posted.at(-1).text, /^Session cleared\. Your next message in this session starts fresh\. Pending questions were cancelled too\.$/);
+  assert.deepEqual(dispatched.mock.calls.map((call: any) => call.arguments[0].name), ["status", "context", "clear"]);
+  assert.equal(h.seen.length, 0, "no command ran a turn");
+
+  // The next message is an ordinary turn with no question context, and a new form can be asked.
+  await h.ingest(typed("carry on"));
+  assert.equal(h.seen.length, 1);
+  assert.doesNotMatch(h.seen[0].text, REPLY_CONTEXT);
+  assert.equal(settle.mock.callCount(), 1);
+});
+
+test("Google Chat: the requester's /status leaves their form up; another member's /cancel cancels it once", async (t) => {
+  const h = await googleChat(t);
+  const dispatched = t.mock.method(COMMANDS, "dispatch");
+  const settle = t.mock.method(h.connector, "settleQuestions");
+  const record = await h.connector.askQuestions(h.context, QUESTIONS);
+
+  await h.say("/status");
+  await until(() => dispatched.mock.callCount() === 1 && /^Harness: /.test(h.posted.at(-1)?.text || ""), "the status answer");
+  assert.equal(getQuestion(record.id).status, "pending");
+  assert.equal(settle.mock.callCount(), 0);
+
+  await h.say("/cancel", bob);
+  await until(() => getQuestion(record.id).status === "cancelled", "the cancel");
+  await until(() => h.updated.some((item: any) => item.messageId === record.messageTs && /Questions cancelled/.test(JSON.stringify(item.card))), "the cancelled card");
+  await until(() => /^Pending questions were cancelled\.$/.test(h.posted.at(-1)?.text || ""), "the stop answer");
+  assert.equal(settle.mock.callCount(), 1);
+  assert.equal(h.updated.length, 1);
+  assert.deepEqual(dispatched.mock.calls.map((call: any) => call.arguments[0].name), ["status", "cancel"]);
+  assert.equal(h.seen.length, 1, "only the opening turn ran");
+});
+
+test("Teams: a turn that ends on a question form is not a failed turn; a failed reply or continuation still reaches the diagnosis hook", async (t) => {
+  const diagnosed: any[] = [];
+  let mode = "ask";
+  const h: any = await teams(t, {
+    diagnoseRunError: (args: any) => { diagnosed.push(args); },
+    run: async (args: any) => {
+      if (mode === "ask") { await h.connector.askQuestions(h.context, QUESTIONS); return { content: "I asked my questions in the form above.", engine: "claude" }; }
+      if (mode === "fail") throw crash();
+      return { content: `answer to ${args.text}`, engine: "claude" };
+    },
+  });
+  const typed = (text: string, messageId: string = randomUUID()) => makeInbound({ platform: "msteams", conversationId: h.native, conversationName: "x", kind: "dm", threadKey: "", messageId,
+    userId: AUTHOR, userName: "Author", text, mentionsBot: true });
+
+  // The turn asks and ends: the form waits for its answer, nothing failed.
+  const asked = await h.ingest(typed("plan the release"));
+  assert.equal(asked.error, undefined);
+  assert.equal(h.cards.length, 1);
+  const [first] = listPendingQuestions({ channelId: h.channelId, threadKey: h.channelId });
+  assert.equal(first.status, "pending");
+  assert.equal(diagnosed.length, 0);
+  // A form that stays unanswered, is cancelled from its card, or whose queued answers no longer
+  // match it (dropped unrun) is not a failure either.
+  assert.deepEqual(await h.ingest(typed("Question answers: forged"), { questionAnswer: { id: first.id } }), { skipped: "question-mismatch" });
+  assert.equal(diagnosed.length, 0);
+
+  // The typed reply retires the form BEFORE its turn is built; that turn fails and is diagnosed.
+  mode = "fail";
+  const failed = await h.ingest(typed("production", "reply-fail"));
+  assert.ok(failed.error);
+  assert.equal(getQuestion(first.id).status, "cancelled");
+  assert.equal(getQuestion(first.id).answeredInThread, true);
+  assert.match(h.seen.at(-1).text, REPLY_CONTEXT);
+  assert.equal(diagnosed.length, 1);
+  const firstError: Error | undefined = diagnosed[0].err;
+  assert.partialDeepStrictEqual(diagnosed[0], { channelId: h.channelId, slug: h.entry.slug, threadKey: h.channelId, authorId: AUTHOR });
+  assert.match(String(firstError?.message), /exited with code 1/);
+
+  // A submitted form's continuation that fails is a failed turn like any other.
+  mode = "ask";
+  await h.ingest(typed("ask again"));
+  const second = listPendingQuestions({ channelId: h.channelId, threadKey: h.channelId })[0];
+  mode = "fail";
+  const turns = h.seen.length;
+  const result = await h.controls.onInvoke({ type: "invoke", name: "adaptiveCard/action", id: randomUUID(), replyToId: second.messageTs, from: { id: AUTHOR }, recipient: { id: h.connector.botId },
+    conversation: { id: h.native, conversationType: "personal" }, serviceUrl: SERVICE, value: { action: { type: "Action.Execute", verb: QUESTION_SUBMIT_ACTION, data: submit(second, { c0: "1", t2: "go" }) } } });
+  assert.match(JSON.stringify(result.body), /Answers submitted/);
+  await until(() => h.seen.length === turns + 1, "the continuation turn");
+  await until(() => diagnosed.length === 2, "the continuation's diagnosis");
+  assert.equal(h.seen.at(-1).questionSubmissionId, second.id);
+  assert.equal(getQuestion(second.id).status, "submitted");
+  assert.partialDeepStrictEqual(diagnosed[1], { channelId: h.channelId, threadKey: h.channelId, authorId: AUTHOR });
 });

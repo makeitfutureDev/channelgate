@@ -22107,7 +22107,18 @@ with `answeredInThread`), the card is replaced with "Continued with your reply i
 the turn's text starts with the question context and the saved draft, a re-run of that reply gets
 the same context, different questions are then posted instead of refused, and a late Submit on
 the old card queues no `question:<id>` event; another member's message retires nothing; `/stop`
-replaces the pending card with "Questions cancelled". Teams also submits the largest allowed form
+replaces the pending card with "Questions cancelled".
+Beside the command registry and the diagnosis hook (`test/question-forms.test.ts`,
+`test/shared-commands.test.ts`, `test/command-registry.test.ts`): on Teams and Google Chat `/stop`,
+`/cancel` and `/clear` go through `COMMANDS.dispatch`, cancel the session's pending forms in the
+lane's `abort()` exactly once (one `settleQuestions` call with exactly those records, none on a
+second stop, another session's form untouched) and answer "Pending questions were cancelled.",
+"Stop requested… Pending questions were cancelled too." or "Session cleared… Pending questions
+were cancelled too."; Slack's `/clear` with a pending question keeps "🧹 Cleared — … Pending
+questions were cancelled too." to the character; the requester's `/status`, `/context`, `/tasks`
+and `/help` leave their form pending and run no turn; a turn that ends on a form, and a dropped
+continuation, call no diagnosis hook, while a failed typed reply (its form already retired) and
+a failed continuation each call it once. Teams also submits the largest allowed form
 (20 written answers of 2,000 three-byte characters) while a 21 KB payload of another card is
 still refused.
 Registration: the tool appears for Slack, Teams and Google Chat over the HTTP endpoint in a
@@ -22150,8 +22161,14 @@ chat; the private Google Chat QA space on the HTTP endpoint connection.
   which format I want (PDF or Word)`. Pass: a new card is posted (no "already has pending
   questions" refusal). Press the first card where the client still shows it: nothing runs.
 - [ ] QF-TEAMS-08 (Claude and Codex). New thread, same request; send `/stop` in that thread and
-  do not touch the card. Pass: within a few seconds the card itself shows "Questions cancelled"
-  with no inputs or buttons.
+  do not touch the card. Pass: the thread answers "Pending questions were cancelled." and within
+  a few seconds the card itself shows "Questions cancelled" with no inputs or buttons.
+- [ ] QF-TEAMS-10 (Claude and Codex). New thread, same request. With the card waiting send
+  `/status`, then `/context`. Pass: each is answered and the card keeps its inputs and buttons
+  (no "Continued with your reply in the thread"). Then send `/clear`. Pass: "Session cleared.
+  Your next message in this session starts fresh. Pending questions were cancelled too." and the
+  card shows "Questions cancelled". With a diagnosis channel set in Settings, no 🩺 thread was
+  opened for any of these steps or for the turn that posted the form.
 - [ ] QF-TEAMS-09 (Claude and Codex). Ask `@<app> ask me ten free-text questions about the
   project in one form`, paste about 1,900 characters into every answer and submit. Pass: "Answers
   submitted" and one continuation turn; no "Invalid card action" error. If Teams itself refuses
@@ -22174,8 +22191,8 @@ chat; the private Google Chat QA space on the HTTP endpoint connection.
 - [ ] QF-GCHAT-03 (Claude and Codex). New thread, same request by Apps; as another member press
   *Submit answers*. Pass: only that member sees "Only the person these questions were asked of
   can answer them."; the card is unchanged; nothing runs.
-- [ ] QF-GCHAT-05 (Claude and Codex). Repeat QF-TEAMS-07 and QF-TEAMS-08 in new threads of the
-  Google Chat QA space. Pass: the same outcomes; the retired or stopped card is replaced for
+- [ ] QF-GCHAT-05 (Claude and Codex). Repeat QF-TEAMS-07, QF-TEAMS-08 and QF-TEAMS-10 in new
+  threads of the Google Chat QA space. Pass: the same outcomes; the retired or stopped card is replaced for
   everyone in the thread.
 - [ ] QF-GCHAT-04 (Claude and Codex). Switch the Google Chat connection to Pub/Sub and send the
   request of QF-TEAMS-01 in a new thread. Pass: the agent asks its questions as ordinary text;

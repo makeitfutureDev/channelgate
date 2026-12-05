@@ -23,7 +23,7 @@ export type CommandInvocation = { name: string; arg: string };
 export type CommandReply =
   | { kind: "context"; figure: SessionContext | null }
   | { kind: "status"; selection: string; model: string; effort: string; jobs: number }
-  | { kind: "stopped"; work: boolean; loops: number }
+  | { kind: "stopped"; work: boolean; loops: number; questionsCancelled: boolean }
   | { kind: "clear-in-progress" }
   | { kind: "clearing" }
   | { kind: "cleared"; stoppedWork: boolean; loops: number; questionsCancelled: boolean }
@@ -46,7 +46,11 @@ export type SessionLane = {
   cancelWaiting(): Promise<boolean>;
   /** End the session's loop durably. Returns how many pending ticks were removed. */
   stopLoops(): number;
-  /** Stop the running request and everything queued behind it, before anything is awaited. */
+  /**
+   * Stop the running request and everything queued behind it, before anything is awaited, and
+   * cancel the session's unanswered question forms with it (`questions`: any were). This is the
+   * one step of a stop or clear that cancels them; the lane also retires their cards.
+   */
   abort(): { work: boolean; questions: boolean };
   /** Drop the engine session for good, so a late result of the stopped work cannot bring it back. */
   reset(): Promise<void>;
@@ -151,7 +155,7 @@ async function stopSession(context: CommandContext, emit: CommandEmit, clear: bo
     // The live work is stopped BEFORE the session is dropped: otherwise a late-finishing run
     // would post its answer after the clear, or save its session id back over it.
     const halted = lane.abort();
-    if (!clear) { await emit({ kind: "stopped", work: halted.work || waiting, loops }); return; }
+    if (!clear) { await emit({ kind: "stopped", work: halted.work || waiting, loops, questionsCancelled: halted.questions }); return; }
     await emit({ kind: "clearing" });
     await lane.reset();
     forgetSessionContext(context.channelId, context.sessionKey);

@@ -6162,7 +6162,19 @@ same capability, in each chat system's own words.
   it is submitted, cancelled, answered by a typed reply, or the session is stopped or cleared
   (`/stop`, `/cancel`, `/clear` cancel the session's pending forms on Teams and Google Chat too,
   whoever sent the command, and replace each card with "Questions cancelled"). A settled card
-  answers every later click with its outcome and continues nothing.
+  answers every later click with its outcome and continues nothing. The cancel is one step of the
+  command registry's shared stop/clear sequence (`src/gateway/commands.ts`): the session lane's
+  `abort()` cancels the forms once and reports it, as Slack's lane does, and the lane hands the
+  cancelled records to the connector's `settleQuestions`. The answer says so: "Pending questions
+  were cancelled." when only a form was waiting, and "… Pending questions were cancelled too."
+  after the stop or clear line otherwise (Slack's `/clear` wording is unchanged). `/status`,
+  `/context`, `/tasks` and every other command are consumed before the typed-reply rule below, so
+  a command never closes a form as "answered in the thread".
+- **Not a failure.** A turn that ends by posting a form is a delivered turn: it opens no
+  self-diagnosis thread, and neither does a form that stays unanswered, is cancelled, or whose
+  queued continuation is dropped unrun. A typed reply's turn or a submitted form's continuation
+  that fails is a failed turn like any other and reaches the shared diagnosis hook under its
+  rules.
 - **A typed reply is an answer.** As on Slack, when the requester writes in the session while
   their form is pending, the shared ingest (`retireQuestionFormsForReply`) closes it before the
   turn runs: the record becomes `cancelled` with `answeredInThread`, the card is replaced with
