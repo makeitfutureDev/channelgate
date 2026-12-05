@@ -143,7 +143,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   read-only socket bridge in containers, carrying only a signed HMAC run capability with a toolset
   and TTL), `composio-user` (the author's personal token only), `composio-agent` (the channel's
   own token only — no organization default; suppressed in DMs), the Make toolbox server when a token resolves, then
-  — through the engine adapter — the channel/organization-selected catalog servers ("Cloud MCP")
+  — through the engine adapter — the channel/organization-selected catalog servers ("Cloud MCP":
+  ONE list per conversation for every harness, `src/config/connection-list.ts`; each adapter
+  reports what it cannot open, `src/gateway/connection-availability.ts`, and the thread is told
+  once, `connection-notice.ts`)
   and plugin-package servers mapped onto explicitly selected connections, plus the custom MCP
   connections people add by URL + Bearer token (`custom-mcps.js` rules, `custom-mcp-store.js`
   writes; relayed with a per-dial public-address check, `src/mcp/public-fetch.js`). Lean injects nothing.

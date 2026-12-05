@@ -1,4 +1,3 @@
-import { engineAvailableForChannel } from "../../gateway/channel-engines.js";
 import { enterpriseFeatureEnabled } from "../../ee/feature-entitlements.js";
 // Teams catalog pages share the same credential, grant and catalog stores as Slack Settings.
 // Card state carries identifiers only; stored credentials never become input defaults.
@@ -9,9 +8,7 @@ import { getChannelMeta, getUser, setUser } from '../../config/store.js';
 import { revokeRemoteMcpsForAuthor } from '../../mcp/remote-mcp-registry.js';
 import { effectiveMeta } from '../../gateway/run.js';
 import { resolveMakeToolboxUpdate } from '../../gateway/make-toolbox.js';
-import { selectionFieldForEngine, persistedSelectionForEngine } from '../../gateway/mcp-discovery.js';
-import { assertNewMcpSelections } from '../../gateway/mcp-selection.js';
-import { requireAdapter, engineLabel } from '../../engines/registry.js';
+import { assertNewConnectionSelections, connectionListById, connectionListChoice, connectionListChoices, connectionListRows, listAfterToggle, oneConnectionList, selectionForKey, selectionKeyFor } from '../../gateway/connection-selection.ts';
 import { getSkill, listSkills } from '../../gateway/skills/catalog.js';
 import { canSeeSkill, grantSkillsToChannel, revokeSkillsFromChannel } from '../../gateway/skills/authoring.js';
 import { assignTemplateToChannel, channelSkillGrants, listTemplateSummaries, templateOfMeta } from '../../gateway/skills/templates.js';
@@ -42,7 +39,9 @@ const configured = value => value ? `Configured${typeof value === 'string' && va
 export const connectionRoles = ctx => ({ authorId: ctx.ownerId, isAdminUser: ctx.userIsAdmin === true, isApprovedUser: ctx.userIsApproved === true });
 export const canChangeConnections = ctx => canManageChannelConnections(ctx.meta, connectionRoles(ctx));
 export const CONNECTIONS_LOCKED_TEXT = CHANNEL_CONNECTIONS_REFUSAL;
-export const keyFor = (engine, item) => requireAdapter(engine).cli === 'codex' ? `${item.kind || ''}:${item.id || ''}` : str(item.name).toLowerCase();
+// `list` names one of the conversation's connection lists (gateway/connection-selection.ts): the
+// one list of selected connections, or the own list of a channel account. Card data calls it `engine`.
+export const keyFor = (list, item) => selectionKeyFor(connectionListById(list), item);
 export const orgKeys = () => new Set((getOrgAccessGrants().skills || []).map(value => value.toLowerCase()));
 
 export function pageSlice(items, requested, size = PAGE_SIZE) {
@@ -71,26 +70,16 @@ export function skillItems(ctx) {
   for (const key of ctx.meta.skills || []) if (!rows.has(key.toLowerCase())) rows.set(key.toLowerCase(), { key, name: key, description: getSkill(key)?.visibility === 'personal' ? 'Personal skill — not loaded here (only its author can use it); deactivate to remove' : 'Unavailable in catalog', direct: true, active: true, inherited: org.has(key.toLowerCase()) });
   return [...rows.values()].sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
 }
-export async function cloudItems(ctx, engine) {
-  const field = selectionFieldForEngine(engine);
-  const direct = ctx.meta[field] || [];
-  const org = getOrgAccessGrants()[field] || [];
-  const directKeys = new Set(direct.map(item => keyFor(engine, item)));
-  const inheritedKeys = new Set(org.map(item => keyFor(engine, item)));
-  // A channel card must not publish the administrator's ungranted/private connection catalog.
-  const available = ctx.isShared ? [] : await requireAdapter(engine).discoverMcps({ channelId: engine === 'codex-channel' ? ctx.channelId : '' });
-  const availableKeys = new Set(available.map(item => keyFor(engine, item)));
-  const rows = new Map();
-  for (const source of [...available, ...direct, ...org]) {
-    const key = keyFor(engine, source);
-    if (!key || rows.has(key)) continue;
-    rows.set(key, { key, name: source.name || source.id || key, direct: directKeys.has(key), inherited: inheritedKeys.has(key), source,
-      selectable: source.selectable !== false && (ctx.isShared || availableKeys.has(key)),
-      admissionReason: source.admissionReason || 'Missing definition',
-    });
-  }
-  return [...rows.values()].sort((a, b) => Number(b.direct || b.inherited) - Number(a.direct || a.inherited) || a.name.localeCompare(b.name));
+// One row per connection of the list, with its per-harness availability as `note`. A channel card
+// must not publish the administrator's ungranted/private connection catalog: it lists what is stored.
+export async function cloudItems(ctx, list) {
+  const choice = connectionListChoice(ctx.meta, list) || oneConnectionList();
+  const rows = await connectionListRows(ctx.meta, choice, { organization: getOrgAccessGrants(), catalog: !ctx.isShared, channelId: ctx.channelId });
+  return rows.sort((a, b) => Number(b.direct || b.inherited) - Number(a.direct || a.inherited) || a.name.localeCompare(b.name));
 }
+// The lists this conversation's Cloud MCP page offers, and the one a card's state names.
+const cloudLists = ctx => connectionListChoices(ctx.meta);
+const cloudList = (ctx, id) => connectionListChoice(ctx.meta, id);
 
 export async function renderCatalogPage(page, ctx, ui) {
   const body = [], actions = [];
@@ -214,13 +203,16 @@ async function cloudRows(ctx, ui, page, body, actions) {
   body.push(ui.heading('Cloud MCP'));
   if (!ctx.userIsAdmin) { body.push(ui.text('Only administrators can manage Cloud MCP.')); return { body, actions }; }
   if (ctx.isShared) body.push(ui.text('Active channel connections are shown here. Browse additional private connections in authenticated settings.'));
-  const engines = ['claude', 'codex', 'codex-channel'].filter(id => engineAvailableForChannel(ctx.meta, id));
-  const engine = engines.includes(ctx.state.cloudEngine) ? ctx.state.cloudEngine : 'claude';
-  body.push(ui.buttons(engines.map(value => ui.execute(`${engineLabel(value)} catalog`, 'settings.catalog.page', { page: 'mcp', engine: value, index: 0 }, 'none'))));
+  // One list of selected connections whichever harness runs; a second list only where a channel
+  // account keeps its own. Each entry says which harness cannot open it.
+  const lists = cloudLists(ctx);
+  const list = cloudList(ctx, ctx.state.cloudEngine) || oneConnectionList();
+  const engine = list.id;
+  if (lists.length > 1) body.push(ui.buttons(lists.map(value => ui.execute(value.label, 'settings.catalog.page', { page: 'mcp', engine: value.id, index: 0 }, 'none'))));
   const all = await cloudItems(ctx, engine), slice = pageSlice(all, ctx.state.cloudPage);
-  body.push(ui.text(`${engine} — ${all.length} capabilities — page ${slice.page + 1}/${slice.totalPages}`));
+  body.push(ui.text(`${list.label} — ${all.length} capabilities — page ${slice.page + 1}/${slice.totalPages}`));
   for (const item of slice.items) {
-    body.push(ui.text(`${item.name} · ${item.inherited ? 'Organization (inherited)' : item.direct ? 'Active in channel' : 'Inactive'}${item.selectable ? '' : ` · unavailable: ${item.admissionReason}`}`));
+    body.push(ui.text(`${item.name} · ${item.inherited ? 'Organization (inherited)' : item.direct ? 'Active in channel' : 'Inactive'}${item.selectable || item.direct ? '' : ` · unavailable: ${item.admissionReason}`}${item.note ? `\n${String(item.note).slice(0, 300)}` : ''}`));
     if (!item.inherited && (item.direct || item.selectable)) body.push(ui.buttons([ui.execute(item.direct ? 'Deactivate' : 'Activate', 'settings.cloud.toggle', { engine, key: item.key, activate: !item.direct }, 'none')]));
   }
   actions.push(...pager(ui, page, slice.page, slice.totalPages, { engine }));
@@ -257,8 +249,9 @@ export async function handleCatalogAction(action, data, ctx, _ui) {
     const index = Number.isSafeInteger(Number(data.index)) && Number(data.index) >= 0 ? Number(data.index) : 0;
     ctx.state[data.page === 'skills' && data.catalog === 'templates' ? 'templatePage' : { secrets: 'variablePage', mcp: 'cloudPage', skills: 'skillPage' }[data.page]] = index;
     if (data.page === 'mcp' && data.engine) {
-      if (!['claude', 'codex', 'codex-channel'].includes(data.engine) || !engineAvailableForChannel(ctx.meta, data.engine)) throw new Error('Unknown engine.');
-      ctx.state.cloudEngine = data.engine;
+      const list = cloudList(ctx, data.engine);
+      if (!list) throw new Error('Unknown connection list.');
+      ctx.state.cloudEngine = list.id;
     }
     if (data.page === 'secrets' && data.variableName) {
       requireScope(data.variableScope, await fresh(ctx));
@@ -371,17 +364,16 @@ export async function handleCatalogAction(action, data, ctx, _ui) {
   }
   if (action === 'settings.cloud.toggle') {
     if (!current.userIsAdmin) throw new Error('Only administrators can manage Cloud MCP.');
-    if (!['claude', 'codex', 'codex-channel'].includes(data.engine) || !engineAvailableForChannel(ctx.meta, data.engine) || typeof data.activate !== 'boolean' || !str(data.key)) throw new Error('Invalid Cloud MCP selection.');
-    const engine = data.engine, key = str(data.key), field = selectionFieldForEngine(engine);
+    const list = cloudList(current, data.engine);
+    if (!list || typeof data.activate !== 'boolean' || !str(data.key)) throw new Error('Invalid Cloud MCP selection.');
+    const engine = list.id, key = str(data.key), field = list.field;
     if ((getOrgAccessGrants()[field] || []).some(item => keyFor(engine, item) === key)) throw new Error('Organization MCP grants are inherited and cannot be changed here.');
     let selection = null;
     if (data.activate) {
-      const available = await requireAdapter(engine).discoverMcps({ channelId: engine === 'codex-channel' ? current.channelId : '' });
-      selection = persistedSelectionForEngine(engine, available.find(item => keyFor(engine, item) === key));
-      if (!selection) throw new Error('That MCP capability is no longer available.');
-      await assertNewMcpSelections(engine, [selection], current.meta[field] || [], {
-        channelId: engine === 'codex-channel' ? current.channelId : '',
-      });
+      // What selecting stores is re-read from the live catalog now, never from the card.
+      // Its refusal names the reason (a category such as host credentials, never a value).
+      selection = await selectionForKey(current.meta, list, key);
+      await assertNewConnectionSelections(list, [selection], current.meta[field] || [], { channelId: list.engine ? current.channelId : '' });
     }
     // Discovery and admission are asynchronous; recheck roles before the write.
     const latest = await fresh(ctx);
@@ -389,7 +381,7 @@ export async function handleCatalogAction(action, data, ctx, _ui) {
     await latest.patch((stored, authorized) => {
       if (!authorized.userIsAdmin) throw new Error('Only administrators can manage Cloud MCP.');
       if ((getOrgAccessGrants()[field] || []).some(item => keyFor(engine, item) === key)) throw new Error('Organization MCP grants are inherited and cannot be changed here.');
-      return { [field]: [...(stored[field] || []).filter(item => keyFor(engine, item) !== key), ...(selection ? [selection] : [])] };
+      return { [field]: listAfterToggle(stored[field], list, key, { activate: Boolean(selection), selection }) };
     });
     ctx.state.tab = 'mcp'; ctx.state.notice = 'Cloud MCP selection saved.';
     return true;

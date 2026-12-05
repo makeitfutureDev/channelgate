@@ -24,6 +24,7 @@ import { runRuntimeCommand, type LicenseOption, type PickedLicense, type Runtime
 import { forgetSessionContext, readSessionContext, type SessionContext } from "./session-context.ts";
 import { sessionSelection } from "./session-selection.ts";
 import type { SessionFollowed } from "./settings/types.ts";
+import { conversationConnectionsLine } from "./connection-availability.ts";
 import { runCompactCommand, runLoopCommand, runTasksCommand, type LoopRow } from "./session-work-commands.ts";
 
 export type CommandIntake = "slack-pipeline" | "platform-ingest";
@@ -32,7 +33,7 @@ export type CommandInvocation = { name: string; arg: string };
 /** A command's answer, as data. Each chat surface words it; `null` wording means nothing to say. */
 export type CommandReply =
   | { kind: "context"; figure: SessionContext | null }
-  | { kind: "status"; selection: string; model: string; effort: string; jobs: number }
+  | { kind: "status"; selection: string; model: string; effort: string; jobs: number; connections?: string }
   | { kind: "stopped"; work: boolean; loops: number; questionsCancelled: boolean }
   | { kind: "clear-in-progress" }
   | { kind: "clearing" }
@@ -308,7 +309,12 @@ const status = defineCommand({
   run: async (ctx, _args, emit) => {
     const selection = await sessionSelection(ctx.slug, ctx.sessionKey, ctx.meta);
     const jobs = await laneOf(ctx).workCount();
-    await emit({ kind: "status", selection: selection.described(), model: selection.model, effort: selection.effort, jobs });
+    // The selected connections this session's harness cannot open, resolved as a turn of the
+    // person asking would resolve them (the session's own additions and their own grants
+    // included): the same facts its thread is told once (connection-notice.ts). "" when it opens
+    // them all.
+    const connections = await conversationConnectionsLine(ctx.meta, selection.engine, { slug: ctx.slug, threadKey: ctx.sessionKey, authorId: ctx.actor });
+    await emit({ kind: "status", selection: selection.described(), model: selection.model, effort: selection.effort, jobs, ...(connections ? { connections } : {}) });
   },
 });
 

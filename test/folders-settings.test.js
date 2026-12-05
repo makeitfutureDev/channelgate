@@ -430,13 +430,15 @@ test("progress report registration uses the shared contract and remains ack-only
   assert.match(reportTool, /async \(\) => text\("Foreground Slack Plan accepted\."\)/);
 });
 
-test("gateway MCP channel controls use the active engine selection field", () => {
+test("gateway MCP channel controls use the list the active engine reads", () => {
   const entry = readFileSync(new URL("../src/mcp/gateway-server.js", import.meta.url), "utf8");
   const source = readFileSync(new URL("../src/mcp/tools/channel-admin.js", import.meta.url), "utf8");
 
   assert.match(entry, /claims\.engine/);
-  assert.match(source, /selectionFieldForEngine\(activeEngine\)/);
-  assert.match(source, /persistedSelectionForEngine\(activeEngine, s\)/);
+  // One list of selected connections for every harness; a channel account's own list for a
+  // license that signs in as the channel (gateway/connection-selection.ts).
+  assert.match(source, /connectionListById\(activeEngine\)/);
+  assert.match(source, /assertNewConnectionSelections\(/);
 });
 
 // Claude Code matches a REMOTE server against `allowedMcpServers` by URL as soon as the list has any

@@ -480,14 +480,15 @@ test("blank connection inputs preserve stored tokens while explicit values rotat
   assert.deepEqual(rotated.changed, ["Composio"]);
 });
 
-test("Cloud MCP toggles replace one matching selection without duplicating other grants", () => {
+test("Cloud MCP toggles replace one matching selection of the one list without duplicating other grants", () => {
   const current = [
     { id: "github", name: "GitHub", kind: "tool-group", serverName: "codex_apps", toolPrefix: "github" },
     { id: "figma", name: "Figma", kind: "tool-group", serverName: "codex_apps", toolPrefix: "figma" },
   ];
   const github = { id: "github", name: "GitHub", kind: "tool-group", serverName: "codex_apps", toolPrefix: "github" };
-  assert.deepEqual(cloudSelectionsAfterToggle(current, "codex", "tool-group:github", { activate: false }), [current[1]]);
-  assert.deepEqual(cloudSelectionsAfterToggle([current[1]], "codex", "tool-group:github", { activate: true, selection: github }), [current[1], github]);
+  // The one list keys an app family by its id (config/connection-list.ts connectionKey).
+  assert.deepEqual(cloudSelectionsAfterToggle(current, "connections", "app:github", { activate: false }), [current[1]]);
+  assert.deepEqual(cloudSelectionsAfterToggle([current[1]], "connections", "app:github", { activate: true, selection: github }), [current[1], github]);
 });
 
 test("the Diagnostics page renders the live session resolved from the store, in both command forms", async () => {

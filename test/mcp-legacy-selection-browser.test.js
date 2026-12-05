@@ -26,7 +26,9 @@ test("unrelated admin saves retain unavailable MCP selections and removals canno
   app.use(express.json());
   // This focused router fixture represents an authenticated admin; real login is tested separately.
   app.get("/api/auth/me", (_req, res) => res.json({ bootstrap: false, linkRequired: false, fresh: true, account: { userId: "U_BROWSER_ADMIN" }, passkeys: [] }));
-  app.get("/api/mcp/available", (req, res) => res.json({ servers: req.query.engine === "claude" ? catalog : [] }));
+  // The one list of selected connections (engine=connections): one row per connection, `id` its key.
+  const rows = catalog.map((entry) => ({ id: `server:${entry.name}`, name: entry.name, connected: entry.connected, selectable: entry.selectable, admissionReason: entry.admissionReason, note: "" }));
+  app.get("/api/mcp/available", (req, res) => res.json({ servers: req.query.engine === "connections" ? rows : [] }));
   app.get("/api/health", (_req, res) => res.json({ slack: { connected: false }, engines: {} }));
   app.use("/api", createAdminRouter({ slack: { getClient: () => null, snapshot: () => ({ connected: false }) } }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
@@ -43,10 +45,10 @@ test("unrelated admin saves retain unavailable MCP selections and removals canno
   for (const engine of ["claude", "codex"]) {
     const id = `C_MCP_LEGACY_${engine.toUpperCase()}`;
     const entry = await upsertChannelEntry(id, { name: `mcp-legacy-${engine}`, type: "channel", isDM: false });
-    await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId: id, name: entry.name, type: "channel", isDM: false }), engine, allowedMcps: [original], allowedCodexMcps: [], allowNetwork: false });
+    await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId: id, name: entry.name, type: "channel", isDM: false }), engine, allowedMcps: [original], allowNetwork: false });
     await page.goto(`http://127.0.0.1:${server.address().port}/conversations/channel/${id}`);
     await page.locator('[data-pane="mcps"].subtab').click();
-    const selected = page.locator('.ch-mcps input[data-mcp-engine="claude"][value="credentialed"]');
+    const selected = page.locator('.ch-mcps input[data-mcp-engine="connections"][value="server:credentialed"]');
     await selected.waitFor();
     assert.equal(await selected.isChecked(), true);
     assert.equal(await selected.isDisabled(), false, "legacy selection remains removable");
@@ -65,7 +67,7 @@ test("unrelated admin saves retain unavailable MCP selections and removals canno
     assert.deepEqual(body.allowedMcps, [original], `${engine} unrelated save round-trips the exact saved reference`);
     assert.deepEqual((await getChannelMeta(entry.slug)).allowedMcps, [original]);
     assert.equal((await getChannelMeta(entry.slug)).engine, engine);
-    assert.deepEqual((await getChannelMeta(entry.slug)).allowedCodexMcps, []);
+    assert.equal((await getChannelMeta(entry.slug)).allowedCodexMcps, undefined, "the retired per-harness list is never written");
     await page.locator('[data-pane="mcps"].subtab').click();
     await selected.uncheck();
     await save();

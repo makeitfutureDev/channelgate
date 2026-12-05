@@ -120,6 +120,11 @@ export interface TurnIo {
   materializeMcpConfig(engine: string, json: string): Promise<string>;
   /** Logs the connections a harness's resolver dropped and returns the note for the answer. */
   reportRejectedMcps(rejected: unknown, engine: string): Promise<string>;
+  /**
+   * Records which selected connections `engine` cannot open. The thread is told (once per change)
+   * when the turn has answered, for the harness that answered it — the last one recorded.
+   */
+  noticeConnections(unavailable: unknown, engine: string): void;
   /** The relay registrations this turn's capabilities took, released when it settles. */
   relayJtis: string[];
 }

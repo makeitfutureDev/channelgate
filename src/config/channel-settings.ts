@@ -44,9 +44,9 @@ export interface ChannelSettings {
   allowedUsers?: string[];
   /** The named members the roster seed put there and no manager ticked (./named-members.ts). */
   seededUsers?: string[];
+  /** The ONE list of selected catalog connections (./connection-list.ts). */
   allowedMcps?: unknown[];
   allowedChannelCodexMcps?: unknown[];
-  allowedCodexMcps?: unknown[];
   skills?: string[];
   skillTemplate?: string;
   adminMode?: boolean;
@@ -134,12 +134,14 @@ export const CHANNEL_SETTINGS_FIELDS: readonly Readonly<ChannelSettingField>[] =
   // The channel's NAMED MEMBERS (the stored name predates the model): admins and approved users
   // who may use the agent here whatever the policy. It never admits an unapproved person.
   { name: "allowedUsers", type: "list", default: () => [], audited: true },
-  // Claude catalog entries; both built-in Composio identities are separate.
+  // The conversation's ONE list of selected catalog connections, whichever harness runs
+  // (./connection-list.ts): each entry carries the descriptor of every harness catalog it was
+  // chosen from, and the engine adapter reports which of them it cannot serve. Both built-in
+  // Composio identities, the Make toolbox and custom connections are separate. The retired
+  // per-harness twin `allowedCodexMcps` is folded into this list on every read and write.
   { name: "allowedMcps", type: "list", default: () => [], audited: true },
   // Optional servers for the channel account only.
   { name: "allowedChannelCodexMcps", type: "list", default: () => [] },
-  // Codex runtime app-family/server identities; enforced by codex launch overrides.
-  { name: "allowedCodexMcps", type: "list", default: () => [], audited: true },
   // skills added to this conversation (on top of its skill template); audited as a count
   { name: "skills", type: "list", default: () => [], audited: true },
   // slug of the skill template this conversation follows ("" = none)

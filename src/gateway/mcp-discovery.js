@@ -12,6 +12,7 @@ import { requireAdapter } from "../engines/registry.js";
 import { processFailureMessage } from "../util/process-outcome.js";
 import { codexNoTelemetryArgs } from "../engines/codex-telemetry.js";
 import { channelCodexHome, codexAuthProcessEnv } from "./channel-codex-paths.js";
+import { connectionKey, connectionName, pinnedPart, runtimePart } from "../config/connection-list.ts";
 
 const cache = new Map(); // engine + Codex login source -> { ts, data }
 const refreshing = new Map(); // same key -> in-flight refresh promise
@@ -94,9 +95,10 @@ export function safeCodexMcpDefinition(server = {}) {
 }
 
 export function selectionFieldForEngine(engine) {
-  // Each engine names its own channel-meta key; the two model MCP differently (server list vs
-  // app/server policy), so this is a per-adapter fact rather than a Codex special case. This
-  // decides WHERE MCP mutations persist — unknown engines fail closed, never default to Claude.
+  // The key a license reads its selected catalog connections from. Every license reads the
+  // conversation's ONE list (`allowedMcps`, config/connection-list.ts) except one that signs in as
+  // the conversation's own account, whose catalog is that account's and whose list is its own.
+  // Unknown engines fail closed, never default to Claude.
   return requireAdapter(engine || "claude").mcpMetaKey;
 }
 
@@ -379,33 +381,85 @@ export async function listCodexRuntimeMcps({
   }
 }
 
-// Resolve stable persisted Codex selections against the current runtime inventory. Runtime app
-// families use Codex's `apps.<family>.enabled` controls; config.toml MCP servers use their
-// server-level `enabled` control.
+// Why a connection of the one list is not served by Codex. Shown in the thread, in /status and
+// beside the entry in every settings door: category only, never a URL or a definition.
+export const CODEX_UNAVAILABLE = Object.freeze({
+  appAbsent: "is not among the apps of this gateway's Codex sign-in right now",
+  absent: "is not set up for Codex on this gateway",
+  address: "points to a different address in this gateway's Codex configuration",
+  transport: "uses a different transport in this gateway's Codex configuration",
+  undefined: "has no complete credential-free launch definition in the host Codex configuration",
+});
+
+// Resolve the conversation's ONE list of selected catalog connections (config/connection-list.ts)
+// against the current runtime inventory. Runtime app families use Codex's `apps.<family>.enabled`
+// controls; config.toml MCP servers use their server-level `enabled` control.
+//
+// An entry is served through its RUNTIME part (what a selection made from this catalog records)
+// exactly as before. An entry that carries only a pinned part was chosen from another harness's
+// catalog; Codex serves it when its own configuration lists a server of the SAME NAME — the
+// identity every Codex selection already rests on — and, where the entry pins an address, only
+// when the configured server is that address. `unavailable` is the per-harness availability
+// report of the engine contract: every selected connection Codex will not open, with the reason
+// ({ key, name, reason }).
 export function codexMcpPolicyFor(catalog = [], allowed = []) {
-  const selected = new Set((Array.isArray(allowed) ? allowed : []).map((entry) => `${entry?.kind || ""}:${entry?.id || ""}`));
+  const list = Array.isArray(allowed) ? allowed : [];
+  const selected = new Set();
+  // Server name → the entry that asks for it by name only (no runtime part of its own).
+  const byName = new Map();
+  for (const entry of list) {
+    const runtime = runtimePart(entry);
+    // The stored identity is used as it is: a hand-edited entry this build would not have written
+    // (no server name) still selects what it always selected.
+    if (runtime || (entry?.kind && entry?.id)) selected.add(`${entry.kind}:${entry.id}`);
+    else if (pinnedPart(entry)) byName.set(pinnedPart(entry).name, pinnedPart(entry));
+  }
   const apps = new Set();
   const servers = [];
+  const served = new Set();
+  const unavailable = [];
+  const refuse = (key, name, reason) => unavailable.push({ key, name, reason });
 
   for (const entry of Array.isArray(catalog) ? catalog : []) {
     if (entry?.kind === "tool-group" && entry.serverName === "codex_apps") {
       if (selected.has(`tool-group:${entry.id}`)) {
+        served.add(`app:${entry.id}`);
         for (const connectorId of Array.isArray(entry.connectorIds) ? entry.connectorIds : []) {
           if (SAFE_CODEX_APP_ID.test(connectorId)) apps.add(connectorId);
         }
       }
     } else if (entry?.kind === "server" && typeof entry.serverName === "string") {
+      let enabled = selected.has(`server:${entry.id}`);
+      const pinned = enabled ? null : byName.get(entry.serverName);
+      if (pinned) {
+        const definition = entry.definition;
+        const reason = !definition ? CODEX_UNAVAILABLE.undefined
+          : pinned.match.serverUrl ? (definition.transport !== "http" ? CODEX_UNAVAILABLE.transport : definition.url !== pinned.match.serverUrl ? CODEX_UNAVAILABLE.address : "")
+          : definition.transport !== "stdio" ? CODEX_UNAVAILABLE.transport : "";
+        if (reason) refuse(`server:${entry.serverName}`, pinned.name, reason);
+        else enabled = true;
+        served.add(`server:${entry.serverName}`);
+      } else if (enabled) served.add(`server:${entry.serverName}`);
       servers.push({
         name: entry.serverName,
-        enabled: selected.has(`server:${entry.id}`),
+        enabled,
         ...(entry.definition ? { definition: entry.definition } : {}),
       });
     }
+  }
+  // What the inventory does not list at all.
+  for (const entry of list) {
+    const key = connectionKey(entry);
+    if (!key || served.has(key)) continue;
+    const runtime = runtimePart(entry);
+    if (!runtime && !pinnedPart(entry)) continue;
+    refuse(key, connectionName(entry), runtime?.kind === "tool-group" ? CODEX_UNAVAILABLE.appAbsent : CODEX_UNAVAILABLE.absent);
   }
 
   return {
     apps: [...apps].sort(),
     servers: servers.sort((a, b) => a.name.localeCompare(b.name)),
+    unavailable,
   };
 }
 

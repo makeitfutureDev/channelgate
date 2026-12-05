@@ -36,8 +36,8 @@ export function effectiveMeta(meta) {
       ...meta,
       skills: t.skills,
       skillTemplate: typeof t.skillTemplate === "string" ? t.skillTemplate : "",
+      // The template's ONE list of selected catalog connections (config/connection-list.ts).
       allowedMcps: t.allowedMcps,
-      allowedCodexMcps: t.allowedCodexMcps,
       model: [meta.model, t.model].find((m) => m && modelBelongsToEngine(m, engine)) || "",
       effort: [meta.effort, t.effort].find((e) => e && effortBelongsToEngine(e, engine)) || "",
       adminMode: t.adminMode,

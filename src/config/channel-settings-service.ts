@@ -22,6 +22,7 @@ import { notApprovedUserIds, patchChannelMeta } from "./store.js";
 import { logChannelPolicyChange } from "./channel-audit.js";
 import { narrowedNamedMembersNow, seededUsersAfter } from "./named-members.ts";
 import { logEvent } from "../util/logger.js";
+import { retiredConnectionLists } from "./connection-list.ts";
 import type { ChannelSettings } from "./channel-settings.ts";
 
 type Patch = Partial<ChannelSettings> | null | undefined;
@@ -92,8 +93,8 @@ export async function commitChannelSettingsChange(change: ChannelSettingsChange)
   const { channelId, slug, actor, source = "", patch, admit } = change;
   // Captured inside the store's write transaction, so the audit diff is against what this write
   // really replaced even when another writer lands between a door's read and the commit.
-  const replaced: { record: ChannelSettings | null; evicted: number; actorNamed: boolean } = { record: null, evicted: 0, actorNamed: false };
-  const settings: ChannelSettings | null = await patchChannelMeta(slug, (stored: ChannelSettings | null) => {
+  const replaced: { record: ChannelSettings | null; evicted: number; actorNamed: boolean; retiredLists: Record<string, unknown[]> | null } = { record: null, evicted: 0, actorNamed: false, retiredLists: null };
+  const settings: ChannelSettings | null = await (patchChannelMeta as (slug: string, patch: unknown, options: unknown) => Promise<ChannelSettings | null>)(slug, (stored: ChannelSettings | null) => {
     const current = admit ? admit(stored) : stored;
     if (!current) return null; // no record to change — nothing written, nothing audited
     const partial = typeof patch === "function" ? patch(current) : patch;
@@ -109,17 +110,25 @@ export async function commitChannelSettingsChange(change: ChannelSettingsChange)
     replaced.evicted = narrowed?.dropped || 0;
     replaced.actorNamed = narrowed?.actorNamed || false;
     return seeded ? { ...next, seededUsers: seeded } : next;
+  }, {
+    // A record that still stores the retired per-harness connection list is read as ONE list
+    // (./connection-list.ts) and this write stores it that way. The lists as they were stored are
+    // kept for the audit row, which names both.
+    onStored: (raw: unknown) => { replaced.retiredLists = retiredConnectionLists(raw); },
   });
   const before = replaced.record;
   if (!settings || !before) return null;
   const { evicted, actorNamed } = replaced;
+  // A conversation that follows another one's work-folder setup reads the owner's list: its own
+  // stored lists were not what applied, so there is nothing of its own to name.
+  const auditedBefore = replaced.retiredLists && !(before as { workspaceLink?: unknown }).workspaceLink ? { ...before, ...replaced.retiredLists } : before;
   return {
     settings,
     before,
     evicted,
     actorNamed,
     audit: async () => {
-      const changes = await logChannelPolicyChange({ channelId, slug, actor, before, after: settings, source });
+      const changes = await logChannelPolicyChange({ channelId, slug, actor, before: auditedBefore, after: settings, source });
       // Count only, as before: who was on the list is in the `channel_meta_changed` row above.
       if (evicted) await logEvent(NAMED_MEMBERS_EVICTED_EVENT, { channel: channelId, slug, access: settings.access, count: evicted, author: actor, source }).catch(() => {});
       return changes;

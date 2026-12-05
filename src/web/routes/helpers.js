@@ -6,6 +6,7 @@ import { ENGINES } from "../../config/settings.js";
 import { isValidModel } from "../../engines/model-shape.ts";
 import { isLicenseListedModel } from "../../engines/registry.js";
 import { sanitizeSkillGrantNames } from "../../gateway/access-grants.js";
+import { unionConnectionLists } from "../../config/connection-list.ts";
 
 // Model/effort validation shared by the channel-meta, DM, and DM-template routes: an arbitrary
 // string stored here goes straight to the engine's --model/--effort flags and breaks every later
@@ -31,10 +32,32 @@ export const sanitizeMcps = (arr) =>
 export const sanitizeCodexMcps = (arr) =>
   Array.isArray(arr) ? arr.map(sanitizeCodexMcpSelection).filter(Boolean) : [];
 
+// One entry of the ONE list of selected catalog connections (config/connection-list.ts): the
+// descriptor of each harness catalog it was chosen from, each shape-checked by its own rule above
+// (the pinned server's `match` feeds the channel lockdown; the runtime identity becomes a launch
+// override). An entry with neither valid descriptor is dropped.
+export function sanitizeConnection(entry) {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+  const pinned = sanitizeMcps([entry])[0] || null;
+  const runtime = sanitizeCodexMcpSelection(entry);
+  if (!pinned && !runtime) return null;
+  return { ...(runtime || {}), ...(pinned || {}) };
+}
+export const sanitizeConnectionList = (arr) => unionConnectionLists(Array.isArray(arr) ? arr.map(sanitizeConnection).filter(Boolean) : []);
+
+// What a request body says the one list is, or null when it does not touch it. A dashboard page
+// loaded before the lists became one still sends the retired per-harness `allowedCodexMcps`
+// beside `allowedMcps`: both are read as the one list (their union) for this release.
+export function connectionListFromBody(body) {
+  const one = Array.isArray(body?.allowedMcps) ? body.allowedMcps : null;
+  const retired = Array.isArray(body?.allowedCodexMcps) ? body.allowedCodexMcps : null;
+  if (!one && !retired) return null;
+  return sanitizeConnectionList([...(one || []), ...(retired || [])]);
+}
+
 export const cleanAccessGrants = (value) => ({
   skills: sanitizeSkillGrantNames(value?.skills),
-  allowedMcps: sanitizeMcps(value?.allowedMcps),
-  allowedCodexMcps: sanitizeCodexMcps(value?.allowedCodexMcps),
+  allowedMcps: connectionListFromBody(value) || [],
 });
 
 // Shape-clean one DM template (User/Admin) before persisting. Its model/effort are validated by the
@@ -43,8 +66,7 @@ export const cleanAccessGrants = (value) => ({
 export const cleanConversationTemplate = (t) => ({
   skills: Array.isArray(t?.skills) ? t.skills : [],
   skillTemplate: typeof t?.skillTemplate === "string" ? t.skillTemplate.trim() : "",
-  allowedMcps: sanitizeMcps(t?.allowedMcps),
-  allowedCodexMcps: sanitizeCodexMcps(t?.allowedCodexMcps),
+  allowedMcps: connectionListFromBody(t) || [],
   model: typeof t?.model === "string" ? t.model.trim() : "",
   effort: typeof t?.effort === "string" ? t.effort.trim() : "",
   adminMode: Boolean(t?.adminMode),

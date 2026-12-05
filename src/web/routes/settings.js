@@ -7,7 +7,8 @@ import { licenseRecord } from "../../engines/license-state.js";
 import { MAX_ALLOWANCE_MINUTES } from "../../gateway/voice/voice-minutes.ts";
 import { normalizeLogoColor } from "../../config/appearance.js";
 import { assertEngineSelectable } from "../../engines/selection.js";
-import { assertNewMcpSelections } from "../../gateway/mcp-selection.js";
+import { assertNewConnectionSelections, CONNECTION_LIST_ID, oneConnectionList } from "../../gateway/connection-selection.ts";
+import { connectionCatalog } from "../../gateway/connection-availability.ts";
 // Settings + lifecycle admin routes: daemon settings (Slack tokens + options), on-demand
 // secret reveal, gateway self-update, daemon restart/stop, Slack reconnect/disconnect, the
 // filesystem browser, and UI reference data (/skills, /mcp/available). Split from admin.js;
@@ -851,10 +852,11 @@ export function createSettingsRouter({
         catch (error) { return res.status(400).json({ error: error.message }); }
       }
       try {
-        if (patch.accessGrants) await assertNewMcpSelections("claude", patch.accessGrants.allowedMcps, getOrgAccessGrants().allowedMcps);
-        if (patch.channelTemplate) await assertNewMcpSelections("claude", patch.channelTemplate.allowedMcps, getChannelTemplate().allowedMcps);
+        // Each tier holds ONE list of selected connections (config/connection-list.ts).
+        if (patch.accessGrants) await assertNewConnectionSelections(oneConnectionList(), patch.accessGrants.allowedMcps, getOrgAccessGrants().allowedMcps);
+        if (patch.channelTemplate) await assertNewConnectionSelections(oneConnectionList(), patch.channelTemplate.allowedMcps, getChannelTemplate().allowedMcps);
         if (patch.dmTemplates) for (const name of ["user", "admin"])
-          await assertNewMcpSelections("claude", patch.dmTemplates[name].allowedMcps, getDmTemplates()[name].allowedMcps);
+          await assertNewConnectionSelections(oneConnectionList(), patch.dmTemplates[name].allowedMcps, getDmTemplates()[name].allowedMcps);
       } catch (error) { return res.status(400).json({ error: error.message }); }
       // A personal skill belongs to its author's own tier: none of these shared tiers may newly
       // grant one (grants stored before this check are left alone).
@@ -1133,8 +1135,19 @@ export function createSettingsRouter({
   // Optional capabilities available to the requested engine. Claude uses `claude mcp list`;
   // Codex uses its active app-server inventory so product-injected app families are included.
   // Gateway/Composio/Make built-ins are excluded from this per-channel picker.
+  //
+  // `engine=connections` is the ONE list of selected connections every harness reads
+  // (config/connection-list.ts): one row per connection across the harness catalogs, `id` its
+  // key, `selection` what selecting it stores, `note` the harnesses that cannot open it.
   router.get("/mcp/available", async (req, res, next) => {
     try {
+      if (req.query.engine === CONNECTION_LIST_ID) {
+        const rows = await connectionCatalog();
+        return res.json({ engine: CONNECTION_LIST_ID, servers: rows.map((row) => ({
+          id: row.key, name: row.name, connected: row.connected, selectable: row.selectable,
+          ...(row.selectable ? {} : { admissionReason: row.admissionReason }), note: row.note, selection: row.selection,
+        })) });
+      }
       const engine = ENGINES.includes(req.query.engine) ? req.query.engine : getEngine();
       let channelId = "";
       if (requireAdapter(engine).channelScoped && req.query.channelId) {
