@@ -12,7 +12,7 @@ const store = await import("../src/config/store.js") as unknown as { setUser(id:
 const { saveSettings } = await import("../src/config/settings.js") as unknown as { saveSettings(patch: Loose): void };
 const { getDb } = await import("../src/db/index.js") as unknown as { getDb(): { prepare(sql: string): { all(...args: unknown[]): Loose[] } } };
 const { describeSettings, changeSettings } = await import("../src/gateway/settings/service.ts");
-const { PERSONAL_SETTINGS, PERSONAL_TOGGLES, NOT_BY_VOICE } = await import("../src/gateway/settings/personal.ts");
+const { PERSONAL_SETTINGS, PERSONAL_TOGGLES, NOT_BY_VOICE, NOT_HANDED_ON } = await import("../src/gateway/settings/personal.ts");
 const { personalDoor } = await import("../src/gateway/personal-settings.ts");
 const { myCommandText, MY_SETTING_NAMES } = await import("../src/gateway/my-command.ts");
 const { dispatchPersonalCommand } = await import("../src/gateway/chat-home.ts");
@@ -44,7 +44,7 @@ test("every personal setting is the person's own: scope person, authority self, 
   for (const definition of PERSONAL_SETTINGS) {
     assert.deepEqual([...definition.scopes], ["person"], definition.key);
     assert.equal(definition.group, "personal", definition.key);
-    assert.deepEqual(definition.doors.voice, { excluded: NOT_BY_VOICE }, definition.key);
+    assert.deepEqual(definition.doors.voice, { excluded: NOT_HANDED_ON }, definition.key);
   }
   assert.deepEqual(voiceSettingKeys().filter((key) => key.startsWith("personal.")), []);
   assert.match(VOICE_SETTINGS_RULE, /none of the caller's own settings[\s\S]*\/my/);
@@ -122,9 +122,12 @@ test("the voice changes no personal setting, by its own tool or through a task i
   const call = { bound: { actor: { userId: MINE }, channelId: "C0PSVOICE", slug: "ps-voice", threadTs: "1.000" }, transcript: [] };
   assert.deepEqual(await voice.change(call as never, "id-1", { scope: "thread", setting: "personal.replyMentions", value: "on" }), { changed: false, say: NOT_BY_VOICE });
   // A spoken task reaches the tool door with the call's origin: the stricter voice rule applies.
-  const delegated = await change(door("tool", { accountId: MINE, origin: "voice_call" as never }), { "personal.replyMentions": true });
-  assert.equal(delegated.ok, false);
-  if (!delegated.ok) assert.equal(delegated.refusal.text, NOT_BY_VOICE);
+  // So does a request handed on from the person's direct message, in words that do not claim a call.
+  for (const origin of ["voice_call", "dm_request"]) {
+    const delegated = await change(door("tool", { accountId: MINE, origin: origin as never }), { "personal.replyMentions": true });
+    assert.equal(delegated.ok, false, origin);
+    if (!delegated.ok) assert.equal(delegated.refusal.text, NOT_HANDED_ON, origin);
+  }
   assert.equal((await store.getUser(MINE))?.replyMentions, false);
 });
 

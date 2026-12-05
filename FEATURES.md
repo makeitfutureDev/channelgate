@@ -24,8 +24,10 @@ starts for a settings change).
   The other preferences are the person's own page's.
 - **Never by voice.** A voice call changes none of these (owner decision): the voice's
   `change_setting` answers "Your personal settings are not changed by voice. Change them on your
-  Activity page, or send /my in your personal chat with me.", and a spoken task that asks the
-  agent to change one is refused in the same words.
+  Activity page, or send /my in your personal chat with me.". A request handed on through the
+  agent's tool (a spoken task, or a request sent from the person's direct message into another
+  conversation) is refused too: "Your personal settings are changed only by you directly: not by
+  voice, and not through a request handed on to another conversation. …"
 - **`/my` on every chat system.** `/my` lists the person's own settings, `/my reminders` shows
   one and `/my reminders off` changes it (short names: `reminders`, `summaries`, `mentions`,
   `voice-clips`, `voice-language`, `voice-style`, `voice-patience`, `voice-provider`,
