@@ -32,6 +32,11 @@
   new SQL statement in a chat folder, `src/web/` or `src/mcp/`, and a new JavaScript file under
   `src/`. Today's sites are recorded in `scripts/guard-rail-baseline.json` and may only shrink
   (`node scripts/static-guard-rails.mjs --prune` after removing one). No gateway behaviour changes.
+- Internal (checks only, no behavior change): every gateway tool is now declared in one of two
+  lists in `src/gateway/mcp-catalog.js` — `GATEWAY_TOOL_NAMES`, or the new
+  `GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED` holding the 23 registered tools that were in neither —
+  and the parity test discovers every module under `src/mcp/tools/` instead of a fixed list of 15.
+  Which tools Claude Code runs without a prompt is unchanged.
 - Licensing: a signed license can now name the installation and the license key it is for
   (`installationId`, `keyHash`). A gateway that receives one for another installation or key
   ignores it and says so on the License card; an offline payload for another installation is
