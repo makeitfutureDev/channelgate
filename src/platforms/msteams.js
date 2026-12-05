@@ -85,7 +85,7 @@ export const teamsAdapter = validatePlatformAdapter({
     // the tenant refuses is reported with the consent remedy.
     memberRoster: true,
   },
-  guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
+  guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md", "references/questions.md"],
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities, requester = null } = {}) {
     return formatTeamsOutbound(markdown, { capabilities: capabilities || teamsAdapter.capabilities, directory, normalizeName, requester });
   },

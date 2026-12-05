@@ -115,7 +115,7 @@ export const googleChatAdapter = validatePlatformAdapter({
   },
   // Reference files that describe capabilities this surface does not have. Shipping them would
   // teach the agent to reach for tools that are not registered here.
-  guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
+  guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md", "references/questions.md"],
   // Clicks and dialogs exist only while the transport runs on the HTTP endpoint connection. The
   // running connector carries its connection's capability set; no connector = neither.
   liveCapabilityKeys: ["buttons", "modals"],

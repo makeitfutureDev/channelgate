@@ -205,6 +205,19 @@ function substitutePlatform(content, adapter, target) {
     .replaceAll("{{CONTAINER_ACCESS}}", containerAccessNote(target));
 }
 
+// SKILL.md is the guide's index: its capability map is a table whose rows each send the agent to
+// one reference file. A row whose file this channel does not get (the adapter's guideDrop, a
+// feature switched off, a page only another platform ships) would point at nothing and name
+// tools that are not registered here, so it is removed with its file. Only table rows are
+// touched; prose that names a platform-only page belongs in a platform section.
+const GUIDE_REFERENCE_RE = /references\/[A-Za-z0-9._-]+\.md/g;
+export function pruneGuideIndex(content, present) {
+  return String(content).split("\n").filter((line) => {
+    if (!line.trimStart().startsWith("|")) return true;
+    return (line.match(GUIDE_REFERENCE_RE) || []).every((rel) => present.has(rel));
+  }).join("\n");
+}
+
 // Is any file currently overridden by an admin?
 export async function guideIsOverridden() {
   return (await listGuideFiles(overrideGuideDir())).length > 0;
@@ -266,6 +279,7 @@ export async function applyGatewayGuide(cwd, { platform = DEFAULT_PLATFORM, targ
     let content;
     try {
       content = substitutePlatform(await readFile(src, "utf8"), adapter, target);
+      if (rel === "SKILL.md") content = pruneGuideIndex(content, files);
     } catch {
       continue; // unreadable source — skip (don't prune the existing copy either)
     }

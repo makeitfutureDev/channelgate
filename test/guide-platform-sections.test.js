@@ -81,7 +81,8 @@ test("the rule is live under the deployed guide renderer too: no if: condition h
   // rule reaches Slack turns as soon as the guide file lands; an <!--if:…--> wrapper would hide it.
   const { applyGuideConditions } = await import("../src/gateway/guide.js");
   assert.match(applyGuideConditions(SOURCE), RULE);
-  const block = /<!--platform:slack-->([\s\S]*?)<!--endplatform-->/.exec(SOURCE);
+  // SKILL.md has more than one Slack section; the rule's own is the one that carries it.
+  const block = [...SOURCE.matchAll(/<!--platform:slack-->([\s\S]*?)<!--endplatform-->/g)].find((m) => RULE.test(m[1]));
   assert.ok(block, "the exact-URL rule sits in a Slack platform section of SKILL.md");
   assert.match(block[1], RULE);
   assert.doesNotMatch(block[1], /<!--if:/);
