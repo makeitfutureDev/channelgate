@@ -7693,7 +7693,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   continuation from another job. A container job that already exited keeps its recorded success
   or failure from its wrapper's durable exit marker. Without that evidence, recovery reports an
   unknown result; it never assumes success or reruns the job. Recovery deliveries retain their
-  ordering, while live jobs remain supervised independently. → TEST-PLAN: Background recovery ordering.
+  ordering for already-finished jobs; live-job completion proceeds independently.
+  → TEST-PLAN: Background recovery ordering.
 - **Container-only runtime settings.** Settings expose the CLI, image, idle/container limits,
   resource caps and optional Full-access home mount. There is no host runtime switch or Claude
   subscription-token field. Boundary validation rejects invalid CLI argument values before save.

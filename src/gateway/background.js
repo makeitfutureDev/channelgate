@@ -1024,8 +1024,8 @@ export class BackgroundJobs {
   // Boot recovery: read the persisted job list and reconcile each against reality.
   //  - Pending delivery → it finished before the restart but its thread was never told; redeliver.
   //  - PID still alive AND still ours → the job outlived the restart; watch it, then continue.
-  //  - PID gone (or recycled onto a stranger) → it finished (or died) while the daemon was down;
-  //    force the continuation now with an "interrupted by restart" note so the thread never stalls.
+  //  - PID gone (or recycled onto a stranger) → preserve a verified container exit marker when
+  //    available; otherwise continue with an unknown outcome so the thread never stalls.
   async recover() {
     try {
       await this._recoverJobs();
