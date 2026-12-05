@@ -1,5 +1,32 @@
 # ChannelGate — Test Plan
 
+## Static guard rails: four counts that only shrink (0.7.1, 2026-12-05)
+
+Engine-independent: source rules, no engine or chat system is involved.
+
+Automated: `node scripts/run-tests.mjs test/static-guard-rails.test.ts` and `npm run check:static`.
+Pass: both pass, and the static check prints one summary line per check. Covered there:
+- A comparison (`===`, `!==`, `==`, `!=`, a `case` label) with `"slack"`, `"msteams"` or
+  `"googlechat"` is counted outside the chat folders and the descriptor files; one with
+  `"claude"`, `"codex"` or `"qwen"` is counted outside `src/engines/`. A comment, a string that
+  only contains the name, a list, an object key, an argument and an erased type are not.
+- A `.prepare(` call is counted in the three chat folders, `src/web/` and `src/mcp/`, and nowhere else.
+- Every `.js`, `.mjs` and `.cjs` file under `src/` must be on the recorded list.
+- A recorded count passes; a higher count or an unrecorded file fails with the file and lines; a
+  lower count, or a recorded file that is gone, fails until pruned. Pruning never raises or adds.
+- In this repository the baseline equals today's tree (at adoption: 55 chat-system comparisons,
+  59 harness comparisons, 75 `.prepare(` calls, 552 JavaScript files; never more).
+
+Manual, in a scratch worktree:
+- [x] Add `export const guardRailProbe = (p) => p === "slack";` to `src/gateway/followups.js` and
+  run `npm run check:static`. Pass: it exits 1 and prints `src/gateway/followups.js:<line>:
+  compares a value with "slack" 1 time (lines <line>); none recorded.` (2026-12-05: observed.)
+- [x] Create `src/gateway/guard-rail-probe.js` with `export const n = 1;` and run
+  `npm run check:static`. Pass: it exits 1 and prints `src/gateway/guard-rail-probe.js: a new
+  JavaScript file under src/.` (2026-12-05: observed.)
+- [x] Run `node scripts/static-guard-rails.mjs --prune` on an unchanged tree. Pass: four
+  "pruned 0" lines and the file is unchanged. (2026-12-05: observed.)
+
 ## A signed license can name the installation and key it is for (0.7.1, 2026-12-05)
 
 Automated:

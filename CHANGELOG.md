@@ -27,6 +27,11 @@
   every time someone without access asks, so access that was removed does not come back
   without a new approval. Removing your own access and registering keys stay immediate.
 
+- Contributors: `npm run check:static` now also fails on a new comparison with a chat system's
+  name outside the chat folders, a new comparison with a harness name outside `src/engines/`, a
+  new SQL statement in a chat folder, `src/web/` or `src/mcp/`, and a new JavaScript file under
+  `src/`. Today's sites are recorded in `scripts/guard-rail-baseline.json` and may only shrink
+  (`node scripts/static-guard-rails.mjs --prune` after removing one). No gateway behaviour changes.
 - Licensing: a signed license can now name the installation and the license key it is for
   (`installationId`, `keyHash`). A gateway that receives one for another installation or key
   ignores it and says so on the License card; an offline payload for another installation is

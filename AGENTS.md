@@ -402,7 +402,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `restore-config.sh`, `restore-drill.sh`, `runtime-maintenance.mjs`), the image
   (`build-image.mjs`), the checks (`run-tests.mjs`, `static-check.mjs` + `static-secret-writes.mjs`
   — no secret-resolver value written under an artifact dir; `static-layer-imports.mjs` +
-  `layer-import-baseline.json` — no new import of a chat system from outside it, `secret-scan.mjs`,
+  `layer-import-baseline.json` — no new import of a chat system from outside it;
+  `static-guard-rails.mjs` + `guard-rail-baseline.json` — the four counts that only shrink,
+  `secret-scan.mjs`,
   `security-coverage.mjs`, `check-dco.mjs`), the nightly CLI canaries, release
   (`release-artifacts.mjs`, `check-release-candidate.mjs`, `reviewed-artifact-fixtures.json`),
   the landing lock (`with-landing-lock.mjs`, a Git ref with liveness checks) and the one-time
@@ -606,6 +608,27 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   what it needs behind `src/platforms/` rather than adding to it. Adding an entry by hand, or a
   file to the rule's `WIRING` list (the process entry and the two files that connect chat
   systems), needs a stated reason in the pull request.
+- **Four more counts only shrink.** `npm run check:static` also runs
+  `scripts/static-guard-rails.mjs` against `scripts/guard-rail-baseline.json`, which records
+  today's sites per file. More sites in a file than recorded, or a file that is not recorded,
+  fails; so does a record higher than what the file holds now, until it is lowered with
+  `node scripts/static-guard-rails.mjs --prune`, which never raises a count or adds a file.
+  Raising one is a hand edit that needs a stated reason in the pull request. When you touch a
+  recorded file, lower its count rather than hold it.
+  - **Chat-system names** (`platformLiterals`, 55 at adoption): a comparison of a value with
+    `"slack"`, `"msteams"` or `"googlechat"` (`===`, `!==`, `==`, `!=`, a `case` label) anywhere
+    in `src/` outside the three chat folders and the descriptor files
+    `src/platforms/{slack,msteams,googlechat,adapters,registry,contract,ids}`. Declare the
+    difference as a capability and read it through `platformSupports()` / `capabilitiesFor()`.
+  - **Harness names** (`harnessLiterals`, 59 at adoption): the same comparisons with `"claude"`,
+    `"codex"` or `"qwen"` outside `src/engines/`, an adapter's `cli` or `modelFamily` compared
+    with one included. Put the difference on the adapter's manifest and read the fact.
+  - **SQL placement** (`sqlPrepare`, 75 at adoption): a `.prepare(` call in `src/slack/`,
+    `src/platforms/msteams/`, `src/platforms/googlechat/`, `src/web/` or `src/mcp/`. A chat
+    system and a front door reach data through a store module; `src/mcp/` holds none today.
+  - **JavaScript files** (`javascriptFiles`, 552 at adoption): a `.js`, `.mjs` or `.cjs` file
+    under `src/` that is not on the recorded list. New source is TypeScript; converting or
+    deleting a recorded file means pruning its entry.
 - **A channel's secrets are write-only and never leave the channel.** Per-channel environment
   secrets (`src/config/channel-env.js`) are what let one conversation act as its own Supabase or
   Vercel account instead of sharing the host's single login. Every surface returns name + provider
