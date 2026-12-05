@@ -27,8 +27,8 @@ Never read unrelated business records just to identify an account.
 ## Choose the executor
 
 Composio Remote Workbench and Remote Bash are admitted by the gateway for remote data processing and bulk app
-calls. Their Python/shell code is not inspected by the structured membership-approval check. Any Slack
-join/invite/channel-creation action still needs human approval: issue it as a structured action
+calls. Their Python/shell code is not inspected by the structured membership-approval check. Any Slack,
+Microsoft Teams or Google Chat join/invite/add-member/creation action still needs human approval: issue it as a structured action
 and wait for its card, following `references/messages.md`.
 
 - **Small results or independent calls:** prefer `COMPOSIO_MULTI_EXECUTE_TOOL`. Its `tools` array

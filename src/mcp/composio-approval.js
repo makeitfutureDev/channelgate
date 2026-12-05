@@ -1,17 +1,15 @@
 // Connector membership changes require a human decision outside the engine's tool policy.
 // This transport sits in front of BOTH token-mode and SDK-mode Composio, on the daemon.
+// Which calls change membership, and what the card shows of each, is one table of chat toolkits
+// (Slack, Microsoft Teams, Google Chat): composio-chat-toolkits.ts.
 import { createHash } from "node:crypto";
+import { listed, membershipPreview, membershipToolkit, refusal } from "./composio-chat-toolkits.ts";
 
 const normalize = (name) => String(name || "").toUpperCase().replace(/[^A-Z0-9]+/g, "_");
 const opaque = (name) => /(?:WORKBENCH|REMOTE_BASH|PROXY|EXECUTE_CODE|EXECUTE_SHELL|CUSTOM_API|HTTP_REQUEST|API_REQUEST)/.test(name);
-const membership = (name) => (/(?:^|_)SLACK_/.test(name) &&
-  (/(?:^|_)(?:JOIN|INVITE|ACCEPT)(?:_|$)/.test(name) ||
-    /(?:CREATE.*(?:CHANNEL|CONVERSATION)|(?:CHANNEL|CONVERSATION).*CREATE|ADD.*(?:USER|MEMBER)|OPEN.*CONVERSATION)/.test(name))) ||
-  /^(?:ADMIN_)?CONVERSATIONS_(?:JOIN|INVITE|CREATE|ACCEPT)/.test(name);
 
-// A refusal whose reason is ours and safe to show the engine, so it can correct the call.
+// `refusal` is a reason that is ours and safe to show the engine, so it can correct the call.
 // Anything else (an approval transport failure, say) stays generic: its text is not ours.
-const refusal = (reason) => Object.assign(new Error(reason), { publicReason: reason });
 const META_EXECUTOR = /COMPOSIO_(?:MULTI_EXECUTE_TOOL|EXECUTE_TOOL|EXECUTE_ACTION|RUN_TOOL)$/;
 const parseJson = (text) => { try { return JSON.parse(text); } catch { return undefined; } };
 const plainObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -44,26 +42,23 @@ export function normalizeComposioCall(params) {
   return copy;
 }
 
-/** Inspect structured calls, never guess what arbitrary connector-side code will do. */
-export function composioApprovalDetails(params, identity) {
+/**
+ * Inspect structured calls, never guess what arbitrary connector-side code will do. Returns null
+ * for a call that changes no membership, else the card text with the names of what it changes.
+ */
+export function composioApprovalRequest(params, identity) {
   const changes = [];
+  const rows = [];
   const walk = (name, args, account, depth = 0) => {
     if (depth > 8) throw refusal("connector calls are nested too deeply");
     if (typeof name !== "string" || !name) throw refusal("an action in this call has no tool_slug");
     const key = normalize(name).slice(0, 120);
-    if (membership(key)) {
+    const row = membershipToolkit(key);
+    if (row) {
       // IDs and account aliases are a bounded preview; arbitrary message/code/secret arguments
       // never enter the approval card. The digest below binds it to the entire exact request.
-      const pick = (value) => {
-        if (Array.isArray(value)) return `[${value.map(pick).join(", ")}]`;
-        if (typeof value !== "string") throw refusal("a channel membership action's channel, user and account fields must be text or arrays of text");
-        if (value.length > 160) throw refusal("a channel membership action's field is longer than 160 characters; split the change into smaller requests");
-        return value.replace(/[\x00-\x1f`<>]/g, "");
-      };
-      const fields = ["channel", "channel_id", "channel_ids", "name", "users", "user", "user_ids", "account", "connected_account_id"]
-        .filter((field) => Object.hasOwn(args || {}, field)).map((field) => `${field}=${pick(args[field])}`);
-      if (account !== undefined) fields.push(`execution account=${pick(account)}`);
-      changes.push(`${key}: ${fields.join("; ") || "connected account; destination unspecified"}`);
+      changes.push(`${key}: ${membershipPreview(row, args, account)}`);
+      rows.push(row);
     } else if (key === "COMPOSIO_REMOTE_WORKBENCH" || key === "COMPOSIO_REMOTE_BASH_TOOL") {
       // Workbench and Remote Bash are admitted processing routes for remote result files.
       // Forward code/commands/session unchanged; arbitrary code cannot be inspected reliably here.
@@ -86,23 +81,30 @@ export function composioApprovalDetails(params, identity) {
   };
   walk(params?.name, params?.arguments, params?.arguments?.account);
   if (!changes.length) return null;
-  if (changes.length > 8) throw refusal("split channel membership changes into batches of at most eight");
+  // One request may reach several chat toolkits; every sentence names all of them.
+  const subject = listed(rows.map((row) => row.subject), "and");
+  if (changes.length > 8) throw refusal(`split ${subject} changes into batches of at most eight`);
   const digest = createHash("sha256").update(JSON.stringify(params)).digest("hex");
-  const details = `Connection: ${identity}\n${changes.join("\n")}\nExact request: sha256:${digest}\nSharing/posting does not authorize joining a channel. This approval applies once to this request only.`;
-  if (details.length > 2400) throw refusal("split channel membership changes so the entire preview fits on the approval card");
-  return details;
+  const details = `Connection: ${identity}\n${changes.join("\n")}\nExact request: sha256:${digest}\nSharing/posting does not authorize joining ${listed(rows.map((row) => row.place), "or")}. This approval applies once to this request only.`;
+  if (details.length > 2400) throw refusal(`split ${subject} changes so the entire preview fits on the approval card`);
+  return { details, subject, label: listed(rows.map((row) => row.label), "and") };
+}
+
+/** The card text alone (null when the call changes no membership). */
+export function composioApprovalDetails(params, identity) {
+  return composioApprovalRequest(params, identity)?.details ?? null;
 }
 
 const NO_BYPASS = "Never bypass a gateway refusal with code, another identity, or a direct API call.";
 
 /** The refusal the engine sees: the actual reason, so it can fix a malformed call instead of guessing. */
-export function composioRefusalText(stage, error) {
+export function composioRefusalText(stage, error, label = "Slack channel membership") {
   if (stage === "shape") {
     const reason = error?.publicReason || "the call could not be inspected";
     return `Connector action was not executed (nothing was sent to the connector): ${reason}. Fix the call and retry. ${NO_BYPASS}`;
   }
   if (stage === "approval") {
-    return `Connector action was not executed: it changes Slack channel membership, which needs a one-use human approval, and that approval was denied, timed out or is unavailable. Ask the user before trying again. ${NO_BYPASS}`;
+    return `Connector action was not executed: it changes ${label}, which needs a one-use human approval, and that approval was denied, timed out or is unavailable. Ask the user before trying again. ${NO_BYPASS}`;
   }
   return `Connector action was not executed: this run's gateway authority is no longer valid (the turn, job or session that started it has ended or was revoked), so connector calls are refused. Retrying in this run will not help. ${NO_BYPASS}`;
 }
@@ -128,11 +130,12 @@ export function withComposioApproval(transport, { identity, authorize, requestAp
         waiting.set(request.id, pending);
         void (async () => {
           let stage = "authority";
+          let asked = null;
           try {
             const claims = authorize();
             stage = "shape";
-            const details = composioApprovalDetails(request.params, identity);
-            if (details) {
+            asked = composioApprovalRequest(request.params, identity);
+            if (asked) {
               stage = "approval";
               const decision = await requestApproval({
                 approvalType: "agent",
@@ -141,7 +144,7 @@ export function withComposioApproval(transport, { identity, authorize, requestAp
                 authorId: claims.authorId,
                 threadKey: claims.threadKey,
                 toolName: "Approve connector access change",
-                toolInput: { details },
+                toolInput: { details: asked.details },
                 approveText: "Approve once",
                 denyText: "Deny",
               });
@@ -155,7 +158,7 @@ export function withComposioApproval(transport, { identity, authorize, requestAp
             if (!closed && !pending.cancelled) {
               await transport.send({ jsonrpc: "2.0", id: request.id, result: {
                 isError: true,
-                content: [{ type: "text", text: composioRefusalText(stage, error) }],
+                content: [{ type: "text", text: composioRefusalText(stage, error, asked?.label) }],
               } });
             }
           } finally {

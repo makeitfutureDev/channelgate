@@ -1,5 +1,38 @@
 # ChannelGate — Features
 
+## Composio membership approval covers the Microsoft Teams and Google Chat toolkits (0.7.1, 2026-12-05)
+
+- **The rule, unchanged in kind.** A structured Composio call that lets an account into a place
+  needs a one-use human approval card before anything reaches Composio: join, invite, accept, add
+  a member, create or open a conversation. It applies through either identity (`composio-user`,
+  `composio-agent`, and an admin's any-user identity in the script relay), on a direct tool
+  call, inside `COMPOSIO_MULTI_EXECUTE_TOOL`/`COMPOSIO_EXECUTE_TOOL` batches (a JSON-encoded
+  batch included), on the MCP connections of token and SDK mode alike (the daemon socket) and on
+  the SDK script relay (`composio-exec`). Reads, posts, removals and role changes are not asked
+  about. The rule never looks up anybody's membership: every such call is asked about, so a
+  target the gateway cannot see (another workspace, tenant or space) gets the card like any
+  other. Auto and Admin mode do not answer it; the approval is never remembered.
+- **Now for three chat toolkits.** Which calls are membership changes, and what the card shows of
+  each, is one table (`src/mcp/composio-chat-toolkits.ts`) with a row per Composio toolkit:
+  Slack (the patterns it has always had), Microsoft Teams (`microsoft_teams`: add a team, chat or
+  channel member, bulk add, create a chat, channel or team, create a team from a group) and
+  Google Chat (`google_chat`: create a member, set up a space, create a space). Matching is by
+  name pattern, as for Slack, so a renamed or new action of the same kind is still asked about.
+- **The card** ("Approve connector access change", **Approve once** / **Deny**) names the
+  connection, each action with its target, members, roles and account in the toolkit's own
+  argument names (member entries shown as their exact JSON; Google Chat's `useAdminAccess` and
+  `singleUserBotDm` shown), a digest of the exact request and "Sharing/posting does not authorize
+  joining a team, channel or chat / a space". A value the card cannot show faithfully refuses the
+  call with the reason. A batch mixing toolkits is one card naming every toolkit it changes.
+- **Where it is asked.** The card belongs to the conversation the run is in, not to the toolkit:
+  a Teams-toolkit call from a Slack thread is asked in that Slack thread, a Slack-toolkit call
+  from a Google Chat space in that space, through the shared approval engine and its delivery to
+  each chat system. Anyone who may talk in the conversation decides it. No thread, or a chat
+  system that is not connected, is a refusal. Works the same with Claude Code and Codex: both
+  reach the gate as one MCP `tools/call`.
+- **Slack is byte-unchanged**: the same names are asked about, with the same card text and the
+  same refusals. → TEST-PLAN: Composio membership approval for the Teams and Google Chat toolkits.
+
 ## The Teams and Google Chat settings card changes harness, license, model and effort through the settings layer (0.7.1, 2026-12-05)
 
 - **What moved.** Everything the Microsoft Teams and Google Chat settings engine writes about
@@ -6546,6 +6579,8 @@ their normal streaming behavior.
 
 ## Slack channel membership approvals
 
+- Since 0.7.1 the same rule covers Composio's Microsoft Teams and Google Chat toolkits (see
+  "Composio membership approval covers the Microsoft Teams and Google Chat toolkits").
 - Managed Composio Slack join, invitation and channel-creation actions require a one-use human
   approval card, including direct actions and nested execution batches through either identity.
   Auto/Admin mode and remembered tool permissions cannot supply this decision. The card names the
