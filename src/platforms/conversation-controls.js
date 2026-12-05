@@ -205,11 +205,13 @@ export function createConversationControls() {
       }
     },
     // `kind` labels the work ('turn' for a person's request, 'loop' for a scheduled loop tick).
-    async execute({ message, sessionKey, queued, work, requestId = "", origin = "", durable = Boolean(requestId), kind = 'turn' }) {
+    async execute({ message, sessionKey, queued, work, requestId = "", origin = "", durable = Boolean(requestId), kind = 'turn', recovery = false }) {
       const key = keyFor(message, sessionKey);
       if (runQueue.isClearing(key)) { await queued('This session is being cleared; send the message again after it finishes.'); return { skipped: 'clearing' }; }
       const controller = new AbortController();
-      const handle = { authorId: message.userId, controller, runId: requestId, durable, origin, kind,
+      // `recovery`: the one re-run of a request a restart interrupted. It reclaims its own
+      // receipt instead of being refused as a duplicate; a receipt the person stopped still refuses.
+      const handle = { authorId: message.userId, controller, runId: requestId, durable, origin, kind, recovery,
         channelId: message.conversationId, threadKey: message.threadKey || sessionKey, aborted: false };
       const position = runQueue.count(key);
       const acquired = runQueue.acquire(key, handle).then(() => null, error => error);

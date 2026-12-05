@@ -2,6 +2,13 @@
 
 ## 0.7.1 — in development
 
+- Restarts: a request that was being worked on when the gateway restarted is now picked up again
+  on Microsoft Teams and Google Chat, as it already was on Slack. The thread says "I was
+  interrupted by a gateway restart… picking it back up now" and the answer follows in the same
+  session. This happens once per request: if a restart interrupts it again, the thread is told and
+  nothing more runs on its own (Teams still offers Run again). A request you stopped is never
+  picked up again.
+
 - Audit: refused Run API starts now appear in Activity with their status and a redacted reason,
   including keyed triggers refused while chat is disconnected. Slack admin disconnect/reconnect
   actions now record the same platform connection events as the other chat systems.

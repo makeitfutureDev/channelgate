@@ -1,7 +1,14 @@
 // Durable transport intake. Acceptance means the event is in SQLite, not that an engine finished.
-// Queued events can resume after restart; running events cannot safely repeat unknown tool effects.
+// Queued events resume after a restart. An event whose engine turn was running when the daemon
+// stopped is re-run ONCE, where the inbox opts in (`rerunInterrupted`): a person who asked for
+// something expects it to finish, on every chat system, and the turn resumes its engine session
+// rather than starting over. The bound is durable and written before the re-run starts, so a turn
+// that takes the daemon down with it is reported the second time instead of looping. Everything
+// else that was running (a command, intake that had not reached its turn, an inbox that did not
+// opt in, a handler that failed while the daemon stayed up) is reported, never repeated.
 import { notifyInboxThread } from "./inbox-thread-change.ts";
 import { withInboundAnswerScope } from "../gateway/turn-answer.ts";
+import { isForceStopping } from "../gateway/shutdown.js";
 import { randomUUID } from "node:crypto";
 import { getDb, toJson, fromJson } from "../db/index.js";
 
@@ -17,8 +24,20 @@ const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 export const INBOUND_RETENTION_MS = RETENTION_MS;
 const CLEANUP_INTERVAL_MS = 60_000;
 const CLEANUP_BATCH = 500;
+// The inbox's own two keys beside a stored payload; handlers never see them. `inboxTurn` is set
+// when the event's engine turn starts (markInboundTurnStarted), `inboxRerun` is "pending" from the
+// restart that found the turn running until its one re-run is claimed, and "used" from then on.
+const TURN_KEY = "inboxTurn";
+const RERUN_KEY = "inboxRerun";
+function payloadOf(data) {
+  const { [TURN_KEY]: _turn, [RERUN_KEY]: _rerun, ...payload } = data || {};
+  return payload;
+}
 
-export function createDurableInbox({ namespace, handle, interrupted = async () => {}, log = console, now = Date.now, concurrencyGroup = "default", conversationKey = null, queuedNamespace = null, isReady = /** @type {((conversationId: string) => boolean) | null} */ (null) } = {}) {
+export function createDurableInbox({ namespace, handle, interrupted = async () => {}, log = console, now = Date.now, concurrencyGroup = "default", conversationKey = null, queuedNamespace = null, isReady = /** @type {((conversationId: string) => boolean) | null} */ (null),
+  // Which interrupted turns this inbox re-runs after a restart (a predicate over the payload).
+  // Without it nothing is re-run: control lanes and non-turn inboxes keep the report.
+  rerunInterrupted = /** @type {((payload: any) => boolean) | null} */ (null), forceStopping = isForceStopping } = {}) {
   if (!namespace || typeof handle !== "function") throw new TypeError("Inbox requires a namespace and handler");
   const owner = randomUUID();
   // Ordinary work shares four slots. Explicit control intake can use a separate bounded group
@@ -68,16 +87,29 @@ export function createDurableInbox({ namespace, handle, interrupted = async () =
       if (!claimed.changes) continue;
       notifyInboxThread(row.conversation_id);
       const saved = db.prepare("SELECT data FROM inbound_events WHERE namespace = ? AND event_id = ?").get(namespace, row.event_id);
+      const data = fromJson(saved.data, {});
+      // The one re-run is spent here, before the handler starts: a restart during it finds "used".
+      const rerun = wasInterrupted && data[RERUN_KEY] === "pending";
+      if (rerun) db.prepare("UPDATE inbound_events SET data = json_set(data, '$.' || ?, 'used') WHERE namespace = ? AND event_id = ? AND owner = ? AND status = 'running'")
+        .run(RERUN_KEY, namespace, row.event_id, owner);
+      const noticeOnly = wasInterrupted && !rerun;
+      const payload = payloadOf(data);
       active.add(key);
       activeConversations.add(conversation);
-      Promise.resolve().then(() => wasInterrupted ? interrupted(fromJson(saved.data, {}))
-        : withInboundAnswerScope({ namespace, eventId: row.event_id, owner }, () => handle(fromJson(saved.data, {}))))
+      Promise.resolve().then(() => noticeOnly ? interrupted(payload, { rerunAttempted: data[RERUN_KEY] === "used" })
+        : withInboundAnswerScope({ namespace, eventId: row.event_id, owner, rerun, trackTurn: Boolean(rerunInterrupted) }, () => handle(payload)))
         .then(() => db.prepare("UPDATE inbound_events SET status = 'done', data = '{}' WHERE namespace = ? AND event_id = ? AND owner = ? AND status = 'running'").run(namespace, row.event_id, owner))
         .catch((error) => {
+          // The final sweep of a daemon exit ended this handler. The row stays 'running', which
+          // is what the next start reads as "interrupted by a restart".
+          if (forceStopping()) return;
           // A handler may fail AFTER side effects. Keep an explicit interruption record, never
           // silently turn it back into queued execution. A failed notice waits for reconnect.
-          db.prepare("UPDATE inbound_events SET status = ? WHERE namespace = ? AND event_id = ? AND owner = ? AND status = 'running'")
-            .run(wasInterrupted ? "notice_failed" : "interrupted", namespace, row.event_id, owner);
+          // The failed handler's row drops the inbox's marks in the same statement: it is owed a
+          // report, so a restart while that report is being posted must not find a turn to
+          // re-run, and a re-run that failed on its own was not "interrupted again".
+          db.prepare(`UPDATE inbound_events SET status = ?${noticeOnly ? "" : ", data = json_remove(data, '$.' || ?, '$.' || ?)"} WHERE namespace = ? AND event_id = ? AND owner = ? AND status = 'running'`)
+            .run(noticeOnly ? "notice_failed" : "interrupted", ...(noticeOnly ? [] : [TURN_KEY, RERUN_KEY]), namespace, row.event_id, owner);
           log.error?.(`[inbox] ${namespace} event interrupted: ${error?.message || error}`);
         })
         .finally(() => {
@@ -136,10 +168,17 @@ export function createDurableInbox({ namespace, handle, interrupted = async () =
         }, CLEANUP_INTERVAL_MS);
         cleanupTimer.unref?.();
       }
-      const recoveryRows = db.prepare("SELECT event_id, status FROM inbound_events WHERE namespace = ? AND status IN ('running', 'notice_failed')").all(namespace);
+      const recoveryRows = db.prepare("SELECT event_id, status, data FROM inbound_events WHERE namespace = ? AND status IN ('running', 'notice_failed')").all(namespace);
       for (const row of recoveryRows) {
         if (row.status === "running" && !active.has(`${namespace}:${row.event_id}`)) {
-          db.prepare("UPDATE inbound_events SET status = 'interrupted' WHERE namespace = ? AND event_id = ?").run(namespace, row.event_id);
+          // No live handler owns this row: the process that ran it is gone. Its turn is owed one
+          // re-run unless that was already spent; a stopped turn never gets here (the stop closed
+          // its row), and neither does one whose answer was saved (delivery recovery owns it).
+          const data = fromJson(row.data, {});
+          const rerun = Boolean(rerunInterrupted && data[TURN_KEY] && data[RERUN_KEY] !== "used" && rerunInterrupted(payloadOf(data)));
+          // A row that is only reported loses its turn mark, so no later start reads it as a turn.
+          db.prepare(`UPDATE inbound_events SET status = 'interrupted', data = ${rerun ? "json_set(data, '$.' || ?, 'pending')" : "json_remove(data, '$.' || ?)"} WHERE namespace = ? AND event_id = ?`)
+            .run(rerun ? RERUN_KEY : TURN_KEY, namespace, row.event_id);
         } else if (row.status === "notice_failed") {
           db.prepare("UPDATE inbound_events SET status = 'interrupted' WHERE namespace = ? AND event_id = ?").run(namespace, row.event_id);
         }
