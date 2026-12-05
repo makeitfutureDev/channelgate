@@ -14,9 +14,13 @@
 // as for a change.
 //
 // Nothing here reads a store, and a secret's value is never in an answer: a view carries
-// { configured } and, on a page that may show it, the last four characters.
+// { configured } and, on a page that may show it, the last four characters. A change to who may
+// use or manage a conversation runs inside that conversation's membership lock
+// (src/platforms/membership-lock.ts), from the roster check to the write, as on every door.
 import express, { Router, type Request, type Response } from "express";
+import { SETTINGS } from "../gateway/settings/registry.ts";
 import * as settings from "../gateway/settings/service.ts";
+import { withChannelMembershipLock } from "../platforms/membership-lock.ts";
 import type { DoorContext, SettingRefusal, SettingScope, SettingTarget, SettingValue } from "../gateway/settings/types.ts";
 
 export type SettingsResolver = (req: Request) => Promise<{ target: SettingTarget; door: DoorContext }>;
@@ -93,7 +97,9 @@ export function settingsRoutes(resolve: SettingsResolver, service: SettingsApiSe
     if (expected === null) return void res.status(400).json({ error: "`expected` is not a JSON object." });
     const changes = (body.changes as { key: string; value?: unknown }[]).map(({ key, value }) => ({ key, value }));
     const { target, door } = await resolve(req);
-    const result = await service.changeSettings({ target, scope, changes, ...(expected ? { expected: expected as Record<string, SettingValue> } : {}) }, door);
+    const change = () => service.changeSettings({ target, scope, changes, ...(expected ? { expected: expected as Record<string, SettingValue> } : {}) }, door);
+    const changesAccess = Boolean(target.channelId) && changes.some(({ key }) => SETTINGS.get(key)?.group === "access");
+    const result = changesAccess ? await withChannelMembershipLock(target.channelId, change) : await change();
     res.status(result.ok ? 200 : STATUS[result.refusal.code]).json(result);
   });
 

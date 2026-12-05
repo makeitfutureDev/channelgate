@@ -28,6 +28,7 @@ import { channelCodexLoginStatus } from '../../gateway/channel-codex-login.js';
 import { unconfiguredChannelVpnStatus, getChannelVpnStatus, setChannelVpnEnabled } from '../../gateway/channel-vpn-control.js';
 import { toConversationId } from './connector.js';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
+import { withChannelMembershipLock } from '../membership-lock.ts';
 
 const accessChoices = {
   mode: [{ label: 'Read-only', value: 'read' }, { label: 'Worker', value: 'worker' }, { label: 'Admin (full access)', value: 'admin' }],
@@ -604,6 +605,28 @@ async function applyThreadRuntime(ctx, data, input) {
   } finally { release(); }
 }
 
+// Apply to channel: the channel runtime and the access controls in one write.
+async function applyChannelBatch(ctx, data, input, access, runtime) {
+  let members = [];
+  if (namedFields.some(field => Object.hasOwn(access, field))) {
+    const fresh = await ctx.authorize(); assertManager(fresh, fresh.meta);
+    members = await roster(fresh);
+  }
+  const planned = runtime ? await planChannelRuntime(ctx, data, input) : null;
+  // The access controls go through the settings layer: the one mode function, a direct message
+  // made custom when it followed a template, and who may change each (src/gateway/settings/).
+  const accessChanges = Object.entries(access).map(([field, value]) => ({ key: SETTING_OF[field],
+    value: namedFields.includes(field) ? value.split(',').filter(Boolean) : flagFields.includes(field) ? value === 'on' : value }));
+  const preparedAccess = accessChanges.length ? await worded(accessChanges.some(change => change.key === POSTURE_MODE) ? 'mode' : '', () => prepareChannelSettings(ctx, accessChanges, async ids => humanMembers(await ctx.authorize(), members)(ids))) : null;
+  ctx.meta = await worded(Object.hasOwn(access, 'mode') ? 'mode' : '', () => ctx.patch((current, fresh) => {
+    assertCurrentAuthorized(fresh, current);
+    const accessPatch = accessBatchPatch(ctx, fresh, current, access, members, preparedAccess);
+    return { ...accessPatch, ...(planned ? plannedChannelPatch(ctx, planned, current) : {}) };
+  }));
+  if (preparedAccess && ctx.meta) await preparedAccess.settled(ctx.meta);
+  if (planned && ctx.meta) await planned.settled(ctx.meta);
+}
+
 // Batch Apply (Teams): Apply to channel saves the channel runtime AND the access controls in one
 // write; Apply to thread saves this session's runtime and refuses changed access controls, which
 // belong to the whole conversation. Only what differs from the card is written.
@@ -625,26 +648,10 @@ async function applyGeneralBatch(data, ctx) {
     return stageRuntimeDraft(ctx, scope, data, () => 'Harness changed, so its licenses and models were loaded. Nothing was saved yet — check the selection, then Apply.');
   }
   if (scope === 'thread') await applyThreadRuntime(ctx, data, input);
-  else {
-    let members = [];
-    if (namedFields.some(field => Object.hasOwn(access, field))) {
-      const fresh = await ctx.authorize(); assertManager(fresh, fresh.meta);
-      members = await roster(fresh);
-    }
-    const planned = runtime ? await planChannelRuntime(ctx, data, input) : null;
-    // The access controls go through the settings layer: the one mode function, a direct message
-    // made custom when it followed a template, and who may change each (src/gateway/settings/).
-    const accessChanges = Object.entries(access).map(([field, value]) => ({ key: SETTING_OF[field],
-      value: namedFields.includes(field) ? value.split(',').filter(Boolean) : flagFields.includes(field) ? value === 'on' : value }));
-    const preparedAccess = accessChanges.length ? await worded(accessChanges.some(change => change.key === POSTURE_MODE) ? 'mode' : '', () => prepareChannelSettings(ctx, accessChanges, async ids => humanMembers(await ctx.authorize(), members)(ids))) : null;
-    ctx.meta = await worded(Object.hasOwn(access, 'mode') ? 'mode' : '', () => ctx.patch((current, fresh) => {
-      assertCurrentAuthorized(fresh, current);
-      const accessPatch = accessBatchPatch(ctx, fresh, current, access, members, preparedAccess);
-      return { ...accessPatch, ...(planned ? plannedChannelPatch(ctx, planned, current) : {}) };
-    }));
-    if (preparedAccess && ctx.meta) await preparedAccess.settled(ctx.meta);
-    if (planned && ctx.meta) await planned.settled(ctx.meta);
-  }
+  // An Apply that changes access settings runs inside the conversation's membership lock, from
+  // the roster read to the write, as every door's access write does (../membership-lock.ts).
+  else if (Object.keys(access).length) await withChannelMembershipLock(ctx.channelId, () => applyChannelBatch(ctx, data, input, access, runtime));
+  else await applyChannelBatch(ctx, data, input, access, runtime);
   clearGeneralDraft(ctx, scope);
   ctx.state.tab = 'general';
   ctx.state.notice = `${scope === 'channel' ? `Channel ${[runtime ? 'defaults' : '', Object.keys(access).length ? 'access' : ''].filter(Boolean).join(' and ')}` : 'Thread overrides'} saved. Applies to the next turn.${scope === 'channel' ? ctx.namedMembersNote || '' : ''}`;
@@ -750,30 +757,34 @@ export async function handleGeneral(action, data, ctx, _ui) {
     let value = raw;
     if (accessChoices[field] && !accessChoices[field].some(option => option.value === value)) throw new Error('Invalid access setting.');
     if (flagFields.includes(field)) { if (!['on', 'off'].includes(value)) throw new Error('Invalid access option.'); value = value === 'on'; }
-    if (namedFields.includes(field)) {
-      value = [...new Set(String(raw || '').split(',').map(id => id.trim()).filter(Boolean))];
-      if (value.length > 100) throw new Error('Choose up to 100 current members.');
-      const fresh = await ctx.authorize(); assertManager(fresh, fresh.meta);
-      const members = await roster(fresh);
-      if (value.some(id => !members.some(member => member.id === id))) throw new Error('Named users must be current conversation members.');
-    }
-    // Through the settings layer (src/gateway/settings/posture.ts and access.ts): the one mode
-    // function, a direct message made custom when it followed a template, and who may change it.
-    if (ctx.meta?.isDM && !['mode', 'autoMode', 'cleanMode', 'skillRuntimeSwap'].includes(field)) throw new Error('This setting is managed by the DM template.');
-    const prepared = await worded(field, () => prepareChannelSettings(ctx, [{ key: SETTING_OF[field], value }], namedFields.includes(field) ? async ids => { const fresh = await ctx.authorize(); return humanMembers(fresh, fresh.members || await roster(fresh))(ids); } : undefined));
-    ctx.meta = await worded(field, () => ctx.patch((current, fresh) => {
-      if (current.isDM) {
-        assertCurrentAuthorized(fresh, current);
-        if (!['mode', 'autoMode', 'cleanMode', 'skillRuntimeSwap'].includes(field)) throw new Error('This setting is managed by the DM template.');
-      } else assertManager(fresh, current);
-      // Revalidate against the roster obtained at this write's authorization boundary.
-      if (namedFields.includes(field) && Array.isArray(fresh.members) && value.some(id =>
-        !fresh.members.some(member => member.id === id && (fresh.isHumanMember ? fresh.isHumanMember(member) : !member.id.startsWith('28:') && member.id !== fresh.connector.botId)))) {
-        throw new Error('Named users must still be current human conversation members.');
+    // Inside the conversation's membership lock, from the roster read to the write, as every
+    // door's access write does (../membership-lock.ts).
+    await withChannelMembershipLock(ctx.channelId, async () => {
+      if (namedFields.includes(field)) {
+        value = [...new Set(String(raw || '').split(',').map(id => id.trim()).filter(Boolean))];
+        if (value.length > 100) throw new Error('Choose up to 100 current members.');
+        const fresh = await ctx.authorize(); assertManager(fresh, fresh.meta);
+        const members = await roster(fresh);
+        if (value.some(id => !members.some(member => member.id === id))) throw new Error('Named users must be current conversation members.');
       }
-      return channelRuntimePatch(prepared, current);
-    }));
-    if (ctx.meta) await prepared.settled(ctx.meta);
+      // Through the settings layer (src/gateway/settings/posture.ts and access.ts): the one mode
+      // function, a direct message made custom when it followed a template, and who may change it.
+      if (ctx.meta?.isDM && !['mode', 'autoMode', 'cleanMode', 'skillRuntimeSwap'].includes(field)) throw new Error('This setting is managed by the DM template.');
+      const prepared = await worded(field, () => prepareChannelSettings(ctx, [{ key: SETTING_OF[field], value }], namedFields.includes(field) ? async ids => { const fresh = await ctx.authorize(); return humanMembers(fresh, fresh.members || await roster(fresh))(ids); } : undefined));
+      ctx.meta = await worded(field, () => ctx.patch((current, fresh) => {
+        if (current.isDM) {
+          assertCurrentAuthorized(fresh, current);
+          if (!['mode', 'autoMode', 'cleanMode', 'skillRuntimeSwap'].includes(field)) throw new Error('This setting is managed by the DM template.');
+        } else assertManager(fresh, current);
+        // Revalidate against the roster obtained at this write's authorization boundary.
+        if (namedFields.includes(field) && Array.isArray(fresh.members) && value.some(id =>
+          !fresh.members.some(member => member.id === id && (fresh.isHumanMember ? fresh.isHumanMember(member) : !member.id.startsWith('28:') && member.id !== fresh.connector.botId)))) {
+          throw new Error('Named users must still be current human conversation members.');
+        }
+        return channelRuntimePatch(prepared, current);
+      }));
+      if (ctx.meta) await prepared.settled(ctx.meta);
+    });
     ctx.state.notice = `Access setting saved. Applies to this conversation’s next runs.${ctx.namedMembersNote || ''}`;
     return true;
   }
