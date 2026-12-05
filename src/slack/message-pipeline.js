@@ -1007,12 +1007,14 @@ const slackMessages = {
     // thread. App Home is a separate surface and stays as it is.
     // `/dashboard` and `/call` are the typed twins of a reply's Dashboard and Call buttons, from
     // the same builder and under the same rule on every chat system (gateway/dashboard-launch.ts).
+    // `/my` stores what follows the setting's name, so the text is read as the characters typed:
+    // Slack delivers `&`, `<` and `>` as entities (as for the registry's commands below).
     if (!syntheticFork && !sudo && files.length === 0 && SHARED_PERSONAL_COMMAND.test(prompt)) {
       const { dispatchPersonalCommand } = await import("../gateway/chat-home.ts");
       const privately = privateReplyFor(asConnector(client), { platform: "slack", isDM, conversationId: event.channel,
         rawConversationId: event.channel, threadKey: replyTs || "", userId: event.user });
       if (await dispatchPersonalCommand({ platform: "slack", actor: event.user, actorName: (await getUser(event.user))?.name || "",
-        text: prompt, connector: client, privately, conversationId: event.channel, threadKey: replyTs || "" },
+        text: typedText(prompt), connector: client, privately, conversationId: event.channel, threadKey: replyTs || "" },
         (text) => client.chat.postMessage({ channel: event.channel, ...threadOpts, text }))) return;
     }
 
