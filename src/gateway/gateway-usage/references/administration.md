@@ -202,7 +202,10 @@ These channel modes do not leave the container. The separate organization-admin-
 - `get_channel_approved_harnesses` / `set_channel_approved_harnesses` (admin, Enterprise) — which
   harnesses and licenses this channel may run on: the same **Approved harnesses** list as channel
   Settings. Anyone allowed to talk here picks among the approved entries (`/model`, `/license`,
-  `/effort`); only an organization admin decides what the entries are. `approved` is `"all"` (no
+  `/effort`: typed alone they are about the current session or thread, with `channel` as the
+  first word about the conversation's default, as in `/effort channel high`; nothing after the
+  name shows the current value and the choices); only an organization admin decides what the
+  entries are. `approved` is `"all"` (no
   restriction) or a list of `harness:claude` / `harness:codex` (every license of that harness,
   including ones added later) and single license ids or names — call the `get` tool first, it lists
   the exact entries for an admin. The list must keep the license the channel currently runs on:

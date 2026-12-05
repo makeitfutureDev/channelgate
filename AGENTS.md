@@ -179,8 +179,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `thread-engine.js` `changeThreadRuntime` is the one transaction a session's rows are written
   in; `src/web/settings-api.ts` is the same service as JSON routes for a page to mount (no page
   mounts it yet). Today only the typed `/model`, `/license` and `/effort`
-  (`runtime-commands.ts`) go through the layer; every other door still writes through its own
-  code until its slice re-points it. The layer never calls `isAuthorized` and imports no chat
+  (`runtime-commands.ts`: on every chat system, for one session and, with the scope word
+  `channel`, for the conversation's default; Slack's registered slash commands of the same names
+  reach them through `src/slack/runtime-slash.ts`) go through the layer; every other door still
+  writes through its own code until its slice re-points it. The layer never calls `isAuthorized` and imports no chat
   system, nothing from `src/web/` and nothing from `src/mcp/`. A new setting is a definition and
   its writer's plan; a new door is a `DoorContext`, never a second copy of a rule.
 - `src/gateway/skills/` + `access-grants.js` + `plugin-runtime.js` + `run-grant-artifacts.js` —
@@ -447,7 +449,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   data each surface words; today `/help`, `/status`, `/tasks`, `/context`, `/compact`,
   `/loop [status|stop]`, `/stop`, `/clear`, `/model`, `/license`, `/effort` and `/harnesses`,
   with the larger handlers in `runtime-commands.ts` and `session-work-commands.ts`) with the one control-command list every
-  transport's routing pattern is derived from (`command-names.ts`), and the shared engine reply
+  transport's routing pattern is derived from (`command-names.ts`, which also lists the names
+  Slack's reader tells a typed command from a prompt by: the registry refuses to load when that
+  list and the commands it serves on Slack differ), and the shared engine reply
   callbacks for Slack, Teams, Google Chat and voice (`src/gateway/turn-replies.ts`), and the
   one event-to-status reducer (`src/gateway/turn-status.ts`: what an engine event means for the
   status a person sees is decided there once; each surface only words the neutral status).

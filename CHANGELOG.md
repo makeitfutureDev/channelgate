@@ -2,6 +2,30 @@
 
 ## 0.7.1 — in development
 
+- `/model`, `/license` and `/effort` are typed the same way on Slack, Microsoft Teams and Google
+  Chat, with Claude Code and with Codex, and can change the conversation's default as well as
+  one session: `/model [channel] [harness] [model|default]`,
+  `/license [channel] [any|name[, name…]|default]`, `/effort [channel] [level|default]`.
+  Without the word `channel` the command is about this session (on Slack: this thread), as
+  before on Teams and Google Chat. With `channel` first it shows or changes what the whole
+  conversation runs on by default (`/effort channel high`, `/model channel codex gpt-5.5`,
+  `/license channel any`); `default` always means "follow the level above". Anyone who may talk
+  in the conversation may use either form. A default is stored by the audited settings write
+  (`channel_meta_changed`, source `chat-command`), is accepted while a session is working (the
+  running request finishes on what it started with) and does not reset any session's own pins:
+  when the session it was typed in keeps a pin, the answer says so and names it. New on Slack:
+  `@agent /license …`, `@agent /effort …` and `@agent /model <harness> <model>` in a thread are
+  answered at once (a typed `/license` used to be sent to the model as a prompt, a typed
+  `/effort` said it "was removed", and `/model` with text opened the wizard); a bare `/model`
+  still opens the wizard and `/engine` keeps its pointer. Slack's registered `/model` now reads
+  what is typed after it, and `/effort` and `/license` are registered slash commands again: at
+  the top of a conversation they show the conversation's default and change it with `channel`
+  (a value without it answers how to say which is meant). **Slack operators:** the two slash
+  commands exist only once the Slack app lists them. Re-import `slack-app-manifest.json` or add
+  `/license` and `/effort` under Slash Commands; until then only the typed form after a mention
+  works. A license an administrator named `channel`, `default` or `any` is chosen by its number
+  or id. Not changed here: a session's own pin is still refused while that session works.
+
 - The agent is offered only the gateway tools the person it is working for can use, on Slack,
   Microsoft Teams and Google Chat and with Claude Code and Codex. The 27 tools only an
   organization admin can run (restart and update the gateway, the license key, the working

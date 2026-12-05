@@ -173,6 +173,11 @@ and rollback unverified. Check the log and service before retrying an interrupte
 For an existing app, add `/menu` from the updated `slack-app-manifest.json` to its App Manifest
 (or Slash Commands configuration) to enable the native command. After restarting the gateway,
 `@agent /menu` also works as a normal channel message without an app configuration update.
+The same holds for `/license` and `/effort`, which the manifest lists beside `/model` since
+0.7.1: an app created from an earlier manifest answers them with Slack's own "not a valid
+command" until both are added (App Manifest, or **Slash Commands** → **Create New Command** with
+the manifest's description and usage hint; Socket Mode needs no request URL). The typed forms
+`@agent /license …` and `@agent /effort …` in a thread work without any app change.
 
 1. Go to <https://api.slack.com/apps> → **Create New App** → **From a manifest**.
 2. Pick your workspace, paste the contents of [`slack-app-manifest.json`](./slack-app-manifest.json),
