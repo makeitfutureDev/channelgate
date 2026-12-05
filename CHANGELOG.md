@@ -2,6 +2,27 @@
 
 ## 0.7.1 — in development
 
+- Stopping a request: on Microsoft Teams and Google Chat the request you stopped is now carried
+  into your next message in that session, once, as it already was on Slack. "Make that shorter"
+  after a stop works without repeating the request. `/clear` forgets it. A message re-run after
+  a gateway restart still carries it.
+- When the harness process dies mid-turn, Microsoft Teams and Google Chat now resume the turn
+  once on their own, as Slack does, and say so in the thread ("resuming automatically where it
+  left off…"). A second death is reported as the error.
+- A turn that ends with no output and zero tokens is now reported as an error with what to do
+  next on Microsoft Teams and Google Chat too, instead of an answer reading "(no output)".
+- A final answer that could not be posted is no longer reported as a failed run on Slack: it is
+  retried and arrives, as on Microsoft Teams and Google Chat. The Audit feed records each failed
+  send (`answer_delivery_retry`) and an answer that was given up on
+  (`answer_delivery_abandoned`).
+- Slack, after a gateway restart: a resumed message that returns nothing now gives the same
+  hint as any other turn, and a failure beside an answer that was already saved is no longer
+  announced as "it failed, send it again".
+- Audit feed: on Slack `run_error` is now written before the error message is posted, as on the
+  other chat systems.
+- Internal: the stopped-request context, the automatic resume, the empty-result rule and the
+  delivery rule live once in the shared turn lifecycle; the lifecycle traces record posts and
+  audit events as one ordered list.
 - Activity dashboard: the Skills, Automations and Settings → API tokens pages now list Microsoft
   Teams and Google Chat conversations too, named with their chat system. A conversation there is
   shown only to a person whose linked account on that chat system is approved, admitted by the

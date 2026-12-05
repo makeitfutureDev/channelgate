@@ -85,6 +85,91 @@ channel on Microsoft Teams and one on Google Chat (fresh thread), and a Slack te
 - QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; deferred to
   the 0.7.3 programme's landing step for the same reason, and required before it is complete.
 
+## Four turn behaviours are the same on every chat system (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/turn-lifecycle-characterization.test.ts test/turn-parity.test.ts \
+  test/message-flow.test.ts test/turn-lifecycle.test.ts test/stopped-turns.test.js \
+  test/turn-answer-recovery.test.ts test/watchdog-recovery.test.js test/mid-tool-kill.test.js \
+  test/question-forms.test.ts test/durable-delivery.test.js
+```
+
+- Traces (`test/fixtures/turn-lifecycle-traces.json`): every trace is ONE ordered list of what
+  the chat system was asked to do and the audit events, so the order between a post and an
+  event is pinned. Slack and Google Chat each record: a process death resumed once (event, then
+  notice, then the second run and its answer); an empty result (`run_error`, then the error
+  reply, no answer); a final answer whose posts are refused (no failed-run notice, no
+  `run_error`, `answer_delivery_retry`, then the recovered reply on the next recovery tick); an
+  answer refused three times (`answer_delivery_abandoned` once, nothing told to the person); and
+  a stopped request saved, put ahead of the next message's prompt, and gone afterwards.
+  `UPDATE_TURN_TRACES=1` re-records after a deliberate change.
+- Teams and Google Chat, the same turn each (`test/turn-parity.test.ts`): the stopped request is
+  framed with the chat system's own name, taken once, forgotten by `/clear`, and not saved for a
+  session that did not exist before; one resume with the continue prompt and no attachments, a
+  second death is the failure, a stopped turn is not resumed; an empty result is the hinted
+  error with `run_error` before the reply, one usage row and no memory review; a refused final
+  answer reaches the queue owner, posts no "⚠️" and leaves the saved answer `uncertain`; a
+  memory review that cannot be queued is logged as `[<chat system>] memory review not queued`.
+  The one re-run of a turn a restart interrupted carries the stopped request again (the store
+  row is set up as a killed process leaves it: taken under the turn's request id, not settled);
+  a turn that ends spends it; an interrupted turn that is never re-run passes it to nobody; a
+  taking turn that is itself stopped leaves its own request. `test/stopped-turns.test.js` holds
+  the store's claim and release rules; `test/question-forms.test.ts` shows on each of the two
+  that stopping a typed reply to an open form saves the reply without the question context.
+- Slack's restart replay (`test/durable-delivery.test.js`): an empty result is announced with
+  the shared hint and saves no answer; a failure after the answer was saved posts no "it
+  failed, send it again", leaves the answer with the outbox and is audited with `answerSaved`.
+- Core (`test/message-flow.test.ts`, `test/turn-lifecycle.test.ts`): a failed send and a failure
+  before the send end undelivered and audited on a surface that does not ask for the error; an
+  answer that cannot be saved is reported as a failed run; the empty-result rule and its hint
+  name a command both intake paths serve; one resume, the bound, "retry" for a dead session, and
+  no resume for a stopped turn, a surface without the port or a provider error; the audit event
+  precedes the notice and survives a notice that cannot be posted.
+
+Live acceptance (not yet executed; a Slack test channel, a Teams test tenant and a Google Chat
+test space, each case once with the conversation on Claude and once on Codex unless marked):
+
+1. Stopped request. In a thread the bot has already answered, A sends "@bot write a 2,000 word
+   essay about herons and call the file heron-essay.md". While it works A sends `/stop` (Slack:
+   `stop`). After "Stopped." A sends "@bot make that a haiku instead". Pass: the answer is a
+   haiku about herons (the stopped request reached the new turn). A then sends "@bot what did I
+   ask before the haiku?" and the answer does not quote the context block twice.
+2. Repeat 1, but send `/clear` instead of the stop, then "@bot make that a haiku instead". Pass:
+   the bot asks what "that" is, or answers without herons.
+3. Automatic resume (Claude only: the fixture kills the harness process; on Codex record that
+   the turn is reported as an error and not resumed). With the special fixture of "Typed Claude
+   watchdog recovery" (an engine that goes silent until `CG_MAX_SILENCE`), A asks "Finish the
+   watchdog check and reply WATCHDOG_OK". Pass on each chat system: one "⚠️ _… — resuming
+   automatically where it left off…_" message, then the answer; the Audit feed shows one
+   `run_auto_resume` for the turn; a second forced death in the same turn shows the error and
+   no second resume.
+4. Empty result. With a fixture session that returns an empty result (a harness stub that exits
+   0 with no text and zero tokens), A sends "@bot hello". Pass on each chat system: the thread
+   shows the error with "Claude returned an empty result — 0 tokens, no output; … Try again, or
+   `/clear` to start fresh.", never "(no output)"; the Audit feed shows `run_error`; no "Memory
+   updated" notice follows. `/clear` then starts a working session.
+5. Final answer not posted (engine-independent: the harness has already answered; run once per
+   chat system). Block the chat system's API for the gateway host for about 20 seconds starting
+   when the working line appears on a short request, then unblock. Pass: no "Something went
+   wrong" or "⚠️" message appears; within a minute of unblocking the answer arrives once (it may
+   be headed "Recovered reply (an earlier copy may already be visible)"); the Audit feed shows
+   `answer_delivery_retry` and no `run_error`.
+6. Answer that can never arrive (engine-independent; once per chat system). Ask a slow question
+   and remove the bot from the conversation before it answers (Slack: `/remove`; Teams and
+   Google Chat: remove the app). Pass: nothing is posted anywhere as a failed run; the Audit
+   feed shows `answer_delivery_abandoned` exactly once for that answer, with a `reason`.
+7. Stopped request across a restart (Teams and Google Chat; Slack as the reference). Repeat 1 up
+   to "Stopped.", then send a slow follow-up, "@bot turn that into a 1,500 word essay", and
+   restart the test gateway while it works. Pass: after "I was interrupted by a gateway
+   restart…" the answer is still about herons; the message after it carries no heron context.
+
+- Not executed in this change: record as pending.
+- QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; deferred to
+  the 0.7.3 programme's landing step for the same reason as the entries above, and required
+  before this entry counts as complete.
+
 ## One restart rule on every chat system (0.7.1, 2026-12-05)
 
 Automated:

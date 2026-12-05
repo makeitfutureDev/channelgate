@@ -15,7 +15,8 @@ import { logEvent } from "../util/logger.js";
 import { engineLabel, isEngineId } from "../engines/registry.js";
 import { runMessage, isEmptyResult } from "./run.js";
 import { deliverResult, postNoticeWithMenu } from "../platforms/deliver.ts";
-import { deliverTurnAnswer, slackAnswer, slackDeliveryIdentity, hasSavedTurnAnswer } from "./turn-answer.ts";
+import { answerSavedBefore, deliverTurnAnswer, slackAnswer, slackDeliveryIdentity, hasSavedTurnAnswer } from "./turn-answer.ts";
+import { EMPTY_RESULT_TEXT } from "./turn-lifecycle.ts";
 import { footerText } from "./reply-stats.js";
 import { startRunningReaction } from "../slack/thread-running-reaction.ts";
 import { startProgress } from "../slack/progress.js";
@@ -574,6 +575,8 @@ export async function recoverRuns(stale, {
     };
     // Idempotent, pre-delivery accounting for this replay (see createUsageBank).
     const bankUsage = createUsageBank(usageRecorder);
+    // The replay's answer was saved: the durable outbox owns it (gateway/turn-answer.ts).
+    let answerSaved = false;
     try {
       if (handle.aborted) { markTerminal(); return; }
       if (forceStopping()) return;
@@ -702,7 +705,8 @@ export async function recoverRuns(stale, {
       }
       if (isEmptyResult(result)) {
         await bank();
-        throw new Error("resumed run returned an empty result (0 tokens — the session may be in a bad state)");
+        // The same failure, and the same hint, as a turn that was not replayed (turn-lifecycle.ts).
+        throw new Error(EMPTY_RESULT_TEXT);
       }
       const answer = slackAnswer({ ...rec, access: delegated ? delegated.answerAccess : rec.questionSubmissionId ? "question" : undefined, threadKey: rec.slackThreadTs ?? slackThreadFor(rec.threadKey) ?? "",
         sessionKey: rec.threadKey, identity: slackDeliveryIdentity(rec.workspaceId || slack.snapshot().teamId, slack.snapshot().botUserId), preview: status?.answerPreviewStarted, text: result.content || "", footer: footerText(result) });
@@ -715,6 +719,7 @@ export async function recoverRuns(stale, {
         if (status?.ownsFinal) { await status.finalize(result); statusClosed = true; }
         else await deliver(client, { channel: rec.channelId, threadKey: rec.threadKey, result });
       }, { signal: handle.controller.signal, cancelled: stopped });
+      answerSaved = true;
       if (outcome !== "delivered") { markTerminal(); return; }
       if (delegated) await reportDelegatedResult(client, rec, { result });
       recordSlackThreadOutcome(rec.channelId, rec.slackThreadTs || rec.threadKey, { error: Boolean(runAdmissionRefusalKind(result) || result.engineError) });
@@ -732,6 +737,15 @@ export async function recoverRuns(stale, {
         return;
       }
       if (forceStopping()) return; // final sweep interrupted us; keep the row for next boot
+      // A saved answer is delivered, or still will be, by the outbox. A failure beside it (the
+      // send itself, or a step after delivery) is not a failed replay: saying "it failed, send it
+      // again" next to an answer that arrives would make the person run the work twice. Audited,
+      // never announced — the rule every turn follows (turn-lifecycle.ts deliverTurn).
+      if (answerSaved || answerSavedBefore(err)) {
+        await logEvent("run_recover_error", { slug: rec.slug, channel: rec.channelId, threadKey: rec.threadKey, error: err.message, answerSaved: true }).catch(() => {});
+        markTerminal();
+        return;
+      }
       await logEvent("run_recover_error", { slug: rec.slug, error: err.message });
       recordSlackThreadOutcome(rec.channelId, rec.slackThreadTs || rec.threadKey, { error: true });
       let told = false;
@@ -739,7 +753,7 @@ export async function recoverRuns(stale, {
         await postNoticeWithMenu(client, {
           channel: rec.channelId,
           threadKey: rec.threadKey,
-          text: `⚠️ I tried to resume your last message after a restart, but it failed: ${err.message}. Send it again and I'll retry.`,
+          text: `⚠️ I tried to resume your last message after a restart, but it failed: ${String(err.message).replace(/\.$/, "")}. Send it again and I'll retry.`,
         });
         told = true;
       } catch {

@@ -43,7 +43,6 @@
     "src/runtimes/container/credentials.js": 2,
     "src/runtimes/container/index.js": 1,
     "src/slack/app.js": 1,
-    "src/slack/message-pipeline.js": 1,
     "src/slack/model-wizard.js": 1
   },
   "sqlPrepare": {

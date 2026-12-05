@@ -159,3 +159,23 @@ test("an answer stopped before the send reaches none of the hooks, and an automa
   assert.equal(automated.steps.some(step => step.startsWith("memory review")), false);
   assert.deepEqual(getDb().prepare("SELECT task_kind FROM usage WHERE channel_id = ?").all(facts.channelId).map((row: Row) => row.task_kind), ["meeting-transcript"]);
 });
+
+test("a failure is audited before the person is told, on every surface", async () => {
+  const seen: string[] = [];
+  const f = fixture({ reportFailure: () => { seen.push(`reported after ${f.events().join(",") || "nothing"}`); } });
+  await settleRunError(new Error("boom"), f.facts, f.surface);
+  assert.deepEqual(seen, ["reported after run_error"]);
+  // The Audit feed has the error even when the notice itself cannot be posted.
+  const unposted = fixture({ reportFailure: () => { throw new Error("thread is gone"); } });
+  await assert.rejects(settleRunError(new Error("boom"), unposted.facts, unposted.surface), /thread is gone/);
+  assert.deepEqual(unposted.events(), ["run_error"]);
+});
+
+test("a memory review that cannot be queued is logged by the surface, in its own words, and never fails the turn", async () => {
+  const warned: string[] = [];
+  const f = fixture({ warn: (what: string, error: Error) => { warned.push(`[testchat] ${what}: ${error.message}`); } },
+    { memoryReview: () => { throw new Error("transcript unavailable"); } });
+  const answer: Answer = { content: "the answer", engine: "claude" };
+  assert.equal(await deliverTurn(answer, f.delivery, f.facts, f.surface, createTurnUsageBank<Answer>(f.facts)), "delivered");
+  assert.deepEqual(warned, ["[testchat] memory review not queued: transcript unavailable"]);
+});

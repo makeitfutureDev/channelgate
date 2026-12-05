@@ -3,7 +3,9 @@
 import { isAdmin, isApproved } from "../config/store.js";
 import { isAuthorized } from "./modes.js";
 import { getThreadSudo } from "./thread-engine.js";
-import { auditTurnStart, createTurnUsageBank, deliverTurn, settleRunError, type TurnAnswer, type TurnFacts, type TurnStart, type TurnSurface } from "./turn-lifecycle.ts";
+import { auditTurnStart, createTurnUsageBank, deliverTurn, refuseEmptyResult, settleRunError, type TurnAnswer, type TurnFacts, type TurnStart, type TurnSurface } from "./turn-lifecycle.ts";
+import { runWithAutoResume } from "./turn-resume.ts";
+import type { DeathRecovery } from "../engines/process-death.ts";
 
 type Awaitable<T> = T | Promise<T>;
 type Denial = "unauthorized" | "sudo-admin-only";
@@ -54,8 +56,8 @@ function wasHandled<T, R>(value: T | Handled<R>): value is Handled<R> {
 // under the queue owner's cancellation signal, and in either case ownership spans execution and
 // final delivery. Everything AROUND the run is the shared lifecycle (turn-lifecycle.ts), which
 // this flow drives through the ports `surface` returns for the turn's queue lane: the run audit
-// events, what a failed run becomes, usage, the durable delivery and what a delivered answer
-// starts.
+// events, the one automatic resume after a process death, what a failed run or an empty result
+// becomes, usage, the durable delivery and what a delivered answer starts.
 export interface MessageTurn<Before, Lane, Prepared, Answer extends TurnAnswer, Result> {
   // Who and where the turn is filed under; fixed before anything is queued.
   facts: TurnFacts;
@@ -64,7 +66,9 @@ export interface MessageTurn<Before, Lane, Prepared, Answer extends TurnAnswer, 
   prepareForQueue?: () => Awaitable<Before | Handled<Result>>;
   withQueue: (before: Before, start: (lane: Lane) => Promise<Result>) => Awaitable<Result>;
   prepareForRun?: (before: Before, lane: Lane) => Awaitable<Prepared | Handled<Result>>;
-  run: (prepared: Prepared, lane: Lane, before: Before) => Awaitable<Answer>;
+  // `resumed`: this is the one automatic resume after a harness process death; the surface hands
+  // its request through `resumedTurnRequest` (gateway/turn-resume.ts).
+  run: (prepared: Prepared, lane: Lane, before: Before, resumed?: DeathRecovery) => Awaitable<Answer>;
   surface: (lane: Lane, before: Before) => TurnSurface<Prepared, Answer, Result>;
 }
 
@@ -83,21 +87,18 @@ async function processTurn<Before = undefined, Lane = undefined, Prepared = unde
       const prepared = await turn.prepareForRun?.(before as Before, lane);
       if (wasHandled(prepared)) return prepared.value;
       await auditTurnStart(turn.facts, turn.start, "running", before as Before, prepared as Prepared);
-      answer = await turn.run(prepared as Prepared, lane, before as Before);
+      answer = await runWithAutoResume(turn.facts, surface.resume, resumed => turn.run(prepared as Prepared, lane, before as Before, resumed));
       delivery = await surface.answer(answer, prepared as Prepared, bankUsage);
+      // The surface has had its say on a turn it ends quietly (a steered turn's leftover).
       if (wasHandled(delivery)) return delivery.value;
+      await refuseEmptyResult(answer, bankUsage);
     } catch (error) {
       return settleRunError(error, turn.facts, surface);
     }
-    // A transport failure while posting a final answer must retain the caller's delivery/retry
-    // semantics unless the surface reports it as a failed run itself: passing it through the
-    // error path could produce a second, misleading answer.
-    if (!surface.deliveryFailureIsRunFailure) return deliverTurn(answer, delivery, turn.facts, surface, bankUsage);
-    try {
-      return await deliverTurn(answer, delivery, turn.facts, surface, bankUsage);
-    } catch (error) {
-      return settleRunError(error, turn.facts, surface);
-    }
+    // A transport failure while posting a final answer is never passed through the error path:
+    // the durable outbox retries the send, and a "failed run" notice beside an answer that still
+    // arrives would be a second, misleading answer (deliverTurn).
+    return deliverTurn(answer, delivery, turn.facts, surface, bankUsage);
   });
 }
 

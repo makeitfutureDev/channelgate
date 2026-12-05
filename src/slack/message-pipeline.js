@@ -27,7 +27,7 @@ import { HARNESS_IDS } from "../engines/license-state.js";
 import { selectionLabel } from "./license-controls.js";
 import { impliedLicensePool } from "../gateway/license-pool.js";
 import { channelEngineRefusal } from "../gateway/channel-engines.js";
-import { plainFailureText, runFailureDiagnostics } from "../util/process-outcome.js";
+import { plainFailureText } from "../util/process-outcome.js";
 import { ensureChannelFolder, effectiveWorkDir } from "../gateway/folders.js";
 import { adoptConversationName } from "../gateway/conversation-name.ts";
 import { runMessage, isEmptyResult, effectiveMeta } from "../gateway/run.js";
@@ -56,7 +56,9 @@ import { stopActiveTurn } from "../gateway/stop-active-turn.ts";
 import { cancelPendingQuestions, listPendingQuestions, getQuestion } from "../gateway/questions.js";
 import { assertQuestionAccess } from "../gateway/question-access.js";
 import { refreshQuestionCard } from "./questions.js";
-import { clearStoppedTurn, formatStoppedTurnContext, saveStoppedTurn, takeStoppedTurn } from "../gateway/stopped-turns.js";
+import { forgetStoppedTurn as clearStoppedTurn, rememberStoppedWork, stoppedTurnContext } from "../gateway/stopped-turn-context.ts";
+import { runDeathRecovery } from "../engines/process-death.ts";
+import { resumedTurnRequest } from "../gateway/turn-resume.ts";
 import { isMemorySaveTool } from "../gateway/channel-memory.js";
 import { logUnauthorizedMessage } from "../gateway/turn-hooks.ts";
 import { composeVoicePrompt, isAudioFile, resolveAudioTranscripts } from "../gateway/transcribe.js";
@@ -154,16 +156,9 @@ export function abortRunsInChannel(channelId, slug, byUser, threadKey = null) {
     // never replay either the active turn or anything queued behind it.
     const stoppedHandles = [res.active, ...res.queued];
     clearActiveRunHandles(stoppedHandles);
-    if (res.active?.replayStoppedTurn && res.active?.stoppedPrompt) {
-      saveStoppedTurn({
-        channelId,
-        slug,
-        threadKey: key.slice(prefix.length),
-        authorId: res.active.authorId || byUser,
-        text: res.active.stoppedPrompt,
-        attachments: res.active.attachments || [],
-      });
-    }
+    // What the stopped turn was asked is carried into the thread's next message
+    // (gateway/stopped-turn-context.ts).
+    rememberStoppedWork(res.active, { channelId, slug, sessionKey: key.slice(prefix.length), stoppedBy: byUser });
     for (const handle of stoppedHandles) handle?.controller?.abort();
     abortPooled(key); // terminates a warm (Claude) session
     if (!stoppedRuns.includes(key.slice(prefix.length))) stoppedRuns.push(key.slice(prefix.length));
@@ -289,27 +284,10 @@ export async function stopRunsInChannel(client, channelId, slug, byUser, threadK
   return total;
 }
 
-// Classify a run failure by how (if at all) the turn can recover automatically. A death mid-turn
-// (stall watchdog, crashed/exited warm process) leaves the thread's session AND on-disk work
-// intact → resume with a "continue" turn. A send that never started ("session is dead": the
-// message raced into a dying warm process) lost nothing → retry the original text. Anything else
-// (config errors, usage limits, aborts) is not auto-recoverable.
-export function runDeathRecovery(err) {
-  const m = String(err?.message || "");
-  if (err?.details?.explicitStop || err?.details?.incompleteTurn || err?.name === "AbortError") return null;
-  // A hard kill can happen after an external write but before its tool result is saved.
-  // Do not infer OOM or replay that ambiguous work automatically.
-  if (String(err?.details?.signal || "").toUpperCase() === "SIGKILL" || Number(err?.details?.exitCode) === 137) return null;
-  if (err?.details?.providerError === true) return null;
-  // Every license of the Claude Code harness reports its OWN id here (a sign-in or custom-server
-  // license is "claude-lic-…"/"claude-api-…"), and all of them resume the same way.
-  const onClaudeCode = harnessOf(err?.details?.engine) === "claude";
-  if (onClaudeCode && ["ENGINE_SILENCE_BUDGET", "ENGINE_PROCESS_GONE"].includes(err.details.errorCode)) return "continue";
-  if (/session is dead/i.test(m)) return "retry";
-  if (onClaudeCode && err.details.processEnded === true && err.details.providerError !== true) return "continue";
-  if (/stalled — no output|(?:warm )?claude(?: turn)? produced no output[^\n]*giving up|claude session ended|claude exited/i.test(m)) return "continue";
-  return null;
-}
+// How (if at all) a failed run recovers automatically is the harness layer's classification
+// (engines/process-death.ts); the one bounded resume itself is the shared lifecycle's
+// (gateway/turn-resume.ts). Re-exported for the callers that read it from here.
+export { runDeathRecovery };
 
 // If Claude falls back to Codex mid-turn (usage/spend limit), a fresh Codex session would be blind
 // to this conversation, so run.js gets a lazy fetcher for the thread transcript. Two turns must NOT
@@ -366,11 +344,6 @@ export function runFailureText(err, { resumable = false } = {}) {
     : `${engineSwitchHint(err)}${modelRemedyHint(err)}`;
   return `⚠️ Something went wrong running that. (${sentence})${advice}`;
 }
-
-const CONTINUE_PROMPT =
-  "The previous turn was interrupted mid-work (the process died — this resume is automatic). " +
-  "Continue exactly where you left off. First check what was already completed (files on disk, " +
-  "your earlier progress) before redoing anything.";
 
 // Name a thread in the Agent messaging experience (agents.sessions.rename, with the legacy
 // assistant.threads.setTitle as the bridge — see slack/agent-sessions.js). In agent_view the app's
@@ -1521,7 +1494,7 @@ const slackMessages = {
       prepareForQueue: () => slackMessages.prepareAttachments(turn),
       withQueue: (input, start) => slackMessages.withQueue(turn, input, start),
       prepareForRun: (input, lane) => slackMessages.prepareRun(turn, input, lane),
-      run: (prepared, lane) => slackMessages.run(turn, prepared.runArgs, lane.handle),
+      run: (prepared, lane, _input, resumed) => slackMessages.run(turn, prepared.runArgs, lane.handle, resumed),
       surface: (lane) => slackMessages.surface(turn, lane),
     });
   },
@@ -1965,7 +1938,7 @@ const slackMessages = {
       await status.stop();
       return handledMessage();
     }
-    const stoppedContext = compactPassthrough ? "" : formatStoppedTurnContext(takeStoppedTurn(entry.slug, threadKey));
+    const stoppedContext = compactPassthrough ? "" : stoppedTurnContext(entry.slug, threadKey);
     if (pendingQuestionReplies.length) {
       const snapshot = pendingQuestionReplies.map(({ title, questions, answers }) => ({ title, questions, draftAnswers: answers }));
       promptForClaude = "The user replied in the thread while these questions were pending. The following JSON is question context; draft answers are not submitted answers. Interpret the user's message below and do not assume unanswered questions are resolved.\n" +
@@ -2040,36 +2013,20 @@ const slackMessages = {
     return { runArgs, promptForClaude, savedMemory: () => memorySavesInTurn > 0 };
   },
 
-  async run(turn, runArgs, handle) {
-    const { entry, event, client, threadOpts, compactPassthrough } = turn;
-    // ONE bounded auto-resume: a recoverable process death (see runDeathRecovery) doesn't
-    // surface an error the user would answer with "continue" anyway — send that turn
-    // ourselves, once. A second death falls through to the normal error path.
+  // `resumed`: the shared lifecycle's one automatic resume after a recoverable process death
+  // (gateway/turn-resume.ts) — the same run again, continuing the work or resending the message.
+  async run(turn, runArgs, handle, resumed) {
+    if (resumed) return runMessage(resumedTurnRequest(runArgs, resumed));
     handle.controller.signal.throwIfAborted();
     if (isForceStopping()) throw new Error("Gateway stopping");
-    try {
-      return await runMessage(runArgs);
-    } catch (err) {
-      const recovery = handle.aborted || compactPassthrough ? null : runDeathRecovery(err);
-      if (!recovery) throw err;
-      console.warn(`[slack] run died in ${entry.slug} (${err.message}) — auto-${recovery === "continue" ? "resuming" : "retrying"}`);
-      await logEvent("run_auto_resume", { channel: event.channel, author: event.user, slug: entry.slug, error: err.message, ...runFailureDiagnostics(err), mode: recovery });
-      await client.chat.postMessage({
-        channel: event.channel,
-        ...threadOpts,
-        text: `⚠️ _${plainFailureText(err.message)} — ${recovery === "continue" ? "resuming automatically where it left off…" : "retrying automatically…"}_`,
-      });
-      // "continue" resumes work the model already has (attachments included); "retry" resends
-      // the original message that never arrived.
-      return await runMessage({ ...runArgs, text: recovery === "continue" ? CONTINUE_PROMPT : runArgs.text, attachments: recovery === "continue" ? [] : runArgs.attachments });
-    }
+    return runMessage(runArgs);
   },
 
   // What Slack supplies to the shared turn lifecycle (gateway/turn-lifecycle.ts) for one queue
   // lane: its progress surface, its durable `active_runs` row, the engine-switch card, the failure
   // notice and the answer's delivery. The sequence around them is the lifecycle's.
   surface(turn, lane) {
-    const { client, event, entry, threadKey, replyTs, threadOpts } = turn;
+    const { client, event, entry, threadKey, replyTs, threadOpts, compactPassthrough } = turn;
     const { botUserId = "", teamId = "", bypassMention = false, activeViewContext = null } = turn.options;
     const { handle, markTerminal } = lane;
     return {
@@ -2129,8 +2086,15 @@ const slackMessages = {
         authorId: event.user,
       }),
       end() {},
-      // A final answer Slack would not take is reported in the thread like a failed run.
-      deliveryFailureIsRunFailure: true,
+      // A stopped or steered turn is never resumed, and a `/compact` passthrough is not a turn
+      // to continue. The notice is an ordinary message in the thread.
+      resume: {
+        eligible: () => !handle.aborted && !compactPassthrough,
+        async notice(text, err, mode) {
+          console.warn(`[slack] run died in ${entry.slug} (${err.message}) — auto-${mode === "continue" ? "resuming" : "retrying"}`);
+          await client.chat.postMessage({ channel: event.channel, ...threadOpts, text });
+        },
+      },
       answer: (result, prepared, bankUsage) => slackMessages.answer(turn, result, prepared, lane, bankUsage),
     };
   },
@@ -2145,10 +2109,8 @@ const slackMessages = {
       await status.stop();
       return handledMessage();
     }
-    if (isEmptyResult(result)) {
-      await bankUsage(result);
-      throw new Error("Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh.");
-    }
+    // An empty result that is not a steered turn's leftover is a failed run, on every chat
+    // system: the shared lifecycle reports it (gateway/turn-lifecycle.ts, refuseEmptyResult).
     const footer = footerText(result);
     return {
       saved: slackAnswer({ access: turn.options.questionSubmissionId ? "question" : undefined, channelId: event.channel, threadKey: replyTs || "", sessionKey: threadKey,

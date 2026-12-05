@@ -28,14 +28,18 @@ import { requireForegroundOrigin, type AutomatedOrigin } from "../gateway/origin
 import type { TurnRequest } from "../gateway/turn-request.ts";
 import { harnessSwitchChoices, offerHarnessSwitch, type HarnessSwitchAsk } from "./harness-switch-choice.ts";
 import type { TurnEvent } from "../engines/events.ts";
+import { settleStoppedTurnContext, stoppedTurnContext, type StoppableWork } from "../gateway/stopped-turn-context.ts";
+import { resumedTurnRequest } from "../gateway/turn-resume.ts";
+import { getSessionMap } from "../gateway/sessions.js";
 
 type Message = ReturnType<typeof makeInbound>;
 type Posted = { messageId: string; threadKey?: string; conversationId?: string };
 type Answer = { content?: string; engine?: string; cwd?: string; engineError?: unknown; isError?: boolean; error?: unknown; loopWakeup?: unknown; costUSD?: unknown; durationMs?: unknown };
 type VoicePrompt = Awaited<ReturnType<typeof prepareVoiceAttachments>>;
-type Prepared = { voicePrompt: VoicePrompt; skipped: string[]; threadContext: string; filesNote: string; files: number; savedMemory: () => boolean; noteEvent: (event: TurnEvent) => void };
+type Prepared = { voicePrompt: VoicePrompt; skipped: string[]; stoppedContext: string; threadContext: string; filesNote: string; files: number; savedMemory: () => boolean; noteEvent: (event: TurnEvent) => void };
 type Outcome = { result: Answer } | { skipped: string } | { error: unknown };
-type Lane = { signal: AbortSignal; progress: ReturnType<typeof createConversationProgress>; placeholder: Posted | null };
+// `stoppable`: tell the queue what a stop of this turn saves for the session's next message.
+type Lane = { signal: AbortSignal; progress: ReturnType<typeof createConversationProgress>; placeholder: Posted | null; stoppable: (work: StoppableWork) => void };
 type Turn = MessageTurn<undefined, Lane, Prepared, Answer, Outcome>;
 type Connector = {
   post: (payload: { conversationId: string; threadKey: string; text: string; signal: AbortSignal }) => Promise<Posted>;
@@ -85,12 +89,16 @@ type TurnOptions = {
   // the thread the card sits in is not replayed into it, and access is re-checked under its lock.
   scheduledQuestion?: boolean;
   verifyQuestionAccess?: (() => unknown) | null;
+  // What an open question form was asking when this typed reply retired it (ingest.js). Kept
+  // apart from the person's own words, which are all a stop saves for the next message.
+  questionContext?: string;
 };
 const earlierMessages = threadExcerpt as (options: { connector: Connector; message: Message; log: Console }) => Promise<string>;
 // Slack's wording for the same moment (gateway/active-runs.js).
 const RERUN_TEXT = "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…";
 const STEERED_TEXT = "↪️ Interrupted to answer your newer message, which runs next in this session.";
 const detail = (error: unknown) => String(error && typeof error === "object" && "message" in error ? error.message || error : error);
+const sessionsOf = getSessionMap as (slug: string) => Promise<Record<string, string>>;
 
 // The usage ledger's task kind of a turn. A turn the daemon started is named after its own
 // origin, minus the chat system's prefix ("msteams_meeting_transcript" → "meeting-transcript"), so
@@ -106,7 +114,7 @@ export function turnTaskKind(automation: { origin: string } | null | undefined, 
 export function conversationTurn({
   connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
   onWorking, interruptedWorking = null, rememberReply, replyMenu, reply, queueMemoryReview, diagnoseRunError, askHarnessSwitch = null, harnessReplay = null,
-  questionSubmissionId = "", scheduledQuestion = false, verifyQuestionAccess = null,
+  questionSubmissionId = "", scheduledQuestion = false, verifyQuestionAccess = null, questionContext = "",
 }: TurnOptions): Turn {
   const origin = automation ? automation.origin : requireForegroundOrigin(adapter.id);
   // What this turn's audit events, usage row and post-delivery hooks are filed under.
@@ -129,7 +137,15 @@ export function conversationTurn({
       // running, so it is re-run here; a card that did get out must not run it a second time.
       if (rerun) harnessSwitchChoices.discardRequest(currentInboundRequestId());
       markInboundTurnStarted();
-      return controls.execute({ message, sessionKey, requestId: currentInboundRequestId(), origin, queued: reply, recovery: rerun, work: async (signal: AbortSignal) => {
+      // A stopped turn leaves its request for the session's next message, as on Slack: only a
+      // request a person made, and only when the session existed before this message was
+      // accepted (gateway/stopped-turn-context.ts). Read now, before the queue.
+      const hadSession = automation ? Promise.resolve(false)
+        : sessionsOf(entry.slug).then(sessions => Boolean(sessions[sessionKey]), () => false);
+      const stoppable = automation ? null : { replayStoppedTurn: false, stoppedPrompt: String(message.promptText ?? message.text ?? ""), attachments: [] };
+      const requestId = currentInboundRequestId();
+      return controls.execute({ message, sessionKey, requestId, origin, queued: reply, recovery: rerun, stoppable, work: async (signal: AbortSignal, noteStoppable?: (work: StoppableWork) => void) => {
+        if (!automation) noteStoppable?.({ replayStoppedTurn: await hadSession });
         if (rerun) {
           let told = false;
           if (interruptedWorking?.messageId && connector.edit) {
@@ -161,7 +177,11 @@ export function conversationTurn({
         }
 
         const progress = createConversationProgress({ connector, message, placeholder, adapter, log });
-        return start({ signal, placeholder, progress });
+        const outcome = await start({ signal, placeholder, progress, stoppable: work => { if (!automation) noteStoppable?.(work); } });
+        // The turn ended here, so the stopped request it took is spent. A turn that throws is
+        // the one a restart re-runs (the durable row stays open): its request stays with it.
+        settleStoppedTurnContext(entry.slug, sessionKey, requestId);
+        return outcome;
       } });
     },
 
@@ -232,15 +252,26 @@ export function conversationTurn({
       // an image (its native -i flag) and no engine learned of any other file.
       const kept = new Set(voicePrompt.paths);
       const filesNote = attachmentNote(saved.files.filter((file) => kept.has(file.path)));
-      return { voicePrompt, skipped: saved.skipped, threadContext, filesNote, files: saved.paths.length, savedMemory: () => memorySaves > 0, noteEvent };
+      // From here a stop saves the request as the engine was about to receive it.
+      lane.stoppable({ stoppedPrompt: voicePrompt.text + filesNote, attachments: voicePrompt.paths });
+      // The request a person stopped in this session, once, ahead of this message (as on Slack).
+      // Nobody typed an automated turn, so it never takes a person's stopped request. It stays
+      // this turn's until the turn ends (withQueue), so the one re-run after a restart carries
+      // it again, as Slack's replay does from its saved prompt.
+      const stoppedContext = automation ? "" : stoppedTurnContext(entry.slug, sessionKey, adapter.id, currentInboundRequestId());
+      return { voicePrompt, skipped: saved.skipped, stoppedContext, threadContext, filesNote, files: saved.paths.length, savedMemory: () => memorySaves > 0, noteEvent };
     },
 
-    run({ voicePrompt, threadContext, filesNote, noteEvent }, { signal, progress }) {
+    // `resumed`: the shared lifecycle's one automatic resume after a recoverable process death
+    // (gateway/turn-resume.ts): the same request again, continuing the work or resent.
+    run({ voicePrompt, stoppedContext, threadContext, filesNote, noteEvent }, { signal, progress }, _before, resumed) {
       signal.throwIfAborted();
-      return run({
+      return run(resumedTurnRequest({
         channelId: message.conversationId,
         authorId: message.userId,
-        text: threadContext + voicePrompt.text + filesNote,
+        // The question context of a typed reply to an open form (ingest.js) goes ahead of the
+        // person's words, behind the replayed context, as on Slack.
+        text: stoppedContext + threadContext + questionContext + voicePrompt.text + filesNote,
         // A session healed, switched or failed over mid-turn replays the thread the same way,
         // unless this turn already carries it.
         getFallbackContext: threadContext ? null : threadContextFetcher({ connector, message, log }),
@@ -263,7 +294,7 @@ export function conversationTurn({
         origin,
         // Nobody typed an automated turn's text: its author's rank and personal scope never apply.
         ...(automation ? { untrustedPrincipal: true } : {}),
-      });
+      }, resumed));
     },
 
     // What this surface supplies to the shared lifecycle (gateway/turn-lifecycle.ts) for the
@@ -329,6 +360,16 @@ export function conversationTurn({
           }
           return { skipped: "harness-switch-ask" };
         },
+        // A stopped or steered turn is never resumed. The notice is a new message in the
+        // thread, above the working line; a notice that cannot be posted does not cost the resume.
+        resume: {
+          eligible: () => !signal.aborted,
+          async notice(text) {
+            try { await connector.post({ conversationId: message.rawConversationId, threadKey: message.threadKey, text, signal }); }
+            catch (error) { log.warn?.(`[${adapter.id}] resume notice failed: ${detail(error)}`); }
+          },
+        },
+        warn: (what, error) => log.warn?.(`[${adapter.id}] ${what}: ${detail(error)}`),
         queueMemoryReview,
         diagnoseRunError,
 

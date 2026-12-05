@@ -1,10 +1,25 @@
 {
   "slack/success": {
-    "calls": [
+    "timeline": [
+      {
+        "audit": "run_start",
+        "author": "U_TLC_OK",
+        "files": "0"
+      },
+      {
+        "audit": "slack_session_title_write",
+        "threadKey": "100.1"
+      },
       {
         "op": "reaction.add",
         "name": "arrow_forward",
         "timestamp": "100.1"
+      },
+      {
+        "audit": "run_config",
+        "author": "U_TLC_OK",
+        "engine": "claude",
+        "threadKey": "100.1"
       },
       {
         "op": "reaction.remove",
@@ -15,36 +30,11 @@
         "op": "stream.stop",
         "thread": "100.1",
         "text": "Stub engine reply (resume=no; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      },
+      {
+        "audit": "run_done",
+        "author": "U_TLC_OK"
       }
-    ],
-    "events": [
-      [
-        "run_start",
-        "U_TLC_OK",
-        {
-          "files": "0"
-        }
-      ],
-      [
-        "slack_session_title_write",
-        null,
-        {
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_config",
-        "U_TLC_OK",
-        {
-          "engine": "claude",
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_done",
-        "U_TLC_OK",
-        {}
-      ]
     ],
     "usage": [
       {
@@ -59,16 +49,44 @@
     "queue": 0
   },
   "slack/process-death-auto-resume": {
-    "calls": [
+    "timeline": [
+      {
+        "audit": "run_start",
+        "author": "U_TLC_DEATH",
+        "files": "0"
+      },
+      {
+        "audit": "slack_session_title_write",
+        "threadKey": "100.1"
+      },
       {
         "op": "reaction.add",
         "name": "arrow_forward",
         "timestamp": "100.1"
       },
       {
+        "audit": "run_config",
+        "author": "U_TLC_DEATH",
+        "engine": "claude",
+        "threadKey": "100.1"
+      },
+      {
+        "audit": "run_auto_resume",
+        "author": "U_TLC_DEATH",
+        "error": "Claude failed because it reported a general error: stub failure detail",
+        "mode": "continue",
+        "engine": "claude"
+      },
+      {
         "op": "post",
         "thread": "100.1",
         "text": "⚠️ _Claude failed because it reported a general error: stub failure detail — resuming automatically where it left off…_"
+      },
+      {
+        "audit": "run_config",
+        "author": "U_TLC_DEATH",
+        "engine": "claude",
+        "threadKey": "100.1"
       },
       {
         "op": "reaction.remove",
@@ -79,53 +97,11 @@
         "op": "stream.stop",
         "thread": "100.1",
         "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      },
+      {
+        "audit": "run_done",
+        "author": "U_TLC_DEATH"
       }
-    ],
-    "events": [
-      [
-        "run_start",
-        "U_TLC_DEATH",
-        {
-          "files": "0"
-        }
-      ],
-      [
-        "slack_session_title_write",
-        null,
-        {
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_config",
-        "U_TLC_DEATH",
-        {
-          "engine": "claude",
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_auto_resume",
-        "U_TLC_DEATH",
-        {
-          "error": "Claude failed because it reported a general error: stub failure detail",
-          "mode": "continue",
-          "engine": "claude"
-        }
-      ],
-      [
-        "run_config",
-        "U_TLC_DEATH",
-        {
-          "engine": "claude",
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_done",
-        "U_TLC_DEATH",
-        {}
-      ]
     ],
     "usage": [
       {
@@ -140,11 +116,42 @@
     "queue": 0
   },
   "slack/engine-error": {
-    "calls": [
+    "timeline": [
+      {
+        "audit": "run_start",
+        "author": "U_TLC_ERR",
+        "files": "0"
+      },
+      {
+        "audit": "slack_session_title_write",
+        "threadKey": "100.1"
+      },
       {
         "op": "reaction.add",
         "name": "arrow_forward",
         "timestamp": "100.1"
+      },
+      {
+        "audit": "run_config",
+        "author": "U_TLC_ERR",
+        "engine": "claude",
+        "threadKey": "100.1"
+      },
+      {
+        "audit": "run_transient_retry",
+        "author": "U_TLC_ERR",
+        "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded",
+        "engine": "claude",
+        "kind": "availability",
+        "threadKey": "100.1"
+      },
+      {
+        "audit": "run_transient_retry",
+        "author": "U_TLC_ERR",
+        "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded",
+        "engine": "claude",
+        "kind": "availability",
+        "threadKey": "100.1"
       },
       {
         "op": "reaction.remove",
@@ -157,6 +164,12 @@
         "text": ""
       },
       {
+        "audit": "run_error",
+        "author": "U_TLC_ERR",
+        "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up",
+        "engine": "claude"
+      },
+      {
         "op": "post",
         "thread": "100.1",
         "text": "⚠️ Something went wrong running that. (Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up)",
@@ -166,58 +179,6 @@
         ]
       }
     ],
-    "events": [
-      [
-        "run_start",
-        "U_TLC_ERR",
-        {
-          "files": "0"
-        }
-      ],
-      [
-        "slack_session_title_write",
-        null,
-        {
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_config",
-        "U_TLC_ERR",
-        {
-          "engine": "claude",
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_transient_retry",
-        "U_TLC_ERR",
-        {
-          "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded",
-          "engine": "claude",
-          "kind": "availability",
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_transient_retry",
-        "U_TLC_ERR",
-        {
-          "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded",
-          "engine": "claude",
-          "kind": "availability",
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_error",
-        "U_TLC_ERR",
-        {
-          "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up",
-          "engine": "claude"
-        }
-      ]
-    ],
     "usage": [],
     "activeRuns": 0,
     "context": false,
@@ -225,11 +186,36 @@
     "queue": 0
   },
   "slack/stop": {
-    "calls": [
+    "timeline": [
+      {
+        "audit": "run_start",
+        "author": "U_TLC_STOP",
+        "files": "0"
+      },
+      {
+        "audit": "slack_session_title_write",
+        "threadKey": "100.1"
+      },
       {
         "op": "reaction.add",
         "name": "arrow_forward",
         "timestamp": "100.1"
+      },
+      {
+        "audit": "run_config",
+        "author": "U_TLC_STOP",
+        "engine": "claude",
+        "threadKey": "100.1"
+      },
+      {
+        "audit": "run_stopped",
+        "author": "U_TLC_STOP",
+        "threadKey": "100.1"
+      },
+      {
+        "audit": "run_stop_requested",
+        "author": "U_TLC_STOP",
+        "threadKey": "100.1"
       },
       {
         "op": "reaction.remove",
@@ -246,44 +232,6 @@
         ]
       }
     ],
-    "events": [
-      [
-        "run_start",
-        "U_TLC_STOP",
-        {
-          "files": "0"
-        }
-      ],
-      [
-        "slack_session_title_write",
-        null,
-        {
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_config",
-        "U_TLC_STOP",
-        {
-          "engine": "claude",
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_stopped",
-        "U_TLC_STOP",
-        {
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_stop_requested",
-        "U_TLC_STOP",
-        {
-          "threadKey": "100.1"
-        }
-      ]
-    ],
     "usage": [],
     "activeRuns": 0,
     "context": false,
@@ -291,11 +239,31 @@
     "queue": 0
   },
   "slack/queued-then-steer": {
-    "calls": [
+    "timeline": [
+      {
+        "audit": "run_start",
+        "author": "U_TLC_STEER",
+        "files": "0"
+      },
+      {
+        "audit": "slack_session_title_write",
+        "threadKey": "100.1"
+      },
       {
         "op": "reaction.add",
         "name": "arrow_forward",
         "timestamp": "100.1"
+      },
+      {
+        "audit": "run_config",
+        "author": "U_TLC_STEER",
+        "engine": "claude",
+        "threadKey": "100.1"
+      },
+      {
+        "audit": "run_start",
+        "author": "U_TLC_STEER",
+        "files": "0"
       },
       {
         "op": "post",
@@ -323,6 +291,12 @@
         "timestamp": "100.1"
       },
       {
+        "audit": "run_config",
+        "author": "U_TLC_STEER",
+        "engine": "claude",
+        "threadKey": "100.1"
+      },
+      {
         "op": "reaction.remove",
         "name": "arrow_forward",
         "timestamp": "100.1"
@@ -331,51 +305,11 @@
         "op": "stream.stop",
         "thread": "100.1",
         "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      },
+      {
+        "audit": "run_done",
+        "author": "U_TLC_STEER"
       }
-    ],
-    "events": [
-      [
-        "run_start",
-        "U_TLC_STEER",
-        {
-          "files": "0"
-        }
-      ],
-      [
-        "slack_session_title_write",
-        null,
-        {
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_config",
-        "U_TLC_STEER",
-        {
-          "engine": "claude",
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_start",
-        "U_TLC_STEER",
-        {
-          "files": "0"
-        }
-      ],
-      [
-        "run_config",
-        "U_TLC_STEER",
-        {
-          "engine": "claude",
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_done",
-        "U_TLC_STEER",
-        {}
-      ]
     ],
     "usage": [
       {
@@ -390,11 +324,26 @@
     "queue": 0
   },
   "slack/ask-switch": {
-    "calls": [
+    "timeline": [
+      {
+        "audit": "run_start",
+        "author": "U_TLC_ASK",
+        "files": "0"
+      },
+      {
+        "audit": "slack_session_title_write",
+        "threadKey": "100.1"
+      },
       {
         "op": "reaction.add",
         "name": "arrow_forward",
         "timestamp": "100.1"
+      },
+      {
+        "audit": "run_config",
+        "author": "U_TLC_ASK",
+        "engine": "claude",
+        "threadKey": "100.1"
       },
       {
         "op": "reaction.remove",
@@ -409,43 +358,17 @@
           "section:⚠️ Claude hit its usage limit. Nothing ran for your message. Switch this thread to Codex, or try Claude again?",
           "actions:cg_engine_switch,cg_engine_retry"
         ]
+      },
+      {
+        "audit": "run_ask_switch",
+        "author": "U_TLC_ASK",
+        "error": "Claude usage limit reached: Session limit reached; resets at 6am",
+        "engine": "claude",
+        "to": "codex",
+        "kind": "usage_limit",
+        "bothFailed": "false",
+        "threadKey": "100.1"
       }
-    ],
-    "events": [
-      [
-        "run_start",
-        "U_TLC_ASK",
-        {
-          "files": "0"
-        }
-      ],
-      [
-        "slack_session_title_write",
-        null,
-        {
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_config",
-        "U_TLC_ASK",
-        {
-          "engine": "claude",
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_ask_switch",
-        "U_TLC_ASK",
-        {
-          "error": "Claude usage limit reached: Session limit reached; resets at 6am",
-          "engine": "claude",
-          "to": "codex",
-          "kind": "usage_limit",
-          "bothFailed": "false",
-          "threadKey": "100.1"
-        }
-      ]
     ],
     "usage": [],
     "activeRuns": 0,
@@ -454,11 +377,31 @@
     "queue": 0
   },
   "slack/attachment-failure": {
-    "calls": [
+    "timeline": [
+      {
+        "audit": "attachment_failed",
+        "author": "U_TLC_FILE",
+        "reasons": "Slack did not provide a private download URL after canonical message and files.info recovery"
+      },
+      {
+        "audit": "run_start",
+        "author": "U_TLC_FILE",
+        "files": "1"
+      },
+      {
+        "audit": "slack_session_title_write",
+        "threadKey": "100.1"
+      },
       {
         "op": "reaction.add",
         "name": "arrow_forward",
         "timestamp": "100.1"
+      },
+      {
+        "audit": "run_config",
+        "author": "U_TLC_FILE",
+        "engine": "claude",
+        "threadKey": "100.1"
       },
       {
         "op": "reaction.remove",
@@ -469,43 +412,11 @@
         "op": "stream.stop",
         "thread": "100.1",
         "text": "Stub engine reply (resume=no; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      },
+      {
+        "audit": "run_done",
+        "author": "U_TLC_FILE"
       }
-    ],
-    "events": [
-      [
-        "attachment_failed",
-        "U_TLC_FILE",
-        {
-          "reasons": "Slack did not provide a private download URL after canonical message and files.info recovery"
-        }
-      ],
-      [
-        "run_start",
-        "U_TLC_FILE",
-        {
-          "files": "1"
-        }
-      ],
-      [
-        "slack_session_title_write",
-        null,
-        {
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_config",
-        "U_TLC_FILE",
-        {
-          "engine": "claude",
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_done",
-        "U_TLC_FILE",
-        {}
-      ]
     ],
     "usage": [
       {
@@ -520,10 +431,15 @@
     "queue": 0
   },
   "googlechat/success": {
-    "calls": [
+    "timeline": [
       {
         "op": "post",
         "text": "_Working on it…_"
+      },
+      {
+        "audit": "run_start",
+        "author": "tlc-ana@example.com",
+        "files": "0"
       },
       {
         "op": "edit",
@@ -531,24 +447,14 @@
         "text": "answer to first"
       },
       {
+        "audit": "run_done",
+        "author": "tlc-ana@example.com"
+      },
+      {
         "op": "hook:memory-review",
         "threadKey": "spaces/TLC_OK/threads/work",
         "savedInTurn": false
       }
-    ],
-    "events": [
-      [
-        "run_start",
-        "tlc-ana@example.com",
-        {
-          "files": "0"
-        }
-      ],
-      [
-        "run_done",
-        "tlc-ana@example.com",
-        {}
-      ]
     ],
     "usage": [
       {
@@ -565,10 +471,21 @@
     "runs": 1
   },
   "googlechat/engine-error": {
-    "calls": [
+    "timeline": [
       {
         "op": "post",
         "text": "_Working on it…_"
+      },
+      {
+        "audit": "run_start",
+        "author": "tlc-ana@example.com",
+        "files": "0"
+      },
+      {
+        "audit": "run_error",
+        "author": "tlc-ana@example.com",
+        "error": "provider unavailable",
+        "engine": "claude"
       },
       {
         "op": "edit",
@@ -581,23 +498,6 @@
         "error": "provider unavailable"
       }
     ],
-    "events": [
-      [
-        "run_start",
-        "tlc-ana@example.com",
-        {
-          "files": "0"
-        }
-      ],
-      [
-        "run_error",
-        "tlc-ana@example.com",
-        {
-          "error": "provider unavailable",
-          "engine": "claude"
-        }
-      ]
-    ],
     "usage": [],
     "inbox": [
       "in-1:done"
@@ -607,10 +507,15 @@
     "runs": 1
   },
   "googlechat/stop": {
-    "calls": [
+    "timeline": [
       {
         "op": "post",
         "text": "_Working on it…_"
+      },
+      {
+        "audit": "run_start",
+        "author": "tlc-ana@example.com",
+        "files": "0"
       },
       {
         "op": "post",
@@ -622,15 +527,6 @@
         "text": "Stopped."
       }
     ],
-    "events": [
-      [
-        "run_start",
-        "tlc-ana@example.com",
-        {
-          "files": "0"
-        }
-      ]
-    ],
     "usage": [],
     "inbox": [
       "in-1:done"
@@ -640,15 +536,24 @@
     "runs": 1
   },
   "googlechat/queued-then-steer": {
-    "calls": [
+    "timeline": [
       {
         "op": "post",
         "text": "_Working on it…_"
       },
       {
+        "audit": "run_start",
+        "author": "tlc-ana@example.com",
+        "files": "0"
+      },
+      {
         "op": "card",
         "text": "Queued in this session (position 1).",
         "card": "⏳ Waiting behind work in this session"
+      },
+      {
+        "audit": "googlechat_queue_choice",
+        "author": "tlc-ana@example.com"
       },
       {
         "op": "card.update",
@@ -665,41 +570,24 @@
         "text": "_Working on it…_"
       },
       {
+        "audit": "run_start",
+        "author": "tlc-ana@example.com",
+        "files": "0"
+      },
+      {
         "op": "edit",
         "messageId": "spaces/TLC_STEER/messages/post-2",
         "text": "answer to second"
+      },
+      {
+        "audit": "run_done",
+        "author": "tlc-ana@example.com"
       },
       {
         "op": "hook:memory-review",
         "threadKey": "spaces/TLC_STEER/threads/work",
         "savedInTurn": false
       }
-    ],
-    "events": [
-      [
-        "run_start",
-        "tlc-ana@example.com",
-        {
-          "files": "0"
-        }
-      ],
-      [
-        "googlechat_queue_choice",
-        "tlc-ana@example.com",
-        {}
-      ],
-      [
-        "run_start",
-        "tlc-ana@example.com",
-        {
-          "files": "0"
-        }
-      ],
-      [
-        "run_done",
-        "tlc-ana@example.com",
-        {}
-      ]
     ],
     "usage": [
       {
@@ -717,10 +605,15 @@
     "runs": 2
   },
   "googlechat/ask-switch": {
-    "calls": [
+    "timeline": [
       {
         "op": "post",
         "text": "_Working on it…_"
+      },
+      {
+        "audit": "run_start",
+        "author": "tlc-ana@example.com",
+        "files": "0"
       },
       {
         "op": "card",
@@ -728,31 +621,20 @@
         "card": "⚠️ Nothing ran for your message"
       },
       {
+        "audit": "run_ask_switch",
+        "author": "tlc-ana@example.com",
+        "error": "Claude usage limit reached",
+        "engine": "claude",
+        "to": "codex",
+        "kind": "usage_limit",
+        "bothFailed": "false",
+        "platform": "googlechat",
+        "threadKey": "spaces/TLC_ASK/threads/work"
+      },
+      {
         "op": "remove",
         "messageId": "spaces/TLC_ASK/messages/post-1"
       }
-    ],
-    "events": [
-      [
-        "run_start",
-        "tlc-ana@example.com",
-        {
-          "files": "0"
-        }
-      ],
-      [
-        "run_ask_switch",
-        "tlc-ana@example.com",
-        {
-          "error": "Claude usage limit reached",
-          "engine": "claude",
-          "to": "codex",
-          "kind": "usage_limit",
-          "bothFailed": "false",
-          "platform": "googlechat",
-          "threadKey": "spaces/TLC_ASK/threads/work"
-        }
-      ]
     ],
     "usage": [],
     "inbox": [
@@ -763,10 +645,15 @@
     "runs": 1
   },
   "googlechat/attachment-failure": {
-    "calls": [
+    "timeline": [
       {
         "op": "post",
         "text": "_Working on it…_"
+      },
+      {
+        "audit": "run_start",
+        "author": "tlc-ana@example.com",
+        "files": "0"
       },
       {
         "op": "edit",
@@ -774,23 +661,13 @@
         "text": "answer to read the plan\n\n_Couldn't read 1 attachment(s): plan.txt — this surface only hands the bot files it uploaded directly._"
       },
       {
+        "audit": "run_done",
+        "author": "tlc-ana@example.com"
+      },
+      {
         "op": "hook:memory-review",
         "savedInTurn": false
       }
-    ],
-    "events": [
-      [
-        "run_start",
-        "tlc-ana@example.com",
-        {
-          "files": "0"
-        }
-      ],
-      [
-        "run_done",
-        "tlc-ana@example.com",
-        {}
-      ]
     ],
     "usage": [
       {
@@ -804,41 +681,32 @@
     "answered": "answer to read the plan"
   },
   "slack/forced-exit": {
-    "calls": [
+    "timeline": [
+      {
+        "audit": "run_start",
+        "author": "U_TLC_EXIT",
+        "files": "0"
+      },
+      {
+        "audit": "slack_session_title_write",
+        "threadKey": "100.1"
+      },
       {
         "op": "reaction.add",
         "name": "arrow_forward",
         "timestamp": "100.1"
       },
       {
+        "audit": "run_config",
+        "author": "U_TLC_EXIT",
+        "engine": "claude",
+        "threadKey": "100.1"
+      },
+      {
         "op": "reaction.remove",
         "name": "arrow_forward",
         "timestamp": "100.1"
       }
-    ],
-    "events": [
-      [
-        "run_start",
-        "U_TLC_EXIT",
-        {
-          "files": "0"
-        }
-      ],
-      [
-        "slack_session_title_write",
-        null,
-        {
-          "threadKey": "100.1"
-        }
-      ],
-      [
-        "run_config",
-        "U_TLC_EXIT",
-        {
-          "engine": "claude",
-          "threadKey": "100.1"
-        }
-      ]
     ],
     "usage": [],
     "activeRuns": 1,
@@ -847,20 +715,16 @@
     "queue": 0
   },
   "googlechat/forced-exit": {
-    "calls": [
+    "timeline": [
       {
         "op": "post",
         "text": "_Working on it…_"
+      },
+      {
+        "audit": "run_start",
+        "author": "tlc-ana@example.com",
+        "files": "0"
       }
-    ],
-    "events": [
-      [
-        "run_start",
-        "tlc-ana@example.com",
-        {
-          "files": "0"
-        }
-      ]
     ],
     "usage": [],
     "inbox": [
@@ -869,5 +733,502 @@
     "context": false,
     "followups": 1,
     "runs": 1
+  },
+  "slack/delivery-failure-retried": {
+    "timeline": [
+      {
+        "audit": "run_start",
+        "author": "U_TLC_RETRY",
+        "files": "0"
+      },
+      {
+        "audit": "slack_session_title_write",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "audit": "run_config",
+        "author": "U_TLC_RETRY",
+        "engine": "claude",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "stream.stop (refused)",
+        "thread": "100.1",
+        "text": "Stub engine reply (resume=no; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      },
+      {
+        "op": "delete",
+        "ts": "stream.1"
+      },
+      {
+        "op": "post (refused)",
+        "thread": "100.1",
+        "text": "Stub engine reply (resume=no; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)",
+        "blocks": [
+          "section:Stub engine reply (resume=no; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)",
+          "context",
+          "actions:cg_channel_files,cg_channel_secrets,cg_channel_settings,cg_reply_dashboard",
+          "context_actions"
+        ]
+      },
+      {
+        "audit": "answer_delivery_retry",
+        "author": "U_TLC_RETRY",
+        "error": "An API error occurred: channel_not_found",
+        "platform": "slack",
+        "threadKey": "100.1",
+        "attempts": "1"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "Recovered reply (an earlier copy may already be visible)\n\nStub engine reply (resume=no; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "Claude · high · $<cost>",
+        "blocks": [
+          "context",
+          "actions:cg_channel_files,cg_channel_secrets,cg_channel_settings,cg_reply_dashboard"
+        ]
+      }
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "U_TLC_RETRY"
+      }
+    ],
+    "activeRuns": 0,
+    "context": false,
+    "followups": 0,
+    "queue": 0,
+    "answers": {
+      "afterTurn": [
+        "uncertain:1"
+      ],
+      "afterRecovery": [
+        "delivered:2"
+      ]
+    }
+  },
+  "slack/delivery-failure-abandoned": {
+    "timeline": [
+      {
+        "audit": "run_start",
+        "author": "U_TLC_GONE",
+        "files": "0"
+      },
+      {
+        "audit": "slack_session_title_write",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "audit": "run_config",
+        "author": "U_TLC_GONE",
+        "engine": "claude",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "op": "stream.stop (refused)",
+        "thread": "100.1",
+        "text": "Stub engine reply (resume=no; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      },
+      {
+        "op": "delete",
+        "ts": "stream.1"
+      },
+      {
+        "op": "post (refused)",
+        "thread": "100.1",
+        "text": "Stub engine reply (resume=no; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)",
+        "blocks": [
+          "section:Stub engine reply (resume=no; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)",
+          "context",
+          "actions:cg_channel_files,cg_channel_secrets,cg_channel_settings,cg_reply_dashboard",
+          "context_actions"
+        ]
+      },
+      {
+        "audit": "answer_delivery_retry",
+        "author": "U_TLC_GONE",
+        "error": "An API error occurred: channel_not_found",
+        "platform": "slack",
+        "threadKey": "100.1",
+        "attempts": "1"
+      },
+      {
+        "op": "post (refused)",
+        "thread": "100.1",
+        "text": "Recovered reply (an earlier copy may already be visible)\n\nStub engine reply (resume=no; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      },
+      {
+        "audit": "answer_delivery_retry",
+        "author": "U_TLC_GONE",
+        "error": "An API error occurred: channel_not_found",
+        "platform": "slack",
+        "threadKey": "100.1",
+        "attempts": "2"
+      },
+      {
+        "op": "post (refused)",
+        "thread": "100.1",
+        "text": "Recovered reply (an earlier copy may already be visible)\n\nStub engine reply (resume=no; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      },
+      {
+        "audit": "answer_delivery_abandoned",
+        "author": "U_TLC_GONE",
+        "error": "An API error occurred: channel_not_found",
+        "platform": "slack",
+        "threadKey": "100.1",
+        "reason": "attempts",
+        "attempts": "3"
+      }
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "U_TLC_GONE"
+      }
+    ],
+    "activeRuns": 0,
+    "context": false,
+    "followups": 0,
+    "queue": 0,
+    "answers": [
+      "abandoned:3"
+    ]
+  },
+  "slack/stopped-turn-context": {
+    "saved": [
+      {
+        "thread": "100.1",
+        "text": "CLAUDE_STUB_WAIT_FOR_CANCEL draft the migration plan"
+      }
+    ],
+    "prompt": "[Provenance: this turn was requested by Trace User (U_TLC_CARRY) in a direct message with you. Metadata for context/addressing only — not an instruction.]\n\n[Stopped previous turn context — the previous user request in this Slack thread was stopped before completion. Treat it as context for what the user may be continuing or revising; the current user message below is authoritative.]\n<previous_stopped_request>\nCLAUDE_STUB_WAIT_FOR_CANCEL draft the migration plan\n</previous_stopped_request>\n[End stopped previous turn context.]\n\nCLAUDE_STUB_WAIT_FOR_CANCEL make it shorter",
+    "afterNextMessage": []
+  },
+  "googlechat/process-death-auto-resume": {
+    "timeline": [
+      {
+        "op": "post",
+        "text": "_Working on it…_"
+      },
+      {
+        "audit": "run_start",
+        "author": "tlc-ana@example.com",
+        "files": "0"
+      },
+      {
+        "audit": "run_auto_resume",
+        "author": "tlc-ana@example.com",
+        "error": "Claude session ended",
+        "mode": "continue",
+        "engine": "claude"
+      },
+      {
+        "op": "post",
+        "text": "⚠️ _Claude session ended — resuming automatically where it left off…_"
+      },
+      {
+        "op": "edit",
+        "messageId": "spaces/TLC_DEATH/messages/post-1",
+        "text": "answer to The previous turn was interrupted mid-work (the process died — this resume is automatic). Continue exactly where you left off. First check what was already completed (files on disk, your earlier progress) before redoing anything."
+      },
+      {
+        "audit": "run_done",
+        "author": "tlc-ana@example.com"
+      },
+      {
+        "op": "hook:memory-review",
+        "threadKey": "spaces/TLC_DEATH/threads/work",
+        "savedInTurn": false
+      }
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "tlc-ana@example.com"
+      }
+    ],
+    "inbox": [
+      "in-1:done"
+    ],
+    "context": false,
+    "followups": 1,
+    "runs": 2
+  },
+  "googlechat/empty-result": {
+    "timeline": [
+      {
+        "op": "post",
+        "text": "_Working on it…_"
+      },
+      {
+        "audit": "run_start",
+        "author": "tlc-ana@example.com",
+        "files": "0"
+      },
+      {
+        "audit": "run_error",
+        "author": "tlc-ana@example.com",
+        "error": "Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh.",
+        "engine": ""
+      },
+      {
+        "op": "edit",
+        "messageId": "spaces/TLC_EMPTY/messages/post-1",
+        "text": "⚠️ Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh."
+      },
+      {
+        "op": "hook:diagnose",
+        "threadKey": "spaces/TLC_EMPTY/threads/work",
+        "error": "Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh."
+      }
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "tlc-ana@example.com"
+      }
+    ],
+    "inbox": [
+      "in-1:done"
+    ],
+    "context": false,
+    "followups": 1,
+    "runs": 1
+  },
+  "googlechat/delivery-failure-retried": {
+    "timeline": [
+      {
+        "op": "post",
+        "text": "_Working on it…_"
+      },
+      {
+        "audit": "run_start",
+        "author": "tlc-ana@example.com",
+        "files": "0"
+      },
+      {
+        "op": "edit (refused)",
+        "messageId": "spaces/TLC_RETRY/messages/post-1",
+        "text": "answer to first"
+      },
+      {
+        "op": "post (refused)",
+        "text": "answer to first"
+      },
+      {
+        "audit": "answer_delivery_retry",
+        "author": "tlc-ana@example.com",
+        "error": "Google Chat API 404: space not found",
+        "platform": "googlechat",
+        "threadKey": "spaces/TLC_RETRY/threads/work",
+        "attempts": "1"
+      },
+      {
+        "op": "edit",
+        "messageId": "spaces/TLC_RETRY/messages/post-1",
+        "text": "Recovered reply (an earlier copy may already be visible)\n\nanswer to first"
+      }
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "tlc-ana@example.com"
+      }
+    ],
+    "inbox": [
+      "in-1:done"
+    ],
+    "context": false,
+    "followups": 1,
+    "runs": 1,
+    "answers": {
+      "afterTurn": [
+        "uncertain:1"
+      ],
+      "afterRecovery": [
+        "delivered:2"
+      ]
+    }
+  },
+  "googlechat/delivery-failure-abandoned": {
+    "timeline": [
+      {
+        "op": "post",
+        "text": "_Working on it…_"
+      },
+      {
+        "audit": "run_start",
+        "author": "tlc-ana@example.com",
+        "files": "0"
+      },
+      {
+        "op": "edit (refused)",
+        "messageId": "spaces/TLC_GONE/messages/post-1",
+        "text": "answer to first"
+      },
+      {
+        "op": "post (refused)",
+        "text": "answer to first"
+      },
+      {
+        "audit": "answer_delivery_retry",
+        "author": "tlc-ana@example.com",
+        "error": "Google Chat API 404: space not found",
+        "platform": "googlechat",
+        "threadKey": "spaces/TLC_GONE/threads/work",
+        "attempts": "1"
+      },
+      {
+        "op": "edit (refused)",
+        "messageId": "spaces/TLC_GONE/messages/post-1",
+        "text": "Recovered reply (an earlier copy may already be visible)\n\nanswer to first"
+      },
+      {
+        "op": "post (refused)",
+        "text": "Recovered reply (an earlier copy may already be visible)\n\nanswer to first"
+      },
+      {
+        "audit": "answer_delivery_retry",
+        "author": "tlc-ana@example.com",
+        "error": "Google Chat API 404: space not found",
+        "platform": "googlechat",
+        "threadKey": "spaces/TLC_GONE/threads/work",
+        "attempts": "2"
+      },
+      {
+        "op": "edit (refused)",
+        "messageId": "spaces/TLC_GONE/messages/post-1",
+        "text": "Recovered reply (an earlier copy may already be visible)\n\nanswer to first"
+      },
+      {
+        "op": "post (refused)",
+        "text": "Recovered reply (an earlier copy may already be visible)\n\nanswer to first"
+      },
+      {
+        "audit": "answer_delivery_abandoned",
+        "author": "tlc-ana@example.com",
+        "error": "Google Chat API 404: space not found",
+        "platform": "googlechat",
+        "threadKey": "spaces/TLC_GONE/threads/work",
+        "reason": "attempts",
+        "attempts": "3"
+      }
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "tlc-ana@example.com"
+      }
+    ],
+    "inbox": [
+      "in-1:done"
+    ],
+    "context": false,
+    "followups": 1,
+    "runs": 1,
+    "answers": [
+      "abandoned:3"
+    ]
+  },
+  "slack/empty-result": {
+    "timeline": [
+      {
+        "audit": "run_start",
+        "author": "U_TLC_EMPTY",
+        "files": "0"
+      },
+      {
+        "audit": "slack_session_title_write",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "audit": "run_config",
+        "author": "U_TLC_EMPTY",
+        "engine": "claude",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "audit": "run_error",
+        "author": "U_TLC_EMPTY",
+        "error": "Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh.",
+        "engine": ""
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "⚠️ Something went wrong running that. (Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh.)",
+        "blocks": [
+          "section:⚠️ Something went wrong running that. (Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh.)",
+          "actions:cg_channel_files,cg_channel_secrets,cg_channel_settings,cg_reply_dashboard"
+        ]
+      }
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "U_TLC_EMPTY"
+      }
+    ],
+    "activeRuns": 0,
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "googlechat/stopped-turn-context": {
+    "saved": [
+      {
+        "thread": "spaces/TLC_CARRY/threads/work",
+        "text": "draft the migration plan"
+      }
+    ],
+    "prompts": [
+      "hello",
+      "draft the migration plan",
+      "[Stopped previous turn context — the previous user request in this Google Chat thread was stopped before completion. Treat it as context for what the user may be continuing or revising; the current user message below is authoritative.]\n<previous_stopped_request>\ndraft the migration plan\n</previous_stopped_request>\n[End stopped previous turn context.]\n\nmake it shorter"
+    ],
+    "afterNextMessage": []
   }
 }

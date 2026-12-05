@@ -271,7 +271,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
 - Smaller gateway modules: `sessions.js` + `thread-engine.js` (thread key ↔ engine session,
   per-thread pins), `engine-target.js` (the ONE place a resolved target is re-pointed at another
   license — its login and its directory — for a turn's pool move and an SSH session's `codex`), `session-adopt.js` + `session-carry.js` (`/resume` of a local session whose
-  cwd is this channel; host → container carry-over), `stopped-turns.js`, `active-runs.js`
+  cwd is this channel; host → container carry-over), `stopped-turns.js` + `stopped-turn-context.ts` (the
+  request a person stopped, carried once into their next message on every chat system),
+  `turn-resume.ts` (the one automatic resume after a harness process death, classified by
+  `src/engines/process-death.ts`), `active-runs.js`
   (durable rows so interactive turns recover after a restart), `usage.js` + `usage-repair.js`,
   `model-info.js`, `runtime-identity.js` + `runtime-access.js` + `channel-credentials.js` (the
   per-attempt engine/model, mount and credential-name facts), `diagnosis.js` (a failed run opens

@@ -364,6 +364,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       // (as on Slack): the form closes before the turn runs, its card says so, and the turn is
       // told what was being asked. This message's one re-run after a restart retires nothing: a
       // form still up then was asked by the interrupted run itself, and nobody has answered it.
+      let questionContext = "";
       if (typed && message.trigger !== "reaction") {
         const answered = retireQuestionFormsForReply({ conversationId: message.conversationId, sessionKey, authorId: message.userId,
           replyId: message.messageId || "", rerun: currentInboundRerun() });
@@ -372,7 +373,8 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         // The reply to a schedule's form continues that run's own session (gateway/run.js).
         if (answered.continues) question = answered.continues;
         if (answered.retired.length) void Promise.resolve(connector.settleQuestions?.(answered.retired)).catch(() => {});
-        if (answered.context) message = { ...message, promptText: answered.context + (message.promptText ?? message.text) };
+        // Beside the person's own words, never inside them: a stop saves only what they wrote.
+        questionContext = answered.context || "";
       }
       // Who decides a switch of harness (Settings → engineFallbackMode). Only a message a person
       // sent can be asked about, and only while this surface can show the card and take its click;
@@ -381,7 +383,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         ? harnessSwitch.notice : null;
       return processTurn(conversationTurn({
         connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation, onWorking, interruptedWorking,
-        rememberReply, replyMenu, reply, queueMemoryReview, diagnoseRunError, askHarnessSwitch, harnessReplay: replay,
+        rememberReply, replyMenu, reply, queueMemoryReview, diagnoseRunError, askHarnessSwitch, harnessReplay: replay, questionContext,
         // A schedule's form: the run takes that fire's session, so access is checked again once
         // it holds the session, and the display thread's history is not replayed into it.
         ...(question ? { questionSubmissionId: question.id, ...(question.sessionThreadKey

@@ -146,19 +146,130 @@ test("a final delivery error propagates to the queue owner without generating an
   assert.deepEqual(order, ["run", "send", "release"], "delivery was not reported as an engine failure");
 });
 
-test("a surface that reports a failed final delivery itself gets it as a failed run", async () => {
-  const order: string[] = [];
-  const result = await dispatchIncomingMessage({
+const eventsIn = (channel: string) => (getDb().prepare("SELECT event, data FROM events WHERE channel = ? ORDER BY id").all(channel) as { event: string; data: string | null }[])
+  .map(row => ({ event: row.event, ...(row.data ? JSON.parse(row.data) : {}) }));
+const answersIn = (channel: string) => ({ ...getDb().prepare("SELECT state, attempts FROM turn_answers WHERE payload LIKE ?").get(`%"${channel}"%`) });
+// One turn through the shared flow, on a surface the test describes.
+function turnOn(channelId: string, order: string[], run: (resumed?: string) => Answer | Promise<Answer>, send: () => Promise<unknown>, more: Record<string, unknown> = {}) {
+  return dispatchIncomingMessage({
     ...scope, denied: (reason) => assert.fail(reason),
     admitted: (_identity, processTurn) => processTurn<undefined, undefined, undefined, Answer, string>({
-      facts: { ...facts, channelId: "C_FLOW_REPORTED" },
+      facts: { ...facts, channelId },
       withQueue: async (_before, start) => {
         try { return await start(undefined); } finally { order.push("release"); }
       },
-      run: () => { order.push("run"); return { content: "answer" }; },
-      surface: () => surface(order, async () => { order.push("send"); throw new Error("wire unavailable"); }, { deliveryFailureIsRunFailure: true }),
+      run: (_prepared, _lane, _before, resumed) => { order.push(resumed ? `run again (${resumed})` : "run"); return run(resumed); },
+      surface: () => {
+        const ports = surface(order, send, more);
+        return { ...ports, answer: (answer: Answer) => ({ ...ports.answer(answer), saved: { ...ports.answer(answer).saved, channelId }, ...(more.delivery as object || {}) }) };
+      },
+    }),
+  });
+}
+
+test("a failed send is left to the outbox on a surface that does not ask for the error: undelivered, audited, never a failed run", async () => {
+  const order: string[] = [];
+  const result = await turnOn("C_FLOW_QUIET", order, () => ({ content: "answer" }), async () => { order.push("send"); throw new Error("wire unavailable"); },
+    { delivery: { options: {} } });
+  assert.equal(result, "pending");
+  assert.deepEqual(order, ["run", "send", "record undelivered", "release"], "no failure was reported for an answer that can still arrive");
+  assert.deepEqual(answersIn("C_FLOW_QUIET"), { state: "uncertain", attempts: 1 }, "the saved answer waits for its retry");
+  assert.deepEqual(eventsIn("C_FLOW_QUIET").map(row => [row.event, row.attempts, row.error]), [["answer_delivery_retry", 1, "wire unavailable"]]);
+});
+
+test("a failure before the send leaves the saved answer to the outbox too", async () => {
+  const order: string[] = [];
+  const result = await turnOn("C_FLOW_PREPARE", order, () => ({ content: "answer" }), async () => { order.push("send"); },
+    { delivery: { options: {}, closeProgress: () => { throw new Error("progress would not close"); } } });
+  assert.equal(result, "pending");
+  assert.deepEqual(order, ["run", "record undelivered", "release"]);
+  assert.deepEqual(answersIn("C_FLOW_PREPARE"), { state: "pending", attempts: 0 }, "unsent and still owed");
+  assert.deepEqual(eventsIn("C_FLOW_PREPARE").map(row => row.event), ["answer_delivery_retry"]);
+});
+
+test("an answer that could not even be saved cannot arrive later, so it is reported as a failed run", async () => {
+  const order: string[] = [];
+  const loop: Record<string, unknown> = {};
+  loop.self = loop;
+  const result = await dispatchIncomingMessage({
+    ...scope, denied: (reason) => assert.fail(reason),
+    admitted: (_identity, processTurn) => processTurn<undefined, undefined, undefined, Answer, string>({
+      facts: { ...facts, channelId: "C_FLOW_UNSAVED" },
+      withQueue: async (_before, start) => start(undefined),
+      run: () => ({ content: "answer" }),
+      surface: () => {
+        const ports = surface(order, async () => { order.push("send"); });
+        // An answer the outbox cannot serialize is never written.
+        return { ...ports, answer: (answer: Answer) => ({ ...ports.answer(answer), saved: { ...ports.answer(answer).saved, menu: loop } }) };
+      },
     }),
   });
   assert.equal(result, "failed");
-  assert.deepEqual(order, ["run", "send", "reported wire unavailable", "record failed", "release"]);
+  assert.equal(order.length, 2);
+  assert.match(order[0], /^reported .*circular/i);
+  assert.equal(order[1], "record failed");
+});
+
+test("an empty result is a failed run with the hint, not an answer: nothing is sent and no delivery hook starts", async () => {
+  const { EMPTY_RESULT_TEXT } = await import("../src/gateway/turn-lifecycle.ts");
+  const { COMMANDS } = await import("../src/gateway/commands.ts");
+  // The hint names /clear: a command every intake path serves.
+  assert.match(EMPTY_RESULT_TEXT, /`\/clear`/);
+  for (const intake of ["slack-pipeline", "platform-ingest"] as const) assert.ok(COMMANDS.served(intake).includes("clear"));
+  for (const empty of [{ content: "" }, { content: "  ", usage: { input_tokens: 0, output_tokens: 0 } }]) {
+    const order: string[] = [];
+    const result = await turnOn("C_FLOW_EMPTY", order, () => empty as Answer, async () => { order.push("send"); });
+    assert.equal(result, "failed");
+    assert.deepEqual(order, [`run`, `reported ${EMPTY_RESULT_TEXT}`, "record failed", "release"]);
+  }
+  assert.deepEqual(eventsIn("C_FLOW_EMPTY").map(row => row.event), ["run_error", "run_error"]);
+  // No output but tokens spent is a real (answerless) turn, delivered as before.
+  const order: string[] = [];
+  assert.equal(await turnOn("C_FLOW_TOKENS", order, () => ({ content: "", usage: { output_tokens: 3 } }) as Answer, async () => { order.push("send"); }), "delivered");
+  assert.deepEqual(order, ["run", "send", "record delivered", "release"]);
+});
+
+const death = () => Object.assign(new Error("Claude session ended"), { details: { engine: "claude", processEnded: true } });
+test("a harness process death is resumed once: audited, said in the thread, then run again; a second death is the failure", async () => {
+  const order: string[] = [];
+  const resume = { eligible: () => true, notice: (text: string) => { order.push(`notice ${text}`); } };
+  let deaths = 1;
+  const run = (): Answer => { if (deaths-- > 0) throw death(); return { content: "answer" }; };
+  assert.equal(await turnOn("C_FLOW_RESUME", order, run, async () => { order.push("send"); }, { resume }), "delivered");
+  assert.deepEqual(order, ["run", "notice ⚠️ _Claude session ended — resuming automatically where it left off…_", "run again (continue)", "send", "record delivered", "release"]);
+  assert.deepEqual(eventsIn("C_FLOW_RESUME").map(row => [row.event, row.mode]), [["run_auto_resume", "continue"], ["run_done", undefined]]);
+
+  order.length = 0;
+  deaths = 2;
+  assert.equal(await turnOn("C_FLOW_RESUME_TWICE", order, run, async () => { order.push("send"); }, { resume }), "failed");
+  assert.deepEqual(order.map(step => step.split(" ").slice(0, 2).join(" ")), ["run", "notice ⚠️", "run again", "reported Claude", "record failed", "release"]);
+  assert.deepEqual(eventsIn("C_FLOW_RESUME_TWICE").map(row => row.event), ["run_auto_resume", "run_error"]);
+
+  // A message that never reached a dying warm process is sent again as it was.
+  order.length = 0;
+  let dead = true;
+  assert.equal(await turnOn("C_FLOW_RETRY", order, () => { if (dead) { dead = false; throw new Error("session is dead"); } return { content: "answer" }; },
+    async () => { order.push("send"); }, { resume }), "delivered");
+  assert.deepEqual(order.slice(0, 3), ["run", "notice ⚠️ _session is dead — retrying automatically…_", "run again (retry)"]);
+});
+
+test("a stopped turn, a surface without the port and a failure that is no process death are never resumed", async () => {
+  for (const [name, more, error] of [
+    ["C_FLOW_NORESUME_STOPPED", { resume: { eligible: () => false, notice: () => assert.fail("no notice") } }, death()],
+    ["C_FLOW_NORESUME_PORT", {}, death()],
+    ["C_FLOW_NORESUME_PROVIDER", { resume: { eligible: () => true, notice: () => assert.fail("no notice") } }, Object.assign(new Error("usage limit"), { details: { engine: "claude", providerError: true } })],
+  ] as const) {
+    const order: string[] = [];
+    assert.equal(await turnOn(name, order, () => { throw error; }, async () => { order.push("send"); }, more), "failed");
+    assert.deepEqual(order, ["run", `reported ${error.message}`, "record failed", "release"]);
+    assert.deepEqual(eventsIn(name).map(row => row.event), ["run_error"]);
+  }
+});
+
+test("the second attempt continues the work or resends the message", async () => {
+  const { resumedTurnRequest, CONTINUE_PROMPT } = await import("../src/gateway/turn-resume.ts");
+  const request = { text: "do the thing", attachments: ["/tmp/a.png"], threadKey: "t" };
+  assert.equal(resumedTurnRequest(request, undefined), request);
+  assert.equal(resumedTurnRequest(request, "retry"), request);
+  assert.deepEqual(resumedTurnRequest(request, "continue"), { text: CONTINUE_PROMPT, attachments: [], threadKey: "t" });
 });
