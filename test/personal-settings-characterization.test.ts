@@ -3,6 +3,12 @@
 // pending-decision summaries, reply mentions, voice auto-start, voice preferences and the personal
 // Composio account. One row per door and setting, so a change of behaviour on one door is a
 // changed row here, and every other row stays as it was.
+//
+// Recorded first against the doors as they were, then moved with them onto the settings layer
+// (src/gateway/settings/personal.ts). The rows marked CHANGED are what converged: every door now
+// writes the same events (`via` the kind of door, `source` the exact surface), the tools and the
+// admin page are audited, and removing the Composio account takes the label with it and drops the
+// live relays on every door. The token tools save only in the person's own direct message.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
@@ -90,11 +96,13 @@ async function slackSettingsContext(user: string): Promise<Loose> {
 }
 
 function toolServer(user: string, extra: Loose = {}) {
+  // The person's own direct message, unless a test says otherwise.
+  const dm = { isDM: true, type: "im", dmUserId: user, channelId: `D0PCH${user}` };
   const tools = new Map<string, (args: Loose) => Promise<Loose>>();
   const server = { registerTool: (name: string, _definition: unknown, handler: (args: Loose) => Promise<Loose>) => tools.set(name, handler) };
   registerTokens(server, { createdBy: user, principalTrusted: true, text: (message: string) => ({ content: [{ type: "text", text: message }] }),
     channelId: "", slug: "", threadKey: "", origin: "slack_foreground", toolset: "full", requireAdmin: async () => false, requireManage: async () => false,
-    requireChannelAccess: async () => true, loadMeta: async () => null, ...extra });
+    requireChannelAccess: async () => true, loadMeta: async () => dm, ...extra });
   return tools;
 }
 
@@ -143,23 +151,27 @@ test("Slack App Home: the three toggles store the field and write their own even
   ] as const) {
     const seen = await observe([field], homeToggle(register, actionId, "on"), { door: "home" });
     assert.deepEqual(seen.stored, { [field]: true }, field);
-    assert.deepEqual(seen.events, [{ event, author: seen.user, enabled: true, via: "app_home" }], field);
+    // CHANGED: via names the kind of door, source the surface (was via "app_home").
+    assert.deepEqual(seen.events, [{ event, author: seen.user, enabled: true, via: "menu", source: "app_home" }], field);
     assert.equal(seen.revoked, false, field);
   }
 });
 
-test("the gateway tools for reply mentions and voice auto-start store the field and write no event", async () => {
+test("the gateway tools for reply mentions and voice auto-start store the field and write their event", async () => {
   for (const [tool, field] of [["set_my_reply_mentions", "replyMentions"], ["set_my_voice_auto_start", "voiceAutoStart"]] as const) {
     const seen = await observe([field], async (user) => toolServer(user).get(tool)!({ enabled: true }), { door: "tool" });
     assert.deepEqual(seen.stored, { [field]: true }, tool);
-    assert.deepEqual(seen.events, [], tool);
+    // CHANGED: audited (was no event).
+    assert.deepEqual(seen.events, [{ event: tool === "set_my_reply_mentions" ? "user_reply_mentions_changed" : "user_voice_auto_start_changed", author: seen.user, enabled: true, via: "tool", source: "mcp" }], tool);
   }
 });
 
-test("the admin page stores reminders and reply mentions and writes no event", async () => {
+test("the admin page stores reminders and reply mentions and writes their events, naming the console", async () => {
   const seen = await observe(["nudges", "replyMentions"], async (user) => assert.equal(await adminPut(user, { nudges: true, replyMentions: true }), 200), { door: "admin" });
   assert.deepEqual(seen.stored, { nudges: true, replyMentions: true });
-  assert.deepEqual(seen.events, []);
+  // CHANGED: audited (was no event); `actor` names who changed another person's setting.
+  const admin = { actor: "admin-ui", via: "admin", source: "admin-ui" };
+  assert.deepEqual(seen.events, [{ event: "user_nudges_changed", author: seen.user, enabled: true, ...admin }, { event: "user_reply_mentions_changed", author: seen.user, enabled: true, ...admin }]);
   assert.equal(seen.revoked, false);
 });
 
@@ -170,82 +182,98 @@ test("the Activity page: each toggle and the voice preferences write their own e
   ] as const) {
     const seen = await observe([field], activity({ action, enabled: false }), { door: "activity", before: { [field]: true } });
     assert.deepEqual(seen.stored, { [field]: false }, action);
-    assert.deepEqual(seen.events, [{ event, author: seen.user, enabled: false, via: "activity_settings" }], action);
+    // CHANGED: via "activity", source "activity_settings" (was via "activity_settings").
+    assert.deepEqual(seen.events, [{ event, author: seen.user, enabled: false, via: "activity", source: "activity_settings" }], action);
   }
   const voice = await observe(["voicePreferences"], activity({ action: "voice.save", language: "Romanian", style: "conversational", patience: "patient", instructions: "Be brief.", provider: "gemini", taskSpeed: "quick", voiceCommands: false, muteWords: "hush", unmuteWords: "" }), { door: "activity" });
   assert.deepEqual(voice.stored, { voicePreferences: { language: "Romanian", style: "conversational", patience: "patient", instructions: "Be brief.", provider: "gemini", taskSpeed: "quick", voiceCommands: false, muteWords: "hush", unmuteWords: "" } });
-  assert.deepEqual(voice.events, [{ event: "user_voice_preferences_changed", author: voice.user, language: true, style: "conversational", patience: "patient", instructions: 9, provider: "gemini", taskSpeed: "quick", voiceCommands: false, muteWords: true, unmuteWords: false, via: "activity_settings" }]);
+  assert.deepEqual(voice.events, [{ event: "user_voice_preferences_changed", author: voice.user, language: true, style: "conversational", patience: "patient", instructions: 9, provider: "gemini", taskSpeed: "quick", voiceCommands: false, muteWords: true, unmuteWords: false, via: "activity", source: "activity_settings" }]);
 });
 
 // ── The personal Composio account ─────────────────────────────────────────────────────────────
-test("Slack App Home: a save stores token and label (composio_token_set); a clear drops both but no relay (composio_token_cleared)", async () => {
+test("Slack App Home: a save stores token and label; a clear drops both and the relays", async () => {
   const saved = await observe(COMPOSIO_FIELDS, async (user) => {
     const { views } = slackHome(composioHome.registerComposioHomeActions);
     await views.get(composioHome.COMPOSIO_HOME_MODAL)!({ ack, body: { user: { id: user } }, view: composioModal(TOKEN, "Work"), client: {} });
   }, { door: "home" });
   assert.deepEqual(saved.stored, WITH_TOKEN);
-  assert.deepEqual(saved.events, [{ event: "composio_token_set", author: saved.user, via: "app_home" }]);
+  // CHANGED: the one connection event (was composio_token_set).
+  assert.deepEqual(saved.events, [{ event: "user_connection_updated", user: saved.user, connection: "composio", via: "menu", source: "app_home" }]);
   const cleared = await observe(COMPOSIO_FIELDS, async (user) => {
     const { actions } = slackHome(composioHome.registerComposioHomeActions);
     await actions.get(composioHome.COMPOSIO_HOME_CLEAR_ACTION)!({ ack, body: { user: { id: user } }, client: {} });
   }, { door: "home", before: WITH_TOKEN });
   assert.deepEqual(cleared.stored, { composioToken: "", composioTokenLabel: "" });
-  assert.deepEqual(cleared.events, [{ event: "composio_token_cleared", author: cleared.user, via: "app_home" }]);
-  assert.equal(cleared.revoked, false, "App Home does not drop the live relays");
+  // CHANGED: the one removal event (was composio_token_cleared), and the live relays are dropped (were not).
+  assert.deepEqual(cleared.events, [{ event: "user_connection_removed", user: cleared.user, connection: "composio", via: "menu", source: "app_home" }]);
+  assert.equal(cleared.revoked, true);
 });
 
-test("Slack Settings → You: a save stores token and label; a remove keeps the label and drops the relays", async () => {
+test("Slack Settings → You: a save stores token and label; a remove drops both and the relays", async () => {
   const saved = await observe(COMPOSIO_FIELDS, async (user) => {
     assert.deepEqual(await slackApp.saveSettingsForm("composio:p", { token: TOKEN, label: "Work" }, await slackSettingsContext(user)), { notice: "✅ Saved your Composio account." });
   }, { door: "slack" });
   assert.deepEqual(saved.stored, WITH_TOKEN);
-  assert.deepEqual(saved.events, [{ event: "user_connection_updated", user: saved.user, connection: "composio" }]);
+  assert.deepEqual(saved.events, [{ event: "user_connection_updated", user: saved.user, connection: "composio", via: "menu", source: "slack-settings" }]);
   const removed = await observe(COMPOSIO_FIELDS, async (user) => {
     assert.equal(await slackApp.removeSettingsForm("composio:p", await slackSettingsContext(user)), "🗑️ Removed your Composio account.");
   }, { door: "slack", before: WITH_TOKEN });
-  assert.deepEqual(removed.stored, { composioToken: "", composioTokenLabel: "Work" });
-  assert.deepEqual(removed.events, [{ event: "user_connection_removed", user: removed.user, connection: "composio" }]);
+  // CHANGED: the label goes with the token (was kept).
+  assert.deepEqual(removed.stored, { composioToken: "", composioTokenLabel: "" });
+  assert.deepEqual(removed.events, [{ event: "user_connection_removed", user: removed.user, connection: "composio", via: "menu", source: "slack-settings" }]);
   assert.equal(removed.revoked, true);
 });
 
-test("the gateway tools: a save stores the token only; a clear keeps the label, drops the relays, and neither writes an event", async () => {
+test("the gateway tools: a save in the person's own direct message stores the token; elsewhere it is refused; a clear drops the label and the relays", async () => {
   const saved = await observe(COMPOSIO_FIELDS, async (user) => toolServer(user).get("set_my_composio_token")!({ token: TOKEN }), { door: "tool" });
   assert.deepEqual(saved.stored, { composioToken: TOKEN, composioTokenLabel: "" });
-  assert.deepEqual(saved.events, []);
+  // CHANGED: audited (was no event).
+  assert.deepEqual(saved.events, [{ event: "user_connection_updated", user: saved.user, connection: "composio", via: "tool", source: "mcp" }]);
+  // CHANGED: outside the person's own direct message a key is not stored (was stored).
+  let answer: Loose = {};
+  const shared = await observe(COMPOSIO_FIELDS, async (user) => { answer = await toolServer(user, { loadMeta: async () => ({ isDM: false, type: "channel" }) }).get("set_my_composio_token")!({ token: TOKEN }); }, { door: "tool" });
+  assert.deepEqual(shared.stored, { composioToken: "", composioTokenLabel: "" });
+  assert.match(answer.content[0].text, /only where nobody else sees it[\s\S]*DELETE the Slack message/);
+  assert.doesNotMatch(JSON.stringify(answer), new RegExp(TOKEN));
   const cleared = await observe(COMPOSIO_FIELDS, async (user) => toolServer(user).get("clear_my_composio_token")!({}), { door: "tool", before: WITH_TOKEN });
-  assert.deepEqual(cleared.stored, { composioToken: "", composioTokenLabel: "Work" });
-  assert.deepEqual(cleared.events, []);
+  // CHANGED: the label goes with the token (was kept), and the removal is audited (was not).
+  assert.deepEqual(cleared.stored, { composioToken: "", composioTokenLabel: "" });
+  assert.deepEqual(cleared.events, [{ event: "user_connection_removed", user: cleared.user, connection: "composio", via: "tool", source: "mcp" }]);
   assert.equal(cleared.revoked, true);
 });
 
-test("Microsoft Teams and Google Chat My connections: a save and a remove write user_connections_updated; the remove drops the relays and keeps the label", async () => {
+test("Microsoft Teams and Google Chat My connections: a save and a remove write the connection events; the remove drops the label and the relays", async () => {
   const saved = await observe(COMPOSIO_FIELDS, async (user) => handleCatalogAction("settings.personal.save", { personalComposioToken: TOKEN }, await teamsContext(user), teamsUi), { door: "teams" });
   assert.deepEqual(saved.stored, { composioToken: TOKEN, composioTokenLabel: "" });
-  assert.equal(saved.events.length, 1);
-  assert.deepEqual({ ...saved.events[0], channel: undefined, slug: undefined }, { event: "user_connections_updated", author: saved.user, connections: ["composioToken"], channel: undefined, slug: undefined });
+  // CHANGED: the one connection event (was user_connections_updated with the field names).
+  assert.deepEqual(saved.events, [{ event: "user_connection_updated", user: saved.user, connection: "composio", via: "menu", source: "teams_settings" }]);
   const removed = await observe(COMPOSIO_FIELDS, async (user) => handleCatalogAction("settings.personal.remove", { connection: "composio" }, await teamsContext(user), teamsUi), { door: "teams", before: WITH_TOKEN });
-  assert.deepEqual(removed.stored, { composioToken: "", composioTokenLabel: "Work" });
-  assert.deepEqual(removed.events.map((row) => [row.event, row.connections]), [["user_connections_updated", ["composioToken"]]]);
+  // CHANGED: the label goes with the token (was kept), and the removal event.
+  assert.deepEqual(removed.stored, { composioToken: "", composioTokenLabel: "" });
+  assert.deepEqual(removed.events, [{ event: "user_connection_removed", user: removed.user, connection: "composio", via: "menu", source: "teams_settings" }]);
   assert.equal(removed.revoked, true);
 });
 
-test("the admin page: a token and a label are stored, a clear keeps the label and drops the relays, and nothing writes an event", async () => {
+test("the admin page: a token and a label are stored; a clear drops both and the relays; both are audited naming the console", async () => {
+  const admin = { actor: "admin-ui", via: "admin", source: "admin-ui" };
   const saved = await observe(COMPOSIO_FIELDS, async (user) => assert.equal(await adminPut(user, { composioToken: TOKEN, composioTokenLabel: "Work" }), 200), { door: "admin" });
   assert.deepEqual(saved.stored, WITH_TOKEN);
-  assert.deepEqual(saved.events, []);
+  // CHANGED: audited (was no event).
+  assert.deepEqual(saved.events, [{ event: "user_connection_updated", user: saved.user, connection: "composio", ...admin }]);
   const cleared = await observe(COMPOSIO_FIELDS, async (user) => assert.equal(await adminPut(user, { clearComposioToken: true }), 200), { door: "admin", before: WITH_TOKEN });
-  assert.deepEqual(cleared.stored, { composioToken: "", composioTokenLabel: "Work" });
-  assert.deepEqual(cleared.events, []);
+  // CHANGED: the label goes with the token (was kept), and the removal is audited.
+  assert.deepEqual(cleared.stored, { composioToken: "", composioTokenLabel: "" });
+  assert.deepEqual(cleared.events, [{ event: "user_connection_removed", user: cleared.user, connection: "composio", ...admin }]);
   assert.equal(cleared.revoked, true);
 });
 
 test("the Activity page: a save stores token and label; a remove drops both and the relays; both name activity_settings; SDK mode refuses a save", async () => {
   const saved = await observe(COMPOSIO_FIELDS, activity({ action: "composio.save", token: TOKEN, label: "Work" }), { door: "activity" });
   assert.deepEqual(saved.stored, WITH_TOKEN);
-  assert.deepEqual(saved.events, [{ event: "user_connection_updated", user: saved.user, connection: "composio", via: "activity_settings" }]);
+  assert.deepEqual(saved.events, [{ event: "user_connection_updated", user: saved.user, connection: "composio", via: "activity", source: "activity_settings" }]);
   const removed = await observe(COMPOSIO_FIELDS, activity({ action: "composio.remove" }), { door: "activity", before: WITH_TOKEN });
   assert.deepEqual(removed.stored, { composioToken: "", composioTokenLabel: "" });
-  assert.deepEqual(removed.events, [{ event: "user_connection_removed", user: removed.user, connection: "composio", via: "activity_settings" }]);
+  assert.deepEqual(removed.events, [{ event: "user_connection_removed", user: removed.user, connection: "composio", via: "activity", source: "activity_settings" }]);
   assert.equal(removed.revoked, true);
   saveSettings({ composioMode: "sdk" });
   const user = await personFor("sdk");

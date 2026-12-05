@@ -6,8 +6,8 @@
 //
 // The channel's own secrets are WRITTEN where they were: the Slack Secrets modal and the admin UI.
 import { z } from "zod";
-import { setUser } from "../../config/store.js";
-import { revokeRemoteMcpsForAuthor } from "../remote-mcp-registry.js";
+import { changePersonalSettings } from "../../gateway/personal-settings.ts";
+import { NO_ORIGIN, personalToolDoor } from "./settings.ts";
 import { listOrgEnv, listUserEnv, patchOrgEnv, patchSecretEntry, patchUserEnv } from "../../config/scoped-env.js";
 import { engineHostsFor } from "../../gateway/egress/engine-hosts.js";
 import { hostMatches } from "../../gateway/egress/rules.js";
@@ -84,6 +84,15 @@ export function register(server, ctx) {
       ...fields,
     });
 
+  // The requester's OWN settings go through the settings layer's tool door (./settings.ts): the
+  // one writer, the audit row, and the rule that only a person the gateway vouched for, in a turn
+  // they started, changes them. A refusal answers in the layer's words; nothing is written.
+  const changeOwn = async (changes, after = "") => {
+    if (!ctx.origin) return { ...text(`🚫 ${NO_ORIGIN} Nothing was changed.${after}`), isError: true };
+    const result = await changePersonalSettings(await personalToolDoor(ctx), changes);
+    return result.ok ? null : { ...text(`🚫 ${result.refusal.text} Nothing was changed.${after}`), isError: true };
+  };
+
   server.registerTool(
     "set_my_reply_mentions",
     audience("everyone", {
@@ -93,7 +102,8 @@ export function register(server, ctx) {
     async ({ enabled }) => {
       if (!principalTrusted || !createdBy) return text("No verified user context — change this preference from your own chat message.");
       if (typeof enabled !== "boolean") return text("enabled must be a boolean.");
-      await setUser(createdBy, { replyMentions: enabled });
+      const refusal = await changeOwn({ "personal.replyMentions": enabled });
+      if (refusal) return refusal;
       return text(`Automatic reply mentions are now ${enabled ? "on" : "off"} for you. This applies to following replies outside DMs.`);
     }
   );
@@ -107,7 +117,8 @@ export function register(server, ctx) {
     async ({ enabled }) => {
       if (!principalTrusted || !createdBy) return text("No verified user context — change this preference from your own chat message.");
       if (typeof enabled !== "boolean") return text("enabled must be a boolean.");
-      await setUser(createdBy, { voiceAutoStart: enabled });
+      const refusal = await changeOwn({ "personal.voiceAutoStart": enabled });
+      if (refusal) return refusal;
       return text(`Voice auto-start is now ${enabled ? "on" : "off"} for you. ${enabled ? "Reply with a voice clip in a thread where I answered last and I start without a mention." : "Mention me or react 🤖 to start on a voice clip."}`);
     }
   );
@@ -137,8 +148,11 @@ export function register(server, ctx) {
     async ({ token }) => {
       if (!principalTrusted || !createdBy) return text(NO_PERSONAL_CONTEXT);
       const t = (token || "").trim();
-      if (t.length < 6) return text("That doesn't look like a valid Composio token.");
-      await setUser(createdBy, { composioToken: t });
+      if (!t) return text("Paste your Composio API key.");
+      // Outside the person's own direct message the layer refuses a secret: the warning still
+      // applies, because the key is already in that conversation's history.
+      const refusal = await changeOwn({ "personal.composioToken": t }, DELETE_MSG_WARNING);
+      if (refusal) return refusal;
       return text(`✅ Saved your Composio token. It'll be used for your messages.${DELETE_MSG_WARNING}`);
     }
   );
@@ -148,10 +162,10 @@ export function register(server, ctx) {
     audience("everyone", { description: "Remove YOUR OWN Composio token.", inputSchema: {} }),
     async () => {
       if (!principalTrusted || !createdBy) return text(NO_PERSONAL_CONTEXT);
-      await setUser(createdBy, { composioToken: "" });
-      // A container run relays the token daemon-side for the life of its capability; a removed
-      // token must stop working now, not in six hours (src/mcp/remote-mcp-registry.js).
-      revokeRemoteMcpsForAuthor(createdBy);
+      // The layer's one writer takes the label with the token and drops the live relays now: a
+      // container run relays the token daemon-side for the life of its capability.
+      const refusal = await changeOwn({ "personal.composioToken": "" });
+      if (refusal) return refusal;
       return text("🗑️ Removed your Composio token.");
     }
   );

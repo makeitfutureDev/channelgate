@@ -317,8 +317,8 @@ test("describing a session and a conversation: what is stored, what applies, and
     [RUNTIME_MODEL]: ["", "sonnet", "gateway", true],
     [RUNTIME_EFFORT]: ["", "", "gateway", true],
   });
-  // Every scope the target has, in one list; the options under a draft of the form.
-  assert.deepEqual((await describeSettings({ ...channel, sessionKey: "root" }, menu())).map((view) => `${view.scope}:${view.key}`),
+  // Every scope the target has, in one list (then the person's own settings, scope person); the options under a draft of the form.
+  assert.deepEqual((await describeSettings({ ...channel, sessionKey: "root" }, menu())).filter((view) => view.scope !== "person").map((view) => `${view.scope}:${view.key}`),
     ["thread", "channel"].flatMap((scope) => [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT].map((key) => `${scope}:${key}`)));
   const values = async (key: string, draft = {}) => (await settingOptions(key, "thread", at, menu(), draft)).map((option) => option.value);
   assert.deepEqual(await values(RUNTIME_HARNESS), ["claude", "codex"]);

@@ -296,7 +296,9 @@ test("the registry fails closed", () => {
 
   // Only a setting with a definition exists: a stored field's name is no key.
   for (const key of ["engine", "model", "adminMode", "constructor", "__proto__", ""]) assert.equal(SETTINGS.get(key), null, key);
-  assert.deepEqual(SETTINGS.all().map((definition) => definition.key), [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT]);
+  assert.deepEqual(SETTINGS.inGroup("runtime").map((definition) => definition.key), [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT]);
+  // Beside them only a person's own settings (src/gateway/settings/personal.ts).
+  assert.deepEqual(SETTINGS.all().filter((definition) => definition.group !== "runtime").map((definition) => definition.group), Array(15).fill("personal"));
   assert.deepEqual(SETTINGS.inGroup("runtime").length, 4);
   // The runtime commands stay declared in the command registry (src/gateway/commands.ts).
   assert.deepEqual(SETTINGS.commands(), []);
@@ -542,7 +544,7 @@ test("person scope: a read is the actor's own account whoever the door names; on
   const own = await layer.changeSettings({ scope: "person", target: {}, changes: [{ key: REPLY_MENTIONS, value: true }] }, doorOf("voice", person(PEOPLE.member)));
   assert.equal(own.ok, true);
   assert.equal(((await getUser(PEOPLE.member)) as Loose).replyMentions, true);
-  assert.deepEqual(fx.events("user_setting_changed").at(-1), { event: "user_setting_changed", channel: "", author: PEOPLE.member, slug: "", data: { setting: REPLY_MENTIONS, via: "voice" } });
+  assert.deepEqual(fx.events("user_setting_changed").at(-1), { event: "user_setting_changed", channel: "", author: PEOPLE.member, slug: "", data: { setting: REPLY_MENTIONS, via: "voice", source: "test-voice" } });
   // Somebody else's is refused, never redirected.
   const other = refusalOf(await layer.changeSettings({ scope: "person", target: { userId: PEOPLE.manager }, changes: [{ key: REPLY_MENTIONS, value: false }] }, doorOf("menu", person(PEOPLE.admin))));
   assert.deepEqual([other.code, other.needs], ["authority", "self"]);

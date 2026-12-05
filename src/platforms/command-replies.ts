@@ -20,7 +20,7 @@ export const LOOP_STOP_HINT = "End it with `/loop stop` in this session (mention
 
 // The personal commands are answered on every chat system by gateway/chat-home.ts, outside the
 // registry, so the line names them itself; everything else on it is the registry's.
-const PERSONAL_COMMANDS = ["/home", "/pending", "/dashboard", "/call"];
+const PERSONAL_COMMANDS = ["/home", "/pending", "/dashboard", "/call", "/my"];
 
 // The one-line command list: the answer to `/help` where no chat system's own guide took it.
 // Every command the registry serves here is on it, in the registry's order, in the form its

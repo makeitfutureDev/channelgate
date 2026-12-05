@@ -10,7 +10,9 @@
 //             and links (src/gateway/platform-followups.ts), on demand.
 //   /dashboard  their private sign-in link to the Activity page, alone;
 //   /call     a private link that opens the Activity page with a voice call bound to the
-//             conversation it was typed in (src/gateway/dashboard-launch.ts holds the rule).
+//             conversation it was typed in (src/gateway/dashboard-launch.ts holds the rule);
+//   /my       the person's own settings, read and changed (src/gateway/my-command.ts). The
+//             change is made only once a private answer can be given.
 //
 // All are answered PRIVATELY (src/platforms/private-reply.ts): in the person's direct message
 // when asked there, otherwise wherever the surface declares a private answer may land; a surface
@@ -22,7 +24,8 @@ import { getFollowupRemindersEnabled } from "../config/settings.js";
 import { logEvent } from "../util/logger.js";
 import { modeLabel } from "./modes.js";
 import { HOME_CONVERSATION_LIST_MAX, usableConversations, visibleConversations, type HomeConversation } from "./home-conversations.ts";
-import { CALL_COMMAND, DASHBOARD_COMMAND, HOME_COMMAND, PENDING_COMMAND } from "./personal-commands.ts";
+import { CALL_COMMAND, DASHBOARD_COMMAND, HOME_COMMAND, MY_COMMAND, PENDING_COMMAND } from "./personal-commands.ts";
+import { myCommandText } from "./my-command.ts";
 import { activityLaunch, type Launch, type LaunchRequest } from "./dashboard-launch.ts";
 import {
   DIGEST_FOOTER, PENDING_PRIVATE_FOOTER, followupBotId, formatPlatformDigest, platformPendingFor, recordPlatformDigest,
@@ -54,6 +57,8 @@ export type HomeDeps = {
   activityUrl(userId: string, platform: string): Promise<string>;
   /** `/dashboard` and `/call`: the private link (or the refusal) for the verified author. */
   launch(request: LaunchRequest): Promise<Launch>;
+  /** `/my`: the private answer, after the change it asks for. */
+  my?(request: { actor: string; text: string; source: string }): Promise<string>;
   now(): number;
 };
 
@@ -80,6 +85,7 @@ const defaultDeps = (): HomeDeps => ({
     return createAccountActivityUrl({ platform, userId });
   },
   launch: (request) => activityLaunch(request),
+  my: (request) => myCommandText(request),
   now: Date.now,
 });
 
@@ -206,9 +212,10 @@ async function launchCommand(request: PersonalCommand, reply: Reply, deps: HomeD
     userName: request.actorName || "", conversationId: request.conversationId || "", threadKey: request.threadKey || "", connector: request.connector || null })).text);
 }
 
-/** `/home`, `/pending`, `/dashboard` and `/call`. False when the text is none of them, or the surface answers it natively. */
+/** `/home`, `/pending`, `/dashboard`, `/call` and `/my`. False when the text is none of them, or the surface answers it natively. */
 export async function dispatchPersonalCommand(request: PersonalCommand, reply: Reply, deps: HomeDeps = defaultDeps()): Promise<boolean> {
   const text = String(request.text || "").trim();
+  if (MY_COMMAND.test(text)) return answerPrivately(request, reply, "/my", () => (deps.my || myCommandText)({ actor: request.actor, text, source: `${request.platform || "slack"}_command` }));
   if (PENDING_COMMAND.test(text)) return pendingCommand(request, reply, deps);
   if (DASHBOARD_COMMAND.test(text)) return launchCommand(request, reply, deps, "dashboard");
   if (CALL_COMMAND.test(text)) return launchCommand(request, reply, deps, "call");

@@ -39,6 +39,7 @@ const COMMAND_LIST = [
   "• `/resume` — terminal command to open this thread's session locally; `/resume <command or session id>` continues an existing session from this channel's folder in this thread",
   "• `/pending` — threads where I'm waiting on your decision (alias `/followups`; bare `pending` / `my followups` work too)",
   "• `/home` — your overview, shown only to you: the conversations you can talk in, your open conversations, and a personal Activity sign-in link that expires in 10 minutes (in a channel thread use `@agent /home`; the App Home tab is unchanged)",
+  "• `/my` — your own settings, shown only to you: reminders, summaries, reply mentions, voice clips and your voice preferences; `/my reminders off` changes one (in a channel thread use `@agent /my`)",
   { command: "model" },
   { command: "license" },
   { command: "effort" },

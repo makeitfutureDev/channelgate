@@ -40,6 +40,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/pending` — Threads waiting on your decision, sent to our personal chat.',
         '`/dashboard` — Your own sign-in link to the Activity dashboard, sent to our personal chat.',
         '`/call` — A private link that opens a voice call with the agent about this conversation (when voice calls are enabled), sent to our personal chat.',
+        '`/my` — Your own settings (reminders, summaries, reply mentions, voice clips, voice preferences); `/my reminders off` changes one. Answered in our personal chat.',
       ] },
       { title: 'Your current session', rows: [
         '`/status` — See the harness, model, effort and active/queued requests.',

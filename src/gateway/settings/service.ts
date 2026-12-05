@@ -43,8 +43,8 @@
 // Secrets are structural. Whatever a definition of kind "secret" reads or is handed, only
 // { configured } leaves this file: in a view, an outcome, `expected`, the read-back, a refusal
 // and an audit row. The last four characters appear in a view only, on a private menu, the
-// Activity page and the admin page. On a shared surface the secret is not listed and a change to
-// it is refused.
+// Activity page and the admin page. On a shared surface the secret is not listed and a value for
+// it is refused; removing one enters nothing, and is accepted there.
 import type { ChannelSettings } from "../../config/channel-settings.ts";
 import { changeChannelSettings } from "../../config/channel-settings-service.ts";
 import { getChannelEntry, getChannelMeta, setUser } from "../../config/store.js";
@@ -55,6 +55,7 @@ import { logThreadSettingChange } from "./audit.ts";
 import { authorityRefusal, doorRuleNeedsChange, doorRuleOf, liveRoles, mayChange, needsNoStanding, settingStanding, standingAt, toolDoorRefusal, type Standing } from "./authority.ts";
 import { SettingProblem, SettingsReadRefused, refusalOf } from "./refusal.ts";
 import { SETTINGS, type SettingsRegistry } from "./registry.ts";
+import { personalWriter } from "./personal.ts";
 import { runtimeWriter } from "./runtime.ts";
 import { sessionBusy } from "./session-busy.ts";
 import type {
@@ -178,6 +179,8 @@ const isSecret = (definition: SettingDefinition): boolean => definition.kind ===
 /** A definition's value as it may leave the layer. */
 const shown = (definition: SettingDefinition, value: unknown): SettingValue => (isSecret(definition) ? secretState(value) : value as PlainValue);
 const SHARED_SECRET = "A secret can be set only where nobody else sees it: open the settings in a private place.";
+/** A submitted secret that enters nothing: the request removes what is stored. */
+const removesSecret = (raw: unknown): boolean => raw === null || (typeof raw === "string" && !raw.trim());
 const WHERE: Record<SettingScope, string> = { thread: "one session", channel: "a conversation", person: "a person", gateway: "the gateway" };
 const lastFourShownOn = (door: DoorContext): boolean => (door.door === "menu" && door.surface === "private") || door.door === "activity" || door.door === "admin";
 
@@ -187,7 +190,7 @@ async function defaultPost(notice: { channelId: string; sessionKey: string; text
 }
 
 export function createSettingsService(registry: SettingsRegistry = SETTINGS, options: SettingsServiceOptions = {}) {
-  const writers: SettingWriters = { runtime: runtimeWriter, ...(options.writers || {}) };
+  const writers: SettingWriters = { runtime: runtimeWriter, person: personalWriter, ...(options.writers || {}) };
   const post = options.post || defaultPost;
 
   // ── The target ──────────────────────────────────────────────────────────────────────────────
@@ -339,7 +342,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     if (!definition) return { excluded: `There is no setting called ${JSON.stringify(String(key))}.` };
     const shut = toolDoorRefusal(door);
     if (shut) return { excluded: shut };
-    if (isSecret(definition) && door.surface === "shared") return { excluded: SHARED_SECRET };
+    if (isSecret(definition) && door.surface === "shared" && !(Object.hasOwn(change, "value") && removesSecret(change.value))) return { excluded: SHARED_SECRET };
     const known = ruleWithoutValues(definition, scope, door);
     if (known) return known;
     const at = await resolve(target, scope, door, false);
@@ -390,7 +393,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       if (problem) return refuse({ code: "not-applicable", key: definition.key, text: problem });
       if (isSecret(definition)) {
         if (typeof raw === "string" && raw) unsayable.add(raw);
-        if (door.surface === "shared") return refuse({ code: "door", key: definition.key, text: SHARED_SECRET });
+        if (door.surface === "shared" && !removesSecret(raw)) return refuse({ code: "door", key: definition.key, text: SHARED_SECRET });
       }
       const never = excludedOutright(definition, scope, door);
       if (never) return refuse({ code: "door", key: definition.key, text: never });
@@ -679,7 +682,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       if (!before || !after) return fail({ code: "not-applicable", key: firstKey, text: "That account has no settings yet." });
       if (!wrote) return { ok: true, changed: [], notes };
       for (const { event, fields } of plan.person.events?.(before, after) || []) {
-        await (logEvent as (event: string, fields: Record<string, unknown>) => Promise<void>)(event, { ...fields, via: door.door });
+        await (logEvent as (event: string, fields: Record<string, unknown>) => Promise<void>)(event, { ...fields, via: door.door, source: door.source });
       }
       return { ok: true, changed: await finish(plan.person.outcomes(before, after)), notes };
     }

@@ -4,6 +4,7 @@
 //
 // Registration fails closed. A definition must name what each of the six doors does with it, so
 // a new door or a new setting cannot be reachable by omission.
+import { PERSONAL_SETTINGS } from "./personal.ts";
 import { RUNTIME_SETTINGS } from "./runtime.ts";
 import type { SettingDefinition, SettingDoor, SettingValue } from "./types.ts";
 
@@ -53,4 +54,4 @@ export function createSettingsRegistry(definitions: readonly SettingDefinition[]
 export type SettingsRegistry = ReturnType<typeof createSettingsRegistry>;
 
 /** Every setting this build declares. Catalogued settings without a definition exist for no door. */
-export const SETTINGS = createSettingsRegistry(RUNTIME_SETTINGS);
+export const SETTINGS = createSettingsRegistry([...RUNTIME_SETTINGS, ...PERSONAL_SETTINGS]);

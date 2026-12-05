@@ -57,8 +57,8 @@ test("the shared ingest answers every migrated command exactly as before the reg
 });
 
 // The line the shared ingest answered `/help` with, verbatim from conversation-controls.js, with
-// the scope word the three runtime commands gained since.
-const OLD_HELP_LINE = "Commands: /help, /home, /pending, /dashboard, /call, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.";
+// the scope word the three runtime commands gained since, and `/my` (a person's own settings).
+const OLD_HELP_LINE = "Commands: /help, /home, /pending, /dashboard, /call, /my, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.";
 
 test("the shared /help line is generated from the registry and reads as it did", () => {
   const served = COMMANDS.help("platform-ingest");
@@ -104,6 +104,8 @@ const NEW_SLACK_LINES = [
   // The typed runtime commands Slack gained with the grammar every chat system shares.
   "• `/license [channel] [any|name[, name…]|default]` — where a harness has several licenses: show them, or choose the one this thread (with `channel`: the conversation) runs on and the ones to move to when it fails",
   "• `/effort [channel] [level|default]` — show or change the reasoning effort of this thread, or with `channel` of the conversation",
+  // A person's own settings, answered privately (src/gateway/my-command.ts).
+  "• `/my` — your own settings, shown only to you: reminders, summaries, reply mentions, voice clips and your voice preferences; `/my reminders off` changes one (in a channel thread use `@agent /my`)",
 ];
 // What the same change reworded in the guide, as [now, before].
 const REWORDED_SLACK_TEXT = [

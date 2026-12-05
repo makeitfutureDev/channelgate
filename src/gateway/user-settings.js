@@ -1,15 +1,18 @@
 // A person's OWN settings, independent of any chat surface: the masked snapshot the browser
 // Settings page renders and the closed set of changes it may make. Every write targets the
 // authenticated owner only and goes through the same stores as Slack Settings → You, so
-// validation, audit lines and live-relay revocation cannot differ between surfaces. Secret
+// validation, audit lines and live-relay revocation cannot differ between surfaces. The
+// preferences, voice preferences and the Composio account are the settings layer's
+// (src/gateway/settings/personal.ts): this page is its "activity" door. Secret
 // values are write-only: the snapshot carries configured/last4 facts and never a value.
 import { getComposioMode, getEmailAccountsEnabled, getFollowupDigestHours, getFollowupRemindersEnabled, getFollowupTimeZone, userNudgesEnabled } from "../config/settings.js";
-import { getUser, setUser } from "../config/store.js";
-import { userFollowupDigestsEnabled, userReplyMentionsEnabled, userVoiceAutoStartEnabled, userVoicePreferences, VOICE_STYLES, VOICE_PATIENCE, VOICE_LANGUAGE_MAX, VOICE_INSTRUCTIONS_MAX, VOICE_PROVIDER_CHOICES, VOICE_TASK_SPEED_CHOICES, VOICE_PHRASES_MAX } from "../config/user-preferences.js";
+import { getUser } from "../config/store.js";
+import { userFollowupDigestsEnabled, userReplyMentionsEnabled, userVoiceAutoStartEnabled, userVoicePreferences, VOICE_STYLES, VOICE_PATIENCE, VOICE_LANGUAGE_MAX, VOICE_INSTRUCTIONS_MAX, VOICE_TASK_SPEED_CHOICES, VOICE_PHRASES_MAX } from "../config/user-preferences.js";
 import { voiceMinutesView, voiceProviderState } from "../config/settings.js";
 import { MIN_MASKABLE_LENGTH, assertValidEnvName, assertValidEnvValue } from "../config/channel-env.js";
 import { listUserEnv, patchUserEnv } from "../config/scoped-env.js";
-import { revokeRemoteMcpsForAuthor } from "../mcp/remote-mcp-registry.js";
+import { changePersonalSettings, personalDoor } from "./personal-settings.ts";
+import { COMPOSIO_SDK_REFUSAL } from "./settings/personal.ts";
 import { CUSTOM_MCP_LIMIT } from "./custom-mcps.js";
 import { listUserCustomMcps, removeUserCustomMcp, saveUserCustomMcp } from "./custom-mcp-store.js";
 import { listUserEmailAccounts, removeUserEmailAccount, saveUserEmailAccount } from "./email-account-store.js";
@@ -18,7 +21,7 @@ import { isForeignPersonalSkill, sanitizeSkillGrantNames } from "./access-grants
 import { getSkill, listSkills } from "./skills/catalog.js";
 import { MAX_KEYS_PER_USER, addSshKey, exportHostAuthorizedKeys, listSshKeys, removeSshKey } from "./ssh-access.js";
 import { logEvent } from "../util/logger.js";
-import { DEFAULT_MUTE_PHRASES, DEFAULT_UNMUTE_PHRASES, parsePhraseList } from "./voice/mute-words.ts";
+import { DEFAULT_MUTE_PHRASES, DEFAULT_UNMUTE_PHRASES } from "./voice/mute-words.ts";
 import { unmuteListenerAvailable } from "./voice/unmute-listener.ts";
 
 export class UserSettingsError extends Error {
@@ -123,6 +126,20 @@ function exportSshKeys() {
   try { return exportHostAuthorizedKeys(); } catch (error) { return { written: false, reason: String(error?.message || error) }; }
 }
 
+// The page's toggle actions and voice form fields, as the settings layer's keys.
+const TOGGLE_KEYS = { nudges: "personal.nudges", followupDigests: "personal.followupDigests", replyMentions: "personal.replyMentions", voiceAutoStart: "personal.voiceAutoStart" };
+const TOGGLE_NOTICES = {
+  nudges: (on) => `Quiet-thread reminders are ${on ? "on" : "off"}.`,
+  followupDigests: (on) => `Pending-decision summaries are ${on ? "on" : "off"}.`,
+  replyMentions: (on) => `Reply mentions are ${on ? "on" : "off"}.`,
+  voiceAutoStart: (on) => `Starting on voice clips is ${on ? "on" : "off"}.`,
+};
+const PERSONAL_FIELDS = {
+  "personal.voice.language": "language", "personal.voice.style": "style", "personal.voice.patience": "patience", "personal.voice.instructions": "instructions",
+  "personal.voice.provider": "provider", "personal.voice.taskSpeed": "taskSpeed", "personal.voice.commands": "voiceCommands",
+  "personal.voice.mutePhrases": "muteWords", "personal.voice.unmutePhrases": "unmuteWords", "personal.composioToken": "token", "personal.composioLabel": "label",
+};
+
 const EMAIL_FIELDS = ["address", "displayName", "imapHost", "imapPort", "imapUser", "imapPassword", "smtpHost", "smtpPort", "smtpUser", "smtpPassword"];
 
 /**
@@ -130,85 +147,58 @@ const EMAIL_FIELDS = ["address", "displayName", "imapHost", "imapPort", "imapUse
  * other field (an owner, a role, a scope) is ignored. `authorize` re-checks the caller's
  * authority after slow work (DNS, mail logins) right before the write. → `{ notice }`.
  */
-export async function applyUserSettingsChange(userId, input = {}, { authorize = async () => {} } = {}) {
+export async function applyUserSettingsChange(userId, input = {}, { authorize = async () => {}, via = "activity_settings" } = {}) {
   if (!userId) throw new UserSettingsError("No user to change.", { status: 403 });
   const action = typeof input?.action === "string" ? input.action : "";
   const user = (await getUser(userId)) || {};
+  // A person's own preferences and Composio account are settings of the settings layer: this page
+  // is its "activity" door, and `authorize` is the door's admission (asked again at the write).
+  // A refusal of the page's own session is thrown as it was; the layer's refusals as a field error.
+  const personal = async (changes) => {
+    let refusedSession = null;
+    const door = personalDoor({ door: "activity", source: via, accountId: userId, surface: "private",
+      admission: async () => { try { await authorize(); } catch (error) { refusedSession = error; throw error; } } });
+    const result = await changePersonalSettings(door, changes);
+    if (result.ok) return result;
+    if (refusedSession) throw refusedSession;
+    throw new UserSettingsError(result.refusal.text, { status: result.refusal.code === "authority" ? 403 : 400, field: PERSONAL_FIELDS[result.refusal.key] || "" });
+  };
   switch (action) {
-    case "nudges": {
-      if (typeof input.enabled !== "boolean") fail("Choose on or off.");
-      await authorize();
-      await setUser(userId, { nudges: input.enabled });
-      await logEvent("user_nudges_changed", { author: userId, enabled: input.enabled, via: "activity_settings" });
-      return { notice: `Quiet-thread reminders are ${input.enabled ? "on" : "off"}.` };
-    }
-    case "followupDigests": {
-      if (typeof input.enabled !== "boolean") fail("Choose on or off.");
-      await authorize();
-      await setUser(userId, { followupDigests: input.enabled });
-      await logEvent("user_followup_digests_changed", { author: userId, enabled: input.enabled, via: "activity_settings" });
-      return { notice: `Pending-decision summaries are ${input.enabled ? "on" : "off"}.` };
-    }
-    case "replyMentions": {
-      if (typeof input.enabled !== "boolean") fail("Choose on or off.");
-      await authorize();
-      await setUser(userId, { replyMentions: input.enabled });
-      await logEvent("user_reply_mentions_changed", { author: userId, enabled: input.enabled, via: "activity_settings" });
-      return { notice: `Reply mentions are ${input.enabled ? "on" : "off"}.` };
-    }
+    case "nudges":
+    case "followupDigests":
+    case "replyMentions":
     case "voiceAutoStart": {
       if (typeof input.enabled !== "boolean") fail("Choose on or off.");
-      await authorize();
-      await setUser(userId, { voiceAutoStart: input.enabled });
-      await logEvent("user_voice_auto_start_changed", { author: userId, enabled: input.enabled, via: "activity_settings" });
-      return { notice: `Starting on voice clips is ${input.enabled ? "on" : "off"}.` };
+      await personal({ [TOGGLE_KEYS[action]]: input.enabled });
+      return { notice: TOGGLE_NOTICES[action](input.enabled) };
     }
     case "voice.save": {
-      // Only the person's own voice preferences change; every field is bounded or closed-set.
-      const language = str(input.language, VOICE_LANGUAGE_MAX + 1);
-      if (language.length > VOICE_LANGUAGE_MAX) fail(`Keep the language under ${VOICE_LANGUAGE_MAX} characters.`, "language");
-      if (/[\u0000-\u001f\u007f]/.test(language)) fail("The language cannot contain control characters.", "language");
-      const style = str(input.style, 40);
-      if (!VOICE_STYLES.includes(style)) fail(`Choose a style: ${VOICE_STYLES.join(", ")}.`, "style");
-      const patience = str(input.patience, 40);
-      if (!VOICE_PATIENCE.includes(patience)) fail(`Choose how long to wait: ${VOICE_PATIENCE.join(", ")}.`, "patience");
-      const instructions = typeof input.instructions === "string" ? input.instructions.replace(/\r\n/g, "\n").trim() : "";
-      if (instructions.length > VOICE_INSTRUCTIONS_MAX) fail(`Keep the instructions under ${VOICE_INSTRUCTIONS_MAX} characters.`, "instructions");
-      // Older clients send neither field: keep what is stored rather than resetting it.
-      const stored = userVoicePreferences(user);
-      const provider = input.provider === undefined ? stored.provider : str(input.provider, 20);
-      if (!VOICE_PROVIDER_CHOICES.includes(provider)) fail("Choose Gemini, ChatGPT or the gateway default.", "provider");
-      const taskSpeed = input.taskSpeed === undefined ? stored.taskSpeed : str(input.taskSpeed, 20);
-      if (!VOICE_TASK_SPEED_CHOICES.includes(taskSpeed)) fail(`Choose a task speed: ${VOICE_TASK_SPEED_CHOICES.join(", ")}.`, "taskSpeed");
-      const voiceCommands = input.voiceCommands === undefined ? stored.voiceCommands : input.voiceCommands === true || input.voiceCommands === "on";
-      const phrases = (name) => {
-        if (input[name] === undefined) return stored[name];
-        const value = typeof input[name] === "string" ? input[name].replace(/\r\n/g, "\n").trim() : "";
-        if (value.length > VOICE_PHRASES_MAX) fail(`Keep the phrases under ${VOICE_PHRASES_MAX} characters.`, name);
-        if (/[\u0000-\u0009\u000b-\u001f\u007f]/.test(value)) fail("The phrases cannot contain control characters.", name);
-        return parsePhraseList(value).join(", ");
-      };
-      const muteWords = phrases("muteWords"), unmuteWords = phrases("unmuteWords");
-      await authorize();
-      await setUser(userId, { voicePreferences: { language, style, patience, instructions, provider, taskSpeed, voiceCommands, muteWords, unmuteWords } });
-      await logEvent("user_voice_preferences_changed", { author: userId, language: Boolean(language), style, patience, instructions: instructions.length, provider: provider || "default", taskSpeed, voiceCommands, muteWords: Boolean(muteWords), unmuteWords: Boolean(unmuteWords), via: "activity_settings" });
+      // Only the person's own voice preferences change; every field is bounded or closed-set
+      // (the layer's definitions, src/gateway/settings/personal.ts). Older clients send neither
+      // provider nor task speed, nor the mute fields: those keep what is stored.
+      await personal({
+        "personal.voice.language": typeof input.language === "string" ? input.language : "",
+        "personal.voice.style": typeof input.style === "string" ? input.style : "",
+        "personal.voice.patience": typeof input.patience === "string" ? input.patience : "",
+        "personal.voice.instructions": typeof input.instructions === "string" ? input.instructions : "",
+        "personal.voice.provider": input.provider === undefined ? undefined : typeof input.provider === "string" ? input.provider || "default" : "",
+        "personal.voice.taskSpeed": input.taskSpeed === undefined ? undefined : typeof input.taskSpeed === "string" ? input.taskSpeed : "",
+        "personal.voice.commands": input.voiceCommands === undefined ? undefined : input.voiceCommands === true || input.voiceCommands === "on",
+        "personal.voice.mutePhrases": input.muteWords === undefined ? undefined : typeof input.muteWords === "string" ? input.muteWords : "",
+        "personal.voice.unmutePhrases": input.unmuteWords === undefined ? undefined : typeof input.unmuteWords === "string" ? input.unmuteWords : "",
+      });
       return { notice: "Voice preferences saved. They apply to your next call." };
     }
     case "composio.save": {
-      if (getComposioMode() === "sdk") fail("Composio runs in SDK mode on this gateway; your session is created automatically.");
+      if (getComposioMode() === "sdk") fail(COMPOSIO_SDK_REFUSAL);
       const token = str(input.token), label = input.label === undefined ? undefined : str(input.label, 80);
-      if (token && token.length < 6) fail("That doesn't look like a valid Composio token.", "token");
       if (!token && !user.composioToken) fail("Enter the token.", "token");
-      await authorize();
-      await setUser(userId, { ...(token ? { composioToken: token } : {}), ...(label !== undefined ? { composioTokenLabel: label } : {}) });
-      await logEvent("user_connection_updated", { user: userId, connection: "composio", via: "activity_settings" });
+      await personal({ "personal.composioToken": token || undefined, "personal.composioLabel": label });
       return { notice: "Saved your Composio account. Your next run uses it." };
     }
     case "composio.remove": {
-      await authorize();
-      await setUser(userId, { composioToken: "", composioTokenLabel: "" });
-      revokeRemoteMcpsForAuthor(userId);
-      await logEvent("user_connection_removed", { user: userId, connection: "composio", via: "activity_settings" });
+      // The label goes with the token, and the person's live relays are dropped (the layer's writer).
+      await personal({ "personal.composioToken": "" });
       return { notice: "Removed your Composio account. Runs in progress stop using it." };
     }
     case "mcp.save": {

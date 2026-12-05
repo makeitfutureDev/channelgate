@@ -100,7 +100,8 @@ async function dashboard(t: any, options: Loose = {}) {
   };
 }
 const changed = () => fx.events("thread_setting_changed");
-const keysOf = (body: Loose): string[] => (body.settings as Loose[]).map((view) => `${view.scope}:${view.key}`);
+// The conversation's own settings: a listing with no scope ends with the person's own (scope person).
+const keysOf = (body: Loose): string[] => (body.settings as Loose[]).filter((view) => view.scope !== "person").map((view) => `${view.scope}:${view.key}`);
 
 test("a person reads and changes a thread on another chat system as the account they hold there", async (t) => {
   const { teams } = await fixture();

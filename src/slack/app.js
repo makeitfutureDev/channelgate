@@ -12,7 +12,7 @@ import { createFileFormNavigation } from "./file-form-navigation.js";
 import pkg from "@slack/bolt";
 const { App, LogLevel, webApi } = pkg;
 
-import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUsers, getUser, setUser, isAdmin, isApproved, listChannels, getComposioToken } from "../config/store.js";
+import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUsers, getUser, isAdmin, isApproved, listChannels, getComposioToken } from "../config/store.js";
 import { ensureChannelFolder, effectiveWorkDir } from "../gateway/folders.js";
 import { channelFileRoot } from "../gateway/channel-file-root.js";
 import { effectiveMeta } from "../gateway/run.js";
@@ -44,11 +44,12 @@ import { resolveAccessGrants } from "../gateway/access-grants.js";
 import { assignTemplateToChannel, channelSkillGrants, listTemplateSummaries, templateOfMeta } from "../gateway/skills/templates.js";
 import { canSeeSkill, grantSkillsToChannel, grantSkillsToUser, revokeSkillsFromChannel, revokeSkillsFromUser } from "../gateway/skills/authoring.js";
 import { sanitizeSkillGrantNames, sharedSkillGrants } from "../gateway/access-grants.js";
-import { revokeRemoteMcpsForAuthor } from "../mcp/remote-mcp-registry.js";
 import { listSkills, getSkill } from "../gateway/skills/catalog.js";
 import { applyChannelSkillSelection, channelSkillRows, skillSelectionDiff } from "../gateway/skills/channel-picker.js";
 import { detachDmTemplateForSkills } from "../gateway/skills-view.js";
 import { personalSkillPicker } from "../gateway/user-settings.js";
+import { changePersonalSettings } from "../gateway/personal-settings.ts";
+import { slackSettingsYouDoor } from "./home-settings-door.ts";
 import { skillModelPreference } from "../gateway/skill-runtime.js";
 import { ENGINE_IDS, engineLabel, effortBelongsToModel, effortsForModel, harnessOf, isRemovedLicense, licenseLabel, modelBelongsToEngine, modelsForEngine, requireAdapter } from "../engines/registry.js";
 import { modelRefreshWithin } from "../engines/model-refresh.ts";
@@ -1168,10 +1169,10 @@ export async function saveSettingsForm(key, values, ctx) {
       return { notice: `✅ Saved the channel's Composio account.` };
     }
     const user = (await getUser(clicker)) || {};
-    const field = "composioToken";
     if (!token && !user.composioToken) return refuse("token", "Enter the token.");
-    await setUser(clicker, { ...(token ? { [field]: token } : {}), ...(values.label !== undefined ? { composioTokenLabel: values.label } : {}) });
-    await logEvent("user_connection_updated", { user: clicker, connection: kind });
+    // The settings layer's one writer (src/gateway/settings/personal.ts); this window is private.
+    const result = await changePersonalSettings(slackSettingsYouDoor(clicker, ctx), { "personal.composioToken": token || undefined, "personal.composioLabel": values.label ?? undefined });
+    if (!result.ok) return refuse(result.refusal.key === "personal.composioLabel" ? "label" : "token", result.refusal.text);
     return { notice: `✅ Saved your Composio account.` };
   }
   if (kind === "make") {
@@ -1267,9 +1268,9 @@ export async function removeSettingsForm(key, ctx) {
     return `🗑️ Removed the channel's ${connection}.`;
   }
   if (scope === "p" && kind === "composio") {
-    await setUser(clicker, { composioToken: "" });
-    revokeRemoteMcpsForAuthor(clicker);
-    await logEvent("user_connection_removed", { user: clicker, connection: kind });
+    // The settings layer's one writer: the label goes with the key and the live relays are dropped.
+    const result = await changePersonalSettings(slackSettingsYouDoor(clicker, ctx), { "personal.composioToken": "" });
+    if (!result.ok) throw new Error(result.refusal.text);
     return `🗑️ Removed your Composio account.`;
   }
   if (kind === "cm") {

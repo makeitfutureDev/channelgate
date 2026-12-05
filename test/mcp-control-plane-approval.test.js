@@ -455,7 +455,9 @@ test("a member's own connector token is self-service: no card, and the value nev
   approvalResponse = { allow: false, reason: "no card may be posted" };
   await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
     const result = await client.callTool({ name: "set_my_composio_token", arguments: { token: "sk-super-secret-value" } });
-    assert.match(resultText(result), /✅/);
+    // A shared channel: the settings layer refuses a key where others read it, in its own words,
+    // without a card (src/gateway/settings/personal.ts); the person's direct message stores it.
+    assert.match(resultText(result), /only where nobody else sees it/);
     assert.doesNotMatch(resultText(result), /sk-super-secret-value/);
     assert.doesNotMatch(resultText(result), approvalReceipt);
     assert.match(resultText(await client.callTool({ name: "clear_my_composio_token", arguments: {} })), /✅|Removed|removed/);
