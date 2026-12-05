@@ -35,7 +35,7 @@ this repository's own conventions to agents working on it.
 ```
 Chat surface: Slack (Socket Mode, @slack/bolt) · Google Chat (Pub/Sub pull) · Teams (JWKS-verified webhook)
   │  native intake: src/slack/message-pipeline.js and src/platforms/ingest.js
-  │  shared admission and foreground turn lifecycle: src/gateway/message-flow.ts
+  │  shared admission and foreground turn lifecycle: src/gateway/message-flow.ts + turn-lifecycle.ts
   ▼
 Gateway daemon
   │  gate: DM → no mention needed · elsewhere → explicit @bot mention
@@ -364,7 +364,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   attachment, voice, text-command, reply-session and approval-delivery helpers,
   the shared thread owner and Activity projection (`src/gateway/thread-turn-owner.ts` and
   `thread-turn-view.ts`), saved final replies (`src/gateway/turn-answer.ts`),
-  the shared admission and turn lifecycle (`src/gateway/message-flow.ts`),
+  the shared admission and turn skeleton (`src/gateway/message-flow.ts`) and the lifecycle it
+  drives for every chat system (`src/gateway/turn-lifecycle.ts`: when the run audit events are
+  written, what a failed run becomes — a steer, a stop, a forced exit, the harness-switch card or
+  a reported error — usage banking, the durable delivery and the post-delivery hooks; a chat
+  system supplies typed ports, never the sequence),
   the admitted command dispatcher (`src/gateway/chat-feature.ts`), the command registry
   (`src/gateway/commands.ts`: a typed command declared once — names, parser, who may run it, the
   intake paths that serve it, a handler that returns its answer as data each surface words;

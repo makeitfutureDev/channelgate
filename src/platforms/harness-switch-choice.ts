@@ -187,10 +187,11 @@ export const harnessSwitchChoices = createHarnessSwitchChoices();
 
 type Notice = (card: { choiceId: string; ask: HarnessSwitchAsk; text: string; buttons: { action: string; label: string }[] }) => Promise<unknown>;
 // Puts the question in the thread: saves the waiting message, then has the surface post its card.
-// → true when the card is up (the turn ends here, waiting on a click). A card that could not be
-// posted leaves no record behind, and the caller shows the failure itself.
-export async function offerHarnessSwitch({ platform, message, sessionKey, slug, ask, replay, error, notice, choices = harnessSwitchChoices }: {
-  platform: string; message: Message; sessionKey: string; slug: string; ask: HarnessSwitchAsk; replay: unknown; error?: unknown; notice: Notice; choices?: HarnessSwitchChoices;
+// → true when the card is up (the turn ends here, waiting on a click; the turn lifecycle audits
+// it as `run_ask_switch`). A card that could not be posted leaves no record behind, and the caller
+// shows the failure itself.
+export async function offerHarnessSwitch({ platform, message, sessionKey, ask, replay, notice, choices = harnessSwitchChoices }: {
+  platform: string; message: Message; sessionKey: string; ask: HarnessSwitchAsk; replay: unknown; notice: Notice; choices?: HarnessSwitchChoices;
 }): Promise<boolean> {
   const choiceId = choices.create({ platform, message, sessionKey, ask, replay, requestId: currentInboundRequestId() || "" });
   try {
@@ -199,9 +200,6 @@ export async function offerHarnessSwitch({ platform, message, sessionKey, slug, 
     choices.discard(choiceId);
     throw failure;
   }
-  await logEvent("run_ask_switch", { channel: message.conversationId, author: message.userId, slug, threadKey: sessionKey, platform,
-    engine: ask.failedEngine, to: ask.otherEngine, kind: ask.kind, transientRetries: ask.transientRetries, bothFailed: ask.bothFailed,
-    error: String((error as { message?: unknown } | null)?.message || "").slice(0, 300) });
   return true;
 }
 

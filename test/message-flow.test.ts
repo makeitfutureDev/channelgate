@@ -85,13 +85,34 @@ for (const platform of ["googlechat", "msteams"]) {
 }
 
 const scope = { slug: "flow", threadKey: "thread", actorId: "flow-user", isDM: false, meta: { allowedUsers: ["flow-user"] } };
+const facts = { channelId: "C_FLOW", authorId: "flow-user", slug: "flow", sessionKey: "thread", taskKind: "interactive" };
+type Answer = { content: string };
+// A surface that records what the shared lifecycle asked of it.
+function surface(order: string[], send: () => Promise<unknown>, more: Record<string, unknown> = {}) {
+  return {
+    client: {}, progress: { stop: async () => {} }, record: { settle: (end: string) => { order.push(`record ${end}`); } },
+    interruption: () => null, interrupted: () => "interrupted", forcedExit: () => "exit",
+    reportFailure: (error: unknown) => { order.push(`reported ${(error as Error).message}`); },
+    end: (end: string) => end,
+    queueMemoryReview: () => null, diagnoseRunError: () => null,
+    answer: (answer: Answer) => ({
+      saved: { platform: "test", channelId: facts.channelId, rawChannelId: facts.channelId, threadKey: "thread", sessionKey: "thread",
+        authorId: facts.authorId, slug: facts.slug, isDM: false, text: answer.content, footer: "" },
+      options: { propagateError: true },
+      cancelled: () => false, closeProgress: () => {}, send,
+      undelivered: (outcome: string) => outcome, result: () => "delivered",
+    }),
+    ...more,
+  };
+}
 
 test("a handled preparation returns its value and releases only a queue that it actually acquired", async () => {
   for (const stage of ["before queue", "inside queue"]) {
     const order: string[] = [];
     const result = await dispatchIncomingMessage({
       ...scope, denied: (reason) => assert.fail(reason),
-      admitted: (_identity, processTurn) => processTurn({
+      admitted: (_identity, processTurn) => processTurn<string, undefined, undefined, Answer, string>({
+        facts,
         prepareForQueue: () => stage === "before queue" ? handledMessage("answered") : "file",
         withQueue: async (file, start) => {
           assert.equal(file, "file");
@@ -100,7 +121,7 @@ test("a handled preparation returns its value and releases only a queue that it 
         },
         prepareForRun: () => handledMessage("answered"),
         run: () => assert.fail("the adapter already answered"),
-        deliver: () => assert.fail("second answer"),
+        surface: () => surface(order, () => assert.fail("second answer")),
       }),
     });
     assert.equal(result, "answered");
@@ -113,14 +134,31 @@ test("a final delivery error propagates to the queue owner without generating an
   const order: string[] = [];
   await assert.rejects(dispatchIncomingMessage({
     ...scope, denied: (reason) => assert.fail(reason),
-    admitted: (_identity, processTurn) => processTurn({
+    admitted: (_identity, processTurn) => processTurn<undefined, undefined, undefined, Answer, string>({
+      facts,
       withQueue: async (_before, start) => {
         try { return await start(undefined); } finally { order.push("release"); }
       },
-      run: () => { order.push("run"); return "answer"; },
-      deliver: (answer) => { order.push(answer); throw deliveryError; },
-      onRunError: () => assert.fail("delivery was reported as an engine failure"),
+      run: () => { order.push("run"); return { content: "answer" }; },
+      surface: () => surface(order, async () => { order.push("send"); throw deliveryError; }),
     }),
   }), error => error === deliveryError);
-  assert.deepEqual(order, ["run", "answer", "release"]);
+  assert.deepEqual(order, ["run", "send", "release"], "delivery was not reported as an engine failure");
+});
+
+test("a surface that reports a failed final delivery itself gets it as a failed run", async () => {
+  const order: string[] = [];
+  const result = await dispatchIncomingMessage({
+    ...scope, denied: (reason) => assert.fail(reason),
+    admitted: (_identity, processTurn) => processTurn<undefined, undefined, undefined, Answer, string>({
+      facts: { ...facts, channelId: "C_FLOW_REPORTED" },
+      withQueue: async (_before, start) => {
+        try { return await start(undefined); } finally { order.push("release"); }
+      },
+      run: () => { order.push("run"); return { content: "answer" }; },
+      surface: () => surface(order, async () => { order.push("send"); throw new Error("wire unavailable"); }, { deliveryFailureIsRunFailure: true }),
+    }),
+  });
+  assert.equal(result, "failed");
+  assert.deepEqual(order, ["run", "send", "reported wire unavailable", "record failed", "release"]);
 });

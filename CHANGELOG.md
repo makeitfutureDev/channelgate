@@ -154,6 +154,20 @@
   it. Every status text reads exactly as before: the texts all three produce for a recorded Claude
   Code turn and a recorded Codex turn are pinned byte for byte in
   `test/turn-status-surfaces.test.js`.
+- Internal (no change to what a thread shows): the sequence around a run is now written once,
+  in `src/gateway/turn-lifecycle.ts`, and driven by the shared message flow for Slack, Microsoft
+  Teams and Google Chat alike: when `run_start`, `run_done`, `run_error` and `run_ask_switch` are
+  audited, what a failed run becomes (a steer, a stop, the daemon's exit, a held message, the
+  "ask before switching harness" card, or an error the person is told about), usage banking, the
+  durable delivery of the answer, and what a delivered answer starts (session context, the
+  quiet-thread nudge, the follow-up digest, the background memory review, loop arming). A chat
+  system supplies typed ports (its progress surface, its durable record, its notices and cards,
+  its answer delivery) and no longer the order. Posts, edits, audit events and usage rows are
+  pinned per surface in `test/turn-lifecycle-characterization.test.ts`. Three orderings nobody
+  sees were made the same: Teams and Google Chat now audit `run_error` after the error reply is
+  out (as Slack does, so an error nobody was shown is not audited as one) and record the nudge and
+  the follow-up before queueing the memory review; on Slack a memory review that cannot be queued
+  no longer turns an already delivered answer into an error notice.
 - Microsoft Teams and Google Chat: answers there are now followed by the same background memory
   review Slack has. After a delivered answer the reviewer may save what the conversation taught
   and posts "🧠 Memory updated — …" in the thread the answer landed in (Settings → memory review
