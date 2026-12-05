@@ -2005,7 +2005,7 @@ const slackMessages = {
       workspaceId: teamId,
       ...(continuationQuestionId ? { questionSubmissionId: continuationQuestionId,
         verifyQuestionAccess: () => assertQuestionAccess(promotedRun, client) } : {}),
-      origin: "slack_foreground", // the only escalatable origin: a watched, Slack-authenticated turn
+      origin: "slack_foreground", // this chat system's own foreground origin (gateway/origins.ts; escalation: run.js originMayEscalate)
       // A watched Slack thread is the one place a failover can ASK (Settings → engineFallbackMode);
       // every other origin runs with the automatic default.
       fallbackPolicy: getEngineFallbackMode(),
