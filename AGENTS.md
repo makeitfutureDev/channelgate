@@ -508,8 +508,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
 - `src/platforms/` — the CHAT-SURFACE layer, to chat platforms what `src/engines/` is to engines.
   `contract.js` (the closed capability spec + fail-closed adapter validation), `registry.js` +
   `adapters.js` + `slack.js`/`googlechat.js`/`msteams.js` (per-platform FACTS: what renders, what
-  streams, edit budget, threading, native artifacts, mention syntax, attachment reach, the
-  `authorProof` that decides the permission bypass, `folderName`, `guideDrop`, GA/Beta status), `ids.js` (namespaced conversation ids; Slack's stay
+  streams, edit budget, threading, native artifacts, mention syntax, attachment reach,
+  `folderName`, `guideDrop`, GA/Beta status), `ids.js` (namespaced conversation ids; Slack's stay
   bare), `format/` (`degrade.js` capability-driven Markdown degradation, `mentions.js` the shared
   matcher, `gchat.js`, `teams.js`), `connector.js` + `notify.js` (`postNotice`/`postDirectMessage`,
   the ONE path unattended posts take), `inbound.js` (the one message shape every transport
@@ -900,15 +900,17 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   mode and an API-key login keep the shared read-write file mount.
 - **Only admins get `--dangerously-skip-permissions`** (Codex: `--dangerously-bypass-approvals-and-sandbox`),
   and only in an Admin-mode channel: a live foreground turn by an author who is an organization
-  admin at that spawn, on a chat system whose declared `authorProof` is `"connection"` (today Slack
-  only), or a live HTTP run API turn, whose key is an admin credential acting as the `api`
-  principal — `src/config/api-principal.js`. The decision is made once, in
-  `src/gateway/author-proof.ts` + `run.js mayEscalate`, from the origin table and the platform
-  capability, never from a chat system's id; a foreground origin counts only in its own chat
-  system's conversations, a linked account on another chat system lends no rank, and an undeclared
-  capability means no bypass. On Teams and Google Chat (no proof declared: their message author is
-  a field of an unsigned payload) an admin's own turn in an Admin-mode channel gets the admin tier
-  instead (`adminUnattendedTier`: prompts answered without a card, no bypass flag). Everyone else
+  admin at that spawn, on any chat system (Slack, Microsoft Teams, Google Chat — who is an admin
+  is decided only by the gateway's own user records), or a live HTTP run API turn, whose key is an
+  admin credential acting as the `api` principal — `src/config/api-principal.js`. The decision is
+  made once, in `run.js` `originMayEscalate` + `mayEscalate`, from the origin table
+  (`src/gateway/origins.ts`, the `escalatable` fact), never from a chat system's id; a foreground
+  origin counts only in its own chat system's conversations, a linked account on another chat
+  system lends no rank, and an unknown origin means no bypass. Recorded limit: on Teams and Google
+  Chat the sender an inbound message names is taken as delivered (the Bot Framework token is not
+  bound to the activity body; a Google Chat event comes from the operator's Pub/Sub subscription
+  or with the HTTP endpoint's Google token), so whoever can inject a message there can name an
+  admin — operators restrict publish rights on the Pub/Sub topic. Everyone else
   runs with the folder's `permissions.allow` allowlist and answers tool requests through the
   `permission_prompt` approval card (or Auto mode); headless can't answer interactive prompts.
 - **Authorization (who may talk)** is `isAuthorized()` in `src/gateway/modes.js`, checked before

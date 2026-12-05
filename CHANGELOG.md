@@ -14,6 +14,11 @@
   of the database taken before the update is `update-backups/<transaction id>/gateway.db` under
   the runtime root.
 - Run Node 24.22.3 or newer on the host (a security release rated High).
+- Microsoft Teams and Google Chat admins now get the permission bypass in Admin-mode
+  conversations, as on Slack. The sender a Teams or Google Chat message names is taken as
+  delivered: restrict publish rights on the Google Chat Pub/Sub topic to Google's own service
+  accounts (no person or other workload needs them), keep the Teams endpoint's TLS termination
+  under your control, and review which accounts hold the admin role on the Users page.
 - Rebuild the channel image once with `npm run build:image -- --no-cache` to pick up the
   refreshed base image (Node inside the container); a newer base alone never triggers a rebuild.
 
@@ -59,14 +64,17 @@
   channel creation always have; nothing reaches Composio before the click, and a denial, timeout
   or missing card surface refuses the call. The rule is one table of chat toolkits
   (`src/mcp/composio-chat-toolkits.ts`); Slack's behaviour and wording are unchanged.
-- Changed (security): which turns may run with the permission bypass is decided once in the core
-  from the run's origin and a new platform capability, `authorProof` (`src/gateway/author-proof.ts`):
-  only a chat system whose events arrive over a connection the daemon dialled (Slack Socket Mode)
-  declares one. Behaviour is unchanged on every chat system: on Microsoft Teams and Google Chat an
-  organization admin's own turn in an Admin-mode conversation still runs without tool-permission
-  cards at the admin tier and without the bypass flag, a recorded limit because neither proves who
-  typed a message as strongly as Slack does (see FEATURES). New: a Slack turn aimed at a Teams or
-  Google Chat conversation can no longer escalate.
+- Changed (security): admins are the same on every chat system. Who is an admin is decided only
+  by the gateway's user records (Settings → Users, role admin), and on Microsoft Teams and Google
+  Chat an organization admin's own turn in an Admin-mode conversation now runs with the
+  permission bypass (Claude `--dangerously-skip-permissions`, Codex full access), as on Slack,
+  instead of the admin tier. Schedules, background agents, restart replays, delegated and
+  voice-dispatched turns still never get it, members keep the approval cards, and a chat system's
+  turn aimed at another chat system's conversation cannot escalate. Recorded limit: on Teams and
+  Google Chat the sender an inbound message names is taken as delivered, so a party able to
+  inject a message there (a principal with publish rights on the Google Chat Pub/Sub topic,
+  someone replaying a captured Microsoft token within its lifetime) could name an admin and get
+  admin standing (see FEATURES, *Admin turns on every chat system*).
 - Fixed: automatic recovery never changes a model a person picked for a thread or a run. When
   the license such a thread runs on is switched off, it is stood in for only by a license of the
   same harness that serves that model; with none the turn is refused with a sentence naming the

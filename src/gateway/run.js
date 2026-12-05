@@ -624,8 +624,7 @@ export function applyRunOverrides(meta, overrides) {
 // in ONE place (contract.js, frozen) — a divergent copy here once meant an origin admitted by
 // this gate could still throw mid-turn at validateRunContext, after side effects.
 import { RUN_ORIGINS } from "../engines/contract.js";
-import { INTERACTIVE_ORIGINS, ESCALATABLE_ORIGINS as ESCALATABLE_ORIGIN_LIST, runTaskKindOf } from "./origins.ts";
-import { originMayEscalate } from "./author-proof.ts";
+import { INTERACTIVE_ORIGINS, ESCALATABLE_ORIGINS as ESCALATABLE_ORIGIN_LIST, runTaskKindOf, originFacts } from "./origins.ts";
 export { RUN_ORIGINS };
 
 // The origins that may escalate: a chat system's own foreground turn, authored by a person who is
@@ -634,31 +633,43 @@ export { RUN_ORIGINS };
 // daemon-triggered (schedule/background/continuation/recovery/diagnosis) fires a prompt persisted
 // earlier — injected content during an admin's turn must not become a silent full-machine run later.
 // A delegated or voice-dispatched turn and a provider-started one are not here either.
-// Being in this set is necessary, not sufficient: a chat system's foreground turn escalates only
-// where that chat system declares a proof of WHO typed a message strong enough to stand behind the
-// bypass (author-proof.ts; contract.js `authorProof`). Slack's Socket Mode connection is that
-// proof. Teams and Google Chat declare none (their adapters say why), so an Admin-mode conversation
-// there runs an admin's own turn at the admin tier below — prompts answered without a card — and
-// everyone else's at the folder's allowlist with approval cards.
+// Every chat system's foreground turn is in this set: who is an admin is decided by the gateway's
+// own user records alone, and an admin's own turn has the same standing on Slack, Microsoft Teams
+// and Google Chat. Recorded limit (FEATURES.md "Admin turns on every chat system"): on Teams and
+// Google Chat the sender an inbound message names is taken as delivered (Teams: a Bot Framework
+// token checked against Microsoft's keys but not bound to the activity body; Google Chat: an event
+// from the operator's Pub/Sub subscription, or the HTTP endpoint's Google token), so a party able
+// to inject a message there could name an admin.
 // The set itself is a view of the origin table (gateway/origins.ts, the `escalatable` fact).
 export const ESCALATABLE_ORIGINS = new Set(ESCALATABLE_ORIGIN_LIST);
+
+// May a run of this origin run with the permission bypass at all, before rank and mode are asked?
+// The origin's `escalatable` fact decides; a chat system's foreground origin additionally vouches
+// only for a conversation of its OWN chat system (a Teams origin on a Slack conversation id, or on
+// none, never escalates). The run API's origin belongs to no chat system: its proof is the admin
+// key the request was authenticated with (run-stages/origin.ts). An unknown origin fails closed.
+export function originMayEscalate({ origin = "", channelId = "" } = {}) {
+  const facts = originFacts(origin);
+  if (!facts?.escalatable) return false;
+  if (facts.foregroundOf === null) return true;
+  return Boolean(channelId) && platformOfConversation(String(channelId)) === facts.foregroundOf;
+}
 
 // Escalation (--dangerously-skip-permissions + the bypass-allowing settings variant) requires an
 // origin that may escalate (originMayEscalate, or a separately validated explicit sudo schedule),
 // adminMode and an admin author. An ordinary unattended run never gains bypass from a stored
-// sudoMode field. Refused for untrustedPrincipal: we never authenticated the author's rank. A chat
-// system's declared author proof does that for us; the HTTP run API authenticates its admin KEY,
-// which ranks as the API principal, never as the `author` the request body names.
+// sudoMode field. Refused for untrustedPrincipal: we never authenticated the author's rank. The
+// HTTP run API authenticates its admin KEY, which ranks as the API principal, never as the
+// `author` the request body names.
 //
 // `channelId` binds a foreground origin to a conversation of its own chat system. The caller reads
 // `isAdminAuthor` from the store for THIS turn's author id at THIS spawn: an account linked to an
-// admin's on another chat system has its own record and its own rank. `authorProofOf` replaces the
-// declaration reader in tests only.
+// admin's on another chat system has its own record and its own rank.
 //
 // Refused runs still work — they use the folder's permission allowlist like every other run.
 // Unknown/missing origin fails closed here as a second layer even though runMessage already threw.
-export function mayEscalate({ meta = {}, isAdminAuthor = false, untrustedPrincipal = false, origin = "", sudoSchedule = false, channelId = "", authorProofOf = undefined } = {}) {
-  const eligibleOrigin = originMayEscalate({ origin, channelId, ...(authorProofOf ? { authorProofOf } : {}) })
+export function mayEscalate({ meta = {}, isAdminAuthor = false, untrustedPrincipal = false, origin = "", sudoSchedule = false, channelId = "" } = {}) {
+  const eligibleOrigin = originMayEscalate({ origin, channelId })
     || (origin === "schedule" && sudoSchedule && hasSudoRuntimeAuthority(meta));
   return eligibleOrigin && Boolean(meta.adminMode) && Boolean(isAdminAuthor) && !untrustedPrincipal;
 }

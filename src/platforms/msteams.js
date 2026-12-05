@@ -76,15 +76,6 @@ export const teamsAdapter = validatePlatformAdapter({
     // ChannelMessage.Read.Group.
     seesUnmentionedMessages: false,
     ownPostReplies: true,
-    // `authorProof` is deliberately NOT declared (it resolves to "none": no Teams turn runs with
-    // the permission bypass; an admin's own turn in an Admin-mode conversation keeps the admin
-    // tier, whose prompts are answered without a card). An activity's author is `from.id` in a
-    // body nothing signs: the Bot Framework token vouches for Azure Bot Service and this bot, is
-    // reused for every activity for about an hour, and whoever reads one request at the public
-    // endpoint's TLS terminator can post another activity naming any sender
-    // (./msteams/verify.js → REPLAY). Enough for authorization, which every turn asks again; one
-    // party more than Slack's connection has. A per-message proof would have to read the message
-    // back from Microsoft Graph and bind its Entra author to the `from.id` the gateway ranks.
     mentionSyntax: "teams",
     mentionByEmail: true, // mention by UPN/email or Entra object id
     broadcast: false,

@@ -1,10 +1,11 @@
 // Approval cards in an Admin-mode conversation on Microsoft Teams and Google Chat.
 //
-// Neither chat system declares a proof of who typed a message strong enough for the permission
-// bypass (src/gateway/author-proof.ts), so an organization admin's own turn there runs at the
-// admin tier (gateway/run.js adminUnattendedTier; test/admin-turn-spawn-flags.test.ts): a
-// permission prompt it raises is answered by the daemon without a card. Everyone else in the same
-// conversation keeps the card path (platforms/approval-delivery.js), and a card decides once.
+// An organization admin's own live turn there runs with the permission bypass like on Slack
+// (gateway/run.js mayEscalate; test/admin-turn-spawn-flags.test.ts), so it raises no permission
+// prompt. The admin's runs that may not escalate (a restart replay, a background agent, a
+// schedule) run at the admin tier (gateway/run.js adminUnattendedTier): a permission prompt one
+// raises is answered by the daemon without a card. Everyone else in the same conversation keeps
+// the card path (platforms/approval-delivery.js), and a card decides once.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
@@ -63,7 +64,7 @@ after(() => { controls.stop(); unregisterTransport("msteams"); unregisterTranspo
 const ask = (channelId: string, slug: string, authorId: string, threadKey: string, runPosture: unknown, toolName = "Bash") =>
   requestApproval(null, { channelId, slug, authorId, threadKey, toolName, toolInput: { command: "touch fixture.txt" }, approvalType: "permission", runPosture }) as Promise<Answer>;
 
-test("Teams and Google Chat: the admin's own prompt in an Admin-mode conversation is answered without a card", async () => {
+test("Teams and Google Chat: an admin-tier prompt of the admin in an Admin-mode conversation is answered without a card", async () => {
   for (const [channelId, slug, authorId, threadKey, cards] of [
     [TEAMS, TEAMS_SLUG, TEAMS_ADMIN, "group:admin", teamsCards],
     [CHAT, CHAT_SLUG, CHAT_ADMIN, CHAT_THREAD, chatCards],

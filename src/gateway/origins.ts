@@ -26,8 +26,7 @@ export type OriginFacts = {
   readonly interactive: boolean;
   /**
    * May run with bypass for an admin author in an Admin channel (gateway/run.js mayEscalate). A
-   * chat system's own foreground turn additionally needs that chat system's declared author proof
-   * (gateway/author-proof.ts), so `true` on such a row grants nothing by itself.
+   * chat system's own foreground turn escalates only in a conversation of that chat system.
    */
   readonly escalatable: boolean;
   /** The chat system whose own watched, authenticated foreground turn this is, else null. */
@@ -45,10 +44,9 @@ const TABLE = {
   slack_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: "slack", automated: false, delegated: false, runTaskKind: "interactive" },
   // A Google Chat / Teams turn is a person's own live turn, like a Slack one. It is a separate
   // origin rather than a shared "chat_foreground" so the audit trail says which surface a run came
-  // from. Every chat system's foreground turn is escalatable HERE; whether one actually escalates
-  // is decided by the proof its chat system declares for who typed a message (platforms/contract.js
-  // `authorProof`, default "none"; gateway/author-proof.ts). Neither of these two declares one
-  // today, so neither escalates, and a new chat system inherits nothing by naming itself.
+  // from. Every chat system's foreground turn is escalatable: an admin's own turn has the same
+  // standing on every chat system (gateway/run.js originMayEscalate, which also binds the origin to
+  // a conversation of its own chat system).
   googlechat_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: "googlechat", automated: false, delegated: false, runTaskKind: "interactive" },
   msteams_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: "msteams", automated: false, delegated: false, runTaskKind: "interactive" },
   // A Teams meeting transcript summary (platforms/msteams/meeting-transcripts.ts): attributed to the

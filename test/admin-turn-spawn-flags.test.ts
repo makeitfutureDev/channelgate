@@ -1,15 +1,14 @@
 // What the harness processes are actually started with when an organization admin's own live turn
 // runs in an Admin-mode conversation, on every chat system and with both harnesses.
 //
-// The decision (src/gateway/author-proof.ts, gateway/run.js mayEscalate) is covered as a matrix in
-// test/author-proof.test.ts. This file drives real turns through runMessage — a fake container
+// The decision (gateway/run.js originMayEscalate + mayEscalate) is covered as a matrix in
+// test/admin-escalation.test.ts. This file drives real turns through runMessage — a fake container
 // backend that records every spawn, and the fake `claude` / `codex` CLIs from test/fixtures — and
 // reads the argv each harness received:
-//   • Slack: the admin's turn escalates (Claude --dangerously-skip-permissions, Codex
-//     --dangerously-bypass-approvals-and-sandbox);
-//   • Teams and Google Chat declare no proof of who typed a message, so the admin's turn runs at
-//     the admin tier instead: no bypass flag, prompts routed to the gateway (Claude) or to Codex's
-//     own reviewer, never to a card;
+//   • Slack, Teams and Google Chat alike: the admin's own turn escalates (Claude
+//     --dangerously-skip-permissions, Codex --dangerously-bypass-approvals-and-sandbox);
+//   • the admin's unattended runs (a restart replay) run at the admin tier instead: no bypass flag,
+//     prompts routed to the gateway (Claude) or to Codex's own reviewer, never to a card;
 //   • everyone else, and every run the rank must not reach — a demoted author's replay, a linked
 //     account of an admin, an unvouched run, a foreground origin aimed at another chat system's
 //     conversation — gets neither.
@@ -128,18 +127,14 @@ function assertMemberTier(engine: Engine, argv: string[], config: Record<string,
   if (engine === "codex") assert.ok(pair(argv, "-c", `approval_policy="never"`), `${label}: Codex fails a prompt closed`);
 }
 
-test("an admin's own live turn in an Admin-mode conversation: bypass on Slack, the admin tier on Teams and Google Chat", async () => {
+test("an admin's own live turn in an Admin-mode conversation gets the bypass on Slack, Teams and Google Chat", async () => {
   for (const engine of ENGINES) for (const platform of PLATFORMS) {
     const channelId = await conversation(platform, engine);
     const origin = requireForegroundOrigin(platform);
     const label = `${engine} on ${platform}`;
     const admin = await turn({ channelId, authorId: ADMIN[platform], origin });
-    if (platform === "slack") {
-      assertEscalated(engine, admin.argv, `${label}, admin`);
-      assert.equal(admin.config.dangerouslySkip, true);
-    } else {
-      assertAdminTier(engine, admin.argv, admin.config, `${label}, admin`);
-    }
+    assertEscalated(engine, admin.argv, `${label}, admin`);
+    assert.equal(admin.config.dangerouslySkip, true, `${label}, admin`);
     const member = await turn({ channelId, authorId: MEMBER[platform], origin });
     assertMemberTier(engine, member.argv, member.config, `${label}, member`);
   }
@@ -170,12 +165,11 @@ test("rank is re-read at every spawn: a demoted author's next turn and its resta
   }
 });
 
-test("a restart replay never escalates, even for an author who is still an admin", async () => {
-  for (const engine of ENGINES) {
-    const channelId = await conversation("slack", engine);
-    const { argv, config } = await turn({ channelId, authorId: ADMIN.slack, origin: "recovery" });
-    assertNotEscalated(engine, argv, `${engine}: recovery`);
-    assert.equal(config.dangerouslySkip, false);
+test("a restart replay never escalates, even for an author who is still an admin: it keeps the admin tier", async () => {
+  for (const engine of ENGINES) for (const platform of PLATFORMS) {
+    const channelId = await conversation(platform, engine);
+    const { argv, config } = await turn({ channelId, authorId: ADMIN[platform], origin: "recovery" });
+    assertAdminTier(engine, argv, config, `${engine} on ${platform}: recovery`);
   }
 });
 
@@ -218,10 +212,11 @@ test("a run nobody vouched for gets neither the bypass nor the admin tier, whoev
 });
 
 test("a foreground origin vouches only for its own chat system's conversations", async () => {
-  for (const engine of ENGINES) for (const platform of ["msteams", "googlechat"] as const) {
-    // Slack's origin, which carries Slack's proof, aimed at a Teams or Google Chat conversation.
-    const { argv, config } = await turn({ channelId: await conversation(platform, engine), authorId: ADMIN[platform], origin: "slack_foreground" });
-    assertNotEscalated(engine, argv, `${engine}: slack_foreground in a ${platform} conversation`);
+  for (const engine of ENGINES) for (const platform of PLATFORMS) for (const other of PLATFORMS) {
+    if (other === platform) continue;
+    // Another chat system's foreground origin aimed at this chat system's conversation.
+    const { argv, config } = await turn({ channelId: await conversation(platform, engine), authorId: ADMIN[platform], origin: requireForegroundOrigin(other) });
+    assertNotEscalated(engine, argv, `${engine}: ${other} origin in a ${platform} conversation`);
     assert.equal(config.dangerouslySkip, false);
   }
 });

@@ -88,16 +88,6 @@ export const googleChatAdapter = validatePlatformAdapter({
     // Outside DMs a Chat app only receives messages it is @-mentioned in.
     seesUnmentionedMessages: false,
     ownPostReplies: true,
-    // `authorProof` is deliberately NOT declared (it resolves to "none": no Google Chat turn runs
-    // with the permission bypass; an admin's own turn in an Admin-mode space keeps the admin tier,
-    // whose prompts are answered without a card). The sender of an event is a field of a payload
-    // nothing signs. Over Pub/Sub nothing says who published it: every principal allowed to
-    // publish to the operator's topic can publish an event naming any sender. Over the HTTP
-    // endpoint the bearer token vouches for Google Chat and this app, not for the one event
-    // (./googlechat/verify.js). Enough for authorization, which every turn asks again; one party
-    // more than Slack's connection has. Reading the message back from the Chat API would prove its
-    // `users/<id>`, but the gateway ranks a Google Chat account by the email the event names
-    // (./googlechat/events.js), which a message read back from the Chat API does not carry.
     mentionSyntax: "gchat",
     mentionByEmail: true, // <chat-user data-email="…"> in Markdown mode
     broadcast: true, // <users/all>
